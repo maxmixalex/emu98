@@ -1,4 +1,4 @@
-#include "emu98/machine.hpp"
+#include "emu98/session.hpp"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -65,8 +65,8 @@ std::string json_string(std::string_view s) {
     o << '"';
     return o.str();
 }
-void command(std::unique_ptr<Machine>& machine, const std::string& line) {
-    auto& m = *machine;
+void command(Session& session, const std::string& line) {
+    auto& m = session.machine();
     std::istringstream in(line);
     std::string cmd, a, b;
     in >> cmd;
@@ -161,7 +161,7 @@ void command(std::unique_ptr<Machine>& machine, const std::string& line) {
             else
                 throw Fault("invalid cut outcome");
         }
-        machine = m.cold_restart(cut);
+        session.restart(cut);
     } else
         throw Fault("unknown command: " + cmd);
 }
@@ -234,9 +234,10 @@ int main(int argc, char** argv) {
             m->attach_sd({});
         else if (!sd_path.empty())
             m->attach_sd(load(sd_path, SdController::image_size));
+        Session session(std::move(m));
         try {
             auto start = std::chrono::steady_clock::now();
-            m->run(cycles);
+            session.run(cycles);
             if (!script.empty()) {
                 std::ifstream file;
                 std::istream* in = &std::cin;
@@ -248,13 +249,13 @@ int main(int argc, char** argv) {
                 }
                 std::string line;
                 while (std::getline(*in, line)) {
-                    command(m, line);
+                    command(session, line);
                     std::cout.flush();
                 }
             }
             if (!frame.empty())
-                output(frame, m->lcd);
-            std::cout << m->status_json() << '\n';
+                output(frame, session.machine().lcd);
+            std::cout << session.machine().status_json() << '\n';
             std::cerr << "elapsed_ms="
                       << std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - start)
@@ -262,7 +263,7 @@ int main(int argc, char** argv) {
                       << '\n';
             return 0;
         } catch (const std::exception& e) {
-            std::cerr << "{\"fault\":" << json_string(e.what()) << ",\"state\":" << m->status_json()
+            std::cerr << "{\"fault\":" << json_string(e.what()) << ",\"state\":" << session.machine().status_json()
                       << "}\n";
             return 1;
         }

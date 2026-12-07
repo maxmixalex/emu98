@@ -113,6 +113,12 @@ class Machine {
     void clear_breakpoint() {
         has_breakpoint_ = false;
     }
+    std::optional<u32> breakpoint_address() const {
+        return has_breakpoint_ ? std::optional<u32>(breakpoint_) : std::nullopt;
+    }
+    bool strict_mmio() const noexcept {
+        return strict_;
+    }
     bool at_breakpoint() const {
         return has_breakpoint_ && cpu.pc == breakpoint_;
     }
