@@ -167,7 +167,7 @@ class Machine {
     u64 next_timer_event() const;
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
     u64 adc_done_ = 0, adc_sw_done_ = 0;
-    enum class Nor {
+    enum class Nor : std::uint8_t {
         idle,
         unlock1,
         unlock2,

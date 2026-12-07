@@ -19,7 +19,7 @@ struct NorProfile {
     std::uint64_t program_cycles = 64, erase_cycles = 4096;
     std::optional<NorIdentification> identification;
 };
-enum class CutOutcome { unchanged, partial, complete };
+enum class CutOutcome : std::uint8_t { unchanged, partial, complete };
 struct NorStatus {
     bool busy = false;
     std::string mode = "array", operation;
@@ -42,8 +42,8 @@ class TimedNor {
     NorStatus status(std::uint64_t now) const;
 
   private:
-    enum class Phase { idle, unlock1, unlock2, program, erase1, erase2, erase3 };
-    enum class Mode { array, cfi, autoselect };
+    enum class Phase : std::uint8_t { idle, unlock1, unlock2, program, erase1, erase2, erase3 };
+    enum class Mode : std::uint8_t { array, cfi, autoselect };
     struct Region {
         std::uint32_t start, end, size;
     };
