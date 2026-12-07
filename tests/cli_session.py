@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from typing import TextIO, cast
+from typing import IO, cast
 
 
 def require(condition: bool, message: str) -> None:
@@ -23,7 +23,7 @@ def record(line: str) -> dict[str, object]:
     return cast(dict[str, object], result)
 
 
-def pump(stream: TextIO, messages: queue.Queue[str | None]) -> None:
+def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
     try:
         for line in stream:
             messages.put(line)
@@ -38,7 +38,7 @@ def receive(messages: queue.Queue[str | None]) -> dict[str, object]:
     return record(line)
 
 
-def send(stream: TextIO, commands: str) -> None:
+def send(stream: IO[str], commands: str) -> None:
     stream.write(commands + "\n")
     stream.flush()
 
@@ -53,7 +53,7 @@ def r0(state: dict[str, object]) -> object:
 def verify_session(executable: Path, rom: Path) -> None:
     directory = rom.parent
     with (directory / "stderr.txt").open("w+", encoding="utf-8") as errors:
-        with subprocess.Popen(
+        with subprocess.Popen[str](
             [str(executable), str(rom), "--replay", "-"],
             cwd=directory,
             stdin=subprocess.PIPE,
