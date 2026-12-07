@@ -8,6 +8,23 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.1-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source is a separate artifact in the same run.
 
+## Code quality
+
+The native checks follow [nZATO](https://github.com/zyf722/nZATO) and [nSpire II](https://github.com/maxmixalex/slay-the-nspire-2): LLVM formatting (4 spaces, 100 columns), clang-tidy analyzer/bug-prone/performance checks with diagnostics treated as errors, strict compiler warnings, ASan/UBSan, and Ruff plus strict mypy for Python regression tooling.
+
+```sh
+cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
+cmake --build build-quality --target format-check tidy
+cmake --build build-quality
+ctest --test-dir build-quality --output-on-failure
+python -m pip install "ruff==0.15.22" "mypy==2.3.1"
+ruff check tests
+ruff format --check tests
+mypy
+```
+
+Use `cmake --build build-quality --target format` to apply the formatter locally. CI also runs instrumented core tests. The exact-ROM tests remain opt-in and must run locally; never upload private firmware to CI. The strict native job requires Qt 6 development headers to include the desktop frontend in analysis.
+
 ## Build
 
 C++20 and CMake 3.20+; Qt 6 Widgets is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
