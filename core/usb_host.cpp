@@ -5,35 +5,376 @@
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr std::size_t file_limit=768*1024;
-using Bytes=std::vector<u8>;
-std::string hexnum(u32 v,unsigned n){constexpr char digits[]="0123456789ABCDEF";std::string s(n,'0');while(n){s[--n]=digits[v&15];v>>=4;}if(v)throw Fault("Protocol 7 field overflow");return s;}
-u32 parsehex(std::span<const u8> b){if(b.empty()||b.size()>8)throw Fault("invalid Protocol 7 hex length");u32 v=0;for(u8 c:b){unsigned d;if(c>='0'&&c<='9')d=c-'0';else if(c>='A'&&c<='F')d=c-'A'+10;else if(c>='a'&&c<='f')d=c-'a'+10;else throw Fault("invalid Protocol 7 hex digit");v=(v<<4)|d;}return v;}
-std::span<const u8> view(const std::string& s){return {reinterpret_cast<const u8*>(s.data()),s.size()};}
-std::string text(std::span<const u8> b){return {b.begin(),b.end()};}
-Bytes p7(u8 kind,u8 sub,std::span<const u8> data={}){Bytes b{kind};auto s=hexnum(sub,2);b.insert(b.end(),s.begin(),s.end());if(data.empty())b.push_back('0');else{Bytes enc;for(u8 v:data){if(v<32){enc.push_back(0x5c);enc.push_back(v+32);}else{enc.push_back(v);if(v==0x5c)enc.push_back(v);}}if(enc.size()>1024)throw Fault("Protocol 7 extended payload exceeds bound");auto len="1"+hexnum(u32(enc.size()),4);b.insert(b.end(),len.begin(),len.end());b.insert(b.end(),enc.begin(),enc.end());}u8 sum=0;for(std::size_t i=1;i<b.size();++i)sum+=b[i];auto cs=hexnum(u8(0-sum),2);b.insert(b.end(),cs.begin(),cs.end());return b;}
-Bytes decode(std::span<const u8> b){if(b.size()<10||b[3]!='1')throw Fault("expected Protocol 7 extended frame");Bytes out;for(std::size_t i=8;i<b.size()-2;++i){u8 v=b[i];if(v==0x5c){if(++i>=b.size()-2)throw Fault("truncated Protocol 7 escape");v=b[i];if(v!=0x5c){if(v<32||v>=64)throw Fault("invalid Protocol 7 escape");v-=32;}}out.push_back(v);}return out;}
-Bytes storage_cmd(u8 sub,const std::string& dir,const std::string& name,u32 size=0,unsigned ow=0){auto s=hexnum(ow,2)+"00"+hexnum(size,8)+hexnum(u32(dir.size()),2)+hexnum(u32(name.size()),2)+"00000400"+dir+name+"fls0";return p7(1,sub,view(s));}
-bool part(std::string_view s,unsigned max){return !s.empty()&&s.size()<=max&&std::all_of(s.begin(),s.end(),[](char c){return (c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';});}
-std::pair<std::string,std::string> path_parts(const std::string& path){auto slash=path.find('/');std::string dir=slash==std::string::npos?"":path.substr(0,slash),name=slash==std::string::npos?path:path.substr(slash+1);auto dot=name.find('.');if((slash!=std::string::npos&&!part(dir,8))||dot==std::string::npos||!part(std::string_view(name).substr(0,dot),8)||!part(std::string_view(name).substr(dot+1),3))throw Fault("expected uppercase guest 8.3 path (one optional directory)");return {dir,name};}
-std::string escaped(std::span<const u8> b){std::string s;for(u8 c:b){if(c<32||c>126||c=='%'||c=='/'||c=='\\'||c==':')s+="%"+hexnum(c,2);else s+=char(c);}return s;}
-UsbEntry metadata(std::span<const u8> b){if(b.size()<28)throw Fault("short Protocol 7 metadata");unsigned d=parsehex(b.subspan(12,2)),n=parsehex(b.subspan(14,2));if(text(b.subspan(16,8))!="00000400"||b.size()!=28+d+n||text(b.last(4))!="fls0")throw Fault("unexpected Protocol 7 metadata");return {escaped(b.subspan(24,d)),escaped(b.subspan(24+d,n)),parsehex(b.subspan(4,8))};}
-void type(std::span<const u8> b,u8 kind,u8 sub){if(b.size()<6||b[0]!=kind||parsehex(b.subspan(1,2))!=sub)throw Fault("unexpected Protocol 7 type/subtype");}
+constexpr std::size_t file_limit = 768 * 1024;
+using Bytes = std::vector<u8>;
+std::string hexnum(u32 v, unsigned n) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    std::string s(n, '0');
+    while (n) {
+        s[--n] = digits[v & 15];
+        v >>= 4;
+    }
+    if (v)
+        throw Fault("Protocol 7 field overflow");
+    return s;
 }
-void UsbHost::run(u64 cycles){m_.run(cycles);if(m_.at_breakpoint()||m_.cpu.illegal)throw Fault("guest stopped or illegal opcode during USB transfer");}
-std::vector<u8> UsbHost::control_read(u8 req,u16 value,u16 length){u_.setup(0x80,req,value,0,length);run(2'000'000);auto b=u_.take_in(0);run(500'000);u_.control_read_status();run(500'000);u_.finish_read_status();return b;}
-void UsbHost::control_write(u8 bm,u8 req,u16 value){u_.setup(bm,req,value,0,0);run(1'000'000);u_.control_write_status();run(1'000'000);}
-void UsbHost::enumerate(){if(u_.active_)throw Fault("Protocol 7 already active");u_.reset_bus();run(2'000'000);auto dev=control_read(6,0x100,18);const Bytes expected_dev={18,1,1,1,0,0,0,64,0xcf,7,1,0x61,0,1,1,2,0,1};if(dev!=expected_dev)throw Fault("unexpected native USB descriptor");control_write(0,5,7);auto config=control_read(6,0x200,64);const Bytes expected_config={9,2,39,0,1,1,0,0xc0,0x32,9,4,0,0,3,0xff,0,0xff,0,7,5,0x82,2,0x40,0,0,7,5,1,2,0x40,0,0,7,5,0x83,3,8,0,2};if(config!=expected_config)throw Fault("unexpected native USB configuration");control_write(0,9,1);if(u_.state_!=0x30||(u_.pipes_[3].cfg&0xc01f)!=0x4012||(u_.pipes_[4].cfg&0xc01f)!=0x4001||u_.pipes_[3].maxp!=64||u_.pipes_[4].maxp!=64)throw Fault("unexpected native USB endpoint mapping");control_write(0x41,1,0);send(p7(5,0));expect(6);u_.active_=true;}
-void UsbHost::send(std::span<const u8> b,unsigned delay){while(!b.empty()){auto n=std::min<std::size_t>(64,b.size());bool done=false;for(unsigned i=0;i<200;++i){try{u_.bulk_out(1,b.first(n));done=true;break;}catch(const UsbNak&){run(20000);}}if(!done)throw Fault("Protocol 7 OUT timeout");b=b.subspan(n);if(delay)run(delay);}}
-std::vector<u8> UsbHost::packet(unsigned poll){for(unsigned left=0;left<80'000'000;left+=poll){try{auto b=u_.take_in(3);if(!b.empty())return b;}catch(const UsbNak&){}run(poll);}throw Fault("Protocol 7 IN timeout");}
-std::vector<u8> UsbHost::frame(unsigned poll){auto b=packet(poll);auto fill=[&](std::size_t n){while(b.size()<n){auto p=packet(poll);b.insert(b.end(),p.begin(),p.end());if(b.size()>1034)throw Fault("Protocol 7 frame too long");}};fill(4);std::size_t n=6;if(b[3]=='1'){fill(8);auto d=parsehex(std::span<const u8>(b).subspan(4,4));if(d>1024)throw Fault("Protocol 7 extended frame too long");n=10+d;}else if(b[3]!='0')throw Fault("invalid Protocol 7 extended flag");fill(n);if(b.size()!=n)throw Fault("Protocol 7 frame length mismatch");u8 sum=u8(parsehex(std::span<const u8>(b).last(2)));for(std::size_t i=1;i<n-2;++i)sum+=b[i];if(sum)throw Fault("Protocol 7 checksum mismatch");return b;}
-void UsbHost::expect(u8 kind,u8 sub){if(frame()!=p7(kind,sub))throw Fault("unexpected Protocol 7 acknowledgement");}
-void UsbHost::require_active(){if(!u_.active_)throw Fault("Protocol 7 session inactive");}
-void UsbHost::mkdir(const std::string& dir){require_active();if(!part(dir,8))throw Fault("invalid guest directory");try{send(storage_cmd(0x40,dir,""));expect(6);}catch(...){u_.active_=false;throw;}}
-void UsbHost::put(const std::string& path,std::span<const u8> data){require_active();auto [dir,name]=path_parts(path);if(data.empty()||data.size()>file_limit)throw Fault("invalid Protocol 7 file size");try{send(storage_cmd(0x45,dir,name,u32(data.size()),1));expect(6);unsigned count=unsigned((data.size()+255)/256);for(unsigned i=0;i<count;++i){auto prefix=hexnum(count,4)+hexnum(i+1,4);Bytes d(prefix.begin(),prefix.end());auto chunk=data.subspan(i*256,std::min<std::size_t>(256,data.size()-i*256));d.insert(d.end(),chunk.begin(),chunk.end());send(p7(2,0x45,d));expect(6);}}catch(...){u_.active_=false;throw;}}
-std::vector<u8> UsbHost::get(const std::string& path){require_active();auto [dir,name]=path_parts(path);try{send(storage_cmd(0x44,dir,name));expect(6);send(p7(3,0));auto b=frame();type(b,1,0x45);auto p=decode(b);auto meta=metadata(p);if(meta.directory!=dir||meta.name!=name||!meta.size||meta.size>file_limit)throw Fault("unexpected Protocol 7 file metadata");send(p7(6,0));Bytes out;u32 total=0;for(u32 seq=1;;++seq){b=frame();type(b,2,0x45);p=decode(b);if(p.size()<9||p.size()>264)throw Fault("invalid Protocol 7 data length");auto count=parsehex(std::span<const u8>(p).first(4)),index=parsehex(std::span<const u8>(p).subspan(4,4));if(seq==1)total=count;if(!count||count!=total||count>meta.size||seq>count||index!=seq||out.size()+p.size()-8>meta.size)throw Fault("invalid Protocol 7 packet sequence");out.insert(out.end(),p.begin()+8,p.end());send(p7(6,0));if(seq==total)break;}if(out.size()!=meta.size)throw Fault("Protocol 7 total size mismatch");expect(3);return out;}catch(...){u_.active_=false;throw;}}
-std::vector<UsbEntry> UsbHost::list(){require_active();try{send(storage_cmd(0x4d,"",""));expect(6);send(p7(3,0));std::vector<UsbEntry> result;std::set<std::pair<std::string,std::string>> seen;for(unsigned i=0;i<4096;++i){auto b=frame();if(b==p7(3,0))return result;type(b,1,0x4e);auto entry=metadata(decode(b));if(!seen.emplace(entry.directory,entry.name).second)throw Fault("duplicate Protocol 7 listing entry");result.push_back(std::move(entry));send(p7(6,0));}throw Fault("Protocol 7 listing exceeds bound");}catch(...){u_.active_=false;throw;}}
-u32 UsbHost::free_bytes(){require_active();try{send(storage_cmd(0x4b,"",""));expect(6);send(p7(3,0));auto b=frame();type(b,1,0x4c);auto entry=metadata(decode(b));if(!entry.name.empty()||!entry.directory.empty())throw Fault("invalid capacity metadata");send(p7(6,0));expect(3);return entry.size;}catch(...){u_.active_=false;throw;}}
+u32 parsehex(std::span<const u8> b) {
+    if (b.empty() || b.size() > 8)
+        throw Fault("invalid Protocol 7 hex length");
+    u32 v = 0;
+    for (u8 c : b) {
+        unsigned d;
+        if (c >= '0' && c <= '9')
+            d = c - '0';
+        else if (c >= 'A' && c <= 'F')
+            d = c - 'A' + 10;
+        else if (c >= 'a' && c <= 'f')
+            d = c - 'a' + 10;
+        else
+            throw Fault("invalid Protocol 7 hex digit");
+        v = (v << 4) | d;
+    }
+    return v;
+}
+std::span<const u8> view(const std::string& s) {
+    return {reinterpret_cast<const u8*>(s.data()), s.size()};
+}
+std::string text(std::span<const u8> b) {
+    return {b.begin(), b.end()};
+}
+Bytes p7(u8 kind, u8 sub, std::span<const u8> data = {}) {
+    Bytes b{kind};
+    auto s = hexnum(sub, 2);
+    b.insert(b.end(), s.begin(), s.end());
+    if (data.empty())
+        b.push_back('0');
+    else {
+        Bytes enc;
+        for (u8 v : data) {
+            if (v < 32) {
+                enc.push_back(0x5c);
+                enc.push_back(v + 32);
+            } else {
+                enc.push_back(v);
+                if (v == 0x5c)
+                    enc.push_back(v);
+            }
+        }
+        if (enc.size() > 1024)
+            throw Fault("Protocol 7 extended payload exceeds bound");
+        auto len = "1" + hexnum(u32(enc.size()), 4);
+        b.insert(b.end(), len.begin(), len.end());
+        b.insert(b.end(), enc.begin(), enc.end());
+    }
+    u8 sum = 0;
+    for (std::size_t i = 1; i < b.size(); ++i)
+        sum += b[i];
+    auto cs = hexnum(u8(0 - sum), 2);
+    b.insert(b.end(), cs.begin(), cs.end());
+    return b;
+}
+Bytes decode(std::span<const u8> b) {
+    if (b.size() < 10 || b[3] != '1')
+        throw Fault("expected Protocol 7 extended frame");
+    Bytes out;
+    for (std::size_t i = 8; i < b.size() - 2; ++i) {
+        u8 v = b[i];
+        if (v == 0x5c) {
+            if (++i >= b.size() - 2)
+                throw Fault("truncated Protocol 7 escape");
+            v = b[i];
+            if (v != 0x5c) {
+                if (v < 32 || v >= 64)
+                    throw Fault("invalid Protocol 7 escape");
+                v -= 32;
+            }
+        }
+        out.push_back(v);
+    }
+    return out;
+}
+Bytes storage_cmd(u8 sub, const std::string& dir, const std::string& name, u32 size = 0,
+                  unsigned ow = 0) {
+    auto s = hexnum(ow, 2) + "00" + hexnum(size, 8) + hexnum(u32(dir.size()), 2) +
+             hexnum(u32(name.size()), 2) + "00000400" + dir + name + "fls0";
+    return p7(1, sub, view(s));
+}
+bool part(std::string_view s, unsigned max) {
+    return !s.empty() && s.size() <= max && std::all_of(s.begin(), s.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+std::pair<std::string, std::string> path_parts(const std::string& path) {
+    auto slash = path.find('/');
+    std::string dir = slash == std::string::npos ? "" : path.substr(0, slash),
+                name = slash == std::string::npos ? path : path.substr(slash + 1);
+    auto dot = name.find('.');
+    if ((slash != std::string::npos && !part(dir, 8)) || dot == std::string::npos ||
+        !part(std::string_view(name).substr(0, dot), 8) ||
+        !part(std::string_view(name).substr(dot + 1), 3))
+        throw Fault("expected uppercase guest 8.3 path (one optional directory)");
+    return {dir, name};
+}
+std::string escaped(std::span<const u8> b) {
+    std::string s;
+    for (u8 c : b) {
+        if (c < 32 || c > 126 || c == '%' || c == '/' || c == '\\' || c == ':')
+            s += "%" + hexnum(c, 2);
+        else
+            s += char(c);
+    }
+    return s;
+}
+UsbEntry metadata(std::span<const u8> b) {
+    if (b.size() < 28)
+        throw Fault("short Protocol 7 metadata");
+    unsigned d = parsehex(b.subspan(12, 2)), n = parsehex(b.subspan(14, 2));
+    if (text(b.subspan(16, 8)) != "00000400" || b.size() != 28 + d + n || text(b.last(4)) != "fls0")
+        throw Fault("unexpected Protocol 7 metadata");
+    return {escaped(b.subspan(24, d)), escaped(b.subspan(24 + d, n)), parsehex(b.subspan(4, 8))};
+}
+void type(std::span<const u8> b, u8 kind, u8 sub) {
+    if (b.size() < 6 || b[0] != kind || parsehex(b.subspan(1, 2)) != sub)
+        throw Fault("unexpected Protocol 7 type/subtype");
+}
+} // namespace
+void UsbHost::run(u64 cycles) {
+    m_.run(cycles);
+    if (m_.at_breakpoint() || m_.cpu.illegal)
+        throw Fault("guest stopped or illegal opcode during USB transfer");
+}
+std::vector<u8> UsbHost::control_read(u8 req, u16 value, u16 length) {
+    u_.setup(0x80, req, value, 0, length);
+    run(2'000'000);
+    auto b = u_.take_in(0);
+    run(500'000);
+    u_.control_read_status();
+    run(500'000);
+    u_.finish_read_status();
+    return b;
+}
+void UsbHost::control_write(u8 bm, u8 req, u16 value) {
+    u_.setup(bm, req, value, 0, 0);
+    run(1'000'000);
+    u_.control_write_status();
+    run(1'000'000);
+}
+void UsbHost::enumerate() {
+    if (u_.active_)
+        throw Fault("Protocol 7 already active");
+    u_.reset_bus();
+    run(2'000'000);
+    auto dev = control_read(6, 0x100, 18);
+    const Bytes expected_dev = {18, 1, 1, 1, 0, 0, 0, 64, 0xcf, 7, 1, 0x61, 0, 1, 1, 2, 0, 1};
+    if (dev != expected_dev)
+        throw Fault("unexpected native USB descriptor");
+    control_write(0, 5, 7);
+    auto config = control_read(6, 0x200, 64);
+    const Bytes expected_config = {9, 2,    39, 0,    1, 1, 0, 0xc0, 0x32, 9,    4, 0, 0,
+                                   3, 0xff, 0,  0xff, 0, 7, 5, 0x82, 2,    0x40, 0, 0, 7,
+                                   5, 1,    2,  0x40, 0, 0, 7, 5,    0x83, 3,    8, 0, 2};
+    if (config != expected_config)
+        throw Fault("unexpected native USB configuration");
+    control_write(0, 9, 1);
+    if (u_.state_ != 0x30 || (u_.pipes_[3].cfg & 0xc01f) != 0x4012 ||
+        (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)
+        throw Fault("unexpected native USB endpoint mapping");
+    control_write(0x41, 1, 0);
+    send(p7(5, 0));
+    expect(6);
+    u_.active_ = true;
+}
+void UsbHost::send(std::span<const u8> b, unsigned delay) {
+    while (!b.empty()) {
+        auto n = std::min<std::size_t>(64, b.size());
+        bool done = false;
+        for (unsigned i = 0; i < 200; ++i) {
+            try {
+                u_.bulk_out(1, b.first(n));
+                done = true;
+                break;
+            } catch (const UsbNak&) {
+                run(20000);
+            }
+        }
+        if (!done)
+            throw Fault("Protocol 7 OUT timeout");
+        b = b.subspan(n);
+        if (delay)
+            run(delay);
+    }
+}
+std::vector<u8> UsbHost::packet(unsigned poll) {
+    for (unsigned left = 0; left < 80'000'000; left += poll) {
+        try {
+            auto b = u_.take_in(3);
+            if (!b.empty())
+                return b;
+        } catch (const UsbNak&) {
+        }
+        run(poll);
+    }
+    throw Fault("Protocol 7 IN timeout");
+}
+std::vector<u8> UsbHost::frame(unsigned poll) {
+    auto b = packet(poll);
+    auto fill = [&](std::size_t n) {
+        while (b.size() < n) {
+            auto p = packet(poll);
+            b.insert(b.end(), p.begin(), p.end());
+            if (b.size() > 1034)
+                throw Fault("Protocol 7 frame too long");
+        }
+    };
+    fill(4);
+    std::size_t n = 6;
+    if (b[3] == '1') {
+        fill(8);
+        auto d = parsehex(std::span<const u8>(b).subspan(4, 4));
+        if (d > 1024)
+            throw Fault("Protocol 7 extended frame too long");
+        n = 10 + d;
+    } else if (b[3] != '0')
+        throw Fault("invalid Protocol 7 extended flag");
+    fill(n);
+    if (b.size() != n)
+        throw Fault("Protocol 7 frame length mismatch");
+    u8 sum = u8(parsehex(std::span<const u8>(b).last(2)));
+    for (std::size_t i = 1; i < n - 2; ++i)
+        sum += b[i];
+    if (sum)
+        throw Fault("Protocol 7 checksum mismatch");
+    return b;
+}
+void UsbHost::expect(u8 kind, u8 sub) {
+    if (frame() != p7(kind, sub))
+        throw Fault("unexpected Protocol 7 acknowledgement");
+}
+void UsbHost::require_active() {
+    if (!u_.active_)
+        throw Fault("Protocol 7 session inactive");
+}
+void UsbHost::mkdir(const std::string& dir) {
+    require_active();
+    if (!part(dir, 8))
+        throw Fault("invalid guest directory");
+    try {
+        send(storage_cmd(0x40, dir, ""));
+        expect(6);
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
+void UsbHost::put(const std::string& path, std::span<const u8> data) {
+    require_active();
+    auto [dir, name] = path_parts(path);
+    if (data.empty() || data.size() > file_limit)
+        throw Fault("invalid Protocol 7 file size");
+    try {
+        send(storage_cmd(0x45, dir, name, u32(data.size()), 1));
+        expect(6);
+        unsigned count = unsigned((data.size() + 255) / 256);
+        for (unsigned i = 0; i < count; ++i) {
+            auto prefix = hexnum(count, 4) + hexnum(i + 1, 4);
+            Bytes d(prefix.begin(), prefix.end());
+            auto chunk = data.subspan(i * 256, std::min<std::size_t>(256, data.size() - i * 256));
+            d.insert(d.end(), chunk.begin(), chunk.end());
+            send(p7(2, 0x45, d));
+            expect(6);
+        }
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
+std::vector<u8> UsbHost::get(const std::string& path) {
+    require_active();
+    auto [dir, name] = path_parts(path);
+    try {
+        send(storage_cmd(0x44, dir, name));
+        expect(6);
+        send(p7(3, 0));
+        auto b = frame();
+        type(b, 1, 0x45);
+        auto p = decode(b);
+        auto meta = metadata(p);
+        if (meta.directory != dir || meta.name != name || !meta.size || meta.size > file_limit)
+            throw Fault("unexpected Protocol 7 file metadata");
+        send(p7(6, 0));
+        Bytes out;
+        u32 total = 0;
+        for (u32 seq = 1;; ++seq) {
+            b = frame();
+            type(b, 2, 0x45);
+            p = decode(b);
+            if (p.size() < 9 || p.size() > 264)
+                throw Fault("invalid Protocol 7 data length");
+            auto count = parsehex(std::span<const u8>(p).first(4)),
+                 index = parsehex(std::span<const u8>(p).subspan(4, 4));
+            if (seq == 1)
+                total = count;
+            if (!count || count != total || count > meta.size || seq > count || index != seq ||
+                out.size() + p.size() - 8 > meta.size)
+                throw Fault("invalid Protocol 7 packet sequence");
+            out.insert(out.end(), p.begin() + 8, p.end());
+            send(p7(6, 0));
+            if (seq == total)
+                break;
+        }
+        if (out.size() != meta.size)
+            throw Fault("Protocol 7 total size mismatch");
+        expect(3);
+        return out;
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
+std::vector<UsbEntry> UsbHost::list() {
+    require_active();
+    try {
+        send(storage_cmd(0x4d, "", ""));
+        expect(6);
+        send(p7(3, 0));
+        std::vector<UsbEntry> result;
+        std::set<std::pair<std::string, std::string>> seen;
+        for (unsigned i = 0; i < 4096; ++i) {
+            auto b = frame();
+            if (b == p7(3, 0))
+                return result;
+            type(b, 1, 0x4e);
+            auto entry = metadata(decode(b));
+            if (!seen.emplace(entry.directory, entry.name).second)
+                throw Fault("duplicate Protocol 7 listing entry");
+            result.push_back(std::move(entry));
+            send(p7(6, 0));
+        }
+        throw Fault("Protocol 7 listing exceeds bound");
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
+u32 UsbHost::free_bytes() {
+    require_active();
+    try {
+        send(storage_cmd(0x4b, "", ""));
+        expect(6);
+        send(p7(3, 0));
+        auto b = frame();
+        type(b, 1, 0x4c);
+        auto entry = metadata(decode(b));
+        if (!entry.name.empty() || !entry.directory.empty())
+            throw Fault("invalid capacity metadata");
+        send(p7(6, 0));
+        expect(3);
+        return entry.size;
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
 std::string UsbHost::recovery_protocol() {
     require_active();
     try {
@@ -46,11 +387,21 @@ std::string UsbHost::recovery_protocol() {
             parsehex(std::span<const u8>(reply).subspan(4, 4)) != 164)
             throw Fault("unexpected Bootcode information framing");
         auto version = text(std::span<const u8>(reply).subspan(136, 4));
-        if (version != "7.00") throw Fault("unsupported Bootcode protocol version");
+        if (version != "7.00")
+            throw Fault("unsupported Bootcode protocol version");
         send(p7(6, 0));
         run(1'000'000);
         return version;
-    } catch (...) { u_.active_ = false; throw; }
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
 }
-void UsbHost::end(){require_active();u_.active_=false;send(p7(0x18,0),0);if(frame(100)!=p7(6,0))throw Fault("invalid Protocol 7 termination acknowledgement");}
+void UsbHost::end() {
+    require_active();
+    u_.active_ = false;
+    send(p7(0x18, 0), 0);
+    if (frame(100) != p7(6, 0))
+        throw Fault("invalid Protocol 7 termination acknowledgement");
 }
+} // namespace emu98

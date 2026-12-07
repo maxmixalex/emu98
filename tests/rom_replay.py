@@ -81,7 +81,9 @@ def main() -> None:
             require(nor["rejected_commands"] == 1, "Unexpected NOR rejection count")
             require(state["illegal"] == 0, "Unexpected illegal instruction")
             expected_frames = {k: v for k, v in FRAMES.items() if k != "33-roadstar.raw"}
-            print("Roadstar strict mode: KNOWN UNSUPPORTED (same rejection as Go); not counted as pass")
+            print(
+                "Roadstar strict mode: KNOWN UNSUPPORTED (same rejection as Go); not counted as pass"
+            )
         else:
             if result.returncode:
                 raise RuntimeError(result.stderr)
@@ -89,7 +91,7 @@ def main() -> None:
             require(records[-1]["illegal"] == 0, "Unexpected illegal instruction")
         actual = {name: sha(Path(directory) / name) for name in expected_frames}
         for name, expected in expected_frames.items():
-            print(f'{name}: {"PASS" if actual[name] == expected else "FAIL"} {actual[name]}')
+            print(f"{name}: {'PASS' if actual[name] == expected else 'FAIL'} {actual[name]}")
         require(actual == expected_frames, "LCD regression")
         require(sha(rom) == EXPECTED_ROM, "Input flash modified")
         print(
