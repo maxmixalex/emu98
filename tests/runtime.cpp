@@ -33,7 +33,7 @@ void concurrent_clients(const std::vector<u8>& rom) {
     SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
     std::atomic<bool> failed = false;
     std::atomic<unsigned> reads = 0;
-    std::jthread observer([&](std::stop_token stop) {
+    std::jthread observer([&](const std::stop_token& stop) {
         u64 previous = 0;
         while (!stop.stop_requested()) {
             const auto observation = runtime.observation();
