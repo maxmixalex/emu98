@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
   qt-linux:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
-      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
+      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-frontend$" --output-on-failure
 
@@ -40,7 +40,7 @@ jobs:
           cache: true
       - name: Configure and build
         run: |
-          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
+          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -145,7 +145,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev
       - name: Configure strict native build
-        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
+        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting
         run: cmake --build build-quality --target format-check
       - name: Static analysis
@@ -168,7 +168,7 @@ jobs:
         run: >-
           cmake -S . -B build-sanitized -G Ninja
           -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Debug
-          -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON
+          -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
           -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - run: cmake --build build-sanitized --parallel 2

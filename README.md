@@ -124,7 +124,7 @@ cmake --build build-rom --config Release
 ctest --test-dir build-rom -C Release --output-on-failure
 ```
 
-Four synthetic core tests run without a ROM; two opt-in native tests cover Bfile/USB, cold persistence, G1A execution and the intact/damaged/erased OS recovery matrix. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
+Four synthetic core tests and the persistent subprocess CLI regression run without a ROM (the latter requires Python 3.11+, and CI requires it explicitly); two opt-in native tests cover Bfile/USB, cold persistence, G1A execution and the intact/damaged/erased OS recovery matrix. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
 
 This is a particular historical development image, not a claim of general compatibility across all OS builds or calculators.
 

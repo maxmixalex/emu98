@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Exercise the public line protocol as a persistent automation client."""
+
+import json
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import TextIO, cast
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def record(line: str) -> dict[str, object]:
+    result: object = json.loads(line)
+    if not isinstance(result, dict) or not all(isinstance(key, str) for key in result):
+        raise RuntimeError("Expected a JSON object")
+    return cast(dict[str, object], result)
+
+
+def pump(stream: TextIO, messages: queue.Queue[str | None]) -> None:
+    try:
+        for line in stream:
+            messages.put(line)
+    finally:
+        messages.put(None)
+
+
+def receive(messages: queue.Queue[str | None]) -> dict[str, object]:
+    line = messages.get(timeout=10)
+    if line is None:
+        raise RuntimeError("CLI closed stdout before sending a response")
+    return record(line)
+
+
+def send(stream: TextIO, commands: str) -> None:
+    stream.write(commands + "\n")
+    stream.flush()
+
+
+def r0(state: dict[str, object]) -> object:
+    registers = state["registers"]
+    if not isinstance(registers, list) or len(registers) != 16:
+        raise RuntimeError("Expected 16 general-purpose registers")
+    return cast(list[object], registers)[0]
+
+
+def verify_session(executable: Path, rom: Path) -> None:
+    directory = rom.parent
+    with (directory / "stderr.txt").open("w+", encoding="utf-8") as errors:
+        with subprocess.Popen(
+            [str(executable), str(rom), "--replay", "-"],
+            cwd=directory,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            text=True,
+            encoding="utf-8",
+        ) as process:
+            try:
+                if process.stdin is None or process.stdout is None:
+                    raise RuntimeError("Missing subprocess pipes")
+                messages: queue.Queue[str | None] = queue.Queue()
+                reader = threading.Thread(
+                    target=pump,
+                    args=(process.stdout, messages),
+                    daemon=True,
+                )
+                reader.start()
+                send(process.stdin, "status")
+                initial = receive(messages)
+                require(initial["cycles"] == 0 and r0(initial) == 0, "Initial state")
+                send(process.stdin, "wait 2\nstatus")
+                arithmetic = receive(messages)
+                require(arithmetic["cycles"] == 2 and r0(arithmetic) == 5, "Native arithmetic")
+                send(process.stdin, "break 0xa0000004\nwait 10\nstatus")
+                stopped = receive(messages)
+                require(stopped["cycles"] == 2 and stopped["breakpoint"] is True, "Breakpoint")
+                send(process.stdin, "clear-break\nwait 10\nstatus")
+                resumed = receive(messages)
+                require(resumed["cycles"] == 12 and resumed["breakpoint"] is False, "Resume")
+                send(process.stdin, "peek 0xa0000000 4")
+                require(receive(messages)["value"] == 0xE0027003, "Big-endian memory read")
+                send(
+                    process.stdin,
+                    "down EXE\nup EXE\ntap 2\nrelease-all\n"
+                    "frame frame.raw\nshot screen.pbm\nflash-save copy.bin\nstatus",
+                )
+                require(receive(messages)["illegal"] == 0, "Key and export commands")
+                frame = (directory / "frame.raw").read_bytes()
+                require(len(frame) == 1024, "LCD dimensions")
+                require((directory / "screen.pbm").read_bytes() == b"P4\n128 64\n" + frame, "PBM")
+                require((directory / "copy.bin").read_bytes() == rom.read_bytes(), "Flash copy")
+                send(process.stdin, "cold-restart\nstatus")
+                require(receive(messages) == initial, "Deterministic cold restart")
+                send(process.stdin, "wait 2\nstatus")
+                require(receive(messages) == arithmetic, "Deterministic replay")
+                process.stdin.close()
+                require(receive(messages) == arithmetic, "Final state on EOF")
+                require(process.wait(timeout=10) == 0, "Normal process exit")
+                reader.join(timeout=2)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+
+
+def main() -> None:
+    executable = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix="emu98-cli-") as temporary:
+        directory = Path(temporary)
+        rom = directory / "synthetic.bin"
+        image = bytearray(b"\xff" * (4 * 1024 * 1024))
+        # MOV #2,R0; ADD #3,R0; BRA to self; NOP (delay slot).
+        image[:8] = bytes.fromhex("e0027003affe0009")
+        image[0x10000:0x10008] = b"CASIOWIN"
+        rom.write_bytes(image)
+        verify_session(executable, rom)
+        before = (directory / "copy.bin").read_bytes()
+        failure = subprocess.run(
+            [str(executable), str(rom), "--replay", "-"],
+            cwd=directory,
+            input="flash-save copy.bin\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        require(failure.returncode == 1, "Expected command failure")
+        error = record(failure.stderr.strip())
+        require("refusing to overwrite" in str(error["fault"]), "Structured fault")
+        require((directory / "copy.bin").read_bytes() == before, "Output preserved")
+        require(rom.read_bytes() == image, "Input ROM preserved")
+    print("Persistent CLI session, deterministic replay and refusal boundaries passed")
+
+
+if __name__ == "__main__":
+    main()
