@@ -22,26 +22,46 @@ Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
 Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
-File → Import calculator files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
+File → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
 each, on the previously validated 2.05 Bfile ABI. It verifies a disposable
 flash copy and cold-restarts the result only on success. It cannot overwrite
 existing guest files, does not retain volatile RAM on success, and refuses
-unrecognized OS images. The first implementation runs the bounded import
-synchronously; the emulation timer is paused. No G1M support is claimed.
+unrecognized OS images. Import runs on the dedicated session thread while the
+guest is paused. No G1M support is claimed.
 Export virtual flash writes a new file only, never overwrites. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
 screenshots and clipboard copies are the actual 128×64 pixel image.
 
-The Qt and CLI frontends share the new C++ Session lifecycle. This is the first
-0.2 checkpoint, not a release. Execution remains cooperatively scheduled on
-the Qt event loop; USB/SD-attached save states, independently threaded sessions,
-profile expansion, virtual USB file manager, complete ISA disassembler and structured
-Agent protocol are not yet implemented. The legacy replay protocol remains
-compatible. Public CI uses a synthetic ROM and verifies real widget events
-and read-only inspector behavior; owned ROM regression remains local.
+The Qt and CLI frontends share the C++ Session lifecycle. This is a development
+checkpoint, not a release. The local JSON Lines protocol is documented in
+[Agent API](agent-api.md). USB/SD-attached save states, additional machine profiles,
+watchpoints and complete ISA disassembly remain outstanding. The legacy replay
+protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
+remains local.
 
 ## Save states and drag-and-drop
 
 See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
 keyboard release, and desktop/CLI workflow. Drop local backups, state files or supported
 native resource batches onto the window. The original flash file stays read-only.
+
+## Desktop runtime and storage (0.2 development)
+
+Each window now owns a `SessionRuntime`. A single native thread serializes machine
+execution and commands between bounded model-cycle slices. The GUI paints copied
+LCD/register/breakpoint observations, not live machine pointers. Pause is a
+barrier; input, debugger commands, snapshots and flash replacement use the same
+owner queue. Speed is a wall-clock pacing target and excessive catch-up debt is
+not accumulated. CLI replay still runs deterministically without this runtime.
+
+File → Storage lists persisted virtual Flash files and free capacity. Browse and
+export use native Protocol 7 on a separate, disposable machine; neither the
+original ROM nor the current session's CPU, RAM or Flash is modified. Only the
+validated 2.05 firmware and the bounded uppercase 8.3 path subset (one optional
+folder, nonempty files up to 768 KiB) are supported for export. Other entries can
+be displayed but cannot be exported. Import remains the bounded Bfile path and
+cold-restarts on success. Storage browsing/export and import execute on the owner
+thread while the GUI event loop stays responsive; controls that would conflict
+with a transaction are disabled until it finishes. A short synchronous command
+may still wait for the current execution slice. Large snapshot serialization,
+ROM opening and host file I/O are not yet fully asynchronous.

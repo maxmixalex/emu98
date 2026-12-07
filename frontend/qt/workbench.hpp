@@ -1,5 +1,5 @@
 #pragma once
-#include "emu98/session.hpp"
+#include "emu98/runtime.hpp"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -39,8 +39,16 @@ class CalculatorWindow final : public QMainWindow {
     // Shared by dialogs and the offscreen integration test; requires paused execution.
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
-    Machine& machine() {
-        return session_.machine();
+    RuntimeObservation observation() const {
+        return runtime_.observation();
+    }
+    // Offscreen test injection only, serialized on the owner thread.
+    template <class F> auto test_machine(F&& fn) -> std::invoke_result_t<F, Machine&> {
+        if (!test_mode_ || observation().running)
+            throw Fault("Test access requires a paused test window");
+        return runtime_.call([operation = std::forward<F>(fn)](Session& session) mutable {
+            return std::invoke(operation, session.machine());
+        });
     }
     const QImage& rendered() const;
     void advance(u64 cycles);
@@ -57,7 +65,7 @@ class CalculatorWindow final : public QMainWindow {
     void dropEvent(QDropEvent* event) override;
 
   private:
-    Session session_;
+    SessionRuntime runtime_;
     QString source_;
     bool test_mode_ = false;
     Screen* screen_ = nullptr;
@@ -69,6 +77,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
     QAction* import_action_ = nullptr;
+    QAction* storage_action_ = nullptr;
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
     QAction* copy_action_ = nullptr;
@@ -96,11 +105,15 @@ class CalculatorWindow final : public QMainWindow {
     QSpinBox* memory_count_ = nullptr;
     QMetaObject::Connection focus_connection_;
     QTimer timer_;
-    QElapsedTimer wall_clock_;
-    QElapsedTimer sample_clock_;
     QElapsedTimer inspector_clock_;
-    u64 sample_cycles_ = 0;
-    double measured_rate_ = 0;
+    std::string reported_fault_;
+    bool shown_running_ = false, shown_breakpoint_ = false;
+    bool storage_dialog_active_ = false;
+    std::optional<std::future<void>> import_future_;
+    bool resume_after_import_ = false;
+    void finish_import();
+    void set_busy(bool busy);
+    void browse_storage();
     std::map<int, std::string> keyboard_down_;
     std::map<std::string, unsigned> held_;
 

@@ -9,31 +9,9 @@
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr u64 never = std::numeric_limits<u64>::max();
 constexpr u64 scan_period = 30'000'000 / 33;
 constexpr u32 mask(unsigned n) {
     return n == 4 ? 0xffffffffu : (1u << (8 * n)) - 1;
-}
-void width(unsigned n) {
-    if (n != 1 && n != 2 && n != 4)
-        throw Fault("invalid bus width");
-}
-bool inside(u32 a, u32 base, std::size_t size, unsigned n = 1) {
-    return a >= base && u64(a - base) + n <= size;
-}
-u32 get(std::span<const u8> b, u32 off, unsigned n) {
-    if (u64(off) + n > b.size())
-        throw Fault("array read outside mapped region");
-    u32 v = 0;
-    for (unsigned i = 0; i < n; ++i)
-        v = (v << 8) | b[off + i];
-    return v;
-}
-void put(std::span<u8> b, u32 off, unsigned n, u32 v) {
-    if (u64(off) + n > b.size())
-        throw Fault("array write outside mapped region");
-    for (unsigned i = 0; i < n; ++i)
-        b[off + i] = u8(v >> (8 * (n - i - 1)));
 }
 u32 pagemask(const TlbEntry& e) {
     constexpr u32 masks[] = {0x3ff, 0xfff, 0xffff, 0xfffff};
@@ -68,9 +46,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     : Machine(rom, strict, std::move(nor), false, profile_id) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, std::string_view profile_id)
-    : profile(find_profile(profile_id)), flash_(rom.begin(), rom.end()), ram_(profile.ram_bytes),
-      ilram_(profile.ilram_bytes), ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes),
-      strict_(strict) {
+    : profile(find_profile(profile_id)), memory_(rom, profile), strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile");
     if (nor)
@@ -177,70 +153,33 @@ void Machine::load_tlb() {
     e = {h & 0xfffffc00, h & 255, reg(0xff000004) & 0x1ffffdff, reg(0xff000034)};
 }
 u32 Machine::peek(u32 a, unsigned n) const {
-    width(n);
-    u32 p = a & 0x1fffffff;
-    if (inside(a, 0xfd800000, 0x10000, n))
-        return get(ilram_, (a - 0xfd800000) & 0x3fff, n);
-    if (inside(a, 0xe5000000, xyram_.size(), n))
-        return get(xyram_, a - 0xe5000000, n);
-    if (inside(a, 0xfe200000, ocram_.size(), n))
-        return get(ocram_, a - 0xfe200000, n);
-    if (a < 0xe0000000 && inside(p, profile.ram_base, ram_.size(), n))
-        return get(ram_, p - profile.ram_base, n);
-    if (a < 0xe0000000 && inside(p, 0, flash_.size(), n))
-        return get(flash_, p, n);
+    if (const auto value = memory_.peek(a, n))
+        return *value;
     throw Fault("peek supports mapped array memory only: " + hex(a));
 }
 u32 Machine::read(u32 a, unsigned n) {
-    width(n);
+    MemoryBus::check_width(n);
     a = translate(a, false);
-    u32 p = a & 0x1fffffff;
-    if (a >= 0xe0000000) {
-        if (inside(a, 0xfd800000, 0x10000, n))
-            return get(ilram_, (a - 0xfd800000) & 0x3fff, n);
-        if (inside(a, 0xe5000000, xyram_.size(), n))
-            return get(xyram_, a - 0xe5000000, n);
-        if (inside(a, 0xfe200000, ocram_.size(), n))
-            return get(ocram_, a - 0xfe200000, n);
+    if (const auto value = memory_.read_ram(a, n))
+        return *value;
+    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000))
         return read_mmio(a, n);
-    }
-    if (inside(p, profile.ram_base, ram_.size(), n))
-        return get(ram_, p - profile.ram_base, n);
-    if (a >= 0xa4000000 && a < 0xc0000000)
-        return read_mmio(a, n);
+    const auto p = MemoryBus::physical(a);
     if (p < 0x08000000)
         return flash_read(p, n);
     throw Fault("unmapped memory read: " + hex(a));
 }
 void Machine::write(u32 a, unsigned n, u32 v) {
-    width(n);
+    MemoryBus::check_width(n);
     v &= mask(n);
     a = translate(a, true);
-    u32 p = a & 0x1fffffff;
-    if (a >= 0xe0000000) {
-        if (inside(a, 0xfd800000, 0x10000, n)) {
-            put(ilram_, (a - 0xfd800000) & 0x3fff, n, v);
-            return;
-        }
-        if (inside(a, 0xe5000000, xyram_.size(), n)) {
-            put(xyram_, a - 0xe5000000, n, v);
-            return;
-        }
-        if (inside(a, 0xfe200000, ocram_.size(), n)) {
-            put(ocram_, a - 0xfe200000, n, v);
-            return;
-        }
+    if (memory_.write_ram(a, n, v))
+        return;
+    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
         write_mmio(a, n, v);
         return;
     }
-    if (inside(p, profile.ram_base, ram_.size(), n)) {
-        put(ram_, p - profile.ram_base, n, v);
-        return;
-    }
-    if (a >= 0xa4000000 && a < 0xc0000000) {
-        write_mmio(a, n, v);
-        return;
-    }
+    const auto p = MemoryBus::physical(a);
     if (p < 0x08000000) {
         flash_write(p, n, v);
         return;
@@ -255,37 +194,35 @@ u16 Machine::fetch(u32 a) {
     }
     if (!mmu_at_ && a < 0xa4000000) {
         const auto p = a & 0x1fffffff;
-        if (p + 2 <= flash_.size())
+        if (p + 2 <= memory_.flash_.size())
             return timed_nor_ ? u16(flash_read(p, 2, true))
-                              : u16((u16(flash_[p]) << 8) | flash_[p + 1]);
-        if (inside(p, profile.ram_base, ram_.size(), 2)) {
-            auto i = p - profile.ram_base;
-            return u16((u16(ram_[i]) << 8) | ram_[i + 1]);
-        }
+                              : u16((u16(memory_.flash_[p]) << 8) | memory_.flash_[p + 1]);
+        if (const auto value = memory_.fetch_ram(p))
+            return *value;
     }
     return u16(read(a, 2));
 }
 u32 Machine::flash_read(u32 a, unsigned n, bool) {
-    if (u64(a) + n > flash_.size())
+    if (u64(a) + n > memory_.flash_.size())
         return mask(n);
     if (timed_nor_)
-        return timed_nor_->read(flash_, a, n, cpu.cycles);
+        return timed_nor_->read(memory_.flash_, a, n, cpu.cycles);
     if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == erase_sector_) {
         --erase_reads_;
         erase_toggle_ ^= 0x44;
         return (8 | erase_toggle_) * (0x01010101u >> ((4 - n) * 8));
     }
-    return get(flash_, a, n);
+    return MemoryBus::read_be(std::span<const u8>(memory_.flash_).subspan(a, n));
 }
 void Machine::flash_program(u32 a, unsigned n, u32 v) {
-    if (u64(a) + n > flash_.size())
+    if (u64(a) + n > memory_.flash_.size())
         return;
     for (unsigned i = 0; i < n; ++i)
-        flash_[a + i] &= u8(v >> (8 * (n - i - 1)));
+        memory_.flash_[a + i] &= u8(v >> (8 * (n - i - 1)));
 }
 void Machine::flash_write(u32 a, unsigned n, u32 v) {
     if (timed_nor_) {
-        timed_nor_->write(flash_, a, n, v, cpu.cycles);
+        timed_nor_->write(memory_.flash_, a, n, v, cpu.cycles);
         dirty_ = true;
         return;
     }
@@ -323,12 +260,12 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
     case Nor::erase3:
         if (cmd == 0x30) {
             erase_sector_ = a & ~(profile.sector_bytes - 1);
-            if (u64(erase_sector_) + profile.sector_bytes <= flash_.size()) {
-                std::fill_n(flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
+            if (u64(erase_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
+                std::fill_n(memory_.flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
                 erase_reads_ = 4;
             }
         } else if (off == 0xaaa && cmd == 0x10)
-            std::fill(flash_.begin(), flash_.end(), u8{0xff});
+            std::fill(memory_.flash_.begin(), memory_.flash_.end(), u8{0xff});
         nor_ = Nor::idle;
         break;
     case Nor::buffer_count:
@@ -491,92 +428,6 @@ void Machine::drive_keys() {
         key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, true);
         tap_release_ = cpu.cycles + 3 * scan_period;
     }
-}
-u64 Machine::rtc_period() const {
-    constexpr unsigned div[] = {0, 256, 64, 16, 4, 2, 1};
-    unsigned p = (rtc2_ >> 4) & 7;
-    return p == 7 ? 2 * profile.model_ips : p ? profile.model_ips / div[p] : 0;
-}
-void Machine::tick() {
-    if (timed_nor_)
-        timed_nor_->advance(flash_, cpu.cycles);
-    tick_timers();
-    scan_keys();
-    if (usb_)
-        sync_usb_irq();
-    if (cpu.sleeping && (reg(0xa4150020) & 0x20) && (key_flags_ & 8))
-        cpu.sleeping = false;
-    if (rtc_period() && cpu.cycles >= rtc_next_) {
-        rtc_next_ += rtc_period();
-        rtc2_ |= 0x80;
-        request_irq(0xaa0, 9);
-    }
-    if (!adc_mode_) {
-        if (cpu.cycles >= timer_next_) {
-            timer_next_ = cpu.cycles + 30000;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
-        }
-    } else {
-        if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
-            adc_sw_ = false;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
-        }
-        if (adc_armed_ && cpu.idle >= adc_done_) {
-            adc_armed_ = false;
-            regs_[0xa461008c] &= ~0x8000;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
-        }
-    }
-}
-u64 Machine::next_event() const {
-    u64 d = std::min(scan_next_, next_timer_event());
-    if (timed_nor_)
-        d = std::min(d, timed_nor_->deadline());
-    if (rtc_period())
-        d = std::min(d, rtc_next_);
-    if (!adc_mode_)
-        d = std::min(d, timer_next_);
-    if (adc_sw_)
-        d = std::min(d, adc_sw_done_);
-    if (adc_armed_ && cpu.sleeping)
-        d = std::min(d, cpu.cycles + (adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0));
-    if (tap_active_)
-        d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
-    else if (!tap_queue_.empty())
-        d = std::min(d, tap_next_ ? tap_next_ - 1 : 0);
-    for (auto [k, t] : key_release_at_)
-        d = std::min(d, t);
-    return d;
-}
-void Machine::run(u64 n) {
-    if (n > never - cpu.cycles)
-        throw Fault("cycle overflow");
-    const auto end = cpu.cycles + n;
-    dirty_ = true;
-    while (cpu.cycles < end && !at_breakpoint()) {
-        if (dirty_ || cpu.cycles >= next_event()) {
-            dirty_ = false;
-            tick();
-            step();
-            drive_keys();
-            continue;
-        }
-        auto stop = std::min(end, next_event());
-        if (cpu.sleeping && pending_.empty()) {
-            cpu.idle += stop - cpu.cycles;
-            cpu.cycles = stop;
-            continue;
-        }
-        while (cpu.cycles < stop && !dirty_ && !cpu.sleeping && !at_breakpoint())
-            step();
-        if (cpu.sleeping && !pending_.empty())
-            step();
-    }
-    if (timed_nor_)
-        timed_nor_->advance(flash_, cpu.cycles);
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
     const auto a = mmio_alias(raw);
@@ -1012,16 +863,16 @@ std::optional<NorStatus> Machine::nor_status() const {
 std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     std::optional<NorProfile> profile_copy;
     if (timed_nor_) {
-        timed_nor_->advance(flash_, cpu.cycles);
+        timed_nor_->advance(memory_.flash_, cpu.cycles);
         if (cut)
-            timed_nor_->cut(flash_, cpu.cycles, *cut);
+            timed_nor_->cut(memory_.flash_, cpu.cycles, *cut);
         else if (timed_nor_->status(cpu.cycles).busy)
             throw Fault("cold restart requires explicit busy NOR cut outcome");
         profile_copy = timed_nor_->profile();
     } else if (cut)
         throw Fault("power cut requires timed NOR");
     auto fresh = std::unique_ptr<Machine>(
-        new Machine(flash_, strict_, std::move(profile_copy), true, profile.id));
+        new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_)
         fresh->attach_sd(sd_->image());
     fresh->gpio_keys_ = gpio_keys_;

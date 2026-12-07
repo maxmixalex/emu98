@@ -231,10 +231,10 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     a(c.pc, c.sr, c.pr, c.gbr, c.vbr, c.ssr, c.spc, c.sgr, c.dbr, c.mach, c.macl, c.fpul, c.fpscr,
       c.cycles, c.idle, c.interrupts, c.exceptions, c.illegal, c.last_exception, c.sleeping,
       c.reservation);
-    a.bytes(m.ram_);
-    a.bytes(m.ilram_);
-    a.bytes(m.ocram_);
-    a.bytes(m.xyram_);
+    a.bytes(m.memory_.ram_);
+    a.bytes(m.memory_.ilram_);
+    a.bytes(m.memory_.ocram_);
+    a.bytes(m.memory_.xyram_);
     a.bytes(m.lcd);
     a(m.lcd_writes, m.lcd_generation, m.gpio_keys_, m.audit_boot_, m.boot_fetches_);
     optional(a, m.boot_outside_, [](auto& ar, auto& value) { ar(value); });
@@ -287,7 +287,7 @@ void SnapshotCodec::validate(const Machine& m) {
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
             "Invalid snapshot CPU or controller state");
     require(u8(m.nor_) <= u8(Machine::Nor::buffer_confirm) && m.buffer_left_ <= 65536 &&
-                m.erase_reads_ <= 4 && (!m.erase_reads_ || m.erase_sector_ < m.flash_.size()) &&
+                m.erase_reads_ <= 4 && (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
                 (m.nor_ != Machine::Nor::buffer_data || m.buffer_left_ != 0),
             "Invalid compatibility NOR state");
     for (const auto& w : m.buffer_)
@@ -313,7 +313,7 @@ void SnapshotCodec::validate(const Machine& m) {
     if (n.op_) {
         const auto& op = *n.op_;
         require(n.phase_ == TimedNor::Phase::idle && n.mode_ == TimedNor::Mode::array &&
-                    op.size != 0 && u64(op.address) + op.size <= m.flash_.size() &&
+                    op.size != 0 && u64(op.address) + op.size <= m.memory_.flash_.size() &&
                     op.end >= m.cpu.cycles &&
                     op.end - m.cpu.cycles <=
                         (op.erase ? n.profile_.erase_cycles : n.profile_.program_cycles),
@@ -324,7 +324,7 @@ void SnapshotCodec::validate(const Machine& m) {
             require(op.address == base && op.size == size, "Invalid pending NOR erase geometry");
         else
             require(op.size == 2 && !(op.address & 1) && op.value <= 0xffff &&
-                        (((u32(m.flash_[op.address]) << 8) | m.flash_[op.address + 1]) &
+                        (((u32(m.memory_.flash_[op.address]) << 8) | m.memory_.flash_[op.address + 1]) &
                          op.value) == op.value,
                     "Invalid pending NOR program geometry or value");
     }
@@ -340,7 +340,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     payload(m.timed_nor_.has_value());
     if (m.timed_nor_)
         transfer_profile(payload, m.timed_nor_->profile());
-    save_delta(payload, baseline, m.flash_);
+    save_delta(payload, baseline, m.memory_.flash_);
     transfer(payload, m);
     sequence(payload, m.extra_breakpoints_, 255);
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
@@ -382,7 +382,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
     auto m = std::unique_ptr<Machine>(
         new Machine(baseline, false, std::move(profile), true, selected.id));
-    load_delta(a, m->flash_);
+    load_delta(a, m->memory_.flash_);
     transfer(a, *m);
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);

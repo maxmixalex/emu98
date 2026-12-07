@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2-dev, desktop workbench and save-state checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2-dev, threaded desktop runtime and storage checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Windows x64 preview
 
@@ -27,6 +27,8 @@ Use `cmake --build build-quality --target format` to apply the formatter locally
 
 ## Desktop Workbench
 
+Each window now owns an independent native execution thread. A compact Storage dialog lists and exports files through native virtual USB on an isolated flash copy; imports run asynchronously. The core `MemoryBus` owns physical memory and the guest clock loop is in `core/scheduler.cpp`. CLI and Agent replay remain deterministic.
+
 See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](docs/snapshot.md). USB/SD-attached snapshots and new machine profiles are separate milestones.
 
 ## Machine profiles and Agent API
@@ -38,7 +40,8 @@ Only the experimental SH7305 profile is implemented today, not SH3 or GIII compa
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple
-instruction breakpoints, read-only disassembly, snapshots and transactional resource import.
+instruction breakpoints, read-only disassembly, snapshots, transactional resource import and
+read-only native storage browse/export.
 There is no network listener. See [Agent API](docs/agent-api.md). Existing replay scripts still work.
 
 ## Build

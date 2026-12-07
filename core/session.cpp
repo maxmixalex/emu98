@@ -117,4 +117,48 @@ void Session::import_storage(std::span<const StorageFile> files) {
     auto next = std::make_unique<Machine>(image, m.strict_mmio(), std::nullopt, m.profile.id);
     machine_ = std::move(next);
 }
+namespace {
+std::unique_ptr<Machine> storage_reader(const Machine& source) {
+    const auto flash = source.flash_image();
+    constexpr std::string_view os_digest =
+        "21e8993c44dab771fe8eafe57792461f83f70471607e4485806bcb8b63cf91da";
+    if (source.profile.id != gii_sh4a.id ||
+        sha256(flash.subspan(0x10000, 0x240000)) != os_digest)
+        throw Fault("Storage browser requires the validated CASIOWIN 2.05 firmware");
+    if (const auto nor = source.nor_status(); nor && nor->busy)
+        throw Fault("Cannot inspect storage during a pending NOR operation");
+    auto copy = std::make_unique<Machine>(flash, false, NorProfile{});
+    copy->enable_usb();
+    copy->run(25'000'000);
+    copy->usb_connect(true);
+    copy->run(20'000'000);
+    copy->key("F1");
+    copy->run(12'000'000);
+    copy->usb_host().enumerate();
+    return copy;
+}
+
+void finish_storage_read(Machine& copy, std::span<const u8> original) {
+    copy.usb_host().end();
+    copy.usb_connect(false);
+    copy.run(20'000'000);
+    if (copy.cpu.illegal != 0 || copy.nor_status()->busy || copy.nor_status()->rejected != 0 ||
+        !std::equal(original.begin(), original.end(), copy.flash_image().begin()))
+        throw Fault("Read-only storage transaction modified its disposable flash");
+}
+} // namespace
+
+StorageCatalog Session::storage_catalog() const {
+    auto copy = storage_reader(machine());
+    StorageCatalog catalog{copy->usb_host().list(), copy->usb_host().free_bytes()};
+    finish_storage_read(*copy, machine().flash_image());
+    return catalog;
+}
+
+std::vector<u8> Session::export_storage(const std::string& guest_path) const {
+    auto copy = storage_reader(machine());
+    auto bytes = copy->usb_host().get(guest_path);
+    finish_storage_read(*copy, machine().flash_image());
+    return bytes;
+}
 } // namespace emu98

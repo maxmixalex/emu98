@@ -173,8 +173,8 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
     }
     call(0xacc, {p});
     if (m.nor_status()->busy ||
-        !std::equal(image.begin(), image.begin() + 0x250000, m.flash_.begin()))
+        !std::equal(image.begin(), image.begin() + 0x250000, m.memory_.flash_.begin()))
         throw Fault("native staging modified boot/OS or left busy NOR");
-    return m.flash_;
+    return m.memory_.flash_;
 }
 } // namespace emu98

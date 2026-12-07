@@ -120,7 +120,7 @@ bool Machine::accept_irq() {
 void Machine::step() {
     auto finish_nor = [&] {
         if (timed_nor_ && timed_nor_->deadline() <= cpu.cycles)
-            timed_nor_->advance(flash_, cpu.cycles);
+            timed_nor_->advance(memory_.flash_, cpu.cycles);
     };
     if (cpu.sleeping) {
         ++cpu.cycles;

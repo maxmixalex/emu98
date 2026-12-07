@@ -1,0 +1,142 @@
+#include "emu98/runtime.hpp"
+
+#include <algorithm>
+
+namespace emu98 {
+namespace {
+void validate_speed(unsigned percent) {
+    if (percent < 25 || percent > 400)
+        throw Fault("Runtime speed must be 25..400 percent");
+}
+} // namespace
+
+SessionRuntime::SessionRuntime(Session session) : session_(std::move(session)) {
+    publish();
+    thread_ = std::thread([this] { loop(); });
+}
+
+SessionRuntime::~SessionRuntime() {
+    {
+        const std::lock_guard lock(queue_mutex_);
+        closing_ = true;
+    }
+    wake_.notify_one();
+    thread_.join();
+}
+
+RuntimeObservation SessionRuntime::observation() const {
+    const std::lock_guard lock(observation_mutex_);
+    return observation_;
+}
+
+void SessionRuntime::reset_clock() {
+    last_slice_ = sample_time_ = Clock::now();
+    sample_cycles_ = session_.loaded() ? session_.machine().cpu.cycles : 0;
+    rate_ = 0;
+}
+
+void SessionRuntime::start(unsigned percent) {
+    validate_speed(percent);
+    call([this, percent](Session& session) {
+        if (!session.loaded() || session.machine().at_breakpoint())
+            throw Fault("No runnable machine or stopped at breakpoint");
+        speed_ = percent;
+        fault_.clear();
+        running_ = true;
+        reset_clock();
+    });
+}
+
+void SessionRuntime::pause() {
+    call([this](Session&) {
+        running_ = false;
+        rate_ = 0;
+    });
+}
+
+void SessionRuntime::set_speed(unsigned percent) {
+    validate_speed(percent);
+    call([this, percent](Session&) {
+        speed_ = percent;
+        reset_clock();
+    });
+}
+
+void SessionRuntime::publish() {
+    RuntimeObservation next;
+    next.loaded = session_.loaded();
+    if (next.loaded) {
+        const auto& m = session_.machine();
+        next.cpu = m.cpu;
+        next.lcd = m.lcd;
+        next.profile = m.profile;
+        next.breakpoints = m.breakpoints();
+        next.breakpoint = m.at_breakpoint();
+    }
+    if (!next.loaded || next.breakpoint) {
+        running_ = false;
+        rate_ = 0;
+    }
+    next.running = running_;
+    next.model_rate = rate_;
+    next.fault = fault_;
+    const std::lock_guard lock(observation_mutex_);
+    observation_ = std::move(next);
+}
+
+void SessionRuntime::slice() {
+    const auto now = Clock::now();
+    const auto elapsed = std::clamp<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(now - last_slice_).count(), 1, 50'000);
+    last_slice_ = now;
+    try {
+        const auto ips = session_.machine().profile.model_ips;
+        // Drop excessive wall-clock debt rather than accumulating a catch-up queue.
+        const auto budget = std::min<u64>(250'000, ips * speed_ * u64(elapsed) / 100'000'000);
+        session_.run(budget);
+        const auto cycles = session_.machine().cpu.cycles;
+        const auto duration = std::chrono::duration<double>(now - sample_time_).count();
+        if (cycles < sample_cycles_) {
+            reset_clock();
+        } else if (duration >= 0.5) {
+            rate_ = double(cycles - sample_cycles_) / (duration * double(ips));
+            sample_time_ = now;
+            sample_cycles_ = cycles;
+        }
+    } catch (const std::exception& e) {
+        fault_ = e.what();
+        running_ = false;
+        rate_ = 0;
+    } catch (...) {
+        fault_ = "Unknown runtime failure";
+        running_ = false;
+        rate_ = 0;
+    }
+    publish();
+}
+
+void SessionRuntime::loop() {
+    using namespace std::chrono_literals;
+    for (;;) {
+        std::function<void()> command;
+        {
+            std::unique_lock lock(queue_mutex_);
+            if (running_)
+                wake_.wait_until(lock, last_slice_ + 2ms,
+                                 [this] { return closing_ || !queue_.empty(); });
+            else
+                wake_.wait(lock, [this] { return closing_ || !queue_.empty(); });
+            if (!queue_.empty()) {
+                command = std::move(queue_.front());
+                queue_.pop_front();
+            } else if (closing_) {
+                return;
+            }
+        }
+        if (command)
+            command();
+        else if (running_)
+            slice();
+    }
+}
+} // namespace emu98

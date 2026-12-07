@@ -45,6 +45,8 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.breakpoint.list`, `.clear` | list or clear all breakpoints |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; existing compatibility-mode Bfile ABI limits apply |
+| `storage.list` | persisted virtual storage entries and free bytes |
+| `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 
 An execution fault locks out further mutations until a successful snapshot restore or
 cold restart, rather than blindly continuing. The error code is `guest_fault` when
@@ -76,5 +78,15 @@ and restore times. Supply `--rom` for an owned image. These are host model cycle
 not retired instructions or physical clock accuracy. No performance claims are
 made from unrelated machines or workloads. The benchmark is not a timing-based CI gate.
 
-This checkpoint does not yet include an MCP server, general USB file browser,
-watchpoints, step-over/out, threaded GUI or additional machine profiles.
+This checkpoint does not yet include an MCP server, unrestricted USB file
+management, watchpoints, step-over/out or additional machine profiles.
+
+### Native storage browser
+
+`storage.list` (no parameters) returns `free_bytes` and `entries` with directory,
+name and size. `storage.export` accepts `guest_path` (uppercase 8.3, optional
+one directory) and `path` (new local output). Both operate on a disposable
+virtual machine and refuse unrecognized firmware or pending timed NOR operations.
+No real USB device is contacted and the current session is not reset or modified.
+`storage.export` never overwrites a host file. The legacy commands are
+`storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.

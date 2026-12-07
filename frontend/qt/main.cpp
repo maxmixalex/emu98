@@ -5,6 +5,10 @@
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QDialog>
+#include <QEventLoop>
+#include <QLabel>
+#include <QTableWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -47,12 +51,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     window.show();
     app.processEvents();
     if (private_rom.isEmpty()) {
-        auto& m = window.machine();
+        window.test_machine([](Machine& m) {
         m.write(0xb4000000, 1, 4);
         m.write(0xb4010000, 1, 0x80);
         m.write(0xb4010000, 1, 0);
         m.write(0xb4000000, 1, 7);
         m.write(0xb4010000, 1, 0x80);
+        });
         window.refresh();
         require(window.rendered().pixel(0, 0) == qRgb(22, 30, 22) &&
                     window.rendered().pixel(1, 0) == qRgb(211, 220, 196),
@@ -61,19 +66,64 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(button != nullptr, "EXE button absent");
         button->click();
         window.advance(1);
-        require(m.read(0xa44b0000, 2) == (1u << 10), "button did not reach guest key matrix");
-        m.key("", "release-all");
-        require(m.read(0xa44b0000, 2) == 0, "key release failed");
+        window.test_machine([](Machine& m) {
+            require(m.read(0xa44b0000, 2) == (1u << 10), "button did not reach guest key matrix");
+            m.key("", "release-all");
+            require(m.read(0xa44b0000, 2) == 0, "key release failed");
+        });
         // Key event travels through the actual window event handler.
         QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(&window, &press);
         QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(&window, &release);
         window.advance(6'000'000);
-        require(m.cpu.illegal == 0, "synthetic GUI run failed");
+        require(window.observation().cpu.illegal == 0, "synthetic GUI run failed");
+        // The GUI event loop must continue delivering events while the owner thread runs.
+        const auto cycles = window.observation().cpu.cycles;
+        window.set_running(true);
+        QEventLoop events;
+        QTimer::singleShot(100, &events, &QEventLoop::quit);
+        events.exec();
+        window.set_running(false);
+        require(window.observation().cpu.cycles > cycles && !window.observation().running,
+                "Background execution and GUI event delivery");
+        const auto stopped = window.observation().cpu.cycles;
+        QTimer::singleShot(40, &events, &QEventLoop::quit);
+        events.exec();
+        require(window.observation().cpu.cycles == stopped, "GUI pause barrier");
+        auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
+        require(storage, "Storage action");
+        bool catalog_refused = false;
+        QTimer probe;
+        QObject::connect(&probe, &QTimer::timeout, &window, [&] {
+            auto* dialog = window.findChild<QDialog*>(QStringLiteral("storage-dialog"));
+            if (!dialog)
+                return;
+            auto* close = dialog->findChild<QPushButton*>(QStringLiteral("storage-close"));
+            auto* status = dialog->findChild<QLabel*>(QStringLiteral("storage-status"));
+            auto* table = dialog->findChild<QTableWidget*>(QStringLiteral("storage-table"));
+            if (close && close->isEnabled() && status && table) {
+                catalog_refused = table->rowCount() == 0 &&
+                                  status->text().contains(QStringLiteral("validated"));
+                close->click();
+            }
+        });
+        probe.start(20);
+        QTimer watchdog;
+        watchdog.setSingleShot(true);
+        QObject::connect(&watchdog, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = window.findChild<QDialog*>(QStringLiteral("storage-dialog")))
+                dialog->done(0);
+        });
+        watchdog.start(4000);
+        storage->trigger();
+        watchdog.stop();
+        probe.stop();
+        require(catalog_refused && window.observation().cpu.cycles == stopped,
+                "Asynchronous storage refusal and session preservation");
     } else {
         window.advance(25'000'000);
-        require(sha256(window.machine().lcd) ==
+        require(sha256(window.observation().lcd) ==
                     "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
                 "GUI native menu mismatch");
         for (const auto* key : {"EXE", "2", "+", "3", "EXE"}) {
@@ -83,14 +133,15 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             button->click();
             window.advance(12'000'000);
         }
-        require(sha256(window.machine().lcd) ==
+        require(sha256(window.observation().lcd) ==
                     "7e8f86f0e8727b107f12d44c5b40e8313344c2166618db06ced7e6b53d0b9998",
                 "GUI native calculation mismatch");
     }
+    const auto displayed = window.observation().lcd;
     for (int y = 0; y < 64; ++y)
         for (int x = 0; x < 128; ++x)
             require(window.rendered().pixel(x, y) ==
-                        ((window.machine().lcd[y * 16 + x / 8] & (128u >> (x % 8)))
+                        ((displayed[y * 16 + x / 8] & (128u >> (x % 8)))
                              ? qRgb(22, 30, 22)
                              : qRgb(211, 220, 196)),
                     "GUI frame mismatch");
@@ -98,8 +149,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     const QTemporaryDir state_dir;
     require(state_dir.isValid(), "Temporary state directory");
     const auto path = state_dir.filePath(QStringLiteral("qt regression.e98state"));
-    const auto before = window.machine().status_json();
-    const auto frame = window.machine().lcd;
+    const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
+    const auto frame = window.observation().lcd;
     window.save_state_file(path);
     bool refused = false;
     try {
@@ -110,7 +161,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(refused, "GUI snapshot no-overwrite boundary");
     window.advance(100);
     window.load_state_file(path);
-    require(window.machine().status_json() == before && window.machine().lcd == frame,
+    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before && window.observation().lcd == frame,
             "GUI state round trip");
     window.advance(100);
     QMimeData local_state;
@@ -121,7 +172,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(enter.isAccepted() && enter.dropAction() == Qt::CopyAction, "Accept state drop");
     QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &drop);
-    require(drop.isAccepted() && window.machine().status_json() == before,
+    require(drop.isAccepted() && window.test_machine([](Machine& m) { return m.status_json(); }) == before,
             "Dropped snapshot restored");
     QDragEnterEvent move_only(QPoint(10, 10), Qt::MoveAction, &local_state, Qt::LeftButton,
                               Qt::NoModifier);
@@ -153,10 +204,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(address && count && read && memory, "Memory inspector widgets");
         address->setText(QStringLiteral("A0000000"));
         count->setValue(16);
-        const auto state = window.machine().status_json();
+        const auto state = window.test_machine([](Machine& m) { return m.status_json(); });
         read->click();
         require(memory->toPlainText().contains(QStringLiteral("AF FE 00 09")), "Memory contents");
-        require(window.machine().status_json() == state, "Read-only memory inspection");
+        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state, "Read-only memory inspection");
         address->setText(QStringLiteral("A44B0000"));
         read->click();
         require(memory->toPlainText().contains(QStringLiteral("refused")), "Reject MMIO peek");
@@ -170,29 +221,29 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         disasm_go->click();
         require(disasm->toPlainText().contains(QStringLiteral("bra 0xa0000000")),
                 "Disassembly output");
-        require(window.machine().status_json() == state, "Disassembler is observational");
+        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state, "Disassembler is observational");
         auto* bp = window.findChild<QLineEdit*>(QStringLiteral("breakpoint-address"));
         auto* set = window.findChild<QPushButton*>(QStringLiteral("breakpoint-set"));
         auto* step = window.findChild<QAction*>(QStringLiteral("step-action"));
         require(bp && set && step, "Debugger widgets");
-        bp->setText(QString::number(window.machine().cpu.pc, 16));
+        bp->setText(QString::number(window.observation().cpu.pc, 16));
         set->click();
-        const auto initial_bp = window.machine().cpu.pc;
+        const auto initial_bp = window.observation().cpu.pc;
         bp->setText(QStringLiteral("A0000010"));
         set->click();
         auto* breakpoints = window.findChild<QComboBox*>(QStringLiteral("breakpoint-list"));
         require(breakpoints && breakpoints->count() == 2, "Multiple GUI breakpoints");
-        const auto cycles = window.machine().cpu.cycles;
+        const auto cycles = window.observation().cpu.cycles;
         window.advance(100);
-        require(window.machine().cpu.cycles == cycles, "GUI breakpoint stop");
+        require(window.observation().cpu.cycles == cycles, "GUI breakpoint stop");
         step->trigger();
-        require(window.machine().cpu.cycles > cycles, "GUI step through breakpoint");
-        require(window.machine().breakpoints().size() == 2, "Step preserves breakpoint set");
+        require(window.observation().cpu.cycles > cycles, "GUI step through breakpoint");
+        require(window.observation().breakpoints.size() == 2, "Step preserves breakpoint set");
         breakpoints->setCurrentIndex(breakpoints->findData(quint32(0xa0000010)));
         auto* remove = window.findChild<QPushButton*>(QStringLiteral("breakpoint-remove"));
         require(remove, "Breakpoint removal widget");
         remove->click();
-        require(window.machine().breakpoints() == std::vector<u32>{initial_bp},
+        require(window.observation().breakpoints == std::vector<u32>{initial_bp},
                 "Remove breakpoint");
         auto* mono = window.findChild<QAction*>(QStringLiteral("mono-action"));
         require(mono, "LCD theme action");
@@ -201,7 +252,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         mono->setChecked(false);
         // Exercise a visible LCD diagnostic pattern via the emulated controller.
         // The CI capture is intentionally synthetic, never a proprietary OS screen.
-        auto& m = window.machine();
+        window.test_machine([](Machine& m) {
         for (unsigned y = 0; y < 64; ++y) {
             m.write(0xb4000000, 1, 4);
             m.write(0xb4010000, 1, 0x80u | y);
@@ -216,6 +267,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 m.write(0xb4010000, 1, value);
             }
         }
+        });
         window.refresh();
         app.processEvents();
         const auto capture = qEnvironmentVariable("EMU98_QT_TEST_CAPTURE");

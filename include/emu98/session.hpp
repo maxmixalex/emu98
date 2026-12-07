@@ -3,6 +3,10 @@
 #include "emu98/snapshot.hpp"
 
 namespace emu98 {
+struct StorageCatalog {
+    std::vector<UsbEntry> entries;
+    u32 free_bytes = 0;
+};
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.
 class Session {
@@ -38,6 +42,9 @@ class Session {
     // Currently restricted to the validated Bfile ABI, compatibility NOR and
     // no attached virtual devices. Failure leaves the entire session intact.
     void import_storage(std::span<const StorageFile> files);
+    // Read-only native Protocol 7 on a disposable virtual copy.
+    StorageCatalog storage_catalog() const;
+    std::vector<u8> export_storage(const std::string& guest_path) const;
 
   private:
     std::unique_ptr<Machine> machine_;

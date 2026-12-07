@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/nor.hpp"
+#include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
 #include <algorithm>
 #include "emu98/sd.hpp"
@@ -19,10 +20,6 @@
 #include <vector>
 
 namespace emu98 {
-using u8 = std::uint8_t;
-using u16 = std::uint16_t;
-using u32 = std::uint32_t;
-using u64 = std::uint64_t;
 inline constexpr u32 T = 1, S = 2, Q = 0x100, M = 0x200, BL = 0x10000000, RB = 0x20000000,
                      MD = 0x40000000, IMASK = 0xf0;
 struct CpuState {
@@ -33,9 +30,6 @@ struct CpuState {
     u64 cycles = 0, idle = 0, interrupts = 0, exceptions = 0, illegal = 0;
     u32 last_exception = 0;
     bool sleeping = false, reservation = false;
-};
-struct Fault : std::runtime_error {
-    using runtime_error::runtime_error;
 };
 struct MmuFault {
     u32 va, code, vector;
@@ -94,7 +88,7 @@ class Machine {
     void write(u32 addr, unsigned bytes, u32 value);
     u32 peek(u32 addr, unsigned bytes) const; // side-effect-free array reads only
     std::span<const u8> flash_image() const {
-        return flash_;
+        return memory_.flash_image();
     }
     const std::map<u32, u64>& unknown_mmio() const {
         return unknown_;
@@ -124,7 +118,7 @@ class Machine {
     friend class SnapshotCodec;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
-    std::vector<u8> flash_, ram_, ilram_, ocram_, xyram_;
+    MemoryBus memory_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
     std::unique_ptr<UsbController> usb_;

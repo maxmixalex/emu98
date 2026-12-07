@@ -1,6 +1,6 @@
 // Opt-in integration test. All media are disposable copies of a user-supplied
 // exact ROM; no image, user listing, or private bytes are emitted or committed.
-#include "emu98/machine.hpp"
+#include "emu98/session.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -128,6 +128,23 @@ int main(int argc, char** argv) {
         launch(imported);
         std::cout << "PASS Bfile multi-file create/write/readback, no-overwrite, native Add-in "
                      "entry/return\n";
+        Session browser(std::make_unique<Machine>(staged), rom);
+        browser.run(25'000'000);
+        const auto browser_before = browser.save_snapshot();
+        const auto listing = browser.storage_catalog();
+        check(listing.free_bytes > 0 &&
+                  std::ranges::any_of(listing.entries, [](const UsbEntry& entry) {
+                      return entry.directory.empty() && entry.name == "EMUTEST.G1L" &&
+                             entry.size == 777;
+                  }),
+              "Read-only session catalog");
+        check(browser.export_storage("EMUTEST.G1L") == data &&
+                  browser.export_storage("EMU98.G1A") == g1a,
+              "Read-only session export bytes");
+        fail([&] { browser.export_storage("../INVALID.G1A"); });
+        check(browser.save_snapshot() == browser_before,
+              "Storage browser must preserve entire live session");
+        std::cout << "PASS isolated native storage browse/export and full state identity\n";
         // Preserve the conservative default; explicit research opt-in restores the
         // legacy large-Add-in staging path. This fixture contains synthetic code only.
         std::vector<StorageFile> large{{"LARGE.G1A", probe(160 * 1024)}};

@@ -50,6 +50,8 @@ def verify(exe: Path, rom: Path) -> None:
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
             ("snapshot.save", {"path": str(snapshot)}),
             ("memory.read", {"address": 0xA44B0000, "count": 2}),
+            ("storage.list", {}),
+            ("storage.export", {"guest_path": "TEST.G1A", "path": str(rom.parent / "export.bin")}),
         ]
         for method, params in invalid:
             try:
@@ -59,6 +61,7 @@ def verify(exe: Path, rom: Path) -> None:
             else:
                 raise RuntimeError(f"Expected refusal: {method}")
         require(calc.status()["cycles"] == 2, "Refusals leave session responsive")
+        require(not (rom.parent / "export.bin").exists(), "Refused storage export has no output")
         require(calc.call("machine.restart", {}) == initial, "Restart")
     requests = [
         {"id": "cap", "method": "protocol.describe"},

@@ -298,6 +298,13 @@ class Calculator:
         if method in ("snapshot.save", "snapshot.load"):
             fields({"path"})
             return self._request(f"snapshot-{method.split('.')[-1]} {path_arg(params['path'])}")
+        if method == "storage.list":
+            fields(set())
+            return self._request("storage-list")
+        if method == "storage.export":
+            fields({"guest_path", "path"})
+            guest = token(params["guest_path"])
+            return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method == "storage.import":
             fields({"paths"})
             paths = params["paths"]
@@ -328,4 +335,6 @@ METHODS = [
     "snapshot.save",
     "snapshot.load",
     "storage.import",
+    "storage.list",
+    "storage.export",
 ]
