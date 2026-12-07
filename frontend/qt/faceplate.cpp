@@ -230,10 +230,10 @@ void Faceplate::paintEvent(QPaintEvent*) {
             const bool upper = bounds.y() < 398;
             const QColor shift = upper ? skin_.shift_ink : skin_.lower_shift_ink;
             const QColor alpha = upper ? skin_.alpha_ink : skin_.lower_alpha_ink;
-            const QRectF label(bounds.x() - 2, bounds.y() - 13, bounds.width() + 4, 12);
+            const QRectF label(bounds.x(), bounds.y() - 13, bounds.width(), 12);
             if (!key.shift_legend.isEmpty() && !key.alpha_legend.isEmpty()) {
                 const qreal alpha_width = key.alpha_legend.size() > 1 ? 20 : 10;
-                text_at(painter, label.adjusted(0, 0, -alpha_width, 0), key.shift_legend, shift,
+                text_at(painter, label.adjusted(0, 0, -alpha_width - 2, 0), key.shift_legend, shift,
                         10, Qt::AlignLeft | Qt::AlignVCenter, true);
                 text_at(painter, label.adjusted(label.width() - alpha_width, 0, 0, 0),
                         key.alpha_legend, alpha, 10, Qt::AlignRight | Qt::AlignVCenter, true);

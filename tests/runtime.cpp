@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <thread>
@@ -33,9 +34,10 @@ void concurrent_clients(const std::vector<u8>& rom) {
     SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
     std::atomic<bool> failed = false;
     std::atomic<unsigned> reads = 0;
-    std::jthread observer([&](const std::stop_token& stop) {
+    std::atomic<bool> stop = false;
+    auto observer = std::async(std::launch::async, [&] {
         u64 previous = 0;
-        while (!stop.stop_requested()) {
+        while (!stop.load()) {
             const auto observation = runtime.observation();
             if (!observation.loaded || observation.cpu.cycles < previous ||
                 observation.cpu.r[0] != (observation.cpu.cycles == 0   ? 0u
@@ -47,22 +49,30 @@ void concurrent_clients(const std::vector<u8>& rom) {
             std::this_thread::yield();
         }
     });
+    // Stop the observer before its future joins, including on exceptional exits.
+    struct StopObserver {
+        std::atomic<bool>& requested;
+        ~StopObserver() {
+            requested = true;
+        }
+    } stop_on_exit{stop};
     wait_for([&] { return reads.load() > 0; });
     constexpr unsigned clients = 4, iterations = 128;
-    std::vector<std::jthread> producers;
+    std::vector<std::future<void>> producers;
     for (unsigned index = 0; index < clients; ++index) {
-        producers.emplace_back([&] {
+        producers.emplace_back(std::async(std::launch::async, [&] {
             try {
                 for (unsigned i = 0; i < iterations; ++i)
                     runtime.call([](Session& s) { s.run(1); });
             } catch (...) {
                 failed = true;
             }
-        });
+        }));
     }
-    producers.clear(); // jthread destruction joins all clients.
-    observer.request_stop();
-    observer.join();
+    for (auto& producer : producers)
+        producer.get();
+    stop = true;
+    observer.get();
     require(!failed && reads > 0 && runtime.observation().cpu.cycles == clients * iterations,
             "Concurrent command submission and immutable observations");
     // A nested synchronous command used to deadlock its own owner. Refuse it
