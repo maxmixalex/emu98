@@ -23,8 +23,10 @@ constexpr IrqMap irqmap[]={{0x400,0,12,4,0x10},{0x420,0,8,4,0x20},{0x440,0,4,4,0
 constexpr u32 regblock[]={0xa4050000,0xa4080000,0xa4140000,0xa4150000,0xa4490000,0xa44a0000,0xa44b0000,0xa44d0000,0xa4520000,0xa4610000,0xa4cb0000,0xfec10000,0xfe008000,0xff000000,0xff200000,0xff2f0000};
 u32 mmio_alias(u32 a){if(a>=0xe0000000)return a;return (a&0x1fffffff)|0xa0000000;}
 }
-Machine::Machine(std::span<const u8> rom,bool strict):flash_(rom.begin(),rom.end()),ram_(profile.ram_bytes),ilram_(0x4000),ocram_(0x200000),xyram_(0x210000),strict_(strict){
-    if(rom.size()!=profile.flash_bytes||std::string_view(reinterpret_cast<const char*>(rom.data()+0x10000),8)!="CASIOWIN")throw Fault("expected an owner's full 4 MiB SH4A CASIOWIN flash dump");
+Machine::Machine(std::span<const u8> rom,bool strict,std::optional<NorProfile> nor):Machine(rom,strict,std::move(nor),false){}
+Machine::Machine(std::span<const u8> rom,bool strict,std::optional<NorProfile> nor,bool known_model):flash_(rom.begin(),rom.end()),ram_(profile.ram_bytes),ilram_(0x4000),ocram_(0x200000),xyram_(0x210000),strict_(strict){
+    if(rom.size()!=profile.flash_bytes||(!known_model&&std::string_view(reinterpret_cast<const char*>(rom.data()+0x10000),8)!="CASIOWIN"))throw Fault("expected an owner's full 4 MiB SH4A CASIOWIN flash dump");
+    if(nor)timed_nor_.emplace(std::move(*nor));
     cpu.pc=profile.reset_pc;ipr_[1]=0xc000;ipr_[5]=0xd000;ipr_[10]=0x8000;regs_[0xa4150000]=0x0f011112;
 }
 u32 Machine::reg(u32 a,u32 fallback)const{auto i=regs_.find(a);return i==regs_.end()?fallback:i->second;}
@@ -56,10 +58,10 @@ void Machine::write(u32 a,unsigned n,u32 v){width(n);v&=mask(n);a=translate(a,tr
     if(a>=0xa4000000&&a<0xc0000000){write_mmio(a,n,v);return;}
     if(p<0x08000000){flash_write(p,n,v);return;}throw Fault("unmapped memory write: "+hex(a));
 }
-u16 Machine::fetch(u32 a){if(!mmu_at_&&a<0xa4000000){const auto p=a&0x1fffffff;if(p+2<=flash_.size())return u16((u16(flash_[p])<<8)|flash_[p+1]);if(inside(p,profile.ram_base,ram_.size(),2)){auto i=p-profile.ram_base;return u16((u16(ram_[i])<<8)|ram_[i+1]);}}return u16(read(a,2));}
-u32 Machine::flash_read(u32 a,unsigned n,bool){if(u64(a)+n>flash_.size())return mask(n);if(erase_reads_&&(a&~(profile.sector_bytes-1))==erase_sector_){--erase_reads_;erase_toggle_^=0x44;return (8|erase_toggle_)*(0x01010101u>>((4-n)*8));}return get(flash_,a,n);}
+u16 Machine::fetch(u32 a){if(audit_boot_){++boot_fetches_;if(!boot_outside_&&(a<0xa0000000||a>=0xa0010000))boot_outside_=a;}if(!mmu_at_&&a<0xa4000000){const auto p=a&0x1fffffff;if(p+2<=flash_.size())return timed_nor_?u16(flash_read(p,2,true)):u16((u16(flash_[p])<<8)|flash_[p+1]);if(inside(p,profile.ram_base,ram_.size(),2)){auto i=p-profile.ram_base;return u16((u16(ram_[i])<<8)|ram_[i+1]);}}return u16(read(a,2));}
+u32 Machine::flash_read(u32 a,unsigned n,bool){if(u64(a)+n>flash_.size())return mask(n);if(timed_nor_)return timed_nor_->read(flash_,a,n,cpu.cycles);if(erase_reads_&&(a&~(profile.sector_bytes-1))==erase_sector_){--erase_reads_;erase_toggle_^=0x44;return (8|erase_toggle_)*(0x01010101u>>((4-n)*8));}return get(flash_,a,n);}
 void Machine::flash_program(u32 a,unsigned n,u32 v){if(u64(a)+n>flash_.size())return;for(unsigned i=0;i<n;++i)flash_[a+i]&=u8(v>>(8*(n-i-1)));}
-void Machine::flash_write(u32 a,unsigned n,u32 v){const auto off=a&0xfff,cmd=v&255;const bool aa=off==0xaaa&&cmd==0xaa,bb=off==0x554&&cmd==0x55;
+void Machine::flash_write(u32 a,unsigned n,u32 v){if(timed_nor_){timed_nor_->write(flash_,a,n,v,cpu.cycles);dirty_=true;return;}const auto off=a&0xfff,cmd=v&255;const bool aa=off==0xaaa&&cmd==0xaa,bb=off==0x554&&cmd==0x55;
     switch(nor_){case Nor::idle:if(aa)nor_=Nor::unlock1;break;case Nor::unlock1:nor_=bb?Nor::unlock2:Nor::idle;break;
     case Nor::unlock2:if(off==0xaaa&&cmd==0xa0)nor_=Nor::program;else if(off==0xaaa&&cmd==0x80)nor_=Nor::erase1;else if(cmd==0x25){buffer_.clear();nor_=Nor::buffer_count;}else nor_=Nor::idle;break;
     case Nor::program:flash_program(a,n,v);nor_=Nor::idle;break;case Nor::erase1:nor_=aa?Nor::erase2:Nor::idle;break;case Nor::erase2:nor_=bb?Nor::erase3:Nor::idle;break;
@@ -88,18 +90,21 @@ void Machine::drive_keys(){for(auto i=key_release_at_.begin();i!=key_release_at_
     if(!tap_queue_.empty()&&cpu.cycles>=tap_next_){tap_active_=tap_queue_.front();tap_queue_.pop_front();key_matrix(7-(tap_active_&15),tap_active_>>4,true);tap_release_=cpu.cycles+3*scan_period;}
 }
 u64 Machine::rtc_period()const{constexpr unsigned div[]={0,256,64,16,4,2,1};unsigned p=(rtc2_>>4)&7;return p==7?2*profile.model_ips:p?profile.model_ips/div[p]:0;}
-void Machine::tick(){tick_timers();scan_keys();if(cpu.sleeping&&(reg(0xa4150020)&0x20)&&(key_flags_&8))cpu.sleeping=false;
+void Machine::tick(){if(timed_nor_)timed_nor_->advance(flash_,cpu.cycles);tick_timers();scan_keys();if(usb_)sync_usb_irq();if(cpu.sleeping&&(reg(0xa4150020)&0x20)&&(key_flags_&8))cpu.sleeping=false;
     if(rtc_period()&&cpu.cycles>=rtc_next_){rtc_next_+=rtc_period();rtc2_|=0x80;request_irq(0xaa0,9);}
     if(!adc_mode_){if(cpu.cycles>=timer_next_){timer_next_=cpu.cycles+30000;regs_[0xa4610088]|=0xc000;request_irq(0x560,8);}}
     else{if(adc_sw_&&cpu.cycles>=adc_sw_done_){adc_sw_=false;regs_[0xa4610088]|=0xc000;request_irq(0x560,8);}if(adc_armed_&&cpu.idle>=adc_done_){adc_armed_=false;regs_[0xa461008c]&=~0x8000;regs_[0xa4610088]|=0xc000;request_irq(0x560,8);}}
 }
-u64 Machine::next_event()const{u64 d=std::min(scan_next_,next_timer_event());if(rtc_period())d=std::min(d,rtc_next_);if(!adc_mode_)d=std::min(d,timer_next_);if(adc_sw_)d=std::min(d,adc_sw_done_);if(adc_armed_&&cpu.sleeping)d=std::min(d,cpu.cycles+(adc_done_>cpu.idle?adc_done_-cpu.idle:0));if(tap_active_)d=std::min(d,tap_release_?tap_release_-1:0);else if(!tap_queue_.empty())d=std::min(d,tap_next_?tap_next_-1:0);for(auto [k,t]:key_release_at_)d=std::min(d,t);return d;}
+u64 Machine::next_event()const{u64 d=std::min(scan_next_,next_timer_event());if(timed_nor_)d=std::min(d,timed_nor_->deadline());if(rtc_period())d=std::min(d,rtc_next_);if(!adc_mode_)d=std::min(d,timer_next_);if(adc_sw_)d=std::min(d,adc_sw_done_);if(adc_armed_&&cpu.sleeping)d=std::min(d,cpu.cycles+(adc_done_>cpu.idle?adc_done_-cpu.idle:0));if(tap_active_)d=std::min(d,tap_release_?tap_release_-1:0);else if(!tap_queue_.empty())d=std::min(d,tap_next_?tap_next_-1:0);for(auto [k,t]:key_release_at_)d=std::min(d,t);return d;}
 void Machine::run(u64 n){if(n>never-cpu.cycles)throw Fault("cycle overflow");const auto end=cpu.cycles+n;dirty_=true;while(cpu.cycles<end&&!at_breakpoint()){
         if(dirty_||cpu.cycles>=next_event()){dirty_=false;tick();step();drive_keys();continue;}
         auto stop=std::min(end,next_event());if(cpu.sleeping&&pending_.empty()){cpu.idle+=stop-cpu.cycles;cpu.cycles=stop;continue;}
         while(cpu.cycles<stop&&!dirty_&&!cpu.sleeping&&!at_breakpoint())step();if(cpu.sleeping&&!pending_.empty())step();
-    }}
-u32 Machine::read_mmio(u32 raw,unsigned n){const auto a=mmio_alias(raw);const u32 b=a&~0xfffu,o=a&0xfff;
+    }if(timed_nor_)timed_nor_->advance(flash_,cpu.cycles);}
+u32 Machine::read_mmio(u32 raw,unsigned n){const auto a=mmio_alias(raw);if(sd_&&a>=SdController::base&&a<SdController::base+0x100)return sd_->read(a-SdController::base,n);if(usb_&&a>=UsbController::base&&a<UsbController::base+0x1000)return usb_->read(a-UsbController::base,n);
+    const u32 b=a&~0xfffu,o=a&0xfff;
+    if(usb_&&a==0xa4050162&&n==1)return (reg(a)&~2u)|(usb_->attached()?2:0);
+    if(gpio_keys_&&a==0xa405016c&&n==1&&!(key_ctrl_&0x8000)&&reg(0xa405014c)==0xaaaa&&(reg(0xa40501c6)&255)==255){u32 low=0;for(unsigned col=0;col<12;++col){unsigned bank=col/6,pin=col%6;if(((reg(0xa4050116+bank*2)>>(2*pin))&3)==1&&!(reg(0xa4050136+bank*2)&(1u<<pin)))low|=(keys_[col/2]>>(8*(col%2)))&255;}return 255&~low;}
     if(a>=0xb4000000&&a<0xb4020000){if(!(a&0x10000))return lcd_counter_&3;return (lcd_reg_==7||lcd_reg_==10)?lcd[(lcd_row_&63)*16+(lcd_col_&15)]:0;}
     if(b==0xa44b0000){if(o<12){u32 v=key_data(o/2);if(n==1)return o&1?v&255:v>>8;if(n==2)return v;return (v<<16)|(o/2+1<6?key_data(o/2+1):0);}if(o==12)return key_ctrl_;if(o==16)return key_mode_;if(o==18)return 2;if(o==20)return key_ie_<<8|key_flags_;}
     if(b==0xa4080000){if(o<0x30&&!(o&3))return ipr_[o/4];if(o>=0x80&&o<0xb4&&!(o&3))return imr_[(o-0x80)/4];if(o>=0xc0&&o<0xf4)return 0;}
@@ -117,6 +122,9 @@ u32 Machine::read_mmio(u32 raw,unsigned n){const auto a=mmio_alias(raw);const u3
     ++unknown_[raw];if(strict_)throw Fault("unknown MMIO read: "+hex(raw));return 0;
 }
 void Machine::write_mmio(u32 raw,unsigned n,u32 v){const auto a=mmio_alias(raw),b=a&~0xfffu,o=a&0xfff;dirty_=true;
+    if(usb_&&a>=UsbController::base&&a<UsbController::base+0x1000){usb_->write(a-UsbController::base,n,v);sync_usb_irq();return;}
+    if(usb_&&b==0xa4140000&&n==1&&(o==0x44||o==0x64)){if(o==0x44)regs_[b+0x44]|=v;else regs_[b+0x44]&=~v;sync_usb_irq();return;}
+    if(sd_&&a>=SdController::base&&a<SdController::base+0x100){sd_->write(a-SdController::base,n,v);return;}
     if(a>=0xb4000000&&a<0xb4020000){for(unsigned i=n;i>0;--i){u8 ch=u8(v>>(8*(i-1)));if(!(a&0x10000)){lcd_reg_=ch;continue;}switch(lcd_reg_){case 1:lcd_counter_=ch&3;break;case 4:if(ch&128)lcd_row_=ch&63;else lcd_col_=ch&31;break;case 8:if(ch&128)lcd_row_=ch&63;else lcd_col_=0;break;case 7:case 10:{auto& p=lcd[(lcd_row_&63)*16+(lcd_col_&15)];++lcd_writes;if(p!=ch){p=ch;++lcd_generation;}if(lcd_reg_==10||lcd_counter_==1)lcd_col_=(lcd_col_+1)&15;else if(!lcd_counter_)lcd_col_=(lcd_col_-1)&15;else if(lcd_counter_==3)lcd_row_=(lcd_row_+1)&63;else lcd_row_=(lcd_row_-1)&63;break;}default:break;}}return;}
     if(b==0xa44b0000){if(o==12){key_ctrl_=v&65535;return;}if(o==16){key_mode_=v&65535;return;}if(o==20){key_ie_=(v>>8)&255;key_flags_&=~(v&255);return;}}
     if(b==0xa4080000){if(o<0x30&&!(o&3)){ipr_[o/4]=u16(v);return;}if(o>=0x80&&o<0xb4&&!(o&3)){imr_[(o-0x80)/4]|=u8(v);return;}if(o>=0xc0&&o<0xf4&&!(o&3)){imr_[(o-0xc0)/4]&=~u8(v);return;}}
@@ -136,5 +144,19 @@ void Machine::write_mmio(u32 raw,unsigned n,u32 v){const auto a=mmio_alias(raw),
     if(std::find(std::begin(regblock),std::end(regblock),b)!=std::end(regblock)){regs_[a]=v;return;}
     ++unknown_[raw];if(strict_)throw Fault("unknown MMIO write: "+hex(raw));
 }
-std::string Machine::status_json()const{std::ostringstream s;s<<"{\"pc\":\""<<hex(cpu.pc)<<"\",\"sr\":\""<<hex(cpu.sr)<<"\",\"cycles\":"<<cpu.cycles<<",\"executed\":"<<cpu.cycles-cpu.idle<<",\"interrupts\":"<<cpu.interrupts<<",\"exceptions\":"<<cpu.exceptions<<",\"illegal\":"<<cpu.illegal<<",\"lcd_writes\":"<<lcd_writes<<",\"lcd_generation\":"<<lcd_generation<<",\"sleeping\":"<<(cpu.sleeping?"true":"false")<<",\"breakpoint\":"<<(at_breakpoint()?"true":"false")<<",\"registers\":[";for(unsigned i=0;i<16;++i){if(i)s<<',';s<<cpu.r[i];}s<<"],\"unknown_mmio\":{";bool first=true;for(auto [a,c]:unknown_){if(!first)s<<',';first=false;s<<'"'<<hex(a)<<"\":"<<c;}s<<"}}";return s.str();}
+void Machine::enable_usb(){if(!timed_nor_)throw Fault("virtual USB requires timed NOR");if(!usb_)usb_=std::make_unique<UsbController>();dirty_=true;}
+UsbHost Machine::usb_host(){if(!usb_||has_breakpoint_)throw Fault("virtual USB requires enabled controller and debugger off");return UsbHost(*this,*usb_);}
+void Machine::usb_connect(bool on){if(!usb_)throw Fault("virtual USB not enabled");const bool old=usb_->attached();usb_->connect(on);if(old!=on){auto sense=(reg(0xa414001c)>>12)&3;if(sense==3||(sense==2&&on)||(sense==1&&!on)||(sense==0&&!on))regs_[0xa4140024]|=0x40;}sync_usb_irq();dirty_=true;}
+void Machine::sync_usb_irq(){if(!usb_)return;auto clear=[&](u32 evt){std::erase_if(pending_,[&](const Interrupt& p){return p.event==evt;});};if(usb_->irq())request_irq(0xa20,0);else clear(0xa20);auto sense=(reg(0xa414001c)>>12)&3;if(!sense){if(usb_->attached())regs_[0xa4140024]&=~0x40u;else regs_[0xa4140024]|=0x40;}clear(0x620);auto level=(reg(0xa4140010)>>24)&15;if((reg(0xa4140024)&0x40)&&!(reg(0xa4140044)&0x40)&&level)raise_irq(0x620,level);}
+void Machine::attach_sd(std::span<const u8> image){if(!timed_nor_||cpu.cycles||sd_)throw Fault("SDHI requires a fresh timed machine");sd_=std::make_unique<SdController>(image);}
+std::optional<NorStatus> Machine::nor_status()const{if(!timed_nor_)return std::nullopt;return timed_nor_->status(cpu.cycles);}
+std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut){
+    std::optional<NorProfile> profile_copy;
+    if(timed_nor_){timed_nor_->advance(flash_,cpu.cycles);if(cut)timed_nor_->cut(flash_,cpu.cycles,*cut);else if(timed_nor_->status(cpu.cycles).busy)throw Fault("cold restart requires explicit busy NOR cut outcome");profile_copy=timed_nor_->profile();}
+    else if(cut)throw Fault("power cut requires timed NOR");
+    auto fresh=std::unique_ptr<Machine>(new Machine(flash_,strict_,std::move(profile_copy),true));
+    if(sd_)fresh->attach_sd(sd_->image());
+    fresh->gpio_keys_=gpio_keys_;return fresh;
+}
+std::string Machine::status_json()const{std::ostringstream s;s<<"{\"pc\":\""<<hex(cpu.pc)<<"\",\"pr\":\""<<hex(cpu.pr)<<"\",\"sr\":\""<<hex(cpu.sr)<<"\",\"cycles\":"<<cpu.cycles<<",\"executed\":"<<cpu.cycles-cpu.idle<<",\"interrupts\":"<<cpu.interrupts<<",\"exceptions\":"<<cpu.exceptions<<",\"illegal\":"<<cpu.illegal<<",\"lcd_writes\":"<<lcd_writes<<",\"lcd_generation\":"<<lcd_generation<<",\"sleeping\":"<<(cpu.sleeping?"true":"false")<<",\"breakpoint\":"<<(at_breakpoint()?"true":"false")<<",\"registers\":[";for(unsigned i=0;i<16;++i){if(i)s<<',';s<<cpu.r[i];}s<<"],\"unknown_mmio\":{";bool first=true;for(auto [a,c]:unknown_){if(!first)s<<',';first=false;s<<'"'<<hex(a)<<"\":"<<c;}s<<'}';if(auto n=nor_status()){s<<",\"nor\":{\"busy\":"<<(n->busy?"true":"false")<<",\"mode\":\""<<n->mode<<"\",\"operation\":\""<<n->operation<<"\",\"offset\":"<<n->offset<<",\"remaining_cycles\":"<<n->remaining<<",\"program_words\":"<<n->programs<<",\"sector_erases\":"<<n->erases<<",\"rejected_commands\":"<<n->rejected<<'}';}if(audit_boot_)s<<",\"boot_fetches\":"<<boot_fetches_<<",\"boot_first_outside\":"<<(boot_outside_?std::to_string(*boot_outside_):"null");if(usb_)s<<",\"usb\":{\"attached\":"<<(usb_->attached()?"true":"false")<<",\"ready\":"<<(usb_->ready()?"true":"false")<<",\"p7_active\":"<<(usb_->active()?"true":"false")<<'}';if(sd_)s<<",\"sd\":{\"present\":"<<(sd_->image().empty()?"false":"true")<<",\"sectors_read\":"<<sd_->sectors_read()<<",\"commands\":"<<sd_->trace().size()<<'}';s<<'}';return s.str();}
 } // namespace emu98

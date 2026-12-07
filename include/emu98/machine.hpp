@@ -1,5 +1,12 @@
 #pragma once
+#include "emu98/nor.hpp"
+#include "emu98/sd.hpp"
+#include "emu98/storage.hpp"
+#include "emu98/usb.hpp"
+#include <initializer_list>
 #include <array>
+#include <memory>
+#include <optional>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -28,7 +35,19 @@ struct Interrupt {u32 event, level;};
 struct TlbEntry {u32 vpn=0, asid=0, data=0, ptea=0;};
 class Machine {
 public:
-    explicit Machine(std::span<const u8> rom, bool strict_mmio=false);
+    explicit Machine(std::span<const u8> rom, bool strict_mmio=false, std::optional<NorProfile> nor=std::nullopt);
+    std::unique_ptr<Machine> cold_restart(std::optional<CutOutcome> cut=std::nullopt);
+    std::optional<NorStatus> nor_status() const;
+    void attach_sd(std::span<const u8> image);
+    static std::vector<u8> stage_files(std::span<const u8> image,std::span<const StorageFile> files,NorProfile nor={});
+    const SdController* sd() const {return sd_.get();}
+    void enable_usb();
+    void enable_gpio_keys() {gpio_keys_=true;}
+    // Optional fetch provenance counter for boot-code regression.
+    void audit_boot_fetches() {audit_boot_=true;boot_fetches_=0;boot_outside_.reset();}
+    void usb_connect(bool on);
+    UsbHost usb_host();
+    const UsbController* usb() const {return usb_.get();}
     Machine(const Machine&)=delete; Machine& operator=(const Machine&)=delete;
     const MachineProfile profile=gii_sh4a;
     CpuState cpu;
@@ -49,7 +68,14 @@ public:
     bool at_breakpoint() const {return has_breakpoint_ && cpu.pc==breakpoint_;}
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
 private:
+    Machine(std::span<const u8> rom,bool strict,std::optional<NorProfile> nor,bool known_model);
     std::vector<u8> flash_,ram_,ilram_,ocram_,xyram_;
+    std::optional<TimedNor> timed_nor_;
+    std::unique_ptr<SdController> sd_;
+    std::unique_ptr<UsbController> usb_;
+    bool gpio_keys_=false,audit_boot_=false;
+    u64 boot_fetches_=0;std::optional<u32> boot_outside_;
+    void sync_usb_irq();
     std::map<u32,u32> regs_;
     std::map<u32,u64> unknown_;
     bool strict_, in_slot_=false, slot_exception_=false, dirty_=true;
@@ -91,5 +117,6 @@ private:
     void tick(); u64 next_event() const; u32 key_data(unsigned) const; void scan_keys();
     void drive_keys(); u64 rtc_period() const; void load_tlb(); u32 translate(u32,bool); u16 fetch(u32);
     u32 reg(u32 addr,u32 fallback=0) const;
+    u32 call_storage_os(u32 syscall,std::initializer_list<u32> args);
 };
 } // namespace emu98

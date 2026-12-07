@@ -14,3 +14,10 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
+  qt-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
+      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON
+      - run: cmake --build build-qt --target emu98-qt --parallel 2

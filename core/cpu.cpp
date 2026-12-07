@@ -43,10 +43,11 @@ bool Machine::accept_irq(){
     write(0xff000028,4,p.event);u32 sr=cpu.sr|MD|RB|BL;if(reg(0xff2f0000)&8)sr=(sr&~IMASK)|(p.level<<4);set_sr(sr);cpu.pc=cpu.vbr+0x600;++cpu.interrupts;return true;
 }
 void Machine::step(){
-    if(cpu.sleeping){++cpu.cycles;++cpu.idle;if(!pending_.empty()&&best_irq()>=0)cpu.sleeping=false;return;}
+    auto finish_nor=[&]{if(timed_nor_&&timed_nor_->deadline()<=cpu.cycles)timed_nor_->advance(flash_,cpu.cycles);};
+    if(cpu.sleeping){++cpu.cycles;++cpu.idle;finish_nor();if(!pending_.empty()&&best_irq()>=0)cpu.sleeping=false;return;}
     accept_irq(); const auto at=cpu.pc; CpuState checkpoint; if(mmu_at_)checkpoint=cpu;
     try{const auto op=fetch(cpu.pc);cpu.pc+=2;execute(op);}catch(const MmuFault& f){if(mmu_at_)cpu=checkpoint;write(0xff00000c,4,f.va);write(0xff000000,4,(reg(0xff000000)&0xff)|(f.va&0xfffffc00));exception(f.code,in_slot_?slot_pc_:at,f.vector);in_slot_=false;slot_exception_=false;}
-    ++cpu.cycles;
+    ++cpu.cycles;finish_nor();
 }
 void Machine::execute(u16 op){
     auto &r=cpu.r; const unsigned n=(op>>8)&15,m=(op>>4)&15,d=op&15,imm=op&255,hi=op>>12;

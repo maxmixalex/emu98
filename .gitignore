@@ -12,3 +12,9 @@
 *.g1m
 *.G1M
 __pycache__/
+*.img
+*.IMG
+*.g1l
+*.G1L
+*.g1n
+*.G1N

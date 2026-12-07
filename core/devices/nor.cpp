@@ -1,0 +1,53 @@
+#include "emu98/machine.hpp"
+#include <algorithm>
+#include <limits>
+#include <utility>
+#include <sstream>
+namespace emu98 {
+namespace {
+constexpr u32 capacity=0x400000;
+constexpr u64 never=std::numeric_limits<u64>::max();
+u32 array_read(std::span<const u8> b,u32 a,unsigned n){u32 v=0;for(unsigned i=0;i<n;++i)v=(v<<8)|b[a+i];return v;}
+void program(std::span<u8> b,u32 a,u32 v){b[a]&=u8(v>>8);b[a+1]&=u8(v);}
+}
+TimedNor::TimedNor(NorProfile p):profile_(std::move(p)){
+    if(profile_.program_cycles<8||profile_.program_cycles>2048||profile_.erase_cycles<8||profile_.erase_cycles>1'000'000)throw Fault("NOR timing outside model bounds");
+    if(!profile_.identification){regions_.push_back({0,capacity,0x10000});return;}
+    const auto& id=*profile_.identification;const auto& q=id.cfi;
+    if(id.source.empty()||id.source.size()>512||id.source.find_first_not_of(" \t\r\n")==std::string::npos||q.size()<33||q.size()>1024)throw Fault("invalid NOR identification capture");
+    auto at=[&](unsigned word){return q.at(word-0x10);};
+    if(at(0x10)!='Q'||at(0x11)!='R'||at(0x12)!='Y'||at(0x13)!=2||at(0x14)||at(0x27)!=22||(at(0x28)!=1&&at(0x28)!=2)||at(0x29))throw Fault("CFI must describe AMD x16 4 MiB");
+    const unsigned count=at(0x2c);if(count<1||count>2||q.size()<0x1d+4*count)throw Fault("unsupported CFI erase regions");
+    u32 pos=0,small=0,large=0;
+    for(unsigned i=0;i<count;++i){unsigned a=0x2d+4*i;u32 n=1+at(a)+(u32(at(a+1))<<8);u32 sz=(at(a+2)+(u32(at(a+3))<<8))*256;
+        if(sz==0x2000)small+=n;else if(sz==0x10000)large+=n;else throw Fault("unsupported CFI sector size");
+        if(n>64||u64(n)*sz>capacity-pos)throw Fault("invalid CFI geometry");regions_.push_back({pos,pos+n*sz,sz});pos+=n*sz;}
+    if(pos!=capacity||!((count==1&&large==64)||(count==2&&small==8&&large==63)))throw Fault("unsupported CFI geometry");
+    if(id.autoselect.size()<2||id.autoselect.size()>256)throw Fault("missing explicit NOR ID words");
+    for(auto [addr,value]:id.autoselect)if(addr>=capacity/2)throw Fault("NOR ID address out of range");
+    for(u32 a:{0u,1u}){auto i=id.autoselect.find(a);if(i==id.autoselect.end()||i->second==0||i->second==0xffff)throw Fault("invalid NOR ID word");}
+    for(u32 a:id.protected_sectors)if(a>=capacity||sector(a).first!=a)throw Fault("invalid protected sector offset");
+    for(u32 a=0;a<capacity;){auto i=id.autoselect.find(a/2+2);if(i!=id.autoselect.end()&&bool(i->second&1)!=protected_at(a))throw Fault("conflicting protection capture");a+=sector(a).second;}
+}
+std::pair<u32,u32> TimedNor::sector(u32 a)const{for(auto r:regions_)if(a>=r.start&&a<r.end)return {r.start+(a-r.start)/r.size*r.size,r.size};throw Fault("NOR offset outside geometry");}
+bool TimedNor::protected_at(u32 a)const{if(!profile_.identification)return false;const auto& s=profile_.identification->protected_sectors;return std::find(s.begin(),s.end(),a)!=s.end();}
+void TimedNor::reject(const std::string& reason){++rejected_;phase_=Phase::idle;throw Fault(std::string("timed NOR: ")+reason);}
+u64 TimedNor::deadline()const{return op_?op_->end:never;}
+NorStatus TimedNor::status(u64 now)const{NorStatus s; s.mode=mode_==Mode::array?"array":mode_==Mode::cfi?"cfi":"autoselect";s.programs=programs_;s.erases=erases_;s.rejected=rejected_;if(op_){s.busy=true;s.operation=op_->erase?"erase":"program";s.offset=op_->address;s.remaining=op_->end>now?op_->end-now:0;}return s;}
+void TimedNor::advance(std::span<u8> b,u64 now){if(!op_||now<op_->end)return;const auto op=*op_;op_.reset();if(op.erase){std::fill_n(b.begin()+op.address,op.size,0xff);++erases_;}else{program(b,op.address,op.value);++programs_;}}
+u32 TimedNor::read(std::span<u8> b,u32 a,unsigned n,u64 now){advance(b,now);if((n!=1&&n!=2&&n!=4)||u64(a)+n>b.size())throw Fault("timed NOR read outside array");
+    if(!op_&&mode_==Mode::array)return array_read(b,a,n);
+    u32 v=0;for(unsigned i=0;i<n;++i){u32 p=a+i;u8 lane=0;if(op_){if(!(p&1)||i==0)toggle_=!toggle_;if(p&1){if(toggle_)lane|=0x40;if(op_->erase){lane|=8;if(toggle_&&p>=op_->address&&p<op_->address+op_->size)lane|=4;}else if(p==op_->address+1)lane|=u8(~op_->value&0x80);}}
+        else{const auto& id=*profile_.identification;u32 w=p/2;u16 word=0;if(mode_==Mode::cfi){if(w<0x10||w-0x10>=id.cfi.size())throw Fault("uncaptured CFI word");word=id.cfi[w-0x10];}else{auto j=id.autoselect.find(w);if(j==id.autoselect.end())throw Fault("uncaptured autoselect word");word=j->second;}lane=u8((p&1)?word:word>>8);}v=(v<<8)|lane;}return v;}
+void TimedNor::write(std::span<u8> b,u32 a,unsigned n,u32 v,u64 now){advance(b,now);auto bad=[&](const char* reason){std::ostringstream out;out<<reason<<" (offset="<<std::hex<<a<<" width="<<std::dec<<n<<" value="<<std::hex<<v<<')';reject(out.str());};if(n!=2||(a&1)||u64(a)+2>b.size())bad("expected mapped aligned x16 command");if(op_)bad("command while busy");
+    if(phase_!=Phase::program&&v==0xf0){phase_=Phase::idle;mode_=Mode::array;return;}if(mode_!=Mode::array)bad("reset required to exit identification mode");
+    if(phase_==Phase::idle&&a==0xaa&&v==0x98){if(!profile_.identification)bad("no explicit CFI capture");mode_=Mode::cfi;return;}
+    auto start=[&](bool erase,u32 address,u32 size,u64 delay){if(now>never-delay)bad("deadline overflow");op_=Op{erase,address,size,v,now+delay};phase_=Phase::idle;toggle_=false;};
+    switch(phase_){case Phase::idle:case Phase::erase1:if(a!=0xaaa||v!=0xaa)bad("expected unlock AA");phase_=phase_==Phase::idle?Phase::unlock1:Phase::erase2;return;
+        case Phase::unlock1:case Phase::erase2:if(a!=0x554||v!=0x55)bad("expected unlock 55");phase_=phase_==Phase::unlock1?Phase::unlock2:Phase::erase3;return;
+        case Phase::unlock2:if(a!=0xaaa&&!(v==0x90&&profile_.identification&&(a&0x1fff)==0xaaa))bad("unsupported command address");if(v==0xa0)phase_=Phase::program;else if(v==0x80)phase_=Phase::erase1;else if(v==0x90&&profile_.identification){mode_=Mode::autoselect;phase_=Phase::idle;}else bad("unsupported command or absent ID capture");return;
+        case Phase::program:if(protected_at(sector(a).first))bad("protected sector program");if((array_read(b,a,2)&v)!=v)bad("program would require 0-to-1 transition");start(false,a,2,profile_.program_cycles);return;
+        case Phase::erase3:{if(v!=0x30)bad("only sector erase is modeled");auto [base,size]=sector(a);if(protected_at(base))bad("protected sector erase");start(true,base,size,profile_.erase_cycles);return;}}
+}
+void TimedNor::cut(std::span<u8> b,u64 now,CutOutcome outcome){advance(b,now);if(op_){auto op=*op_;if(outcome==CutOutcome::complete){if(op.erase)std::fill_n(b.begin()+op.address,op.size,0xff);else program(b,op.address,op.value);}else if(outcome==CutOutcome::partial){if(op.erase)std::fill_n(b.begin()+op.address,op.size/2,0xff);else{u32 old=array_read(b,op.address,2),changed=old&~op.value,mask=0;unsigned count=0;for(u32 bit=1;bit<=0x8000;bit<<=1)if(changed&bit){if((count++&1)==0)mask|=bit;}program(b,op.address,old&~mask);}}op_.reset();}phase_=Phase::idle;mode_=Mode::array;toggle_=false;}
+} // namespace emu98
