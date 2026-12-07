@@ -13,11 +13,11 @@ calculator backups and do not publish them with ROMs or user files.
   are never overwritten. If running, emulation pauses for the save and resumes.
 - **File → Load state** (Ctrl+L): restore using the currently open baseline.
   A successful restore leaves execution paused; press Run to continue.
-- **File → Fork running state into new window** (Ctrl+Shift+N): make an
+- **File → Fork state** (Ctrl+Shift+N): make an
   independent paused copy of the current modeled state. The original window's
   execution mode is restored. Unlike Duplicate flash, this retains RAM, CPU
-  state, LCD, timers and debugger breakpoint.
-- **Emulation → Release all guest keys**: clear restored guest input if needed.
+  state, LCD, timers and debugger breakpoints.
+- **Emulation → Release keys**: clear restored guest input if needed.
   Host-held inputs are released when the desktop pauses or loses focus; the
   snapshot records the resulting guest state, not host keyboard ownership.
 
@@ -54,7 +54,8 @@ CLI `--import` retains the original pre-import baseline identity.
 
 ## Format and supported state
 
-`E98STATE` v1 is an explicitly encoded little-endian format. The 80-byte
+`E98STATE` v2 is an explicitly encoded little-endian format. V1 files remain
+readable; v2 appends the bounded additional instruction-breakpoint sequence. The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
 bounded machine profile id and baseline digest, optional timed NOR profile,
@@ -69,7 +70,7 @@ validation succeeds. The format remains experimental until the 0.2 release.
 
 The snapshot preserves all currently modeled CPU, banked registers, RAM,
 internal RAM arrays, MMU/TLB, LCD and counters, interrupt queue, scheduler
-and timer state, keyboard queue and held/release events, ADC, RTC, breakpoint,
+and timer state, keyboard queue and held/release events, ADC, RTC, breakpoints,
 MMIO state, compatibility NOR command state, timed NOR profile, ID query mode,
 operation deadline and poll toggle. This includes in-progress NOR program/erase.
 It does not imply cycle-accurate or complete physical hardware emulation.

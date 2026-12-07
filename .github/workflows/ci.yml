@@ -71,6 +71,7 @@ jobs:
           Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE -Destination dist
           Copy-Item licenses -Destination dist/licenses -Recurse
           Copy-Item docs -Destination dist/docs -Recurse
+          Copy-Item python -Destination dist/python -Recurse
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist/platforms/qwindows.dll)) { throw "Missing Windows platform plugin" }
@@ -206,6 +207,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install "ruff==0.15.22" "mypy==2.3.1"
-      - run: ruff check tests
-      - run: ruff format --check tests
+      - run: ruff check tests python
+      - run: ruff format --check tests python
       - run: mypy

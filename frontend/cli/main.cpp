@@ -1,4 +1,6 @@
 #include "emu98/session.hpp"
+#include "emu98/disassembly.hpp"
+#include <iomanip>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -87,7 +89,25 @@ std::string json_string(std::string_view s) {
     o << '"';
     return o.str();
 }
-void command(Session& session, const std::string& line) {
+void print_profiles(std::ostream& out) {
+    out << "{\"profiles\":[";
+    bool first = true;
+    for (const auto& profile : machine_profiles()) {
+        if (!first)
+            out << ',';
+        first = false;
+        out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
+            << ",\"architecture\":\"SH4A\",\"flash_bytes\":" << profile.flash_bytes
+            << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips << '}';
+    }
+    out << "]}\n";
+}
+void print_identity(std::ostream& out, const RomIdentity& identity) {
+    out << "{\"profile\":" << json_string(identity.profile_id)
+        << ",\"sha256\":" << json_string(identity.sha256)
+        << ",\"exact_reference\":" << (identity.exact_reference ? "true" : "false") << "}\n";
+}
+void command(Session& session, const std::string& line, std::ostream& out = std::cout) {
     auto& m = session.machine();
     std::istringstream in(line);
     std::string cmd, a, b;
@@ -95,7 +115,12 @@ void command(Session& session, const std::string& line) {
     if (cmd.empty() || cmd[0] == '#')
         return;
     if (cmd == "status")
-        std::cout << m.status_json() << '\n';
+        out << m.status_json() << '\n';
+    else if (cmd == "profile") {
+        out << "{\"id\":" << json_string(m.profile.id) << ",\"soc\":" << json_string(m.profile.soc)
+            << ",\"model_ips\":" << m.profile.model_ips << "}\n";
+    } else if (cmd == "step-cycle")
+        session.step_cycle();
     else if (cmd == "wait" || cmd == "step") {
         if (!(in >> a))
             throw Fault("cycle count required");
@@ -127,14 +152,69 @@ void command(Session& session, const std::string& line) {
         else
             session.load_snapshot(load_state(path));
     } else if (cmd == "snapshot-base") {
-        std::cout << "{\"baseline_sha256\":" << json_string(session.baseline_digest()) << "}\n";
+        out << "{\"baseline_sha256\":" << json_string(session.baseline_digest()) << "}\n";
     } else if (cmd == "peek") {
         if (!(in >> a >> b))
             throw Fault("address and width required");
         auto w = num(b);
         if (w != 1 && w != 2 && w != 4)
             throw Fault("invalid width");
-        std::cout << "{\"value\":" << m.peek(address(a), unsigned(w)) << "}\n";
+        out << "{\"value\":" << m.peek(address(a), unsigned(w)) << "}\n";
+    } else if (cmd == "memory-read") {
+        if (!(in >> a >> b))
+            throw Fault("address and byte count required");
+        const auto count = num(b);
+        if (count == 0 || count > 4096)
+            throw Fault("memory-read count out of range");
+        const auto bytes = session.read_array(address(a), std::size_t(count));
+        constexpr std::string_view hex = "0123456789abcdef";
+        out << "{\"hex\":\"";
+        for (auto byte : bytes)
+            out << hex[byte >> 4] << hex[byte & 15];
+        out << "\"}\n";
+    } else if (cmd == "disassemble") {
+        if (!(in >> a >> b))
+            throw Fault("address and instruction count required");
+        const auto count = num(b);
+        if (count == 0 || count > 256)
+            throw Fault("disassembly count out of range");
+        const auto rows = inspect_disassembly(m, address(a), unsigned(count));
+        out << "{\"rows\":[";
+        bool first = true;
+        for (const auto& row : rows) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"address\":" << row.address << ",\"opcode\":" << row.opcode
+                << ",\"text\":" << json_string(row.text) << ",\"pc\":" << (row.pc ? "true" : "false")
+                << ",\"breakpoint\":" << (row.breakpoint ? "true" : "false") << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "break-list") {
+        out << "{\"addresses\":[";
+        bool first = true;
+        for (auto bp : m.breakpoints()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << bp;
+        }
+        out << "]}\n";
+    } else if (cmd == "storage-import") {
+        std::vector<StorageFile> files;
+        while (in >> std::ws && !in.eof()) {
+            if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
+                throw Fault("Expected 1..16 quoted input paths");
+            files.push_back(storage_file(a));
+        }
+        session.import_storage(files);
+    } else if (cmd == "break-add" || cmd == "break-remove") {
+        if (!(in >> a))
+            throw Fault("address required");
+        if (cmd == "break-add")
+            m.add_breakpoint(address(a));
+        else
+            m.remove_breakpoint(address(a));
     } else if (cmd == "break") {
         if (!(in >> a))
             throw Fault("address required");
@@ -154,23 +234,23 @@ void command(Session& session, const std::string& line) {
     } else if (cmd == "usb-enumerate")
         m.usb_host().enumerate();
     else if (cmd == "usb-recovery-info")
-        std::cout << "{\"protocol\":" << json_string(m.usb_host().recovery_protocol()) << "}\n";
+        out << "{\"protocol\":" << json_string(m.usb_host().recovery_protocol()) << "}\n";
     else if (cmd == "usb-end")
         m.usb_host().end();
     else if (cmd == "usb-free")
-        std::cout << "{\"free_bytes\":" << m.usb_host().free_bytes() << "}\n";
+        out << "{\"free_bytes\":" << m.usb_host().free_bytes() << "}\n";
     else if (cmd == "usb-list") {
         auto entries = m.usb_host().list();
-        std::cout << "{\"entries\":[";
+        out << "{\"entries\":[";
         bool first = true;
         for (auto& e : entries) {
             if (!first)
-                std::cout << ',';
+                out << ',';
             first = false;
-            std::cout << "{\"directory\":" << json_string(e.directory)
+            out << "{\"directory\":" << json_string(e.directory)
                       << ",\"name\":" << json_string(e.name) << ",\"size\":" << e.size << '}';
         }
-        std::cout << "]}\n";
+        out << "]}\n";
     } else if (cmd == "usb-mkdir") {
         if (!(in >> a))
             throw Fault("guest directory required");
@@ -201,26 +281,102 @@ void command(Session& session, const std::string& line) {
     } else
         throw Fault("unknown command: " + cmd);
 }
+// Private child transport for the versioned JSON Lines agent adapter. Each bounded
+// line produces exactly one JSON object. No implicit final status at EOF.
+void agent_session(Session& session) {
+    constexpr std::array<std::string_view, 26> commands{
+        "status", "profile", "snapshot-base", "wait", "step-cycle", "tap", "down", "up",
+        "release-all", "peek", "memory-read", "disassemble", "break", "break-add", "break-remove",
+        "break-list", "clear-break", "frame", "shot", "flash-save", "snapshot-save", "snapshot-load",
+        "cold-restart", "storage-import", "capabilities", "quit"};
+    constexpr std::array<std::string_view, 7> observational{
+        "status", "profile", "snapshot-base", "peek", "memory-read", "disassemble", "break-list"};
+    bool faulted = false;
+    for (;;) {
+        std::string line;
+        bool oversized = false;
+        for (int c; (c = std::cin.get()) != EOF && c != '\n';) {
+            if (line.size() < 8192)
+                line.push_back(char(c));
+            else
+                oversized = true;
+        }
+        if (std::cin.eof() && line.empty() && !oversized)
+            return;
+        std::istringstream input(line);
+        std::string cmd;
+        input >> cmd;
+        bool running_guest = false;
+        try {
+            if (oversized || line.find('\0') != std::string::npos || cmd.empty() ||
+                std::ranges::find(commands, cmd) == commands.end())
+                throw Fault("Invalid or unsupported agent command");
+            if (cmd == "quit") {
+                std::cout << "{\"ok\":true,\"result\":null}\n" << std::flush;
+                return;
+            }
+            if (faulted && cmd != "cold-restart" && cmd != "snapshot-load" && cmd != "capabilities" &&
+                std::ranges::find(observational, cmd) == observational.end())
+                throw Fault("Guest execution fault; restore a state or cold-restart first");
+            if (cmd == "wait") {
+                std::string count, extra;
+                if (!(input >> count) || num(count) > 50'000'000 || (input >> extra))
+                    throw Fault("Agent run budget must be 0..50000000 model cycles");
+            }
+            std::ostringstream result;
+            if (cmd == "capabilities")
+                result << "{\"transport\":1,\"max_cycles\":50000000}";
+            else {
+                running_guest = cmd == "wait" || cmd == "step-cycle";
+                command(session, line, result);
+            }
+            if (cmd == "cold-restart" || cmd == "snapshot-load")
+                faulted = false;
+            auto value = result.str();
+            while (!value.empty() && (value.back() == '\n' || value.back() == '\r'))
+                value.pop_back();
+            std::cout << "{\"ok\":true,\"result\":" << (value.empty() ? "null" : value) << "}\n";
+        } catch (const std::exception& e) {
+            faulted = faulted || running_guest;
+            std::cout << "{\"ok\":false,\"error\":" << json_string(e.what())
+                      << ",\"faulted\":" << (faulted ? "true" : "false") << "}\n";
+        }
+        std::cout.flush();
+        if (!std::cin)
+            return;
+    }
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
+            print_profiles(std::cout);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--identify") {
+            print_identity(std::cout, identify_rom(load(argv[2])));
+            return 0;
+        }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
-                         "[--large-addin]\n"
+                         "[--large-addin] [--model ID] [--agent-session]\n"
+                         "Also: --profiles | --identify ROM\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
             return argc < 2 ? 2 : 0;
         }
-        std::string rom = argv[1], script, frame, sd_path;
-        bool sd_empty = false;
+        std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);
+        bool sd_empty = false, agent = false;
         std::vector<StorageFile> imports;
         u64 cycles = 0;
         bool strict = false, recovery = false, large_addin = false;
         std::optional<NorProfile> nor;
         for (int i = 2; i < argc; ++i) {
             std::string a = argv[i];
-            if (a == "--strict-mmio")
+            if (a == "--agent-session")
+                agent = true;
+            else if (a == "--strict-mmio")
                 strict = true;
             else if (a == "--recovery")
                 recovery = true;
@@ -235,7 +391,9 @@ int main(int argc, char** argv) {
                 if (i + 1 == argc)
                     throw Fault("missing argument: " + a);
                 std::string v = argv[++i];
-                if (a == "--cycles")
+                if (a == "--model")
+                    model = v;
+                else if (a == "--cycles")
                     cycles = num(v);
                 else if (a == "--replay")
                     script = v;
@@ -257,7 +415,10 @@ int main(int argc, char** argv) {
                     throw Fault("unknown option: " + a);
             }
         }
-        const auto baseline = load(rom);
+        const auto& profile = find_profile(model);
+        if (agent && (!script.empty() || !frame.empty() || cycles != 0))
+            throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
+        const auto baseline = load(rom, profile.flash_bytes);
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");
@@ -267,12 +428,16 @@ int main(int argc, char** argv) {
         if (sd_empty && !sd_path.empty())
             throw Fault("choose SD image or no card");
         auto m = recovery ? Machine::open_recovery(image, strict, nor.value_or(NorProfile{}))
-                          : std::make_unique<Machine>(image, strict, nor);
+                          : std::make_unique<Machine>(image, strict, nor, profile.id);
         if (sd_empty)
             m->attach_sd({});
         else if (!sd_path.empty())
             m->attach_sd(load(sd_path, SdController::image_size));
         Session session(std::move(m), baseline);
+        if (agent) {
+            agent_session(session);
+            return 0;
+        }
         try {
             auto start = std::chrono::steady_clock::now();
             session.run(cycles);

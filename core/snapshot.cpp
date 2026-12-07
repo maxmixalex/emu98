@@ -7,7 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
-constexpr u32 version = 1;
+constexpr u32 version = 2;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -272,6 +272,16 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
 
 void SnapshotCodec::validate(const Machine& m) {
     require(!m.usb_ && !m.sd_, "Snapshots with attached USB or SD controllers are not supported");
+    require((!m.has_breakpoint_ || !(m.breakpoint_ & 1u)) &&
+                (m.has_breakpoint_ || m.extra_breakpoints_.empty()) &&
+                m.extra_breakpoints_.size() <= 255 &&
+                std::ranges::is_sorted(m.extra_breakpoints_) &&
+                std::adjacent_find(m.extra_breakpoints_.begin(), m.extra_breakpoints_.end()) ==
+                    m.extra_breakpoints_.end() &&
+                std::ranges::none_of(m.extra_breakpoints_, [&](u32 address) {
+                    return (address & 1u) || address == m.breakpoint_;
+                }),
+            "Invalid snapshot breakpoint set");
     require(!m.in_slot_ && !m.slot_exception_, "Snapshot requires a complete instruction boundary");
     require(m.last_tlb_ < m.tlb_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
@@ -332,6 +342,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         transfer_profile(payload, m.timed_nor_->profile());
     save_delta(payload, baseline, m.flash_);
     transfer(payload, m);
+    sequence(payload, m.extra_breakpoints_, 255);
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -346,19 +357,19 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
 std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                                              std::span<const u8> baseline) {
     require(bytes.size() >= header_size && bytes.size() <= max_bytes, "Invalid snapshot size");
-    require(baseline.size() == gii_sh4a.flash_bytes, "Wrong snapshot flash baseline size");
     Reader header(bytes);
     const auto signature = header.take(magic.size());
     require(std::equal(signature.begin(), signature.end(), magic.begin()),
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema == version, "Unsupported snapshot version");
+    require(schema == 1 || schema == version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
-    require(a.text(128) == gii_sh4a.id, "Snapshot machine profile mismatch");
+    const auto& selected = find_profile(a.text(128));
+    require(baseline.size() == selected.flash_bytes, "Wrong snapshot flash baseline size");
     require(a.text(digest_size) == sha256(baseline), "Snapshot requires the exact original flash");
     bool timed{};
     a(timed);
@@ -369,9 +380,11 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
-    auto m = std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true));
+    auto m = std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true, selected.id));
     load_delta(a, m->flash_);
     transfer(a, *m);
+    if (schema >= 2)
+        sequence(a, m->extra_breakpoints_, 255);
     require(a.empty(), "Trailing snapshot payload data");
     validate(*m);
     return m;

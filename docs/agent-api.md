@@ -1,0 +1,80 @@
+# Agent API v1 (0.2 development)
+
+The optional Python adapter uses only the Python 3.11+ standard library. The C++
+core owns every guest state. There is no duplicate emulator and no network listener.
+The native executable remains independent of Python. Use one local child per client;
+all requests are serialized. The legacy replay syntax remains supported.
+
+## Launch
+
+From a source checkout, `PYTHONPATH=python python -m emu98_agent --exe build/emu98-cli --rom flash.bin`.
+On Windows, use the portable package's `python` directory as `PYTHONPATH` and
+`emu98-cli.exe` as `--exe`. Or install the optional SDK with `python -m pip install .`
+and invoke `emu98-agent`. The process starts one virtual calculator with its own
+baseline. The optional `--model` selects a canonical machine profile. No ROM is included.
+
+Each line is a JSON object with `id` (integer or string), `method` and optional `params`.
+Each request receives exactly one `id`-correlated result or error, with no unsolicited
+records. `protocol.describe` returns the version and implemented methods. Requests
+are limited to 32,768 characters and native commands to 8,192 UTF-8 bytes. Unknown
+methods/fields and invalid types are rejected. The child has a 30-second request
+response timeout. This is a local trusted-user tool, not a remote multi-tenant service.
+Host paths must be local and under the caller's authority; no shell is invoked.
+
+```jsonl
+{"id":1,"method":"machine.run","params":{"cycles":25000000}}
+{"id":2,"method":"keyboard.tap","params":{"key":"EXE"}}
+{"id":3,"method":"display.capture","params":{"format":"png"}}
+{"id":4,"method":"snapshot.save","params":{"path":"menu.e98state"}}
+```
+
+| Method | Parameters / result |
+| --- | --- |
+| `protocol.describe` | version, methods and maximum run budget |
+| `machine.info` | canonical profile, SoC, model clock and baseline digest |
+| `machine.status` | native JSON state |
+| `machine.run` | `cycles` (0–50,000,000); returns state at completion or breakpoint |
+| `machine.step` | one scheduler-cycle budget, including an atomic delay slot if applicable |
+| `machine.restart` | optional `cut`: unchanged/partial/complete for timed NOR |
+| `keyboard.tap`, `.down`, `.up` | `key` |
+| `keyboard.release_all` | no arguments |
+| `display.capture` | optional `format`: png, pbm, raw; Base64 image, dimensions |
+| `memory.read` | numeric `address`, `count` (1–4096 bytes); hex string |
+| `debug.disassemble` | `address`, `count` (1–256 halfwords); row opcode, mnemonic and PC/breakpoint markers |
+| `debug.breakpoint.add`, `.remove` | aligned numeric `address` |
+| `debug.breakpoint.list`, `.clear` | list or clear all breakpoints |
+| `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
+| `storage.import` | `paths`, 1–16 G1A/G1L/G1N; existing compatibility-mode Bfile ABI limits apply |
+
+An execution fault locks out further mutations until a successful snapshot restore or
+cold restart, rather than blindly continuing. The error code is `guest_fault` when
+applicable. Observation remains available. Memory/disassembly use raw mapped arrays,
+not side-effecting MMIO or TLB-translated access. Delayed branches execute atomically;
+breakpoints on delay slots are not independently stoppable. The preview decoder leaves
+unrecognized words raw rather than guessing. USB/SD state snapshots remain unsupported.
+File staging cold boots the new copy, discarding volatile RAM on success.
+
+## Python SDK
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("flash.bin", executable="emu98-cli") as calc:
+    calc.boot()
+    calc.tap("EXE")
+    calc.run(12_000_000)
+    calc.screenshot("screen.png")
+    calc.save_state("menu.e98state")
+    calc.call("debug.disassemble", {"address": 0xA0000000, "count": 16})
+```
+
+## Benchmarks
+
+`python -m emu98_agent.benchmark --exe build/emu98-cli --repeat 3` uses a synthetic
+integer loop and reports startup, model cycles per host second, capture, snapshot
+and restore times. Supply `--rom` for an owned image. These are host model cycles,
+not retired instructions or physical clock accuracy. No performance claims are
+made from unrelated machines or workloads. The benchmark is not a timing-based CI gate.
+
+This checkpoint does not yet include an MCP server, general USB file browser,
+watchpoints, step-over/out, threaded GUI or additional machine profiles.

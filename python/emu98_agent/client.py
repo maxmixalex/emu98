@@ -1,0 +1,278 @@
+"""Typed, local Emu98 client. The C++ executable owns all guest state."""
+
+import base64
+import binascii
+import contextlib
+import json
+import queue
+import struct
+import subprocess
+import tempfile
+import threading
+import zlib
+from pathlib import Path
+from typing import IO, cast
+
+MAX_CYCLES = 50_000_000
+PROFILE = "gii-sh4a-experimental"
+
+
+class AgentError(RuntimeError):
+    """A rejected request or a failed child transport."""
+
+    def __init__(self, message: str, *, faulted: bool = False) -> None:
+        super().__init__(message)
+        self.faulted = faulted
+
+
+def object_record(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise AgentError("Expected a JSON object")
+    return cast(dict[str, object], value)
+
+
+def uint(value: object, maximum: int, minimum: int = 0) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise AgentError(f"Expected an integer in {minimum}..{maximum}")
+    return value
+
+
+def token(value: object) -> str:
+    if not isinstance(value, str) or not value or len(value) > 64 or any(c.isspace() or ord(c) < 32 for c in value):
+        raise AgentError("Expected a nonempty command token")
+    return value
+
+
+def path_arg(value: object) -> str:
+    if not isinstance(value, (str, Path)):
+        raise AgentError("Expected a local file path")
+    path = str(Path(value).resolve())
+    if any(c in path for c in "\r\n\0") or len(path.encode("utf-8")) > 4096:
+        raise AgentError("Invalid path")
+    return path
+
+
+def quoted(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
+    try:
+        for line in stream:
+            messages.put(line)
+    finally:
+        messages.put(None)
+
+
+def png_frame(frame: bytes) -> bytes:
+    """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", binascii.crc32(kind + data))
+
+    pixels = bytes(value ^ 255 for value in frame)
+    scanlines = b"".join(b"\0" + pixels[y * 16 : (y + 1) * 16] for y in range(64))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 64, 1, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(scanlines))
+        + chunk(b"IEND", b"")
+    )
+
+
+class Calculator:
+    """One persistent child; commands are serialized by the caller."""
+
+    def __init__(
+        self, rom: str | Path, *, executable: str | Path = "emu98-cli",
+        model: str = PROFILE, timed_nor: bool = False, timeout: float = 30.0,
+    ) -> None:
+        self._directory = tempfile.TemporaryDirectory(prefix="emu98-agent-")
+        self._work = Path(self._directory.name)
+        self._errors = (self._work / "stderr.log").open("w+", encoding="utf-8")
+        self._messages: queue.Queue[str | None] = queue.Queue()
+        self._timeout = timeout
+        self._process: subprocess.Popen[str] | None = None
+        self._reader: threading.Thread | None = None
+        try:
+            exe = str(executable)
+            if Path(exe).is_file():
+                exe = str(Path(exe).resolve())
+            command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
+            if timed_nor:
+                command.append("--nor-timed")
+            self._process = subprocess.Popen[str](
+                command, cwd=self._work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=self._errors, text=True, encoding="utf-8", errors="replace",
+            )
+            if self._process.stdout is None:
+                raise AgentError("Missing child stdout")
+            self._reader = threading.Thread(target=pump, args=(self._process.stdout, self._messages), daemon=True)
+            self._reader.start()
+            if object_record(self._request("capabilities")).get("transport") != 1:
+                raise AgentError("Unsupported native transport version")
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> "Calculator":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
+    def _request(self, command: str) -> object:
+        child = self._process
+        if child is None or child.stdin is None or child.poll() is not None:
+            raise AgentError("Emu98 child is not running")
+        if len(command.encode("utf-8")) > 8192 or any(c in command for c in "\r\n\0"):
+            raise AgentError("Command exceeds transport limits")
+        try:
+            child.stdin.write(command + "\n")
+            child.stdin.flush()
+            line = self._messages.get(timeout=self._timeout)
+            if line is None:
+                raise AgentError("Emu98 closed its response stream")
+            result = object_record(json.loads(line))
+        except (OSError, queue.Empty, ValueError, AgentError) as exc:
+            child.kill()
+            child.wait(timeout=5)
+            raise AgentError(f"Emu98 transport failed: {exc}") from exc
+        if result.get("ok") is not True:
+            raise AgentError(str(result.get("error", "Native request failed")), faulted=result.get("faulted") is True)
+        return result.get("result")
+
+    def close(self) -> None:
+        child = self._process
+        self._process = None
+        if child is not None:
+            if child.stdin is not None:
+                with contextlib.suppress(OSError):
+                    child.stdin.close()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+            if self._reader is not None:
+                self._reader.join(timeout=2)
+            if child.stdout is not None:
+                child.stdout.close()
+        if not self._errors.closed:
+            self._errors.close()
+        self._directory.cleanup()
+
+    def status(self) -> dict[str, object]:
+        return object_record(self._request("status"))
+
+    def info(self) -> dict[str, object]:
+        return object_record(self._request("profile")) | object_record(self._request("snapshot-base"))
+
+    def run(self, cycles: int) -> dict[str, object]:
+        self._request(f"wait {uint(cycles, MAX_CYCLES)}")
+        return self.status()
+
+    def boot(self) -> dict[str, object]:
+        return self.run(25_000_000)
+
+    def tap(self, key: str) -> None:
+        self._request(f"tap {token(key)}")
+
+    def capture(self, fmt: str = "png") -> bytes:
+        if fmt not in {"raw", "pbm", "png"}:
+            raise AgentError("Unknown capture format")
+        path = self._work / "lcd.raw"
+        path.unlink(missing_ok=True)
+        self._request("frame lcd.raw")
+        try:
+            frame = path.read_bytes()
+        finally:
+            path.unlink(missing_ok=True)
+        if len(frame) != 1024:
+            raise AgentError("Invalid LCD frame size")
+        if fmt == "raw":
+            return frame
+        if fmt == "pbm":
+            return b"P4\n128 64\n" + frame
+        return png_frame(frame)
+
+    def screenshot(self, path: str | Path) -> None:
+        data = self.capture()
+        with Path(path_arg(path)).open("xb") as output:
+            output.write(data)
+
+    def save_state(self, path: str | Path) -> None:
+        self._request("snapshot-save " + path_arg(path))
+
+    def load_state(self, path: str | Path) -> None:
+        self._request("snapshot-load " + path_arg(path))
+
+    def call(self, method: str, params: dict[str, object]) -> object:
+        """Public typed request dispatcher, not a raw command passthrough."""
+        def fields(required: set[str], optional: set[str] | None = None) -> None:
+            if not required <= params.keys() or params.keys() - required - (optional or set()):
+                raise AgentError(f"Invalid parameters for {method}")
+
+        if method == "protocol.describe":
+            fields(set())
+            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": METHODS}
+        if method == "machine.info":
+            fields(set())
+            return self.info()
+        if method == "machine.status":
+            fields(set())
+            return self.status()
+        if method == "machine.run":
+            fields({"cycles"})
+            return self.run(uint(params["cycles"], MAX_CYCLES))
+        if method == "machine.step":
+            fields(set())
+            self._request("step-cycle")
+            return self.status()
+        if method == "machine.restart":
+            fields(set(), {"cut"})
+            cut = params.get("cut")
+            if cut is not None and cut not in ("unchanged", "partial", "complete"):
+                raise AgentError("Invalid NOR cut outcome")
+            self._request("cold-restart" if cut is None else f"cold-restart {cut}")
+            return self.status()
+        if method in ("keyboard.tap", "keyboard.down", "keyboard.up"):
+            fields({"key"})
+            return self._request(f"{method.split('.')[1]} {token(params['key'])}")
+        if method == "keyboard.release_all":
+            fields(set())
+            return self._request("release-all")
+        if method == "display.capture":
+            fields(set(), {"format"})
+            fmt = token(params.get("format", "png"))
+            data = self.capture(fmt)
+            return {"format": fmt, "width": 128, "height": 64, "encoding": "base64", "data": base64.b64encode(data).decode("ascii")}
+        if method in ("memory.read", "debug.disassemble"):
+            fields({"address", "count"})
+            command = "memory-read" if method == "memory.read" else "disassemble"
+            count = uint(params["count"], 4096 if command == "memory-read" else 256, 1)
+            return self._request(f"{command} {uint(params['address'], 0xffffffff):#x} {count}")
+        if method in ("debug.breakpoint.add", "debug.breakpoint.remove"):
+            fields({"address"})
+            return self._request(f"break-{method.split('.')[-1]} {uint(params['address'], 0xffffffff):#x}")
+        if method in ("debug.breakpoint.list", "debug.breakpoint.clear"):
+            fields(set())
+            return self._request("break-list" if method.endswith("list") else "clear-break")
+        if method in ("snapshot.save", "snapshot.load"):
+            fields({"path"})
+            return self._request(f"snapshot-{method.split('.')[-1]} {path_arg(params['path'])}")
+        if method == "storage.import":
+            fields({"paths"})
+            paths = params["paths"]
+            if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
+                raise AgentError("Expected 1..16 paths")
+            return self._request("storage-import " + " ".join(quoted(path_arg(p)) for p in paths))
+        raise AgentError(f"Unknown method: {method}")
+
+
+METHODS = [
+    "protocol.describe", "machine.info", "machine.status", "machine.run", "machine.step",
+    "machine.restart", "keyboard.tap", "keyboard.down", "keyboard.up", "keyboard.release_all",
+    "display.capture", "memory.read", "debug.disassemble", "debug.breakpoint.add",
+    "debug.breakpoint.remove", "debug.breakpoint.list", "debug.breakpoint.clear", "snapshot.save",
+    "snapshot.load", "storage.import",
+]

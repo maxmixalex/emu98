@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QKeyEvent>
@@ -161,17 +162,37 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(memory->toPlainText().contains(QStringLiteral("refused")), "Reject MMIO peek");
         address->setText(QStringLiteral("A0000000"));
         read->click();
+        auto* disasm_address = window.findChild<QLineEdit*>(QStringLiteral("disassembly-address"));
+        auto* disasm_go = window.findChild<QPushButton*>(QStringLiteral("disassembly-go"));
+        auto* disasm = window.findChild<QPlainTextEdit*>(QStringLiteral("disassembly-view"));
+        require(disasm_address && disasm_go && disasm, "Disassembler widgets");
+        disasm_address->setText(QStringLiteral("A0000000"));
+        disasm_go->click();
+        require(disasm->toPlainText().contains(QStringLiteral("bra 0xa0000000")),
+                "Disassembly output");
+        require(window.machine().status_json() == state, "Disassembler is observational");
         auto* bp = window.findChild<QLineEdit*>(QStringLiteral("breakpoint-address"));
         auto* set = window.findChild<QPushButton*>(QStringLiteral("breakpoint-set"));
         auto* step = window.findChild<QAction*>(QStringLiteral("step-action"));
         require(bp && set && step, "Debugger widgets");
         bp->setText(QString::number(window.machine().cpu.pc, 16));
         set->click();
+        const auto initial_bp = window.machine().cpu.pc;
+        bp->setText(QStringLiteral("A0000010"));
+        set->click();
+        auto* breakpoints = window.findChild<QComboBox*>(QStringLiteral("breakpoint-list"));
+        require(breakpoints && breakpoints->count() == 2, "Multiple GUI breakpoints");
         const auto cycles = window.machine().cpu.cycles;
         window.advance(100);
         require(window.machine().cpu.cycles == cycles, "GUI breakpoint stop");
         step->trigger();
         require(window.machine().cpu.cycles > cycles, "GUI step through breakpoint");
+        require(window.machine().breakpoints().size() == 2, "Step preserves breakpoint set");
+        breakpoints->setCurrentIndex(breakpoints->findData(quint32(0xa0000010)));
+        auto* remove = window.findChild<QPushButton*>(QStringLiteral("breakpoint-remove"));
+        require(remove, "Breakpoint removal widget");
+        remove->click();
+        require(window.machine().breakpoints() == std::vector<u32>{initial_bp}, "Remove breakpoint");
         auto* mono = window.findChild<QAction*>(QStringLiteral("mono-action"));
         require(mono, "LCD theme action");
         mono->setChecked(true);

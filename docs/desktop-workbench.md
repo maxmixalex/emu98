@@ -16,9 +16,10 @@ experimental model clock, not measured hardware clock speed.
 
 View → Developer workspace arranges live register, memory and log panels to the right,
 keeping the complete calculator keypad accessible at the default window size.
-View → Calculator only restores a compact calculator window. Panels are dockable. One aligned instruction breakpoint can be set or cleared in the
-register panel. Running stops at that address; step advances past a breakpoint
-without deleting it. Memory inspection is explicitly side-effect-free array
+View → Calculator only restores a compact calculator window. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
+in the register panel. Step uses a model-cycle budget without deleting them.
+Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
+Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
 File → Import calculator files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
@@ -34,7 +35,7 @@ screenshots and clipboard copies are the actual 128×64 pixel image.
 The Qt and CLI frontends share the new C++ Session lifecycle. This is the first
 0.2 checkpoint, not a release. Execution remains cooperatively scheduled on
 the Qt event loop; USB/SD-attached save states, independently threaded sessions,
-profile expansion, virtual USB file manager, full disassembler and structured
+profile expansion, virtual USB file manager, complete ISA disassembler and structured
 Agent protocol are not yet implemented. The legacy replay protocol remains
 compatible. Public CI uses a synthetic ROM and verifies real widget events
 and read-only inspector behavior; owned ROM regression remains local.

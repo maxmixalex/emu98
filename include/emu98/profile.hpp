@@ -1,0 +1,31 @@
+#pragma once
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace emu98 {
+// Stable identities are independent of filenames, product labels and OS versions.
+enum class CpuArchitecture : std::uint8_t { sh4a };
+struct MachineProfile {
+    std::string_view id;
+    std::uint32_t flash_bytes, ram_base, ram_bytes, sector_bytes, reset_pc;
+    std::uint64_t model_ips;
+    CpuArchitecture architecture;
+    std::string_view soc;
+    std::uint32_t boot_bytes, signature_offset, ilram_bytes, ocram_bytes, xyram_bytes;
+};
+inline constexpr MachineProfile gii_sh4a{
+    "gii-sh4a-experimental", 0x400000, 0x08000000, 0x80000, 0x10000, 0xa0000000,
+    30'000'000, CpuArchitecture::sh4a, "SH7305", 0x10000, 0x10000, 0x4000, 0x200000, 0x210000};
+std::span<const MachineProfile> machine_profiles() noexcept;
+const MachineProfile& find_profile(std::string_view id);
+bool matches_profile(std::span<const std::uint8_t> image, const MachineProfile& profile);
+struct RomIdentity {
+    std::string sha256;
+    std::string_view profile_id;
+    bool exact_reference = false;
+};
+// A size/signature match is only a candidate, not proof of model or OS compatibility.
+RomIdentity identify_rom(std::span<const std::uint8_t> image);
+} // namespace emu98

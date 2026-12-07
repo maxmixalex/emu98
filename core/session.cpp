@@ -50,17 +50,22 @@ void Session::run(u64 cycles) {
 
 void Session::step_cycle() {
     auto& m = machine();
-    const auto breakpoint = m.breakpoint_address();
+    const auto primary = m.breakpoint_address();
+    const auto breakpoints = m.breakpoints();
+    const auto restore = [&] {
+        if (primary)
+            m.set_breakpoint(*primary);
+        for (auto address : breakpoints)
+            m.add_breakpoint(address);
+    };
     m.clear_breakpoint();
     try {
         m.run(1);
     } catch (...) {
-        if (breakpoint)
-            m.set_breakpoint(*breakpoint);
+        restore();
         throw;
     }
-    if (breakpoint)
-        m.set_breakpoint(*breakpoint);
+    restore();
 }
 
 std::vector<u8> Session::read_array(u32 address, std::size_t count) const {
@@ -109,7 +114,7 @@ void Session::import_storage(std::span<const StorageFile> files) {
     if (m.nor_status() || m.sd() || m.usb())
         throw Fault("Staged desktop import requires compatibility NOR and no attached devices");
     auto image = Machine::stage_files(m.flash_image(), files);
-    auto next = std::make_unique<Machine>(image, m.strict_mmio());
+    auto next = std::make_unique<Machine>(image, m.strict_mmio(), std::nullopt, m.profile.id);
     machine_ = std::move(next);
 }
 } // namespace emu98

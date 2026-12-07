@@ -18,8 +18,8 @@ cmake --build build-quality --target format-check tidy
 cmake --build build-quality
 ctest --test-dir build-quality --output-on-failure
 python -m pip install "ruff==0.15.22" "mypy==2.3.1"
-ruff check tests
-ruff format --check tests
+ruff check tests python
+ruff format --check tests python
 mypy
 ```
 
@@ -28,6 +28,18 @@ Use `cmake --build build-quality --target format` to apply the formatter locally
 ## Desktop Workbench
 
 See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](docs/snapshot.md). USB/SD-attached snapshots and new machine profiles are separate milestones.
+
+## Machine profiles and Agent API
+
+`emu98-cli --profiles` enumerates available hardware profiles. `emu98-cli --identify ROM`
+reports the candidate profile, SHA-256 and whether the image exactly matches the historical
+verified reference. `--model ID` selects the canonical profile; unsupported IDs are rejected.
+Only the experimental SH7305 profile is implemented today, not SH3 or GIII compatibility.
+
+The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
+versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple
+instruction breakpoints, read-only disassembly, snapshots and transactional resource import.
+There is no network listener. See [Agent API](docs/agent-api.md). Existing replay scripts still work.
 
 ## Build
 

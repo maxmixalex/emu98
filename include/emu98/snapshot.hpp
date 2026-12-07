@@ -2,7 +2,7 @@
 #include "emu98/machine.hpp"
 
 namespace emu98 {
-// E98STATE v1: portable, bounded, little-endian snapshot of the experimental
+// E98STATE v2 (reads v1): portable, bounded, little-endian snapshot of the experimental
 // SH7305 model. No host paths, native struct dumps, or original flash image.
 // USB and SD controller attachment is explicitly unsupported in this version.
 class SnapshotCodec {

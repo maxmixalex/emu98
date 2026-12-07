@@ -79,6 +79,7 @@ void compatibility() {
     m.key("+");
     program(m, 0xa0270000, 0x1234);
     m.set_breakpoint(0xa0000004);
+    m.add_breakpoint(0xa0000008);
     m.write(0xb4000000, 1, 4);
     m.write(0xb4010000, 1, 0x80);
     m.write(0xb4010000, 1, 0);
@@ -93,6 +94,19 @@ void compatibility() {
     Session restored(make(image));
     restored.load_snapshot(saved);
     require(restored.save_snapshot() == saved && restored.flash_modified(), "Canonical restore");
+    require(restored.machine().breakpoints() == std::vector<u32>({0xa0000004, 0xa0000008}),
+            "Multiple breakpoints round trip");
+    // V1 had precisely the same payload without the trailing extra-breakpoint sequence.
+    auto legacy = saved;
+    legacy.resize(legacy.size() - 8);
+    legacy[8] = 1;
+    const auto payload_size = u32(legacy.size() - 80);
+    for (unsigned i = 0; i < 4; ++i)
+        legacy[12 + i] = u8(payload_size >> (i * 8));
+    reseal(legacy);
+    Session old(make(image));
+    old.load_snapshot(legacy);
+    require(old.machine().breakpoints() == std::vector<u32>({0xa0000004}), "V1 compatibility");
     auto fork = restored.fork();
     require(fork.save_snapshot() == saved, "Exact fork");
     require(fork.machine().peek(0x88001000, 4) == 0x12345678 &&
@@ -115,7 +129,7 @@ void compatibility() {
     bad.back() ^= 1;
     rejects([&] { restored.load_snapshot(bad); });
     bad = saved;
-    bad[8] = 2;
+    bad[8] = 3;
     rejects([&] { restored.load_snapshot(bad); });
     bad = saved;
     bad.push_back(0);

@@ -47,8 +47,7 @@ u32 Machine::call_storage_os(u32 syscall, std::initializer_list<u32> args) {
     if (fn < 0x80010000 || fn >= 0x80250000 || (fn & 1))
         throw Fault("invalid native Bfile target");
     CpuState saved = cpu;
-    auto bp = breakpoint_;
-    bool hasbp = has_breakpoint_;
+    const auto bp = breakpoints();
     cpu.r[15] = (saved.r[15] - 0x100) & ~3u;
     unsigned i = 4;
     for (auto v : args)
@@ -70,8 +69,9 @@ u32 Machine::call_storage_os(u32 syscall, std::initializer_list<u32> args) {
     cpu.exceptions = after.exceptions;
     cpu.illegal = after.illegal;
     cpu.last_exception = after.last_exception;
-    breakpoint_ = bp;
-    has_breakpoint_ = hasbp;
+    clear_breakpoint();
+    for (auto address : bp)
+        add_breakpoint(address);
     dirty_ = true;
     if (after.illegal != saved.illegal || mmu_at_)
         throw Fault("native Bfile call escaped expected context");

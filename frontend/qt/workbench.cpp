@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "emu98/disassembly.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -198,7 +199,9 @@ class WaitCursor {
 } // namespace
 
 std::unique_ptr<Machine> open_image(const QString& path) {
-    return std::make_unique<Machine>(load_bytes(path, gii_sh4a.flash_bytes, true));
+    const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
+    const auto identity = identify_rom(image);
+    return std::make_unique<Machine>(image, false, std::nullopt, identity.profile_id);
 }
 
 class Screen final : public QWidget {
@@ -285,7 +288,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     set_running(false);
     update_actions();
     if (session_.loaded())
-        note(tr("Opened independent virtual calculator."));
+        note(tr("ROM opened."));
 }
 
 CalculatorWindow::~CalculatorWindow() {
@@ -304,17 +307,11 @@ void CalculatorWindow::build_calculator() {
     font.setPointSize(24);
     font.setBold(true);
     title->setFont(font);
-    auto* intro = new QLabel(tr("A desktop workbench for Casio SuperH calculators.\n\n"
-                                "Open your own complete 4 MiB SH4A flash backup to start. "
-                                "Your original image is never written."),
-                             welcome);
-    intro->setWordWrap(true);
-    auto* open = new QPushButton(tr("Open flash backup…"), welcome);
+    auto* open = new QPushButton(tr("Open ROM…"), welcome);
     open->setObjectName(QStringLiteral("welcome-open"));
     connect(open, &QPushButton::clicked, this, [this] { choose_open(); });
     welcome_layout->addStretch();
     welcome_layout->addWidget(title);
-    welcome_layout->addWidget(intro);
     welcome_layout->addWidget(open);
     welcome_layout->addStretch();
     pages_->addWidget(welcome);
@@ -351,7 +348,7 @@ void CalculatorWindow::build_calculator() {
     auto* layout = new QVBoxLayout(body);
     layout->setContentsMargins(14, 14, 14, 15);
     layout->setSpacing(7);
-    caption_ = new QLabel(tr("Emu98  •  SH4A"), body);
+    caption_ = new QLabel(tr("Emu98"), body);
     caption_->setObjectName(QStringLiteral("calculator-caption"));
     layout->addWidget(caption_);
     screen_ = new Screen(body);
@@ -455,15 +452,15 @@ void CalculatorWindow::build_actions() {
     toolbar->setMovable(false);
     toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     auto* file = menuBar()->addMenu(tr("&File"));
-    auto* open = file->addAction(tr("&Open flash backup…"), this, [this] { choose_open(); });
+    auto* open = file->addAction(tr("&Open ROM…"), this, [this] { choose_open(); });
     open->setShortcut(QKeySequence::Open);
     open->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
     toolbar->addAction(open);
     file->addAction(tr("New &window"), this, [this] { new_window(false); })
         ->setShortcut(QKeySequence::New);
     duplicate_action_ =
-        file->addAction(tr("Duplicate flash into new window"), this, [this] { new_window(true); });
-    recent_menu_ = file->addMenu(tr("Recent backups"));
+        file->addAction(tr("Duplicate flash"), this, [this] { new_window(true); });
+    recent_menu_ = file->addMenu(tr("Recent ROMs"));
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
     file->addSeparator();
     state_save_action_ = file->addAction(tr("Save &state…"), this, [this] { save_state(); });
@@ -473,17 +470,17 @@ void CalculatorWindow::build_actions() {
     state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
     state_load_action_->setObjectName(QStringLiteral("state-load"));
     state_fork_action_ =
-        file->addAction(tr("Fork running state into new window"), this, [this] { fork_window(); });
+        file->addAction(tr("Fork state"), this, [this] { fork_window(); });
     state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
     state_fork_action_->setObjectName(QStringLiteral("state-fork"));
     file->addSeparator();
     import_action_ =
-        file->addAction(tr("&Import calculator files…"), this, [this] { import_files(); });
+        file->addAction(tr("&Import files…"), this, [this] { import_files(); });
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
-    save_action_ = file->addAction(tr("Export virtual &flash…"), this, [this] { save_flash(); });
+    save_action_ = file->addAction(tr("Export &flash…"), this, [this] { save_flash(); });
     save_action_->setShortcut(QKeySequence::SaveAs);
     screenshot_action_ =
-        file->addAction(tr("Save LCD &screenshot…"), this, [this] { save_screen(); });
+        file->addAction(tr("Save &screenshot…"), this, [this] { save_screen(); });
     copy_action_ = file->addAction(tr("Copy LCD to clipboard"), this,
                                    [this] { QApplication::clipboard()->setImage(rendered()); });
     copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
@@ -496,14 +493,16 @@ void CalculatorWindow::build_actions() {
         emulation->addAction(tr("Run"), this, [this] { set_running(!timer_.isActive()); });
     run_action_->setObjectName(QStringLiteral("run-action"));
     run_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
-    step_action_ = emulation->addAction(tr("Step cycle"), this, [this] { step_once(); });
+    step_action_ = emulation->addAction(tr("Step"), this, [this] { step_once(); });
     step_action_->setObjectName(QStringLiteral("step-action"));
     step_action_->setToolTip(
         tr("One scheduler-cycle budget; delayed branches can execute a slot."));
     step_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
-    reset_action_ = emulation->addAction(tr("Cold restart"), this, [this] { restart(); });
+    reset_action_ = emulation->addAction(tr("Reset"), this, [this] { restart(); });
     reset_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
-    release_keys_action_ = emulation->addAction(tr("Release all guest keys"), this, [this] {
+    reset_action_->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    step_action_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
+    release_keys_action_ = emulation->addAction(tr("Release keys"), this, [this] {
         release_inputs();
         machine().key("", "release-all");
         refresh();
@@ -538,6 +537,7 @@ void CalculatorWindow::build_actions() {
         registers_dock_->hide();
         memory_dock_->hide();
         log_dock_->hide();
+        disassembly_dock_->hide();
         resize(470, 730);
     });
     view->addAction(tr("Developer workspace"), this, [this] { developer_layout(); });
@@ -572,16 +572,30 @@ void CalculatorWindow::build_docks() {
     breakpoint_address_ = new QLineEdit(reg_page);
     breakpoint_address_->setObjectName(QStringLiteral("breakpoint-address"));
     breakpoint_address_->setPlaceholderText(tr("Hex address"));
-    auto* set = new QPushButton(tr("Set breakpoint"), reg_page);
+    auto* set = new QPushButton(tr("Add"), reg_page);
+    set->setToolTip(tr("Add instruction breakpoint"));
     set->setObjectName(QStringLiteral("breakpoint-set"));
-    auto* clear = new QPushButton(tr("Clear"), reg_page);
+    auto* clear = new QPushButton(tr("Clear all"), reg_page);
     clear->setObjectName(QStringLiteral("breakpoint-clear"));
     break_row->addWidget(breakpoint_address_);
     break_row->addWidget(set);
     break_row->addWidget(clear);
     reg_layout->addLayout(break_row);
-    breakpoint_status_ = new QLabel(tr("No breakpoint"), reg_page);
-    reg_layout->addWidget(breakpoint_status_);
+    auto* list_row = new QHBoxLayout;
+    breakpoint_list_ = new QComboBox(reg_page);
+    breakpoint_list_->setObjectName(QStringLiteral("breakpoint-list"));
+    breakpoint_list_->setToolTip(tr("Instruction breakpoints"));
+    auto* remove = new QPushButton(tr("Remove"), reg_page);
+    remove->setObjectName(QStringLiteral("breakpoint-remove"));
+    list_row->addWidget(breakpoint_list_, 1);
+    list_row->addWidget(remove);
+    reg_layout->addLayout(list_row);
+    connect(remove, &QPushButton::clicked, this, [this] {
+        if (session_.loaded() && breakpoint_list_->currentIndex() >= 0) {
+            machine().remove_breakpoint(breakpoint_list_->currentData().toUInt());
+            refresh();
+        }
+    });
     connect(set, &QPushButton::clicked, this, [this] { configure_breakpoint(); });
     connect(clear, &QPushButton::clicked, this, [this] {
         if (session_.loaded()) {
@@ -613,11 +627,9 @@ void CalculatorWindow::build_docks() {
     row->addWidget(read);
     row->addWidget(pc);
     mem_layout->addLayout(row);
-    auto* hint = new QLabel(tr("Read-only array memory. MMIO and virtual TLB translation are "
-                               "not inspected; values are captured on demand."),
-                            mem_page);
-    hint->setWordWrap(true);
-    mem_layout->addWidget(hint);
+    const auto memory_hint = tr("Read-only mapped array memory; no MMIO or TLB translation.");
+    read->setToolTip(memory_hint);
+    memory_address_->setToolTip(memory_hint);
     memory_ = readout(mem_page, QStringLiteral("memory-view"));
     mem_layout->addWidget(memory_);
     connect(read, &QPushButton::clicked, this, [this] { inspect_memory(); });
@@ -638,8 +650,45 @@ void CalculatorWindow::build_docks() {
     log_dock_->setWidget(log_);
     addDockWidget(Qt::RightDockWidgetArea, log_dock_);
     tabifyDockWidget(memory_dock_, log_dock_);
+
+    disassembly_dock_ = new QDockWidget(tr("Disassembly"), this);
+    disassembly_dock_->setObjectName(QStringLiteral("disassembly-dock"));
+    auto* code_page = new QWidget(disassembly_dock_);
+    auto* code_layout = new QVBoxLayout(code_page);
+    auto* code_row = new QHBoxLayout;
+    disassembly_address_ = new QLineEdit(QStringLiteral("A0000000"), code_page);
+    disassembly_address_->setObjectName(QStringLiteral("disassembly-address"));
+    disassembly_address_->setToolTip(tr("Mapped array address, hexadecimal"));
+    auto* go = new QPushButton(tr("Go"), code_page);
+    go->setObjectName(QStringLiteral("disassembly-go"));
+    follow_pc_ = new QPushButton(tr("PC"), code_page);
+    follow_pc_->setObjectName(QStringLiteral("disassembly-follow-pc"));
+    follow_pc_->setCheckable(true);
+    follow_pc_->setChecked(true);
+    follow_pc_->setToolTip(tr("Follow PC; raw mapped memory, no TLB translation"));
+    code_row->addWidget(disassembly_address_, 1);
+    code_row->addWidget(go);
+    code_row->addWidget(follow_pc_);
+    code_layout->addLayout(code_row);
+    disassembly_ = readout(code_page, QStringLiteral("disassembly-view"));
+    disassembly_->setToolTip(tr("> current PC, * breakpoint; unknown opcodes are .word"));
+    code_layout->addWidget(disassembly_, 1);
+    const auto jump = [this] {
+        follow_pc_->setChecked(false);
+        update_disassembly();
+    };
+    connect(go, &QPushButton::clicked, this, jump);
+    connect(disassembly_address_, &QLineEdit::returnPressed, this, jump);
+    connect(follow_pc_, &QPushButton::toggled, this, [this](bool) { update_disassembly(); });
+    disassembly_dock_->setWidget(code_page);
+    addDockWidget(Qt::RightDockWidgetArea, disassembly_dock_);
+    tabifyDockWidget(memory_dock_, disassembly_dock_);
+    connect(disassembly_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (visible)
+            update_disassembly();
+    });
     auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
-    for (auto* dock : {registers_dock_, memory_dock_, log_dock_}) {
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_}) {
         view->addAction(dock->toggleViewAction());
         dock->hide();
     }
@@ -650,17 +699,19 @@ void CalculatorWindow::build_docks() {
 }
 
 void CalculatorWindow::developer_layout() {
-    for (auto* dock : {registers_dock_, memory_dock_, log_dock_}) {
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_}) {
         removeDockWidget(dock);
         dock->setFloating(false);
     }
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
     splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
     tabifyDockWidget(memory_dock_, log_dock_);
+    tabifyDockWidget(memory_dock_, disassembly_dock_);
     registers_dock_->show();
     memory_dock_->show();
     log_dock_->show();
-    memory_dock_->raise();
+    disassembly_dock_->show();
+    disassembly_dock_->raise();
     resize(std::max(width(), 1120), std::max(height(), 840));
     resizeDocks({registers_dock_}, {610}, Qt::Horizontal);
     resizeDocks({registers_dock_, memory_dock_}, {350, 400}, Qt::Vertical);
@@ -676,17 +727,23 @@ void CalculatorWindow::update_actions() {
     speed_->setEnabled(loaded);
     registers_dock_->widget()->setEnabled(loaded);
     memory_dock_->widget()->setEnabled(loaded);
+    disassembly_dock_->widget()->setEnabled(loaded);
     pages_->setCurrentIndex(loaded ? 1 : 0);
     const auto name = source_.isEmpty() ? tr("Virtual calculator") : QFileInfo(source_).fileName();
     setWindowTitle(loaded ? tr("%1 — Emu98").arg(name) : QStringLiteral("Emu98"));
-    model_status_->setText(loaded ? tr("SH7305 · experimental") : tr("No image"));
+    model_status_->setText(loaded ? QString::fromLatin1(machine().profile.soc.data(),
+                                                       qsizetype(machine().profile.soc.size()))
+                                  : QString{});
+    model_status_->setToolTip(loaded ? tr("Experimental model: %1").arg(
+                                       QString::fromStdString(std::string(machine().profile.id)))
+                                     : QString{});
 }
 
 void CalculatorWindow::set_running(bool running) {
     if (!session_.loaded())
         running = false;
     if (running && machine().at_breakpoint()) {
-        statusBar()->showMessage(tr("At breakpoint. Step or clear it before resuming."));
+        statusBar()->showMessage(tr("At breakpoint"));
         return;
     }
     if (running) {
@@ -736,7 +793,7 @@ void CalculatorWindow::tick() {
 
 void CalculatorWindow::refresh() {
     if (!session_.loaded()) {
-        statusBar()->showMessage(tr("Open a flash backup to begin."));
+        statusBar()->showMessage(tr("No ROM"));
         return;
     }
     const auto& m = machine();
@@ -744,17 +801,18 @@ void CalculatorWindow::refresh() {
     const QString run_state = m.at_breakpoint()   ? tr("Breakpoint")
                               : timer_.isActive() ? tr("Running")
                                                   : tr("Paused");
-    statusBar()->showMessage(tr("%1  |  PC %2  |  %3 cycles  |  %4% model speed")
+    statusBar()->showMessage(tr("%1  |  PC %2  |  %3 cyc  |  %4%")
                                  .arg(run_state, hex32(m.cpu.pc))
                                  .arg(qulonglong(m.cpu.cycles))
                                  .arg(measured_rate_ * 100.0, 0, 'f', 0));
-    const auto bp = m.breakpoint_address();
-    breakpoint_status_->setText(bp ? tr("Breakpoint: %1").arg(hex32(*bp)) : tr("No breakpoint"));
-    if (registers_dock_->isVisible() &&
-        (!timer_.isActive() || !inspector_clock_.isValid() || inspector_clock_.elapsed() >= 125)) {
+    if (!timer_.isActive() || !inspector_clock_.isValid() || inspector_clock_.elapsed() >= 125) {
         inspector_clock_.start();
-        update_registers();
+        if (registers_dock_->isVisible())
+            update_registers();
+        if (disassembly_dock_->isVisible())
+            update_disassembly();
     }
+    update_breakpoints();
 }
 
 void CalculatorWindow::update_registers() {
@@ -774,18 +832,59 @@ void CalculatorWindow::update_registers() {
                 .arg(hex32(cpu.pc), hex32(cpu.pr), hex32(cpu.sr), hex32(cpu.gbr), hex32(cpu.vbr));
     text += QStringLiteral("MACH %1    MACL %2\nSSR  %3    SPC  %4\n")
                 .arg(hex32(cpu.mach), hex32(cpu.macl), hex32(cpu.ssr), hex32(cpu.spc));
-    text += tr("\nInterrupts: %1\nExceptions: %2\nIllegal:    %3\n")
+    text += tr("\nIRQ %1    EXC %2    ILL %3\n")
                 .arg(qulonglong(cpu.interrupts))
                 .arg(qulonglong(cpu.exceptions))
                 .arg(qulonglong(cpu.illegal));
     update_text(registers_, text);
 }
 
+void CalculatorWindow::update_breakpoints() {
+    auto current = session_.loaded() ? machine().breakpoints() : std::vector<u32>{};
+    if (current == displayed_breakpoints_)
+        return;
+    displayed_breakpoints_ = std::move(current);
+    const auto previous = breakpoint_list_->currentData();
+    breakpoint_list_->clear();
+    for (auto address : displayed_breakpoints_)
+        breakpoint_list_->addItem(hex32(address), address);
+    const auto index = breakpoint_list_->findData(previous);
+    if (index >= 0)
+        breakpoint_list_->setCurrentIndex(index);
+}
+
+void CalculatorWindow::update_disassembly() {
+    if (!session_.loaded()) {
+        disassembly_->clear();
+        return;
+    }
+    try {
+        const auto address = follow_pc_->isChecked() ? machine().cpu.pc
+                                                    : parse_address(disassembly_address_->text());
+        if (follow_pc_->isChecked())
+            disassembly_address_->setText(hex32(address));
+        QString text;
+        const auto rows = inspect_disassembly(machine(), address, 24);
+        for (const auto& row : rows) {
+            const auto markers = QStringLiteral("%1%2 ")
+                .arg(row.pc ? QLatin1Char('>') : QLatin1Char(' '))
+                .arg(row.breakpoint ? QLatin1Char('*') : QLatin1Char(' '));
+            text += markers + hex32(row.address) + QStringLiteral("  ") +
+                    QStringLiteral("%1  ").arg(unsigned(row.opcode), 4, 16, QLatin1Char('0')).toUpper() +
+                    QString::fromStdString(row.text) + QLatin1Char('\n');
+        }
+        update_text(disassembly_, text);
+    } catch (const std::exception& e) {
+        update_text(disassembly_, tr("Unavailable: %1").arg(QString::fromUtf8(e.what())));
+    }
+}
+
 void CalculatorWindow::inspect_memory() {
     try {
         const auto address = parse_address(memory_address_->text());
         const auto bytes = session_.read_array(address, std::size_t(memory_count_->value()));
-        QString text = tr("Captured at cycle %1\n").arg(qulonglong(machine().cpu.cycles));
+        QString text;
+        memory_->setToolTip(tr("Cycle %1").arg(qulonglong(machine().cpu.cycles)));
         for (std::size_t i = 0; i < bytes.size(); i += 16) {
             text += hex32(address + u32(i)) + QStringLiteral("  ");
             QString ascii;
@@ -812,7 +911,7 @@ void CalculatorWindow::configure_breakpoint() {
         const auto address = parse_address(breakpoint_address_->text());
         if ((address & 1u) != 0)
             throw Fault("SuperH instruction breakpoints must be halfword-aligned");
-        machine().set_breakpoint(address);
+        machine().add_breakpoint(address);
         if (machine().at_breakpoint())
             set_running(false);
         refresh();
@@ -920,7 +1019,7 @@ const QImage& CalculatorWindow::rendered() const {
 void CalculatorWindow::choose_open() {
     const bool running = timer_.isActive();
     set_running(false);
-    const auto path = QFileDialog::getOpenFileName(this, tr("Open owned flash backup"), {},
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open ROM"), {},
                                                    tr("Flash (*.bin *.BIN);;All files (*)"));
     set_running(running);
     if (!path.isEmpty())
@@ -1054,7 +1153,7 @@ void CalculatorWindow::save_state() {
         try {
             const WaitCursor busy;
             save_state_file(dialog.selectedFiles().front());
-            note(tr("Saved state. Keep the exact original flash backup for restoration."));
+            note(tr("State saved."));
         } catch (const std::exception& e) {
             QMessageBox::critical(this, tr("State save refused"), QString::fromUtf8(e.what()));
         }
@@ -1084,7 +1183,7 @@ void CalculatorWindow::load_state(const QString& selected) {
     try {
         const WaitCursor busy;
         load_state_file(path);
-        note(tr("Restored state. Emulation is paused."));
+        note(tr("State restored."));
         calculator_->setFocus(Qt::OtherFocusReason);
     } catch (const std::exception& e) {
         note(tr("Restore refused: %1").arg(QString::fromUtf8(e.what())));
@@ -1100,7 +1199,7 @@ void CalculatorWindow::fork_window() {
         auto* window = new CalculatorWindow(session_.fork(), source_ + tr(" (state fork)"));
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
-        note(tr("Created independent paused running-state copy."));
+        note(tr("State forked."));
     } catch (const std::exception& e) {
         QMessageBox::critical(this, tr("State fork refused"), QString::fromUtf8(e.what()));
     }
@@ -1179,9 +1278,7 @@ void CalculatorWindow::import_paths(const QStringList& paths) {
     set_running(false);
     const auto consent = QMessageBox::question(
         this, tr("Stage files and restart"),
-        tr("Import uses the known native Bfile ABI on a disposable virtual flash copy. "
-           "A successful import cold-boots the new copy and discards volatile RAM. "
-           "Existing files are never overwritten. Continue?"));
+        tr("Import and reset? Volatile RAM will be lost on success. Existing files are preserved."));
     if (consent != QMessageBox::Yes) {
         set_running(running);
         return;
@@ -1201,7 +1298,7 @@ void CalculatorWindow::import_paths(const QStringList& paths) {
         }
         memory_->clear();
         breakpoint_address_->clear();
-        note(tr("Imported %1 file(s); restarted verified virtual flash.").arg(paths.size()));
+        note(tr("Imported %1 file(s).").arg(paths.size()));
         set_running(true);
     } catch (const std::exception& e) {
         note(tr("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())));
@@ -1214,7 +1311,7 @@ void CalculatorWindow::restart() {
     const bool running = timer_.isActive();
     set_running(false);
     if (!test_mode_ &&
-        QMessageBox::question(this, tr("Cold restart"),
+        QMessageBox::question(this, tr("Reset"),
                               tr("Keep virtual flash, discard volatile RAM, and restart?")) !=
             QMessageBox::Yes) {
         set_running(running);

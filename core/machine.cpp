@@ -63,16 +63,16 @@ u32 mmio_alias(u32 a) {
     return (a & 0x1fffffff) | 0xa0000000;
 }
 } // namespace
-Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor)
-    : Machine(rom, strict, std::move(nor), false) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
-                 bool known_model)
-    : flash_(rom.begin(), rom.end()), ram_(profile.ram_bytes), ilram_(0x4000), ocram_(0x200000),
-      xyram_(0x210000), strict_(strict) {
-    if (rom.size() != profile.flash_bytes ||
-        (!known_model &&
-         std::string_view(reinterpret_cast<const char*>(rom.data() + 0x10000), 8) != "CASIOWIN"))
-        throw Fault("expected an owner's full 4 MiB SH4A CASIOWIN flash dump");
+                 std::string_view profile_id)
+    : Machine(rom, strict, std::move(nor), false, profile_id) {}
+Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
+                 bool known_model, std::string_view profile_id)
+    : profile(find_profile(profile_id)), flash_(rom.begin(), rom.end()), ram_(profile.ram_bytes),
+      ilram_(profile.ilram_bytes), ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes),
+      strict_(strict) {
+    if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
+        throw Fault("Expected a full flash image matching the selected machine profile");
     if (nor)
         timed_nor_.emplace(std::move(*nor));
     cpu.pc = profile.reset_pc;
@@ -87,7 +87,58 @@ std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool 
         "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837";
     if (image.size() != gii_sh4a.flash_bytes || sha256(image.first(0x10000)) != boot_digest)
         throw Fault("recovery requires the validated intact SH4A Bootcode fingerprint");
-    return std::unique_ptr<Machine>(new Machine(image, strict, std::move(nor), true));
+    return std::unique_ptr<Machine>(new Machine(image, strict, std::move(nor), true, gii_sh4a.id));
+}
+void Machine::set_breakpoint(u32 addr) {
+    if (addr & 1u)
+        throw Fault("Breakpoint must be halfword-aligned");
+    clear_breakpoint();
+    breakpoint_ = addr;
+    has_breakpoint_ = true;
+}
+void Machine::add_breakpoint(u32 addr) {
+    if (addr & 1u)
+        throw Fault("Breakpoint must be halfword-aligned");
+    if (!has_breakpoint_) {
+        set_breakpoint(addr);
+        return;
+    }
+    if (addr == breakpoint_)
+        return;
+    const auto pos = std::lower_bound(extra_breakpoints_.begin(), extra_breakpoints_.end(), addr);
+    if (pos != extra_breakpoints_.end() && *pos == addr)
+        return;
+    if (extra_breakpoints_.size() >= 255)
+        throw Fault("Breakpoint limit reached (256)");
+    extra_breakpoints_.insert(pos, addr);
+}
+void Machine::remove_breakpoint(u32 addr) {
+    if (!has_breakpoint_)
+        return;
+    if (addr == breakpoint_) {
+        if (extra_breakpoints_.empty())
+            clear_breakpoint();
+        else {
+            breakpoint_ = extra_breakpoints_.front();
+            extra_breakpoints_.erase(extra_breakpoints_.begin());
+        }
+    } else {
+        const auto pos = std::lower_bound(extra_breakpoints_.begin(), extra_breakpoints_.end(), addr);
+        if (pos != extra_breakpoints_.end() && *pos == addr)
+            extra_breakpoints_.erase(pos);
+    }
+}
+void Machine::clear_breakpoint() noexcept {
+    has_breakpoint_ = false;
+    extra_breakpoints_.clear();
+}
+std::vector<u32> Machine::breakpoints() const {
+    if (!has_breakpoint_)
+        return {};
+    auto result = extra_breakpoints_;
+    result.push_back(breakpoint_);
+    std::ranges::sort(result);
+    return result;
 }
 u32 Machine::reg(u32 a, u32 fallback) const {
     auto i = regs_.find(a);
@@ -969,7 +1020,7 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     } else if (cut)
         throw Fault("power cut requires timed NOR");
     auto fresh =
-        std::unique_ptr<Machine>(new Machine(flash_, strict_, std::move(profile_copy), true));
+        std::unique_ptr<Machine>(new Machine(flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_)
         fresh->attach_sd(sd_->image());
     fresh->gpio_keys_ = gpio_keys_;

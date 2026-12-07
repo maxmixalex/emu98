@@ -1,5 +1,7 @@
 #pragma once
 #include "emu98/nor.hpp"
+#include "emu98/profile.hpp"
+#include <algorithm>
 #include "emu98/sd.hpp"
 #include "emu98/storage.hpp"
 #include "emu98/usb.hpp"
@@ -32,13 +34,6 @@ struct CpuState {
     u32 last_exception = 0;
     bool sleeping = false, reservation = false;
 };
-struct MachineProfile {
-    std::string_view id;
-    u32 flash_bytes, ram_base, ram_bytes, sector_bytes, reset_pc;
-    u64 model_ips;
-};
-inline constexpr MachineProfile gii_sh4a{
-    "gii-sh4a-experimental", 0x400000, 0x08000000, 0x80000, 0x10000, 0xa0000000, 30'000'000};
 struct Fault : std::runtime_error {
     using runtime_error::runtime_error;
 };
@@ -54,7 +49,8 @@ struct TlbEntry {
 class Machine {
   public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio = false,
-                     std::optional<NorProfile> nor = std::nullopt);
+                     std::optional<NorProfile> nor = std::nullopt,
+                     std::string_view profile_id = gii_sh4a.id);
     // Explicit recovery entry for an image with the known intact Bootcode but
     // a potentially corrupt OS. Does not alter the image or bypass guest boot.
     static std::unique_ptr<Machine> open_recovery(std::span<const u8> image,
@@ -85,7 +81,7 @@ class Machine {
     }
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
-    const MachineProfile profile = gii_sh4a;
+    const MachineProfile profile;
     CpuState cpu;
     std::array<u8, 1024> lcd{};
     u64 lcd_writes = 0, lcd_generation = 0;
@@ -106,13 +102,12 @@ class Machine {
     std::string status_json() const;
     void raise_irq(u32 event, u32 level);
     void set_sr(u32);
-    void set_breakpoint(u32 addr) {
-        breakpoint_ = addr;
-        has_breakpoint_ = true;
-    }
-    void clear_breakpoint() {
-        has_breakpoint_ = false;
-    }
+    // Legacy set/clear replace the complete breakpoint set.
+    void set_breakpoint(u32 addr);
+    void add_breakpoint(u32 addr);
+    void remove_breakpoint(u32 addr);
+    void clear_breakpoint() noexcept;
+    std::vector<u32> breakpoints() const;
     std::optional<u32> breakpoint_address() const {
         return has_breakpoint_ ? std::optional<u32>(breakpoint_) : std::nullopt;
     }
@@ -120,12 +115,15 @@ class Machine {
         return strict_;
     }
     bool at_breakpoint() const {
-        return has_breakpoint_ && cpu.pc == breakpoint_;
+        return has_breakpoint_ &&
+               (cpu.pc == breakpoint_ ||
+                std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc));
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
     friend class SnapshotCodec;
-    Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model);
+    Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
+            std::string_view profile_id);
     std::vector<u8> flash_, ram_, ilram_, ocram_, xyram_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
@@ -139,6 +137,7 @@ class Machine {
     bool strict_, in_slot_ = false, slot_exception_ = false, dirty_ = true;
     u32 slot_pc_ = 0, breakpoint_ = 0;
     bool has_breakpoint_ = false;
+    std::vector<u32> extra_breakpoints_;
     std::vector<Interrupt> pending_;
     std::array<TlbEntry, 64> tlb_{};
     unsigned last_tlb_ = 0;

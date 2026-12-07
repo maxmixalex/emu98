@@ -18,3 +18,5 @@ __pycache__/
 *.G1L
 *.g1n
 *.G1N
+*.e98state
+*.egg-info/
