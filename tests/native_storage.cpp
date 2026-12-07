@@ -177,6 +177,21 @@ int main(int argc, char** argv) {
                           }),
               "native listing new entry");
         check(host.free_bytes() < free, "capacity decreased");
+        // P7 host is synchronous: save between completed commands, then resume
+        // the already-enumerated guest session without a fresh handshake.
+        const auto usb_state = SnapshotCodec::save(usb, rom);
+        auto branch = SnapshotCodec::load(usb_state, rom);
+        check(branch->usb()->active() && branch->usb()->attached() &&
+                  SnapshotCodec::save(*branch, rom) == usb_state,
+              "Active native Protocol 7 snapshot");
+        check(branch->usb_host().get("EMUTEST/DEMO.BIN") == data &&
+                  host.get("EMUTEST/DEMO.BIN") == data &&
+                  SnapshotCodec::save(*branch, rom) == SnapshotCodec::save(usb, rom),
+              "Native P7 resume without re-enumeration");
+        end_usb(*branch);
+        check(usb.usb()->active() && branch->usb()->attached() == false,
+              "Independent native P7 continuation");
+        std::cout << "PASS active native Protocol 7 snapshot and independent continuation\n";
         end_usb(usb);
         check(std::equal(rom.begin(), rom.begin() + 0x250000, usb.flash_image().begin()),
               "USB Boot/OS unchanged");

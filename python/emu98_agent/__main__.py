@@ -57,10 +57,18 @@ def main() -> None:
     parser.add_argument("--exe", default="emu98-cli")
     parser.add_argument("--model", default=PROFILE)
     parser.add_argument("--nor-timed", action="store_true")
+    sd = parser.add_mutually_exclusive_group()
+    sd.add_argument("--sd")
+    sd.add_argument("--sd-empty", action="store_true")
     args = parser.parse_args()
     try:
         with Calculator(
-            args.rom, executable=args.exe, model=args.model, timed_nor=args.nor_timed
+            args.rom,
+            executable=args.exe,
+            model=args.model,
+            timed_nor=args.nor_timed,
+            sd_image=args.sd,
+            sd_empty=args.sd_empty,
         ) as calc:
             serve(calc, sys.stdin, sys.stdout)
     except (AgentError, OSError) as exc:

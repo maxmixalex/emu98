@@ -100,8 +100,14 @@ class Calculator:
         executable: str | Path = "emu98-cli",
         model: str = PROFILE,
         timed_nor: bool = False,
+        sd_image: str | Path | None = None,
+        sd_empty: bool = False,
         timeout: float = 30.0,
     ) -> None:
+        if sd_image is not None and sd_empty:
+            raise AgentError("Choose an SD image or an empty SD slot")
+        if (sd_image is not None or sd_empty) and not timed_nor:
+            raise AgentError("SD requires timed NOR mode")
         self._directory = tempfile.TemporaryDirectory(prefix="emu98-agent-")
         self._work = Path(self._directory.name)
         self._errors = (self._work / "stderr.log").open("w+", encoding="utf-8")
@@ -116,6 +122,10 @@ class Calculator:
             command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
             if timed_nor:
                 command.append("--nor-timed")
+            if sd_image is not None:
+                command.extend(["--sd", path_arg(sd_image)])
+            elif sd_empty:
+                command.append("--sd-empty")
             self._process = subprocess.Popen[str](
                 command,
                 cwd=self._work,

@@ -54,8 +54,9 @@ CLI `--import` retains the original pre-import baseline identity.
 
 ## Format and supported state
 
-`E98STATE` v2 is an explicitly encoded little-endian format. V1 files remain
-readable; v2 appends the bounded additional instruction-breakpoint sequence. The 80-byte
+`E98STATE` is an explicitly encoded little-endian format. V1 and v2 remain
+readable; v2 appends the bounded additional instruction-breakpoint sequence. V3
+appends virtual controller state; a machine without USB/SD still writes v2. The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
 bounded machine profile id and baseline digest, optional timed NOR profile,
@@ -75,11 +76,30 @@ MMIO state, compatibility NOR command state, timed NOR profile, ID query mode,
 operation deadline and poll toggle. This includes in-progress NOR program/erase.
 It does not imply cycle-accurate or complete physical hardware emulation.
 
-**Current boundary:** snapshots with an attached virtual USB or SD controller
-are refused, even when disconnected or empty, rather than silently dropping
-controller state. Reopen a baseline without attached media before loading.
-Snapshots are only accepted at complete instruction boundaries. The GUI remains
-cooperatively scheduled; synchronous state and storage operations pause it.
+## Virtual USB and SD
+
+V3 records USB attachment, registers, controller/endpoint state, FIFO contents,
+control stage, and active Protocol 7 flag. A completed native P7 command can be
+followed by another after restoring, without enumerating again. The in-process
+host is synchronous: save only between host calls, not inside a host call's
+local packet/transfer stack. No real USB connection is represented.
+
+The SD extension records the controller registers, command trace, ACMD latch,
+selection/readiness, response and transfer cursor (SCR or media offset). The
+32 MiB read-only card image itself is not embedded. For a present card, restore
+requires the identical image by SHA-256. For CLI restoration start with
+`--nor-timed --sd IMAGE` using the original card image. A no-card controller
+and a USB-only state can be restored without external media. Restoring an older
+state without controllers removes the current attachments; reopen with the
+matching SD image to restore a card-bearing state again. The C++ codec also
+accepts the media explicitly as its third load argument. Existing GUI does not
+yet expose SD attachment configuration.
+
+Snapshots are only accepted at complete instruction boundaries. The desktop
+uses an owner thread; synchronous state operations pause execution. The native
+P7 snapshot regression continues a real guest session in two independent
+machines and compares the resulting complete state. The SD synthetic test
+includes partial SCR and multiblock reads, media identity and invalid cursors.
 
 The public synthetic suite exercises deterministic state equality, independent
 forks, malformed inputs (including valid rechecksummed malformed payloads),

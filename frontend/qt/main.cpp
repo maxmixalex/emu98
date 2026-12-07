@@ -1,4 +1,6 @@
 #include "workbench.hpp"
+#include "skin.hpp"
+#include "emu98/keymap.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -7,6 +9,10 @@
 #include <QDropEvent>
 #include <QDialog>
 #include <QEventLoop>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QLabel>
 #include <QTableWidget>
 #include <QKeyEvent>
@@ -30,6 +36,96 @@ namespace {
 void require(bool value, const char* message) {
     if (!value)
         throw Fault(message);
+}
+void skin_test(CalculatorWindow& window) {
+    const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
+    const auto before_lcd = window.observation().lcd;
+    const auto verify_keys = [&] {
+        for (const auto& binding : key_bindings(gii_sh4a.id)) {
+            const auto name = QStringLiteral("key-") +
+                              QString::fromLatin1(binding.name.data(), qsizetype(binding.name.size()));
+            require(window.findChildren<QPushButton*>(name).size() == 1, "Unique rendered key");
+        }
+    };
+    window.select_skin(QString::fromLatin1(light_skin_path));
+    verify_keys();
+    const auto light = load_skin(QString::fromLatin1(light_skin_path));
+    require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? light.lcd_on : light.lcd_off),
+            "LCD palette after skin switch");
+    QFile file(QString::fromLatin1(default_skin_path));
+    require(file.open(QIODevice::ReadOnly), "Embedded skin resource");
+    auto json = QJsonDocument::fromJson(file.readAll()).object();
+    auto groups = json.value(QStringLiteral("groups")).toArray();
+    auto group = groups.at(0).toObject();
+    auto keys = group.value(QStringLiteral("keys")).toArray();
+    auto key = keys.at(0).toObject();
+    key.insert(QStringLiteral("label"), QStringLiteral("Soft 1"));
+    keys.replace(0, key);
+    group.insert(QStringLiteral("keys"), keys);
+    groups.replace(0, group);
+    json.insert(QStringLiteral("groups"), groups);
+    const QTemporaryDir directory;
+    require(directory.isValid(), "Skin test directory");
+    const auto path = directory.filePath(QStringLiteral("custom.e98skin"));
+    QFile custom(path);
+    require(custom.open(QIODevice::WriteOnly | QIODevice::NewOnly), "Write synthetic custom skin");
+    const auto bytes = QJsonDocument(json).toJson();
+    require(custom.write(bytes) == bytes.size() && custom.flush(), "Custom skin write");
+    custom.close();
+    window.select_skin(path);
+    verify_keys();
+    const auto* button = window.findChild<QPushButton*>(QStringLiteral("key-F1"));
+    require(button && button->text() == QStringLiteral("Soft 1"), "External key label");
+    // Duplicate key, missing key, overlap and invalid palette are rejected.
+    const auto rejects = [](const QJsonObject& invalid) {
+        try {
+            (void)parse_skin(QJsonDocument(invalid).toJson());
+        } catch (const Fault&) {
+            return;
+        }
+        throw Fault("Malformed skin was accepted");
+    };
+    auto changed = keys.at(1).toObject();
+    changed.insert(QStringLiteral("key"), QStringLiteral("F1"));
+    keys.replace(1, changed);
+    group.insert(QStringLiteral("keys"), keys);
+    groups.replace(0, group);
+    auto invalid = json;
+    invalid.insert(QStringLiteral("groups"), groups);
+    rejects(invalid);
+    keys = json.value(QStringLiteral("groups")).toArray().at(0).toObject().value(QStringLiteral("keys")).toArray();
+    changed = keys.at(1).toObject();
+    changed.insert(QStringLiteral("column"), 0);
+    keys.replace(1, changed);
+    group.insert(QStringLiteral("keys"), keys);
+    groups.replace(0, group);
+    invalid.insert(QStringLiteral("groups"), groups);
+    rejects(invalid);
+    keys = json.value(QStringLiteral("groups")).toArray().at(0).toObject().value(QStringLiteral("keys")).toArray();
+    keys.removeLast();
+    group.insert(QStringLiteral("keys"), keys);
+    groups.replace(0, group);
+    invalid.insert(QStringLiteral("groups"), groups);
+    rejects(invalid);
+    invalid = json;
+    auto palette = invalid.value(QStringLiteral("palette")).toObject();
+    palette.insert(QStringLiteral("body"), QStringLiteral("not-a-color"));
+    invalid.insert(QStringLiteral("palette"), palette);
+    rejects(invalid);
+    bool refused = false;
+    try {
+        window.select_skin(directory.filePath(QStringLiteral("missing.e98skin")));
+    } catch (const Fault&) {
+        refused = true;
+    }
+    const auto* preserved = window.findChild<QPushButton*>(QStringLiteral("key-F1"));
+    require(refused && preserved && preserved->text() == QStringLiteral("Soft 1"),
+            "Failed skin selection preserves existing keypad");
+    window.select_skin(QString::fromLatin1(default_skin_path));
+    verify_keys();
+    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
+                window.observation().lcd == before_lcd,
+            "Skin switch preserves guest execution state");
 }
 int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
@@ -62,6 +158,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(window.rendered().pixel(0, 0) == qRgb(22, 30, 22) &&
                     window.rendered().pixel(1, 0) == qRgb(211, 220, 196),
                 "LCD pixel conversion failed");
+        skin_test(window);
+        app.processEvents();
         auto* button = window.findChild<QPushButton*>(QStringLiteral("key-EXE"));
         require(button != nullptr, "EXE button absent");
         button->click();

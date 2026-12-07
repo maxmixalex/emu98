@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/emu98/skins">
+        <file alias="graphite.e98skin">skins/graphite.e98skin</file>
+        <file alias="light.e98skin">skins/light.e98skin</file>
+    </qresource>
+</RCC>

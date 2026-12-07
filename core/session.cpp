@@ -93,15 +93,16 @@ std::vector<u8> Session::save_snapshot() const {
 
 void Session::load_snapshot(std::span<const u8> bytes) {
     // A failed decode never touches the current instance or the export baseline.
-    if (machine().sd() || machine().usb())
-        throw Fault("Disconnect and reopen attached media before restoring a snapshot");
-    auto restored = SnapshotCodec::load(bytes, baseline_);
+    const auto* sd = machine().sd();
+    auto restored = SnapshotCodec::load(bytes, baseline_, sd ? sd->image() : std::span<const u8>{});
     machine_ = std::move(restored);
 }
 
 Session Session::fork() const {
     auto state = save_snapshot();
-    return Session(SnapshotCodec::load(state, baseline_), baseline_);
+    const auto* sd = machine().sd();
+    return Session(SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{}),
+                   baseline_);
 }
 
 std::string Session::baseline_digest() const {

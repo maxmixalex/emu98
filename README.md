@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2-dev, threaded desktop runtime and storage checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2-dev, peripheral save states, MMU and skin checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Windows x64 preview
 
@@ -27,9 +27,9 @@ Use `cmake --build build-quality --target format` to apply the formatter locally
 
 ## Desktop Workbench
 
-Each window now owns an independent native execution thread. A compact Storage dialog lists and exports files through native virtual USB on an isolated flash copy; imports run asynchronously. The core `MemoryBus` owns physical memory and the guest clock loop is in `core/scheduler.cpp`. CLI and Agent replay remain deterministic.
+Each window now owns an independent native execution thread. A compact Storage dialog lists and exports files through native virtual USB on an isolated flash copy; imports run asynchronously. The core `MemoryBus` owns physical memory and the guest clock loop is in `core/scheduler.cpp`. `Sh4Mmu` owns SH4A UTLB state and translation; physical key identities are shared by the core and skin loader. CLI and Agent replay remain deterministic.
 
-See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](docs/snapshot.md). USB/SD-attached snapshots and new machine profiles are separate milestones.
+See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](docs/snapshot.md). Save states preserve attached virtual USB and SD controllers; SD media remains an external read-only image referenced by SHA-256. The Qt keypad now loads validated data-only `.e98skin` resources. See [Skin format](docs/skins.md). New hardware profiles remain a separate milestone.
 
 ## Machine profiles and Agent API
 

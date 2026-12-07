@@ -23,6 +23,7 @@ class QMenu;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class QScrollArea;
 class QStackedWidget;
 class QWidget;
 
@@ -55,6 +56,7 @@ class CalculatorWindow final : public QMainWindow {
     void refresh();
     void set_running(bool running);
     void developer_layout();
+    void select_skin(const QString& path);
 
   protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -71,7 +73,8 @@ class CalculatorWindow final : public QMainWindow {
     Screen* screen_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     QWidget* calculator_ = nullptr;
-    QLabel* caption_ = nullptr;
+    QScrollArea* calculator_scroll_ = nullptr;
+    QString skin_path_;
     QLabel* model_status_ = nullptr;
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
@@ -118,6 +121,7 @@ class CalculatorWindow final : public QMainWindow {
     std::map<std::string, unsigned> held_;
 
     void build_calculator();
+    void choose_skin();
     void build_actions();
     void build_docks();
     void update_actions();

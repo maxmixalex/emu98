@@ -96,6 +96,35 @@ def verify(exe: Path, rom: Path) -> None:
     require(object_record(replies[5]["result"])["cycles"] == 2, "Continued RPC session")
 
 
+def verify_sd(exe: Path, rom: Path) -> None:
+    image = rom.parent / "sd card.bin"
+    wrong = rom.parent / "wrong card.bin"
+    size = 32 * 1024 * 1024
+    with image.open("wb") as media:
+        media.truncate(size)
+    with wrong.open("wb") as media:
+        media.write(b"X")
+        media.truncate(size)
+    snapshot = rom.parent / "sd.e98state"
+    with Calculator(rom, executable=exe, timed_nor=True, sd_image=image) as calc:
+        calc.run(2)
+        saved = calc.status()
+        calc.save_state(snapshot)
+    with Calculator(rom, executable=exe, timed_nor=True, sd_image=image) as calc:
+        calc.load_state(snapshot)
+        require(calc.status() == saved, "SDK restores SD snapshot across processes")
+    with Calculator(rom, executable=exe, timed_nor=True, sd_image=wrong) as calc:
+        before = calc.status()
+        try:
+            calc.load_state(snapshot)
+        except AgentError:
+            pass
+        else:
+            raise RuntimeError("Wrong SD image accepted")
+        require(calc.status() == before, "Wrong card leaves session intact")
+    require(image.stat().st_size == size and wrong.stat().st_size == size, "Media size preserved")
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
@@ -105,6 +134,7 @@ def main() -> None:
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
         verify(exe, rom)
+        verify_sd(exe, rom)
         require(rom.read_bytes() == image, "Original input preserved")
     print("Agent SDK and JSON Lines requests passed")
 

@@ -34,7 +34,7 @@ screenshots and clipboard copies are the actual 128×64 pixel image.
 
 The Qt and CLI frontends share the C++ Session lifecycle. This is a development
 checkpoint, not a release. The local JSON Lines protocol is documented in
-[Agent API](agent-api.md). USB/SD-attached save states, additional machine profiles,
+[Agent API](agent-api.md). Additional machine profiles, GUI SD attachment,
 watchpoints and complete ISA disassembly remain outstanding. The legacy replay
 protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
 remains local.
@@ -65,3 +65,11 @@ thread while the GUI event loop stays responsive; controls that would conflict
 with a transaction are disabled until it finishes. A short synchronous command
 may still wait for the current execution slice. Large snapshot serialization,
 ROM opening and host file I/O are not yet fully asynchronous.
+
+## Skins
+
+View → Skin selects the bundled Graphite or Light resources or opens a local
+`.e98skin` definition. See [skin format](skins.md). Selection changes only
+appearance and keypad layout, not the guest or its ROM. Host-held keys are
+released when changing layouts. The default removes the duplicate calculator
+caption and keeps secondary legends in tooltips.

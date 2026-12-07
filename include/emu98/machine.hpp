@@ -1,4 +1,6 @@
 #pragma once
+#include "emu98/cpu_state.hpp"
+#include "emu98/mmu.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
@@ -20,25 +22,8 @@
 #include <vector>
 
 namespace emu98 {
-inline constexpr u32 T = 1, S = 2, Q = 0x100, M = 0x200, BL = 0x10000000, RB = 0x20000000,
-                     MD = 0x40000000, IMASK = 0xf0;
-struct CpuState {
-    std::array<u32, 16> r{};
-    std::array<u32, 8> bank{};
-    u32 pc = 0xa0000000, sr = MD | RB | BL | IMASK, pr = 0, gbr = 0, vbr = 0, ssr = 0, spc = 0,
-        sgr = 0, dbr = 0, mach = 0, macl = 0, fpul = 0, fpscr = 0;
-    u64 cycles = 0, idle = 0, interrupts = 0, exceptions = 0, illegal = 0;
-    u32 last_exception = 0;
-    bool sleeping = false, reservation = false;
-};
-struct MmuFault {
-    u32 va, code, vector;
-};
 struct Interrupt {
     u32 event, level;
-};
-struct TlbEntry {
-    u32 vpn = 0, asid = 0, data = 0, ptea = 0;
 };
 class Machine {
   public:
@@ -133,9 +118,7 @@ class Machine {
     bool has_breakpoint_ = false;
     std::vector<u32> extra_breakpoints_;
     std::vector<Interrupt> pending_;
-    std::array<TlbEntry, 64> tlb_{};
-    unsigned last_tlb_ = 0;
-    bool mmu_at_ = false;
+    Sh4Mmu mmu_;
     std::array<u16, 6> keys_{};
     u32 key_ctrl_ = 0, key_mode_ = 0, key_ie_ = 0, key_flags_ = 0;
     u64 scan_next_ = 0, tap_next_ = 0, tap_release_ = 0;

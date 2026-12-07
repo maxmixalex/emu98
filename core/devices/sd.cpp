@@ -30,9 +30,20 @@ SdController::SdController(std::span<const u8> image) : image_(image.begin(), im
     if (!image.empty() && image.size() != image_size)
         throw Fault("SDHI expects a 32 MiB SDSC image or no card");
 }
+std::span<const u8> SdController::fifo() const {
+    switch (source_) {
+    case TransferSource::none:
+        return {};
+    case TransferSource::scr:
+        return std::span<const u8>(scr_).subspan(fifo_offset_, fifo_size_);
+    case TransferSource::media:
+        return std::span<const u8>(image_).subspan(fifo_offset_, fifo_size_);
+    }
+    throw Fault("Invalid SD transfer source");
+}
 void SdController::clear_transfer() {
-    fifo_ = {};
-    pos_ = 0;
+    source_ = TransferSource::none;
+    fifo_offset_ = fifo_size_ = pos_ = 0;
     info2_ &= ~0x100u;
 }
 u32 SdController::read(u32 off, unsigned n) {
@@ -43,11 +54,12 @@ u32 SdController::read(u32 off, unsigned n) {
     case 0x1e:
         return info2_ | 0x2000;
     case 0x30: {
-        if (pos_ + 2 > fifo_.size())
+        const auto data = fifo();
+        if (pos_ + 2 > data.size())
             throw Fault("SDHI FIFO underflow");
-        u16 value = u16(u16(fifo_[pos_]) << 8 | fifo_[pos_ + 1]);
+        u16 value = u16(u16(data[pos_]) << 8 | data[pos_ + 1]);
         pos_ += 2;
-        if (pos_ == fifo_.size()) {
+        if (pos_ == data.size()) {
             clear_transfer();
             info1_ |= 4;
         } else if (pos_ % block_size_ == 0)
@@ -142,7 +154,8 @@ void SdController::command(u16 word) {
         }
         if (selected_ && cmd == 51) {
             response_short(0x900);
-            fifo_ = scr_;
+            source_ = TransferSource::scr;
+            fifo_size_ = u32(scr_.size());
             block_size_ = 8;
             info2_ |= 0x100;
             info1_ |= 1;
@@ -193,7 +206,9 @@ void SdController::command(u16 word) {
             info2_ |= 8;
             return;
         }
-        fifo_ = std::span<const u8>(image_).subspan(arg, count * 512);
+        source_ = TransferSource::media;
+        fifo_offset_ = arg;
+        fifo_size_ = count * 512;
         block_size_ = 512;
         sectors_read_ += count;
         info2_ |= 0x100;

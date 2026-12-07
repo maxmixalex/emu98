@@ -129,7 +129,7 @@ void compatibility() {
     bad.back() ^= 1;
     rejects([&] { restored.load_snapshot(bad); });
     bad = saved;
-    bad[8] = 3;
+    bad[8] = 4;
     rejects([&] { restored.load_snapshot(bad); });
     bad = saved;
     bad.push_back(0);
@@ -161,11 +161,21 @@ void compatibility() {
     rejects([&] { wrong.load_snapshot(saved); });
     Session usb(make(image, true));
     usb.machine().enable_usb();
-    rejects([&] { (void)usb.save_snapshot(); });
-    rejects([&] { usb.load_snapshot(saved); });
+    const auto disconnected = usb.save_snapshot();
+    require(le32(disconnected, 8) == 3 && usb.fork().save_snapshot() == disconnected,
+            "Disconnected USB snapshot");
+    usb.load_snapshot(saved);
+    require(!usb.machine().usb() && usb.save_snapshot() == saved,
+            "Restore before USB attachment");
     Session attached(make(image, true));
     attached.machine().attach_sd({});
-    rejects([&] { (void)attached.save_snapshot(); });
+    const auto no_card = attached.save_snapshot();
+    require(le32(no_card, 8) == 3 && attached.fork().save_snapshot() == no_card,
+            "No-card SD snapshot");
+    usb.load_snapshot(no_card);
+    require(usb.machine().sd() && usb.machine().sd()->image().empty() &&
+                usb.save_snapshot() == no_card,
+            "Restore no-card controller into fresh session");
     std::cout << "PASS compatibility snapshot, RAM, timers, keys, LCD, delta, fork and refusals\n";
 }
 
@@ -233,6 +243,106 @@ void timed_nor() {
     std::cout << "PASS timed NOR pending program/erase, polling, power cut and CFI profile\n";
 }
 
+void peripherals() {
+    const auto image = fixture();
+    Session session(make(image, true));
+    std::vector<u8> sd_image(SdController::image_size);
+    for (unsigned i = 0; i < 2048; ++i)
+        sd_image[512 + i] = u8(i * 29 + 7);
+    session.machine().attach_sd(sd_image);
+    session.machine().enable_usb();
+    session.machine().usb_connect(true);
+    auto& m = session.machine();
+    const auto sd_write = [](Machine& machine, u32 offset, u16 value) {
+        machine.write(SdController::base + offset, 2, value);
+    };
+    const auto sd_read = [](Machine& machine, u32 offset) {
+        return machine.read(SdController::base + offset, 2);
+    };
+    sd_write(m, 0, 55);
+    sd_write(m, 0, 41);
+    sd_write(m, 4, 0);
+    sd_write(m, 6, 1);
+    sd_write(m, 0, 7);
+    sd_write(m, 0, 55);
+    const auto app_pending = session.save_snapshot();
+    auto scr_copy = session.fork();
+    sd_write(m, 0, 51);
+    sd_write(scr_copy.machine(), 0, 51);
+    require(sd_read(m, 0x30) == 0x0205 && sd_read(scr_copy.machine(), 0x30) == 0x0205,
+            "Restored application-command latch");
+    auto scr = session.fork();
+    for (unsigned i = 0; i < 3; ++i)
+        require(sd_read(m, 0x30) == sd_read(scr.machine(), 0x30), "Partial SCR continuation");
+    require(session.save_snapshot() == scr.save_snapshot(), "SCR completion identity");
+    session.load_snapshot(app_pending);
+    auto& live = session.machine();
+    sd_write(live, 0, 13);
+    sd_write(live, 4, 512);
+    sd_write(live, 6, 0);
+    sd_write(live, 0xa, 3);
+    sd_write(live, 0x26, 512);
+    sd_write(live, 0, 18);
+    // Save at a nonzero media offset and partway through the second sector.
+    for (unsigned i = 0; i < 530; i += 2)
+        require(sd_read(live, 0x30) == (u32(sd_image[512 + i]) << 8 | sd_image[513 + i]),
+                "Initial multiblock read");
+    const auto usb_write = [](Machine& machine, u32 offset, u16 value) {
+        machine.write(UsbController::base + offset, 2, value);
+    };
+    usb_write(live, 0, 0x411);
+    usb_write(live, 0x64, 3);
+    usb_write(live, 0x68, 0x4312);
+    usb_write(live, 0x6a, 0x3c20);
+    usb_write(live, 0x6c, 64);
+    usb_write(live, 0x2c, 0x103);
+    live.write(UsbController::base + 0x1c, 4, 0x12345678);
+    const auto saved = session.save_snapshot();
+    require(le32(saved, 8) == 3 && saved.size() < 5 * 1024 * 1024,
+            "V3 references external SD media instead of embedding it");
+    require(session.save_snapshot() == saved, "Peripheral serialization is observational");
+    auto fork = session.fork();
+    require(fork.save_snapshot() == saved && fork.machine().usb()->attached() &&
+                fork.machine().sd()->trace().size() == live.sd()->trace().size(),
+            "Attached controllers, command trace and partial FIFO round trip");
+    for (unsigned i = 530; i < 1536; i += 2) {
+        const auto expected = u32(sd_image[512 + i]) << 8 | sd_image[513 + i];
+        require(sd_read(live, 0x30) == expected && sd_read(fork.machine(), 0x30) == expected,
+                "Restored multiblock media cursor");
+    }
+    require((sd_read(live, 0x1c) & 4) && !(sd_read(live, 0x1e) & 0x100),
+            "Read completion after restore");
+    usb_write(live, 0x2e, 0x8000);
+    usb_write(fork.machine(), 0x2e, 0x8000);
+    require(session.save_snapshot() == fork.save_snapshot(), "USB/SD continuation equality");
+    fork.machine().usb_connect(false);
+    require(live.usb()->attached() && !fork.machine().usb()->attached(), "Fork cable independence");
+    Session fresh(make(image, true));
+    const auto pristine = fresh.save_snapshot();
+    rejects([&] { fresh.load_snapshot(saved); });
+    require(fresh.save_snapshot() == pristine, "Missing SD image refusal is transactional");
+    auto wrong = sd_image;
+    wrong[0] ^= 1;
+    fresh.machine().attach_sd(wrong);
+    const auto wrong_state = fresh.save_snapshot();
+    rejects([&] { fresh.load_snapshot(saved); });
+    require(fresh.save_snapshot() == wrong_state, "Wrong SD image refusal is transactional");
+    auto restored = SnapshotCodec::load(saved, image, sd_image);
+    require(SnapshotCodec::save(*restored, image) == saved, "Explicit external media restore");
+    // SD trace is the final variable-length collection. Corrupt a cursor while
+    // keeping a valid checksum, to exercise structural validation rather than SHA.
+    auto bad = saved;
+    const std::size_t trace_bytes = live.sd()->trace().size() * 7;
+    constexpr std::size_t after_pos = 4 + 2 + 2 + 3 + 8 + 4;
+    const auto pos = bad.size() - trace_bytes - after_pos - 4;
+    std::fill_n(bad.begin() + std::ptrdiff_t(pos), 4, u8{0xff});
+    reseal(bad);
+    const auto before = session.save_snapshot();
+    rejects([&] { session.load_snapshot(bad); });
+    require(session.save_snapshot() == before, "Invalid SD cursor refusal preserves live state");
+    std::cout << "PASS USB/SD controller snapshots, media identity, FIFO and malformed cursor\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -296,6 +406,7 @@ int main(int argc, char** argv) {
         else if (argc == 1) {
             compatibility();
             timed_nor();
+            peripherals();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

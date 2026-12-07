@@ -133,14 +133,14 @@ void Machine::step() {
     accept_irq();
     const auto at = cpu.pc;
     CpuState checkpoint;
-    if (mmu_at_)
+    if (mmu_.enabled())
         checkpoint = cpu;
     try {
         const auto op = fetch(cpu.pc);
         cpu.pc += 2;
         execute(op);
     } catch (const MmuFault& f) {
-        if (mmu_at_)
+        if (mmu_.enabled())
             cpu = checkpoint;
         write(0xff00000c, 4, f.va);
         write(0xff000000, 4, (reg(0xff000000) & 0xff) | (f.va & 0xfffffc00));

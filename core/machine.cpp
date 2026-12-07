@@ -1,6 +1,7 @@
 // Native mono machine and bus, using the archived 0.34 implementation as a
 // behavioral reference. MIT notices for that lineage are in licenses/.
 #include "emu98/machine.hpp"
+#include "emu98/keymap.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -12,10 +13,6 @@ namespace {
 constexpr u64 scan_period = 30'000'000 / 33;
 constexpr u32 mask(unsigned n) {
     return n == 4 ? 0xffffffffu : (1u << (8 * n)) - 1;
-}
-u32 pagemask(const TlbEntry& e) {
-    constexpr u32 masks[] = {0x3ff, 0xfff, 0xffff, 0xfffff};
-    return masks[((e.data >> 6) & 2) | ((e.data >> 4) & 1)];
 }
 std::string hex(u32 a) {
     std::ostringstream s;
@@ -122,35 +119,12 @@ u32 Machine::reg(u32 a, u32 fallback) const {
     return i == regs_.end() ? fallback : i->second;
 }
 u32 Machine::translate(u32 a, bool write) {
-    if (!mmu_at_ || !(a < 0x80000000 || (a >= 0xc0000000 && a < 0xe0000000)))
+    if (!mmu_.translates(a))
         return a;
-    const bool priv = cpu.sr & MD;
-    auto matches = [&](const TlbEntry& e) {
-        return (e.data & 0x100) && !((a ^ e.vpn) & ~pagemask(e) & 0xfffffc00) &&
-               ((e.data & 2) || (priv && (reg(0xff000010) & 0x100)) ||
-                e.asid == (reg(0xff000000) & 255));
-    };
-    unsigned i = last_tlb_;
-    if (!matches(tlb_[i])) {
-        for (i = 0; i < tlb_.size() && !matches(tlb_[i]); ++i) {
-        }
-        if (i == tlb_.size())
-            throw MmuFault{a, write ? 0x60u : 0x40u, 0x400};
-    }
-    last_tlb_ = i;
-    auto& e = tlb_[i];
-    u32 pr = (e.data >> 5) & 3;
-    if ((priv && write && pr == 0) || (!priv && (pr < 2 || (write && pr == 2))))
-        throw MmuFault{a, write ? 0xc0u : 0xa0u, 0x100};
-    if (write && !(e.data & 4))
-        throw MmuFault{a, 0x80, 0x100};
-    auto m = pagemask(e);
-    return 0xa0000000 | ((e.data & 0x1ffffc00 & ~m) | (a & m));
+    return mmu_.translate(a, write, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
 }
 void Machine::load_tlb() {
-    auto& e = tlb_[(reg(0xff000010) >> 10) & 63];
-    auto h = reg(0xff000000);
-    e = {h & 0xfffffc00, h & 255, reg(0xff000004) & 0x1ffffdff, reg(0xff000034)};
+    mmu_.load_entry(reg(0xff000010), reg(0xff000000), reg(0xff000004), reg(0xff000034));
 }
 u32 Machine::peek(u32 a, unsigned n) const {
     if (const auto value = memory_.peek(a, n))
@@ -192,7 +166,7 @@ u16 Machine::fetch(u32 a) {
         if (!boot_outside_ && (a < 0xa0000000 || a >= 0xa0010000))
             boot_outside_ = a;
     }
-    if (!mmu_at_ && a < 0xa4000000) {
+    if (!mmu_.enabled() && a < 0xa4000000) {
         const auto p = a & 0x1fffffff;
         if (p + 2 <= memory_.flash_.size())
             return timed_nor_ ? u16(flash_read(p, 2, true))
@@ -326,21 +300,6 @@ void Machine::key(std::string_view name, std::string_view action) {
     std::string k(name);
     for (auto& c : k)
         c = char(std::toupper(static_cast<unsigned char>(c)));
-    struct KeyBinding {
-        std::string_view name;
-        u8 code;
-    };
-    static constexpr KeyBinding map[] = {
-        {"EXE", 0x15},   {"EXIT", 0x74},   {"MENU", 0x84},  {"SHIFT", 0x81}, {"ALPHA", 0x71},
-        {"OPTN", 0x82},  {"VARS", 0x83},   {"AC/ON", 7},    {"DEL", 0x44},   {"UP", 0x86},
-        {"DOWN", 0x75},  {"LEFT", 0x85},   {"RIGHT", 0x76}, {"F1", 0x91},    {"F2", 0x92},
-        {"F3", 0x93},    {"F4", 0x94},     {"F5", 0x95},    {"F6", 0x96},    {"XTT", 0x61},
-        {"LOG", 0x62},   {"LN", 0x63},     {"SIN", 0x64},   {"COS", 0x65},   {"TAN", 0x66},
-        {"FRAC", 0x51},  {"FD", 0x52},     {"(", 0x53},     {")", 0x54},     {",", 0x55},
-        {"STORE", 0x56}, {"SQUARE", 0x72}, {"^", 0x73},     {"0", 0x11},     {"1", 0x21},
-        {"2", 0x22},     {"3", 0x23},      {"4", 0x31},     {"5", 0x32},     {"6", 0x33},
-        {"7", 0x41},     {"8", 0x42},      {"9", 0x43},     {".", 0x12},     {"EXP", 0x13},
-        {"NEG", 0x14},   {"+", 0x24},      {"-", 0x25},     {"*", 0x34},     {"/", 0x35}};
     if (action == "release-all") {
         keys_.fill(0);
         tap_queue_.clear();
@@ -361,8 +320,9 @@ void Machine::key(std::string_view name, std::string_view action) {
         dirty_ = true;
         return;
     }
-    const auto it = std::ranges::find(map, k, &KeyBinding::name);
-    if (it == std::end(map))
+    const auto bindings = key_bindings(profile.id);
+    const auto it = std::ranges::find(bindings, k, &KeyBinding::name);
+    if (it == bindings.end())
         throw Fault("unknown key: " + k);
     const u8 code = it->code;
     if (action == "tap")
@@ -536,12 +496,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if (o == 0x44)
             return 0x00002c00;
     }
-    if (a >= 0xf6000000 && a < 0xf8000000) {
-        const auto& e = tlb_[(a >> 8) & 63];
-        return a < 0xf7000000   ? e.vpn | ((e.data & 4) << 7) | (e.data & 0x100) | e.asid
-               : a < 0xf7800000 ? e.data
-                                : e.ptea;
-    }
+    if (a >= 0xf6000000 && a < 0xf8000000)
+        return mmu_.read_array(a);
     if (b == 0xa4cb0000) {
         if ((o & 15) == 12)
             return reg(0xa4cb000c);
@@ -697,34 +653,10 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         regs_[a] &= v;
         return;
     }
-    if (a == 0xff000010) {
-        if (v & 4) {
-            for (auto& e : tlb_)
-                e.data &= ~0x100u;
-            v &= ~4u;
-        }
-        mmu_at_ = v & 1;
-    }
+    if (a == 0xff000010)
+        v = mmu_.write_control(v);
     if (a >= 0xf6000000 && a < 0xf8000000) {
-        auto& e = tlb_[(a >> 8) & 63];
-        if (a >= 0xf7800000)
-            e.ptea = v;
-        else if (a >= 0xf7000000)
-            e.data = v & 0x1ffffdff;
-        else {
-            auto setvd = [&](TlbEntry& x) {
-                x.data = (x.data & ~0x104u) | (v & 0x100) | ((v >> 7) & 4);
-            };
-            if (!(a & 0x80)) {
-                e.vpn = v & 0xfffffc00;
-                e.asid = v & 255;
-                setvd(e);
-            } else
-                for (auto& x : tlb_)
-                    if (!((v ^ x.vpn) & ~pagemask(x) & 0xfffffc00) &&
-                        ((x.data & 2) || (reg(0xff000010) & 0x100) || x.asid == (v & 255)))
-                        setvd(x);
-        }
+        mmu_.write_array(a, v, reg(0xff000010));
         return;
     }
     if (b == 0xa4cb0000) {

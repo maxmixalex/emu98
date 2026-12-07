@@ -41,7 +41,7 @@ u32 be32(std::span<const u8> b, std::size_t i) {
 } // namespace
 u32 Machine::call_storage_os(u32 syscall, std::initializer_list<u32> args) {
     // Called only on a disposable known-ROM staging instance, not the live UI.
-    if (args.size() > 4 || !cpu.sleeping || (cpu.sr & RB) || mmu_at_ || cpu.pc != 0x80010c3c)
+    if (args.size() > 4 || !cpu.sleeping || (cpu.sr & RB) || mmu_.enabled() || cpu.pc != 0x80010c3c)
         throw Fault("native Bfile requires the expected main idle context");
     const auto fn = read(table + syscall * 4, 4);
     if (fn < 0x80010000 || fn >= 0x80250000 || (fn & 1))
@@ -73,7 +73,7 @@ u32 Machine::call_storage_os(u32 syscall, std::initializer_list<u32> args) {
     for (auto address : bp)
         add_breakpoint(address);
     dirty_ = true;
-    if (after.illegal != saved.illegal || mmu_at_)
+    if (after.illegal != saved.illegal || mmu_.enabled())
         throw Fault("native Bfile call escaped expected context");
     return result;
 }

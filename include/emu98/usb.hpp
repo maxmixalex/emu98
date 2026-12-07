@@ -8,6 +8,7 @@
 #include <vector>
 namespace emu98 {
 class Machine;
+class SnapshotCodec;
 struct UsbNak : std::exception {
     const char* what() const noexcept override {
         return "virtual USB NAK";
@@ -43,6 +44,7 @@ class UsbController {
 
   private:
     friend class UsbHost;
+    friend class SnapshotCodec;
     struct Pipe {
         std::uint16_t cfg = 0, buf = 0, maxp = 0, peri = 0, ctr = 0;
         std::vector<std::uint8_t> tx, rx;
@@ -52,7 +54,7 @@ class UsbController {
     std::array<std::uint16_t, 128> regs_{};
     bool attached_ = false, active_ = false, control_complete_ = false;
     std::uint16_t flags_ = 0, state_ = 0, stage_ = 0, speed_ = 0, config_ = 0;
-    std::size_t control_bytes_ = 0;
+    std::uint64_t control_bytes_ = 0;
     std::uint16_t summary() const;
     Pipe& fifo(std::uint32_t sel);
     Pipe& window();

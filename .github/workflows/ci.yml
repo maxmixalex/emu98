@@ -71,6 +71,7 @@ jobs:
           Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE -Destination dist
           Copy-Item licenses -Destination dist/licenses -Recurse
           Copy-Item docs -Destination dist/docs -Recurse
+          Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
           Copy-Item python -Destination dist/python -Recurse
           Get-ChildItem dist/python -Directory -Recurse -Filter __pycache__ | Remove-Item -Recurse -Force
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe

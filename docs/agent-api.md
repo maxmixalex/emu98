@@ -12,6 +12,8 @@ On Windows, use the portable package's `python` directory as `PYTHONPATH` and
 `emu98-cli.exe` as `--exe`. Or install the optional SDK with `python -m pip install .`
 and invoke `emu98-agent`. The process starts one virtual calculator with its own
 baseline. The optional `--model` selects a canonical machine profile. No ROM is included.
+With `--nor-timed`, pass `--sd IMAGE` (32 MiB read-only card) or `--sd-empty`.
+The corresponding SDK options are `timed_nor=True, sd_image=...` or `sd_empty=True`.
 
 Each line is a JSON object with `id` (integer or string), `method` and optional `params`.
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
@@ -53,7 +55,8 @@ cold restart, rather than blindly continuing. The error code is `guest_fault` wh
 applicable. Observation remains available. Memory/disassembly use raw mapped arrays,
 not side-effecting MMIO or TLB-translated access. Delayed branches execute atomically;
 breakpoints on delay slots are not independently stoppable. The preview decoder leaves
-unrecognized words raw rather than guessing. USB/SD state snapshots remain unsupported.
+unrecognized words raw rather than guessing. Virtual USB/SD snapshots use the same
+codec; external SD media must match and restores are only supported between host calls.
 File staging cold boots the new copy, discarding volatile RAM on success.
 
 ## Python SDK

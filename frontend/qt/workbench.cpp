@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "storage_dialog.hpp"
+#include "skin.hpp"
 #include "emu98/disassembly.hpp"
 
 #include <QAction>
@@ -47,9 +48,6 @@
 
 namespace emu98::desktop {
 namespace {
-constexpr QRgb lcd_on = qRgb(22, 30, 22);
-constexpr QRgb lcd_off = qRgb(211, 220, 196);
-
 QString hex32(u32 value) {
     return QStringLiteral("%1").arg(qulonglong(value), 8, 16, QLatin1Char('0')).toUpper();
 }
@@ -207,11 +205,12 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 
 class Screen final : public QWidget {
   public:
-    explicit Screen(QWidget* parent = nullptr)
-        : QWidget(parent), image_(128, 64, QImage::Format_RGB32) {
+    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
+        : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
+          lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame) {
         setMinimumSize(256, 128);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        image_.fill(lcd_off);
+        image_.fill(lcd_off_);
         setAccessibleName(tr("Calculator LCD"));
     }
 
@@ -238,7 +237,7 @@ class Screen final : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
-        painter.fillRect(rect(), QColor(25, 31, 35));
+        painter.fillRect(rect(), QColor(lcd_frame_));
         const int scale = std::max(1, std::min(width() / 128, height() / 64));
         const QSize size(128 * scale, 64 * scale);
         const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
@@ -250,6 +249,7 @@ class Screen final : public QWidget {
   private:
     QImage image_;
     std::array<u8, 1024> previous_{};
+    QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool mono_ = false;
 
     void redraw() {
@@ -259,7 +259,7 @@ class Screen final : public QWidget {
                     (previous_[std::size_t(y * 16 + x / 8)] & (128u >> (x % 8))) != 0;
                 image_.setPixel(x, y,
                                 mono_ ? (pixel ? qRgb(0, 0, 0) : qRgb(255, 255, 255))
-                                      : (pixel ? lcd_on : lcd_off));
+                                      : (pixel ? lcd_on_ : lcd_off_));
             }
         update();
     }
@@ -318,134 +318,91 @@ void CalculatorWindow::build_calculator() {
     welcome_layout->addStretch();
     pages_->addWidget(welcome);
 
-    auto* scroll = new QScrollArea(pages_);
-    scroll->setObjectName(QStringLiteral("calculator-scroll"));
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setFocusPolicy(Qt::NoFocus);
-    calculator_ = new QWidget(scroll);
-    calculator_->setFocusPolicy(Qt::StrongFocus);
-    auto* outer = new QHBoxLayout(calculator_);
+    calculator_scroll_ = new QScrollArea(pages_);
+    calculator_scroll_->setObjectName(QStringLiteral("calculator-scroll"));
+    calculator_scroll_->setWidgetResizable(true);
+    calculator_scroll_->setFrameShape(QFrame::NoFrame);
+    calculator_scroll_->setFocusPolicy(Qt::NoFocus);
+    pages_->addWidget(calculator_scroll_);
+    select_skin(QString::fromLatin1(default_skin_path));
+    pages_->setCurrentIndex(observation().loaded ? 1 : 0);
+}
+
+void CalculatorWindow::select_skin(const QString& path) {
+    if (import_future_ || storage_dialog_active_)
+        throw Fault("Storage operation in progress");
+    const auto skin = load_skin(path);
+    const auto observed = observation();
+    const auto profile = observed.profile.id;
+    if (skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
+        throw Fault("Skin does not match the machine profile");
+    // Resolve and validate before disturbing the existing keypad or inputs.
+    const bool mono = screen_ && screen_->mono();
+    release_inputs();
+    auto* replacement = new QWidget(calculator_scroll_);
+    replacement->setFocusPolicy(Qt::StrongFocus);
+    auto* outer = new QHBoxLayout(replacement);
     outer->setContentsMargins(10, 10, 10, 10);
-    auto* body = new QFrame(calculator_);
+    auto* body = new QFrame(replacement);
     body->setObjectName(QStringLiteral("calculator-body"));
     body->setMinimumWidth(352);
     body->setMaximumWidth(520);
-    body->setStyleSheet(QStringLiteral(R"qss(
-        QFrame#calculator-body { background: #2d343b; border: 1px solid #22282d;
-                                 border-radius: 15px; }
-        QLabel#calculator-caption { color: #ecf0f3; font-weight: 600; padding: 4px; }
-        QPushButton { color: #f4f6f8; background: #454e56; border: 1px solid #1e252a;
-                      border-radius: 5px; padding: 5px; min-height: 23px; }
-        QPushButton:hover { background: #56626b; }
-        QPushButton:pressed { background: #222a30; border-color: #a6b1ba; }
-        QPushButton[keyRole="number"] { color: #17202a; background: #e2e5e7; }
-        QPushButton[keyRole="number"]:pressed { background: #aab4bd; }
-        QPushButton[keyRole="shift"] { color: #ffe69c; background: #444a4f; }
-        QPushButton[keyRole="alpha"] { color: #ffb7ae; background: #444a4f; }
-        QPushButton[keyRole="power"] { background: #874a3e; }
-        QPushButton[keyRole="execute"] { background: #405c75; }
-        QPushButton[keyRole="soft"] { background: #34444b; }
-    )qss"));
+    body->setStyleSheet(skin.stylesheet);
     auto* layout = new QVBoxLayout(body);
     layout->setContentsMargins(14, 14, 14, 15);
     layout->setSpacing(7);
-    caption_ = new QLabel(tr("Emu98"), body);
-    caption_->setObjectName(QStringLiteral("calculator-caption"));
-    layout->addWidget(caption_);
-    screen_ = new Screen(body);
-    layout->addWidget(screen_, 1);
-    auto make_grid = [&] {
+    auto* screen = new Screen(skin, body);
+    screen->set_mono(mono);
+    screen->present(observed.lcd);
+    layout->addWidget(screen, 1);
+    for (const auto& group : skin.groups) {
         auto* grid = new QGridLayout;
         grid->setContentsMargins(0, 0, 0, 0);
         grid->setHorizontalSpacing(5);
         grid->setVerticalSpacing(5);
+        for (int column = 0; column < group.columns; ++column)
+            grid->setColumnStretch(column, 1);
         layout->addLayout(grid);
-        return grid;
-    };
-    auto add_key = [&](QGridLayout* grid, int row, int col, const char* name, const QString& label,
-                       const char* role = "function") {
-        auto* button = new QPushButton(label, body);
-        button->setObjectName(QStringLiteral("key-") + QString::fromLatin1(name));
-        button->setProperty("keyRole", QString::fromLatin1(role));
-        button->setAccessibleName(QString::fromLatin1(name));
-        button->setToolTip(QString::fromLatin1(name));
-        button->setFocusPolicy(Qt::NoFocus);
-        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        grid->addWidget(button, row, col);
-        grid->setColumnStretch(col, 1);
-        const std::string key(name);
-        connect(button, &QPushButton::pressed, this, [this, key] {
-            calculator_->setFocus(Qt::OtherFocusReason);
-            press(key);
-        });
-        connect(button, &QPushButton::released, this, [this, key] { release(key); });
-    };
-
-    auto* soft = make_grid();
-    const char* soft_names[] = {"F1", "F2", "F3", "F4", "F5", "F6"};
-    for (int i = 0; i < 6; ++i)
-        add_key(soft, 0, i, soft_names[i], QString::fromLatin1(soft_names[i]), "soft");
-    auto* controls = make_grid();
-    add_key(controls, 0, 0, "SHIFT", QStringLiteral("SHIFT"), "shift");
-    add_key(controls, 0, 1, "ALPHA", QStringLiteral("ALPHA"), "alpha");
-    add_key(controls, 0, 2, "OPTN", QStringLiteral("OPTN"));
-    add_key(controls, 0, 4, "UP", QStringLiteral("▲"));
-    add_key(controls, 1, 0, "VARS", QStringLiteral("VARS"));
-    add_key(controls, 1, 1, "MENU", QStringLiteral("MENU"));
-    add_key(controls, 1, 2, "EXIT", QStringLiteral("EXIT"));
-    add_key(controls, 1, 3, "LEFT", QStringLiteral("◀"));
-    add_key(controls, 1, 5, "RIGHT", QStringLiteral("▶"));
-    add_key(controls, 2, 0, "XTT", QStringLiteral("X,θ,T"));
-    add_key(controls, 2, 1, "LOG", QStringLiteral("log"));
-    add_key(controls, 2, 2, "LN", QStringLiteral("ln"));
-    add_key(controls, 2, 4, "DOWN", QStringLiteral("▼"));
-
-    auto* science = make_grid();
-    add_key(science, 0, 0, "SQUARE", QStringLiteral("x²"));
-    add_key(science, 0, 1, "^", QStringLiteral("^"));
-    add_key(science, 0, 2, "SIN", QStringLiteral("sin"));
-    add_key(science, 0, 3, "COS", QStringLiteral("cos"));
-    add_key(science, 0, 4, "TAN", QStringLiteral("tan"));
-    add_key(science, 1, 0, "FRAC", QStringLiteral("a b/c"));
-    add_key(science, 1, 1, "FD", QStringLiteral("F↔D"));
-    add_key(science, 1, 2, "(", QStringLiteral("("));
-    add_key(science, 1, 3, ")", QStringLiteral(")"));
-    add_key(science, 1, 4, ",", QStringLiteral(","));
-    add_key(science, 1, 5, "STORE", QStringLiteral("→"));
-
-    auto* numbers = make_grid();
-    const char* matrix[][5] = {{"7", "8", "9", "DEL", "AC/ON"},
-                               {"4", "5", "6", "*", "/"},
-                               {"1", "2", "3", "+", "-"},
-                               {"0", ".", "EXP", "NEG", "EXE"}};
-    for (int row = 0; row < 4; ++row) {
-        for (int col = 0; col < 5; ++col) {
-            const std::string_view key(matrix[row][col]);
-            auto label = QString::fromLatin1(matrix[row][col]);
-            const char* role = col < 3 ? "number" : "function";
-            if (key == "*")
-                label = QStringLiteral("×");
-            else if (key == "/")
-                label = QStringLiteral("÷");
-            else if (key == "NEG")
-                label = QStringLiteral("(-)");
-            else if (key == "EXP") {
-                label = QStringLiteral("×10ˣ");
-                role = "function";
-            } else if (key == "DEL" || key == "AC/ON")
-                role = "power";
-            else if (key == "EXE")
-                role = "execute";
-            add_key(numbers, row, col, matrix[row][col], label, role);
+        for (const auto& entry : group.keys) {
+            auto label = entry.label;
+            label.replace(QStringLiteral("&"), QStringLiteral("&&"));
+            auto* button = new QPushButton(label, body);
+            button->setObjectName(QStringLiteral("key-") + entry.key);
+            button->setProperty("keyRole", entry.role);
+            button->setAccessibleName(entry.key);
+            button->setToolTip(entry.legend.isEmpty() ? entry.key
+                                                      : entry.legend.toHtmlEscaped());
+            button->setFocusPolicy(Qt::NoFocus);
+            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            grid->addWidget(button, entry.row, entry.column);
+            const auto key = entry.key.toStdString();
+            connect(button, &QPushButton::pressed, this, [this, key] {
+                calculator_->setFocus(Qt::OtherFocusReason);
+                press(key);
+            });
+            connect(button, &QPushButton::released, this, [this, key] { release(key); });
         }
     }
     outer->addStretch(1);
     outer->addWidget(body, 8);
     outer->addStretch(1);
-    scroll->setWidget(calculator_);
-    pages_->addWidget(scroll);
-    pages_->setCurrentIndex(observation().loaded ? 1 : 0);
+    calculator_ = replacement;
+    screen_ = screen;
+    calculator_scroll_->setWidget(replacement);
+    skin_path_ = path;
+    calculator_->setFocus(Qt::OtherFocusReason);
+}
+
+void CalculatorWindow::choose_skin() {
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open skin"), {},
+                                                   tr("Emu98 skin (*.e98skin)"));
+    if (path.isEmpty())
+        return;
+    try {
+        select_skin(path);
+    } catch (const std::exception& error) {
+        QMessageBox::critical(this, tr("Skin refused"), QString::fromUtf8(error.what()));
+    }
 }
 
 void CalculatorWindow::build_actions() {
@@ -529,6 +486,19 @@ void CalculatorWindow::build_actions() {
     mono->setObjectName(QStringLiteral("mono-action"));
     mono->setCheckable(true);
     connect(mono, &QAction::toggled, this, [this](bool enabled) { screen_->set_mono(enabled); });
+    auto* skins = view->addMenu(tr("Skin"));
+    const auto add_skin = [&](const QString& label, const char* path) {
+        skins->addAction(label, this, [this, path] {
+            try {
+                select_skin(QString::fromLatin1(path));
+            } catch (const std::exception& error) {
+                QMessageBox::critical(this, tr("Skin refused"), QString::fromUtf8(error.what()));
+            }
+        });
+    };
+    add_skin(tr("Graphite"), default_skin_path);
+    add_skin(tr("Light"), light_skin_path);
+    skins->addAction(tr("Open skin…"), this, [this] { choose_skin(); });
     view->addSeparator();
     view->addAction(tr("Calculator only"), this, [this] {
         registers_dock_->hide();
@@ -1417,6 +1387,14 @@ void CalculatorWindow::new_window(bool duplicate) {
 
 void CalculatorWindow::restore_preferences() {
     const QSettings settings;
+    const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
+    if (!saved_skin.isEmpty()) {
+        try {
+            select_skin(saved_skin);
+        } catch (const std::exception& error) {
+            note(tr("Skin ignored: %1").arg(QString::fromUtf8(error.what())));
+        }
+    }
     restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
     restoreState(settings.value(QStringLiteral("window/layout")).toByteArray(), 1);
     const auto index = speed_->findData(settings.value(QStringLiteral("window/speed"), 100));
@@ -1434,6 +1412,7 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/layout"), saveState(1));
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
     settings.setValue(QStringLiteral("window/mono"), screen_->mono());
+    settings.setValue(QStringLiteral("window/skin"), skin_path_);
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {

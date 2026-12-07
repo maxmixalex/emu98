@@ -7,7 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
-constexpr u32 version = 2;
+constexpr u32 legacy_version = 2, peripheral_version = 3;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -224,6 +224,68 @@ template <class Archive, class Nor> void SnapshotCodec::transfer_nor(Archive& a,
              [](auto& ar, auto& op) { ar(op.erase, op.address, op.size, op.value, op.end); });
 }
 
+template <class Archive, class Controller>
+void SnapshotCodec::transfer_usb(Archive& a, Controller& u) {
+    array(a, u.regs_);
+    a(u.attached_, u.active_, u.control_complete_, u.flags_, u.state_, u.stage_, u.speed_,
+      u.config_, u.control_bytes_);
+    for (auto& pipe : u.pipes_) {
+        a(pipe.cfg, pipe.buf, pipe.maxp, pipe.peri, pipe.ctr, pipe.valid);
+        sequence(a, pipe.tx, 2048);
+        sequence(a, pipe.rx, 2047);
+    }
+}
+
+template <class Archive, class Controller>
+void SnapshotCodec::transfer_sd(Archive& a, Controller& s) {
+    array(a, s.regs_);
+    array(a, s.response_);
+    a(s.source_, s.fifo_offset_, s.fifo_size_, s.pos_, s.block_size_, s.info1_, s.info2_,
+      s.app_, s.ready_, s.selected_, s.sectors_read_);
+    sequence(a, s.trace_, 1024, [](auto& ar, auto& cmd) { ar(cmd.word, cmd.arg, cmd.app); });
+}
+
+void SnapshotCodec::validate_devices(const Machine& m) {
+    require((!m.usb_ && !m.sd_) || m.timed_nor_.has_value(),
+            "Virtual storage controllers require timed NOR");
+    if (m.usb_) {
+        const auto& u = *m.usb_;
+        require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&
+                    (u.stage_ <= 3 || u.stage_ == 5) && (u.speed_ == 0 || u.speed_ == 2) &&
+                    u.config_ <= 255 && (!u.active_ || u.attached_) &&
+                    (u.flags_ & ~0x9808u) == 0,
+                "Invalid USB controller state");
+        for (const auto& pipe : u.pipes_)
+            require((pipe.ctr & ~0x43u) == 0 && pipe.tx.size() <= 2048 && pipe.rx.size() <= 2047,
+                    "Invalid USB pipe state");
+    }
+    if (m.sd_) {
+        const auto& s = *m.sd_;
+        require(s.trace_.size() <= 1024 && (s.block_size_ == 8 || s.block_size_ == 512),
+                "Invalid SD controller state");
+        switch (s.source_) {
+        case SdController::TransferSource::none:
+            require(s.fifo_offset_ == 0 && s.fifo_size_ == 0 && s.pos_ == 0,
+                    "Invalid empty SD transfer");
+            break;
+        case SdController::TransferSource::scr:
+            require(!s.image_.empty() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 &&
+                        s.block_size_ == 8 && s.pos_ < 8 && (s.pos_ & 1u) == 0,
+                    "Invalid SD SCR transfer");
+            break;
+        case SdController::TransferSource::media:
+            require(s.block_size_ == 512 && s.fifo_offset_ % 512 == 0 && s.fifo_size_ != 0 &&
+                        s.fifo_size_ % 512 == 0 && s.fifo_size_ <= 128 * 512 &&
+                        u64(s.fifo_offset_) + s.fifo_size_ <= s.image_.size() &&
+                        s.pos_ < s.fifo_size_ && (s.pos_ & 1u) == 0,
+                    "Invalid SD media transfer");
+            break;
+        default:
+            throw Fault("Invalid SD transfer source");
+        }
+    }
+}
+
 template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, Model& m) {
     auto& c = m.cpu;
     array(a, c.r);
@@ -243,9 +305,9 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     a(m.strict_, m.in_slot_, m.slot_exception_, m.dirty_, m.slot_pc_, m.breakpoint_,
       m.has_breakpoint_);
     sequence(a, m.pending_, 4096, [](auto& ar, auto& p) { ar(p.event, p.level); });
-    for (auto& t : m.tlb_)
+    for (auto& t : m.mmu_.entries_)
         a(t.vpn, t.asid, t.data, t.ptea);
-    a(m.last_tlb_, m.mmu_at_);
+    a(m.mmu_.last_, m.mmu_.enabled_);
     array(a, m.keys_);
     a(m.key_ctrl_, m.key_mode_, m.key_ie_, m.key_flags_, m.scan_next_, m.tap_next_, m.tap_release_,
       m.scan_left_, m.was_held_, m.tap_active_);
@@ -271,7 +333,7 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
 }
 
 void SnapshotCodec::validate(const Machine& m) {
-    require(!m.usb_ && !m.sd_, "Snapshots with attached USB or SD controllers are not supported");
+    validate_devices(m);
     require((!m.has_breakpoint_ || !(m.breakpoint_ & 1u)) &&
                 (m.has_breakpoint_ || m.extra_breakpoints_.empty()) &&
                 m.extra_breakpoints_.size() <= 255 &&
@@ -283,7 +345,7 @@ void SnapshotCodec::validate(const Machine& m) {
                     [&](u32 address) { return (address & 1u) || address == m.breakpoint_; }),
             "Invalid snapshot breakpoint set");
     require(!m.in_slot_ && !m.slot_exception_, "Snapshot requires a complete instruction boundary");
-    require(m.last_tlb_ < m.tlb_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
+    require(m.mmu_.last_ < m.mmu_.entries_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
             "Invalid snapshot CPU or controller state");
     require(u8(m.nor_) <= u8(Machine::Nor::buffer_confirm) && m.buffer_left_ <= 65536 &&
@@ -345,10 +407,24 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     save_delta(payload, baseline, m.memory_.flash_);
     transfer(payload, m);
     sequence(payload, m.extra_breakpoints_, 255);
+    const bool peripherals = m.usb_ || m.sd_;
+    if (peripherals) {
+        payload(bool(m.usb_));
+        if (m.usb_)
+            transfer_usb(payload, *m.usb_);
+        payload(bool(m.sd_));
+        if (m.sd_) {
+            const auto image = m.sd_->image();
+            payload(!image.empty());
+            if (!image.empty())
+                payload.text(sha256(image), digest_size);
+            transfer_sd(payload, *m.sd_);
+        }
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(version, u32(payload.data.size()));
+    header(peripherals ? peripheral_version : legacy_version, u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
     header.data.reserve(header_size + payload.data.size());
@@ -357,7 +433,8 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
 }
 
 std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
-                                             std::span<const u8> baseline) {
+                                             std::span<const u8> baseline,
+                                             std::span<const u8> sd_image) {
     require(bytes.size() >= header_size && bytes.size() <= max_bytes, "Invalid snapshot size");
     Reader header(bytes);
     const auto signature = header.take(magic.size());
@@ -365,7 +442,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema == 1 || schema == version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= peripheral_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
@@ -388,6 +465,27 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     transfer(a, *m);
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);
+    if (schema >= peripheral_version) {
+        bool usb{}, sd{};
+        a(usb);
+        if (usb) {
+            m->usb_ = std::make_unique<UsbController>();
+            transfer_usb(a, *m->usb_);
+        }
+        a(sd);
+        if (sd) {
+            bool present{};
+            a(present);
+            if (present) {
+                require(sd_image.size() == SdController::image_size &&
+                            a.text(digest_size) == sha256(sd_image),
+                        "Snapshot requires the exact read-only SD image");
+            }
+            m->sd_ = std::make_unique<SdController>(present ? sd_image : std::span<const u8>{});
+            transfer_sd(a, *m->sd_);
+        }
+        require(usb || sd, "Empty peripheral snapshot extension");
+    }
     require(a.empty(), "Trailing snapshot payload data");
     validate(*m);
     return m;
