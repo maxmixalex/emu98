@@ -1,0 +1,783 @@
+{
+  "version": 2,
+  "profile": "gii-sh4a-experimental",
+  "name": "fx-9860GII (Silver)",
+  "palette": {
+    "body": "#b8bcc7",
+    "edge": "#777c85",
+    "text": "#f4f4f1",
+    "key": "#36383b",
+    "hover": "#565a60",
+    "pressed": "#24272b",
+    "number_text": "#272a30",
+    "number": "#f4f3ee",
+    "number_pressed": "#c4c7ca",
+    "shift_text": "#f0c06b",
+    "alpha_text": "#f4a0a9",
+    "power": "#bfc3c9",
+    "execute": "#90a8da",
+    "soft": "#c9cdd0",
+    "lcd_on": "#161e16",
+    "lcd_off": "#d3dcc4",
+    "lcd_frame": "#191f23",
+    "panel": "#292b2c",
+    "panel_ink": "#eceeee",
+    "replay": "#b4b9c2",
+    "replay_ink": "#616773",
+    "shift_key": "#bd902e",
+    "alpha_key": "#b43f42",
+    "shift_ink": "#e6b961",
+    "alpha_ink": "#f19097",
+    "lower_shift_ink": "#70440e",
+    "lower_alpha_ink": "#a12441"
+  },
+  "groups": [
+    {
+      "rows": 1,
+      "columns": 6,
+      "keys": [
+        {
+          "key": "F1",
+          "label": "F1",
+          "role": "soft",
+          "row": 0,
+          "column": 0,
+          "rect": [
+            25,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "Trace"
+        },
+        {
+          "key": "F2",
+          "label": "F2",
+          "role": "soft",
+          "row": 0,
+          "column": 1,
+          "rect": [
+            71,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "Zoom"
+        },
+        {
+          "key": "F3",
+          "label": "F3",
+          "role": "soft",
+          "row": 0,
+          "column": 2,
+          "rect": [
+            117,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "V-Window"
+        },
+        {
+          "key": "F4",
+          "label": "F4",
+          "role": "soft",
+          "row": 0,
+          "column": 3,
+          "rect": [
+            163,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "Sketch"
+        },
+        {
+          "key": "F5",
+          "label": "F5",
+          "role": "soft",
+          "row": 0,
+          "column": 4,
+          "rect": [
+            209,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "G-Solv"
+        },
+        {
+          "key": "F6",
+          "label": "F6",
+          "role": "soft",
+          "row": 0,
+          "column": 5,
+          "rect": [
+            255,
+            263,
+            39,
+            30
+          ],
+          "shift_legend": "G↔T"
+        }
+      ]
+    },
+    {
+      "rows": 3,
+      "columns": 7,
+      "keys": [
+        {
+          "key": "SHIFT",
+          "label": "SHIFT",
+          "role": "shift",
+          "row": 0,
+          "column": 0,
+          "rect": [
+            30,
+            318,
+            35,
+            26
+          ]
+        },
+        {
+          "key": "OPTN",
+          "label": "OPTN",
+          "role": "function",
+          "row": 0,
+          "column": 1,
+          "rect": [
+            71,
+            318,
+            35,
+            26
+          ],
+          "shift_legend": "LIGHT"
+        },
+        {
+          "key": "VARS",
+          "label": "VARS",
+          "role": "function",
+          "row": 0,
+          "column": 2,
+          "rect": [
+            112,
+            318,
+            35,
+            26
+          ],
+          "shift_legend": "PRGM"
+        },
+        {
+          "key": "MENU",
+          "label": "MENU",
+          "role": "function",
+          "row": 0,
+          "column": 3,
+          "rect": [
+            153,
+            318,
+            35,
+            26
+          ],
+          "shift_legend": "SET UP"
+        },
+        {
+          "key": "ALPHA",
+          "label": "ALPHA",
+          "role": "alpha",
+          "row": 1,
+          "column": 0,
+          "rect": [
+            30,
+            356,
+            35,
+            26
+          ],
+          "shift_legend": "A-LOCK"
+        },
+        {
+          "key": "SQUARE",
+          "label": "x²",
+          "role": "function",
+          "row": 1,
+          "column": 1,
+          "rect": [
+            71,
+            356,
+            35,
+            26
+          ],
+          "shift_legend": "√",
+          "alpha_legend": "r"
+        },
+        {
+          "key": "^",
+          "label": "^",
+          "role": "function",
+          "row": 1,
+          "column": 2,
+          "rect": [
+            112,
+            356,
+            35,
+            26
+          ],
+          "shift_legend": "³√",
+          "alpha_legend": "θ"
+        },
+        {
+          "key": "EXIT",
+          "label": "EXIT",
+          "role": "function",
+          "row": 1,
+          "column": 3,
+          "rect": [
+            153,
+            356,
+            35,
+            26
+          ],
+          "shift_legend": "QUIT"
+        },
+        {
+          "key": "UP",
+          "label": "▲",
+          "role": "replay",
+          "row": 0,
+          "column": 5,
+          "rect": [
+            233,
+            308,
+            32,
+            27
+          ]
+        },
+        {
+          "key": "LEFT",
+          "label": "◀",
+          "role": "replay",
+          "row": 1,
+          "column": 4,
+          "rect": [
+            208,
+            335,
+            25,
+            27
+          ]
+        },
+        {
+          "key": "RIGHT",
+          "label": "▶",
+          "role": "replay",
+          "row": 1,
+          "column": 6,
+          "rect": [
+            265,
+            335,
+            25,
+            27
+          ]
+        },
+        {
+          "key": "DOWN",
+          "label": "▼",
+          "role": "replay",
+          "row": 2,
+          "column": 5,
+          "rect": [
+            233,
+            362,
+            32,
+            28
+          ]
+        }
+      ]
+    },
+    {
+      "rows": 2,
+      "columns": 6,
+      "keys": [
+        {
+          "key": "XTT",
+          "label": "X,θ,T",
+          "role": "function",
+          "row": 0,
+          "column": 0,
+          "rect": [
+            25,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "∠",
+          "alpha_legend": "A"
+        },
+        {
+          "key": "LOG",
+          "label": "log",
+          "role": "function",
+          "row": 0,
+          "column": 1,
+          "rect": [
+            71,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "10ˣ",
+          "alpha_legend": "B"
+        },
+        {
+          "key": "LN",
+          "label": "ln",
+          "role": "function",
+          "row": 0,
+          "column": 2,
+          "rect": [
+            117,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "eˣ",
+          "alpha_legend": "C"
+        },
+        {
+          "key": "SIN",
+          "label": "sin",
+          "role": "function",
+          "row": 0,
+          "column": 3,
+          "rect": [
+            163,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "sin⁻¹",
+          "alpha_legend": "D"
+        },
+        {
+          "key": "COS",
+          "label": "cos",
+          "role": "function",
+          "row": 0,
+          "column": 4,
+          "rect": [
+            209,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "cos⁻¹",
+          "alpha_legend": "E"
+        },
+        {
+          "key": "TAN",
+          "label": "tan",
+          "role": "function",
+          "row": 0,
+          "column": 5,
+          "rect": [
+            255,
+            414,
+            40,
+            25
+          ],
+          "shift_legend": "tan⁻¹",
+          "alpha_legend": "F"
+        },
+        {
+          "key": "FRAC",
+          "label": "a b/c",
+          "role": "function",
+          "row": 1,
+          "column": 0,
+          "rect": [
+            25,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "□/□",
+          "alpha_legend": "G"
+        },
+        {
+          "key": "FD",
+          "label": "F↔D",
+          "role": "function",
+          "row": 1,
+          "column": 1,
+          "rect": [
+            71,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "a↔d/c",
+          "alpha_legend": "H"
+        },
+        {
+          "key": "(",
+          "label": "(",
+          "role": "function",
+          "row": 1,
+          "column": 2,
+          "rect": [
+            117,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "³√",
+          "alpha_legend": "I"
+        },
+        {
+          "key": ")",
+          "label": ")",
+          "role": "function",
+          "row": 1,
+          "column": 3,
+          "rect": [
+            163,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "x⁻¹",
+          "alpha_legend": "J"
+        },
+        {
+          "key": ",",
+          "label": ",",
+          "role": "function",
+          "row": 1,
+          "column": 4,
+          "rect": [
+            209,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "↶□",
+          "alpha_legend": "K"
+        },
+        {
+          "key": "STORE",
+          "label": "→",
+          "role": "function",
+          "row": 1,
+          "column": 5,
+          "rect": [
+            255,
+            450,
+            40,
+            25
+          ],
+          "shift_legend": "↷□",
+          "alpha_legend": "L"
+        }
+      ]
+    },
+    {
+      "rows": 4,
+      "columns": 5,
+      "keys": [
+        {
+          "key": "7",
+          "label": "7",
+          "role": "number",
+          "row": 0,
+          "column": 0,
+          "rect": [
+            24,
+            489,
+            48,
+            27
+          ],
+          "shift_legend": "CAPTURE",
+          "alpha_legend": "M"
+        },
+        {
+          "key": "8",
+          "label": "8",
+          "role": "number",
+          "row": 0,
+          "column": 1,
+          "rect": [
+            80,
+            489,
+            48,
+            27
+          ],
+          "shift_legend": "CLIP",
+          "alpha_legend": "N"
+        },
+        {
+          "key": "9",
+          "label": "9",
+          "role": "number",
+          "row": 0,
+          "column": 2,
+          "rect": [
+            136,
+            489,
+            48,
+            27
+          ],
+          "shift_legend": "PASTE",
+          "alpha_legend": "O"
+        },
+        {
+          "key": "DEL",
+          "label": "DEL",
+          "role": "power",
+          "row": 0,
+          "column": 3,
+          "rect": [
+            192,
+            489,
+            48,
+            27
+          ],
+          "shift_legend": "INS",
+          "alpha_legend": "UNDO"
+        },
+        {
+          "key": "AC/ON",
+          "label": "AC/ON",
+          "role": "power",
+          "row": 0,
+          "column": 4,
+          "rect": [
+            248,
+            489,
+            48,
+            27
+          ],
+          "shift_legend": "OFF"
+        },
+        {
+          "key": "4",
+          "label": "4",
+          "role": "number",
+          "row": 1,
+          "column": 0,
+          "rect": [
+            24,
+            529,
+            48,
+            27
+          ],
+          "shift_legend": "CATALOG",
+          "alpha_legend": "P"
+        },
+        {
+          "key": "5",
+          "label": "5",
+          "role": "number",
+          "row": 1,
+          "column": 1,
+          "rect": [
+            80,
+            529,
+            48,
+            27
+          ],
+          "alpha_legend": "Q"
+        },
+        {
+          "key": "6",
+          "label": "6",
+          "role": "number",
+          "row": 1,
+          "column": 2,
+          "rect": [
+            136,
+            529,
+            48,
+            27
+          ],
+          "alpha_legend": "R"
+        },
+        {
+          "key": "*",
+          "label": "×",
+          "role": "number",
+          "row": 1,
+          "column": 3,
+          "rect": [
+            192,
+            529,
+            48,
+            27
+          ],
+          "shift_legend": "{",
+          "alpha_legend": "S"
+        },
+        {
+          "key": "/",
+          "label": "÷",
+          "role": "number",
+          "row": 1,
+          "column": 4,
+          "rect": [
+            248,
+            529,
+            48,
+            27
+          ],
+          "shift_legend": "}",
+          "alpha_legend": "T"
+        },
+        {
+          "key": "1",
+          "label": "1",
+          "role": "number",
+          "row": 2,
+          "column": 0,
+          "rect": [
+            24,
+            569,
+            48,
+            27
+          ],
+          "shift_legend": "List",
+          "alpha_legend": "U"
+        },
+        {
+          "key": "2",
+          "label": "2",
+          "role": "number",
+          "row": 2,
+          "column": 1,
+          "rect": [
+            80,
+            569,
+            48,
+            27
+          ],
+          "shift_legend": "Mat",
+          "alpha_legend": "V"
+        },
+        {
+          "key": "3",
+          "label": "3",
+          "role": "number",
+          "row": 2,
+          "column": 2,
+          "rect": [
+            136,
+            569,
+            48,
+            27
+          ],
+          "alpha_legend": "W"
+        },
+        {
+          "key": "+",
+          "label": "+",
+          "role": "number",
+          "row": 2,
+          "column": 3,
+          "rect": [
+            192,
+            569,
+            48,
+            27
+          ],
+          "shift_legend": "[",
+          "alpha_legend": "X"
+        },
+        {
+          "key": "-",
+          "label": "−",
+          "role": "number",
+          "row": 2,
+          "column": 4,
+          "rect": [
+            248,
+            569,
+            48,
+            27
+          ],
+          "shift_legend": "]",
+          "alpha_legend": "Y"
+        },
+        {
+          "key": "0",
+          "label": "0",
+          "role": "number",
+          "row": 3,
+          "column": 0,
+          "rect": [
+            24,
+            609,
+            48,
+            27
+          ],
+          "shift_legend": "i",
+          "alpha_legend": "Z"
+        },
+        {
+          "key": ".",
+          "label": "•",
+          "role": "number",
+          "row": 3,
+          "column": 1,
+          "rect": [
+            80,
+            609,
+            48,
+            27
+          ],
+          "shift_legend": "=",
+          "alpha_legend": "SPACE"
+        },
+        {
+          "key": "EXP",
+          "label": "EXP",
+          "role": "number",
+          "row": 3,
+          "column": 2,
+          "rect": [
+            136,
+            609,
+            48,
+            27
+          ],
+          "shift_legend": "π",
+          "alpha_legend": "”"
+        },
+        {
+          "key": "NEG",
+          "label": "(−)",
+          "role": "number",
+          "row": 3,
+          "column": 3,
+          "rect": [
+            192,
+            609,
+            48,
+            27
+          ],
+          "shift_legend": "Ans"
+        },
+        {
+          "key": "EXE",
+          "label": "EXE",
+          "role": "execute",
+          "row": 3,
+          "column": 4,
+          "rect": [
+            248,
+            609,
+            48,
+            27
+          ],
+          "shift_legend": "↵"
+        }
+      ]
+    }
+  ]
+}

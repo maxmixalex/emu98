@@ -1,0 +1,33 @@
+#pragma once
+#include "skin.hpp"
+
+#include <QWidget>
+
+#include <utility>
+#include <vector>
+
+class QPushButton;
+class QPaintEvent;
+class QResizeEvent;
+
+namespace emu98::desktop {
+// This widget owns the original vector housing and real, accessible Qt buttons.
+// Only the presentation is scaled; the LCD's source remains 128 x 64 pixels.
+class Faceplate final : public QWidget {
+  public:
+    explicit Faceplate(const SkinDefinition& skin, QWidget* parent = nullptr);
+    void attach_lcd(QWidget* lcd);
+    QSize sizeHint() const override;
+
+  protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+
+  private:
+    SkinDefinition skin_;
+    QWidget* lcd_ = nullptr;
+    std::vector<std::pair<QPushButton*, QRect>> buttons_;
+    QRectF drawing_area() const;
+    void position_children();
+};
+} // namespace emu98::desktop

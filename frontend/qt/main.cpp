@@ -48,6 +48,33 @@ void skin_test(CalculatorWindow& window) {
             require(window.findChildren<QPushButton*>(name).size() == 1, "Unique rendered key");
         }
     };
+    const auto verify_face = [&] {
+        auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+        require(face, "Physical faceplate");
+        const auto position = [&](const char* name) {
+            const auto* button = face->findChild<QPushButton*>(QStringLiteral("key-") +
+                                                               QString::fromLatin1(name));
+            require(button && button->isVisible() && face->rect().contains(button->geometry()),
+                    "Physical key must fit faceplate");
+            return button->geometry().center();
+        };
+        require(position("F1").x() < position("F6").x() &&
+                    position("SHIFT").y() < position("ALPHA").y() &&
+                    position("SQUARE").y() == position("ALPHA").y() &&
+                    position("^").x() > position("SQUARE").x() &&
+                    position("MENU").x() < position("LEFT").x() &&
+                    position("UP").y() < position("LEFT").y() &&
+                    position("LEFT").x() < position("DOWN").x() &&
+                    position("RIGHT").x() > position("UP").x() &&
+                    position("DOWN").y() > position("RIGHT").y() &&
+                    position("XTT").y() > position("DOWN").y() &&
+                    position("7").y() < position("0").y(),
+                "GII physical keypad layout");
+        verify_keys();
+    };
+    verify_face();
+    window.select_skin(QString::fromLatin1(graphite_skin_path));
+    verify_keys();
     window.select_skin(QString::fromLatin1(light_skin_path));
     verify_keys();
     const auto light = load_skin(QString::fromLatin1(light_skin_path));
@@ -118,6 +145,25 @@ void skin_test(CalculatorWindow& window) {
     groups.replace(0, group);
     invalid.insert(QStringLiteral("groups"), groups);
     rejects(invalid);
+    // Physical bounds have their own overlap/containment checks independent of grid cells.
+    const auto original_groups = json.value(QStringLiteral("groups")).toArray();
+    auto bounds_groups = original_groups;
+    auto bounds_group = bounds_groups.at(0).toObject();
+    auto bounds_keys = bounds_group.value(QStringLiteral("keys")).toArray();
+    changed = bounds_keys.at(1).toObject();
+    changed.insert(QStringLiteral("rect"), bounds_keys.at(0).toObject().value(QStringLiteral("rect")));
+    bounds_keys.replace(1, changed);
+    bounds_group.insert(QStringLiteral("keys"), bounds_keys);
+    bounds_groups.replace(0, bounds_group);
+    invalid = json;
+    invalid.insert(QStringLiteral("groups"), bounds_groups);
+    rejects(invalid);
+    changed.insert(QStringLiteral("rect"), QJsonArray{10, 10, 40, 25});
+    bounds_keys.replace(1, changed);
+    bounds_group.insert(QStringLiteral("keys"), bounds_keys);
+    bounds_groups.replace(0, bounds_group);
+    invalid.insert(QStringLiteral("groups"), bounds_groups);
+    rejects(invalid);
     invalid = json;
     auto palette = invalid.value(QStringLiteral("palette")).toObject();
     palette.insert(QStringLiteral("body"), QStringLiteral("not-a-color"));
@@ -133,7 +179,9 @@ void skin_test(CalculatorWindow& window) {
     require(refused && preserved && preserved->text() == QStringLiteral("Soft 1"),
             "Failed skin selection preserves existing keypad");
     window.select_skin(QString::fromLatin1(default_skin_path));
-    verify_keys();
+    window.repaint();
+    QApplication::processEvents();
+    verify_face();
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "Skin switch preserves guest execution state");
@@ -385,6 +433,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         const auto capture = qEnvironmentVariable("EMU98_QT_TEST_CAPTURE");
         if (!capture.isEmpty())
             require(window.grab().save(capture), "Capture tested workbench");
+        const auto face_capture = qEnvironmentVariable("EMU98_QT_TEST_FACE_CAPTURE");
+        if (!face_capture.isEmpty()) {
+            auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+            require(face && face->grab().save(face_capture), "Capture tested calculator faceplate");
+        }
     }
     window.close();
     app.processEvents();

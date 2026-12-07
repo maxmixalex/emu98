@@ -69,8 +69,12 @@ ROM opening and host file I/O are not yet fully asynchronous.
 
 ## Skins
 
-View → Skin selects the bundled Graphite or Light resources or opens a local
-`.e98skin` definition. See [skin format](skins.md). Selection changes only
-appearance and keypad layout, not the guest or its ROM. Host-held keys are
-released when changing layouts. The default removes the duplicate calculator
-caption and keeps secondary legends in tooltips.
+View → Skin selects the default fx-9860GII silver faceplate, the legacy
+Graphite/Light grid resources, or a local `.e98skin` definition. See
+[skin format](skins.md). The faceplate preserves the physical GII key positions,
+colored secondary legends, circular REPLAY pad and LCD proportions at different
+window sizes. Selection changes only appearance and keypad layout, not the
+guest or its ROM. Host-held keys are released when changing layouts.
+
+On Windows the desktop executable uses the GUI subsystem, so opening it does
+not start a console window. Use `emu98-cli.exe` for console and scripted use.

@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QColor>
+#include <QRect>
 #include <QString>
 
 #include <vector>
@@ -9,6 +10,9 @@ namespace emu98::desktop {
 struct SkinKey {
     QString key, label, role, legend;
     int row = 0, column = 0;
+    QRect bounds;
+    QString shift_legend, alpha_legend;
+    QColor fill, ink;
 };
 struct SkinGroup {
     int rows = 0, columns = 0;
@@ -19,8 +23,16 @@ struct SkinDefinition {
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
     std::vector<SkinGroup> groups;
+    bool physical = false;
+    QColor shell, edge, panel, panel_ink, replay, shift_ink, alpha_ink;
+    QColor lower_shift_ink, lower_alpha_ink;
 };
-inline constexpr auto default_skin_path = ":/emu98/skins/graphite.e98skin";
+// Logical coordinates of the independently drawn GII housing.
+inline constexpr int face_width = 320, face_height = 656;
+inline constexpr QRect face_lcd{26, 77, 268, 134};
+inline constexpr QRect face_replay{205, 305, 88, 88};
+inline constexpr auto default_skin_path = ":/emu98/skins/fx9860gii.e98skin";
+inline constexpr auto graphite_skin_path = ":/emu98/skins/graphite.e98skin";
 inline constexpr auto light_skin_path = ":/emu98/skins/light.e98skin";
 // Data only: no script, image, path or user-supplied stylesheet evaluation.
 SkinDefinition parse_skin(const QByteArray& bytes);

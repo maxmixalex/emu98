@@ -57,8 +57,9 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     const auto document = QJsonDocument::fromJson(bytes, &error);
     require(error.error == QJsonParseError::NoError && document.isObject(), "Invalid skin JSON");
     const auto root = document.object();
-    require(integer_field(root, "version", 1, 1) == 1, "Unsupported skin version");
+    const int version = integer_field(root, "version", 1, 2);
     SkinDefinition skin;
+    skin.physical = version == 2;
     skin.name = string_field(root, "name", 64);
     skin.profile = string_field(root, "profile", 128);
     const auto bindings = key_bindings(skin.profile.toStdString());
@@ -94,14 +95,28 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     skin.lcd_frame = QColor(color_field(palette, "lcd_frame")).rgb();
     require(skin.lcd_on != skin.lcd_off, "LCD colors must differ");
 
+    if (skin.physical) {
+        skin.shell = QColor(color_field(palette, "body"));
+        skin.edge = QColor(color_field(palette, "edge"));
+        skin.panel = QColor(color_field(palette, "panel"));
+        skin.panel_ink = QColor(color_field(palette, "panel_ink"));
+        skin.replay = QColor(color_field(palette, "replay"));
+        skin.shift_ink = QColor(color_field(palette, "shift_ink"));
+        skin.alpha_ink = QColor(color_field(palette, "alpha_ink"));
+        skin.lower_shift_ink = QColor(color_field(palette, "lower_shift_ink"));
+        skin.lower_alpha_ink = QColor(color_field(palette, "lower_alpha_ink"));
+    }
     const auto groups = root.value(QStringLiteral("groups")).toArray();
     require(!groups.isEmpty() && groups.size() <= 8, "Invalid skin group count");
     skin.groups.reserve(std::size_t(groups.size()));
     int total_rows = 0;
-    const QSet<QString> roles{QStringLiteral("function"), QStringLiteral("soft"),
+    std::vector<QRect> occupied;
+    QSet<QString> roles{QStringLiteral("function"), QStringLiteral("soft"),
                               QStringLiteral("number"),   QStringLiteral("shift"),
                               QStringLiteral("alpha"),    QStringLiteral("power"),
                               QStringLiteral("execute")};
+    if (skin.physical)
+        roles.insert(QStringLiteral("replay"));
     for (const auto& value : groups) {
         require(value.isObject(), "Skin group must be an object");
         const auto object = value.toObject();
@@ -128,6 +143,63 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                 entry.legend = string_field(key, "legend", 32);
             require(remaining.remove(entry.key), "Unknown or duplicate physical key in skin");
             require(roles.contains(entry.role), "Unknown skin key role");
+            if (skin.physical) {
+                const auto coordinates = key.value(QStringLiteral("rect")).toArray();
+                require(coordinates.size() == 4, "Skin key needs four physical coordinates");
+                std::array<int, 4> values{};
+                for (qsizetype i = 0; i < coordinates.size(); ++i) {
+                    const auto coordinate = coordinates.at(i);
+                    const int number = coordinate.toInt(-1);
+                    require(coordinate.isDouble() && coordinate.toDouble() == double(number) &&
+                                number >= 0 && number <= face_height,
+                            "Invalid physical key coordinate");
+                    values[std::size_t(i)] = number;
+                }
+                entry.bounds = QRect(values[0], values[1], values[2], values[3]);
+                require(values[2] >= 20 && values[3] >= 18 &&
+                            QRect(16, 252, 288, 393).contains(entry.bounds),
+                        "Physical key outside keypad");
+                for (const auto& bounds : occupied)
+                    require(!bounds.intersects(entry.bounds), "Overlapping physical skin keys");
+                occupied.push_back(entry.bounds);
+                if (key.contains(QStringLiteral("shift_legend")))
+                    entry.shift_legend = string_field(key, "shift_legend", 16);
+                if (key.contains(QStringLiteral("alpha_legend")))
+                    entry.alpha_legend = string_field(key, "alpha_legend", 8);
+                const bool direction = entry.key == QStringLiteral("UP") ||
+                                       entry.key == QStringLiteral("DOWN") ||
+                                       entry.key == QStringLiteral("LEFT") ||
+                                       entry.key == QStringLiteral("RIGHT");
+                require(direction == (entry.role == QStringLiteral("replay")),
+                        "Replay role must match the directional keys");
+                require(direction ? face_replay.contains(entry.bounds)
+                                  : !face_replay.intersects(entry.bounds),
+                        "Invalid replay pad geometry");
+                const auto* fill = "key";
+                const auto* ink = "text";
+                if (entry.role == QStringLiteral("number")) {
+                    fill = "number";
+                    ink = "number_text";
+                } else if (entry.role == QStringLiteral("shift")) {
+                    fill = "shift_key";
+                } else if (entry.role == QStringLiteral("alpha")) {
+                    fill = "alpha_key";
+                } else if (entry.role == QStringLiteral("soft")) {
+                    fill = "soft";
+                    ink = "number_text";
+                } else if (entry.role == QStringLiteral("power")) {
+                    fill = "power";
+                    ink = "number_text";
+                } else if (entry.role == QStringLiteral("execute")) {
+                    fill = "execute";
+                    ink = "number_text";
+                } else if (direction) {
+                    fill = "replay";
+                    ink = "replay_ink";
+                }
+                entry.fill = QColor(color_field(palette, fill));
+                entry.ink = QColor(color_field(palette, ink));
+            }
             const int cell = entry.row * group.columns + entry.column;
             require(!used.contains(cell), "Overlapping skin keys");
             used.insert(cell);

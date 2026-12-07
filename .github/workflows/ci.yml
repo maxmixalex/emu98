@@ -47,10 +47,13 @@ jobs:
       - run: ctest --test-dir build-qt -R "^qt-(frontend|version)$" --output-on-failure
         env:
           EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
+          EMU98_QT_TEST_FACE_CAPTURE: ${{ github.workspace }}/calculator.png
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-workbench-synthetic
-          path: workbench.png
+          path: |
+            workbench.png
+            calculator.png
           if-no-files-found: error
 
   qt-windows:
@@ -118,16 +121,19 @@ jobs:
           Push-Location dist
           try {
             $env:QT_QPA_PLATFORM = "offscreen"
-            & .\emu98-qt.exe --self-test
-            if ($LASTEXITCODE -ne 0) { throw "Packaged offscreen Qt test failed" }
+            $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Packaged offscreen Qt test failed" }
             $env:QT_QPA_PLATFORM = "windows"
-            & .\emu98-qt.exe --self-test
-            if ($LASTEXITCODE -ne 0) { throw "Packaged native Windows Qt test failed" }
+            $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Packaged native Windows Qt test failed" }
             if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.0" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
-            if ((& .\emu98-qt.exe --version) -ne "Emu98 0.2.0" -or $LASTEXITCODE -ne 0) { throw "Qt version mismatch" }
+            $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--version' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Qt version launch failed" }
             & .\emu98-cli.exe --help
             if ($LASTEXITCODE -ne 0) { throw "Packaged CLI launch failed" }
           } finally { Pop-Location }
+      - name: Verify deployed PE subsystem identities
+        run: python tests/windows_subsystems.py dist/emu98-qt.exe dist/emu98-cli.exe
       - name: Collect matching QtBase source and notices from the Qt installer
         timeout-minutes: 5
         run: |
@@ -187,7 +193,20 @@ jobs:
       - name: Configure strict native build
         run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting
+        id: formatting
         run: cmake --build build-quality --target format-check
+      - name: Export suggested formatting patch
+        if: ${{ always() && steps.formatting.outcome == 'failure' }}
+        run: |
+          cmake --build build-quality --target format
+          git diff --binary > formatting.patch
+          git restore --worktree .
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.formatting.outcome == 'failure' }}
+        with:
+          name: native-format-patch
+          path: formatting.patch
+          if-no-files-found: error
       - name: Static analysis
         if: ${{ !cancelled() }}
         run: cmake --build build-quality --target tidy

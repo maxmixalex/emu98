@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "storage_dialog.hpp"
 #include "skin.hpp"
+#include "faceplate.hpp"
 #include "emu98/disassembly.hpp"
 
 #include <QAction>
@@ -207,8 +208,8 @@ class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
-          lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame) {
-        setMinimumSize(256, 128);
+          lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
+        setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         image_.fill(lcd_off_);
         setAccessibleName(tr("Calculator LCD"));
@@ -239,7 +240,8 @@ class Screen final : public QWidget {
         QPainter painter(this);
         painter.fillRect(rect(), QColor(lcd_frame_));
         const int scale = std::max(1, std::min(width() / 128, height() / 64));
-        const QSize size(128 * scale, 64 * scale);
+        const QSize size = physical_ ? QSize(128, 64).scaled(this->size(), Qt::KeepAspectRatio)
+                                     : QSize(128 * scale, 64 * scale);
         const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
                            size);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -251,6 +253,7 @@ class Screen final : public QWidget {
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool mono_ = false;
+    bool physical_ = false;
 
     void redraw() {
         for (int y = 0; y < 64; ++y)
@@ -283,7 +286,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
             if (old && old != now && isAncestorOf(old) && !held_.empty())
                 release_inputs();
         });
-    resize(470, 730);
+    resize(420, 760);
     if (!test_mode_)
         restore_preferences();
     set_running(false);
@@ -343,48 +346,65 @@ void CalculatorWindow::select_skin(const QString& path) {
     replacement->setFocusPolicy(Qt::StrongFocus);
     auto* outer = new QHBoxLayout(replacement);
     outer->setContentsMargins(10, 10, 10, 10);
-    auto* body = new QFrame(replacement);
-    body->setObjectName(QStringLiteral("calculator-body"));
-    body->setMinimumWidth(352);
-    body->setMaximumWidth(520);
-    body->setStyleSheet(skin.stylesheet);
-    auto* layout = new QVBoxLayout(body);
-    layout->setContentsMargins(14, 14, 14, 15);
-    layout->setSpacing(7);
-    auto* screen = new Screen(skin, body);
+    const auto bind_button = [this](QPushButton* button, const std::string& key) {
+        connect(button, &QPushButton::pressed, this, [this, key] {
+            calculator_->setFocus(Qt::OtherFocusReason);
+            press(key);
+        });
+        connect(button, &QPushButton::released, this, [this, key] { release(key); });
+    };
+    Screen* screen = nullptr;
+    if (skin.physical) {
+        outer->setContentsMargins(0, 0, 0, 0);
+        auto* body = new Faceplate(skin, replacement);
+        screen = new Screen(skin, body);
+        body->attach_lcd(screen);
+        for (const auto& group : skin.groups) {
+            for (const auto& entry : group.keys) {
+                auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + entry.key);
+                bind_button(button, entry.key.toStdString());
+            }
+        }
+        outer->addWidget(body);
+    } else {
+        auto* body = new QFrame(replacement);
+        body->setObjectName(QStringLiteral("calculator-body"));
+        body->setMinimumWidth(352);
+        body->setMaximumWidth(520);
+        body->setStyleSheet(skin.stylesheet);
+        auto* layout = new QVBoxLayout(body);
+        layout->setContentsMargins(14, 14, 14, 15);
+        layout->setSpacing(7);
+        screen = new Screen(skin, body);
+        layout->addWidget(screen, 1);
+        for (const auto& group : skin.groups) {
+            auto* grid = new QGridLayout;
+            grid->setContentsMargins(0, 0, 0, 0);
+            grid->setHorizontalSpacing(5);
+            grid->setVerticalSpacing(5);
+            for (int column = 0; column < group.columns; ++column)
+                grid->setColumnStretch(column, 1);
+            layout->addLayout(grid);
+            for (const auto& entry : group.keys) {
+                auto label = entry.label;
+                label.replace(QStringLiteral("&"), QStringLiteral("&&"));
+                auto* button = new QPushButton(label, body);
+                button->setObjectName(QStringLiteral("key-") + entry.key);
+                button->setProperty("keyRole", entry.role);
+                button->setAccessibleName(entry.key);
+                button->setToolTip(entry.legend.isEmpty() ? entry.key : entry.legend.toHtmlEscaped());
+                button->setFocusPolicy(Qt::NoFocus);
+                button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                grid->addWidget(button, entry.row, entry.column);
+                bind_button(button, entry.key.toStdString());
+            }
+        }
+        outer->addStretch(1);
+        outer->addWidget(body, 8);
+        outer->addStretch(1);
+    }
     screen->set_mono(mono);
     screen->present(observed.lcd);
-    layout->addWidget(screen, 1);
-    for (const auto& group : skin.groups) {
-        auto* grid = new QGridLayout;
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(5);
-        grid->setVerticalSpacing(5);
-        for (int column = 0; column < group.columns; ++column)
-            grid->setColumnStretch(column, 1);
-        layout->addLayout(grid);
-        for (const auto& entry : group.keys) {
-            auto label = entry.label;
-            label.replace(QStringLiteral("&"), QStringLiteral("&&"));
-            auto* button = new QPushButton(label, body);
-            button->setObjectName(QStringLiteral("key-") + entry.key);
-            button->setProperty("keyRole", entry.role);
-            button->setAccessibleName(entry.key);
-            button->setToolTip(entry.legend.isEmpty() ? entry.key : entry.legend.toHtmlEscaped());
-            button->setFocusPolicy(Qt::NoFocus);
-            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-            grid->addWidget(button, entry.row, entry.column);
-            const auto key = entry.key.toStdString();
-            connect(button, &QPushButton::pressed, this, [this, key] {
-                calculator_->setFocus(Qt::OtherFocusReason);
-                press(key);
-            });
-            connect(button, &QPushButton::released, this, [this, key] { release(key); });
-        }
-    }
-    outer->addStretch(1);
-    outer->addWidget(body, 8);
-    outer->addStretch(1);
     calculator_ = replacement;
     screen_ = screen;
     calculator_scroll_->setWidget(replacement);
@@ -495,8 +515,9 @@ void CalculatorWindow::build_actions() {
             }
         });
     };
-    add_skin(tr("Graphite"), default_skin_path);
-    add_skin(tr("Light"), light_skin_path);
+    add_skin(tr("fx-9860GII (Silver)"), default_skin_path);
+    add_skin(tr("Graphite (grid)"), graphite_skin_path);
+    add_skin(tr("Light (grid)"), light_skin_path);
     skins->addAction(tr("Open skin…"), this, [this] { choose_skin(); });
     view->addSeparator();
     view->addAction(tr("Calculator only"), this, [this] {
@@ -504,7 +525,7 @@ void CalculatorWindow::build_actions() {
         memory_dock_->hide();
         log_dock_->hide();
         disassembly_dock_->hide();
-        resize(470, 730);
+        resize(420, 760);
     });
     view->addAction(tr("Developer workspace"), this, [this] { developer_layout(); });
     auto* help = menuBar()->addMenu(tr("&Help"));
@@ -1387,7 +1408,10 @@ void CalculatorWindow::new_window(bool duplicate) {
 void CalculatorWindow::restore_preferences() {
     const QSettings settings;
     const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
-    if (!saved_skin.isEmpty()) {
+    // Upgrade the former default grid once; preserve explicitly chosen custom skins.
+    const bool legacy_default = settings.value(QStringLiteral("window/skin-revision"), 1).toInt() < 2 &&
+                                saved_skin == QString::fromLatin1(graphite_skin_path);
+    if (!saved_skin.isEmpty() && !legacy_default) {
         try {
             select_skin(saved_skin);
         } catch (const std::exception& error) {
@@ -1412,6 +1436,7 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
     settings.setValue(QStringLiteral("window/mono"), screen_->mono());
     settings.setValue(QStringLiteral("window/skin"), skin_path_);
+    settings.setValue(QStringLiteral("window/skin-revision"), 2);
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {
