@@ -458,8 +458,7 @@ void CalculatorWindow::build_actions() {
     toolbar->addAction(open);
     file->addAction(tr("New &window"), this, [this] { new_window(false); })
         ->setShortcut(QKeySequence::New);
-    duplicate_action_ =
-        file->addAction(tr("Duplicate flash"), this, [this] { new_window(true); });
+    duplicate_action_ = file->addAction(tr("Duplicate flash"), this, [this] { new_window(true); });
     recent_menu_ = file->addMenu(tr("Recent ROMs"));
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
     file->addSeparator();
@@ -469,18 +468,15 @@ void CalculatorWindow::build_actions() {
     state_load_action_ = file->addAction(tr("&Load state…"), this, [this] { load_state(); });
     state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
     state_load_action_->setObjectName(QStringLiteral("state-load"));
-    state_fork_action_ =
-        file->addAction(tr("Fork state"), this, [this] { fork_window(); });
+    state_fork_action_ = file->addAction(tr("Fork state"), this, [this] { fork_window(); });
     state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
     state_fork_action_->setObjectName(QStringLiteral("state-fork"));
     file->addSeparator();
-    import_action_ =
-        file->addAction(tr("&Import files…"), this, [this] { import_files(); });
+    import_action_ = file->addAction(tr("&Import files…"), this, [this] { import_files(); });
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
     save_action_ = file->addAction(tr("Export &flash…"), this, [this] { save_flash(); });
     save_action_->setShortcut(QKeySequence::SaveAs);
-    screenshot_action_ =
-        file->addAction(tr("Save &screenshot…"), this, [this] { save_screen(); });
+    screenshot_action_ = file->addAction(tr("Save &screenshot…"), this, [this] { save_screen(); });
     copy_action_ = file->addAction(tr("Copy LCD to clipboard"), this,
                                    [this] { QApplication::clipboard()->setImage(rendered()); });
     copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
@@ -732,11 +728,12 @@ void CalculatorWindow::update_actions() {
     const auto name = source_.isEmpty() ? tr("Virtual calculator") : QFileInfo(source_).fileName();
     setWindowTitle(loaded ? tr("%1 — Emu98").arg(name) : QStringLiteral("Emu98"));
     model_status_->setText(loaded ? QString::fromLatin1(machine().profile.soc.data(),
-                                                       qsizetype(machine().profile.soc.size()))
+                                                        qsizetype(machine().profile.soc.size()))
                                   : QString{});
-    model_status_->setToolTip(loaded ? tr("Experimental model: %1").arg(
-                                       QString::fromStdString(std::string(machine().profile.id)))
-                                     : QString{});
+    model_status_->setToolTip(
+        loaded ? tr("Experimental model: %1")
+                     .arg(QString::fromStdString(std::string(machine().profile.id)))
+               : QString{});
 }
 
 void CalculatorWindow::set_running(bool running) {
@@ -860,17 +857,19 @@ void CalculatorWindow::update_disassembly() {
     }
     try {
         const auto address = follow_pc_->isChecked() ? machine().cpu.pc
-                                                    : parse_address(disassembly_address_->text());
+                                                     : parse_address(disassembly_address_->text());
         if (follow_pc_->isChecked())
             disassembly_address_->setText(hex32(address));
         QString text;
         const auto rows = inspect_disassembly(machine(), address, 24);
         for (const auto& row : rows) {
             const auto markers = QStringLiteral("%1%2 ")
-                .arg(row.pc ? QLatin1Char('>') : QLatin1Char(' '))
-                .arg(row.breakpoint ? QLatin1Char('*') : QLatin1Char(' '));
+                                     .arg(row.pc ? QLatin1Char('>') : QLatin1Char(' '))
+                                     .arg(row.breakpoint ? QLatin1Char('*') : QLatin1Char(' '));
             text += markers + hex32(row.address) + QStringLiteral("  ") +
-                    QStringLiteral("%1  ").arg(unsigned(row.opcode), 4, 16, QLatin1Char('0')).toUpper() +
+                    QStringLiteral("%1  ")
+                        .arg(unsigned(row.opcode), 4, 16, QLatin1Char('0'))
+                        .toUpper() +
                     QString::fromStdString(row.text) + QLatin1Char('\n');
         }
         update_text(disassembly_, text);
@@ -1276,9 +1275,9 @@ void CalculatorWindow::import_files() {
 void CalculatorWindow::import_paths(const QStringList& paths) {
     const bool running = timer_.isActive();
     set_running(false);
-    const auto consent = QMessageBox::question(
-        this, tr("Stage files and restart"),
-        tr("Import and reset? Volatile RAM will be lost on success. Existing files are preserved."));
+    const auto consent = QMessageBox::question(this, tr("Stage files and restart"),
+                                               tr("Import and reset? Volatile RAM will be lost on "
+                                                  "success. Existing files are preserved."));
     if (consent != QMessageBox::Yes) {
         set_running(running);
         return;

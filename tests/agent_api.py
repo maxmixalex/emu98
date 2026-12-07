@@ -1,4 +1,5 @@
 """Public JSON Lines / SDK smoke tests on a synthetic flash image."""
+
 import base64
 import json
 import subprocess
@@ -24,17 +25,26 @@ def verify(exe: Path, rom: Path) -> None:
         require(calc.run(10)["cycles"] == 0, "First breakpoint")
         calc.call("machine.step", {})
         require(calc.run(10)["cycles"] == 2, "Second breakpoint")
-        require(calc.call("debug.breakpoint.list", {}) == {"addresses": [0xA0000000, 0xA0000004]}, "Breakpoint set")
+        require(
+            calc.call("debug.breakpoint.list", {}) == {"addresses": [0xA0000000, 0xA0000004]},
+            "Breakpoint set",
+        )
         snapshot = rom.parent / "agent state.e98state"
         calc.save_state(snapshot)
         calc.call("debug.breakpoint.clear", {})
         calc.run(10)
         calc.load_state(snapshot)
         require(calc.status()["cycles"] == 2, "Restore")
-        require(calc.call("memory.read", {"address": 0xA0000000, "count": 4}) == {"hex": "e0027003"}, "Memory")
+        require(
+            calc.call("memory.read", {"address": 0xA0000000, "count": 4}) == {"hex": "e0027003"},
+            "Memory",
+        )
         rows = calc.call("debug.disassemble", {"address": 0xA0000000, "count": 4})
         require("mov #2,r0" in json.dumps(rows), "Disassembly")
-        require(len(calc.capture("raw")) == 1024 and calc.capture().startswith(b"\x89PNG\r\n\x1a\n"), "LCD capture")
+        require(
+            len(calc.capture("raw")) == 1024 and calc.capture().startswith(b"\x89PNG\r\n\x1a\n"),
+            "LCD capture",
+        )
         invalid: list[tuple[str, dict[str, object]]] = [
             ("machine.run", {"cycles": 50_000_001}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
@@ -61,14 +71,25 @@ def verify(exe: Path, rom: Path) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "emu98_agent", "--exe", str(exe), "--rom", str(rom)],
         input="\n".join(json.dumps(request) for request in requests) + "\n{malformed\n",
-        capture_output=True, text=True, timeout=30, check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
     )
     replies = [object_record(json.loads(line)) for line in result.stdout.splitlines()]
     require([reply["id"] for reply in replies] == ["cap", 1, 2, 3, 4, 5, None], "Exact reply IDs")
     require(object_record(replies[0]["result"])["version"] == 1, "Protocol version")
     require(object_record(replies[1]["result"])["cycles"] == 2, "Run RPC")
-    require(base64.b64decode(str(object_record(replies[2]["result"])["data"])).startswith(b"P4\n128 64\n"), "PBM RPC")
-    require("error" in replies[3] and "error" in replies[4] and "error" in replies[6], "Structured errors")
+    require(
+        base64.b64decode(str(object_record(replies[2]["result"])["data"])).startswith(
+            b"P4\n128 64\n"
+        ),
+        "PBM RPC",
+    )
+    require(
+        "error" in replies[3] and "error" in replies[4] and "error" in replies[6],
+        "Structured errors",
+    )
     require(object_record(replies[5]["result"])["cycles"] == 2, "Continued RPC session")
 
 

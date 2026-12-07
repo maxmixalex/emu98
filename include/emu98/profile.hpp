@@ -16,8 +16,8 @@ struct MachineProfile {
     std::uint32_t boot_bytes, signature_offset, ilram_bytes, ocram_bytes, xyram_bytes;
 };
 inline constexpr MachineProfile gii_sh4a{
-    "gii-sh4a-experimental", 0x400000, 0x08000000, 0x80000, 0x10000, 0xa0000000,
-    30'000'000, CpuArchitecture::sh4a, "SH7305", 0x10000, 0x10000, 0x4000, 0x200000, 0x210000};
+    "gii-sh4a-experimental", 0x400000, 0x08000000, 0x80000, 0x10000, 0xa0000000, 30'000'000,
+    CpuArchitecture::sh4a,   "SH7305", 0x10000,    0x10000, 0x4000,  0x200000,   0x210000};
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
 bool matches_profile(std::span<const std::uint8_t> image, const MachineProfile& profile);

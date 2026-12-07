@@ -192,7 +192,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* remove = window.findChild<QPushButton*>(QStringLiteral("breakpoint-remove"));
         require(remove, "Breakpoint removal widget");
         remove->click();
-        require(window.machine().breakpoints() == std::vector<u32>{initial_bp}, "Remove breakpoint");
+        require(window.machine().breakpoints() == std::vector<u32>{initial_bp},
+                "Remove breakpoint");
         auto* mono = window.findChild<QAction*>(QStringLiteral("mono-action"));
         require(mono, "LCD theme action");
         mono->setChecked(true);

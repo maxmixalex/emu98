@@ -8,7 +8,7 @@ namespace {
 constexpr std::array profiles{gii_sh4a};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
-}
+} // namespace
 
 std::span<const MachineProfile> machine_profiles() noexcept {
     return profiles;

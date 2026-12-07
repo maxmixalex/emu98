@@ -38,7 +38,12 @@ def uint(value: object, maximum: int, minimum: int = 0) -> int:
 
 
 def token(value: object) -> str:
-    if not isinstance(value, str) or not value or len(value) > 64 or any(c.isspace() or ord(c) < 32 for c in value):
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 64
+        or any(c.isspace() or ord(c) < 32 for c in value)
+    ):
         raise AgentError("Expected a nonempty command token")
     return value
 
@@ -66,8 +71,14 @@ def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
 
 def png_frame(frame: bytes) -> bytes:
     """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
+
     def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", binascii.crc32(kind + data))
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", binascii.crc32(kind + data))
+        )
 
     pixels = bytes(value ^ 255 for value in frame)
     scanlines = b"".join(b"\0" + pixels[y * 16 : (y + 1) * 16] for y in range(64))
@@ -83,8 +94,13 @@ class Calculator:
     """One persistent child; commands are serialized by the caller."""
 
     def __init__(
-        self, rom: str | Path, *, executable: str | Path = "emu98-cli",
-        model: str = PROFILE, timed_nor: bool = False, timeout: float = 30.0,
+        self,
+        rom: str | Path,
+        *,
+        executable: str | Path = "emu98-cli",
+        model: str = PROFILE,
+        timed_nor: bool = False,
+        timeout: float = 30.0,
     ) -> None:
         self._directory = tempfile.TemporaryDirectory(prefix="emu98-agent-")
         self._work = Path(self._directory.name)
@@ -101,12 +117,20 @@ class Calculator:
             if timed_nor:
                 command.append("--nor-timed")
             self._process = subprocess.Popen[str](
-                command, cwd=self._work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=self._errors, text=True, encoding="utf-8", errors="replace",
+                command,
+                cwd=self._work,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._errors,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if self._process.stdout is None:
                 raise AgentError("Missing child stdout")
-            self._reader = threading.Thread(target=pump, args=(self._process.stdout, self._messages), daemon=True)
+            self._reader = threading.Thread(
+                target=pump, args=(self._process.stdout, self._messages), daemon=True
+            )
             self._reader.start()
             if object_record(self._request("capabilities")).get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
@@ -138,7 +162,10 @@ class Calculator:
             child.wait(timeout=5)
             raise AgentError(f"Emu98 transport failed: {exc}") from exc
         if result.get("ok") is not True:
-            raise AgentError(str(result.get("error", "Native request failed")), faulted=result.get("faulted") is True)
+            raise AgentError(
+                str(result.get("error", "Native request failed")),
+                faulted=result.get("faulted") is True,
+            )
         return result.get("result")
 
     def close(self) -> None:
@@ -165,7 +192,9 @@ class Calculator:
         return object_record(self._request("status"))
 
     def info(self) -> dict[str, object]:
-        return object_record(self._request("profile")) | object_record(self._request("snapshot-base"))
+        return object_record(self._request("profile")) | object_record(
+            self._request("snapshot-base")
+        )
 
     def run(self, cycles: int) -> dict[str, object]:
         self._request(f"wait {uint(cycles, MAX_CYCLES)}")
@@ -208,6 +237,7 @@ class Calculator:
 
     def call(self, method: str, params: dict[str, object]) -> object:
         """Public typed request dispatcher, not a raw command passthrough."""
+
         def fields(required: set[str], optional: set[str] | None = None) -> None:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
@@ -245,15 +275,23 @@ class Calculator:
             fields(set(), {"format"})
             fmt = token(params.get("format", "png"))
             data = self.capture(fmt)
-            return {"format": fmt, "width": 128, "height": 64, "encoding": "base64", "data": base64.b64encode(data).decode("ascii")}
+            return {
+                "format": fmt,
+                "width": 128,
+                "height": 64,
+                "encoding": "base64",
+                "data": base64.b64encode(data).decode("ascii"),
+            }
         if method in ("memory.read", "debug.disassemble"):
             fields({"address", "count"})
             command = "memory-read" if method == "memory.read" else "disassemble"
             count = uint(params["count"], 4096 if command == "memory-read" else 256, 1)
-            return self._request(f"{command} {uint(params['address'], 0xffffffff):#x} {count}")
+            return self._request(f"{command} {uint(params['address'], 0xFFFFFFFF):#x} {count}")
         if method in ("debug.breakpoint.add", "debug.breakpoint.remove"):
             fields({"address"})
-            return self._request(f"break-{method.split('.')[-1]} {uint(params['address'], 0xffffffff):#x}")
+            return self._request(
+                f"break-{method.split('.')[-1]} {uint(params['address'], 0xFFFFFFFF):#x}"
+            )
         if method in ("debug.breakpoint.list", "debug.breakpoint.clear"):
             fields(set())
             return self._request("break-list" if method.endswith("list") else "clear-break")
@@ -270,9 +308,24 @@ class Calculator:
 
 
 METHODS = [
-    "protocol.describe", "machine.info", "machine.status", "machine.run", "machine.step",
-    "machine.restart", "keyboard.tap", "keyboard.down", "keyboard.up", "keyboard.release_all",
-    "display.capture", "memory.read", "debug.disassemble", "debug.breakpoint.add",
-    "debug.breakpoint.remove", "debug.breakpoint.list", "debug.breakpoint.clear", "snapshot.save",
-    "snapshot.load", "storage.import",
+    "protocol.describe",
+    "machine.info",
+    "machine.status",
+    "machine.run",
+    "machine.step",
+    "machine.restart",
+    "keyboard.tap",
+    "keyboard.down",
+    "keyboard.up",
+    "keyboard.release_all",
+    "display.capture",
+    "memory.read",
+    "debug.disassemble",
+    "debug.breakpoint.add",
+    "debug.breakpoint.remove",
+    "debug.breakpoint.list",
+    "debug.breakpoint.clear",
+    "snapshot.save",
+    "snapshot.load",
+    "storage.import",
 ]

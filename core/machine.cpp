@@ -123,7 +123,8 @@ void Machine::remove_breakpoint(u32 addr) {
             extra_breakpoints_.erase(extra_breakpoints_.begin());
         }
     } else {
-        const auto pos = std::lower_bound(extra_breakpoints_.begin(), extra_breakpoints_.end(), addr);
+        const auto pos =
+            std::lower_bound(extra_breakpoints_.begin(), extra_breakpoints_.end(), addr);
         if (pos != extra_breakpoints_.end() && *pos == addr)
             extra_breakpoints_.erase(pos);
     }
@@ -1019,8 +1020,8 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         profile_copy = timed_nor_->profile();
     } else if (cut)
         throw Fault("power cut requires timed NOR");
-    auto fresh =
-        std::unique_ptr<Machine>(new Machine(flash_, strict_, std::move(profile_copy), true, profile.id));
+    auto fresh = std::unique_ptr<Machine>(
+        new Machine(flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_)
         fresh->attach_sd(sd_->image());
     fresh->gpio_keys_ = gpio_keys_;

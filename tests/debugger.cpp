@@ -58,7 +58,8 @@ int main() {
         require(m.cpu.cycles == 0, "First breakpoint stop");
         session.step_cycle();
         session.run(10);
-        require(m.cpu.cycles == 2 && m.cpu.r[0] == 5 && m.at_breakpoint(), "Second breakpoint stop");
+        require(m.cpu.cycles == 2 && m.cpu.r[0] == 5 && m.at_breakpoint(),
+                "Second breakpoint stop");
         m.remove_breakpoint(0xa0000004);
         session.run(10);
         require(m.cpu.cycles == 12 && m.breakpoints() == std::vector<u32>{0xa0000000},
@@ -66,7 +67,8 @@ int main() {
         // Exhaustive encoding robustness, not an ISA correctness assertion.
         for (unsigned word = 0; word <= 0xffff; ++word)
             require(!disassemble_sh(0xfffffffc, u16(word)).empty(), "Empty decoder output");
-        require(session.fork().machine().profile.id == identity.profile_id, "Profile survives fork");
+        require(session.fork().machine().profile.id == identity.profile_id,
+                "Profile survives fork");
         std::cout << "Profile registry, disassembly and multiple breakpoints passed\n";
         return 0;
     } catch (const std::exception& e) {

@@ -1,4 +1,5 @@
 """Reproducible host benchmark; model cycles are not retired instructions."""
+
 import argparse
 import json
 import statistics
@@ -9,7 +10,9 @@ from pathlib import Path
 from emu98_agent import Calculator
 
 
-def measure(executable: str, rom: Path, directory: Path, cycles: int, repetitions: int) -> dict[str, object]:
+def measure(
+    executable: str, rom: Path, directory: Path, cycles: int, repetitions: int
+) -> dict[str, object]:
     samples: list[dict[str, float]] = []
     for index in range(repetitions):
         start = time.perf_counter()
@@ -28,16 +31,23 @@ def measure(executable: str, rom: Path, directory: Path, cycles: int, repetition
             restored = time.perf_counter()
             if calc.status() != status:
                 raise RuntimeError("Benchmark restore differs")
-            samples.append({
-                "startup_ms": (launched - start) * 1000,
-                "run_ms": (executed - launched) * 1000,
-                "model_cycles_per_second": cycles / (executed - launched),
-                "capture_ms": (captured - executed) * 1000,
-                "snapshot_ms": (saved - captured) * 1000,
-                "restore_ms": (restored - saved) * 1000,
-                "snapshot_bytes": float(state.stat().st_size),
-            })
-    return {"cycles": cycles, "repetitions": repetitions, "median": {key: statistics.median(sample[key] for sample in samples) for key in samples[0]}, "samples": samples}
+            samples.append(
+                {
+                    "startup_ms": (launched - start) * 1000,
+                    "run_ms": (executed - launched) * 1000,
+                    "model_cycles_per_second": cycles / (executed - launched),
+                    "capture_ms": (captured - executed) * 1000,
+                    "snapshot_ms": (saved - captured) * 1000,
+                    "restore_ms": (restored - saved) * 1000,
+                    "snapshot_bytes": float(state.stat().st_size),
+                }
+            )
+    return {
+        "cycles": cycles,
+        "repetitions": repetitions,
+        "median": {key: statistics.median(sample[key] for sample in samples) for key in samples[0]},
+        "samples": samples,
+    }
 
 
 def main() -> None:

@@ -98,7 +98,8 @@ void print_profiles(std::ostream& out) {
         first = false;
         out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
             << ",\"architecture\":\"SH4A\",\"flash_bytes\":" << profile.flash_bytes
-            << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips << '}';
+            << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips
+            << '}';
     }
     out << "]}\n";
 }
@@ -186,7 +187,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 out << ',';
             first = false;
             out << "{\"address\":" << row.address << ",\"opcode\":" << row.opcode
-                << ",\"text\":" << json_string(row.text) << ",\"pc\":" << (row.pc ? "true" : "false")
+                << ",\"text\":" << json_string(row.text)
+                << ",\"pc\":" << (row.pc ? "true" : "false")
                 << ",\"breakpoint\":" << (row.breakpoint ? "true" : "false") << '}';
         }
         out << "]}\n";
@@ -248,7 +250,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 out << ',';
             first = false;
             out << "{\"directory\":" << json_string(e.directory)
-                      << ",\"name\":" << json_string(e.name) << ",\"size\":" << e.size << '}';
+                << ",\"name\":" << json_string(e.name) << ",\"size\":" << e.size << '}';
         }
         out << "]}\n";
     } else if (cmd == "usb-mkdir") {
@@ -285,10 +287,13 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
     constexpr std::array<std::string_view, 26> commands{
-        "status", "profile", "snapshot-base", "wait", "step-cycle", "tap", "down", "up",
-        "release-all", "peek", "memory-read", "disassemble", "break", "break-add", "break-remove",
-        "break-list", "clear-break", "frame", "shot", "flash-save", "snapshot-save", "snapshot-load",
-        "cold-restart", "storage-import", "capabilities", "quit"};
+        "status",        "profile",       "snapshot-base", "wait",
+        "step-cycle",    "tap",           "down",          "up",
+        "release-all",   "peek",          "memory-read",   "disassemble",
+        "break",         "break-add",     "break-remove",  "break-list",
+        "clear-break",   "frame",         "shot",          "flash-save",
+        "snapshot-save", "snapshot-load", "cold-restart",  "storage-import",
+        "capabilities",  "quit"};
     constexpr std::array<std::string_view, 7> observational{
         "status", "profile", "snapshot-base", "peek", "memory-read", "disassemble", "break-list"};
     bool faulted = false;
@@ -315,7 +320,8 @@ void agent_session(Session& session) {
                 std::cout << "{\"ok\":true,\"result\":null}\n" << std::flush;
                 return;
             }
-            if (faulted && cmd != "cold-restart" && cmd != "snapshot-load" && cmd != "capabilities" &&
+            if (faulted && cmd != "cold-restart" && cmd != "snapshot-load" &&
+                cmd != "capabilities" &&
                 std::ranges::find(observational, cmd) == observational.end())
                 throw Fault("Guest execution fault; restore a state or cold-restart first");
             if (cmd == "wait") {

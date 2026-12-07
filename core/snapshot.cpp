@@ -278,9 +278,9 @@ void SnapshotCodec::validate(const Machine& m) {
                 std::ranges::is_sorted(m.extra_breakpoints_) &&
                 std::adjacent_find(m.extra_breakpoints_.begin(), m.extra_breakpoints_.end()) ==
                     m.extra_breakpoints_.end() &&
-                std::ranges::none_of(m.extra_breakpoints_, [&](u32 address) {
-                    return (address & 1u) || address == m.breakpoint_;
-                }),
+                std::ranges::none_of(
+                    m.extra_breakpoints_,
+                    [&](u32 address) { return (address & 1u) || address == m.breakpoint_; }),
             "Invalid snapshot breakpoint set");
     require(!m.in_slot_ && !m.slot_exception_, "Snapshot requires a complete instruction boundary");
     require(m.last_tlb_ < m.tlb_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
@@ -380,7 +380,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
-    auto m = std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true, selected.id));
+    auto m = std::unique_ptr<Machine>(
+        new Machine(baseline, false, std::move(profile), true, selected.id));
     load_delta(a, m->flash_);
     transfer(a, *m);
     if (schema >= 2)

@@ -1,4 +1,5 @@
 """Versioned JSON Lines service over stdin/stdout; no network listener."""
+
 import argparse
 import json
 import sys
@@ -14,7 +15,10 @@ def respond(calc: Calculator, raw: str) -> dict[str, object]:
     try:
         request = object_record(json.loads(raw))
         request_id = request.get("id")
-        if not (type(request_id) is int and -(2**53 - 1) <= request_id <= 2**53 - 1 or isinstance(request_id, str) and 0 < len(request_id) <= 128):
+        if not (
+            (type(request_id) is int and -(2**53 - 1) <= request_id <= 2**53 - 1)
+            or (isinstance(request_id, str) and 0 < len(request_id) <= 128)
+        ):
             request_id = None
             raise AgentError("Expected an integer or string request id")
         if set(request) - {"id", "method", "params"}:
@@ -37,7 +41,10 @@ def serve(calc: Calculator, source: IO[str], output: IO[str]) -> None:
         if len(raw) > MAX_REQUEST:
             while raw and not raw.endswith("\n"):
                 raw = source.readline(MAX_REQUEST + 1)
-            response: dict[str, object] = {"id": None, "error": {"message": "Request exceeds limit"}}
+            response: dict[str, object] = {
+                "id": None,
+                "error": {"message": "Request exceeds limit"},
+            }
         else:
             response = respond(calc, raw)
         output.write(json.dumps(response, ensure_ascii=True, allow_nan=False) + "\n")
@@ -52,7 +59,9 @@ def main() -> None:
     parser.add_argument("--nor-timed", action="store_true")
     args = parser.parse_args()
     try:
-        with Calculator(args.rom, executable=args.exe, model=args.model, timed_nor=args.nor_timed) as calc:
+        with Calculator(
+            args.rom, executable=args.exe, model=args.model, timed_nor=args.nor_timed
+        ) as calc:
             serve(calc, sys.stdin, sys.stdout)
     except (AgentError, OSError) as exc:
         print(str(exc), file=sys.stderr)
