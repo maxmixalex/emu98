@@ -381,6 +381,10 @@ void agent_session(Session& session) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--version") {
+            std::cout << "Emu98 " EMU98_VERSION "\n";
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
             return 0;
@@ -394,7 +398,7 @@ int main(int argc, char** argv) {
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
                          "[--large-addin] [--model ID] [--agent-session]\n"
-                         "Also: --profiles | --identify ROM\n"
+                         "Also: --version | --profiles | --identify ROM\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
             return argc < 2 ? 2 : 0;
         }

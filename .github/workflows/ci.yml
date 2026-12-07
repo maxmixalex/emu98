@@ -7,13 +7,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage Unix CLI distribution
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cmake --install build --config Release --prefix "$PWD/stage"
+          test "$(stage/emu98-cli --version)" = 'Emu98 0.2.0'
+          printf 'Commit: %s\nVersion: 0.2.0\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
+          tar -czf "Emu98-0.2.0-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
+        with:
+          name: Emu98-0.2.0-CLI-${{ runner.os }}-${{ runner.arch }}
+          path: Emu98-0.2.0-CLI-*.tar.gz
+          if-no-files-found: error
       - name: Archive tracked source for local ROM regression
         if: matrix.os == 'ubuntu-latest'
         run: git archive --format=zip --prefix=emu98/ --output=emu98-source.zip HEAD
@@ -28,9 +42,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
-      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
-      - run: ctest --test-dir build-qt -R "^qt-frontend$" --output-on-failure
+      - run: ctest --test-dir build-qt -R "^qt-(frontend|version)$" --output-on-failure
         env:
           EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
       - uses: actions/upload-artifact@v4
@@ -56,7 +70,7 @@ jobs:
           cache: true
       - name: Configure and build
         run: |
-          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -65,10 +79,10 @@ jobs:
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Stage portable preview
+      - name: Stage portable Windows distribution
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE -Destination dist
+          Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE,pyproject.toml -Destination dist
           Copy-Item licenses -Destination dist/licenses -Recurse
           Copy-Item docs -Destination dist/docs -Recurse
           Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
@@ -80,7 +94,7 @@ jobs:
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
           "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
           @'
-          Emu98 0.2-dev Windows x64 preview
+          Emu98 0.2.0 Windows x64
           Extract all files into one directory. Run emu98-qt.exe and choose your own
           full 4 MiB SH7305 flash backup. No ROM is supplied. The original is read-only.
           Ctrl+S saves a new running state; Ctrl+L restores it with the same open backup.
@@ -88,14 +102,15 @@ jobs:
           emu98-cli.exe is the headless frontend; use --help and see README.md.
           If the Microsoft Visual C++ runtime is missing, install the official x64
           redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe
-          This is an unsigned development build, not a formal release.
+          This is an unsigned build. CI artifacts are release candidates; see GitHub Releases.
           Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs
           with compatible modified versions; reverse engineering for debugging those
           modifications is permitted. Qt license texts and source information are in
           qt-licenses/. The corresponding QtBase source archive is provided as a
-          separate qtbase-source-6.8.3 artifact in the same workflow run.
+          separate qtbase-source-6.8.3 artifact in the same workflow run or as a
+          release asset alongside the published Windows ZIP.
           '@ | Set-Content -Encoding utf8 dist/START-HERE.txt
-          "Commit: ${{ github.sha }}`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
+          "Commit: ${{ github.sha }}`nVersion: 0.2.0`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -108,6 +123,8 @@ jobs:
             $env:QT_QPA_PLATFORM = "windows"
             & .\emu98-qt.exe --self-test
             if ($LASTEXITCODE -ne 0) { throw "Packaged native Windows Qt test failed" }
+            if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.0" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
+            if ((& .\emu98-qt.exe --version) -ne "Emu98 0.2.0" -or $LASTEXITCODE -ne 0) { throw "Qt version mismatch" }
             & .\emu98-cli.exe --help
             if ($LASTEXITCODE -ne 0) { throw "Packaged CLI launch failed" }
           } finally { Pop-Location }
@@ -131,7 +148,8 @@ jobs:
           }
           @'
           QtBase 6.8.3 source, obtained from the Qt online installer by aqtinstall.
-          Matching source is distributed in the qtbase-source-6.8.3 artifact in this run.
+          Matching source is distributed in the qtbase-source-6.8.3 artifact in this run
+          or as qtbase-source-6.8.3.tar.gz alongside the published Windows ZIP.
           Upstream release source:
           https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz
           '@ | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
@@ -147,10 +165,10 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-      - name: Upload Windows x64 portable preview
+      - name: Upload Windows x64 portable distribution
         uses: actions/upload-artifact@v4
         with:
-          name: Emu98-0.2-dev-Windows-x64
+          name: Emu98-0.2.0-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -167,7 +185,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev
       - name: Configure strict native build
-        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting
         run: cmake --build build-quality --target format-check
       - name: Static analysis
@@ -228,6 +246,26 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install "ruff==0.15.22" "mypy==2.3.1"
-      - run: ruff check tests python
-      - run: ruff format --check tests python
+      - run: ruff check tests python tools
+      - run: ruff format --check tests python tools
       - run: mypy
+
+  draft-release:
+    if: github.ref == 'refs/tags/v0.2.0'
+    needs: [headless, qt-linux, qt-windows, quality-native, quality-sanitizers, quality-thread, quality-python]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-input
+      - name: Verify and assemble same-run assets
+        run: python3 tools/assemble_release.py --input release-input --output release-assets --commit "$GITHUB_SHA" --version "${GITHUB_REF_NAME#v}"
+      - name: Create draft for maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Emu98 ${GITHUB_REF_NAME#v}" --notes-file docs/release-0.2.0.md release-assets/*

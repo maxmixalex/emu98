@@ -397,8 +397,13 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Emu98"));
     QCoreApplication::setApplicationName(QStringLiteral("Emu98"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(EMU98_VERSION));
     try {
         const auto args = app.arguments();
+        if (args.size() == 2 && args[1] == "--version") {
+            std::cout << "Emu98 " EMU98_VERSION "\n";
+            return 0;
+        }
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")

@@ -518,9 +518,9 @@ void CalculatorWindow::build_actions() {
                                     "Host keys and mouse keys can be held or combined."));
     });
     help->addAction(tr("About Emu98"), this, [this] {
-        QMessageBox::about(this, tr("About Emu98"),
-                           tr("Emu98 0.2-dev — Desktop Workbench\n"
-                              "Experimental SH4A full-system emulation.\n"
+        const auto title = tr("Emu98 %1").arg(QCoreApplication::applicationVersion());
+        QMessageBox::about(this, title,
+                           tr("Experimental SH4A full-system emulation.\n"
                               "MIT licensed core; Qt desktop frontend."));
     });
     model_status_ = new QLabel(this);

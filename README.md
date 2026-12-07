@@ -2,11 +2,11 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2-dev, standalone SH4A execution boundary and runtime validation checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2.0 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
-## Windows x64 preview
+## Downloads
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](docs/release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
 ## Code quality
 
@@ -18,8 +18,8 @@ cmake --build build-quality --target format-check tidy
 cmake --build build-quality
 ctest --test-dir build-quality --output-on-failure
 python -m pip install "ruff==0.15.22" "mypy==2.3.1"
-ruff check tests python
-ruff format --check tests python
+ruff check tests python tools
+ruff format --check tests python tools
 mypy
 ```
 
@@ -56,7 +56,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux and Windows Qt CI build the desktop frontend and execute a synthetic offscreen display/key smoke test; Windows additionally tests the deployed binaries with the native Windows platform plugin and without the Qt SDK on PATH; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
+Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed; set `EMU98_REQUIRE_QT=ON` to fail rather than silently build headless only. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux and Windows Qt CI build the desktop frontend and execute a synthetic offscreen display/key smoke test; Windows additionally tests the deployed binaries with the native Windows platform plugin and without the Qt SDK on PATH; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
 
 ## Run
 
@@ -145,7 +145,7 @@ cmake --build build-rom --config Release
 ctest --test-dir build-rom -C Release --output-on-failure
 ```
 
-Four synthetic core tests and the persistent subprocess CLI regression run without a ROM (the latter requires Python 3.11+, and CI requires it explicitly); two opt-in native tests cover Bfile/USB, cold persistence, G1A execution and the intact/damaged/erased OS recovery matrix. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
+The public test suite covers CPU/MMU, runtime, peripherals, snapshots, version reporting, debugger, persistent CLI and Agent sessions; Python 3.11+ is required for the latter two (CI requires it explicitly). Three opt-in native tests cover Bfile/USB, cold persistence, G1A execution, intact/damaged/erased OS recovery and native snapshots. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
 
 This is a particular historical development image, not a claim of general compatibility across all OS builds or calculators.
 

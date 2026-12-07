@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "emu98-agent"
-version = "0.2.0.dev0"
+version = "0.2.0"
 requires-python = ">=3.11"
 description = "Local Emu98 calculator automation client and JSON Lines service"
 
@@ -28,7 +28,7 @@ ban-relative-imports = "all"
 
 [tool.mypy]
 python_version = "3.11"
-files = ["tests", "python"]
+files = ["tests", "python", "tools"]
 mypy_path = "python"
 strict = true
 check_untyped_defs = true
