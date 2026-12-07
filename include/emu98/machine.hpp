@@ -1,5 +1,5 @@
 #pragma once
-#include "emu98/cpu_state.hpp"
+#include "emu98/cpu.hpp"
 #include "emu98/mmu.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
@@ -25,7 +25,7 @@ namespace emu98 {
 struct Interrupt {
     u32 event, level;
 };
-class Machine {
+class Machine final {
   public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio = false,
                      std::optional<NorProfile> nor = std::nullopt,
@@ -101,6 +101,7 @@ class Machine {
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
     friend class SnapshotCodec;
+    friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
     MemoryBus memory_;
@@ -113,8 +114,9 @@ class Machine {
     void sync_usb_irq();
     std::map<u32, u32> regs_;
     std::map<u32, u64> unknown_;
-    bool strict_, in_slot_ = false, slot_exception_ = false, dirty_ = true;
-    u32 slot_pc_ = 0, breakpoint_ = 0;
+    bool strict_, dirty_ = true;
+    CpuPipeline pipeline_;
+    u32 breakpoint_ = 0;
     bool has_breakpoint_ = false;
     std::vector<u32> extra_breakpoints_;
     std::vector<Interrupt> pending_;
@@ -176,13 +178,10 @@ class Machine {
     void flash_write(u32, unsigned, u32);
     void flash_program(u32, unsigned, u32);
     u32 flash_read(u32, unsigned, bool fetch = false);
-    void execute(u16);
-    void branch(u32);
-    void exception(u32, u32, u32 = 0x100);
-    void illegal(u16);
-    void set_t(bool on) {
-        cpu.sr = (cpu.sr & ~T) | u32(on);
+    bool translation_enabled() const noexcept {
+        return mmu_.enabled();
     }
+    void record_mmu_fault(const MmuFault&);
     bool accept_irq();
     int irq_priority(u32, bool&) const;
     int best_irq();

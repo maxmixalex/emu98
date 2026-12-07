@@ -10,6 +10,8 @@ void validate_speed(unsigned percent) {
 }
 } // namespace
 
+thread_local bool SessionRuntime::owner_thread_ = false;
+
 SessionRuntime::SessionRuntime(Session session) : session_(std::move(session)) {
     publish();
     thread_ = std::thread([this] { loop(); });
@@ -118,6 +120,7 @@ void SessionRuntime::slice() {
 
 void SessionRuntime::loop() {
     using namespace std::chrono_literals;
+    owner_thread_ = true;
     for (;;) {
         std::function<void()> command;
         {

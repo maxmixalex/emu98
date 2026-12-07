@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2-dev, peripheral save states, MMU and skin checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2-dev, standalone SH4A execution boundary and runtime validation checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Windows x64 preview
 
@@ -10,7 +10,7 @@ Open a successful [Native build workflow run](https://github.com/maxmixalex/emu9
 
 ## Code quality
 
-The native checks follow [nZATO](https://github.com/zyf722/nZATO) and [nSpire II](https://github.com/maxmixalex/slay-the-nspire-2): LLVM formatting (4 spaces, 100 columns), clang-tidy analyzer/bug-prone/performance checks with diagnostics treated as errors, strict compiler warnings, ASan/UBSan, and Ruff plus strict mypy for Python regression tooling.
+The native checks follow [nZATO](https://github.com/zyf722/nZATO) and [nSpire II](https://github.com/maxmixalex/slay-the-nspire-2): LLVM formatting (4 spaces, 100 columns), clang-tidy analyzer/bug-prone/performance checks with diagnostics treated as errors, strict compiler warnings, ASan/UBSan, ThreadSanitizer on the runtime, and Ruff plus strict mypy for Python regression tooling.
 
 ```sh
 cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
@@ -23,7 +23,7 @@ ruff format --check tests python
 mypy
 ```
 
-Use `cmake --build build-quality --target format` to apply the formatter locally. CI also runs instrumented core tests. The exact-ROM tests remain opt-in and must run locally; never upload private firmware to CI. The strict native job requires Qt 6 development headers to include the desktop frontend in analysis.
+Use `cmake --build build-quality --target format` to apply the formatter locally. CI also runs instrumented core tests and a separate five-repeat ThreadSanitizer runtime test. The exact-ROM tests remain opt-in and must run locally; never upload private firmware to CI. The strict native job requires Qt 6 development headers to include the desktop frontend in analysis.
 
 ## Desktop Workbench
 
@@ -43,6 +43,8 @@ versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, mult
 instruction breakpoints, read-only disassembly, snapshots, transactional resource import and
 read-only native storage browse/export.
 There is no network listener. See [Agent API](docs/agent-api.md). Existing replay scripts still work.
+
+See [platform validation](docs/platform-validation.md) for the CPU port, thread ownership and compatibility boundaries.
 
 ## Build
 

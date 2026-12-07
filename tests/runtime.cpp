@@ -27,6 +27,56 @@ void wait_for(const std::function<bool()>& predicate) {
         std::this_thread::sleep_for(1ms);
     }
 }
+// Simultaneous clients submit ordered work while another host thread reads
+// immutable observations. Each client waits only for its own command result.
+void concurrent_clients(const std::vector<u8>& rom) {
+    SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
+    std::atomic<bool> failed = false;
+    std::atomic<unsigned> reads = 0;
+    std::jthread observer([&](std::stop_token stop) {
+        u64 previous = 0;
+        while (!stop.stop_requested()) {
+            const auto observation = runtime.observation();
+            if (!observation.loaded || observation.cpu.cycles < previous ||
+                observation.cpu.r[0] != (observation.cpu.cycles == 0 ? 0u :
+                                         observation.cpu.cycles == 1 ? 2u : 5u))
+                failed = true;
+            previous = observation.cpu.cycles;
+            ++reads;
+            std::this_thread::yield();
+        }
+    });
+    wait_for([&] { return reads.load() > 0; });
+    constexpr unsigned clients = 4, iterations = 128;
+    std::vector<std::jthread> producers;
+    for (unsigned index = 0; index < clients; ++index) {
+        producers.emplace_back([&] {
+            try {
+                for (unsigned i = 0; i < iterations; ++i)
+                    runtime.call([](Session& s) { s.run(1); });
+            } catch (...) {
+                failed = true;
+            }
+        });
+    }
+    producers.clear(); // jthread destruction joins all clients.
+    observer.request_stop();
+    observer.join();
+    require(!failed && reads > 0 && runtime.observation().cpu.cycles == clients * iterations,
+            "Concurrent command submission and immutable observations");
+    // A nested synchronous command used to deadlock its own owner. Refuse it
+    // before enqueueing, and preserve the outer runtime and its subsequent work.
+    bool rejected = false;
+    try {
+        runtime.call([&](Session&) { runtime.pause(); });
+    } catch (const Fault&) {
+        rejected = true;
+    }
+    require(rejected, "Nested command must be refused");
+    runtime.call([](Session& s) { s.run(1); });
+    require(runtime.observation().cpu.cycles == clients * iterations + 1,
+            "Owner remains usable after nested command refusal");
+}
 } // namespace
 int main() {
     try {
@@ -84,6 +134,7 @@ int main() {
         wait_for([&] { return runtime.observation().cpu.cycles > 0; });
         runtime.pause();
         require(runtime.observation().fault.empty(), "Restart after execution fault");
+        concurrent_clients(rom);
         std::cout << "Runtime ownership, pacing, barriers and asynchronous command tests passed\n";
         return 0;
     } catch (const std::exception& e) {

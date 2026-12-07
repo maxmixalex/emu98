@@ -301,7 +301,7 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     optional(a, m.boot_outside_, [](auto& ar, auto& value) { ar(value); });
     map(a, m.regs_, 65536);
     map(a, m.unknown_, 65536);
-    a(m.strict_, m.in_slot_, m.slot_exception_, m.dirty_, m.slot_pc_, m.breakpoint_,
+    a(m.strict_, m.pipeline_.in_slot, m.pipeline_.slot_exception, m.dirty_, m.pipeline_.slot_pc, m.breakpoint_,
       m.has_breakpoint_);
     sequence(a, m.pending_, 4096, [](auto& ar, auto& p) { ar(p.event, p.level); });
     for (auto& t : m.mmu_.entries_)
@@ -343,7 +343,7 @@ void SnapshotCodec::validate(const Machine& m) {
                     m.extra_breakpoints_,
                     [&](u32 address) { return (address & 1u) || address == m.breakpoint_; }),
             "Invalid snapshot breakpoint set");
-    require(!m.in_slot_ && !m.slot_exception_, "Snapshot requires a complete instruction boundary");
+    require(!m.pipeline_.in_slot && !m.pipeline_.slot_exception, "Snapshot requires a complete instruction boundary");
     require(m.mmu_.last_ < m.mmu_.entries_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
             "Invalid snapshot CPU or controller state");

@@ -38,6 +38,8 @@ class SessionRuntime {
     void set_speed(unsigned percent);
 
     template <class F> auto submit(F&& fn) -> std::future<std::invoke_result_t<F, Session&>> {
+        if (owner_thread_)
+            throw Fault("Runtime owner cannot submit a nested command");
         using R = std::invoke_result_t<F, Session&>;
         static_assert(!std::is_reference_v<R> && !std::is_pointer_v<R>,
                       "Runtime commands must return owned values");
@@ -73,6 +75,7 @@ class SessionRuntime {
     }
 
   private:
+    static thread_local bool owner_thread_;
     using Clock = std::chrono::steady_clock;
     Session session_;
     mutable std::mutex observation_mutex_;

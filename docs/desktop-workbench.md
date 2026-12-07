@@ -51,7 +51,8 @@ Each window now owns a `SessionRuntime`. A single native thread serializes machi
 execution and commands between bounded model-cycle slices. The GUI paints copied
 LCD/register/breakpoint observations, not live machine pointers. Pause is a
 barrier; input, debugger commands, snapshots and flash replacement use the same
-owner queue. Speed is a wall-clock pacing target and excessive catch-up debt is
+owner queue. Owner callbacks cannot recursively submit commands to any runtime;
+this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target and excessive catch-up debt is
 not accumulated. CLI replay still runs deterministically without this runtime.
 
 File → Storage lists persisted virtual Flash files and free capacity. Browse and

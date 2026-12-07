@@ -7,6 +7,76 @@ namespace emu98 {
 namespace {
 constexpr u64 never = std::numeric_limits<u64>::max();
 } // namespace
+void Machine::set_sr(u32 value) {
+    sh4_set_sr(cpu, value);
+}
+void Machine::record_mmu_fault(const MmuFault& fault) {
+    write(0xff00000c, 4, fault.va);
+    write(0xff000000, 4, (reg(0xff000000) & 0xff) | (fault.va & 0xfffffc00));
+}
+void Machine::raise_irq(u32 event, u32 level) {
+    for (auto p : pending_)
+        if (p.event == event)
+            return;
+    pending_.push_back({event, level});
+}
+int Machine::best_irq() {
+    int best = -1;
+    for (unsigned i = 0; i < pending_.size();) {
+        bool masked = false;
+        int pri = irq_priority(pending_[i].event, masked);
+        if (pri == 0) {
+            pending_.erase(pending_.begin() + i);
+            if (best >= int(i))
+                --best;
+            continue;
+        }
+        if (!masked && (best < 0 || pending_[i].level > pending_[best].level ||
+                        (pending_[i].level == pending_[best].level &&
+                         pending_[i].event > pending_[best].event)))
+            best = int(i);
+        ++i;
+    }
+    return best;
+}
+bool Machine::accept_irq() {
+    if (pending_.empty() || (cpu.sr & BL))
+        return false;
+    int i = best_irq();
+    if (i < 0 || pending_[i].level <= ((cpu.sr & IMASK) >> 4))
+        return false;
+    const auto p = pending_[i];
+    pending_.erase(pending_.begin() + i);
+    cpu.ssr = cpu.sr;
+    cpu.spc = cpu.pc;
+    cpu.sgr = cpu.r[15];
+    cpu.reservation = false;
+    write(0xff000028, 4, p.event);
+    u32 sr = cpu.sr | MD | RB | BL;
+    if (reg(0xff2f0000) & 8)
+        sr = (sr & ~IMASK) | (p.level << 4);
+    set_sr(sr);
+    cpu.pc = cpu.vbr + 0x600;
+    ++cpu.interrupts;
+    return true;
+}
+void Machine::step() {
+    auto finish_nor = [&] {
+        if (timed_nor_ && timed_nor_->deadline() <= cpu.cycles)
+            timed_nor_->advance(memory_.flash_, cpu.cycles);
+    };
+    if (cpu.sleeping) {
+        ++cpu.cycles;
+        ++cpu.idle;
+        finish_nor();
+        if (!pending_.empty() && best_irq() >= 0)
+            cpu.sleeping = false;
+        return;
+    }
+    accept_irq();
+    Sh4Executor(cpu, pipeline_, *this).execute_next();
+    finish_nor();
+}
 u64 Machine::rtc_period() const {
     constexpr unsigned div[] = {0, 256, 64, 16, 4, 2, 1};
     unsigned p = (rtc2_ >> 4) & 7;

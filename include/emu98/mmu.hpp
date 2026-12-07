@@ -4,9 +4,6 @@
 #include <array>
 
 namespace emu98 {
-struct MmuFault {
-    u32 va, code, vector;
-};
 struct TlbEntry {
     u32 vpn = 0, asid = 0, data = 0, ptea = 0;
 };
