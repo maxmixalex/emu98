@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2-dev, desktop workbench checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2-dev, desktop workbench and save-state checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Windows x64 preview
 
@@ -27,7 +27,7 @@ Use `cmake --build build-quality --target format` to apply the formatter locally
 
 ## Desktop Workbench
 
-See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Full state snapshots and new machine profiles are separate milestones.
+See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Save states and running-state forks now use the same portable codec in Qt and CLI; see [Save states](docs/snapshot.md). USB/SD-attached snapshots and new machine profiles are separate milestones.
 
 ## Build
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/machine.hpp"
+#include "emu98/snapshot.hpp"
 
 namespace emu98 {
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
@@ -8,6 +9,7 @@ class Session {
   public:
     Session() = default;
     explicit Session(std::unique_ptr<Machine> machine);
+    Session(std::unique_ptr<Machine> machine, std::span<const u8> baseline);
     bool loaded() const noexcept {
         return machine_ != nullptr;
     }
@@ -25,6 +27,13 @@ class Session {
     bool flash_modified() const;
     void mark_flash_saved();
 
+    // Snapshots require the same original flash baseline and supported profile.
+    // Restore is transactional; fork creates an independent running-state copy.
+    std::vector<u8> save_snapshot() const;
+    void load_snapshot(std::span<const u8> bytes);
+    Session fork() const;
+    std::string baseline_digest() const;
+
     // Stage and verify on a disposable copy, then cold boot the result.
     // Currently restricted to the validated Bfile ABI, compatibility NOR and
     // no attached virtual devices. Failure leaves the entire session intact.
@@ -32,6 +41,7 @@ class Session {
 
   private:
     std::unique_ptr<Machine> machine_;
+    std::vector<u8> baseline_;
     std::string saved_flash_digest_;
 };
 } // namespace emu98

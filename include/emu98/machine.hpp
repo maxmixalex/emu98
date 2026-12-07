@@ -124,6 +124,7 @@ class Machine {
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
+    friend class SnapshotCodec;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model);
     std::vector<u8> flash_, ram_, ilram_, ocram_, xyram_;
     std::optional<TimedNor> timed_nor_;

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <limits>
+#include <cstdio>
 using namespace emu98;
 namespace {
 std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_bytes) {
@@ -29,14 +30,35 @@ StorageFile storage_file(const std::string& path, std::size_t max_size = 128 * 1
         throw Fault("import read failed");
     return entry;
 }
+// Exclusive creation is enforced by the file-open mode, not a racy exists check.
 void output(const std::string& path, std::span<const u8> data, bool pbm = false) {
-    if (std::filesystem::exists(path))
-        throw Fault("refusing to overwrite existing output: " + path);
-    std::ofstream f(path, std::ios::binary);
-    if (pbm)
-        f << "P4\n128 64\n";
-    if (!f.write(reinterpret_cast<const char*>(data.data()), data.size()))
-        throw Fault("output write failed");
+    std::FILE* file = nullptr;
+#ifdef _MSC_VER
+    if (fopen_s(&file, path.c_str(), "wbx") != 0)
+        file = nullptr;
+#else
+    file = std::fopen(path.c_str(), "wbx");
+#endif
+    if (!file)
+        throw Fault("refusing to overwrite existing output or cannot create: " + path);
+    bool ok = !pbm || std::fputs("P4\n128 64\n", file) >= 0;
+    if (ok && !data.empty())
+        ok = std::fwrite(data.data(), 1, data.size(), file) == data.size();
+    if (std::fclose(file) != 0)
+        ok = false;
+    if (!ok)
+        throw Fault("output write failed (partial output may remain): " + path);
+}
+std::vector<u8> load_state(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f || f.tellg() <= 0 || f.tellg() > std::streamoff(SnapshotCodec::max_bytes))
+        throw Fault("invalid snapshot file size");
+    std::vector<u8> data(std::size_t(f.tellg()));
+    f.seekg(0);
+    if (!f.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size())) ||
+        f.peek() != std::char_traits<char>::eof())
+        throw Fault("snapshot file read failed");
+    return data;
 }
 u64 num(const std::string& s) {
     std::size_t end;
@@ -92,6 +114,20 @@ void command(Session& session, const std::string& line) {
         if (!(in >> a))
             throw Fault("output path required");
         output(a, m.flash_image());
+    } else if (cmd == "snapshot-save" || cmd == "snapshot-load") {
+        std::string path;
+        if (!std::getline(in >> std::ws, path) || path.empty())
+            throw Fault("snapshot path required");
+        if (!path.empty() && path.back() == '\r')
+            path.pop_back();
+        if (path.empty())
+            throw Fault("snapshot path required");
+        if (cmd == "snapshot-save")
+            output(path, session.save_snapshot());
+        else
+            session.load_snapshot(load_state(path));
+    } else if (cmd == "snapshot-base") {
+        std::cout << "{\"baseline_sha256\":" << json_string(session.baseline_digest()) << "}\n";
     } else if (cmd == "peek") {
         if (!(in >> a >> b))
             throw Fault("address and width required");
@@ -172,7 +208,8 @@ int main(int argc, char** argv) {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
-                         "[--large-addin]\n";
+                         "[--large-addin]\n"
+                         "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
             return argc < 2 ? 2 : 0;
         }
         std::string rom = argv[1], script, frame, sd_path;
@@ -220,7 +257,8 @@ int main(int argc, char** argv) {
                     throw Fault("unknown option: " + a);
             }
         }
-        auto image = load(rom);
+        const auto baseline = load(rom);
+        auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");
         if (!imports.empty())
@@ -234,7 +272,7 @@ int main(int argc, char** argv) {
             m->attach_sd({});
         else if (!sd_path.empty())
             m->attach_sd(load(sd_path, SdController::image_size));
-        Session session(std::move(m));
+        Session session(std::move(m), baseline);
         try {
             auto start = std::chrono::steady_clock::now();
             session.run(cycles);

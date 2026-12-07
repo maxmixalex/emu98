@@ -33,8 +33,14 @@ screenshots and clipboard copies are the actual 128×64 pixel image.
 
 The Qt and CLI frontends share the new C++ Session lifecycle. This is the first
 0.2 checkpoint, not a release. Execution remains cooperatively scheduled on
-the Qt event loop; full save states, independently threaded sessions,
+the Qt event loop; USB/SD-attached save states, independently threaded sessions,
 profile expansion, virtual USB file manager, full disassembler and structured
 Agent protocol are not yet implemented. The legacy replay protocol remains
 compatible. Public CI uses a synthetic ROM and verifies real widget events
 and read-only inspector behavior; owned ROM regression remains local.
+
+## Save states and drag-and-drop
+
+See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
+keyboard release, and desktop/CLI workflow. Drop local backups, state files or supported
+native resource batches onto the window. The original flash file stays read-only.

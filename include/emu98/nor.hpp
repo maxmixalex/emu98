@@ -42,6 +42,7 @@ class TimedNor {
     NorStatus status(std::uint64_t now) const;
 
   private:
+    friend class SnapshotCodec;
     enum class Phase : std::uint8_t { idle, unlock1, unlock2, program, erase1, erase2, erase3 };
     enum class Mode : std::uint8_t { array, cfi, autoselect };
     struct Region {

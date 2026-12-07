@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMainWindow>
+#include <QStringList>
 #include <QTimer>
 
 #include <map>
@@ -13,6 +14,8 @@ class QAction;
 class QCloseEvent;
 class QComboBox;
 class QDockWidget;
+class QDragEnterEvent;
+class QDropEvent;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -30,7 +33,11 @@ class CalculatorWindow final : public QMainWindow {
   public:
     explicit CalculatorWindow(std::unique_ptr<Machine> machine = {}, const QString& source = {},
                               bool test_mode = false);
+    CalculatorWindow(Session session, const QString& source, bool test_mode = false);
     ~CalculatorWindow() override;
+    // Shared by dialogs and the offscreen integration test; requires paused execution.
+    void save_state_file(const QString& path);
+    void load_state_file(const QString& path);
     Machine& machine() {
         return session_.machine();
     }
@@ -45,6 +52,8 @@ class CalculatorWindow final : public QMainWindow {
     void keyReleaseEvent(QKeyEvent* event) override;
     bool event(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
   private:
     Session session_;
@@ -63,6 +72,10 @@ class CalculatorWindow final : public QMainWindow {
     QAction* screenshot_action_ = nullptr;
     QAction* copy_action_ = nullptr;
     QAction* duplicate_action_ = nullptr;
+    QAction* state_save_action_ = nullptr;
+    QAction* state_load_action_ = nullptr;
+    QAction* state_fork_action_ = nullptr;
+    QAction* release_keys_action_ = nullptr;
     QMenu* recent_menu_ = nullptr;
     QComboBox* speed_ = nullptr;
     QDockWidget* registers_dock_ = nullptr;
@@ -104,6 +117,10 @@ class CalculatorWindow final : public QMainWindow {
     bool save_flash();
     void save_screen();
     void import_files();
+    void import_paths(const QStringList& paths);
+    void save_state();
+    void load_state(const QString& selected = {});
+    void fork_window();
     void inspect_memory();
     void configure_breakpoint();
     void restart();

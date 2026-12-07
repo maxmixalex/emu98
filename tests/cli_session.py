@@ -50,7 +50,7 @@ def r0(state: dict[str, object]) -> object:
     return cast(list[object], registers)[0]
 
 
-def verify_session(executable: Path, rom: Path) -> None:
+def verify_session(executable: Path, rom: Path) -> dict[str, object]:
     directory = rom.parent
     with (directory / "stderr.txt").open("w+", encoding="utf-8") as errors:
         with subprocess.Popen[str](
@@ -91,11 +91,17 @@ def verify_session(executable: Path, rom: Path) -> None:
                     "down EXE\nup EXE\ntap 2\nrelease-all\n"
                     "frame frame.raw\nshot screen.pbm\nflash-save copy.bin\nstatus",
                 )
-                require(receive(messages)["illegal"] == 0, "Key and export commands")
+                exported = receive(messages)
+                require(exported["illegal"] == 0, "Key and export commands")
                 frame = (directory / "frame.raw").read_bytes()
                 require(len(frame) == 1024, "LCD dimensions")
                 require((directory / "screen.pbm").read_bytes() == b"P4\n128 64\n" + frame, "PBM")
                 require((directory / "copy.bin").read_bytes() == rom.read_bytes(), "Flash copy")
+                send(process.stdin, "snapshot-save running state.e98state\nstatus")
+                snapshot_state = receive(messages)
+                require(snapshot_state == exported, "Snapshot is observational")
+                send(process.stdin, "wait 100\nsnapshot-load running state.e98state\nstatus")
+                require(receive(messages) == snapshot_state, "Live snapshot restore")
                 send(process.stdin, "cold-restart\nstatus")
                 require(receive(messages) == initial, "Deterministic cold restart")
                 send(process.stdin, "wait 2\nstatus")
@@ -108,6 +114,7 @@ def verify_session(executable: Path, rom: Path) -> None:
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=10)
+    return snapshot_state
 
 
 def main() -> None:
@@ -120,7 +127,22 @@ def main() -> None:
         image[:8] = bytes.fromhex("e0027003affe0009")
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
-        verify_session(executable, rom)
+        snapshot_state = verify_session(executable, rom)
+        fresh = subprocess.run(
+            [str(executable), str(rom), "--replay", "-"],
+            cwd=directory,
+            input="snapshot-load running state.e98state\nstatus\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        require(fresh.returncode == 0, f"Fresh process restore: {fresh.stderr}")
+        require(
+            [record(line) for line in fresh.stdout.splitlines()] == [snapshot_state, snapshot_state],
+            "Cross-process state equality",
+        )
         before = (directory / "copy.bin").read_bytes()
         failure = subprocess.run(
             [str(executable), str(rom), "--replay", "-"],

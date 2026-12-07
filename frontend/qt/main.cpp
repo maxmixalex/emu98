@@ -2,13 +2,18 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QTemporaryDir>
+#include <QUrl>
 
 #include <algorithm>
 #include <iostream>
@@ -89,6 +94,45 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                              : qRgb(211, 220, 196)),
                     "GUI frame mismatch");
     window.set_running(false);
+    const QTemporaryDir state_dir;
+    require(state_dir.isValid(), "Temporary state directory");
+    const auto path = state_dir.filePath(QStringLiteral("qt regression.e98state"));
+    const auto before = window.machine().status_json();
+    const auto frame = window.machine().lcd;
+    window.save_state_file(path);
+    bool refused = false;
+    try {
+        window.save_state_file(path);
+    } catch (const Fault&) {
+        refused = true;
+    }
+    require(refused, "GUI snapshot no-overwrite boundary");
+    window.advance(100);
+    window.load_state_file(path);
+    require(window.machine().status_json() == before && window.machine().lcd == frame,
+            "GUI state round trip");
+    window.advance(100);
+    QMimeData local_state;
+    local_state.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton,
+                          Qt::NoModifier);
+    QApplication::sendEvent(&window, &enter);
+    require(enter.isAccepted() && enter.dropAction() == Qt::CopyAction, "Accept state drop");
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton,
+                    Qt::NoModifier);
+    QApplication::sendEvent(&window, &drop);
+    require(drop.isAccepted() && window.machine().status_json() == before,
+            "Dropped snapshot restored");
+    QDragEnterEvent move_only(QPoint(10, 10), Qt::MoveAction, &local_state, Qt::LeftButton,
+                              Qt::NoModifier);
+    QApplication::sendEvent(&window, &move_only);
+    require(!move_only.isAccepted(), "Refuse move-only file drop");
+    QMimeData remote;
+    remote.setUrls({QUrl(QStringLiteral("https://example.invalid/state.e98state"))});
+    QDragEnterEvent remote_enter(QPoint(10, 10), Qt::CopyAction, &remote, Qt::LeftButton,
+                                 Qt::NoModifier);
+    QApplication::sendEvent(&window, &remote_enter);
+    require(!remote_enter.isAccepted(), "Refuse remote file drop");
     if (private_rom.isEmpty()) {
         window.developer_layout();
         app.processEvents();

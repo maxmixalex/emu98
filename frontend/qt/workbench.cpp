@@ -6,6 +6,8 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -18,6 +20,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMimeData>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPlainTextEdit>
@@ -31,6 +34,7 @@
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -150,6 +154,38 @@ void update_text(QPlainTextEdit* edit, const QString& text) {
     }
 }
 
+enum class DropKind : u8 { invalid, flash, state, storage };
+
+DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
+    if (!mime.hasUrls())
+        return DropKind::invalid;
+    const auto urls = mime.urls();
+    if (urls.isEmpty() || urls.size() > 16)
+        return DropKind::invalid;
+    DropKind kind = DropKind::invalid;
+    for (const auto& url : urls) {
+        if (!url.isLocalFile())
+            return DropKind::invalid;
+        const QFileInfo file(url.toLocalFile());
+        if (!file.isFile())
+            return DropKind::invalid;
+        const auto suffix = file.suffix().toLower();
+        DropKind next = DropKind::invalid;
+        if (suffix == QStringLiteral("bin") && urls.size() == 1)
+            next = DropKind::flash;
+        else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
+            next = DropKind::state;
+        else if (loaded && (suffix == QStringLiteral("g1a") || suffix == QStringLiteral("g1l") ||
+                            suffix == QStringLiteral("g1n")))
+            next = DropKind::storage;
+        if (next == DropKind::invalid || (kind != DropKind::invalid && kind != next))
+            return DropKind::invalid;
+        kind = next;
+        paths.append(file.absoluteFilePath());
+    }
+    return kind;
+}
+
 class WaitCursor {
   public:
     WaitCursor() {
@@ -227,9 +263,11 @@ class Screen final : public QWidget {
 
 CalculatorWindow::CalculatorWindow(std::unique_ptr<Machine> machine, const QString& source,
                                    bool test_mode)
-    : source_(source), test_mode_(test_mode) {
-    if (machine)
-        session_.replace(std::move(machine));
+    : CalculatorWindow(machine ? Session(std::move(machine)) : Session{}, source, test_mode) {}
+
+CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool test_mode)
+    : session_(std::move(session)), source_(source), test_mode_(test_mode) {
+    setAcceptDrops(true);
     setObjectName(QStringLiteral("emu98-workbench"));
     build_calculator();
     build_actions();
@@ -428,6 +466,17 @@ void CalculatorWindow::build_actions() {
     recent_menu_ = file->addMenu(tr("Recent backups"));
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
     file->addSeparator();
+    state_save_action_ = file->addAction(tr("Save &state…"), this, [this] { save_state(); });
+    state_save_action_->setShortcut(QKeySequence::Save);
+    state_save_action_->setObjectName(QStringLiteral("state-save"));
+    state_load_action_ = file->addAction(tr("&Load state…"), this, [this] { load_state(); });
+    state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
+    state_load_action_->setObjectName(QStringLiteral("state-load"));
+    state_fork_action_ =
+        file->addAction(tr("Fork running state into new window"), this, [this] { fork_window(); });
+    state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
+    state_fork_action_->setObjectName(QStringLiteral("state-fork"));
+    file->addSeparator();
     import_action_ =
         file->addAction(tr("&Import calculator files…"), this, [this] { import_files(); });
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
@@ -454,6 +503,11 @@ void CalculatorWindow::build_actions() {
     step_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
     reset_action_ = emulation->addAction(tr("Cold restart"), this, [this] { restart(); });
     reset_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
+    release_keys_action_ = emulation->addAction(tr("Release all guest keys"), this, [this] {
+        release_inputs();
+        machine().key("", "release-all");
+        refresh();
+    });
     toolbar->addSeparator();
     toolbar->addAction(run_action_);
     toolbar->addAction(step_action_);
@@ -616,7 +670,8 @@ void CalculatorWindow::developer_layout() {
 void CalculatorWindow::update_actions() {
     const bool loaded = session_.loaded();
     for (auto* action : {run_action_, step_action_, reset_action_, import_action_, save_action_,
-                         screenshot_action_, copy_action_, duplicate_action_})
+                         screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
+                         state_load_action_, state_fork_action_, release_keys_action_})
         action->setEnabled(loaded);
     speed_->setEnabled(loaded);
     registers_dock_->widget()->setEnabled(loaded);
@@ -969,6 +1024,124 @@ bool CalculatorWindow::save_flash() {
     return ok;
 }
 
+void CalculatorWindow::save_state_file(const QString& path) {
+    if (timer_.isActive())
+        throw Fault("Pause emulation before saving a state");
+    write_new(path, session_.save_snapshot());
+}
+
+void CalculatorWindow::load_state_file(const QString& path) {
+    if (timer_.isActive())
+        throw Fault("Pause emulation before restoring a state");
+    session_.load_snapshot(load_bytes(path, qint64(SnapshotCodec::max_bytes)));
+    keyboard_down_.clear();
+    held_.clear();
+    memory_->clear();
+    const auto bp = machine().breakpoint_address();
+    breakpoint_address_->setText(bp ? hex32(*bp) : QString{});
+    refresh();
+}
+
+void CalculatorWindow::save_state() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    QFileDialog dialog(this, tr("Save new calculator state"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilter(tr("Emu98 state (*.e98state)"));
+    dialog.setDefaultSuffix(QStringLiteral("e98state"));
+    dialog.setOption(QFileDialog::DontConfirmOverwrite);
+    if (dialog.exec() == QDialog::Accepted) {
+        try {
+            const WaitCursor busy;
+            save_state_file(dialog.selectedFiles().front());
+            note(tr("Saved state. Keep the exact original flash backup for restoration."));
+        } catch (const std::exception& e) {
+            QMessageBox::critical(this, tr("State save refused"), QString::fromUtf8(e.what()));
+        }
+    }
+    set_running(running);
+}
+
+void CalculatorWindow::load_state(const QString& selected) {
+    const bool running = timer_.isActive();
+    set_running(false);
+    const auto path = selected.isEmpty()
+                          ? QFileDialog::getOpenFileName(this, tr("Load state for the open backup"), {},
+                                                         tr("Emu98 state (*.e98state)"))
+                          : selected;
+    if (path.isEmpty()) {
+        set_running(running);
+        return;
+    }
+    if (!test_mode_ &&
+        (QMessageBox::question(this, tr("Restore calculator state"),
+                               tr("Replace the current CPU, RAM, and virtual flash with this state? "
+                                  "The original backup stays read-only.")) != QMessageBox::Yes ||
+         !confirm_discard())) {
+        set_running(running);
+        return;
+    }
+    try {
+        const WaitCursor busy;
+        load_state_file(path);
+        note(tr("Restored state. Emulation is paused."));
+        calculator_->setFocus(Qt::OtherFocusReason);
+    } catch (const std::exception& e) {
+        note(tr("Restore refused: %1").arg(QString::fromUtf8(e.what())));
+        QMessageBox::critical(this, tr("State restore refused"), QString::fromUtf8(e.what()));
+        set_running(running);
+    }
+}
+
+void CalculatorWindow::fork_window() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    try {
+        auto* window = new CalculatorWindow(session_.fork(), source_ + tr(" (state fork)"));
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->show();
+        note(tr("Created independent paused running-state copy."));
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, tr("State fork refused"), QString::fromUtf8(e.what()));
+    }
+    set_running(running);
+}
+
+void CalculatorWindow::dragEnterEvent(QDragEnterEvent* event) {
+    QStringList paths;
+    if ((event->possibleActions() & Qt::CopyAction) &&
+        classify_drop(*event->mimeData(), session_.loaded(), paths) != DropKind::invalid) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+void CalculatorWindow::dropEvent(QDropEvent* event) {
+    QStringList paths;
+    const auto kind = classify_drop(*event->mimeData(), session_.loaded(), paths);
+    if (!(event->possibleActions() & Qt::CopyAction) || kind == DropKind::invalid) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    switch (kind) {
+    case DropKind::flash:
+        load_path(paths.front());
+        break;
+    case DropKind::state:
+        load_state(paths.front());
+        break;
+    case DropKind::storage:
+        import_paths(paths);
+        break;
+    case DropKind::invalid:
+        break;
+    }
+}
+
 void CalculatorWindow::save_screen() {
     const bool running = timer_.isActive();
     set_running(false);
@@ -996,10 +1169,14 @@ void CalculatorWindow::import_files() {
     const auto paths =
         QFileDialog::getOpenFileNames(this, tr("Import native calculator files"), {},
                                       tr("Storage files (*.g1a *.G1A *.g1l *.G1L *.g1n *.G1N)"));
-    if (paths.isEmpty()) {
-        set_running(running);
-        return;
-    }
+    set_running(running);
+    if (!paths.isEmpty())
+        import_paths(paths);
+}
+
+void CalculatorWindow::import_paths(const QStringList& paths) {
+    const bool running = timer_.isActive();
+    set_running(false);
     const auto consent = QMessageBox::question(
         this, tr("Stage files and restart"),
         tr("Import uses the known native Bfile ABI on a disposable virtual flash copy. "

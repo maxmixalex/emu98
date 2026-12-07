@@ -8,6 +8,14 @@ Session::Session(std::unique_ptr<Machine> machine) {
     replace(std::move(machine));
 }
 
+Session::Session(std::unique_ptr<Machine> machine, std::span<const u8> baseline) {
+    if (!machine || baseline.size() != machine->profile.flash_bytes)
+        throw Fault("Invalid session flash baseline");
+    baseline_.assign(baseline.begin(), baseline.end());
+    saved_flash_digest_ = sha256(baseline_);
+    machine_ = std::move(machine);
+}
+
 Machine& Session::machine() {
     if (!machine_)
         throw Fault("No flash image is open");
@@ -23,7 +31,10 @@ const Machine& Session::machine() const {
 void Session::replace(std::unique_ptr<Machine> machine) {
     if (!machine)
         throw Fault("Cannot open an empty machine");
-    auto digest = sha256(machine->flash_image());
+    const auto image = machine->flash_image();
+    std::vector<u8> baseline(image.begin(), image.end());
+    auto digest = sha256(baseline);
+    baseline_ = std::move(baseline);
     machine_ = std::move(machine);
     saved_flash_digest_ = std::move(digest);
 }
@@ -69,6 +80,28 @@ bool Session::flash_modified() const {
 
 void Session::mark_flash_saved() {
     saved_flash_digest_ = sha256(machine().flash_image());
+}
+
+std::vector<u8> Session::save_snapshot() const {
+    return SnapshotCodec::save(machine(), baseline_);
+}
+
+void Session::load_snapshot(std::span<const u8> bytes) {
+    // A failed decode never touches the current instance or the export baseline.
+    if (machine().sd() || machine().usb())
+        throw Fault("Disconnect and reopen attached media before restoring a snapshot");
+    auto restored = SnapshotCodec::load(bytes, baseline_);
+    machine_ = std::move(restored);
+}
+
+Session Session::fork() const {
+    auto state = save_snapshot();
+    return Session(SnapshotCodec::load(state, baseline_), baseline_);
+}
+
+std::string Session::baseline_digest() const {
+    (void)machine();
+    return sha256(baseline_);
 }
 
 void Session::import_storage(std::span<const StorageFile> files) {

@@ -1,0 +1,291 @@
+#include "emu98/session.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <utility>
+
+using namespace emu98;
+namespace {
+void require(bool value, const char* message) {
+    if (!value)
+        throw Fault(message);
+}
+
+template <typename F> void rejects(F&& fn) {
+    try {
+        fn();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault("Expected snapshot refusal");
+}
+
+std::vector<u8> fixture() {
+    std::vector<u8> image(gii_sh4a.flash_bytes, u8{0xff});
+    std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
+    constexpr std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
+    std::copy(code.begin(), code.end(), image.begin());
+    return image;
+}
+
+std::unique_ptr<Machine> make(std::span<const u8> image, bool timed = false) {
+    return std::make_unique<Machine>(image, false,
+                                     timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt);
+}
+
+void program(Machine& m, u32 address, u16 value) {
+    m.write(0xa0000aaa, 2, 0xaa);
+    m.write(0xa0000554, 2, 0x55);
+    m.write(0xa0000aaa, 2, 0xa0);
+    m.write(address, 2, value);
+}
+
+void erase(Machine& m, u32 address) {
+    m.write(0xa0000aaa, 2, 0xaa);
+    m.write(0xa0000554, 2, 0x55);
+    m.write(0xa0000aaa, 2, 0x80);
+    m.write(0xa0000aaa, 2, 0xaa);
+    m.write(0xa0000554, 2, 0x55);
+    m.write(address, 2, 0x30);
+}
+
+void reseal(std::vector<u8>& state) {
+    // Test hostile structural inputs even when the unkeyed checksum is valid.
+    const auto digest = sha256(std::span<const u8>(state).subspan(80));
+    std::copy(digest.begin(), digest.end(), state.begin() + 16);
+}
+
+u32 le32(std::span<const u8> bytes, std::size_t offset) {
+    return u32(bytes[offset]) | (u32(bytes[offset + 1]) << 8) |
+           (u32(bytes[offset + 2]) << 16) | (u32(bytes[offset + 3]) << 24);
+}
+
+void compatibility() {
+    const auto image = fixture();
+    Session session(make(image));
+    auto& m = session.machine();
+    session.run(2);
+    m.write(0x88001000, 4, 0x12345678);
+    m.write(0xfd800020, 4, 0xcafebabe);
+    m.write(0xfe200020, 4, 0x87654321);
+    m.write(0xe5000020, 4, 0xabcd9876);
+    m.write(0xa44d00d4, 4, 0x1234);
+    m.write(0xa44d00c8, 4, 5000);
+    m.write(0xa44d00d0, 4, 1);
+    m.key("EXE", "down");
+    m.key("EXE", "up");
+    m.key("2");
+    m.key("+");
+    program(m, 0xa0270000, 0x1234);
+    m.set_breakpoint(0xa0000004);
+    m.write(0xb4000000, 1, 4);
+    m.write(0xb4010000, 1, 0x80);
+    m.write(0xb4010000, 1, 0);
+    m.write(0xb4000000, 1, 7);
+    m.write(0xb4010000, 1, 0x81);
+    require(session.flash_modified(), "Dirty virtual flash");
+    const auto status = m.status_json();
+    const auto saved = session.save_snapshot();
+    require(saved.size() < 5 * 1024 * 1024, "Unchanged flash pages must be omitted");
+    require(session.save_snapshot() == saved && m.status_json() == status,
+            "Snapshot serialization is deterministic and observational");
+    Session restored(make(image));
+    restored.load_snapshot(saved);
+    require(restored.save_snapshot() == saved && restored.flash_modified(), "Canonical restore");
+    auto fork = restored.fork();
+    require(fork.save_snapshot() == saved, "Exact fork");
+    require(fork.machine().peek(0x88001000, 4) == 0x12345678 &&
+                fork.machine().peek(0xfd800020, 4) == 0xcafebabe &&
+                fork.machine().peek(0xfe200020, 4) == 0x87654321 &&
+                fork.machine().peek(0xe5000020, 4) == 0xabcd9876 &&
+                fork.machine().peek(0xa0270000, 2) == 0x1234,
+            "All array memory and delta preserved");
+    fork.machine().write(0x88001000, 4, 0x76543210);
+    require(restored.machine().peek(0x88001000, 4) == 0x12345678, "Fork isolation");
+    session.machine().clear_breakpoint();
+    restored.machine().clear_breakpoint();
+    for (auto cycles : {1u, 10'000u, 1'200'000u}) {
+        session.run(cycles);
+        restored.run(cycles);
+        require(session.save_snapshot() == restored.save_snapshot(), "Continuation state equality");
+    }
+    const auto before = restored.save_snapshot();
+    auto bad = saved;
+    bad.back() ^= 1;
+    rejects([&] { restored.load_snapshot(bad); });
+    bad = saved;
+    bad[8] = 2;
+    rejects([&] { restored.load_snapshot(bad); });
+    bad = saved;
+    bad.push_back(0);
+    rejects([&] { restored.load_snapshot(bad); });
+    rejects([&] { restored.load_snapshot(std::span<const u8>(saved).first(saved.size() - 1)); });
+    // Locate the delta count after profile id, ROM digest and timed flag.
+    std::size_t offset = 80;
+    offset += 4 + le32(saved, offset);
+    offset += 4 + le32(saved, offset);
+    require(saved[offset] == 0, "Compatibility header");
+    bad = saved;
+    bad[offset] = 2;
+    reseal(bad);
+    rejects([&] { restored.load_snapshot(bad); });
+    ++offset;
+    require(le32(saved, offset) == 1, "Exactly one changed page");
+    bad = saved;
+    std::fill_n(bad.begin() + std::ptrdiff_t(offset), 4, u8{0xff});
+    reseal(bad);
+    rejects([&] { restored.load_snapshot(bad); });
+    bad = saved;
+    std::fill_n(bad.begin() + std::ptrdiff_t(offset + 4), 4, u8{0xff});
+    reseal(bad);
+    rejects([&] { restored.load_snapshot(bad); });
+    require(restored.save_snapshot() == before, "Failed loads preserve complete live state");
+    auto other = image;
+    other.back() = 0;
+    Session wrong(make(other));
+    rejects([&] { wrong.load_snapshot(saved); });
+    Session usb(make(image, true));
+    usb.machine().enable_usb();
+    rejects([&] { (void)usb.save_snapshot(); });
+    rejects([&] { usb.load_snapshot(saved); });
+    Session attached(make(image, true));
+    attached.machine().attach_sd({});
+    rejects([&] { (void)attached.save_snapshot(); });
+    std::cout << "PASS compatibility snapshot, RAM, timers, keys, LCD, delta, fork and refusals\n";
+}
+
+void timed_nor() {
+    const auto image = fixture();
+    Session session(make(image, true));
+    session.run(2);
+    auto& m = session.machine();
+    // Execute from RAM while NOR array reads return busy status.
+    m.write(0x88001000, 2, 0xaffe);
+    m.write(0x88001002, 2, 0x0009);
+    m.cpu.pc = 0x88001000;
+    program(m, 0xa0270000, 0x1357);
+    session.run(20);
+    require(m.nor_status()->busy, "Pending program");
+    const auto first_poll = m.read(0xa0270000, 2);
+    (void)first_poll;
+    const auto saved = session.save_snapshot();
+    auto fork = session.fork();
+    require(fork.save_snapshot() == saved &&
+                fork.machine().nor_status()->remaining == m.nor_status()->remaining &&
+                fork.machine().read(0xa0270000, 2) == m.read(0xa0270000, 2),
+            "Pending operation and DQ toggle preserved");
+    session.run(100);
+    fork.run(100);
+    require(session.save_snapshot() == fork.save_snapshot() &&
+                m.peek(0xa0270000, 2) == 0x1357,
+            "Timed program completion identical");
+    erase(m, 0xa0270000);
+    session.run(1000);
+    auto cut = session.fork();
+    auto continued = session.fork();
+    cut.restart(CutOutcome::unchanged);
+    continued.run(4096);
+    session.run(4096);
+    require(continued.save_snapshot() == session.save_snapshot() &&
+                continued.machine().peek(0xa0270000, 2) == 0xffff &&
+                cut.machine().peek(0xa0270000, 2) == 0x1357,
+            "Pending erase continuation and independent power cut");
+    NorIdentification identification;
+    identification.source = "synthetic uniform x16 snapshot fixture";
+    identification.cfi.resize(33);
+    auto set = [&](unsigned word, u8 value) { identification.cfi[word - 0x10] = value; };
+    set(0x10, 'Q');
+    set(0x11, 'R');
+    set(0x12, 'Y');
+    set(0x13, 2);
+    set(0x27, 22);
+    set(0x28, 1);
+    set(0x2c, 1);
+    set(0x2d, 63);
+    set(0x30, 1);
+    identification.autoselect = {{0, u16{1}}, {1, u16{0x1234}}, {2, u16{1}}};
+    identification.protected_sectors = {0};
+    NorProfile profile;
+    profile.program_cycles = 128;
+    profile.identification = std::move(identification);
+    Session queried(std::make_unique<Machine>(image, true, profile));
+    queried.machine().write(0xa00000aa, 2, 0x98);
+    auto query_copy = queried.fork();
+    require(query_copy.machine().strict_mmio() && query_copy.machine().nor_status()->mode == "cfi" &&
+                query_copy.machine().read(0xa0000020, 2) == 'Q' &&
+                query_copy.save_snapshot() == queried.save_snapshot(),
+            "Explicit CFI profile and query mode preserved");
+    std::cout << "PASS timed NOR pending program/erase, polling, power cut and CFI profile\n";
+}
+
+void native(const char* path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
+    std::vector<u8> image(gii_sh4a.flash_bytes);
+    file.seekg(0);
+    require(bool(file.read(reinterpret_cast<char*>(image.data()), std::streamsize(image.size()))),
+            "ROM read failed");
+    require(sha256(image) == "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac",
+            "Wrong private ROM baseline");
+    Session session(make(image));
+    session.run(25'000'000);
+    require(sha256(session.machine().lcd) ==
+                "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
+            "Original menu");
+    const auto menu = session.save_snapshot();
+    session.machine().key("EXE");
+    session.run(1'000'000);
+    auto fork = session.fork();
+    for (auto cycles : {11'000'000u, 12'000'000u}) {
+        session.run(cycles);
+        fork.run(cycles);
+        require(session.save_snapshot() == fork.save_snapshot(), "Native queued key continuation");
+    }
+    session.load_snapshot(menu);
+    auto calc = session.fork();
+    for (const auto* key : {"EXE", "2", "+", "3", "EXE"}) {
+        session.machine().key(key);
+        calc.machine().key(key);
+        session.run(12'000'000);
+        calc.run(12'000'000);
+        require(session.save_snapshot() == calc.save_snapshot(), "Native continuation equality");
+    }
+    require(sha256(calc.machine().lcd) ==
+                "7e8f86f0e8727b107f12d44c5b40e8313344c2166618db06ced7e6b53d0b9998",
+            "Native calculation frame");
+    session.load_snapshot(menu);
+    const std::array<StorageFile, 1> files{{{"E98STATE.G1L", std::vector<u8>(777, u8{0x35})}}};
+    session.import_storage(files);
+    require(session.flash_modified() && session.baseline_digest() == sha256(image),
+            "Staged import preserves original baseline identity");
+    session.run(25'000'000);
+    const auto modified = session.save_snapshot();
+    Session fresh(make(image));
+    fresh.load_snapshot(modified);
+    require(fresh.save_snapshot() == modified && fresh.flash_modified(), "Imported file delta");
+    require(std::equal(fresh.machine().flash_image().begin(), fresh.machine().flash_image().end(),
+                       session.machine().flash_image().begin()),
+            "Imported flash restored byte-for-byte");
+    session.load_snapshot(menu);
+    require(!session.flash_modified() && session.save_snapshot() == menu,
+            "Rewind before import restores original flash and machine state");
+    std::cout << "PASS original OS snapshot, input continuation, calculator result and Bfile delta\n";
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc == 2)
+            native(argv[1]);
+        else if (argc == 1) {
+            compatibility();
+            timed_nor();
+        } else
+            throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}
