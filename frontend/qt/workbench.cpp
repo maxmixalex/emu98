@@ -392,7 +392,8 @@ void CalculatorWindow::select_skin(const QString& path) {
                 button->setObjectName(QStringLiteral("key-") + entry.key);
                 button->setProperty("keyRole", entry.role);
                 button->setAccessibleName(entry.key);
-                button->setToolTip(entry.legend.isEmpty() ? entry.key : entry.legend.toHtmlEscaped());
+                button->setToolTip(entry.legend.isEmpty() ? entry.key
+                                                          : entry.legend.toHtmlEscaped());
                 button->setFocusPolicy(Qt::NoFocus);
                 button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
                 grid->addWidget(button, entry.row, entry.column);
@@ -1409,8 +1410,9 @@ void CalculatorWindow::restore_preferences() {
     const QSettings settings;
     const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
     // Upgrade the former default grid once; preserve explicitly chosen custom skins.
-    const bool legacy_default = settings.value(QStringLiteral("window/skin-revision"), 1).toInt() < 2 &&
-                                saved_skin == QString::fromLatin1(graphite_skin_path);
+    const bool legacy_default =
+        settings.value(QStringLiteral("window/skin-revision"), 1).toInt() < 2 &&
+        saved_skin == QString::fromLatin1(graphite_skin_path);
     if (!saved_skin.isEmpty() && !legacy_default) {
         try {
             select_skin(saved_skin);

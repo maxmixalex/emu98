@@ -81,7 +81,9 @@ class FaceKey final : public QPushButton {
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0, 0, 0, 95));
         painter.drawPath(key_shape(key_area.translated(0, 1), soft));
-        const QColor tone = isDown() ? fill_.darker(120) : underMouse() ? fill_.lighter(110) : fill_;
+        const QColor tone = isDown()       ? fill_.darker(120)
+                            : underMouse() ? fill_.lighter(110)
+                                           : fill_;
         const QRectF surface = key_area.translated(0, isDown() ? 1 : 0);
         QLinearGradient gradient(surface.topLeft(), surface.bottomLeft());
         gradient.setColorAt(0, tone.lighter(116));
@@ -142,8 +144,8 @@ QSize Faceplate::sizeHint() const {
 }
 
 QRectF Faceplate::drawing_area() const {
-    const qreal scale = std::min(qreal(width() - 16) / face_width,
-                                 qreal(height() - 16) / face_height);
+    const qreal scale =
+        std::min(qreal(width() - 16) / face_width, qreal(height() - 16) / face_height);
     const qreal w = face_width * scale;
     const qreal h = face_height * scale;
     return {(width() - w) / 2, (height() - h) / 2, w, h};
@@ -187,8 +189,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
     // No OEM raster assets or logo: the model designation is plain text.
     text_at(painter, QRectF(35, 17, 110, 26), QStringLiteral("Emu98"), QColor(37, 40, 43), 19,
             Qt::AlignLeft | Qt::AlignVCenter, true);
-    text_at(painter, QRectF(162, 17, 121, 26), QStringLiteral("fx-9860GII"), QColor(37, 40, 43),
-            14, Qt::AlignRight | Qt::AlignVCenter, true, true);
+    text_at(painter, QRectF(162, 17, 121, 26), QStringLiteral("fx-9860GII"), QColor(37, 40, 43), 14,
+            Qt::AlignRight | Qt::AlignVCenter, true, true);
     QPainterPath panel;
     panel.moveTo(31, 51);
     panel.cubicTo(19, 51, 13, 60, 14, 81);
@@ -222,8 +224,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
     painter.setPen(QPen(skin_.replay.lighter(140), 1.3));
     painter.setBrush(Qt::NoBrush);
     painter.drawEllipse(pad.adjusted(3, 3, -3, -3));
-    text_at(painter, QRectF(228, 342, 42, 14), QStringLiteral("REPLAY"),
-            skin_.replay.darker(175), 9, Qt::AlignCenter, true);
+    text_at(painter, QRectF(228, 342, 42, 14), QStringLiteral("REPLAY"), skin_.replay.darker(175),
+            9, Qt::AlignCenter, true);
     for (const auto& group : skin_.groups) {
         for (const auto& key : group.keys) {
             const auto& bounds = key.bounds;
@@ -233,8 +235,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
             const QRectF label(bounds.x(), bounds.y() - 13, bounds.width(), 12);
             if (!key.shift_legend.isEmpty() && !key.alpha_legend.isEmpty()) {
                 const qreal alpha_width = key.alpha_legend.size() > 1 ? 20 : 10;
-                text_at(painter, label.adjusted(0, 0, -alpha_width - 2, 0), key.shift_legend, shift,
-                        10, Qt::AlignLeft | Qt::AlignVCenter, true);
+                text_at(painter, label.adjusted(0, 0, -alpha_width - 2, 0), key.shift_legend,
+                        shift, 10, Qt::AlignLeft | Qt::AlignVCenter, true);
                 text_at(painter, label.adjusted(label.width() - alpha_width, 0, 0, 0),
                         key.alpha_legend, alpha, 10, Qt::AlignRight | Qt::AlignVCenter, true);
             } else if (!key.shift_legend.isEmpty()) {

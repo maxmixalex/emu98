@@ -112,9 +112,9 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     int total_rows = 0;
     std::vector<QRect> occupied;
     QSet<QString> roles{QStringLiteral("function"), QStringLiteral("soft"),
-                              QStringLiteral("number"),   QStringLiteral("shift"),
-                              QStringLiteral("alpha"),    QStringLiteral("power"),
-                              QStringLiteral("execute")};
+                        QStringLiteral("number"),   QStringLiteral("shift"),
+                        QStringLiteral("alpha"),    QStringLiteral("power"),
+                        QStringLiteral("execute")};
     if (skin.physical)
         roles.insert(QStringLiteral("replay"));
     for (const auto& value : groups) {
@@ -166,10 +166,9 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                     entry.shift_legend = string_field(key, "shift_legend", 16);
                 if (key.contains(QStringLiteral("alpha_legend")))
                     entry.alpha_legend = string_field(key, "alpha_legend", 8);
-                const bool direction = entry.key == QStringLiteral("UP") ||
-                                       entry.key == QStringLiteral("DOWN") ||
-                                       entry.key == QStringLiteral("LEFT") ||
-                                       entry.key == QStringLiteral("RIGHT");
+                const bool direction =
+                    entry.key == QStringLiteral("UP") || entry.key == QStringLiteral("DOWN") ||
+                    entry.key == QStringLiteral("LEFT") || entry.key == QStringLiteral("RIGHT");
                 require(direction == (entry.role == QStringLiteral("replay")),
                         "Replay role must match the directional keys");
                 require(direction ? face_replay.contains(entry.bounds)

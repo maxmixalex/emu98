@@ -52,8 +52,8 @@ void skin_test(CalculatorWindow& window) {
         auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
         require(face, "Physical faceplate");
         const auto position = [&](const char* name) {
-            const auto* button = face->findChild<QPushButton*>(QStringLiteral("key-") +
-                                                               QString::fromLatin1(name));
+            const auto* button =
+                face->findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(name));
             require(button && button->isVisible() && face->rect().contains(button->geometry()),
                     "Physical key must fit faceplate");
             return button->geometry().center();
@@ -151,7 +151,8 @@ void skin_test(CalculatorWindow& window) {
     auto bounds_group = bounds_groups.at(0).toObject();
     auto bounds_keys = bounds_group.value(QStringLiteral("keys")).toArray();
     changed = bounds_keys.at(1).toObject();
-    changed.insert(QStringLiteral("rect"), bounds_keys.at(0).toObject().value(QStringLiteral("rect")));
+    changed.insert(QStringLiteral("rect"),
+                   bounds_keys.at(0).toObject().value(QStringLiteral("rect")));
     bounds_keys.replace(1, changed);
     bounds_group.insert(QStringLiteral("keys"), bounds_keys);
     bounds_groups.replace(0, bounds_group);
