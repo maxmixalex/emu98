@@ -28,8 +28,9 @@ std::unique_ptr<Machine> open_image(const QString& path);
 
 class CalculatorWindow final : public QMainWindow {
   public:
-    explicit CalculatorWindow(std::unique_ptr<Machine> machine = {},
-                              const QString& source = {}, bool test_mode = false);
+    explicit CalculatorWindow(std::unique_ptr<Machine> machine = {}, const QString& source = {},
+                              bool test_mode = false);
+    ~CalculatorWindow() override;
     Machine& machine() {
         return session_.machine();
     }
@@ -74,6 +75,7 @@ class CalculatorWindow final : public QMainWindow {
     QLineEdit* breakpoint_address_ = nullptr;
     QSpinBox* memory_count_ = nullptr;
     QLabel* breakpoint_status_ = nullptr;
+    QMetaObject::Connection focus_connection_;
     QTimer timer_;
     QElapsedTimer wall_clock_;
     QElapsedTimer sample_clock_;

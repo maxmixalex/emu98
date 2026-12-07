@@ -14,6 +14,15 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Archive tracked source for local ROM regression
+        if: matrix.os == 'ubuntu-latest'
+        run: git archive --format=zip --prefix=emu98/ --output=emu98-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: emu98-source-checkpoint
+          path: emu98-source.zip
+          if-no-files-found: error
   qt-linux:
     runs-on: ubuntu-latest
     steps:

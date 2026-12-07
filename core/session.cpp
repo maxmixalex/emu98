@@ -53,8 +53,7 @@ void Session::step_cycle() {
 }
 
 std::vector<u8> Session::read_array(u32 address, std::size_t count) const {
-    if (count == 0 || count > 4096 ||
-        u64(address) + count - 1 > std::numeric_limits<u32>::max())
+    if (count == 0 || count > 4096 || u64(address) + count - 1 > std::numeric_limits<u32>::max())
         throw Fault("Memory inspection requires 1..4096 bytes without address wrap");
     const auto& m = machine();
     std::vector<u8> bytes;

@@ -48,14 +48,12 @@ int main() {
         first.run(10);
         require(m.cpu.cycles == 0 && m.at_breakpoint(), "Execution stop");
         first.step_cycle();
-        require(m.cpu.r[0] == 2 && m.cpu.cycles == 1 &&
-                    m.breakpoint_address() == 0xa0000000u,
+        require(m.cpu.r[0] == 2 && m.cpu.cycles == 1 && m.breakpoint_address() == 0xa0000000u,
                 "Step bypasses and restores breakpoint");
         first.step_cycle();
         require(m.cpu.r[0] == 5 && m.cpu.cycles == 2, "Second instruction");
         m.write(0x88001000, 4, 0x12345678);
-        require(second.machine().peek(0x88001000, 4) == 0 &&
-                    second.machine().cpu.cycles == 0,
+        require(second.machine().peek(0x88001000, 4) == 0 && second.machine().cpu.cycles == 0,
                 "Independent sessions");
         const auto state = m.status_json();
         const auto flash = sha256(m.flash_image());

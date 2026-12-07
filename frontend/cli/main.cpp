@@ -263,8 +263,8 @@ int main(int argc, char** argv) {
                       << '\n';
             return 0;
         } catch (const std::exception& e) {
-            std::cerr << "{\"fault\":" << json_string(e.what()) << ",\"state\":" << session.machine().status_json()
-                      << "}\n";
+            std::cerr << "{\"fault\":" << json_string(e.what())
+                      << ",\"state\":" << session.machine().status_json() << "}\n";
             return 1;
         }
     } catch (const std::exception& e) {
