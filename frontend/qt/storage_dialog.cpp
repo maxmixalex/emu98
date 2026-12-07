@@ -146,18 +146,18 @@ void StorageDialog::poll() {
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*export_task_);
             export_task_.reset();
-            const auto data = task.get();
+            const auto blob = task.get();
             QFile file(output_);
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
                 throw Fault("Output exists or is not writable");
-            if (file.write(reinterpret_cast<const char*>(data.data()), qint64(data.size())) !=
-                    qint64(data.size()) ||
+            if (file.write(reinterpret_cast<const char*>(blob.data()), qint64(blob.size())) !=
+                    qint64(blob.size()) ||
                 !file.flush()) {
                 file.close();
                 file.remove();
                 throw Fault("Export write failed");
             }
-            status_->setText(tr("Exported %1 bytes").arg(qulonglong(data.size())));
+            status_->setText(tr("Exported %1 bytes").arg(qulonglong(blob.size())));
         }
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
