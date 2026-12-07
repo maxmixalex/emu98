@@ -30,8 +30,8 @@ std::vector<u8> fixture() {
 }
 
 std::unique_ptr<Machine> make(std::span<const u8> image, bool timed = false) {
-    return std::make_unique<Machine>(image, false,
-                                     timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt);
+    return std::make_unique<Machine>(
+        image, false, timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt);
 }
 
 void program(Machine& m, u32 address, u16 value) {
@@ -57,8 +57,8 @@ void reseal(std::vector<u8>& state) {
 }
 
 u32 le32(std::span<const u8> bytes, std::size_t offset) {
-    return u32(bytes[offset]) | (u32(bytes[offset + 1]) << 8) |
-           (u32(bytes[offset + 2]) << 16) | (u32(bytes[offset + 3]) << 24);
+    return u32(bytes[offset]) | (u32(bytes[offset + 1]) << 8) | (u32(bytes[offset + 2]) << 16) |
+           (u32(bytes[offset + 3]) << 24);
 }
 
 void compatibility() {
@@ -177,8 +177,7 @@ void timed_nor() {
             "Pending operation and DQ toggle preserved");
     session.run(100);
     fork.run(100);
-    require(session.save_snapshot() == fork.save_snapshot() &&
-                m.peek(0xa0270000, 2) == 0x1357,
+    require(session.save_snapshot() == fork.save_snapshot() && m.peek(0xa0270000, 2) == 0x1357,
             "Timed program completion identical");
     erase(m, 0xa0270000);
     session.run(1000);
@@ -212,7 +211,8 @@ void timed_nor() {
     Session queried(std::make_unique<Machine>(image, true, profile));
     queried.machine().write(0xa00000aa, 2, 0x98);
     auto query_copy = queried.fork();
-    require(query_copy.machine().strict_mmio() && query_copy.machine().nor_status()->mode == "cfi" &&
+    require(query_copy.machine().strict_mmio() &&
+                query_copy.machine().nor_status()->mode == "cfi" &&
                 query_copy.machine().read(0xa0000020, 2) == 'Q' &&
                 query_copy.save_snapshot() == queried.save_snapshot(),
             "Explicit CFI profile and query mode preserved");
@@ -270,7 +270,8 @@ void native(const char* path) {
     session.load_snapshot(menu);
     require(!session.flash_modified() && session.save_snapshot() == menu,
             "Rewind before import restores original flash and machine state");
-    std::cout << "PASS original OS snapshot, input continuation, calculator result and Bfile delta\n";
+    std::cout
+        << "PASS original OS snapshot, input continuation, calculator result and Bfile delta\n";
 }
 } // namespace
 

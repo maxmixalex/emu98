@@ -140,7 +140,8 @@ def main() -> None:
         )
         require(fresh.returncode == 0, f"Fresh process restore: {fresh.stderr}")
         require(
-            [record(line) for line in fresh.stdout.splitlines()] == [snapshot_state, snapshot_state],
+            [record(line) for line in fresh.stdout.splitlines()]
+            == [snapshot_state, snapshot_state],
             "Cross-process state equality",
         )
         before = (directory / "copy.bin").read_bytes()

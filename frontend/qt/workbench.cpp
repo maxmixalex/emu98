@@ -1066,18 +1066,18 @@ void CalculatorWindow::load_state(const QString& selected) {
     const bool running = timer_.isActive();
     set_running(false);
     const auto path = selected.isEmpty()
-                          ? QFileDialog::getOpenFileName(this, tr("Load state for the open backup"), {},
-                                                         tr("Emu98 state (*.e98state)"))
+                          ? QFileDialog::getOpenFileName(this, tr("Load state for the open backup"),
+                                                         {}, tr("Emu98 state (*.e98state)"))
                           : selected;
     if (path.isEmpty()) {
         set_running(running);
         return;
     }
-    if (!test_mode_ &&
-        (QMessageBox::question(this, tr("Restore calculator state"),
-                               tr("Replace the current CPU, RAM, and virtual flash with this state? "
-                                  "The original backup stays read-only.")) != QMessageBox::Yes ||
-         !confirm_discard())) {
+    if (!test_mode_ && (QMessageBox::question(
+                            this, tr("Restore calculator state"),
+                            tr("Replace the current CPU, RAM, and virtual flash with this state? "
+                               "The original backup stays read-only.")) != QMessageBox::Yes ||
+                        !confirm_discard())) {
         set_running(running);
         return;
     }

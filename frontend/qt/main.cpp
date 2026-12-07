@@ -118,8 +118,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                           Qt::NoModifier);
     QApplication::sendEvent(&window, &enter);
     require(enter.isAccepted() && enter.dropAction() == Qt::CopyAction, "Accept state drop");
-    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton,
-                    Qt::NoModifier);
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &drop);
     require(drop.isAccepted() && window.machine().status_json() == before,
             "Dropped snapshot restored");

@@ -220,9 +220,8 @@ void SnapshotCodec::transfer_profile(Archive& a, Profile& p) {
 
 template <class Archive, class Nor> void SnapshotCodec::transfer_nor(Archive& a, Nor& n) {
     a(n.phase_, n.mode_, n.toggle_, n.programs_, n.erases_, n.rejected_);
-    optional(a, n.op_, [](auto& ar, auto& op) {
-        ar(op.erase, op.address, op.size, op.value, op.end);
-    });
+    optional(a, n.op_,
+             [](auto& ar, auto& op) { ar(op.erase, op.address, op.size, op.value, op.end); });
 }
 
 template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, Model& m) {
@@ -306,8 +305,8 @@ void SnapshotCodec::validate(const Machine& m) {
         require(n.phase_ == TimedNor::Phase::idle && n.mode_ == TimedNor::Mode::array &&
                     op.size != 0 && u64(op.address) + op.size <= m.flash_.size() &&
                     op.end >= m.cpu.cycles &&
-                    op.end - m.cpu.cycles <= (op.erase ? n.profile_.erase_cycles
-                                                       : n.profile_.program_cycles),
+                    op.end - m.cpu.cycles <=
+                        (op.erase ? n.profile_.erase_cycles : n.profile_.program_cycles),
                 "Invalid pending NOR operation");
         const auto [base, size] = n.sector(op.address);
         require(!n.protected_at(base), "Snapshot operation targets a protected sector");
@@ -350,7 +349,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     require(baseline.size() == gii_sh4a.flash_bytes, "Wrong snapshot flash baseline size");
     Reader header(bytes);
     const auto signature = header.take(magic.size());
-    require(std::equal(signature.begin(), signature.end(), magic.begin()), "Invalid snapshot magic");
+    require(std::equal(signature.begin(), signature.end(), magic.begin()),
+            "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
     require(schema == version, "Unsupported snapshot version");
