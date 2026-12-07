@@ -15,16 +15,15 @@
 namespace emu98::desktop {
 namespace {
 bool component(std::string_view name, std::size_t maximum) {
-    return !name.empty() && name.size() <= maximum &&
-           std::ranges::all_of(name, [](char c) {
-               return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-           });
+    return !name.empty() && name.size() <= maximum && std::ranges::all_of(name, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    });
 }
 bool exportable(const UsbEntry& entry) {
     const auto dot = entry.name.find('.');
     return entry.size > 0 && entry.size <= 768 * 1024 &&
-           (entry.directory.empty() || component(entry.directory, 8)) &&
-           dot != std::string::npos && component(std::string_view(entry.name).substr(0, dot), 8) &&
+           (entry.directory.empty() || component(entry.directory, 8)) && dot != std::string::npos &&
+           component(std::string_view(entry.name).substr(0, dot), 8) &&
            component(std::string_view(entry.name).substr(dot + 1), 3);
 }
 } // namespace
@@ -90,7 +89,8 @@ void StorageDialog::reload() {
     entries_.clear();
     table_->setRowCount(0);
     try {
-        catalog_.emplace(runtime_.submit([](Session& session) { return session.storage_catalog(); }));
+        catalog_.emplace(
+            runtime_.submit([](Session& session) { return session.storage_catalog(); }));
         status_->setText(tr("Reading…"));
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
@@ -105,17 +105,16 @@ void StorageDialog::export_selected() {
     const auto& entry = entries_[std::size_t(row)];
     if (!exportable(entry))
         return;
-    const auto path = QFileDialog::getSaveFileName(this, tr("Export file"),
-                                                  QString::fromStdString(entry.name), {}, nullptr,
-                                                  QFileDialog::DontConfirmOverwrite);
+    const auto path =
+        QFileDialog::getSaveFileName(this, tr("Export file"), QString::fromStdString(entry.name),
+                                     {}, nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
     const auto guest = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
     try {
         output_ = path;
-        export_task_.emplace(runtime_.submit([guest](Session& session) {
-            return session.export_storage(guest);
-        }));
+        export_task_.emplace(
+            runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
         status_->setText(tr("Exporting…"));
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
@@ -136,8 +135,10 @@ void StorageDialog::poll() {
             table_->setRowCount(int(entries_.size()));
             for (std::size_t i = 0; i < entries_.size(); ++i) {
                 const auto& entry = entries_[i];
-                table_->setItem(int(i), 0, new QTableWidgetItem(QString::fromStdString(entry.directory)));
-                table_->setItem(int(i), 1, new QTableWidgetItem(QString::fromStdString(entry.name)));
+                table_->setItem(int(i), 0,
+                                new QTableWidgetItem(QString::fromStdString(entry.directory)));
+                table_->setItem(int(i), 1,
+                                new QTableWidgetItem(QString::fromStdString(entry.name)));
                 table_->setItem(int(i), 2, new QTableWidgetItem(QString::number(entry.size)));
             }
             status_->setText(tr("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
@@ -150,7 +151,8 @@ void StorageDialog::poll() {
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
                 throw Fault("Output exists or is not writable");
             if (file.write(reinterpret_cast<const char*>(data.data()), qint64(data.size())) !=
-                    qint64(data.size()) || !file.flush()) {
+                    qint64(data.size()) ||
+                !file.flush()) {
                 file.close();
                 file.remove();
                 throw Fault("Export write failed");

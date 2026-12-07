@@ -305,16 +305,23 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 28> commands{
-        "status",        "profile",       "snapshot-base", "wait",
-        "step-cycle",    "tap",           "down",          "up",
-        "release-all",   "peek",          "memory-read",   "disassemble",
-        "break",         "break-add",     "break-remove",  "break-list",
-        "clear-break",   "frame",         "shot",          "flash-save",
-        "snapshot-save", "snapshot-load", "cold-restart",  "storage-import",
-        "storage-list", "storage-export", "capabilities",  "quit"};
+    constexpr std::array<std::string_view, 28> commands{"status",        "profile",
+                                                        "snapshot-base", "wait",
+                                                        "step-cycle",    "tap",
+                                                        "down",          "up",
+                                                        "release-all",   "peek",
+                                                        "memory-read",   "disassemble",
+                                                        "break",         "break-add",
+                                                        "break-remove",  "break-list",
+                                                        "clear-break",   "frame",
+                                                        "shot",          "flash-save",
+                                                        "snapshot-save", "snapshot-load",
+                                                        "cold-restart",  "storage-import",
+                                                        "storage-list",  "storage-export",
+                                                        "capabilities",  "quit"};
     constexpr std::array<std::string_view, 8> observational{
-        "status", "profile", "snapshot-base", "peek", "memory-read", "disassemble", "break-list", "storage-list"};
+        "status",      "profile",     "snapshot-base", "peek",
+        "memory-read", "disassemble", "break-list",    "storage-list"};
     bool faulted = false;
     for (;;) {
         std::string line;

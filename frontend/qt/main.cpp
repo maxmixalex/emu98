@@ -52,11 +52,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     app.processEvents();
     if (private_rom.isEmpty()) {
         window.test_machine([](Machine& m) {
-        m.write(0xb4000000, 1, 4);
-        m.write(0xb4010000, 1, 0x80);
-        m.write(0xb4010000, 1, 0);
-        m.write(0xb4000000, 1, 7);
-        m.write(0xb4010000, 1, 0x80);
+            m.write(0xb4000000, 1, 4);
+            m.write(0xb4010000, 1, 0x80);
+            m.write(0xb4010000, 1, 0);
+            m.write(0xb4000000, 1, 7);
+            m.write(0xb4010000, 1, 0x80);
         });
         window.refresh();
         require(window.rendered().pixel(0, 0) == qRgb(22, 30, 22) &&
@@ -103,8 +103,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             auto* status = dialog->findChild<QLabel*>(QStringLiteral("storage-status"));
             auto* table = dialog->findChild<QTableWidget*>(QStringLiteral("storage-table"));
             if (close && close->isEnabled() && status && table) {
-                catalog_refused = table->rowCount() == 0 &&
-                                  status->text().contains(QStringLiteral("validated"));
+                catalog_refused =
+                    table->rowCount() == 0 && status->text().contains(QStringLiteral("validated"));
                 close->click();
             }
         });
@@ -141,9 +141,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     for (int y = 0; y < 64; ++y)
         for (int x = 0; x < 128; ++x)
             require(window.rendered().pixel(x, y) ==
-                        ((displayed[y * 16 + x / 8] & (128u >> (x % 8)))
-                             ? qRgb(22, 30, 22)
-                             : qRgb(211, 220, 196)),
+                        ((displayed[y * 16 + x / 8] & (128u >> (x % 8))) ? qRgb(22, 30, 22)
+                                                                         : qRgb(211, 220, 196)),
                     "GUI frame mismatch");
     window.set_running(false);
     const QTemporaryDir state_dir;
@@ -161,7 +160,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(refused, "GUI snapshot no-overwrite boundary");
     window.advance(100);
     window.load_state_file(path);
-    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before && window.observation().lcd == frame,
+    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
+                window.observation().lcd == frame,
             "GUI state round trip");
     window.advance(100);
     QMimeData local_state;
@@ -172,7 +172,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(enter.isAccepted() && enter.dropAction() == Qt::CopyAction, "Accept state drop");
     QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &drop);
-    require(drop.isAccepted() && window.test_machine([](Machine& m) { return m.status_json(); }) == before,
+    require(drop.isAccepted() &&
+                window.test_machine([](Machine& m) { return m.status_json(); }) == before,
             "Dropped snapshot restored");
     QDragEnterEvent move_only(QPoint(10, 10), Qt::MoveAction, &local_state, Qt::LeftButton,
                               Qt::NoModifier);
@@ -207,7 +208,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         const auto state = window.test_machine([](Machine& m) { return m.status_json(); });
         read->click();
         require(memory->toPlainText().contains(QStringLiteral("AF FE 00 09")), "Memory contents");
-        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state, "Read-only memory inspection");
+        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state,
+                "Read-only memory inspection");
         address->setText(QStringLiteral("A44B0000"));
         read->click();
         require(memory->toPlainText().contains(QStringLiteral("refused")), "Reject MMIO peek");
@@ -221,7 +223,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         disasm_go->click();
         require(disasm->toPlainText().contains(QStringLiteral("bra 0xa0000000")),
                 "Disassembly output");
-        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state, "Disassembler is observational");
+        require(window.test_machine([](Machine& m) { return m.status_json(); }) == state,
+                "Disassembler is observational");
         auto* bp = window.findChild<QLineEdit*>(QStringLiteral("breakpoint-address"));
         auto* set = window.findChild<QPushButton*>(QStringLiteral("breakpoint-set"));
         auto* step = window.findChild<QAction*>(QStringLiteral("step-action"));
@@ -253,20 +256,20 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         // Exercise a visible LCD diagnostic pattern via the emulated controller.
         // The CI capture is intentionally synthetic, never a proprietary OS screen.
         window.test_machine([](Machine& m) {
-        for (unsigned y = 0; y < 64; ++y) {
-            m.write(0xb4000000, 1, 4);
-            m.write(0xb4010000, 1, 0x80u | y);
-            m.write(0xb4010000, 1, 0);
-            m.write(0xb4000000, 1, 7);
-            for (unsigned x = 0; x < 16; ++x) {
-                const u8 value = y == 0 || y == 63      ? u8{0xff}
-                                 : x == 0               ? u8{0x80}
-                                 : x == 15              ? u8{1}
-                                 : (y / 8 + x) % 2 == 0 ? u8{0xaa}
-                                                        : u8{0x55};
-                m.write(0xb4010000, 1, value);
+            for (unsigned y = 0; y < 64; ++y) {
+                m.write(0xb4000000, 1, 4);
+                m.write(0xb4010000, 1, 0x80u | y);
+                m.write(0xb4010000, 1, 0);
+                m.write(0xb4000000, 1, 7);
+                for (unsigned x = 0; x < 16; ++x) {
+                    const u8 value = y == 0 || y == 63      ? u8{0xff}
+                                     : x == 0               ? u8{0x80}
+                                     : x == 15              ? u8{1}
+                                     : (y / 8 + x) % 2 == 0 ? u8{0xaa}
+                                                            : u8{0x55};
+                    m.write(0xb4010000, 1, value);
+                }
             }
-        }
         });
         window.refresh();
         app.processEvents();

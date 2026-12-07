@@ -133,10 +133,11 @@ int main(int argc, char** argv) {
         const auto browser_before = browser.save_snapshot();
         const auto listing = browser.storage_catalog();
         check(listing.free_bytes > 0 &&
-                  std::ranges::any_of(listing.entries, [](const UsbEntry& entry) {
-                      return entry.directory.empty() && entry.name == "EMUTEST.G1L" &&
-                             entry.size == 777;
-                  }),
+                  std::ranges::any_of(listing.entries,
+                                      [](const UsbEntry& entry) {
+                                          return entry.directory.empty() &&
+                                                 entry.name == "EMUTEST.G1L" && entry.size == 777;
+                                      }),
               "Read-only session catalog");
         check(browser.export_storage("EMUTEST.G1L") == data &&
                   browser.export_storage("EMU98.G1A") == g1a,

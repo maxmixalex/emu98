@@ -590,7 +590,8 @@ void CalculatorWindow::build_docks() {
     connect(remove, &QPushButton::clicked, this, [this] {
         if (observation().loaded && breakpoint_list_->currentIndex() >= 0) {
             const auto address = breakpoint_list_->currentData().toUInt();
-            runtime_.call([address](Session& session) { session.machine().remove_breakpoint(address); });
+            runtime_.call(
+                [address](Session& session) { session.machine().remove_breakpoint(address); });
             refresh();
         }
     });
@@ -719,9 +720,10 @@ void CalculatorWindow::developer_layout() {
 void CalculatorWindow::update_actions() {
     const auto observed = observation();
     const bool loaded = observed.loaded;
-    for (auto* action : {run_action_, step_action_, reset_action_, import_action_, storage_action_, save_action_,
-                         screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
-                         state_load_action_, state_fork_action_, release_keys_action_})
+    for (auto* action :
+         {run_action_, step_action_, reset_action_, import_action_, storage_action_, save_action_,
+          screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
+          state_load_action_, state_fork_action_, release_keys_action_})
         action->setEnabled(loaded);
     speed_->setEnabled(loaded);
     registers_dock_->widget()->setEnabled(loaded);
@@ -801,8 +803,8 @@ void CalculatorWindow::refresh() {
         style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     screen_->present(observed.lcd);
     const QString run_state = observed.breakpoint ? tr("Breakpoint")
-                              : observed.running ? tr("Running")
-                                                 : tr("Paused");
+                              : observed.running  ? tr("Running")
+                                                  : tr("Paused");
     statusBar()->showMessage(tr("%1  |  PC %2  |  %3 cyc  |  %4%")
                                  .arg(run_state, hex32(observed.cpu.pc))
                                  .arg(qulonglong(observed.cpu.cycles))
@@ -1155,7 +1157,8 @@ void CalculatorWindow::load_state_file(const QString& path) {
     keyboard_down_.clear();
     held_.clear();
     memory_->clear();
-    const auto bp = runtime_.call([](Session& session) { return session.machine().breakpoint_address(); });
+    const auto bp =
+        runtime_.call([](Session& session) { return session.machine().breakpoint_address(); });
     breakpoint_address_->setText(bp ? hex32(*bp) : QString{});
     refresh();
 }
@@ -1215,8 +1218,9 @@ void CalculatorWindow::fork_window() {
     const bool running = observation().running;
     set_running(false);
     try {
-        auto* window = new CalculatorWindow(runtime_.call([](Session& session) { return session.fork(); }),
-                                           source_ + tr(" (state fork)"));
+        auto* window =
+            new CalculatorWindow(runtime_.call([](Session& session) { return session.fork(); }),
+                                 source_ + tr(" (state fork)"));
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         note(tr("State forked."));
@@ -1240,7 +1244,8 @@ void CalculatorWindow::dragEnterEvent(QDragEnterEvent* event) {
 void CalculatorWindow::dropEvent(QDropEvent* event) {
     QStringList paths;
     const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
-    if (import_future_ || !(event->possibleActions() & Qt::CopyAction) || kind == DropKind::invalid) {
+    if (import_future_ || !(event->possibleActions() & Qt::CopyAction) ||
+        kind == DropKind::invalid) {
         event->ignore();
         return;
     }
@@ -1329,9 +1334,8 @@ void CalculatorWindow::import_paths(const QStringList& paths) {
                 {QFileInfo(path).fileName().toStdString(), load_bytes(path, 128 * 1024)});
         }
         resume_after_import_ = running;
-        import_future_.emplace(runtime_.submit([files = std::move(files)](Session& session) {
-            session.import_storage(files);
-        }));
+        import_future_.emplace(runtime_.submit(
+            [files = std::move(files)](Session& session) { session.import_storage(files); }));
         set_busy(true);
     } catch (const std::exception& e) {
         note(tr("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())));

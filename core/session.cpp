@@ -122,8 +122,7 @@ std::unique_ptr<Machine> storage_reader(const Machine& source) {
     const auto flash = source.flash_image();
     constexpr std::string_view os_digest =
         "21e8993c44dab771fe8eafe57792461f83f70471607e4485806bcb8b63cf91da";
-    if (source.profile.id != gii_sh4a.id ||
-        sha256(flash.subspan(0x10000, 0x240000)) != os_digest)
+    if (source.profile.id != gii_sh4a.id || sha256(flash.subspan(0x10000, 0x240000)) != os_digest)
         throw Fault("Storage browser requires the validated CASIOWIN 2.05 firmware");
     if (const auto nor = source.nor_status(); nor && nor->busy)
         throw Fault("Cannot inspect storage during a pending NOR operation");

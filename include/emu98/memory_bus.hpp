@@ -12,9 +12,8 @@ namespace emu98 {
 class MemoryBus {
   public:
     MemoryBus(std::span<const u8> image, const MachineProfile& profile)
-        : flash_(copy_flash(image, profile)), ram_(profile.ram_bytes),
-          ilram_(profile.ilram_bytes), ocram_(profile.ocram_bytes),
-          xyram_(profile.xyram_bytes), ram_base_(profile.ram_base) {}
+        : flash_(copy_flash(image, profile)), ram_(profile.ram_bytes), ilram_(profile.ilram_bytes),
+          ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes), ram_base_(profile.ram_base) {}
 
     std::span<const u8> flash_image() const noexcept {
         return flash_;

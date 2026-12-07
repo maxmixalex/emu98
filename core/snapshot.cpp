@@ -287,7 +287,8 @@ void SnapshotCodec::validate(const Machine& m) {
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
             "Invalid snapshot CPU or controller state");
     require(u8(m.nor_) <= u8(Machine::Nor::buffer_confirm) && m.buffer_left_ <= 65536 &&
-                m.erase_reads_ <= 4 && (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
+                m.erase_reads_ <= 4 &&
+                (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
                 (m.nor_ != Machine::Nor::buffer_data || m.buffer_left_ != 0),
             "Invalid compatibility NOR state");
     for (const auto& w : m.buffer_)
@@ -323,10 +324,11 @@ void SnapshotCodec::validate(const Machine& m) {
         if (op.erase)
             require(op.address == base && op.size == size, "Invalid pending NOR erase geometry");
         else
-            require(op.size == 2 && !(op.address & 1) && op.value <= 0xffff &&
-                        (((u32(m.memory_.flash_[op.address]) << 8) | m.memory_.flash_[op.address + 1]) &
-                         op.value) == op.value,
-                    "Invalid pending NOR program geometry or value");
+            require(
+                op.size == 2 && !(op.address & 1) && op.value <= 0xffff &&
+                    (((u32(m.memory_.flash_[op.address]) << 8) | m.memory_.flash_[op.address + 1]) &
+                     op.value) == op.value,
+                "Invalid pending NOR program geometry or value");
     }
 }
 

@@ -87,7 +87,8 @@ void SessionRuntime::publish() {
 void SessionRuntime::slice() {
     const auto now = Clock::now();
     const auto elapsed = std::clamp<std::int64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(now - last_slice_).count(), 1, 50'000);
+        std::chrono::duration_cast<std::chrono::microseconds>(now - last_slice_).count(), 1,
+        50'000);
     last_slice_ = now;
     try {
         const auto ips = session_.machine().profile.model_ips;
