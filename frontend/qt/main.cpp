@@ -7,6 +7,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 
 #include <algorithm>
@@ -90,6 +91,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     window.set_running(false);
     if (private_rom.isEmpty()) {
         window.developer_layout();
+        app.processEvents();
+        auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
+        require(scroll, "Calculator viewport");
+        for (const auto* key : {"F1", "F6", "0", "EXE"}) {
+            auto* button =
+                window.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));
+            require(button && button->isVisible() &&
+                        scroll->viewport()->rect().contains(
+                            QRect(button->mapTo(scroll->viewport(), QPoint(0, 0)), button->size())),
+                    "Default developer workspace must show the full keypad");
+        }
         auto* address = window.findChild<QLineEdit*>(QStringLiteral("memory-address"));
         auto* count = window.findChild<QSpinBox*>(QStringLiteral("memory-count"));
         auto* read = window.findChild<QPushButton*>(QStringLiteral("memory-read"));
@@ -122,6 +134,23 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         mono->setChecked(true);
         require(window.rendered().pixel(0, 0) == qRgb(0, 0, 0), "Monochrome theme");
         mono->setChecked(false);
+        // Exercise a visible LCD diagnostic pattern via the emulated controller.
+        // The CI capture is intentionally synthetic, never a proprietary OS screen.
+        auto& m = window.machine();
+        for (unsigned y = 0; y < 64; ++y) {
+            m.write(0xb4000000, 1, 4);
+            m.write(0xb4010000, 1, 0x80u | y);
+            m.write(0xb4010000, 1, 0);
+            m.write(0xb4000000, 1, 7);
+            for (unsigned x = 0; x < 16; ++x) {
+                const u8 value = y == 0 || y == 63 ? u8{0xff}
+                                 : x == 0          ? u8{0x80}
+                                 : x == 15         ? u8{1}
+                                 : (y / 8 + x) % 2 == 0 ? u8{0xaa} : u8{0x55};
+                m.write(0xb4010000, 1, value);
+            }
+        }
+        window.refresh();
         app.processEvents();
         const auto capture = qEnvironmentVariable("EMU98_QT_TEST_CAPTURE");
         if (!capture.isEmpty())

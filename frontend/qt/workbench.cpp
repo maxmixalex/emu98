@@ -27,6 +27,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QToolBar>
@@ -235,10 +236,11 @@ CalculatorWindow::CalculatorWindow(std::unique_ptr<Machine> machine, const QStri
     build_docks();
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
-    focus_connection_ = connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
-        if (old && old != now && isAncestorOf(old) && !held_.empty())
-            release_inputs();
-    });
+    focus_connection_ =
+        connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
+            if (old && old != now && isAncestorOf(old) && !held_.empty())
+                release_inputs();
+        });
     resize(470, 730);
     if (!test_mode_)
         restore_preferences();
@@ -280,16 +282,17 @@ void CalculatorWindow::build_calculator() {
     pages_->addWidget(welcome);
 
     auto* scroll = new QScrollArea(pages_);
+    scroll->setObjectName(QStringLiteral("calculator-scroll"));
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setFocusPolicy(Qt::NoFocus);
     calculator_ = new QWidget(scroll);
     calculator_->setFocusPolicy(Qt::StrongFocus);
-    auto* outer = new QVBoxLayout(calculator_);
+    auto* outer = new QHBoxLayout(calculator_);
     outer->setContentsMargins(10, 10, 10, 10);
     auto* body = new QFrame(calculator_);
     body->setObjectName(QStringLiteral("calculator-body"));
-    body->setMinimumWidth(300);
+    body->setMinimumWidth(352);
     body->setMaximumWidth(520);
     body->setStyleSheet(QStringLiteral(R"qss(
         QFrame#calculator-body { background: #2d343b; border: 1px solid #22282d;
@@ -400,7 +403,9 @@ void CalculatorWindow::build_calculator() {
             add_key(numbers, row, col, matrix[row][col], label, role);
         }
     }
-    outer->addWidget(body, 1, Qt::AlignHCenter);
+    outer->addStretch(1);
+    outer->addWidget(body, 8);
+    outer->addStretch(1);
     scroll->setWidget(calculator_);
     pages_->addWidget(scroll);
     pages_->setCurrentIndex(session_.loaded() ? 1 : 0);
@@ -410,9 +415,11 @@ void CalculatorWindow::build_actions() {
     auto* toolbar = addToolBar(tr("Emulation"));
     toolbar->setObjectName(QStringLiteral("emulation-toolbar"));
     toolbar->setMovable(false);
+    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     auto* file = menuBar()->addMenu(tr("&File"));
     auto* open = file->addAction(tr("&Open flash backup…"), this, [this] { choose_open(); });
     open->setShortcut(QKeySequence::Open);
+    open->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
     toolbar->addAction(open);
     file->addAction(tr("New &window"), this, [this] { new_window(false); })
         ->setShortcut(QKeySequence::New);
@@ -473,6 +480,12 @@ void CalculatorWindow::build_actions() {
     mono->setCheckable(true);
     connect(mono, &QAction::toggled, this, [this](bool enabled) { screen_->set_mono(enabled); });
     view->addSeparator();
+    view->addAction(tr("Calculator only"), this, [this] {
+        registers_dock_->hide();
+        memory_dock_->hide();
+        log_dock_->hide();
+        resize(470, 730);
+    });
     view->addAction(tr("Developer workspace"), this, [this] { developer_layout(); });
     auto* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("Keyboard shortcuts"), this, [this] {
@@ -562,14 +575,14 @@ void CalculatorWindow::build_docks() {
         }
     });
     memory_dock_->setWidget(mem_page);
-    addDockWidget(Qt::BottomDockWidgetArea, memory_dock_);
+    splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
 
     log_dock_ = new QDockWidget(tr("Session log"), this);
     log_dock_->setObjectName(QStringLiteral("log-dock"));
     log_ = readout(log_dock_, QStringLiteral("session-log"));
     log_->document()->setMaximumBlockCount(250);
     log_dock_->setWidget(log_);
-    addDockWidget(Qt::BottomDockWidgetArea, log_dock_);
+    addDockWidget(Qt::RightDockWidgetArea, log_dock_);
     tabifyDockWidget(memory_dock_, log_dock_);
     auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
     for (auto* dock : {registers_dock_, memory_dock_, log_dock_}) {
@@ -583,11 +596,20 @@ void CalculatorWindow::build_docks() {
 }
 
 void CalculatorWindow::developer_layout() {
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_}) {
+        removeDockWidget(dock);
+        dock->setFloating(false);
+    }
+    addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
+    splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
+    tabifyDockWidget(memory_dock_, log_dock_);
     registers_dock_->show();
     memory_dock_->show();
     log_dock_->show();
     memory_dock_->raise();
-    resize(std::max(width(), 1020), std::max(height(), 840));
+    resize(std::max(width(), 1120), std::max(height(), 840));
+    resizeDocks({registers_dock_}, {610}, Qt::Horizontal);
+    resizeDocks({registers_dock_, memory_dock_}, {350, 400}, Qt::Vertical);
     update_registers();
 }
 
@@ -624,6 +646,8 @@ void CalculatorWindow::set_running(bool running) {
         measured_rate_ = 0;
     }
     run_action_->setText(running ? tr("Pause") : tr("Run"));
+    run_action_->setIcon(style()->standardIcon(running ? QStyle::SP_MediaPause
+                                                       : QStyle::SP_MediaPlay));
     refresh();
 }
 
@@ -685,11 +709,15 @@ void CalculatorWindow::update_registers() {
     }
     const auto& cpu = machine().cpu;
     QString text;
-    for (unsigned i = 0; i < cpu.r.size(); ++i)
-        text += QStringLiteral("R%1  %2\n").arg(i, 2, 10, QLatin1Char('0')).arg(hex32(cpu.r[i]));
-    text += QStringLiteral("\nPC   %1\nPR   %2\nSR   %3\nGBR  %4\nVBR  %5\n")
+    for (unsigned i = 0; i < 8; ++i)
+        text += QStringLiteral("R%1  %2    R%3  %4\n")
+                    .arg(i, 2, 10, QLatin1Char('0'))
+                    .arg(hex32(cpu.r[i]))
+                    .arg(i + 8, 2, 10, QLatin1Char('0'))
+                    .arg(hex32(cpu.r[i + 8]));
+    text += QStringLiteral("\nPC   %1    PR   %2\nSR   %3    GBR  %4\nVBR  %5\n")
                 .arg(hex32(cpu.pc), hex32(cpu.pr), hex32(cpu.sr), hex32(cpu.gbr), hex32(cpu.vbr));
-    text += QStringLiteral("MACH %1\nMACL %2\nSSR  %3\nSPC  %4\n")
+    text += QStringLiteral("MACH %1    MACL %2\nSSR  %3    SPC  %4\n")
                 .arg(hex32(cpu.mach), hex32(cpu.macl), hex32(cpu.ssr), hex32(cpu.spc));
     text += tr("\nInterrupts: %1\nExceptions: %2\nIllegal:    %3\n")
                 .arg(qulonglong(cpu.interrupts))

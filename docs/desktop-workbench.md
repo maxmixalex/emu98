@@ -14,8 +14,9 @@ Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
 can execute its slot), Ctrl+R cold-restarts. Speed targets are 25–400% of the
 experimental model clock, not measured hardware clock speed.
 
-View → Developer workspace shows dockable live register, memory and log
-panels. One aligned instruction breakpoint can be set or cleared in the
+View → Developer workspace arranges live register, memory and log panels to the right,
+keeping the complete calculator keypad accessible at the default window size.
+View → Calculator only restores a compact calculator window. Panels are dockable. One aligned instruction breakpoint can be set or cleared in the
 register panel. Running stops at that address; step advances past a breakpoint
 without deleting it. Memory inspection is explicitly side-effect-free array
 memory, not a complete debugger-side virtual address translation or MMIO view.
