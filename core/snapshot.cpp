@@ -240,8 +240,8 @@ template <class Archive, class Controller>
 void SnapshotCodec::transfer_sd(Archive& a, Controller& s) {
     array(a, s.regs_);
     array(a, s.response_);
-    a(s.source_, s.fifo_offset_, s.fifo_size_, s.pos_, s.block_size_, s.info1_, s.info2_,
-      s.app_, s.ready_, s.selected_, s.sectors_read_);
+    a(s.source_, s.fifo_offset_, s.fifo_size_, s.pos_, s.block_size_, s.info1_, s.info2_, s.app_,
+      s.ready_, s.selected_, s.sectors_read_);
     sequence(a, s.trace_, 1024, [](auto& ar, auto& cmd) { ar(cmd.word, cmd.arg, cmd.app); });
 }
 
@@ -252,8 +252,7 @@ void SnapshotCodec::validate_devices(const Machine& m) {
         const auto& u = *m.usb_;
         require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&
                     (u.stage_ <= 3 || u.stage_ == 5) && (u.speed_ == 0 || u.speed_ == 2) &&
-                    u.config_ <= 255 && (!u.active_ || u.attached_) &&
-                    (u.flags_ & ~0x9808u) == 0,
+                    u.config_ <= 255 && (!u.active_ || u.attached_) && (u.flags_ & ~0x9808u) == 0,
                 "Invalid USB controller state");
         for (const auto& pipe : u.pipes_)
             require((pipe.ctr & ~0x43u) == 0 && pipe.tx.size() <= 2048 && pipe.rx.size() <= 2047,

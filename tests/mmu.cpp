@@ -31,14 +31,12 @@ void standalone() {
     require(mmu.translate(va + 0xffc, false, false, asid, 1) == 0xa8004ffc &&
                 mmu.translate(va + 8, true, false, asid, 1) == 0xa8004008,
             "Page translation and cached hit");
-    require(mmu.translate(0xa8004008, false, false, 0, 1) == 0xa8004008,
-            "Untranslated P2 segment");
+    require(mmu.translate(0xa8004008, false, false, 0, 1) == 0xa8004008, "Untranslated P2 segment");
     fault([&] { mmu.translate(va, false, false, asid + 1, 1); }, va, 0x40, 0x400);
     require(mmu.translate(va, false, true, asid + 1, 0x101) == 0xa8004000,
             "Supervisor ASID bypass");
     require(mmu.read_array(0xf6000500) == (va | asid | 0x300) &&
-                mmu.read_array(0xf7000500) == (pa | 0x174) &&
-                mmu.read_array(0xf7800500) == 0x55,
+                mmu.read_array(0xf7000500) == (pa | 0x174) && mmu.read_array(0xf7800500) == 0x55,
             "Indexed UTLB arrays");
     mmu.write_array(0xf7000500, pa | 0x154, 1);
     fault([&] { mmu.translate(va, true, false, asid, 1); }, va, 0xc0, 0x100);

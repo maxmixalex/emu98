@@ -61,7 +61,7 @@ u32 Sh4Mmu::read_array(u32 address) const {
     const auto& e = entries_[(address >> 8) & 63];
     return address < 0xf7000000   ? e.vpn | ((e.data & 4) << 7) | (e.data & 0x100) | e.asid
            : address < 0xf7800000 ? e.data
-                                 : e.ptea;
+                                  : e.ptea;
 }
 
 void Sh4Mmu::write_array(u32 address, u32 value, u32 mmucr) {

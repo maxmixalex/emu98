@@ -83,12 +83,12 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
         QPushButton[keyRole="execute"] { background: @execute@; }
         QPushButton[keyRole="soft"] { background: @soft@; }
     )qss");
-    constexpr std::array tokens{"body", "edge", "text", "key", "hover", "pressed", "number_text",
-                                "number", "number_pressed", "shift_text", "alpha_text", "power",
-                                "execute", "soft"};
+    constexpr std::array tokens{
+        "body",   "edge",           "text",       "key",        "hover", "pressed", "number_text",
+        "number", "number_pressed", "shift_text", "alpha_text", "power", "execute", "soft"};
     for (const auto* token : tokens)
         skin.stylesheet.replace(QStringLiteral("@%1@").arg(QString::fromLatin1(token)),
-                                 color_field(palette, token));
+                                color_field(palette, token));
     skin.lcd_on = QColor(color_field(palette, "lcd_on")).rgb();
     skin.lcd_off = QColor(color_field(palette, "lcd_off")).rgb();
     skin.lcd_frame = QColor(color_field(palette, "lcd_frame")).rgb();

@@ -165,8 +165,7 @@ void compatibility() {
     require(le32(disconnected, 8) == 3 && usb.fork().save_snapshot() == disconnected,
             "Disconnected USB snapshot");
     usb.load_snapshot(saved);
-    require(!usb.machine().usb() && usb.save_snapshot() == saved,
-            "Restore before USB attachment");
+    require(!usb.machine().usb() && usb.save_snapshot() == saved, "Restore before USB attachment");
     Session attached(make(image, true));
     attached.machine().attach_sd({});
     const auto no_card = attached.save_snapshot();

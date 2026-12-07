@@ -370,8 +370,7 @@ void CalculatorWindow::select_skin(const QString& path) {
             button->setObjectName(QStringLiteral("key-") + entry.key);
             button->setProperty("keyRole", entry.role);
             button->setAccessibleName(entry.key);
-            button->setToolTip(entry.legend.isEmpty() ? entry.key
-                                                      : entry.legend.toHtmlEscaped());
+            button->setToolTip(entry.legend.isEmpty() ? entry.key : entry.legend.toHtmlEscaped());
             button->setFocusPolicy(Qt::NoFocus);
             button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             grid->addWidget(button, entry.row, entry.column);
@@ -394,8 +393,8 @@ void CalculatorWindow::select_skin(const QString& path) {
 }
 
 void CalculatorWindow::choose_skin() {
-    const auto path = QFileDialog::getOpenFileName(this, tr("Open skin"), {},
-                                                   tr("Emu98 skin (*.e98skin)"));
+    const auto path =
+        QFileDialog::getOpenFileName(this, tr("Open skin"), {}, tr("Emu98 skin (*.e98skin)"));
     if (path.isEmpty())
         return;
     try {

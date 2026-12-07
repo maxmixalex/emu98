@@ -42,8 +42,9 @@ void skin_test(CalculatorWindow& window) {
     const auto before_lcd = window.observation().lcd;
     const auto verify_keys = [&] {
         for (const auto& binding : key_bindings(gii_sh4a.id)) {
-            const auto name = QStringLiteral("key-") +
-                              QString::fromLatin1(binding.name.data(), qsizetype(binding.name.size()));
+            const auto name =
+                QStringLiteral("key-") +
+                QString::fromLatin1(binding.name.data(), qsizetype(binding.name.size()));
             require(window.findChildren<QPushButton*>(name).size() == 1, "Unique rendered key");
         }
     };
@@ -93,7 +94,12 @@ void skin_test(CalculatorWindow& window) {
     auto invalid = json;
     invalid.insert(QStringLiteral("groups"), groups);
     rejects(invalid);
-    keys = json.value(QStringLiteral("groups")).toArray().at(0).toObject().value(QStringLiteral("keys")).toArray();
+    keys = json.value(QStringLiteral("groups"))
+               .toArray()
+               .at(0)
+               .toObject()
+               .value(QStringLiteral("keys"))
+               .toArray();
     changed = keys.at(1).toObject();
     changed.insert(QStringLiteral("column"), 0);
     keys.replace(1, changed);
@@ -101,7 +107,12 @@ void skin_test(CalculatorWindow& window) {
     groups.replace(0, group);
     invalid.insert(QStringLiteral("groups"), groups);
     rejects(invalid);
-    keys = json.value(QStringLiteral("groups")).toArray().at(0).toObject().value(QStringLiteral("keys")).toArray();
+    keys = json.value(QStringLiteral("groups"))
+               .toArray()
+               .at(0)
+               .toObject()
+               .value(QStringLiteral("keys"))
+               .toArray();
     keys.removeLast();
     group.insert(QStringLiteral("keys"), keys);
     groups.replace(0, group);
