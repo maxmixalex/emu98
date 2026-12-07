@@ -143,10 +143,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             m.write(0xb4010000, 1, 0);
             m.write(0xb4000000, 1, 7);
             for (unsigned x = 0; x < 16; ++x) {
-                const u8 value = y == 0 || y == 63 ? u8{0xff}
-                                 : x == 0          ? u8{0x80}
-                                 : x == 15         ? u8{1}
-                                 : (y / 8 + x) % 2 == 0 ? u8{0xaa} : u8{0x55};
+                const u8 value = y == 0 || y == 63      ? u8{0xff}
+                                 : x == 0               ? u8{0x80}
+                                 : x == 15              ? u8{1}
+                                 : (y / 8 + x) % 2 == 0 ? u8{0xaa}
+                                                        : u8{0x55};
                 m.write(0xb4010000, 1, value);
             }
         }

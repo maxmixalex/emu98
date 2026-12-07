@@ -646,8 +646,8 @@ void CalculatorWindow::set_running(bool running) {
         measured_rate_ = 0;
     }
     run_action_->setText(running ? tr("Pause") : tr("Run"));
-    run_action_->setIcon(style()->standardIcon(running ? QStyle::SP_MediaPause
-                                                       : QStyle::SP_MediaPlay));
+    run_action_->setIcon(
+        style()->standardIcon(running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     refresh();
 }
 
