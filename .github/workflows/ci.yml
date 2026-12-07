@@ -1,5 +1,5 @@
 name: Native build
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
   qt-linux:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
-      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON
+      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-frontend$" --output-on-failure
 
@@ -28,15 +28,19 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Install Qt 6.8.3 (MSVC x64)
+      - name: Install Qt 6.8.3 binaries and matching QtBase source (MSVC x64)
+        timeout-minutes: 12
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
           archives: qtbase
+          source: true
+          src-archives: qtbase
+          cache: true
       - name: Configure and build
         run: |
-          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON
+          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -85,29 +89,39 @@ jobs:
             & .\emu98-cli.exe --help
             if ($LASTEXITCODE -ne 0) { throw "Packaged CLI launch failed" }
           } finally { Pop-Location }
-      - name: Collect corresponding QtBase source and license notices
+      - name: Collect matching QtBase source and notices from the Qt installer
+        timeout-minutes: 5
         run: |
-          $url = "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz"
-          Invoke-WebRequest -Uri $url -OutFile qtbase-everywhere-src-6.8.3.tar.xz
-          tar -xf qtbase-everywhere-src-6.8.3.tar.xz
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item qtbase-everywhere-src-6.8.3/LICENSES -Destination dist/qt-licenses -Recurse
-          if (!(Test-Path dist/qt-licenses/LGPL-3.0-only.txt)) {
-            if (!(Get-ChildItem dist/qt-licenses -Filter "LGPL-3.0*")) { throw "LGPL license text missing" }
+          $src = Join-Path (Split-Path $env:QT_ROOT_DIR -Parent) "Src/qtbase"
+          if (!(Test-Path "$src/CMakeLists.txt") -or !(Test-Path "$src/LICENSES/LGPL-3.0-only.txt")) {
+            throw "Matching QtBase source was not installed"
           }
-          "QtBase 6.8.3 corresponding source: $url`nAlso available as qtbase-source-6.8.3 in this run." | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
-          $attribution = Get-ChildItem qtbase-everywhere-src-6.8.3 -Filter qt_attribution.json -Recurse
-          foreach ($entry in $attribution) {
-            $relative = $entry.FullName.Substring((Resolve-Path qtbase-everywhere-src-6.8.3).Path.Length + 1)
-            $target = Join-Path "dist/qt-licenses/attributions" $relative
+          Copy-Item "$src/LICENSES" -Destination dist/qt-licenses -Recurse
+          $root = (Resolve-Path $src).Path
+          $files = Get-ChildItem $root -Recurse -File | Where-Object {
+            $_.Name -eq "qt_attribution.json" -or $_.Name -match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE)([._-].*)?$'
+          }
+          foreach ($entry in $files) {
+            $relative = $entry.FullName.Substring($root.Length + 1)
+            $target = Join-Path "dist/qt-licenses/source-notices" $relative
             New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
             Copy-Item $entry.FullName $target
+          }
+          @'
+          QtBase 6.8.3 source, obtained from the Qt online installer by aqtinstall.
+          Matching source is distributed in the qtbase-source-6.8.3 artifact in this run.
+          Upstream release source:
+          https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz
+          '@ | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
+          tar -czf qtbase-source-6.8.3.tar.gz -C (Split-Path $root -Parent) qtbase
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path qtbase-source-6.8.3.tar.gz)) {
+            throw "QtBase source archive creation failed"
           }
       - name: Upload corresponding QtBase source
         uses: actions/upload-artifact@v4
         with:
           name: qtbase-source-6.8.3
-          path: qtbase-everywhere-src-6.8.3.tar.xz
+          path: qtbase-source-6.8.3.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 30

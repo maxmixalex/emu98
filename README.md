@@ -6,7 +6,7 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 ## Windows x64 preview
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.1-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source is a separate artifact in the same run.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.1-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
 ## Code quality
 
