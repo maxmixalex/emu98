@@ -90,20 +90,20 @@ void arithmetic() {
         u32 left, right, initial_t, result, final_t;
     };
     constexpr Case cases[] = {
-        {0x301e, 0xffffffff, 0, 1, 0, 1},          // ADDC
+        {0x301e, 0xffffffff, 0, 1, 0, 1}, // ADDC
         {0x301e, 7, 5, 0, 12, 0},
-        {0x301a, 0, 0, 1, 0xffffffff, 1},          // SUBC
+        {0x301a, 0, 0, 1, 0xffffffff, 1}, // SUBC
         {0x301a, 7, 5, 1, 1, 0},
         {0x301f, 0x7fffffff, 1, 0, 0x80000000, 1}, // ADDV
         {0x301f, 0xffffffff, 1, 1, 0, 0},
         {0x301b, 0x80000000, 1, 0, 0x7fffffff, 1}, // SUBV
         {0x301b, 0, 1, 1, 0xffffffff, 0},
-        {0x3012, 0xffffffff, 1, 0, 0xffffffff, 1}, // CMP/HS
-        {0x3013, 0xffffffff, 1, 1, 0xffffffff, 0}, // CMP/GE
-        {0x3010, 123, 123, 0, 123, 1},             // CMP/EQ
+        {0x3012, 0xffffffff, 1, 0, 0xffffffff, 1},          // CMP/HS
+        {0x3013, 0xffffffff, 1, 1, 0xffffffff, 0},          // CMP/GE
+        {0x3010, 123, 123, 0, 123, 1},                      // CMP/EQ
         {0x201c, 0x11223344, 0x11225566, 0, 0x11223344, 1}, // CMP/STR
         {0x201c, 0x11223344, 0xaabbccdd, 1, 0x11223344, 0},
-        {0x601a, 0, 0, 0, 0, 0},                  // NEGC
+        {0x601a, 0, 0, 0, 0, 0}, // NEGC
         {0x601a, 0, 0, 1, 0xffffffff, 1},
     };
     for (const auto& test : cases) {
@@ -112,8 +112,8 @@ void arithmetic() {
         f.cpu.r[1] = test.right;
         f.cpu.sr |= test.initial_t;
         f.op(test.op);
-        require(f.cpu.r[0] == test.result && (f.cpu.sr & T) == test.final_t &&
-                    f.cpu.pc == 2 && f.cpu.cycles == 1 && !f.cpu.illegal,
+        require(f.cpu.r[0] == test.result && (f.cpu.sr & T) == test.final_t && f.cpu.pc == 2 &&
+                    f.cpu.cycles == 1 && !f.cpu.illegal,
                 "Integer arithmetic and flags");
     }
     f.reset();

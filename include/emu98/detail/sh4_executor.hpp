@@ -42,7 +42,8 @@ template <class Port> void Sh4Executor<Port>::exception(u32 code, u32 at, u32 ve
 }
 template <class Port> void Sh4Executor<Port>::illegal(u16) {
     ++cpu.illegal;
-    exception(pipeline_.in_slot ? 0x1a0 : 0x180, pipeline_.in_slot ? pipeline_.slot_pc : cpu.pc - 2);
+    exception(pipeline_.in_slot ? 0x1a0 : 0x180,
+              pipeline_.in_slot ? pipeline_.slot_pc : cpu.pc - 2);
 }
 template <class Port> void Sh4Executor<Port>::branch(u32 target) {
     const u32 at = cpu.pc - 2;
@@ -319,7 +320,8 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op) {
             cpu.macl = (r[n] & 65535) * (r[m] & 65535);
             return;
         case 15:
-            cpu.macl = u32(detail::signed32(detail::sx16(r[n])) * detail::signed32(detail::sx16(r[m])));
+            cpu.macl =
+                u32(detail::signed32(detail::sx16(r[n])) * detail::signed32(detail::sx16(r[m])));
             return;
         default:
             break;

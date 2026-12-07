@@ -38,8 +38,9 @@ void concurrent_clients(const std::vector<u8>& rom) {
         while (!stop.stop_requested()) {
             const auto observation = runtime.observation();
             if (!observation.loaded || observation.cpu.cycles < previous ||
-                observation.cpu.r[0] != (observation.cpu.cycles == 0 ? 0u :
-                                         observation.cpu.cycles == 1 ? 2u : 5u))
+                observation.cpu.r[0] != (observation.cpu.cycles == 0   ? 0u
+                                         : observation.cpu.cycles == 1 ? 2u
+                                                                       : 5u))
                 failed = true;
             previous = observation.cpu.cycles;
             ++reads;
