@@ -1,0 +1,82 @@
+# Pixel-exact baseline for RDSTAR_3_2_05.BIN only.
+status
+wait 25000000
+frame 00-menu.raw
+status
+tap EXE
+wait 12000000
+tap 2
+wait 12000000
+tap +
+wait 12000000
+tap 3
+wait 12000000
+tap EXE
+wait 12000000
+frame 05-result.raw
+status
+tap MENU
+wait 12000000
+tap DOWN
+wait 12000000
+tap DOWN
+wait 12000000
+tap DOWN
+wait 12000000
+tap RIGHT
+wait 12000000
+tap EXE
+wait 12000000
+tap MENU
+wait 12000000
+tap RIGHT
+wait 12000000
+tap RIGHT
+wait 12000000
+tap EXE
+wait 12000000
+frame 15-system.raw
+status
+tap F4
+wait 12000000
+frame 16-version.raw
+status
+tap EXIT
+wait 12000000
+tap F3
+wait 12000000
+frame 18-lang.raw
+status
+tap EXIT
+wait 12000000
+tap MENU
+wait 12000000
+tap DOWN
+wait 12000000
+tap LEFT
+wait 12000000
+tap LEFT
+wait 12000000
+tap LEFT
+wait 12000000
+tap EXE
+wait 12000000
+tap F2
+wait 12000000
+frame 26-storage.raw
+status
+tap EXIT
+wait 12000000
+tap MENU
+wait 12000000
+tap LEFT
+wait 12000000
+tap LEFT
+wait 12000000
+tap DOWN
+wait 12000000
+tap EXE
+wait 12000000
+wait 120000000
+frame 33-roadstar.raw
+status

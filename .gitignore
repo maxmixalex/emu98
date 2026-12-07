@@ -1,0 +1,14 @@
+/build*/
+/.cache/
+*.bin
+*.BIN
+*.rom
+*.ROM
+*.fls
+*.raw
+*.pbm
+*.g1a
+*.G1A
+*.g1m
+*.G1M
+__pycache__/
