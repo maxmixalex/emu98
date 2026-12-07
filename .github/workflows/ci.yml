@@ -22,3 +22,99 @@ jobs:
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-frontend$" --output-on-failure
+
+  qt-windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6.8.3 (MSVC x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          archives: qtbase
+      - name: Configure and build
+        run: |
+          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-qt --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run tests
+        run: |
+          if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
+          ctest --test-dir build-qt -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage portable preview
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE -Destination dist
+          Copy-Item licenses -Destination dist/licenses -Recurse
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/platforms/qwindows.dll)) { throw "Missing Windows platform plugin" }
+          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
+          "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
+          @'
+          Emu98 0.1-dev Windows x64 preview
+          Extract all files into one directory. Run emu98-qt.exe and choose your own
+          full 4 MiB SH7305 flash backup. No ROM is supplied. The original is read-only.
+          emu98-cli.exe is the headless frontend; use --help and see README.md.
+          If the Microsoft Visual C++ runtime is missing, install the official x64
+          redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe
+          This is an unsigned development build, not a formal release.
+          Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs
+          with compatible modified versions; reverse engineering for debugging those
+          modifications is permitted. Qt license texts and source information are in
+          qt-licenses/. The corresponding QtBase source archive is provided as a
+          separate qtbase-source-6.8.3 artifact in the same workflow run.
+          '@ | Set-Content -Encoding utf8 dist/START-HERE.txt
+          "Commit: ${{ github.sha }}`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
+      - name: Test deployed executables without Qt SDK on PATH
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          Push-Location dist
+          try {
+            $env:QT_QPA_PLATFORM = "offscreen"
+            & .\emu98-qt.exe --self-test
+            if ($LASTEXITCODE -ne 0) { throw "Packaged offscreen Qt test failed" }
+            $env:QT_QPA_PLATFORM = "windows"
+            & .\emu98-qt.exe --self-test
+            if ($LASTEXITCODE -ne 0) { throw "Packaged native Windows Qt test failed" }
+            & .\emu98-cli.exe --help
+            if ($LASTEXITCODE -ne 0) { throw "Packaged CLI launch failed" }
+          } finally { Pop-Location }
+      - name: Collect corresponding QtBase source and license notices
+        run: |
+          $url = "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz"
+          Invoke-WebRequest -Uri $url -OutFile qtbase-everywhere-src-6.8.3.tar.xz
+          tar -xf qtbase-everywhere-src-6.8.3.tar.xz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item qtbase-everywhere-src-6.8.3/LICENSES -Destination dist/qt-licenses -Recurse
+          if (!(Test-Path dist/qt-licenses/LGPL-3.0-only.txt)) {
+            if (!(Get-ChildItem dist/qt-licenses -Filter "LGPL-3.0*")) { throw "LGPL license text missing" }
+          }
+          "QtBase 6.8.3 corresponding source: $url`nAlso available as qtbase-source-6.8.3 in this run." | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
+          $attribution = Get-ChildItem qtbase-everywhere-src-6.8.3 -Filter qt_attribution.json -Recurse
+          foreach ($entry in $attribution) {
+            $relative = $entry.FullName.Substring((Resolve-Path qtbase-everywhere-src-6.8.3).Path.Length + 1)
+            $target = Join-Path "dist/qt-licenses/attributions" $relative
+            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+            Copy-Item $entry.FullName $target
+          }
+      - name: Upload corresponding QtBase source
+        uses: actions/upload-artifact@v4
+        with:
+          name: qtbase-source-6.8.3
+          path: qtbase-everywhere-src-6.8.3.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Upload Windows x64 portable preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: Emu98-0.1-dev-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

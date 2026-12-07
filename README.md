@@ -4,6 +4,10 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 **Status: 0.1-dev, recovery and downstream integration checkpoint — not a complete 0.1 release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
+## Windows x64 preview
+
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.1-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source is a separate artifact in the same run.
+
 ## Build
 
 C++20 and CMake 3.20+; Qt 6 Widgets is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
@@ -14,7 +18,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux Qt CI builds the desktop frontend and executes a synthetic offscreen display/key smoke test; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
+Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux and Windows Qt CI build the desktop frontend and execute a synthetic offscreen display/key smoke test; Windows additionally tests the deployed binaries with the native Windows platform plugin and without the Qt SDK on PATH; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
 
 ## Run
 
