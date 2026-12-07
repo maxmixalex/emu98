@@ -34,5 +34,23 @@ void UsbHost::put(const std::string& path,std::span<const u8> data){require_acti
 std::vector<u8> UsbHost::get(const std::string& path){require_active();auto [dir,name]=path_parts(path);try{send(storage_cmd(0x44,dir,name));expect(6);send(p7(3,0));auto b=frame();type(b,1,0x45);auto p=decode(b);auto meta=metadata(p);if(meta.directory!=dir||meta.name!=name||!meta.size||meta.size>file_limit)throw Fault("unexpected Protocol 7 file metadata");send(p7(6,0));Bytes out;u32 total=0;for(u32 seq=1;;++seq){b=frame();type(b,2,0x45);p=decode(b);if(p.size()<9||p.size()>264)throw Fault("invalid Protocol 7 data length");auto count=parsehex(std::span<const u8>(p).first(4)),index=parsehex(std::span<const u8>(p).subspan(4,4));if(seq==1)total=count;if(!count||count!=total||count>meta.size||seq>count||index!=seq||out.size()+p.size()-8>meta.size)throw Fault("invalid Protocol 7 packet sequence");out.insert(out.end(),p.begin()+8,p.end());send(p7(6,0));if(seq==total)break;}if(out.size()!=meta.size)throw Fault("Protocol 7 total size mismatch");expect(3);return out;}catch(...){u_.active_=false;throw;}}
 std::vector<UsbEntry> UsbHost::list(){require_active();try{send(storage_cmd(0x4d,"",""));expect(6);send(p7(3,0));std::vector<UsbEntry> result;std::set<std::pair<std::string,std::string>> seen;for(unsigned i=0;i<4096;++i){auto b=frame();if(b==p7(3,0))return result;type(b,1,0x4e);auto entry=metadata(decode(b));if(!seen.emplace(entry.directory,entry.name).second)throw Fault("duplicate Protocol 7 listing entry");result.push_back(std::move(entry));send(p7(6,0));}throw Fault("Protocol 7 listing exceeds bound");}catch(...){u_.active_=false;throw;}}
 u32 UsbHost::free_bytes(){require_active();try{send(storage_cmd(0x4b,"",""));expect(6);send(p7(3,0));auto b=frame();type(b,1,0x4c);auto entry=metadata(decode(b));if(!entry.name.empty()||!entry.directory.empty())throw Fault("invalid capacity metadata");send(p7(6,0));expect(3);return entry.size;}catch(...){u_.active_=false;throw;}}
+std::string UsbHost::recovery_protocol() {
+    require_active();
+    try {
+        send(p7(1, 1));
+        auto reply = frame();
+        type(reply, 6, 2);
+        // This Bootcode returns a fixed 164-byte EACK body, including
+        // the protocol version at offset 128. Do not print the body.
+        if (reply.size() != 174 || reply[3] != '1' ||
+            parsehex(std::span<const u8>(reply).subspan(4, 4)) != 164)
+            throw Fault("unexpected Bootcode information framing");
+        auto version = text(std::span<const u8>(reply).subspan(136, 4));
+        if (version != "7.00") throw Fault("unsupported Bootcode protocol version");
+        send(p7(6, 0));
+        run(1'000'000);
+        return version;
+    } catch (...) { u_.active_ = false; throw; }
+}
 void UsbHost::end(){require_active();u_.active_=false;send(p7(0x18,0),0);if(frame(100)!=p7(6,0))throw Fault("invalid Protocol 7 termination acknowledgement");}
 }

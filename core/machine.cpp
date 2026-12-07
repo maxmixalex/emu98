@@ -29,6 +29,14 @@ Machine::Machine(std::span<const u8> rom,bool strict,std::optional<NorProfile> n
     if(nor)timed_nor_.emplace(std::move(*nor));
     cpu.pc=profile.reset_pc;ipr_[1]=0xc000;ipr_[5]=0xd000;ipr_[10]=0x8000;regs_[0xa4150000]=0x0f011112;
 }
+std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image,
+                                                bool strict, NorProfile nor) {
+    constexpr std::string_view boot_digest =
+        "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837";
+    if (image.size() != gii_sh4a.flash_bytes || sha256(image.first(0x10000)) != boot_digest)
+        throw Fault("recovery requires the validated intact SH4A Bootcode fingerprint");
+    return std::unique_ptr<Machine>(new Machine(image, strict, std::move(nor), true));
+}
 u32 Machine::reg(u32 a,u32 fallback)const{auto i=regs_.find(a);return i==regs_.end()?fallback:i->second;}
 u32 Machine::translate(u32 a,bool write){
     if(!mmu_at_||!(a<0x80000000||(a>=0xc0000000&&a<0xe0000000)))return a;

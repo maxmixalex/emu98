@@ -24,11 +24,12 @@ u32 Machine::call_storage_os(u32 syscall,std::initializer_list<u32> args){
     if(after.illegal!=saved.illegal||mmu_at_)throw Fault("native Bfile call escaped expected context");
     return result;
 }
-std::vector<u8> Machine::stage_files(std::span<const u8> image,std::span<const StorageFile> files,NorProfile nor){
+std::vector<u8> Machine::stage_files(std::span<const u8> image,std::span<const StorageFile> files,NorProfile nor,std::size_t max_g1a_size){
+    if(max_g1a_size<128*1024||max_g1a_size>768*1024)throw Fault("invalid G1A research size limit");
     if(image.size()!=gii_sh4a.flash_bytes||sha256(image.subspan(0x10000,0x240000))!=os_digest)throw Fault("native import requires the validated CASIOWIN 2.05 OS fingerprint");
     if(files.empty()||files.size()>16)throw Fault("native import accepts 1..16 files");
     std::set<std::string> seen;constexpr std::array<u8,14> magic={'U','S','B','P','o','w','e','r',0xf3,0,0x10,0,0x10,0};
-    for(const auto& f:files){auto n=upper(f.name);if(!valid_name(n)||!seen.insert(n).second||f.data.empty()||f.data.size()>128*1024)throw Fault("invalid/duplicate native storage file: "+f.name);if(n.ends_with(".G1A")){if(f.data.size()<0x310||~be32(f.data,0x10)!=f.data.size())throw Fault("invalid G1A size");for(unsigned i=0;i<magic.size();++i)if(u8(~f.data[i])!=magic[i])throw Fault("invalid G1A signature");}}
+    for(const auto& f:files){auto n=upper(f.name);if(!valid_name(n)||!seen.insert(n).second||f.data.empty()||f.data.size()>(n.ends_with(".G1A")?max_g1a_size:128*1024))throw Fault("invalid/duplicate native storage file: "+f.name);if(n.ends_with(".G1A")){if(f.data.size()<0x310||~be32(f.data,0x10)!=f.data.size())throw Fault("invalid G1A size");for(unsigned i=0;i<magic.size();++i)if(u8(~f.data[i])!=magic[i])throw Fault("invalid G1A signature");}}
     Machine m(image,false,std::move(nor));m.run(25'000'000);
     if(!m.pending_.empty()||!m.cpu.sleeping||m.cpu.pc!=0x80010c3c)throw Fault("native staging did not reach a quiescent main menu");
     auto call=[&](u32 n,std::initializer_list<u32> a){try{return m.call_storage_os(n,a);}catch(const std::exception& e){throw Fault("native Bfile syscall "+std::to_string(n)+": "+e.what());}};

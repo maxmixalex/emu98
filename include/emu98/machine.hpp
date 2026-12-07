@@ -36,10 +36,15 @@ struct TlbEntry {u32 vpn=0, asid=0, data=0, ptea=0;};
 class Machine {
 public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio=false, std::optional<NorProfile> nor=std::nullopt);
+    // Explicit recovery entry for an image with the known intact Bootcode but
+    // a potentially corrupt OS. Does not alter the image or bypass guest boot.
+    static std::unique_ptr<Machine> open_recovery(std::span<const u8> image,
+        bool strict_mmio=false, NorProfile nor={});
     std::unique_ptr<Machine> cold_restart(std::optional<CutOutcome> cut=std::nullopt);
     std::optional<NorStatus> nor_status() const;
     void attach_sd(std::span<const u8> image);
-    static std::vector<u8> stage_files(std::span<const u8> image,std::span<const StorageFile> files,NorProfile nor={});
+    static std::vector<u8> stage_files(std::span<const u8> image,std::span<const StorageFile> files,NorProfile nor={},
+        std::size_t max_g1a_size=128*1024);
     const SdController* sd() const {return sd_.get();}
     void enable_usb();
     void enable_gpio_keys() {gpio_keys_=true;}

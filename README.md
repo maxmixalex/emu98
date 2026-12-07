@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.1-dev, storage and I/O migration checkpoint — not a complete 0.1 release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.1-dev, recovery and downstream integration checkpoint — not a complete 0.1 release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Build
 
@@ -14,7 +14,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed. The previous headless checkpoint passed Linux, Windows and macOS CI. Qt compile CI is configured for Linux; interactive GUI behavior is not yet verified. On multi-config generators binaries are usually under `build/Release/`.
+Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets is installed. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux Qt CI builds the desktop frontend and executes a synthetic offscreen display/key smoke test; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
 
 ## Run
 
@@ -50,7 +50,7 @@ shot result.pbm
 
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
-For the tested OS fingerprint, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files using native Bfile services in a disposable machine. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. This is a host-assisted native Bfile path, distinct from the guest USB path.
+For the tested OS fingerprint, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files using native Bfile services in a disposable machine. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit. This is a host-assisted native Bfile path, distinct from the guest USB path.
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -
@@ -77,14 +77,14 @@ wait 20000000
 flash-save staged.bin
 ```
 
-Existing guest files are not overwritten; protocol failure invalidates the session. This is a virtual transport, not a physical USB connection. `gpio-keys` selects the optional bootcode GPIO contact model, and `audit-boot-fetches` tracks instruction fetches outside bootcode. Both are opt-in replay commands. `--sd IMAGE` attaches a read-only 32 MiB SDSC image; `--sd-empty` models no card. Both require timed NOR mode. Native FAT mounting is not established.
+Existing guest files are not overwritten; protocol failure invalidates the session. This is a virtual transport, not a physical USB connection. `gpio-keys` selects the optional bootcode GPIO contact model, and `audit-boot-fetches` tracks instruction fetches outside bootcode. Both are opt-in replay commands. To inspect a damaged OS image with the known intact Bootcode, use `--recovery` (timed NOR is enabled and a validated Bootcode fingerprint is required). The `usb-recovery-info` replay command performs the read-only Bootcode information exchange and emits only the protocol version. The ordinary image loader remains unchanged. Recovery entry and information exchange are not a full OS updater or a guarantee of physical recovery. `--sd IMAGE` attaches a read-only 32 MiB SDSC image; `--sd-empty` models no card. Both require timed NOR mode. Native FAT mounting is not established.
 
 ## Layout
 
 - `include/emu98/` — machine interface and state, independent of frontends
 - `core/` — interpreter, memory bus, peripherals, NOR, SDHI, USB device/host and native Bfile staging
 - `frontend/cli/` — deterministic replay, JSON observations, screenshots, breakpoints
-- `frontend/qt/` — initial Qt 6 calculator display and keys
+- `frontend/qt/` — Qt 6 calculator display, input, pause/restart and copy/screenshot export
 - `tests/` — synthetic tests and opt-in owned-ROM regression
 
 Run the image-specific legacy differential test separately:
@@ -103,7 +103,7 @@ cmake --build build-rom --config Release
 ctest --test-dir build-rom -C Release --output-on-failure
 ```
 
-Four synthetic tests run without a ROM; the fifth test covers native Bfile/USB, cold persistence, G1A execution and bootcode recovery. Never submit the ROM or its directory contents to CI or Git.
+Four synthetic core tests run without a ROM; two opt-in native tests cover Bfile/USB, cold persistence, G1A execution and the intact/damaged/erased OS recovery matrix. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
 
 This is a particular historical development image, not a claim of general compatibility across all OS builds or calculators.
 

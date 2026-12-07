@@ -45,7 +45,11 @@ private:
 class UsbHost {
 public:
     UsbHost(Machine& machine,UsbController& controller):m_(machine),u_(controller){}
-    void enumerate();void end();void mkdir(const std::string& name);
+    void enumerate();
+    // Read-only Bootcode information exchange. Returns protocol version only;
+    // device identifiers and user fields are deliberately not exported.
+    std::string recovery_protocol();
+    void end();void mkdir(const std::string& name);
     void put(const std::string& name,std::span<const std::uint8_t> data);
     std::vector<std::uint8_t> get(const std::string& name);
     std::vector<UsbEntry> list();std::uint32_t free_bytes();
