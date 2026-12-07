@@ -272,11 +272,11 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         if (cmd == 0x30) {
             erase_sector_ = a & ~(profile.sector_bytes - 1);
             if (u64(erase_sector_) + profile.sector_bytes <= flash_.size()) {
-                std::fill_n(flash_.begin() + erase_sector_, profile.sector_bytes, 0xff);
+                std::fill_n(flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
                 erase_reads_ = 4;
             }
         } else if (off == 0xaaa && cmd == 0x10)
-            std::fill(flash_.begin(), flash_.end(), 0xff);
+            std::fill(flash_.begin(), flash_.end(), u8{0xff});
         nor_ = Nor::idle;
         break;
     case Nor::buffer_count:
@@ -337,7 +337,11 @@ void Machine::key(std::string_view name, std::string_view action) {
     std::string k(name);
     for (auto& c : k)
         c = char(std::toupper(static_cast<unsigned char>(c)));
-    static const std::map<std::string, u8> map = {
+    struct KeyBinding {
+        std::string_view name;
+        u8 code;
+    };
+    static constexpr KeyBinding map[] = {
         {"EXE", 0x15},   {"EXIT", 0x74},   {"MENU", 0x84},  {"SHIFT", 0x81}, {"ALPHA", 0x71},
         {"OPTN", 0x82},  {"VARS", 0x83},   {"AC/ON", 7},    {"DEL", 0x44},   {"UP", 0x86},
         {"DOWN", 0x75},  {"LEFT", 0x85},   {"RIGHT", 0x76}, {"F1", 0x91},    {"F2", 0x92},
@@ -368,10 +372,10 @@ void Machine::key(std::string_view name, std::string_view action) {
         dirty_ = true;
         return;
     }
-    auto it = map.find(k);
-    if (it == map.end())
+    const auto it = std::ranges::find(map, k, &KeyBinding::name);
+    if (it == std::end(map))
         throw Fault("unknown key: " + k);
-    u8 code = it->second;
+    const u8 code = it->code;
     if (action == "tap")
         tap_queue_.push_back(code);
     else if (action == "down") {

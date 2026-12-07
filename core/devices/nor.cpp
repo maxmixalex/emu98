@@ -118,7 +118,7 @@ void TimedNor::advance(std::span<u8> b, u64 now) {
     const auto op = *op_;
     op_.reset();
     if (op.erase) {
-        std::fill_n(b.begin() + op.address, op.size, 0xff);
+        std::fill_n(b.begin() + op.address, op.size, u8{0xff});
         ++erases_;
     } else {
         program(b, op.address, op.value);
@@ -250,12 +250,12 @@ void TimedNor::cut(std::span<u8> b, u64 now, CutOutcome outcome) {
         auto op = *op_;
         if (outcome == CutOutcome::complete) {
             if (op.erase)
-                std::fill_n(b.begin() + op.address, op.size, 0xff);
+                std::fill_n(b.begin() + op.address, op.size, u8{0xff});
             else
                 program(b, op.address, op.value);
         } else if (outcome == CutOutcome::partial) {
             if (op.erase)
-                std::fill_n(b.begin() + op.address, op.size / 2, 0xff);
+                std::fill_n(b.begin() + op.address, op.size / 2, u8{0xff});
             else {
                 u32 old = array_read(b, op.address, 2), changed = old & ~op.value, mask = 0;
                 unsigned count = 0;

@@ -95,7 +95,7 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
             f.data.size() > (n.ends_with(".G1A") ? max_g1a_size : 128 * 1024))
             throw Fault("invalid/duplicate native storage file: " + f.name);
         if (n.ends_with(".G1A")) {
-            if (f.data.size() < 0x310 || ~be32(f.data, 0x10) != f.data.size())
+            if (f.data.size() < 0x310 || (be32(f.data, 0x10) ^ 0xffffffffu) != f.data.size())
                 throw Fault("invalid G1A size");
             for (unsigned i = 0; i < magic.size(); ++i)
                 if (u8(~f.data[i]) != magic[i])

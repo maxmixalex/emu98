@@ -325,7 +325,7 @@ void UsbController::bulk_out(u8 endpoint, std::span<const u8> data) {
         throw Fault("USB not configured");
     for (unsigned i = 1; i < pipes_.size(); ++i) {
         auto& p = pipes_[i];
-        if ((p.cfg & 0xc01f) != (0x4000u | (endpoint & 15)))
+        if ((p.cfg & 0xc01fu) != (0x4000u | (endpoint & 15u)))
             continue;
         if ((p.ctr & 3) >= 2)
             throw Fault("USB STALL OUT");

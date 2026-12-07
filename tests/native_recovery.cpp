@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         auto base = load(argv[1]);
         verify(base, "intact");
         auto damaged = base;
-        std::fill_n(damaged.begin() + 0x10000, 8, 0xff);
+        std::fill_n(damaged.begin() + 0x10000, 8, u8{0xff});
         bool rejected = false;
         try {
             Machine normal(damaged);
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
         }
         check(rejected, "normal constructor must still reject invalid OS signature");
         verify(damaged, "missing OS signature");
-        std::fill(damaged.begin() + 0x10000, damaged.begin() + 0x250000, 0xff);
+        std::fill(damaged.begin() + 0x10000, damaged.begin() + 0x250000, u8{0xff});
         verify(damaged, "whole OS erased");
         damaged[0] ^= 1;
         rejected = false;

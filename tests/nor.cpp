@@ -81,7 +81,7 @@ int main() {
         }
         // An erased OS signature must not prevent an in-memory power-cut restart.
         auto damaged = fixture();
-        std::fill_n(damaged.begin() + 0x10000, 0x10000, 0);
+        std::fill_n(damaged.begin() + 0x10000, 0x10000, u8{0});
         std::copy_n("CASIOWIN", 8, damaged.begin() + 0x10000);
         Machine d(damaged, false, profile);
         loop(d);
@@ -115,7 +115,7 @@ int main() {
         set(0x2c, 1);
         set(0x2d, 63);
         set(0x30, 1);
-        id.autoselect = {{0, 1}, {1, 0x1234}, {2, 1}};
+        id.autoselect = {{0, u16{1}}, {1, u16{0x1234}}, {2, u16{1}}};
         id.protected_sectors = {0};
         profile.identification = id;
         Machine q(rom, false, profile);
