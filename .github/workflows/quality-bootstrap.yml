@@ -27,7 +27,7 @@ jobs:
         run: |
           python - <<'PY'
           import base64, hashlib, json, pathlib, subprocess, textwrap
-          paths = subprocess.check_output(["git", "diff", "--name-only", "-z"]).decode().split("\\0")
+          paths = subprocess.check_output(["git", "diff", "--name-only", "-z"]).decode().split(chr(0))
           records = [{"path":p,"content":pathlib.Path(p).read_text(encoding="utf-8")} for p in paths if p.endswith((".cpp",".hpp",".py"))]
           data = json.dumps(records, ensure_ascii=True).encode()
           pathlib.Path("format-candidate.json").write_bytes(data)
