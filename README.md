@@ -2,11 +2,11 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.1-dev, recovery and downstream integration checkpoint — not a complete 0.1 release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2-dev, desktop workbench checkpoint — not a release.** Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Windows x64 preview
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.1-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2-dev-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). Builds are unsigned previews, not releases. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
 ## Code quality
 
@@ -24,6 +24,10 @@ mypy
 ```
 
 Use `cmake --build build-quality --target format` to apply the formatter locally. CI also runs instrumented core tests. The exact-ROM tests remain opt-in and must run locally; never upload private firmware to CI. The strict native job requires Qt 6 development headers to include the desktop frontend in analysis.
+
+## Desktop Workbench
+
+See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, independent windows, persistent preferences, debugger docks, file staging and execution controls. Full state snapshots and new machine profiles are separate milestones.
 
 ## Build
 

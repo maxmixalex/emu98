@@ -1,0 +1,1064 @@
+#include "workbench.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QTextDocument>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <QWidget>
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <utility>
+
+namespace emu98::desktop {
+namespace {
+constexpr QRgb lcd_on = qRgb(22, 30, 22);
+constexpr QRgb lcd_off = qRgb(211, 220, 196);
+
+QString hex32(u32 value) {
+    return QStringLiteral("%1").arg(qulonglong(value), 8, 16, QLatin1Char('0')).toUpper();
+}
+
+QString hex8(u8 value) {
+    return QStringLiteral("%1").arg(unsigned(value), 2, 16, QLatin1Char('0')).toUpper();
+}
+
+u32 parse_address(QString text) {
+    text = text.trimmed();
+    if (text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive))
+        text.remove(0, 2);
+    bool ok = false;
+    const auto value = text.toULongLong(&ok, 16);
+    if (!ok || text.isEmpty() || text.startsWith(QLatin1Char('-')) ||
+        text.startsWith(QLatin1Char('+')) || value > std::numeric_limits<u32>::max())
+        throw Fault("Enter a 32-bit hexadecimal address");
+    return u32(value);
+}
+
+std::vector<u8> load_bytes(const QString& path, qint64 maximum, bool exact = false) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > maximum ||
+        (exact && file.size() != maximum))
+        throw Fault("Invalid or unreadable input file");
+    const auto size = file.size();
+    const auto bytes = file.read(size);
+    if (bytes.size() != size || !file.atEnd())
+        throw Fault("Input file changed or could not be read completely");
+    const auto* start = reinterpret_cast<const u8*>(bytes.constData());
+    return {start, start + bytes.size()};
+}
+
+void write_new(const QString& path, std::span<const u8> bytes) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        throw Fault("Cannot create output (existing files are never overwritten)");
+    if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
+            qint64(bytes.size()) ||
+        !file.flush()) {
+        file.close();
+        file.remove();
+        throw Fault("Output write failed");
+    }
+}
+
+std::string key_for(QKeyEvent& event) {
+    switch (event.key()) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return "EXE";
+    case Qt::Key_Escape:
+        return "EXIT";
+    case Qt::Key_Backspace:
+    case Qt::Key_Delete:
+        return "DEL";
+    case Qt::Key_Home:
+        return "MENU";
+    case Qt::Key_End:
+        return "AC/ON";
+    case Qt::Key_Left:
+        return "LEFT";
+    case Qt::Key_Right:
+        return "RIGHT";
+    case Qt::Key_Up:
+        return "UP";
+    case Qt::Key_Down:
+        return "DOWN";
+    case Qt::Key_F7:
+        return "SHIFT";
+    case Qt::Key_F8:
+        return "ALPHA";
+    case Qt::Key_F9:
+        return "OPTN";
+    default:
+        break;
+    }
+    if (event.key() >= Qt::Key_F1 && event.key() <= Qt::Key_F6)
+        return "F" + std::to_string(event.key() - Qt::Key_F1 + 1);
+    const auto text = event.text().toLatin1();
+    if (text.size() == 1 &&
+        std::string_view("0123456789.+-*/^(),").find(text[0]) != std::string_view::npos)
+        return std::string(1, text[0]);
+    return {};
+}
+
+QPlainTextEdit* readout(QWidget* parent, const QString& name) {
+    auto* widget = new QPlainTextEdit(parent);
+    widget->setObjectName(name);
+    widget->setReadOnly(true);
+    widget->setLineWrapMode(QPlainTextEdit::NoWrap);
+    widget->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    return widget;
+}
+
+void update_text(QPlainTextEdit* edit, const QString& text) {
+    if (edit->toPlainText() != text) {
+        auto cursor = edit->textCursor();
+        const int position = cursor.position();
+        edit->setPlainText(text);
+        cursor = edit->textCursor();
+        cursor.setPosition(std::min(position, int(text.size())));
+        edit->setTextCursor(cursor);
+    }
+}
+
+class WaitCursor {
+  public:
+    WaitCursor() {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+    }
+    ~WaitCursor() {
+        QApplication::restoreOverrideCursor();
+    }
+};
+} // namespace
+
+std::unique_ptr<Machine> open_image(const QString& path) {
+    return std::make_unique<Machine>(load_bytes(path, gii_sh4a.flash_bytes, true));
+}
+
+class Screen final : public QWidget {
+  public:
+    explicit Screen(QWidget* parent = nullptr)
+        : QWidget(parent), image_(128, 64, QImage::Format_RGB32) {
+        setMinimumSize(256, 128);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        image_.fill(lcd_off);
+        setAccessibleName(tr("Calculator LCD"));
+    }
+
+    void present(std::span<const u8, 1024> frame) {
+        if (std::equal(frame.begin(), frame.end(), previous_.begin()))
+            return;
+        std::copy(frame.begin(), frame.end(), previous_.begin());
+        redraw();
+    }
+
+    void set_mono(bool mono) {
+        mono_ = mono;
+        redraw();
+    }
+
+    bool mono() const noexcept {
+        return mono_;
+    }
+
+    const QImage& image() const {
+        return image_;
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(25, 31, 35));
+        const int scale = std::max(1, std::min(width() / 128, height() / 64));
+        const QSize size(128 * scale, 64 * scale);
+        const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
+                           size);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+        painter.drawImage(target, image_);
+    }
+
+  private:
+    QImage image_;
+    std::array<u8, 1024> previous_{};
+    bool mono_ = false;
+
+    void redraw() {
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 128; ++x) {
+                const bool pixel =
+                    (previous_[std::size_t(y * 16 + x / 8)] & (128u >> (x % 8))) != 0;
+                image_.setPixel(x, y, mono_ ? (pixel ? qRgb(0, 0, 0) : qRgb(255, 255, 255))
+                                           : (pixel ? lcd_on : lcd_off));
+            }
+        update();
+    }
+};
+
+CalculatorWindow::CalculatorWindow(std::unique_ptr<Machine> machine, const QString& source,
+                                   bool test_mode)
+    : source_(source), test_mode_(test_mode) {
+    if (machine)
+        session_.replace(std::move(machine));
+    setObjectName(QStringLiteral("emu98-workbench"));
+    build_calculator();
+    build_actions();
+    build_docks();
+    timer_.setTimerType(Qt::PreciseTimer);
+    connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
+        if (old && old != now && isAncestorOf(old) && !held_.empty())
+            release_inputs();
+    });
+    resize(470, 730);
+    if (!test_mode_)
+        restore_preferences();
+    set_running(false);
+    update_actions();
+    if (session_.loaded())
+        note(tr("Opened independent virtual calculator."));
+}
+
+void CalculatorWindow::build_calculator() {
+    pages_ = new QStackedWidget(this);
+    setCentralWidget(pages_);
+    auto* welcome = new QWidget(pages_);
+    auto* welcome_layout = new QVBoxLayout(welcome);
+    welcome_layout->setContentsMargins(28, 28, 28, 28);
+    auto* title = new QLabel(tr("Emu98"), welcome);
+    auto font = title->font();
+    font.setPointSize(24);
+    font.setBold(true);
+    title->setFont(font);
+    auto* intro = new QLabel(
+        tr("A desktop workbench for Casio SuperH calculators.\n\n"
+           "Open your own complete 4 MiB SH4A flash backup to start. "
+           "Your original image is never written."),
+        welcome);
+    intro->setWordWrap(true);
+    auto* open = new QPushButton(tr("Open flash backup…"), welcome);
+    open->setObjectName(QStringLiteral("welcome-open"));
+    connect(open, &QPushButton::clicked, this, [this] { choose_open(); });
+    welcome_layout->addStretch();
+    welcome_layout->addWidget(title);
+    welcome_layout->addWidget(intro);
+    welcome_layout->addWidget(open);
+    welcome_layout->addStretch();
+    pages_->addWidget(welcome);
+
+    auto* scroll = new QScrollArea(pages_);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    calculator_ = new QWidget(scroll);
+    auto* outer = new QVBoxLayout(calculator_);
+    outer->setContentsMargins(10, 10, 10, 10);
+    auto* body = new QFrame(calculator_);
+    body->setObjectName(QStringLiteral("calculator-body"));
+    body->setMinimumWidth(300);
+    body->setMaximumWidth(520);
+    body->setStyleSheet(QStringLiteral(R"qss(
+        QFrame#calculator-body { background: #2d343b; border: 1px solid #22282d;
+                                 border-radius: 15px; }
+        QLabel#calculator-caption { color: #ecf0f3; font-weight: 600; padding: 4px; }
+        QPushButton { color: #f4f6f8; background: #454e56; border: 1px solid #1e252a;
+                      border-radius: 5px; padding: 5px; min-height: 23px; }
+        QPushButton:hover { background: #56626b; }
+        QPushButton:pressed { background: #222a30; border-color: #a6b1ba; }
+        QPushButton[keyRole="number"] { color: #17202a; background: #e2e5e7; }
+        QPushButton[keyRole="number"]:pressed { background: #aab4bd; }
+        QPushButton[keyRole="shift"] { color: #ffe69c; background: #444a4f; }
+        QPushButton[keyRole="alpha"] { color: #ffb7ae; background: #444a4f; }
+        QPushButton[keyRole="power"] { background: #874a3e; }
+        QPushButton[keyRole="execute"] { background: #405c75; }
+        QPushButton[keyRole="soft"] { background: #34444b; }
+    )qss"));
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(14, 14, 14, 15);
+    layout->setSpacing(7);
+    caption_ = new QLabel(tr("Emu98  •  SH4A"), body);
+    caption_->setObjectName(QStringLiteral("calculator-caption"));
+    layout->addWidget(caption_);
+    screen_ = new Screen(body);
+    layout->addWidget(screen_, 1);
+    auto make_grid = [&] {
+        auto* grid = new QGridLayout;
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(5);
+        grid->setVerticalSpacing(5);
+        layout->addLayout(grid);
+        return grid;
+    };
+    auto add_key = [&](QGridLayout* grid, int row, int col, const char* name,
+                       const QString& label, const char* role = "function") {
+        auto* button = new QPushButton(label, body);
+        button->setObjectName(QStringLiteral("key-") + QString::fromLatin1(name));
+        button->setProperty("keyRole", QString::fromLatin1(role));
+        button->setAccessibleName(QString::fromLatin1(name));
+        button->setToolTip(QString::fromLatin1(name));
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        grid->addWidget(button, row, col);
+        grid->setColumnStretch(col, 1);
+        const std::string key(name);
+        connect(button, &QPushButton::pressed, this, [this, key] { press(key); });
+        connect(button, &QPushButton::released, this, [this, key] { release(key); });
+    };
+
+    auto* soft = make_grid();
+    const char* soft_names[] = {"F1", "F2", "F3", "F4", "F5", "F6"};
+    for (int i = 0; i < 6; ++i)
+        add_key(soft, 0, i, soft_names[i], QString::fromLatin1(soft_names[i]), "soft");
+    auto* controls = make_grid();
+    add_key(controls, 0, 0, "SHIFT", QStringLiteral("SHIFT"), "shift");
+    add_key(controls, 0, 1, "ALPHA", QStringLiteral("ALPHA"), "alpha");
+    add_key(controls, 0, 2, "OPTN", QStringLiteral("OPTN"));
+    add_key(controls, 0, 4, "UP", QStringLiteral("▲"));
+    add_key(controls, 1, 0, "VARS", QStringLiteral("VARS"));
+    add_key(controls, 1, 1, "MENU", QStringLiteral("MENU"));
+    add_key(controls, 1, 2, "EXIT", QStringLiteral("EXIT"));
+    add_key(controls, 1, 3, "LEFT", QStringLiteral("◀"));
+    add_key(controls, 1, 5, "RIGHT", QStringLiteral("▶"));
+    add_key(controls, 2, 0, "XTT", QStringLiteral("X,θ,T"));
+    add_key(controls, 2, 1, "LOG", QStringLiteral("log"));
+    add_key(controls, 2, 2, "LN", QStringLiteral("ln"));
+    add_key(controls, 2, 4, "DOWN", QStringLiteral("▼"));
+
+    auto* science = make_grid();
+    add_key(science, 0, 0, "SQUARE", QStringLiteral("x²"));
+    add_key(science, 0, 1, "^", QStringLiteral("^"));
+    add_key(science, 0, 2, "SIN", QStringLiteral("sin"));
+    add_key(science, 0, 3, "COS", QStringLiteral("cos"));
+    add_key(science, 0, 4, "TAN", QStringLiteral("tan"));
+    add_key(science, 1, 0, "FRAC", QStringLiteral("a b/c"));
+    add_key(science, 1, 1, "FD", QStringLiteral("F↔D"));
+    add_key(science, 1, 2, "(", QStringLiteral("("));
+    add_key(science, 1, 3, ")", QStringLiteral(")"));
+    add_key(science, 1, 4, ",", QStringLiteral(","));
+    add_key(science, 1, 5, "STORE", QStringLiteral("→"));
+
+    auto* numbers = make_grid();
+    const char* matrix[][5] = {{"7", "8", "9", "DEL", "AC/ON"},
+                               {"4", "5", "6", "*", "/"},
+                               {"1", "2", "3", "+", "-"},
+                               {"0", ".", "EXP", "NEG", "EXE"}};
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col < 5; ++col) {
+            const std::string_view key(matrix[row][col]);
+            auto label = QString::fromLatin1(matrix[row][col]);
+            const char* role = col < 3 ? "number" : "function";
+            if (key == "*")
+                label = QStringLiteral("×");
+            else if (key == "/")
+                label = QStringLiteral("÷");
+            else if (key == "NEG")
+                label = QStringLiteral("(-)");
+            else if (key == "EXP") {
+                label = QStringLiteral("×10ˣ");
+                role = "function";
+            } else if (key == "DEL" || key == "AC/ON")
+                role = "power";
+            else if (key == "EXE")
+                role = "execute";
+            add_key(numbers, row, col, matrix[row][col], label, role);
+        }
+    }
+    outer->addWidget(body, 1, Qt::AlignHCenter);
+    scroll->setWidget(calculator_);
+    pages_->addWidget(scroll);
+    pages_->setCurrentIndex(session_.loaded() ? 1 : 0);
+}
+
+void CalculatorWindow::build_actions() {
+    auto* toolbar = addToolBar(tr("Emulation"));
+    toolbar->setObjectName(QStringLiteral("emulation-toolbar"));
+    toolbar->setMovable(false);
+    auto* file = menuBar()->addMenu(tr("&File"));
+    auto* open = file->addAction(tr("&Open flash backup…"), this, [this] { choose_open(); });
+    open->setShortcut(QKeySequence::Open);
+    toolbar->addAction(open);
+    file->addAction(tr("New &window"), this, [this] { new_window(false); },
+                    QKeySequence::New);
+    duplicate_action_ =
+        file->addAction(tr("Duplicate flash into new window"), this, [this] { new_window(true); });
+    recent_menu_ = file->addMenu(tr("Recent backups"));
+    connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
+    file->addSeparator();
+    import_action_ = file->addAction(tr("&Import calculator files…"), this,
+                                     [this] { import_files(); });
+    import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+    save_action_ = file->addAction(tr("Export virtual &flash…"), this, [this] { save_flash(); });
+    save_action_->setShortcut(QKeySequence::SaveAs);
+    screenshot_action_ =
+        file->addAction(tr("Save LCD &screenshot…"), this, [this] { save_screen(); });
+    copy_action_ = file->addAction(tr("Copy LCD to clipboard"), this, [this] {
+        QApplication::clipboard()->setImage(rendered());
+    });
+    copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+    file->addSeparator();
+    file->addAction(tr("&Close window"), this, [this] { close(); }, QKeySequence::Close);
+
+    auto* emulation = menuBar()->addMenu(tr("&Emulation"));
+    run_action_ = emulation->addAction(tr("Run"), this, [this] { set_running(!timer_.isActive()); });
+    run_action_->setObjectName(QStringLiteral("run-action"));
+    run_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
+    step_action_ = emulation->addAction(tr("Step cycle"), this, [this] { step_once(); });
+    step_action_->setObjectName(QStringLiteral("step-action"));
+    step_action_->setToolTip(tr("One scheduler-cycle budget; delayed branches can execute a slot."));
+    step_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
+    reset_action_ = emulation->addAction(tr("Cold restart"), this, [this] { restart(); });
+    reset_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
+    toolbar->addSeparator();
+    toolbar->addAction(run_action_);
+    toolbar->addAction(step_action_);
+    toolbar->addAction(reset_action_);
+    toolbar->addSeparator();
+    speed_ = new QComboBox(toolbar);
+    speed_->setObjectName(QStringLiteral("emulation-speed"));
+    for (int percent : {25, 50, 100, 200, 400})
+        speed_->addItem(QStringLiteral("%1%").arg(percent), percent);
+    speed_->setCurrentIndex(2);
+    speed_->setToolTip(tr("Target model-clock speed (host performance may limit it)"));
+    toolbar->addWidget(speed_);
+    connect(speed_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (session_.loaded()) {
+            wall_clock_.restart();
+            sample_clock_.restart();
+            sample_cycles_ = machine().cpu.cycles;
+        }
+    });
+    auto* view = menuBar()->addMenu(tr("&View"));
+    view->setObjectName(QStringLiteral("view-menu"));
+    auto* mono = view->addAction(tr("Monochrome LCD"));
+    mono->setObjectName(QStringLiteral("mono-action"));
+    mono->setCheckable(true);
+    connect(mono, &QAction::toggled, this, [this](bool enabled) { screen_->set_mono(enabled); });
+    view->addSeparator();
+    view->addAction(tr("Developer workspace"), this, [this] { developer_layout(); });
+    auto* help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(tr("Keyboard shortcuts"), this, [this] {
+        QMessageBox::information(
+            this, tr("Keyboard shortcuts"),
+            tr("F1–F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\n"
+               "Home: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\n"
+               "Delete/Backspace: DEL • arrows: navigation\n"
+               "Digits and operators: calculator keys\n"
+               "Ctrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\n"
+               "Host keys and mouse keys can be held or combined."));
+    });
+    help->addAction(tr("About Emu98"), this, [this] {
+        QMessageBox::about(this, tr("About Emu98"),
+                           tr("Emu98 0.2-dev — Desktop Workbench\n"
+                              "Experimental SH4A full-system emulation.\n"
+                              "MIT licensed core; Qt desktop frontend."));
+    });
+    model_status_ = new QLabel(this);
+    statusBar()->addPermanentWidget(model_status_);
+}
+
+void CalculatorWindow::build_docks() {
+    registers_dock_ = new QDockWidget(tr("CPU registers"), this);
+    registers_dock_->setObjectName(QStringLiteral("registers-dock"));
+    auto* reg_page = new QWidget(registers_dock_);
+    auto* reg_layout = new QVBoxLayout(reg_page);
+    registers_ = readout(reg_page, QStringLiteral("registers-view"));
+    reg_layout->addWidget(registers_, 1);
+    auto* break_row = new QHBoxLayout;
+    breakpoint_address_ = new QLineEdit(reg_page);
+    breakpoint_address_->setObjectName(QStringLiteral("breakpoint-address"));
+    breakpoint_address_->setPlaceholderText(tr("Hex address"));
+    auto* set = new QPushButton(tr("Set breakpoint"), reg_page);
+    set->setObjectName(QStringLiteral("breakpoint-set"));
+    auto* clear = new QPushButton(tr("Clear"), reg_page);
+    clear->setObjectName(QStringLiteral("breakpoint-clear"));
+    break_row->addWidget(breakpoint_address_);
+    break_row->addWidget(set);
+    break_row->addWidget(clear);
+    reg_layout->addLayout(break_row);
+    breakpoint_status_ = new QLabel(tr("No breakpoint"), reg_page);
+    reg_layout->addWidget(breakpoint_status_);
+    connect(set, &QPushButton::clicked, this, [this] { configure_breakpoint(); });
+    connect(clear, &QPushButton::clicked, this, [this] {
+        if (session_.loaded()) {
+            machine().clear_breakpoint();
+            refresh();
+        }
+    });
+    registers_dock_->setWidget(reg_page);
+    addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
+
+    memory_dock_ = new QDockWidget(tr("Memory inspector"), this);
+    memory_dock_->setObjectName(QStringLiteral("memory-dock"));
+    auto* mem_page = new QWidget(memory_dock_);
+    auto* mem_layout = new QVBoxLayout(mem_page);
+    auto* row = new QHBoxLayout;
+    memory_address_ = new QLineEdit(QStringLiteral("A0000000"), mem_page);
+    memory_address_->setObjectName(QStringLiteral("memory-address"));
+    memory_count_ = new QSpinBox(mem_page);
+    memory_count_->setObjectName(QStringLiteral("memory-count"));
+    memory_count_->setRange(16, 4096);
+    memory_count_->setSingleStep(16);
+    memory_count_->setValue(128);
+    auto* read = new QPushButton(tr("Read"), mem_page);
+    read->setObjectName(QStringLiteral("memory-read"));
+    auto* pc = new QPushButton(tr("PC"), mem_page);
+    row->addWidget(new QLabel(tr("Address"), mem_page));
+    row->addWidget(memory_address_);
+    row->addWidget(memory_count_);
+    row->addWidget(read);
+    row->addWidget(pc);
+    mem_layout->addLayout(row);
+    auto* hint = new QLabel(tr("Read-only array memory. MMIO and virtual TLB translation are "
+                                "not inspected; values are captured on demand."),
+                            mem_page);
+    hint->setWordWrap(true);
+    mem_layout->addWidget(hint);
+    memory_ = readout(mem_page, QStringLiteral("memory-view"));
+    mem_layout->addWidget(memory_);
+    connect(read, &QPushButton::clicked, this, [this] { inspect_memory(); });
+    connect(memory_address_, &QLineEdit::returnPressed, this, [this] { inspect_memory(); });
+    connect(pc, &QPushButton::clicked, this, [this] {
+        if (session_.loaded()) {
+            memory_address_->setText(hex32(machine().cpu.pc));
+            inspect_memory();
+        }
+    });
+    memory_dock_->setWidget(mem_page);
+    addDockWidget(Qt::BottomDockWidgetArea, memory_dock_);
+
+    log_dock_ = new QDockWidget(tr("Session log"), this);
+    log_dock_->setObjectName(QStringLiteral("log-dock"));
+    log_ = readout(log_dock_, QStringLiteral("session-log"));
+    log_->document()->setMaximumBlockCount(250);
+    log_dock_->setWidget(log_);
+    addDockWidget(Qt::BottomDockWidgetArea, log_dock_);
+    tabifyDockWidget(memory_dock_, log_dock_);
+    auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_}) {
+        view->addAction(dock->toggleViewAction());
+        dock->hide();
+    }
+    connect(registers_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (visible)
+            update_registers();
+    });
+}
+
+void CalculatorWindow::developer_layout() {
+    registers_dock_->show();
+    memory_dock_->show();
+    log_dock_->show();
+    memory_dock_->raise();
+    resize(std::max(width(), 1020), std::max(height(), 840));
+    update_registers();
+}
+
+void CalculatorWindow::update_actions() {
+    const bool loaded = session_.loaded();
+    for (auto* action : {run_action_, step_action_, reset_action_, import_action_, save_action_,
+                         screenshot_action_, copy_action_, duplicate_action_})
+        action->setEnabled(loaded);
+    speed_->setEnabled(loaded);
+    registers_dock_->widget()->setEnabled(loaded);
+    memory_dock_->widget()->setEnabled(loaded);
+    pages_->setCurrentIndex(loaded ? 1 : 0);
+    const auto name = source_.isEmpty() ? tr("Virtual calculator") : QFileInfo(source_).fileName();
+    setWindowTitle(loaded ? tr("%1 — Emu98").arg(name) : QStringLiteral("Emu98"));
+    model_status_->setText(loaded ? tr("SH7305 · experimental") : tr("No image"));
+}
+
+void CalculatorWindow::set_running(bool running) {
+    if (!session_.loaded())
+        running = false;
+    if (running && machine().at_breakpoint()) {
+        statusBar()->showMessage(tr("At breakpoint. Step or clear it before resuming."));
+        return;
+    }
+    if (running) {
+        wall_clock_.restart();
+        sample_clock_.restart();
+        sample_cycles_ = machine().cpu.cycles;
+        measured_rate_ = 0;
+        timer_.start(16);
+    } else {
+        timer_.stop();
+        release_inputs();
+        measured_rate_ = 0;
+    }
+    run_action_->setText(running ? tr("Pause") : tr("Run"));
+    refresh();
+}
+
+void CalculatorWindow::advance(u64 cycles) {
+    session_.run(cycles);
+    if (machine().at_breakpoint()) {
+        set_running(false);
+        note(tr("Stopped at breakpoint %1.").arg(hex32(machine().cpu.pc)));
+    } else {
+        refresh();
+    }
+}
+
+void CalculatorWindow::tick() {
+    try {
+        const auto elapsed = std::clamp<qint64>(wall_clock_.restart(), 1, 50);
+        const auto target = u64(speed_->currentData().toUInt());
+        const u64 budget =
+            std::min<u64>(2'000'000, machine().profile.model_ips * target * u64(elapsed) / 100'000);
+        advance(budget);
+        if (timer_.isActive() && sample_clock_.elapsed() >= 500) {
+            const auto ms = sample_clock_.restart();
+            measured_rate_ = double(machine().cpu.cycles - sample_cycles_) * 1000.0 /
+                             (double(ms) * double(machine().profile.model_ips));
+            sample_cycles_ = machine().cpu.cycles;
+        }
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::refresh() {
+    if (!session_.loaded()) {
+        statusBar()->showMessage(tr("Open a flash backup to begin."));
+        return;
+    }
+    const auto& m = machine();
+    screen_->present(m.lcd);
+    const QString run_state = m.at_breakpoint() ? tr("Breakpoint")
+                              : timer_.isActive() ? tr("Running")
+                                                  : tr("Paused");
+    statusBar()->showMessage(
+        tr("%1  |  PC %2  |  %3 cycles  |  %4% model speed")
+            .arg(run_state, hex32(m.cpu.pc))
+            .arg(qulonglong(m.cpu.cycles))
+            .arg(measured_rate_ * 100.0, 0, 'f', 0));
+    const auto bp = m.breakpoint_address();
+    breakpoint_status_->setText(bp ? tr("Breakpoint: %1").arg(hex32(*bp))
+                                   : tr("No breakpoint"));
+    if (registers_dock_->isVisible() &&
+        (!timer_.isActive() || !inspector_clock_.isValid() || inspector_clock_.elapsed() >= 125)) {
+        inspector_clock_.restart();
+        update_registers();
+    }
+}
+
+void CalculatorWindow::update_registers() {
+    if (!session_.loaded()) {
+        registers_->clear();
+        return;
+    }
+    const auto& cpu = machine().cpu;
+    QString text;
+    for (unsigned i = 0; i < cpu.r.size(); ++i)
+        text += QStringLiteral("R%1  %2\n").arg(i, 2, 10, QLatin1Char('0')).arg(hex32(cpu.r[i]));
+    text += QStringLiteral("\nPC   %1\nPR   %2\nSR   %3\nGBR  %4\nVBR  %5\n")
+                .arg(hex32(cpu.pc), hex32(cpu.pr), hex32(cpu.sr), hex32(cpu.gbr), hex32(cpu.vbr));
+    text += QStringLiteral("MACH %1\nMACL %2\nSSR  %3\nSPC  %4\n")
+                .arg(hex32(cpu.mach), hex32(cpu.macl), hex32(cpu.ssr), hex32(cpu.spc));
+    text += tr("\nInterrupts: %1\nExceptions: %2\nIllegal:    %3\n")
+                .arg(qulonglong(cpu.interrupts))
+                .arg(qulonglong(cpu.exceptions))
+                .arg(qulonglong(cpu.illegal));
+    update_text(registers_, text);
+}
+
+void CalculatorWindow::inspect_memory() {
+    try {
+        const auto address = parse_address(memory_address_->text());
+        const auto bytes = session_.read_array(address, std::size_t(memory_count_->value()));
+        QString text = tr("Captured at cycle %1\n").arg(qulonglong(machine().cpu.cycles));
+        for (std::size_t i = 0; i < bytes.size(); i += 16) {
+            text += hex32(address + u32(i)) + QStringLiteral("  ");
+            QString ascii;
+            for (std::size_t j = 0; j < 16; ++j) {
+                if (i + j < bytes.size()) {
+                    const u8 value = bytes[i + j];
+                    text += hex8(value) + QLatin1Char(' ');
+                    ascii += value >= 32 && value <= 126 ? QLatin1Char(char(value))
+                                                         : QLatin1Char('.');
+                } else {
+                    text += QStringLiteral("   ");
+                }
+            }
+            text += QStringLiteral(" ") + ascii + QLatin1Char('\n');
+        }
+        memory_->setPlainText(text);
+    } catch (const std::exception& e) {
+        memory_->setPlainText(tr("Inspection refused: %1").arg(QString::fromUtf8(e.what())));
+    }
+}
+
+void CalculatorWindow::configure_breakpoint() {
+    try {
+        const auto address = parse_address(breakpoint_address_->text());
+        if ((address & 1u) != 0)
+            throw Fault("SuperH instruction breakpoints must be halfword-aligned");
+        machine().set_breakpoint(address);
+        if (machine().at_breakpoint())
+            set_running(false);
+        refresh();
+        note(tr("Set breakpoint at %1.").arg(hex32(address)));
+    } catch (const std::exception& e) {
+        note(QString::fromUtf8(e.what()));
+        statusBar()->showMessage(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::step_once() {
+    set_running(false);
+    try {
+        session_.step_cycle();
+        refresh();
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::press(const std::string& key) {
+    if (!session_.loaded())
+        return;
+    try {
+        auto& count = held_[key];
+        if (count++ == 0)
+            machine().key(key, "down");
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::release(const std::string& key) {
+    auto found = held_.find(key);
+    if (!session_.loaded() || found == held_.end())
+        return;
+    try {
+        if (--found->second == 0) {
+            held_.erase(found);
+            machine().key(key, "up");
+        }
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::release_inputs() {
+    keyboard_down_.clear();
+    if (session_.loaded() && !held_.empty())
+        machine().key("", "release-all");
+    held_.clear();
+}
+
+void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
+    if (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        QMainWindow::keyPressEvent(event);
+        return;
+    }
+    const auto key = key_for(*event);
+    if (session_.loaded() && !key.empty()) {
+        if (!event->isAutoRepeat() && !keyboard_down_.contains(event->key())) {
+            keyboard_down_.emplace(event->key(), key);
+            press(key);
+        }
+        event->accept();
+        return;
+    }
+    QMainWindow::keyPressEvent(event);
+}
+
+void CalculatorWindow::keyReleaseEvent(QKeyEvent* event) {
+    const auto found = keyboard_down_.find(event->key());
+    if (found != keyboard_down_.end()) {
+        if (!event->isAutoRepeat()) {
+            auto key = found->second;
+            keyboard_down_.erase(found);
+            release(key);
+        }
+        event->accept();
+        return;
+    }
+    QMainWindow::keyReleaseEvent(event);
+}
+
+bool CalculatorWindow::event(QEvent* event) {
+    if (event->type() == QEvent::WindowDeactivate)
+        release_inputs();
+    return QMainWindow::event(event);
+}
+
+void CalculatorWindow::note(const QString& message) {
+    log_->appendPlainText(message);
+}
+
+void CalculatorWindow::report_error(const QString& message) {
+    set_running(false);
+    note(tr("Stopped: %1").arg(message));
+    statusBar()->showMessage(message);
+}
+
+const QImage& CalculatorWindow::rendered() const {
+    return screen_->image();
+}
+
+void CalculatorWindow::choose_open() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open owned flash backup"), {},
+                                                   tr("Flash (*.bin *.BIN);;All files (*)"));
+    if (!path.isEmpty())
+        load_path(path);
+    else if (running)
+        set_running(true);
+}
+
+void CalculatorWindow::load_path(const QString& path) {
+    const bool running = timer_.isActive();
+    set_running(false);
+    try {
+        auto next = open_image(path);
+        if (!confirm_discard()) {
+            set_running(running);
+            return;
+        }
+        session_.replace(std::move(next));
+        source_ = path;
+        memory_->clear();
+        breakpoint_address_->clear();
+        remember_path(path);
+        update_actions();
+        note(tr("Opened %1.").arg(QFileInfo(path).fileName()));
+        set_running(true);
+    } catch (const std::exception& e) {
+        note(QString::fromUtf8(e.what()));
+        QMessageBox::critical(this, tr("Unable to open flash"), QString::fromUtf8(e.what()));
+        set_running(running);
+    }
+}
+
+void CalculatorWindow::remember_path(const QString& path) {
+    if (test_mode_)
+        return;
+    QSettings settings;
+    auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
+    const auto absolute = QFileInfo(path).absoluteFilePath();
+    recent.removeAll(absolute);
+    recent.prepend(absolute);
+    while (recent.size() > 8)
+        recent.removeLast();
+    settings.setValue(QStringLiteral("recentBackups"), recent);
+}
+
+void CalculatorWindow::rebuild_recent() {
+    recent_menu_->clear();
+    if (!test_mode_) {
+        const QSettings settings;
+        const auto recent = settings.value(QStringLiteral("recentBackups")).toStringList();
+        for (const auto& path : recent) {
+            auto* action = recent_menu_->addAction(QFileInfo(path).fileName(), this,
+                                                   [this, path] { load_path(path); });
+            action->setToolTip(path);
+            action->setEnabled(QFileInfo::exists(path));
+        }
+        if (!recent.isEmpty()) {
+            recent_menu_->addSeparator();
+            recent_menu_->addAction(tr("Clear recent backups"), this, [this] {
+                QSettings settings;
+                settings.remove(QStringLiteral("recentBackups"));
+                rebuild_recent();
+            });
+            return;
+        }
+    }
+    recent_menu_->addAction(tr("No recent backups"))->setEnabled(false);
+}
+
+bool CalculatorWindow::confirm_discard() {
+    if (!session_.flash_modified())
+        return true;
+    const auto answer = QMessageBox::warning(
+        this, tr("Unsaved virtual flash"),
+        tr("This calculator's virtual flash has changed. Export a new copy before closing "
+           "or replacing it? The original backup will not be written."),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save)
+        return save_flash();
+    return answer == QMessageBox::Discard;
+}
+
+bool CalculatorWindow::save_flash() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    const auto path = QFileDialog::getSaveFileName(this, tr("Export a new flash copy"), {},
+                                                   tr("Flash (*.bin)"), nullptr,
+                                                   QFileDialog::DontConfirmOverwrite);
+    bool ok = false;
+    if (!path.isEmpty()) {
+        try {
+            write_new(path, machine().flash_image());
+            session_.mark_flash_saved();
+            note(tr("Exported a new virtual flash copy."));
+            ok = true;
+        } catch (const std::exception& e) {
+            QMessageBox::critical(this, tr("Export refused"), QString::fromUtf8(e.what()));
+        }
+    }
+    if (running)
+        set_running(true);
+    return ok;
+}
+
+void CalculatorWindow::save_screen() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save LCD screenshot"), {},
+                                                   tr("PNG (*.png)"), nullptr,
+                                                   QFileDialog::DontConfirmOverwrite);
+    if (!path.isEmpty()) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            QMessageBox::critical(this, tr("Export refused"), tr("Output already exists or cannot be opened."));
+        } else if (!rendered().save(&file, "PNG") || !file.flush()) {
+            file.close();
+            file.remove();
+            QMessageBox::critical(this, tr("Export failed"), tr("Could not write PNG."));
+        }
+    }
+    if (running)
+        set_running(true);
+}
+
+void CalculatorWindow::import_files() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    const auto paths = QFileDialog::getOpenFileNames(this, tr("Import native calculator files"), {},
+                                                     tr("Storage files (*.g1a *.G1A *.g1l *.G1L *.g1n *.G1N)"));
+    if (paths.isEmpty()) {
+        set_running(running);
+        return;
+    }
+    const auto consent = QMessageBox::question(
+        this, tr("Stage files and restart"),
+        tr("Import uses the known native Bfile ABI on a disposable virtual flash copy. "
+           "A successful import cold-boots the new copy and discards volatile RAM. "
+           "Existing files are never overwritten. Continue?"));
+    if (consent != QMessageBox::Yes) {
+        set_running(running);
+        return;
+    }
+    try {
+        if (paths.size() > 16)
+            throw Fault("Select at most 16 files");
+        std::vector<StorageFile> files;
+        for (const auto& path : paths) {
+            files.push_back({QFileInfo(path).fileName().toStdString(), load_bytes(path, 128 * 1024)});
+        }
+        {
+            const WaitCursor busy;
+            session_.import_storage(files);
+        }
+        memory_->clear();
+        breakpoint_address_->clear();
+        note(tr("Imported %1 file(s); restarted verified virtual flash.").arg(paths.size()));
+        set_running(true);
+    } catch (const std::exception& e) {
+        note(tr("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())));
+        QMessageBox::critical(this, tr("Import refused"), QString::fromUtf8(e.what()));
+        set_running(running);
+    }
+}
+
+void CalculatorWindow::restart() {
+    const bool running = timer_.isActive();
+    set_running(false);
+    if (!test_mode_ &&
+        QMessageBox::question(this, tr("Cold restart"),
+                              tr("Keep virtual flash, discard volatile RAM, and restart?")) !=
+            QMessageBox::Yes) {
+        set_running(running);
+        return;
+    }
+    try {
+        session_.restart();
+        memory_->clear();
+        breakpoint_address_->clear();
+        note(tr("Cold restart completed."));
+        set_running(running);
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::new_window(bool duplicate) {
+    try {
+        std::unique_ptr<Machine> image;
+        if (duplicate)
+            image = std::make_unique<Machine>(machine().flash_image());
+        auto* window = new CalculatorWindow(std::move(image),
+                                            duplicate ? source_ + tr(" (copy)") : QString{});
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->show();
+        if (duplicate)
+            window->set_running(true);
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, tr("New window refused"), QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::restore_preferences() {
+    const QSettings settings;
+    restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
+    restoreState(settings.value(QStringLiteral("window/layout")).toByteArray(), 1);
+    const auto index = speed_->findData(settings.value(QStringLiteral("window/speed"), 100));
+    if (index >= 0)
+        speed_->setCurrentIndex(index);
+    auto* mono = findChild<QAction*>(QStringLiteral("mono-action"));
+    mono->setChecked(settings.value(QStringLiteral("window/mono"), false).toBool());
+}
+
+void CalculatorWindow::store_preferences() {
+    if (test_mode_)
+        return;
+    QSettings settings;
+    settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
+    settings.setValue(QStringLiteral("window/layout"), saveState(1));
+    settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
+    settings.setValue(QStringLiteral("window/mono"), screen_->mono());
+}
+
+void CalculatorWindow::closeEvent(QCloseEvent* event) {
+    const bool running = timer_.isActive();
+    set_running(false);
+    if (!test_mode_ && !confirm_discard()) {
+        event->ignore();
+        set_running(running);
+        return;
+    }
+    store_preferences();
+    event->accept();
+}
+} // namespace emu98::desktop

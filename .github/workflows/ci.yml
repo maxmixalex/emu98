@@ -22,6 +22,13 @@ jobs:
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-frontend$" --output-on-failure
+        env:
+          EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-workbench-synthetic
+          path: workbench.png
+          if-no-files-found: error
 
   qt-windows:
     runs-on: windows-2022
@@ -60,7 +67,7 @@ jobs:
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
           "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
           @'
-          Emu98 0.1-dev Windows x64 preview
+          Emu98 0.2-dev Windows x64 preview
           Extract all files into one directory. Run emu98-qt.exe and choose your own
           full 4 MiB SH7305 flash backup. No ROM is supplied. The original is read-only.
           emu98-cli.exe is the headless frontend; use --help and see README.md.
@@ -128,7 +135,7 @@ jobs:
       - name: Upload Windows x64 portable preview
         uses: actions/upload-artifact@v4
         with:
-          name: Emu98-0.1-dev-Windows-x64
+          name: Emu98-0.2-dev-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 30

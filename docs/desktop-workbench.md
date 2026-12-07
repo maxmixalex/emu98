@@ -1,0 +1,39 @@
+# Desktop Workbench (0.2 development)
+
+Emu98 opens to a welcome page. Open an owned complete 4 MiB SH4A flash backup,
+or start with its path on the command line. New window opens an independent
+calculator; Duplicate flash starts a separate cold-boot copy, not a state
+snapshot. The host image remains read-only. Recent paths and window preferences
+are stored locally using QSettings.
+
+The calculator groups function, directional, scientific and numeric keys.
+Mouse and host keyboard input support press/release and combinations. F1–F6
+are the soft keys, F7 is SHIFT, F8 is ALPHA, F9 is OPTN; Home is MENU, End is
+AC/ON, Enter is EXE, Escape is EXIT. Digits and basic operators map directly.
+Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
+can execute its slot), Ctrl+R cold-restarts. Speed targets are 25–400% of the
+experimental model clock, not measured hardware clock speed.
+
+View → Developer workspace shows dockable live register, memory and log
+panels. One aligned instruction breakpoint can be set or cleared in the
+register panel. Running stops at that address; step advances past a breakpoint
+without deleting it. Memory inspection is explicitly side-effect-free array
+memory, not a complete debugger-side virtual address translation or MMIO view.
+
+File → Import calculator files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
+each, on the previously validated 2.05 Bfile ABI. It verifies a disposable
+flash copy and cold-restarts the result only on success. It cannot overwrite
+existing guest files, does not retain volatile RAM on success, and refuses
+unrecognized OS images. The first implementation runs the bounded import
+synchronously; the emulation timer is paused. No G1M support is claimed.
+Export virtual flash writes a new file only, never overwrites. Closing or
+replacing a modified virtual flash prompts for export/discard/cancel. LCD
+screenshots and clipboard copies are the actual 128×64 pixel image.
+
+The Qt and CLI frontends share the new C++ Session lifecycle. This is the first
+0.2 checkpoint, not a release. Execution remains cooperatively scheduled on
+the Qt event loop; full save states, independently threaded sessions,
+profile expansion, virtual USB file manager, full disassembler and structured
+Agent protocol are not yet implemented. The legacy replay protocol remains
+compatible. Public CI uses a synthetic ROM and verifies real widget events
+and read-only inspector behavior; owned ROM regression remains local.
