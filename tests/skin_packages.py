@@ -43,7 +43,9 @@ def test(executable: str, builtin: Path) -> None:
                 result.stderr,
             )
 
-        def write(name: str, files: dict[str, bytes], compression: int = zipfile.ZIP_STORED) -> Path:
+        def write(
+            name: str, files: dict[str, bytes], compression: int = zipfile.ZIP_STORED
+        ) -> Path:
             path = folder / f"{name}.e98skin"
             with zipfile.ZipFile(path, "w", compression=compression) as archive:
                 for member, data in files.items():

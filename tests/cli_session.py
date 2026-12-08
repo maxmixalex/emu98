@@ -159,6 +159,32 @@ def main() -> None:
         error = record(failure.stderr.strip())
         require("refusing to overwrite" in str(error["fault"]), "Structured fault")
         require((directory / "copy.bin").read_bytes() == before, "Output preserved")
+        pair_args = [str(executable), "--serial-pair", str(rom), str(rom), "--replay", "-"]
+        pair = subprocess.run(
+            pair_args,
+            input="wait 2\nleft serial-status\nright serial-status\n",
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        require(pair.returncode == 0, "Virtual serial pair entry point")
+        waits, left_port, right_port, final = [record(line) for line in pair.stdout.splitlines()]
+        require(all(value == 0 for value in waits.values()), "Idle cable counters")
+        require(left_port == right_port and left_port["control"] == 0, "Independent reset ports")
+        require(final["left"] == final["right"], "Equal pair cycle budget")
+        refused_pair = subprocess.run(
+            pair_args,
+            input="left snapshot-save forbidden.e98state\n",
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        require(refused_pair.returncode != 0, "Unsupported pair snapshot rejected")
+        require(not (directory / "forbidden.e98state").exists(), "No partial snapshot")
         require(rom.read_bytes() == image, "Input ROM preserved")
     print("Persistent CLI session, deterministic replay and refusal boundaries passed")
 

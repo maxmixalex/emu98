@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "emu98/disassembly.hpp"
+#include "emu98/serial_pair.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -335,6 +336,53 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     } else
         throw Fault("unknown command: " + cmd);
 }
+// Deliberately separate from the stable single-machine replay and Agent API.
+void serial_pair_session(const std::string& left_path, const std::string& right_path,
+                         const std::string& script) {
+    Session left(std::make_unique<Machine>(load(left_path), false, NorProfile{}));
+    Session right(std::make_unique<Machine>(load(right_path), false, NorProfile{}));
+    left.machine().enable_serial();
+    right.machine().enable_serial();
+    std::ifstream file;
+    std::istream* input = &std::cin;
+    if (script != "-") {
+        file.open(script);
+        if (!file)
+            throw Fault("Serial pair replay open failed");
+        input = &file;
+    }
+    constexpr std::array<std::string_view, 12> allowed{
+        "tap", "down", "up", "release-all", "status", "profile",
+        "serial-status", "frame", "shot", "flash-save", "storage-list", "storage-export"};
+    std::string line;
+    while (std::getline(*input, line)) {
+        if (line.size() > 8192)
+            throw Fault("Serial pair replay line too long");
+        std::istringstream in(line);
+        std::string side, cmd, rest;
+        if (!(in >> side) || side.starts_with('#'))
+            continue;
+        if (side == "wait") {
+            std::string count, extra;
+            if (!(in >> count) || (in >> extra))
+                throw Fault("Serial pair wait requires one cycle count");
+            const auto stats = run_serial_pair(left.machine(), right.machine(), num(count));
+            std::cout << "{\"left_to_right\":" << stats.left_to_right
+                      << ",\"right_to_left\":" << stats.right_to_left
+                      << ",\"left_dropped\":" << stats.left_dropped
+                      << ",\"right_dropped\":" << stats.right_dropped << "}\n";
+        } else {
+            if ((side != "left" && side != "right") || !(in >> cmd) ||
+                std::ranges::find(allowed, cmd) == allowed.end())
+                throw Fault("Unsupported serial pair command");
+            std::getline(in, rest);
+            command(side == "left" ? left : right, cmd + rest);
+        }
+        std::cout.flush();
+    }
+    std::cout << "{\"left\":" << left.machine().status_json()
+              << ",\"right\":" << right.machine().status_json() << "}\n";
+}
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
@@ -426,12 +474,19 @@ int main(int argc, char** argv) {
             print_identity(std::cout, identify_rom(load(argv[2])));
             return 0;
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
+            if (argc != 6 || std::string_view(argv[4]) != "--replay")
+                throw Fault("usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|-");
+            serial_pair_session(argv[2], argv[3], argv[5]);
+            return 0;
+        }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
+                         "Experimental: --serial-pair LEFT RIGHT --replay FILE|-\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
                          "Experimental SCIF replay: serial-enable | serial-rx HEX | serial-tx | "
                          "serial-status\n";

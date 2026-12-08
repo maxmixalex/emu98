@@ -1,7 +1,7 @@
 # Experimental SH7305 three-pin serial transport
 
-This is the first SB-62 research milestone, not a physical cable bridge or a
-fully supported machine feature. It is opt-in in the CLI replay interface and
+This is an experimental SB-62 byte transport, not a physical cable bridge or a
+fully supported machine feature. It is opt-in in the CLI replay interfaces and
 is disabled in ordinary desktop and Agent sessions. The guest controls the
 SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
 
@@ -48,6 +48,38 @@ the private device information. The public SCIF test uses synthetic media and
 checks FIFO order, timing, overrun, loopback, mask/unmask, guest MMIO, IRQ
 and snapshot boundaries. No ROM is included.
 
-Full file transfer, calculator-to-calculator routing, physical COM/TTY
-transport, and serial snapshots remain unverified or unimplemented. Do not
-connect a raw RS-232 level adapter directly to a calculator's three-pin jack.
+## Virtual cable between two native machines
+
+```sh
+emu98-cli --serial-pair sender.bin receiver.bin --replay link.txt
+```
+
+Both inputs must be owned full compatible flash images. Both machines use timed
+NOR and have SCIF enabled before boot. Each is independent, even when the same
+input path is supplied. The inputs are never written. `wait N` advances both
+machines by up to 50 million model cycles per command. Prefix keys, `status`,
+`serial-status`, `frame`, `shot`, `flash-save`, `storage-list` and `storage-export`
+with `left` or `right`. A single-side `wait`, raw injection, snapshots, debugger,
+and other unsupported commands are refused. Output paths must not already exist.
+Save virtual flash only when guest writes have completed. The four counters
+returned by each wait distinguish bytes queued at the peer and bytes dropped
+because its receiver is disabled or in loopback. Receiver queue overflow is an
+explicit fault. The counters do not certify physical framing or absence of RX
+FIFO overruns. The 1024-cycle scheduling quantum and separate transmit/receive
+frame delays are an approximation, not an electrical or bit-level simulation.
+
+In the native regression, both original LINK apps enter 3Pin mode; the sender
+selects the test file in Storage Memory and confirms transmission while the
+receiver waits. The guest endpoints negotiate 115200 baud and exchange native
+Protocol 7 packets. An independent native USB storage readback checks both
+files byte-for-byte and verifies the receiver Bootcode and OS region did not
+change. Only disposable copies are written. The public synthetic test checks
+bidirectional FIFO ordering, bounded scheduling, disabled receiver drops and
+invalid endpoint refusal. No private directory listings, device IDs, or ROM
+are included in logs or source archives.
+
+Physical COM/TTY transport, desktop virtual cable controls, serial snapshots,
+Main Memory transfer, and arbitrary firmware combinations remain unverified or
+unimplemented. Do not connect a raw RS-232 level adapter directly to a
+calculator's three-pin jack. The virtual cable does not model mismatched serial
+framing or line voltage. Direct FAT mounting is outside project scope.

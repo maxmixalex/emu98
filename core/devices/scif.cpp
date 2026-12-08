@@ -94,7 +94,7 @@ void Scif::advance(u64 now) {
 }
 void Scif::inject(std::span<const u8> bytes, u64 now) {
     advance(now);
-    if (!receiving() || (fifo_control_ & 1))
+    if (!external_receiver_available())
         throw Fault("SCIF receiver not available to external transport");
     if (bytes.size() > host_limit - incoming_.size())
         throw Fault("SCIF host input queue limit");

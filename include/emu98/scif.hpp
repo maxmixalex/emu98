@@ -29,6 +29,9 @@ class Scif {
     bool receiving() const noexcept {
         return (control_ & 0x10) && !(fifo_control_ & 2);
     }
+    bool external_receiver_available() const noexcept {
+        return receiving() && !(fifo_control_ & 1);
+    }
     void inject(std::span<const u8> bytes, u64 now);
     std::vector<u8> drain();
     u16 mode() const noexcept {
