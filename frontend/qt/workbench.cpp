@@ -516,7 +516,8 @@ void CalculatorWindow::build_actions() {
             }
         });
     };
-    add_skin(tr("fx-9860GII (Silver)"), default_skin_path);
+    add_skin(tr("fx-9860GII"), default_skin_path);
+    add_skin(tr("fx-9860GII SD"), sd_skin_path);
     add_skin(tr("Graphite (grid)"), graphite_skin_path);
     add_skin(tr("Light (grid)"), light_skin_path);
     skins->addAction(tr("Open skin…"), this, [this] { choose_skin(); });

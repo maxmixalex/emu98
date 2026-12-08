@@ -73,6 +73,17 @@ void skin_test(CalculatorWindow& window) {
         verify_keys();
     };
     verify_face();
+    const auto standard = load_skin(QString::fromLatin1(default_skin_path));
+    const auto sd = load_skin(QString::fromLatin1(sd_skin_path));
+    require(standard.refined && sd.refined && standard.model == QStringLiteral("fx-9860GII") &&
+                sd.model == QStringLiteral("fx-9860GII SD") && standard.panel != sd.panel &&
+                standard.profile == sd.profile,
+            "Independent physical skin variants");
+    window.select_skin(QString::fromLatin1(sd_skin_path));
+    verify_face();
+    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
+                window.observation().lcd == before_lcd,
+            "SD faceplate selection preserves guest state");
     window.select_skin(QString::fromLatin1(graphite_skin_path));
     verify_keys();
     window.select_skin(QString::fromLatin1(light_skin_path));
@@ -164,6 +175,9 @@ void skin_test(CalculatorWindow& window) {
     bounds_group.insert(QStringLiteral("keys"), bounds_keys);
     bounds_groups.replace(0, bounds_group);
     invalid.insert(QStringLiteral("groups"), bounds_groups);
+    rejects(invalid);
+    invalid = json;
+    invalid.insert(QStringLiteral("model"), QStringLiteral("unsupported"));
     rejects(invalid);
     invalid = json;
     auto palette = invalid.value(QStringLiteral("palette")).toObject();
@@ -438,6 +452,15 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         if (!face_capture.isEmpty()) {
             auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
             require(face && face->grab().save(face_capture), "Capture tested calculator faceplate");
+        }
+        const auto sd_capture = qEnvironmentVariable("EMU98_QT_TEST_SD_FACE_CAPTURE");
+        if (!sd_capture.isEmpty()) {
+            const auto sd_lcd = window.observation().lcd;
+            window.select_skin(QString::fromLatin1(sd_skin_path));
+            app.processEvents();
+            auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+            require(face && face->grab().save(sd_capture), "Capture tested SD faceplate");
+            require(window.observation().lcd == sd_lcd, "SD capture preserves LCD");
         }
     }
     window.close();

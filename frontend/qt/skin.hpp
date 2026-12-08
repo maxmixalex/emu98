@@ -24,13 +24,18 @@ struct SkinDefinition {
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
     std::vector<SkinGroup> groups;
     bool physical = false;
+    bool refined = false;
+    QString model;
     QColor shell, edge, panel, panel_ink, replay, shift_ink, alpha_ink;
-    QColor lower_shift_ink, lower_alpha_ink;
+    QColor lower_shift_ink, lower_alpha_ink, side_rail;
 };
 // Logical coordinates of the independently drawn GII housing.
 inline constexpr int face_width = 320, face_height = 656;
 inline constexpr QRect face_lcd{26, 77, 268, 134};
 inline constexpr QRect face_replay{205, 305, 88, 88};
+inline constexpr QRect refined_lcd{32, 80, 256, 128};
+inline constexpr QRect refined_replay{202, 297, 74, 74};
+inline constexpr auto sd_skin_path = ":/emu98/skins/fx9860gii-sd.e98skin";
 inline constexpr auto default_skin_path = ":/emu98/skins/fx9860gii.e98skin";
 inline constexpr auto graphite_skin_path = ":/emu98/skins/graphite.e98skin";
 inline constexpr auto light_skin_path = ":/emu98/skins/light.e98skin";

@@ -69,8 +69,8 @@ ROM opening and host file I/O are not yet fully asynchronous.
 
 ## Skins
 
-View → Skin selects the default fx-9860GII silver faceplate, the legacy
-Graphite/Light grid resources, or a local `.e98skin` definition. See
+View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
+the legacy Graphite/Light grid resources, or a local `.e98skin` definition. See
 [skin format](skins.md). The faceplate preserves the physical GII key positions,
 colored secondary legends, circular REPLAY pad and LCD proportions at different
 window sizes. Selection changes only appearance and keypad layout, not the

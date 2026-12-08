@@ -57,9 +57,17 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     const auto document = QJsonDocument::fromJson(bytes, &error);
     require(error.error == QJsonParseError::NoError && document.isObject(), "Invalid skin JSON");
     const auto root = document.object();
-    const int version = integer_field(root, "version", 1, 2);
+    const int version = integer_field(root, "version", 1, 3);
     SkinDefinition skin;
-    skin.physical = version == 2;
+    skin.physical = version >= 2;
+    skin.refined = version == 3;
+    skin.model = QStringLiteral("fx-9860GII");
+    if (skin.refined) {
+        skin.model = string_field(root, "model", 24);
+        require(skin.model == QStringLiteral("fx-9860GII") ||
+                    skin.model == QStringLiteral("fx-9860GII SD"),
+                "Unknown GII faceplate variant");
+    }
     skin.name = string_field(root, "name", 64);
     skin.profile = string_field(root, "profile", 128);
     const auto bindings = key_bindings(skin.profile.toStdString());
@@ -105,6 +113,7 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
         skin.alpha_ink = QColor(color_field(palette, "alpha_ink"));
         skin.lower_shift_ink = QColor(color_field(palette, "lower_shift_ink"));
         skin.lower_alpha_ink = QColor(color_field(palette, "lower_alpha_ink"));
+        skin.side_rail = skin.refined ? QColor(color_field(palette, "side_rail")) : skin.edge;
     }
     const auto groups = root.value(QStringLiteral("groups")).toArray();
     require(!groups.isEmpty() && groups.size() <= 8, "Invalid skin group count");
@@ -157,7 +166,8 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                 }
                 entry.bounds = QRect(values[0], values[1], values[2], values[3]);
                 require(values[2] >= 20 && values[3] >= 18 &&
-                            QRect(16, 252, 288, 393).contains(entry.bounds),
+                            (skin.refined ? QRect(38, 252, 244, 363) : QRect(16, 252, 288, 393))
+                                .contains(entry.bounds),
                         "Physical key outside keypad");
                 for (const auto& bounds : occupied)
                     require(!bounds.intersects(entry.bounds), "Overlapping physical skin keys");
@@ -171,8 +181,8 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                     entry.key == QStringLiteral("LEFT") || entry.key == QStringLiteral("RIGHT");
                 require(direction == (entry.role == QStringLiteral("replay")),
                         "Replay role must match the directional keys");
-                require(direction ? face_replay.contains(entry.bounds)
-                                  : !face_replay.intersects(entry.bounds),
+                const auto pad = skin.refined ? refined_replay : face_replay;
+                require(direction ? pad.contains(entry.bounds) : !pad.intersects(entry.bounds),
                         "Invalid replay pad geometry");
                 const auto* fill = "key";
                 const auto* ink = "text";
@@ -185,7 +195,7 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                     fill = "alpha_key";
                 } else if (entry.role == QStringLiteral("soft")) {
                     fill = "soft";
-                    ink = "number_text";
+                    ink = skin.refined ? "soft_ink" : "number_text";
                 } else if (entry.role == QStringLiteral("power")) {
                     fill = "power";
                     ink = "number_text";

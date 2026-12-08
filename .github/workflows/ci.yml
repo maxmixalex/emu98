@@ -48,12 +48,14 @@ jobs:
         env:
           EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
           EMU98_QT_TEST_FACE_CAPTURE: ${{ github.workspace }}/calculator.png
+          EMU98_QT_TEST_SD_FACE_CAPTURE: ${{ github.workspace }}/calculator-sd.png
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-workbench-synthetic
           path: |
             workbench.png
             calculator.png
+            calculator-sd.png
           if-no-files-found: error
 
   qt-windows:

@@ -1,17 +1,22 @@
 # Calculator skins
 
-The default **fx-9860GII (Silver)** faceplate is independently drawn with Qt vector
-paths and real interactive buttons. The silhouette, screen recess, key positions,
-colors and SHIFT/ALPHA legends follow the silver GII housing and the [official
-software guide, chapter 1, key table](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-en/f/fx-9860GII_Soft_v209_EN.pdf).
-The artwork does not embed OEM photographs, bitmaps or logos. This is an original
-approximation of that hardware, not a pixel-perfect scan or evidence of another
-supported machine model. Minor pictographic key legends use text equivalents.
+Two independently drawn physical faceplates, **fx-9860GII** (silver/charcoal)
+and **fx-9860GII SD** (light silver/navy), follow the reference hardware.
+The geometry is based on the front-view key layout on page E-5 of the [CASIO
+Hardware User’s Guide](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-en/f/fx-9860GII_Hard_EN.pdf)
+and the manufacturer's [standard model](https://www.casio.com/intl/scientific-calculators/product.FX-9860GII/)
+and [SD model](https://www.casio.com/intl/scientific-calculators/product.FX-9860GIISD/) photographs.
+The artwork is drawn with Qt vector paths; OEM photographs, bitmaps and logo
+artwork are not distributed. CASIO and the model names are rendered as plain
+identifying text. Emu98 is an independent emulator, not an official CASIO product.
+Minor pictographic key legends and the molded surface remain approximations.
 
-Choose **View → Skin** to select the silver faceplate, the legacy Graphite/Light
-grid styles, or open a local `.e98skin` file. Existing version 1 definitions remain
-valid. Previously saved default Graphite preferences migrate to the faceplate
-once; custom skins and explicit later selections remain unchanged.
+Choose **View → Skin** to select either GII variant, the legacy Graphite/Light
+grid styles, or open a local `.e98skin` file. The SD variant is an appearance
+option, not a new machine profile or a claim of native FAT mount support.
+Existing versions 1 and 2 definitions remain valid. Previously saved default
+Graphite preferences migrate to the standard faceplate once; custom skins and
+explicit later selections remain unchanged.
 
 The physical faceplate scales as one unit, keeping the LCD, legends and keys in
 proportion. It uses nearest-neighbor LCD display scaling, including fractional
@@ -38,8 +43,16 @@ logical coordinates `[x,y,width,height]` in a 320 × 656 GII faceplate). The fou
 physical directions use role `replay`, with separate non-overlapping hit areas
 inside the circular pad. Key rectangles must be within the keypad and may not
 overlap. Optional `shift_legend` and `alpha_legend` are printed above the keys
-and shown in the tooltip. Use `fx9860gii.e98skin` as a template for the additional
-palette fields. Version 2 currently draws the GII housing only.
+and shown in the tooltip. Version 2 currently draws the previous GII housing geometry.
+
+Version 3 retains the same 320 × 656 logical coordinate space but uses revised
+key locations, a narrower lower shell, a separate screen recess and smaller
+concave REPLAY pad. It adds a `model` field (`fx-9860GII` or `fx-9860GII SD`)
+and `side_rail` and `soft_ink` palette entries. The LCD occupies
+`[32,80,256,128]` and the REPLAY pad `[202,297,74,74]`; the keypad bounds
+are `[38,252,244,363]`. Use either bundled GII definition as the template.
+The two variants share the same 50 physical key identities and guest profile.
+Qt tests validate both variants and capture both real rendered faceplates.
 
 There are no scripts, image imports, external URL lookups, user-supplied style
 sheets, or changes to the guest key matrix. Invalid definitions leave the
