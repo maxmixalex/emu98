@@ -87,8 +87,7 @@ void Sh3Mmu::load_entry() noexcept {
 u32 Sh3Mmu::translate(u32 address, bool write, bool privileged) {
     if (!privileged && address >= 0x80000000)
         fault(address, write ? 0x100 : 0xe0, 0x100);
-    if (!(control_ & 1) || (address >= 0x80000000 && address < 0xc0000000) ||
-        address >= 0xe0000000)
+    if (!(control_ & 1) || (address >= 0x80000000 && address < 0xc0000000) || address >= 0xe0000000)
         return address;
 
     const auto& set = entries_[index(address)];
@@ -98,9 +97,10 @@ u32 Sh3Mmu::translate(u32 address, bool write, bool privileged) {
         if (!(e.data & valid_bit) && free == ways)
             free = way;
         const bool shared = (e.data & 2) != 0 || (privileged && (control_ & 0x100) != 0);
-        const bool matches = e.initialized &&
-                             ((e.tag ^ address) & tag_mask & vpn_mask & ~page_offset(e.data)) == 0 &&
-                             (shared || (e.tag & 0xff) == (pteh_ & 0xff));
+        const bool matches =
+            e.initialized &&
+            ((e.tag ^ address) & tag_mask & vpn_mask & ~page_offset(e.data)) == 0 &&
+            (shared || (e.tag & 0xff) == (pteh_ & 0xff));
         if (!matches)
             continue;
         if (!(e.data & valid_bit)) {
