@@ -106,6 +106,9 @@ unavailable while linked. Cross-process links are not supported.
 the linked runtime's manual advance path for deterministic native replay. Each
 runtime command is serialized against the shared execution worker; neither
 endpoint's autonomous scheduler can start until the cable is removed.
+Queued owner commands take precedence over paced pair slices, including on hosts
+where an execution slice overruns its wall-clock budget. The paired worker
+waits without holding execution locks, preserving command and pause responsiveness.
 
 Physical COM/TTY transport, Main Memory transfer, and arbitrary
 firmware combinations remain unverified or unimplemented. Do not connect a raw RS-232 level adapter directly to a

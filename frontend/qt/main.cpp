@@ -343,8 +343,8 @@ void serial_window_test(QApplication& app) {
     require(left.observation().running && right.observation().running,
             "Hotplug preserves running ordinary windows");
     right.disconnect_serial();
-    require(!left.serial_connected() && !right.serial_connected() &&
-                left.observation().running && right.observation().running,
+    require(!left.serial_connected() && !right.serial_connected() && left.observation().running &&
+                right.observation().running,
             "Hot unplug preserves independent Run state");
     left.connect_serial(right);
     right.close();

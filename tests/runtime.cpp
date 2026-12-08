@@ -115,9 +115,9 @@ void linked_runtimes(const std::vector<u8>& rom) {
     {
         SerialRuntimeLink cable(left, right);
         require(left.observation().cpu.cycles == left_start &&
-                    right.observation().cpu.cycles == right_start &&
-                    left.call([](Session& s) { return s.machine().peek(0x88001000, 4); }) ==
-                        0x12345678u,
+                    right.observation().cpu.cycles == right_start && left.call([](Session& s) {
+                        return s.machine().peek(0x88001000, 4);
+                    }) == 0x12345678u,
                 "Hotplug does not reset CPU clocks or RAM");
         bool refused = false;
         try {
@@ -141,7 +141,16 @@ void linked_runtimes(const std::vector<u8>& rom) {
         const auto before = left.observation().cpu.cycles;
         cable.start();
         wait_for([&] { return left.observation().cpu.cycles > before + 10'000; });
-        // Owner commands remain usable while the shared scheduler runs.
+        // Both owner queues must make progress even when the shared scheduler
+        // continually reacquires execution locks on a slow host.
+        for (unsigned i = 0; i < 32; ++i) {
+            auto l = left.submit([](Session& s) { return s.machine().cpu.cycles; });
+            auto r = right.submit([](Session& s) { return s.machine().cpu.cycles; });
+            require(l.wait_for(2s) == std::future_status::ready &&
+                        r.wait_for(2s) == std::future_status::ready,
+                    "Linked owner commands must not starve");
+            require(l.get() >= left_start && r.get() >= right_start, "Linked command state");
+        }
         right.call([](Session& s) { s.machine().key("EXE", "down"); });
         right.call([](Session& s) { s.machine().key("EXE", "up"); });
         cable.pause();
@@ -235,7 +244,9 @@ int main() {
         wait_for([&] { return runtime.observation().cpu.cycles > 0; });
         runtime.pause();
         require(runtime.observation().fault.empty(), "Restart after execution fault");
+        std::cerr << "Independent runtime checks passed; concurrent clients\n";
         concurrent_clients(rom);
+        std::cerr << "Concurrent clients passed; linked runtimes\n";
         linked_runtimes(rom);
         std::cout << "Runtime ownership, pacing, barriers and asynchronous command tests passed\n";
         return 0;

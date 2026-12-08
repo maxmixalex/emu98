@@ -500,7 +500,8 @@ int main(int argc, char** argv) {
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
             if ((argc != 6 && argc != 7) || std::string_view(argv[4]) != "--replay" ||
                 (argc == 7 && std::string_view(argv[6]) != "--nor-compat"))
-                throw Fault("usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
+                throw Fault(
+                    "usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
             serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
             return 0;
         }

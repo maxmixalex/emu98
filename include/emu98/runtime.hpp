@@ -68,6 +68,7 @@ class SessionRuntime {
             if (closing_ || queue_.size() >= 1024)
                 throw Fault("Runtime command queue unavailable");
             queue_.emplace_back([task] { (*task)(); });
+            ++pending_commands_;
         }
         wake_.notify_one();
         return result;
@@ -89,6 +90,8 @@ class SessionRuntime {
     std::mutex queue_mutex_;
     std::condition_variable wake_;
     std::deque<std::function<void()>> queue_;
+    // Includes a dequeued command waiting for the execution lock.
+    std::atomic<unsigned> pending_commands_{0};
     bool closing_ = false;
     // Owner loop reads running outside execution_mutex_; paired publications
     // can stop it as well. Other execution state is protected by that mutex.

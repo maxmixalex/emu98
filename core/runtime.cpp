@@ -141,9 +141,10 @@ void SessionRuntime::loop() {
             }
         }
         const std::lock_guard execution(execution_mutex_);
-        if (command)
+        if (command) {
             command();
-        else if (running_)
+            --pending_commands_;
+        } else if (running_)
             slice();
     }
 }
@@ -271,6 +272,14 @@ void SerialRuntimeLink::loop() {
         if (wake_.wait_until(lock, last_ + 2ms,
                              [this] { return closing_ || !observation_.running; }))
             continue;
+        // Slow hosts can overrun the pacing interval on every slice. Give queued
+        // owner commands precedence before reacquiring the two execution locks.
+        // Counting dequeued commands prevents a worker waiting for its lock from
+        // being mistaken for an idle owner. Do not rely on mutex fairness.
+        if (left_.pending_commands_ || right_.pending_commands_) {
+            wake_.wait_for(lock, 1ms, [this] { return closing_ || !observation_.running; });
+            continue;
+        }
         const auto now = Clock::now();
         const auto elapsed = std::clamp<std::int64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(now - last_).count(), 1, 50'000);

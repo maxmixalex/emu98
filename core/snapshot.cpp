@@ -331,7 +331,8 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
         transfer_nor(a, *m.timed_nor_);
 }
 
-template <class Archive, class Controller> void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
+template <class Archive, class Controller>
+void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
     a(s.mode_, s.control_, s.status_, s.read_flags_, s.fifo_control_, s.line_status_, s.rate_,
       s.tx_deadline_, s.idle_deadline_);
     sequence(a, s.rx_, u32(Scif::fifo_size));
@@ -345,11 +346,11 @@ void SnapshotCodec::validate(const Machine& m) {
         return deadline == Scif::never ||
                (deadline >= m.cpu.cycles && deadline - m.cpu.cycles <= 4'000'000'000ull);
     };
-    require(!(s.mode_ & ~0x7bu) && !(s.control_ & ~0xf8u) &&
-                !(s.status_ & ~Scif::status_mask) && !(s.read_flags_ & ~Scif::status_mask) &&
-                !(s.fifo_control_ & ~0x7f7u) && !(s.line_status_ & ~1u) &&
-                s.rx_.size() <= Scif::fifo_size && s.tx_.size() <= Scif::fifo_size &&
-                deadline_valid(s.tx_deadline_) && deadline_valid(s.idle_deadline_) &&
+    require(!(s.mode_ & ~0x7bu) && !(s.control_ & ~0xf8u) && !(s.status_ & ~Scif::status_mask) &&
+                !(s.read_flags_ & ~Scif::status_mask) && !(s.fifo_control_ & ~0x7f7u) &&
+                !(s.line_status_ & ~1u) && s.rx_.size() <= Scif::fifo_size &&
+                s.tx_.size() <= Scif::fifo_size && deadline_valid(s.tx_deadline_) &&
+                deadline_valid(s.idle_deadline_) &&
                 (s.tx_deadline_ != Scif::never) == (s.transmitting() && !s.tx_.empty()) &&
                 (s.idle_deadline_ == Scif::never || (s.receiving() && !s.rx_.empty())),
             "Invalid snapshot SCIF state");
