@@ -57,17 +57,15 @@ std::vector<LcdPalette> DisplayPreferences::palettes() const {
 
 LcdPalette DisplayPreferences::current() const {
     const auto list = palettes();
-    const auto found = std::find_if(list.begin(), list.end(), [this](const auto& palette) {
-        return palette.id == selected;
-    });
+    const auto found = std::find_if(list.begin(), list.end(),
+                                    [this](const auto& palette) { return palette.id == selected; });
     return found == list.end() ? list.front() : *found;
 }
 
 bool DisplayPreferences::select(const QString& id) {
     const auto list = palettes();
-    if (std::none_of(list.begin(), list.end(), [&id](const auto& palette) {
-            return palette.id == id;
-        }))
+    if (std::none_of(list.begin(), list.end(),
+                     [&id](const auto& palette) { return palette.id == id; }))
         return false;
     selected = id;
     if (id != blue_id)
@@ -105,8 +103,8 @@ DisplayPreferences load_display_preferences() {
     const auto unlit = settings.value(QStringLiteral("display/unlit"), green_id).toString();
     if (unlit != blue_id)
         (void)preferences.select(unlit);
-    const auto legacy = settings.value(QStringLiteral("window/mono"), false).toBool() ? white_id
-                                                                                       : green_id;
+    const auto legacy =
+        settings.value(QStringLiteral("window/mono"), false).toBool() ? white_id : green_id;
     (void)preferences.select(settings.value(QStringLiteral("display/selected"), legacy).toString());
     return preferences;
 }
@@ -166,9 +164,8 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
 
     const auto custom = [&staged] {
-        return std::find_if(staged.custom.begin(), staged.custom.end(), [&staged](const auto& p) {
-            return p.id == staged.selected;
-        });
+        return std::find_if(staged.custom.begin(), staged.custom.end(),
+                            [&staged](const auto& p) { return p.id == staged.selected; });
     };
     const auto update_preview = [&] {
         const auto palette = staged.current();
@@ -215,7 +212,8 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     const auto name_for = [&](const QString& initial, const QString& except) {
         bool accepted = false;
         const auto name = QInputDialog::getText(&dialog, ui("Color scheme name"), ui("Name"),
-                                               QLineEdit::Normal, initial, &accepted).trimmed();
+                                                QLineEdit::Normal, initial, &accepted)
+                              .trimmed();
         if (!accepted)
             return QString{};
         const auto all = staged.palettes();

@@ -11,8 +11,13 @@ struct UiLanguage {
     const char* name;
 };
 inline constexpr std::array<UiLanguage, 7> ui_languages{{
-    {"en", "English"}, {"es", "Español"}, {"de", "Deutsch"}, {"fr", "Français"},
-    {"pt", "Português"}, {"zh_CN", "简体中文"}, {"ja", "日本語"},
+    {"en", "English"},
+    {"es", "Español"},
+    {"de", "Deutsch"},
+    {"fr", "Français"},
+    {"pt", "Português"},
+    {"zh_CN", "简体中文"},
+    {"ja", "日本語"},
 }};
 QString ui(const char* text);
 QString preferred_language();

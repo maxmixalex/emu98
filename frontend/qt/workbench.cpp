@@ -88,7 +88,8 @@ std::vector<u8> load_bytes(const QString& path, qint64 maximum, bool exact = fal
 void write_new(const QString& path, std::span<const u8> bytes) {
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-        throw Fault(ui("Cannot create output (existing files are never overwritten)").toStdString());
+        throw Fault(
+            ui("Cannot create output (existing files are never overwritten)").toStdString());
     if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
             qint64(bytes.size()) ||
         !file.flush()) {
@@ -211,8 +212,8 @@ class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32),
-          lit_image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
-          lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
+          lit_image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on), lcd_off_(skin.lcd_off),
+          lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         image_.fill(lcd_off_);
@@ -461,9 +462,8 @@ void CalculatorWindow::rebuild_display_menu() {
     for (const auto& palette : display_.palettes()) {
         auto label = palette.name;
         label.replace(QStringLiteral("&"), QStringLiteral("&&"));
-        auto* action = display_menu_->addAction(label, this, [this, id = palette.id] {
-            select_lcd_palette(id);
-        });
+        auto* action = display_menu_->addAction(
+            label, this, [this, id = palette.id] { select_lcd_palette(id); });
         action->setCheckable(true);
         action->setChecked(palette.id == display_.selected);
     }
@@ -595,8 +595,9 @@ void CalculatorWindow::build_actions() {
         connect(action, &QAction::triggered, this, [this, code] {
             save_language(code);
             if (code != active_language())
-                QMessageBox::information(this, ui("Language"),
-                                         ui("The interface language changes after restarting Emu98."));
+                QMessageBox::information(
+                    this, ui("Language"),
+                    ui("The interface language changes after restarting Emu98."));
         });
     }
     auto* skins = view->addMenu(ui("Skin"));
@@ -631,7 +632,8 @@ void CalculatorWindow::build_actions() {
                                     "Delete/Backspace: DEL • arrows: navigation\n"
                                     "Digits and operators: calculator keys\n"
                                     "Ctrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\n"
-                                    "SHIFT, then OPTN: toggle simulated backlight.\nHost keys and mouse keys can be held or combined."));
+                                    "SHIFT, then OPTN: toggle simulated backlight.\nHost keys and "
+                                    "mouse keys can be held or combined."));
     });
     help->addAction(ui("About Emu98"), this, [this] {
         const auto title = ui("Emu98 %1").arg(QCoreApplication::applicationVersion());
@@ -1009,7 +1011,8 @@ void CalculatorWindow::configure_breakpoint() {
     try {
         const auto address = parse_address(breakpoint_address_->text());
         if ((address & 1u) != 0)
-            throw Fault(ui("SuperH instruction breakpoints must be halfword-aligned").toStdString());
+            throw Fault(
+                ui("SuperH instruction breakpoints must be halfword-aligned").toStdString());
         runtime_.call([address](Session& session) { session.machine().add_breakpoint(address); });
         if (observation().breakpoint)
             set_running(false);

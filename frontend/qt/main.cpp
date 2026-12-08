@@ -504,8 +504,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(backlight, "Backlight action");
         backlight->trigger();
         require(window.lcd_palette_id() == QStringLiteral("blue") &&
-                    window.rendered().pixel(1, 0) == ((lcd_before[0] & 64) ? qRgb(0, 0, 0)
-                                                                            : qRgb(165, 213, 250)),
+                    window.rendered().pixel(1, 0) ==
+                        ((lcd_before[0] & 64) ? qRgb(0, 0, 0) : qRgb(165, 213, 250)),
                 "Blue backlight palette");
         require(window.observation().lcd == lcd_before &&
                     window.test_machine([](Machine& m) { return m.status_json(); }) == state_before,
