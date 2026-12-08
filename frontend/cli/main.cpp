@@ -154,8 +154,8 @@ int sh3_probe(int argc, char** argv) {
     while (completed < steps) {
         last_pc = state.pc;
         if (trace_depth)
-            trace[attempts % trace_depth] = {attempts, state.cycles, state.pc, state.sr,
-                                             state.r[15], state.pr, state.sleeping};
+            trace[attempts % trace_depth] = {attempts,    state.cycles, state.pc,      state.sr,
+                                             state.r[15], state.pr,     state.sleeping};
         ++attempts;
         try {
             board.step(clocks);
@@ -181,6 +181,9 @@ int sh3_probe(int argc, char** argv) {
               << ",\"peripheral_hz\":" << peripheral_hz
               << ",\"rtc_seconds_bcd\":" << board.system().rtc().read(Sh3Rtc::rseccnt, 1)
               << ",\"rtc_r64cnt\":" << board.system().rtc().read(Sh3Rtc::r64cnt, 1)
+              << ",\"wdt_counter\":" << board.system().wdt().read(Sh3Wdt::wtcnt, 1)
+              << ",\"wdt_control\":" << board.system().wdt().read(Sh3Wdt::wtcsr, 1)
+              << ",\"standby_control\":" << unsigned(board.system().standby_control())
               << ",\"lcd_writes\":" << board.memory().lcd().writes()
               << ",\"rom_sha256\":" << json_string(digest) << ",\"flash_unchanged\":"
               << (sha256(board.memory().flash_image()) == digest ? "true" : "false")

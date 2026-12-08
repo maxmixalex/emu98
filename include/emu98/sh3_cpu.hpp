@@ -38,7 +38,8 @@ template <class Bus> class Sh3Cpu {
     bool accept_interrupt(u32 event, unsigned level) {
         if (level == 0 || level > 15 || event > 0xfff || (event & 31) != 0)
             throw Fault("Invalid reference SH3 interrupt request");
-        if ((cpu_.sr & BL) || level <= ((cpu_.sr & IMASK) >> 4))
+        // SH7709S sleep cancellation permits an interrupt despite BL; IMASK still applies.
+        if (((cpu_.sr & BL) && !cpu_.sleeping) || level <= ((cpu_.sr & IMASK) >> 4))
             return false;
         intevt_ = event;
         cpu_.ssr = cpu_.sr;

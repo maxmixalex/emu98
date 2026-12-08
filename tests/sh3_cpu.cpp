@@ -106,6 +106,12 @@ void interrupt_and_sleep() {
                 f.core.read(Sh3Cpu<Memory>::intevt_address, 4) == 0x320 &&
                 !f.core.accept_interrupt(0x340, 15),
             "Interrupt entry, event register, and BL mask");
+    f.reset();
+    f.cpu.sr |= BL | 0x50;
+    f.op(0x001b);
+    require(!f.core.accept_interrupt(0x320, 5), "Sleep cancellation still respects IMASK");
+    require(f.core.accept_interrupt(0x320, 6) && (f.cpu.ssr & BL),
+            "SH3 sleep accepts higher-priority interrupt despite BL");
 }
 void guest_tlb_and_faults() {
     Fixture f;

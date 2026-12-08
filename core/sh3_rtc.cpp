@@ -12,8 +12,7 @@ constexpr u8 bcd(unsigned value) noexcept {
 }
 unsigned decode(unsigned index, u8 value) {
     const unsigned number = unsigned(value >> 4) * 10 + (value & 15u);
-    if ((value & 15u) > 9 || number > maxima[index] ||
-        ((index == 4 || index == 5) && number == 0))
+    if ((value & 15u) > 9 || number > maxima[index] || ((index == 4 || index == 5) && number == 0))
         throw Fault("Invalid SH3 RTC BCD field");
     return number;
 }

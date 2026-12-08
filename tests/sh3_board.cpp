@@ -249,6 +249,33 @@ void boot_rtc() {
             "Complete guest RTC setup, SLEEP, interrupt ACK and RTE");
     require(std::ranges::equal(board.memory().flash_image(), rom), "RTC boot preserves flash");
 }
+void boot_wdt() {
+    auto rom = image();
+    Program boot(rom, 0, 0x300);
+    boot.load(0, MD);
+    boot.emit(0x400e);
+    boot.load(0, 0xa0001000);
+    boot.emit(0x402e);
+    boot.write(Sh3Wdt::iprb, 0x5000, 1);
+    boot.write(Sh3Wdt::wtcnt, 0x5af0, 1);
+    boot.write(Sh3Wdt::wtcsr, 0xa580, 1);
+    boot.emit(0x001b);
+    boot.write(0x88000000, 0x560, 2);
+    boot.emit(0x001b);
+    Program handler(rom, 0x1600, 0x1800);
+    handler.write(Sh3Wdt::wtcsr, 0xa500, 1);
+    handler.emit(0x002b);
+    handler.emit(0x0009);
+    Sh3Board board(rom);
+    auto& cpu = board.system().cpu();
+    for (unsigned i = 0; i < 128; ++i)
+        board.step(1);
+    require(cpu.state().sleeping && cpu.state().illegal == 0 && cpu.state().interrupts == 1 &&
+                cpu.read(0xa8000000, 4) == 0x560 &&
+                cpu.read(Sh3Tmu::intevt2, 4) == Sh3Wdt::interval_event,
+            "Complete guest WDT configuration, SLEEP, ISR ACK and RTE");
+    require(std::ranges::equal(board.memory().flash_image(), rom), "WDT boot preserves flash");
+}
 } // namespace
 
 int main() {
@@ -257,6 +284,7 @@ int main() {
         nor_copy();
         boot_and_ram();
         boot_rtc();
+        boot_wdt();
         std::cout << "SH3 reference board memory, LCD, NOR and complete guest boot tests passed\n";
         return 0;
     } catch (const std::exception& e) {

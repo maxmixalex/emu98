@@ -79,6 +79,16 @@ def main() -> None:
         require(result.returncode == 1 and state["last_pc"] == 0xA0000002, "MMIO fault PC")
         require(len(trace) == 2 and trace[-1]["pc"] == 0xA0000002, "Faulting attempt traced")
         require("0xa4000020" in str(state["fault"]), "Unsupported bus address reported")
+        # Two keyed MOV.W writes arm watchdog-reset mode with a near-overflow count.
+        program = bytes.fromhex("d002d1032101d003d103210100005affffffff840000a5c0ffffff86")
+        image[: len(program)] = program
+        rom.write_bytes(image)
+        result = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        state = cast(dict[str, object], json.loads(result.stdout))
+        require(result.returncode == 1 and state["last_pc"] == 0xA000000A, "WDT reset boundary")
+        require(state["wdt_control"] == 0xD0 and state["wdt_counter"] == 0, "WDT overflow state")
+        require("requested power-on reset" in str(state["fault"]), "WDT reset class reported")
+        require(state["flash_unchanged"] is True and rom.read_bytes() == image, "Reset probe safety")
         print("SH3 research CLI tests passed")
 
 

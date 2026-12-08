@@ -83,7 +83,7 @@ void interrupts_and_clock() {
         rtc.advance_ticks(periods[i] - 1);
         require(!rtc.pending(), "No premature periodic interrupt");
         rtc.advance_ticks(1);
-        require(rtc.pending() == 0x4a0, "All seven periodic rates");
+        require(rtc.pending() == 0x4a0u, "All seven periodic rates");
     }
     set_calendar(rtc, {0, 0, 0, 1, 1, 1, 0});
     rtc.write(Sh3Rtc::rcr1, 1, 0x18);
@@ -91,11 +91,11 @@ void interrupts_and_clock() {
     rtc.write(Sh3Rtc::rsecar + 2, 1, 0x80);
     rtc.write(Sh3Rtc::rcr2, 1, 0x69);
     rtc.advance_ticks(256);
-    require(rtc.pending() == 0x480, "Alarm precedes periodic and carry");
+    require(rtc.pending() == 0x480u, "Alarm precedes periodic and carry");
     rtc.write(Sh3Rtc::rcr1, 1, 0x98);
-    require(rtc.pending() == 0x4a0, "AF clears on zero");
+    require(rtc.pending() == 0x4a0u, "AF clears on zero");
     rtc.write(Sh3Rtc::rcr2, 1, 0x69);
-    require(rtc.pending() == 0x4c0, "Carry follows periodic");
+    require(rtc.pending() == 0x4c0u, "Carry follows periodic");
     rtc.write(Sh3Rtc::rcr1, 1, 0x19);
     require(!rtc.pending(), "AF cannot be software-set, CF cleared");
     rtc.advance_ticks(256);
@@ -133,8 +133,7 @@ void guest_wakeup() {
     board.step(1);
     require(cpu.state().sleeping, "Guest sleeps before RTC event");
     board.step(3);
-    require(!cpu.state().sleeping && cpu.state().interrupts == 1 &&
-                cpu.state().pc == 0xa0000600 &&
+    require(!cpu.state().sleeping && cpu.state().interrupts == 1 && cpu.state().pc == 0xa0000600 &&
                 cpu.read(0xffffffd8, 4) == 0x4a0 && cpu.read(Sh3Tmu::intevt2, 4) == 0x4a0,
             "RTC wakes CPU with both event latches");
     cpu.write(Sh3Rtc::rcr2, 1, 9);
@@ -153,8 +152,7 @@ void arbitration() {
         cpu.write(Sh3Tmu::tcr(0), 2, 0x20);
         cpu.write(Sh3Tmu::tstr, 1, 1);
         cpu.write(Sh3Rtc::rcr2, 1, 0x2b);
-        require(system.advance(4) &&
-                    cpu.read(Sh3Tmu::intevt2, 4) == (higher_rtc ? 0x4a0u : 0x400u),
+        require(system.advance(4) && cpu.read(Sh3Tmu::intevt2, 4) == (higher_rtc ? 0x4a0u : 0x400u),
                 "Shared IPRA priority and TMU-before-RTC tie break");
         require(!system.advance(0), "BL masks pending interrupt");
         if (higher_rtc)
@@ -162,8 +160,7 @@ void arbitration() {
         else
             cpu.write(Sh3Tmu::tcr(0), 2, 0x20);
         cpu.state().sr = MD;
-        require(system.advance(0) &&
-                    cpu.read(Sh3Tmu::intevt2, 4) == (higher_rtc ? 0x400u : 0x4a0u),
+        require(system.advance(0) && cpu.read(Sh3Tmu::intevt2, 4) == (higher_rtc ? 0x400u : 0x4a0u),
                 "Unselected interrupt remains pending");
     }
 }

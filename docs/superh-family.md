@@ -158,7 +158,7 @@ not measured Casio clock-tree or oscillator phase behavior. Calendar writes
 while START is set and invalid BCD/date values fail explicitly. Alarm checks
 are evaluated on calendar-second boundaries and upward adjustment; analog
 settling time, exact flag races and battery persistence across process runs
-are not modeled. FRQCR, PLL, standby and watchdog are still unqualified.
+are not modeled. FRQCR, PLL and full standby transitions are still unqualified.
 
 `sh3-reference-rtc` exercises BCD/calendar boundaries, control flags, all
 periodic rates, priority and pending-source preservation, clock partition
@@ -175,6 +175,37 @@ It does not read the guest bus or alter the emulation to capture state.
 The trace counts attempted reference step intervals, not retired instructions;
 sleeping and interrupt-only intervals can appear. It is not a bus transaction
 trace or a supported-machine debug API.
+
+## Reference watchdog and module stop
+
+`Sh3Wdt` implements the SH7709S watchdog and interval timer (manual sections
+6.2, 8.2, 8.5, 9.6–9.8). WTCNT/WTCSR are byte-readable; writes require
+16-bit transfers with 5A/A5 keys respectively. The eight dividers are
+1, 4, 16, 32, 64, 256, 1024 and 4096 P-clock ticks. Wrong keys have no
+effect. WOVF/IOVF are hardware-set, software-clear latches. Mode or divider
+changes while enabled are rejected as unqualified; divider phase is reset
+on start/stop or divider selection changes. ITI (event 0x560) is routed
+through IPRB bits 15:12, below TMU and RTC on ties. Watchdog mode records
+the reset class selected by RSTS and stops the board at the diagnostic
+boundary: it does not substitute a CPU-only reset for a full chip reset.
+The final failed step may have partially advanced devices; probe clocks
+count only completed board intervals. Reset pulse duration and register
+retention for automatic resets are not modeled.
+
+STBCR supports documented bits and module-stop behavior for modeled devices:
+MSTP2 clears TSTR and freezes TMU counts; MSTP1 blocks guest RTC register
+access while the battery calendar continues. SCI stop is a latched bit only.
+Deep standby SLEEP fails explicitly rather than silently entering ordinary
+sleep. Wake/oscillator settling, STBCR2, FRQCR and PLL are not implemented.
+The SH3 CPU permits sleep cancellation by a higher-priority interrupt even
+with SR.BL set, while continuing to enforce IMASK.
+
+The independent WDT suite covers all eight divisors, keyed writes, flags,
+maximum intervals, reset classification, module stop, and interrupt entry.
+The board fixture configures WDT entirely in guest code, sleeps, acknowledges
+ITI in a guest ISR, returns through RTE and writes a RAM marker. The probe
+JSON reports WDT counter/control and STBCR alongside the existing RTC and
+CPU state; its synthetic reset-mode regression verifies the stop reason.
 
 ## Integration gates
 
