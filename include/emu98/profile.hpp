@@ -28,6 +28,7 @@ struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id, os_version;
     bool exact_reference = false;
+    // reference_os means the exact 2.05 reference ABI, not every identified OS.
     bool reference_bootcode = false, reference_os = false;
 };
 // A size/signature match is only a candidate, not proof of model or OS compatibility.

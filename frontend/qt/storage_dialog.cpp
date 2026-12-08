@@ -208,9 +208,8 @@ void StoragePanel::export_selected() {
 
 void StoragePanel::populate() {
     const QSignalBlocker block(tree_);
-    const auto selected_path = tree_->currentItem()
-                                   ? tree_->currentItem()->data(0, path_role).toString()
-                                   : QString{};
+    const auto selected_path =
+        tree_->currentItem() ? tree_->currentItem()->data(0, path_role).toString() : QString{};
     std::set<QString> expanded;
     for (QTreeWidgetItemIterator it(tree_); *it; ++it)
         if ((*it)->isExpanded())

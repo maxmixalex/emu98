@@ -358,7 +358,7 @@ void rom_wizard_test() {
     const QTemporaryDir directory;
     require(directory.isValid(), "ROM wizard test directory");
     const auto path = directory.filePath(QStringLiteral("candidate.bin"));
-    QByteArray image(qsizetype(gii_sh4a.flash_bytes), char(0xff));
+    QByteArray image(qsizetype(gii_sh4a.flash_bytes), '\xff');
     image.replace(0, 4, QByteArray::fromHex("affe0009"));
     image.replace(gii_sh4a.signature_offset, 8, QByteArrayLiteral("CASIOWIN"));
     const auto digest = sha256(std::span<const u8>(reinterpret_cast<const u8*>(image.constData()),

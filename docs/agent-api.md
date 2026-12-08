@@ -89,7 +89,9 @@ management, watchpoints, step-over/out or additional machine profiles.
 `storage.list` (no parameters) returns `free_bytes` and `entries` with directory,
 name and size. `storage.export` accepts `guest_path` (uppercase 8.3, optional
 one directory) and `path` (new local output). Both operate on a disposable
-virtual machine and refuse unrecognized firmware or pending timed NOR operations.
+virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
+operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
+browse/export; staged Bfile import remains limited to 2.05.
 No real USB device is contacted and the current session is not reset or modified.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.

@@ -115,13 +115,13 @@ int main(int argc, char** argv) {
               "wrong owned regression image");
         const auto identity = identify_rom(rom);
         check(identity.exact_reference && identity.reference_bootcode && identity.reference_os &&
-                  identity.os_version == "2.05",
+                  identity.os_version == "02.05.0201",
               "Reference bootcode and OS fingerprints");
         auto modified = rom;
         modified[0] ^= 1;
         auto changed_identity = identify_rom(modified);
         check(!changed_identity.exact_reference && !changed_identity.reference_bootcode &&
-                  changed_identity.reference_os && changed_identity.os_version == "2.05",
+                  changed_identity.reference_os && changed_identity.os_version == "02.05.0201",
               "Bootcode modification is independent of OS fingerprint");
         modified = rom;
         modified[0x10008] ^= 1;
@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
               "Bfile boot/OS unchanged");
         const auto staged_identity = identify_rom(staged);
         check(!staged_identity.exact_reference && staged_identity.reference_bootcode &&
-                  staged_identity.reference_os && staged_identity.os_version == "2.05" &&
+                  staged_identity.reference_os && staged_identity.os_version == "02.05.0201" &&
                   staged_identity.sha256 != identity.sha256 &&
                   staged_identity.boot_sha256 == identity.boot_sha256 &&
                   staged_identity.os_sha256 == identity.os_sha256,

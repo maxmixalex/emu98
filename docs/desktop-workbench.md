@@ -58,11 +58,13 @@ serial-pair replay uses the shared linked runtime with manual cycle advances.
 
 Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
-original ROM nor the current session's CPU, RAM or Flash is modified. Only the
-validated 2.05 firmware and the bounded uppercase 8.3 path subset (one optional
-folder, nonempty files up to 768 KiB) are supported for export. Other entries can
-be displayed but cannot be exported. Import remains the bounded Bfile path and
-cold-restarts on success. Storage browsing/export and import execute on the owner
+original ROM nor the current session's CPU, RAM or Flash is modified. The known
+02.02.0201 and 02.05.0201 firmware regions and the bounded uppercase 8.3 path
+subset (one optional folder, nonempty files up to 768 KiB) are supported for
+export. The 2.02 cold boot may update its metadata sector in the disposable
+clone; subsequent USB enumeration, browsing, export and disconnect must leave
+that clone unchanged. The original live session and ROM must remain unchanged. Other entries can
+be displayed but cannot be exported. Import remains the bounded 2.05 Bfile path and cold-restarts on success. Storage browsing/export and import execute on the owner
 thread while the GUI event loop stays responsive; controls that would conflict
 with a transaction are disabled until it finishes. A short synchronous command
 may still wait for the current execution slice. Large snapshot serialization,

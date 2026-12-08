@@ -158,6 +158,12 @@ if(BUILD_TESTING)
   add_executable(emu98-native-recovery-tests tests/native_recovery.cpp)
   target_link_libraries(emu98-native-recovery-tests PRIVATE emu98_core)
   set(EMU98_TEST_ROM "" CACHE FILEPATH "Private owned ROM for local-only integration tests")
+  set(EMU98_TEST_ROM_202 "" CACHE FILEPATH "Private owned 2.02 ROM for local-only regression")
+  if(EMU98_TEST_ROM_202 AND Python3_Interpreter_FOUND)
+    add_test(NAME native-rom-202 COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tests/native_rom_202.py" "$<TARGET_FILE:emu98-cli>" "${EMU98_TEST_ROM_202}")
+    set_tests_properties(native-rom-202 PROPERTIES TIMEOUT 120)
+  endif()
   if(EMU98_TEST_ROM)
     if(Python3_Interpreter_FOUND)
       add_test(NAME native-serial COMMAND "${Python3_EXECUTABLE}"

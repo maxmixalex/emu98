@@ -12,6 +12,8 @@ constexpr std::string_view boot_digest =
     "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837";
 constexpr std::string_view os_digest =
     "21e8993c44dab771fe8eafe57792461f83f70471607e4485806bcb8b63cf91da";
+constexpr std::string_view legacy_os_digest =
+    "36455f06a633bcc5eb87ffcc6c25971e811e05b0ae7a92f1b5bac8b53efaacee";
 constexpr std::size_t os_bytes = 0x240000;
 } // namespace
 
@@ -53,7 +55,9 @@ RomIdentity identify_rom(std::span<const u8> image) {
         result.reference_bootcode = result.boot_sha256 == boot_digest;
         result.reference_os = result.os_sha256 == os_digest;
         if (result.reference_os)
-            result.os_version = "2.05";
+            result.os_version = "02.05.0201";
+        else if (result.os_sha256 == legacy_os_digest)
+            result.os_version = "02.02.0201";
         return result;
     }
     throw Fault("No supported machine profile matches the flash size and signature");

@@ -111,8 +111,7 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
         << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
         << ",\"os_sha256\":" << json_string(identity.os_sha256)
         << ",\"reference_bootcode\":" << (identity.reference_bootcode ? "true" : "false")
-        << ",\"reference_os\":" << (identity.reference_os ? "true" : "false")
-        << ",\"os_version\":"
+        << ",\"reference_os\":" << (identity.reference_os ? "true" : "false") << ",\"os_version\":"
         << (identity.os_version.empty() ? "null" : json_string(identity.os_version))
         << ",\"exact_reference\":" << (identity.exact_reference ? "true" : "false") << "}\n";
 }

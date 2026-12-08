@@ -32,7 +32,8 @@ int main() {
                     !identity.reference_bootcode && !identity.reference_os &&
                     identity.os_version.empty() && identity.sha256 == sha256(rom) &&
                     identity.boot_sha256 == sha256(std::span<const u8>(rom).first(0x10000)) &&
-                    identity.os_sha256 == sha256(std::span<const u8>(rom).subspan(0x10000, 0x240000)),
+                    identity.os_sha256 ==
+                        sha256(std::span<const u8>(rom).subspan(0x10000, 0x240000)),
                 "Synthetic image is candidate, not verified reference");
         require(!matches_reference_bootcode(rom) && !matches_reference_os(rom),
                 "Candidate does not enable known-firmware paths");

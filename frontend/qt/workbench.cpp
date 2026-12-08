@@ -193,8 +193,8 @@ class RomDetails final : public QWidget {
     void show_identity(const RomIdentity& identity) {
         profile_->setText(identity_text(identity.profile_id));
         cpu_->setText(identity_text(find_profile(identity.profile_id).soc));
-        firmware_->setText(identity.reference_os ? identity_text(identity.os_version)
-                                                  : ui("Unverified"));
+        firmware_->setText(identity.os_version.empty() ? ui("Unverified")
+                                                       : identity_text(identity.os_version));
         boot_->setText(identity.reference_bootcode ? ui("Reference match") : ui("Unverified"));
         flash_hash_->setText(QString::fromStdString(identity.sha256));
         boot_hash_->setText(QString::fromStdString(identity.boot_sha256));
@@ -1087,10 +1087,11 @@ void CalculatorWindow::update_actions() {
     const auto digest = QString::fromStdString(rom_identity_.sha256);
     rom_status_->setText(loaded ? QStringLiteral("ROM %1").arg(digest.left(12)) : QString{});
     rom_status_->setToolTip(digest);
-    firmware_status_->setText(loaded ? (rom_identity_.reference_os
-                                           ? QStringLiteral("OS %1").arg(identity_text(rom_identity_.os_version))
-                                           : ui("OS unverified"))
-                                      : QString{});
+    firmware_status_->setText(
+        loaded ? (!rom_identity_.os_version.empty()
+                      ? QStringLiteral("OS %1").arg(identity_text(rom_identity_.os_version))
+                      : ui("OS unverified"))
+               : QString{});
     firmware_status_->setToolTip(loaded ? identity_summary(rom_identity_) : QString{});
     storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
@@ -1680,7 +1681,8 @@ void CalculatorWindow::rom_wizard() {
     acknowledge->setObjectName(QStringLiteral("rom-wizard-acknowledge"));
     acknowledge->hide();
     layout->addWidget(acknowledge);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    auto* buttons =
+        new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
     auto* open = buttons->button(QDialogButtonBox::Open);
     open->setObjectName(QStringLiteral("rom-wizard-open"));
     open->setEnabled(false);
@@ -1722,7 +1724,7 @@ void CalculatorWindow::rom_wizard() {
     connect(inspect, &QPushButton::clicked, &dialog, check);
     connect(choose, &QPushButton::clicked, &dialog, [&] {
         const auto chosen = QFileDialog::getOpenFileName(&dialog, ui("Open ROM"), path->text(),
-                                                        ui("Flash (*.bin *.BIN);;All files (*)"));
+                                                         ui("Flash (*.bin *.BIN);;All files (*)"));
         if (!chosen.isEmpty()) {
             path->setText(chosen);
             check();
@@ -1751,7 +1753,8 @@ void CalculatorWindow::rom_information() {
     dialog.resize(680, 300);
     auto* layout = new QVBoxLayout(&dialog);
     auto* summary = new QLabel(ui("Original flash baseline") + QStringLiteral("\n") +
-                                   identity_summary(rom_identity_), &dialog);
+                                   identity_summary(rom_identity_),
+                               &dialog);
     summary->setTextFormat(Qt::PlainText);
     summary->setWordWrap(true);
     layout->addWidget(summary);
@@ -1779,14 +1782,15 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
     const bool running = observation().running;
     set_running(false);
     try {
-        auto next = inspected ? std::move(inspected) : open_image(path);
         if (!confirm_discard()) {
             set_running(running);
             return;
         }
+        if (!inspected)
+            inspected = open_image(path);
         stop_gif();
         disconnect_serial();
-        runtime_.call([next = std::move(next)](Session& session) mutable {
+        runtime_.call([next = std::move(inspected)](Session& session) mutable {
             session.replace(std::move(next));
         });
         source_ = QFileInfo(path).absoluteFilePath();
@@ -2275,9 +2279,8 @@ void CalculatorWindow::restore_preferences() {
     apply_lcd_palette();
     bindings_ = load_host_bindings();
     set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool());
-    for (auto* label :
-         {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_, cycles_status_,
-          speed_status_}) {
+    for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
+                        cycles_status_, speed_status_}) {
         const bool default_visible =
             label == model_status_ || label == profile_status_ || label == speed_status_;
         label->setVisible(
@@ -2300,9 +2303,8 @@ void CalculatorWindow::store_preferences() {
     if (observation().loaded && QFileInfo(source_).isFile())
         settings.setValue(QStringLiteral("startup/last-rom"),
                           QFileInfo(source_).absoluteFilePath());
-    for (auto* label :
-         {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_, cycles_status_,
-          speed_status_})
+    for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
+                        cycles_status_, speed_status_})
         settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());
 }
 
