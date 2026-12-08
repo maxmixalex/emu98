@@ -773,6 +773,12 @@ std::vector<u8> Machine::serial_drain() {
     dirty_ = true;
     return bytes;
 }
+void Machine::serial_disconnect() noexcept {
+    if (serial_) {
+        serial_->disconnect();
+        dirty_ = true;
+    }
+}
 void Machine::enable_usb() {
     if (!timed_nor_)
         throw Fault("virtual USB requires timed NOR");

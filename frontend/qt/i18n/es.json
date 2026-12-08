@@ -212,5 +212,17 @@
   "Welcome": "Bienvenido",
   "Record LCD GIF…": "Grabar GIF de LCD…",
   "Stop GIF recording": "Detener grabación GIF",
-  "GIF saved.": "GIF guardado."
+  "GIF saved.": "GIF guardado.",
+  " (serial copy)": " (copia serie)",
+  "3Pin connected": "3Pin conectado",
+  "3Pin serial link": "Enlace serie 3Pin",
+  "3Pin unplugged": "3Pin desconectado",
+  "Bytes: %1 / %2; dropped: %3 / %4": "Bytes: %1 / %2; descartados: %3 / %4",
+  "Connect virtual cable…": "Conectar cable virtual…",
+  "Disconnect cable": "Desconectar cable",
+  "Experimental serial window; snapshots and imports disabled.": "Ventana serie experimental; estados e importación deshabilitados.",
+  "New serial copy": "Nueva copia con puerto serie",
+  "Open another serial-enabled calculator window first.": "Abra primero otra ventana con el puerto serie habilitado.",
+  "Open serial ROM…": "Abrir ROM con puerto serie…",
+  "Serial link refused": "Enlace serie rechazado"
 }

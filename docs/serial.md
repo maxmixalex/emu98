@@ -2,7 +2,7 @@
 
 This is an experimental SB-62 byte transport, not a physical cable bridge or a
 fully supported machine feature. It is opt-in in the CLI replay interfaces and
-is disabled in ordinary desktop and Agent sessions. The guest controls the
+serial-enabled desktop windows; ordinary desktop and Agent sessions remain unchanged. The guest controls the
 SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
 
 ## Hardware evidence and model
@@ -37,8 +37,8 @@ configured baud, mode, control and pending byte counts. `serial-rx HEX` queues
 outgoing bytes as JSON hex. Incoming data are discarded when the receiver is
 reset or disabled. Cold restart keeps the experimental device enabled but
 clears all communication state. Snapshots and staged imports explicitly refuse
-SCIF-enabled sessions until serial state serialization is implemented. The
-ordinary GUI, Agent protocol and existing snapshot schemas are unchanged.
+SCIF-enabled sessions until serial state serialization is implemented. The ordinary
+GUI workflow, Agent protocol and existing snapshot schemas are unchanged.
 
 Local owned-ROM test `native-serial` validates the actual LINK app's initial
 check ACK, a 115200 8E1 settings negotiation, a checksummed 174-byte extended
@@ -78,8 +78,33 @@ bidirectional FIFO ordering, bounded scheduling, disabled receiver drops and
 invalid endpoint refusal. No private directory listings, device IDs, or ROM
 are included in logs or source archives.
 
-Physical COM/TTY transport, desktop virtual cable controls, serial snapshots,
-Main Memory transfer, and arbitrary firmware combinations remain unverified or
-unimplemented. Do not connect a raw RS-232 level adapter directly to a
+## Desktop virtual cable
+
+Tools > 3Pin serial link > Open serial ROM opens an independent timed-NOR
+serial-enabled window. New serial copy makes a cold-booted copy of the current
+virtual flash, leaving the original window and its RAM untouched. Neither action
+modifies the backup on disk. Serial mode must be enabled before the guest boots.
+
+Open two serial windows in the same process, select Connect virtual cable and
+choose the other window. Both pause on connection. Run/Pause on either controls
+both endpoints using a common bounded scheduler (100% target; actual rate depends
+on host speed). The status indicator reports connected/unplugged and a tooltip
+shows directional queued and dropped byte counters. Use each native LINK app to
+select 3Pin and send/receive normally. Disconnect leaves both windows paused,
+clears undelivered external wire queues and preserves their guest state. Closing
+or replacing a connected window disconnects the peer as well. After unplugging,
+refresh the read-only Storage panel or export the virtual flash to a new file.
+Do not unplug during a file write. Snapshots and staged imports remain disabled
+in serial windows; reset and debugger stepping are disabled while linked. Open
+a normal non-serial copy for those features. Independent speed selection is
+unavailable while linked. Cross-process links are not supported.
+
+`SerialRuntimeLink` runs the same lockstep pair engine as the CLI, which now uses
+the linked runtime's manual advance path for deterministic native replay. Each
+runtime command is serialized against the shared execution worker; neither
+endpoint's autonomous scheduler can start until the cable is removed.
+
+Physical COM/TTY transport, serial snapshots, Main Memory transfer, and arbitrary
+firmware combinations remain unverified or unimplemented. Do not connect a raw RS-232 level adapter directly to a
 calculator's three-pin jack. The virtual cable does not model mismatched serial
 framing or line voltage. Direct FAT mounting is outside project scope.

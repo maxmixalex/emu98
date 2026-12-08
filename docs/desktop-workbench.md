@@ -53,7 +53,8 @@ LCD/register/breakpoint observations, not live machine pointers. Pause is a
 barrier; input, debugger commands, snapshots and flash replacement use the same
 owner queue. Owner callbacks cannot recursively submit commands to any runtime;
 this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target and excessive catch-up debt is
-not accumulated. CLI replay still runs deterministically without this runtime.
+not accumulated. Ordinary CLI replay runs deterministically without this runtime;
+serial-pair replay uses the shared linked runtime with manual cycle advances.
 
 Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
@@ -142,5 +143,7 @@ Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](ski
 Direct host FAT mounting is out of scope: internal storage remains accessed through
 native Bfile/Protocol 7, and the SD controller retains its existing read-only image
 support. [Experimental SCIF serial transport](serial.md) is available in CLI
-replay mode, including a dual-instance virtual cable. Desktop link controls,
-physical SB-62 bridging and ROM extraction are not implemented.
+replay and via Tools > 3Pin serial link in the desktop. Two serial-enabled
+windows in the same process can share the virtual cable. Both pause on connect
+or disconnect; Run/Pause controls both. Physical SB-62 bridging and ROM
+extraction are not implemented.

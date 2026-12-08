@@ -48,6 +48,7 @@ jobs:
         env:
           EMU98_QT_TEST_WELCOME_CAPTURE: ${{ github.workspace }}/welcome.png
           EMU98_QT_TEST_SPLIT_CAPTURE: ${{ github.workspace }}/split-display.png
+          EMU98_QT_TEST_SERIAL_CAPTURE: ${{ github.workspace }}/serial-link.png
           EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
           EMU98_QT_TEST_FACE_CAPTURE: ${{ github.workspace }}/calculator.png
           EMU98_QT_TEST_SD_FACE_CAPTURE: ${{ github.workspace }}/calculator-sd.png
@@ -58,6 +59,7 @@ jobs:
           path: |
             welcome.png
             split-display.png
+            serial-link.png
             workbench.png
             calculator.png
             calculator-sd.png

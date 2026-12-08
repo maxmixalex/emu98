@@ -1,6 +1,6 @@
 #include "emu98/session.hpp"
 #include "emu98/disassembly.hpp"
-#include "emu98/serial_pair.hpp"
+#include "emu98/runtime.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -339,10 +339,13 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
 // Deliberately separate from the stable single-machine replay and Agent API.
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
                          const std::string& script) {
-    Session left(std::make_unique<Machine>(load(left_path), false, NorProfile{}));
-    Session right(std::make_unique<Machine>(load(right_path), false, NorProfile{}));
-    left.machine().enable_serial();
-    right.machine().enable_serial();
+    const auto endpoint = [](const std::string& path) {
+        auto machine = std::make_unique<Machine>(load(path), false, NorProfile{});
+        machine->enable_serial();
+        return Session(std::move(machine));
+    };
+    SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
+    SerialRuntimeLink cable(left, right);
     std::ifstream file;
     std::istream* input = &std::cin;
     if (script != "-") {
@@ -352,8 +355,8 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
         input = &file;
     }
     constexpr std::array<std::string_view, 12> allowed{
-        "tap", "down", "up", "release-all", "status", "profile",
-        "serial-status", "frame", "shot", "flash-save", "storage-list", "storage-export"};
+        "tap",           "down",  "up",   "release-all", "status",       "profile",
+        "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
     std::string line;
     while (std::getline(*input, line)) {
         if (line.size() > 8192)
@@ -366,7 +369,7 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
             std::string count, extra;
             if (!(in >> count) || (in >> extra))
                 throw Fault("Serial pair wait requires one cycle count");
-            const auto stats = run_serial_pair(left.machine(), right.machine(), num(count));
+            const auto stats = cable.advance(num(count));
             std::cout << "{\"left_to_right\":" << stats.left_to_right
                       << ",\"right_to_left\":" << stats.right_to_left
                       << ",\"left_dropped\":" << stats.left_dropped
@@ -376,12 +379,13 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
                 std::ranges::find(allowed, cmd) == allowed.end())
                 throw Fault("Unsupported serial pair command");
             std::getline(in, rest);
-            command(side == "left" ? left : right, cmd + rest);
+            auto& endpoint_runtime = side == "left" ? left : right;
+            endpoint_runtime.call([&](Session& session) { command(session, cmd + rest); });
         }
         std::cout.flush();
     }
-    std::cout << "{\"left\":" << left.machine().status_json()
-              << ",\"right\":" << right.machine().status_json() << "}\n";
+    const auto status = [](Session& session) { return session.machine().status_json(); };
+    std::cout << "{\"left\":" << left.call(status) << ",\"right\":" << right.call(status) << "}\n";
 }
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.

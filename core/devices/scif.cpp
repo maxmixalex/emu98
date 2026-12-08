@@ -13,8 +13,8 @@ u32 Scif::baud() const noexcept {
     return u32(peripheral_hz / divisor);
 }
 u64 Scif::frame_cycles() const noexcept {
-    const unsigned bits = 1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) +
-                          ((mode_ & 8) ? 2 : 1);
+    const unsigned bits =
+        1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) + ((mode_ & 8) ? 2 : 1);
     const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
     return (ips_ * divisor * bits + peripheral_hz - 1) / peripheral_hz;
 }
@@ -31,8 +31,7 @@ u64 Scif::deadline() const noexcept {
 }
 bool Scif::irq() const noexcept {
     return ((control_ & 0x40) && (status_ & (rdf | dr))) ||
-           ((control_ & 0x80) && (status_ & tdfe)) ||
-           ((control_ & 0x48) && line_status_);
+           ((control_ & 0x80) && (status_ & tdfe)) || ((control_ & 0x48) && line_status_);
 }
 void Scif::arm(u64 now) {
     if (!receiving()) {
@@ -105,6 +104,11 @@ std::vector<u8> Scif::drain() {
     std::vector<u8> bytes(outgoing_.begin(), outgoing_.end());
     outgoing_.clear();
     return bytes;
+}
+void Scif::disconnect() noexcept {
+    incoming_.clear();
+    outgoing_.clear();
+    rx_deadline_ = never;
 }
 u32 Scif::read(u32 offset, unsigned width, u64 now) {
     advance(now);

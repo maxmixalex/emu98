@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMainWindow>
+#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -45,8 +46,11 @@ class CalculatorWindow final : public QMainWindow {
     // Shared by dialogs and the offscreen integration test; requires paused execution.
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
-    RuntimeObservation observation() const {
-        return runtime_.observation();
+    RuntimeObservation observation() const;
+    void connect_serial(CalculatorWindow& peer);
+    void disconnect_serial();
+    bool serial_connected() const noexcept {
+        return bool(serial_link_);
     }
     // Offscreen test injection only, serialized on the owner thread.
     template <class F> auto test_machine(F&& fn) -> std::invoke_result_t<F, Machine&> {
@@ -79,6 +83,17 @@ class CalculatorWindow final : public QMainWindow {
 
   private:
     SessionRuntime runtime_;
+    std::shared_ptr<SerialRuntimeLink> serial_link_;
+    QPointer<CalculatorWindow> serial_peer_;
+    QAction* serial_copy_action_ = nullptr;
+    QAction* serial_connect_action_ = nullptr;
+    QAction* serial_disconnect_action_ = nullptr;
+    QLabel* serial_status_ = nullptr;
+    unsigned serial_window_id_ = 0;
+    void open_serial_window(bool copy);
+    void choose_serial_peer();
+    void update_serial_status();
+    void detach_serial(bool update_self);
     QString source_;
     bool test_mode_ = false;
     Screen* screen_ = nullptr;

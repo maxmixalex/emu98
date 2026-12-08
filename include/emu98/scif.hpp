@@ -34,6 +34,8 @@ class Scif {
     }
     void inject(std::span<const u8> bytes, u64 now);
     std::vector<u8> drain();
+    // Unplug only the external wire; leave guest registers and FIFOs intact.
+    void disconnect() noexcept;
     u16 mode() const noexcept {
         return mode_;
     }

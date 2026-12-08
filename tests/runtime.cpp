@@ -88,6 +88,78 @@ void concurrent_clients(const std::vector<u8>& rom) {
     require(runtime.observation().cpu.cycles == clients * iterations + 1,
             "Owner remains usable after nested command refusal");
 }
+void linked_runtimes(const std::vector<u8>& rom) {
+    SessionRuntime left{Session(std::make_unique<Machine>(rom))};
+    SessionRuntime right{Session(std::make_unique<Machine>(rom))};
+    const auto configure = [](Session& session) {
+        auto& m = session.machine();
+        m.enable_serial();
+        m.set_sr(MD | IMASK);
+        m.write(Scif::base, 2, 9);
+        m.write(Scif::base + 4, 1, 11);
+        m.write(Scif::base + 8, 2, 0x30);
+        return m.serial()->frame_cycles();
+    };
+    const auto frame = left.call(configure);
+    right.call(configure);
+    require(left.observation().serial_enabled && right.observation().serial_enabled,
+            "Serial endpoint observation");
+    {
+        SerialRuntimeLink cable(left, right);
+        bool refused = false;
+        try {
+            left.start();
+        } catch (const Fault&) {
+            refused = true;
+        }
+        require(refused, "Attached endpoint cannot execute independently");
+        left.call([](Session& s) { s.machine().write(Scif::base + 0xc, 1, 0x42); });
+        right.call([](Session& s) { s.machine().write(Scif::base + 0xc, 1, 0x24); });
+        cable.advance(frame * 4);
+        const auto stats = cable.observation().stats;
+        require(stats.left_to_right == 1 && stats.right_to_left == 1 && !stats.left_dropped &&
+                    !stats.right_dropped,
+                "Linked runtime uses the virtual serial cable engine");
+        require(left.call([](Session& s) { return s.machine().read(Scif::base + 0x14, 1); }) ==
+                        0x24u &&
+                    right.call([](Session& s) { return s.machine().read(Scif::base + 0x14, 1); }) ==
+                        0x42u,
+                "Linked runtime receives both bytes");
+        const auto before = left.observation().cpu.cycles;
+        cable.start();
+        wait_for([&] { return left.observation().cpu.cycles > before + 10'000; });
+        // Owner commands remain usable while the shared scheduler runs.
+        right.call([](Session& s) { s.machine().key("EXE", "down"); });
+        right.call([](Session& s) { s.machine().key("EXE", "up"); });
+        cable.pause();
+        const auto l = left.observation().cpu.cycles;
+        const auto r = right.observation().cpu.cycles;
+        std::this_thread::sleep_for(25ms);
+        require(left.observation().cpu.cycles == l && right.observation().cpu.cycles == r &&
+                    !cable.observation().running,
+                "Linked pause is a two-endpoint barrier");
+        require(l >= r ? l - r <= 2 : r - l <= 2, "Equal linked clock budgets");
+        right.call([](Session& s) { s.machine().add_breakpoint(0xa0000000); });
+        cable.start();
+        wait_for([&] { return !cable.observation().fault.empty(); });
+        require(!cable.observation().running, "Linked fault stops both endpoints");
+        right.call([](Session& s) { s.machine().clear_breakpoint(); });
+        // Unplugging discards not-yet-received line bytes, without resetting RAM.
+        left.call([](Session& s) {
+            const std::array<u8, 2> bytes{1, 2};
+            s.machine().serial_inject(bytes);
+        });
+    }
+    require(left.call([](Session& s) { return s.machine().serial()->incoming(); }) == 0,
+            "Unplug clears stale line input");
+    const auto before = right.observation().cpu.cycles;
+    left.start();
+    wait_for([&] { return left.observation().running; });
+    left.pause();
+    require(right.observation().cpu.cycles == before, "Unplug restores independent scheduling");
+    require(left.observation().serial_enabled && right.observation().serial_enabled,
+            "Unplug preserves the emulated serial controller");
+}
 } // namespace
 int main() {
     try {
@@ -146,6 +218,7 @@ int main() {
         runtime.pause();
         require(runtime.observation().fault.empty(), "Restart after execution fault");
         concurrent_clients(rom);
+        linked_runtimes(rom);
         std::cout << "Runtime ownership, pacing, barriers and asynchronous command tests passed\n";
         return 0;
     } catch (const std::exception& e) {

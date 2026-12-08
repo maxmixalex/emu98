@@ -40,6 +40,8 @@ void SessionRuntime::reset_clock() {
 void SessionRuntime::start(unsigned percent) {
     validate_speed(percent);
     call([this, percent](Session& session) {
+        if (serial_linked_)
+            throw Fault("Use the virtual cable to run linked sessions");
         if (!session.loaded() || session.machine().at_breakpoint())
             throw Fault("No runnable machine or stopped at breakpoint");
         speed_ = percent;
@@ -72,6 +74,7 @@ void SessionRuntime::publish() {
         next.cpu = m.cpu;
         next.lcd = m.lcd;
         next.profile = m.profile;
+        next.serial_enabled = m.serial() != nullptr;
         next.breakpoints = m.breakpoints();
         next.breakpoint = m.at_breakpoint();
     }
@@ -97,6 +100,9 @@ void SessionRuntime::slice() {
         // Drop excessive wall-clock debt rather than accumulating a catch-up queue.
         const auto budget = std::min<u64>(250'000, ips * speed_ * u64(elapsed) / 100'000'000);
         session_.run(budget);
+        // An unplugged desktop serial port has no external receiver.
+        if (session_.machine().serial() && session_.machine().serial()->outgoing())
+            (void)session_.machine().serial_drain();
         const auto cycles = session_.machine().cpu.cycles;
         const auto duration = std::chrono::duration<double>(now - sample_time_).count();
         if (cycles < sample_cycles_) {
@@ -137,10 +143,172 @@ void SessionRuntime::loop() {
                 return;
             }
         }
+        const std::lock_guard execution(execution_mutex_);
         if (command)
             command();
         else if (running_)
             slice();
+    }
+}
+SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right)
+    : left_(left), right_(right) {
+    if (SessionRuntime::owner_thread_ || &left == &right)
+        throw Fault("Virtual cable requires distinct runtimes outside an owner command");
+    const std::scoped_lock execution(left_.execution_mutex_, right_.execution_mutex_);
+    if (left_.running_ || right_.running_ || left_.serial_linked_ || right_.serial_linked_)
+        throw Fault("Pause both unlinked runtimes before connecting");
+    const auto& a = left_.session_.machine();
+    const auto& b = right_.session_.machine();
+    if (!a.serial() || !b.serial() || a.profile.model_ips != b.profile.model_ips ||
+        a.breakpoint_address() || b.breakpoint_address())
+        throw Fault("Virtual cable requires serial-enabled peers with equal clocks and no "
+                    "breakpoints");
+    ips_ = a.profile.model_ips;
+    worker_ = std::thread([this] { loop(); });
+    left_.session_.machine().serial_disconnect();
+    right_.session_.machine().serial_disconnect();
+    left_.serial_linked_ = right_.serial_linked_ = true;
+}
+
+SerialRuntimeLink::~SerialRuntimeLink() {
+    {
+        const std::lock_guard lock(mutex_);
+        closing_ = true;
+        observation_.running = false;
+    }
+    wake_.notify_all();
+    worker_.join();
+    const std::scoped_lock execution(left_.execution_mutex_, right_.execution_mutex_);
+    if (left_.session_.loaded())
+        left_.session_.machine().serial_disconnect();
+    if (right_.session_.loaded())
+        right_.session_.machine().serial_disconnect();
+    left_.serial_linked_ = right_.serial_linked_ = false;
+}
+
+SerialLinkObservation SerialRuntimeLink::observation() const {
+    const std::lock_guard lock(mutex_);
+    return observation_;
+}
+
+void SerialRuntimeLink::start() {
+    if (SessionRuntime::owner_thread_)
+        throw Fault("Owner command cannot start virtual cable");
+    const std::lock_guard lock(mutex_);
+    if (executing_ && !observation_.running)
+        throw Fault("Virtual cable pause in progress");
+    if (observation_.running)
+        return;
+    observation_.fault.clear();
+    observation_.running = true;
+    last_ = Clock::now();
+    wake_.notify_all();
+}
+
+void SerialRuntimeLink::pause() {
+    if (SessionRuntime::owner_thread_)
+        throw Fault("Owner command cannot pause virtual cable");
+    std::unique_lock lock(mutex_);
+    observation_.running = false;
+    observation_.model_rate = 0;
+    wake_.notify_all();
+    wake_.wait(lock, [this] { return !executing_; });
+}
+
+SerialPairStats SerialRuntimeLink::run_pair(u64 cycles) {
+    const std::scoped_lock execution(left_.execution_mutex_, right_.execution_mutex_);
+    try {
+        auto stats = run_serial_pair(left_.session_.machine(), right_.session_.machine(), cycles);
+        left_.publish();
+        right_.publish();
+        return stats;
+    } catch (...) {
+        left_.publish();
+        right_.publish();
+        throw;
+    }
+}
+
+void SerialRuntimeLink::accumulate(const SerialPairStats& stats) {
+    observation_.stats.left_to_right += stats.left_to_right;
+    observation_.stats.right_to_left += stats.right_to_left;
+    observation_.stats.left_dropped += stats.left_dropped;
+    observation_.stats.right_dropped += stats.right_dropped;
+}
+
+SerialPairStats SerialRuntimeLink::advance(u64 cycles) {
+    if (SessionRuntime::owner_thread_)
+        throw Fault("Owner command cannot advance virtual cable");
+    std::unique_lock lock(mutex_);
+    if (observation_.running || executing_)
+        throw Fault("Pause virtual cable before manual advance");
+    executing_ = true;
+    lock.unlock();
+    SerialPairStats stats;
+    try {
+        stats = run_pair(cycles);
+    } catch (...) {
+        lock.lock();
+        executing_ = false;
+        wake_.notify_all();
+        throw;
+    }
+    lock.lock();
+    accumulate(stats);
+    executing_ = false;
+    wake_.notify_all();
+    return stats;
+}
+
+void SerialRuntimeLink::loop() {
+    using namespace std::chrono_literals;
+    std::unique_lock lock(mutex_);
+    auto sampled = Clock::now();
+    u64 sample_cycles = 0;
+    while (!closing_) {
+        if (!observation_.running) {
+            wake_.wait(lock, [this] { return closing_ || observation_.running; });
+            sampled = Clock::now();
+            sample_cycles = 0;
+            continue;
+        }
+        if (wake_.wait_until(lock, last_ + 2ms,
+                             [this] { return closing_ || !observation_.running; }))
+            continue;
+        const auto now = Clock::now();
+        const auto elapsed = std::clamp<std::int64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(now - last_).count(), 1,
+            50'000);
+        last_ = now;
+        const auto budget = std::min<u64>(250'000, ips_ * u64(elapsed) / 1'000'000);
+        executing_ = true;
+        lock.unlock();
+        SerialPairStats stats;
+        std::string fault;
+        try {
+            stats = run_pair(budget);
+        } catch (const std::exception& e) {
+            fault = e.what();
+        } catch (...) {
+            fault = "Unknown virtual cable failure";
+        }
+        lock.lock();
+        accumulate(stats);
+        sample_cycles += budget;
+        if (!fault.empty()) {
+            observation_.fault = std::move(fault);
+            observation_.running = false;
+        }
+        const auto duration = std::chrono::duration<double>(now - sampled).count();
+        if (!observation_.running)
+            observation_.model_rate = 0;
+        else if (duration >= 0.5) {
+            observation_.model_rate = double(sample_cycles) / (duration * double(ips_));
+            sampled = now;
+            sample_cycles = 0;
+        }
+        executing_ = false;
+        wake_.notify_all();
     }
 }
 } // namespace emu98

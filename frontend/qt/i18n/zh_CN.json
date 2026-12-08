@@ -212,5 +212,17 @@
   "Welcome": "欢迎",
   "Record LCD GIF…": "录制 LCD GIF…",
   "Stop GIF recording": "停止 GIF 录制",
-  "GIF saved.": "GIF 已保存。"
+  "GIF saved.": "GIF 已保存。",
+  " (serial copy)": "（串口副本）",
+  "3Pin connected": "3Pin 已连接",
+  "3Pin serial link": "3Pin 串口连接",
+  "3Pin unplugged": "3Pin 未连接",
+  "Bytes: %1 / %2; dropped: %3 / %4": "字节：%1 / %2；丢弃：%3 / %4",
+  "Connect virtual cable…": "连接虚拟线缆…",
+  "Disconnect cable": "断开线缆",
+  "Experimental serial window; snapshots and imports disabled.": "实验性串口窗口，不支持快照和导入。",
+  "New serial copy": "新建串口副本",
+  "Open another serial-enabled calculator window first.": "请先打开另一台启用了串口的计算器窗口。",
+  "Open serial ROM…": "打开串口 ROM…",
+  "Serial link refused": "串口连接失败"
 }

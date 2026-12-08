@@ -101,6 +101,11 @@ void StoragePanel::set_available(bool available) {
     update_controls();
 }
 
+void StoragePanel::set_import_allowed(bool allowed) {
+    import_allowed_ = allowed;
+    update_controls();
+}
+
 void StoragePanel::invalidate() {
     if (busy())
         return;
@@ -129,7 +134,7 @@ void StoragePanel::update_controls() {
     const auto row = selected();
     const bool available = loaded_ && available_ && !busy();
     refresh_->setEnabled(available);
-    import_->setEnabled(available);
+    import_->setEnabled(available && import_allowed_);
     tree_->setEnabled(available);
     export_->setEnabled(available && row && exportable(entries_[*row]));
 }

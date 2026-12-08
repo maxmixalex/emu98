@@ -1,6 +1,8 @@
 #pragma once
 #include "emu98/session.hpp"
+#include "emu98/serial_pair.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -18,13 +20,14 @@ struct RuntimeObservation {
     std::array<u8, 1024> lcd{};
     std::vector<u32> breakpoints;
     MachineProfile profile = gii_sh4a;
-    bool loaded = false, running = false, breakpoint = false;
+    bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     double model_rate = 0;
     std::string fault;
 };
 
-// One owner thread per desktop session; commands run between bounded slices.
-// Commands must not call this runtime recursively or return borrowed state.
+// One autonomous owner thread per session. A cable can borrow both paused
+// sessions under the execution locks. Commands must not execute independently
+// while linked, recursively call a runtime, or return borrowed state.
 class SessionRuntime {
   public:
     explicit SessionRuntime(Session session = {});
@@ -75,17 +78,21 @@ class SessionRuntime {
     }
 
   private:
+    friend class SerialRuntimeLink;
     static thread_local bool owner_thread_;
     using Clock = std::chrono::steady_clock;
     Session session_;
     mutable std::mutex observation_mutex_;
     RuntimeObservation observation_;
+    std::mutex execution_mutex_;
+    bool serial_linked_ = false;
     std::mutex queue_mutex_;
     std::condition_variable wake_;
     std::deque<std::function<void()>> queue_;
     bool closing_ = false;
-    // Only accessed on the owner thread after construction.
-    bool running_ = false;
+    // Owner loop reads running outside execution_mutex_; paired publications
+    // can stop it as well. Other execution state is protected by that mutex.
+    std::atomic<bool> running_{false};
     unsigned speed_ = 100;
     double rate_ = 0;
     std::string fault_;
@@ -97,5 +104,42 @@ class SessionRuntime {
     void loop();
     void slice();
     void reset_clock();
+};
+struct SerialLinkObservation {
+    SerialPairStats stats;
+    bool running = false;
+    double model_rate = 0;
+    std::string fault;
+};
+
+// Caller-owned endpoints must outlive the cable. The cable owns a single paced
+// worker, runs the existing lockstep pair engine, and is a pause barrier for
+// both sessions. Only serialized, non-execution commands may be submitted to
+// its attached endpoints. A disconnected SCIF remains enabled until ROM reload.
+class SerialRuntimeLink {
+  public:
+    SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right);
+    ~SerialRuntimeLink();
+    SerialRuntimeLink(const SerialRuntimeLink&) = delete;
+    SerialRuntimeLink& operator=(const SerialRuntimeLink&) = delete;
+    void start();
+    void pause();
+    SerialPairStats advance(u64 cycles);
+    SerialLinkObservation observation() const;
+
+  private:
+    using Clock = std::chrono::steady_clock;
+    SessionRuntime& left_;
+    SessionRuntime& right_;
+    u64 ips_ = 0;
+    mutable std::mutex mutex_;
+    std::condition_variable wake_;
+    SerialLinkObservation observation_;
+    bool closing_ = false, executing_ = false;
+    Clock::time_point last_{};
+    std::thread worker_;
+    SerialPairStats run_pair(u64 cycles);
+    void accumulate(const SerialPairStats& stats);
+    void loop();
 };
 } // namespace emu98

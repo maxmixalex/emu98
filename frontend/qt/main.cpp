@@ -271,11 +271,85 @@ void language_test(QApplication& app) {
     }
 }
 
+void serial_window_test(QApplication& app) {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+    rom[0] = 0xaf;
+    rom[1] = 0xfe;
+    rom[2] = 0;
+    rom[3] = 9;
+    const auto endpoint = [&] {
+        auto machine = std::make_unique<Machine>(rom);
+        machine->enable_serial();
+        return machine;
+    };
+    CalculatorWindow left(endpoint(), QStringLiteral("left.bin"), true);
+    CalculatorWindow right(endpoint(), QStringLiteral("right.bin"), true);
+    left.show();
+    right.show();
+    app.processEvents();
+    const auto setup = [](Machine& m) {
+        m.set_sr(MD | IMASK);
+        m.write(Scif::base, 2, 9);
+        m.write(Scif::base + 4, 1, 11);
+        m.write(Scif::base + 8, 2, 0x30);
+        return m.serial()->frame_cycles();
+    };
+    const auto period = left.test_machine(setup);
+    right.test_machine(setup);
+    left.connect_serial(right);
+    require(left.serial_connected() && right.serial_connected(), "Two connected windows");
+    auto* save = left.findChild<QAction*>(QStringLiteral("state-save"));
+    auto* storage = left.findChild<QAction*>(QStringLiteral("storage-action"));
+    auto* step = left.findChild<QAction*>(QStringLiteral("step-action"));
+    auto* speed = left.findChild<QComboBox*>(QStringLiteral("emulation-speed"));
+    auto* disconnect = right.findChild<QAction*>(QStringLiteral("serial-disconnect"));
+    require(save && !save->isEnabled() && storage && !storage->isEnabled() && step &&
+                !step->isEnabled() && speed && !speed->isEnabled() && disconnect &&
+                disconnect->isEnabled(),
+            "Linked action boundaries");
+    left.test_machine([](Machine& m) { m.write(Scif::base + 0xc, 1, 0x55); });
+    right.test_machine([](Machine& m) { m.write(Scif::base + 0xc, 1, 0xaa); });
+    left.advance(period * 4);
+    require(left.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) == 0xaau &&
+                right.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) == 0x55u,
+            "Desktop linked endpoints exchange guest serial bytes");
+    right.set_running(true);
+    QEventLoop events;
+    for (int retry = 0; retry < 20 && left.observation().cpu.cycles <= period * 4; ++retry) {
+        QTimer::singleShot(50, &events, &QEventLoop::quit);
+        events.exec();
+    }
+    require(left.observation().running && right.observation().running &&
+                left.observation().cpu.cycles > period * 4,
+            "Desktop shared Run");
+    left.set_running(false);
+    const auto a = left.observation().cpu.cycles;
+    const auto b = right.observation().cpu.cycles;
+    QTimer::singleShot(30, &events, &QEventLoop::quit);
+    events.exec();
+    require(left.observation().cpu.cycles == a && right.observation().cpu.cycles == b,
+            "Desktop shared Pause");
+    const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SERIAL_CAPTURE");
+    if (!capture.isEmpty())
+        require(left.grab().save(capture), "Capture linked desktop");
+    disconnect->trigger();
+    require(!left.serial_connected() && !right.serial_connected() && storage->isEnabled() &&
+                !save->isEnabled(),
+            "Disconnect restores storage read-only access, not snapshots");
+    left.connect_serial(right);
+    right.close();
+    require(!left.serial_connected() && !left.observation().running,
+            "Closing a peer releases cable and pauses remaining window");
+    left.close();
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
         preference_test();
         language_test(app);
+        serial_window_test(app);
         CalculatorWindow welcome(std::unique_ptr<Machine>{}, {}, true);
         welcome.show();
         app.processEvents();

@@ -18,6 +18,7 @@ class StoragePanel final : public QWidget {
     void invalidate();
     void set_loaded(bool loaded);
     void set_available(bool available);
+    void set_import_allowed(bool allowed);
     void retranslate();
 
   private:
@@ -34,7 +35,7 @@ class StoragePanel final : public QWidget {
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;
-    bool loaded_ = false, available_ = true, catalog_valid_ = false;
+    bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
     bool busy() const;
     void update_controls();
     void export_selected();
