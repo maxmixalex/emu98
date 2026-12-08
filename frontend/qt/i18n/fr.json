@@ -221,5 +221,17 @@
   "Disconnect cable": "Déconnecter le câble",
   "Serial link refused": "Liaison série refusée",
   "Open another calculator window first.": "Ouvrez d’abord une autre fenêtre de calculatrice.",
-  "Connect a virtual cable to another calculator.": "Connectez un câble virtuel à une autre calculatrice."
+  "Connect a virtual cable to another calculator.": "Connectez un câble virtuel à une autre calculatrice.",
+  "Browse…": "Parcourir…",
+  "Firmware": "Micrologiciel",
+  "Unverified": "Non vérifié",
+  "Flash SHA-256": "SHA-256 de la flash",
+  "Reference match": "Conforme à la référence",
+  "Inspect ROM": "Vérifier la ROM",
+  "ROM information…": "Informations sur la ROM…",
+  "OS unverified": "OS non vérifié",
+  "Original flash baseline": "Image flash d’origine",
+  "Open unverified firmware anyway": "Ouvrir quand même le micrologiciel non vérifié",
+  "Filter files": "Filtrer les fichiers",
+  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode et OS vérifiés ; les autres données flash diffèrent de la référence."
 }

@@ -221,5 +221,17 @@
   "Disconnect cable": "ケーブルを切断",
   "Serial link refused": "シリアル接続に失敗",
   "Open another calculator window first.": "先に別の計算機ウィンドウを開いてください。",
-  "Connect a virtual cable to another calculator.": "別の計算機に仮想ケーブルを接続します。"
+  "Connect a virtual cable to another calculator.": "別の計算機に仮想ケーブルを接続します。",
+  "Browse…": "参照…",
+  "Firmware": "ファームウェア",
+  "Unverified": "未検証",
+  "Flash SHA-256": "フラッシュ SHA-256",
+  "Reference match": "参照イメージと一致",
+  "Inspect ROM": "ROM を検査",
+  "ROM information…": "ROM 情報…",
+  "OS unverified": "OS 未検証",
+  "Original flash baseline": "元のフラッシュイメージ",
+  "Open unverified firmware anyway": "未検証のファームウェアを開く",
+  "Filter files": "ファイルを絞り込む",
+  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode と OS は検証済みです。その他のフラッシュデータが参照イメージと異なります。"
 }

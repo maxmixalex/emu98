@@ -104,6 +104,7 @@ class CalculatorWindow final : public QMainWindow {
     HostBindings bindings_ = default_host_bindings();
     void edit_bindings();
     void rom_wizard();
+    void rom_information();
     void retranslate();
     void refresh_recent_list();
     QStackedWidget* pages_ = nullptr;
@@ -121,10 +122,12 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* model_status_ = nullptr;
     QLabel* profile_status_ = nullptr;
     QLabel* rom_status_ = nullptr;
+    QLabel* firmware_status_ = nullptr;
+    QAction* rom_information_action_ = nullptr;
     QLabel* pc_status_ = nullptr;
     QLabel* cycles_status_ = nullptr;
     QLabel* speed_status_ = nullptr;
-    QString rom_digest_;
+    RomIdentity rom_identity_;
     void update_identity();
     void status_preferences();
     QAction* run_action_ = nullptr;
@@ -199,7 +202,7 @@ class CalculatorWindow final : public QMainWindow {
     void report_error(const QString& message);
     void note(const QString& message);
     void choose_open();
-    void load_path(const QString& path);
+    void load_path(const QString& path, std::unique_ptr<Machine> inspected = {});
     void remember_path(const QString& path);
     void rebuild_recent();
     bool confirm_discard();

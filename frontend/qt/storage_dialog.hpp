@@ -6,6 +6,7 @@
 #include <functional>
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTreeWidget;
 
@@ -25,6 +26,7 @@ class StoragePanel final : public QWidget {
     SessionRuntime& runtime_;
     std::function<void(bool)> on_busy_;
     QTreeWidget* tree_ = nullptr;
+    QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
@@ -41,6 +43,7 @@ class StoragePanel final : public QWidget {
     void export_selected();
     void poll();
     void populate();
+    void apply_filter();
     std::optional<std::size_t> selected() const;
 };
 } // namespace emu98::desktop

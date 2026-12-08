@@ -108,6 +108,12 @@ void print_profiles(std::ostream& out) {
 void print_identity(std::ostream& out, const RomIdentity& identity) {
     out << "{\"profile\":" << json_string(identity.profile_id)
         << ",\"sha256\":" << json_string(identity.sha256)
+        << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
+        << ",\"os_sha256\":" << json_string(identity.os_sha256)
+        << ",\"reference_bootcode\":" << (identity.reference_bootcode ? "true" : "false")
+        << ",\"reference_os\":" << (identity.reference_os ? "true" : "false")
+        << ",\"os_version\":"
+        << (identity.os_version.empty() ? "null" : json_string(identity.os_version))
         << ",\"exact_reference\":" << (identity.exact_reference ? "true" : "false") << "}\n";
 }
 void command(Session& session, const std::string& line, std::ostream& out = std::cout) {
@@ -446,14 +452,15 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
             if (link) {
                 const auto format = link->format();
                 const auto stats = link->stats();
-                const auto parity = format.parity == SerialParity::even   ? "even"
+                const auto parity = format.parity == SerialParity::even  ? "even"
                                     : format.parity == SerialParity::odd ? "odd"
                                                                          : "none";
                 std::cout << "{\"connected\":true,\"baud\":" << format.baud
-                          << ",\"data_bits\":" << format.data_bits << ",\"stop_bits\":"
-                          << format.stop_bits << ",\"parity\":" << json_string(parity)
-                          << ",\"sent\":" << stats.sent << ",\"received\":" << stats.received
-                          << ",\"dropped\":" << stats.dropped << "}\n";
+                          << ",\"data_bits\":" << format.data_bits
+                          << ",\"stop_bits\":" << format.stop_bits
+                          << ",\"parity\":" << json_string(parity) << ",\"sent\":" << stats.sent
+                          << ",\"received\":" << stats.received << ",\"dropped\":" << stats.dropped
+                          << "}\n";
             } else {
                 std::cout << "{\"connected\":false}\n";
             }
@@ -482,8 +489,8 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
                 throw Fault("Unplugged wait requires a bounded cycle count");
             session.run(num(argument));
         } else if (std::ranges::find(allowed, cmd) != allowed.end() &&
-                   !(link && (cmd == "flash-save" || cmd == "storage-list" ||
-                              cmd == "storage-export"))) {
+                   !(link &&
+                     (cmd == "flash-save" || cmd == "storage-list" || cmd == "storage-export"))) {
             command(session, line);
         } else {
             throw Fault("Unsupported physical serial command or disconnect required");

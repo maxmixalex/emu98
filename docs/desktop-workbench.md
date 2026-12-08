@@ -113,9 +113,16 @@ Qt Linguist at runtime.
 ## Desktop workflow refresh
 
 The welcome page has Start and Recent ROMs sections. File > ROM wizard checks a
-user-supplied complete 4 MiB backup, identifies the candidate profile and SHA-256,
-and distinguishes the exact reference image from unverified candidates. It does
-not extract ROMs from physical hardware. The most recently closed valid ROM is
+user-supplied complete 4 MiB backup and reports the candidate profile, processor,
+known OS version, Bootcode match, and independent SHA-256 fingerprints of the
+whole image, Bootcode and OS. Matching both firmware regions is distinct from
+matching the whole reference image: normal storage changes do not invalidate the
+firmware match. Unknown firmware remains experimental and requires explicit
+confirmation in the wizard. Editing the path clears the inspection; Open uses
+the already inspected private image, not a second file read. File > ROM information
+shows the currently loaded session's original baseline, not the mutable flash.
+No serial number or retail hardware model is inferred from the candidate profile.
+The wizard does not extract ROMs from physical hardware. The most recently closed valid ROM is
 reopened on startup by default; disable this under Settings. This is a cold boot,
 not automatic save-state recovery. A missing file falls back to the welcome page.
 
@@ -126,9 +133,12 @@ the screen presentation to a dock, which can be floated; the keypad remains
 interactive and shares the same session and display palette. Tools > Storage
 opens a tree with toolbar actions rather than a modal window. Read/export remain
 serialized on the owner thread and use the same disposable native storage path.
-Folder display does not expand the existing import/export ABI restrictions.
-Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, PC,
-cycles and speed. The profile is a candidate family, not a verified retail
+The filter searches case-insensitive guest paths without running the guest.
+Refreshing the catalog retains the selected path and expanded folders that still
+exist; failed refreshes clear stale entries. A visible storage dock refreshes
+after a successful import. Folder display does not expand the existing import/export ABI restrictions.
+Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, firmware,
+PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
 Tools > Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
@@ -147,4 +157,5 @@ replay and via Tools > 3Pin serial link in the desktop. Two ordinary loaded
 windows in the same process can share a virtual cable without rebooting. Both
 are paused at the connection boundary, then resume together if both were running.
 Disconnect restores independent Run/Pause control and snapshot access; closing a peer pauses the survivor.
-Physical SB-62 bridging and ROM extraction are not implemented.
+An experimental physical SB-62 host port is available via the CLI; desktop port
+selection, physical device validation, and ROM extraction are not implemented.

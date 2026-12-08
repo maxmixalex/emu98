@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace emu98 {
-enum class SerialParity { none, even, odd };
+enum class SerialParity : u8 { none, even, odd };
 struct SerialFormat {
     u32 baud;
     unsigned data_bits, stop_bits;

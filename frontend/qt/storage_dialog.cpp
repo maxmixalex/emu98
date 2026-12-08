@@ -6,17 +6,34 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QStyle>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace emu98::desktop {
 namespace {
+constexpr int path_role = Qt::UserRole + 1;
+bool filter_item(QTreeWidgetItem& item, const QString& query) {
+    bool child_matches = false;
+    for (int i = 0; i < item.childCount(); ++i)
+        if (filter_item(*item.child(i), query))
+            child_matches = true;
+    const bool matches = !item.parent() || query.isEmpty() || child_matches ||
+                         item.data(0, path_role).toString().contains(query, Qt::CaseInsensitive);
+    item.setHidden(!matches);
+    if (!query.isEmpty() && child_matches)
+        item.setExpanded(true);
+    return matches;
+}
 bool component(std::string_view name, std::size_t maximum) {
     return !name.empty() && name.size() <= maximum && std::ranges::all_of(name, [](char c) {
         return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
@@ -53,6 +70,10 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     bar->addWidget(export_);
     bar->addStretch();
     layout->addLayout(bar);
+    filter_ = placeholder(new QLineEdit(this), "Filter files");
+    filter_->setObjectName(QStringLiteral("storage-filter"));
+    filter_->setClearButtonEnabled(true);
+    layout->addWidget(filter_);
     tree_ = new QTreeWidget(this);
     tree_->setObjectName(QStringLiteral("storage-tree"));
     tree_->setColumnCount(2);
@@ -72,6 +93,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     connect(import_, &QPushButton::clicked, this,
             [callback = std::move(on_import)] { callback(); });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
+    connect(filter_, &QLineEdit::textChanged, this, [this] { apply_filter(); });
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start(20);
     retranslate();
@@ -112,6 +134,7 @@ void StoragePanel::invalidate() {
     catalog_valid_ = false;
     entries_.clear();
     tree_->clear();
+    filter_->clear();
     status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
     update_controls();
 }
@@ -121,7 +144,7 @@ bool StoragePanel::busy() const {
 }
 
 std::optional<std::size_t> StoragePanel::selected() const {
-    if (auto* item = tree_->currentItem()) {
+    if (auto* item = tree_->currentItem(); catalog_valid_ && item && !item->isHidden()) {
         bool ok = false;
         const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
         if (ok && index < entries_.size())
@@ -136,19 +159,23 @@ void StoragePanel::update_controls() {
     refresh_->setEnabled(available);
     import_->setEnabled(available && import_allowed_);
     tree_->setEnabled(available);
+    filter_->setEnabled(available && catalog_valid_);
     export_->setEnabled(available && row && exportable(entries_[*row]));
 }
 
 void StoragePanel::reload() {
     if (busy() || !loaded_ || !available_)
         return;
-    invalidate();
+    // Keep the old tree while reading; preserve its selection and open folders on success.
+    catalog_valid_ = false;
     on_busy_(true);
     try {
         catalog_.emplace(
             runtime_.submit([](Session& session) { return session.storage_catalog(); }));
         status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
+        entries_.clear();
+        tree_->clear();
         on_busy_(false);
         status_->setText(QString::fromUtf8(e.what()));
     }
@@ -180,9 +207,18 @@ void StoragePanel::export_selected() {
 }
 
 void StoragePanel::populate() {
+    const QSignalBlocker block(tree_);
+    const auto selected_path = tree_->currentItem()
+                                   ? tree_->currentItem()->data(0, path_role).toString()
+                                   : QString{};
+    std::set<QString> expanded;
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it)
+        if ((*it)->isExpanded())
+            expanded.insert((*it)->data(0, path_role).toString());
     tree_->clear();
     auto* root = new QTreeWidgetItem(tree_, {ui("Storage memory")});
     root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
+    root->setData(0, path_role, QStringLiteral("/"));
     std::map<QString, QTreeWidgetItem*> folders;
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const auto& entry = entries_[i];
@@ -195,15 +231,32 @@ void StoragePanel::populate() {
             if (!folder) {
                 folder = new QTreeWidgetItem(parent, {part});
                 folder->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+                folder->setData(0, path_role, path);
             }
             parent = folder;
         }
         auto* item = new QTreeWidgetItem(
             parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
         item->setData(0, Qt::UserRole, qulonglong(i));
+        item->setData(0, path_role, path + QLatin1Char('/') + QString::fromStdString(entry.name));
         item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
     }
     root->setExpanded(true);
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+        const auto path = (*it)->data(0, path_role).toString();
+        if (expanded.contains(path))
+            (*it)->setExpanded(true);
+        if (path == selected_path)
+            tree_->setCurrentItem(*it);
+    }
+    apply_filter();
+}
+
+void StoragePanel::apply_filter() {
+    const auto query = filter_->text().trimmed();
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        filter_item(*tree_->topLevelItem(i), query);
+    update_controls();
 }
 
 void StoragePanel::poll() {
@@ -237,6 +290,10 @@ void StoragePanel::poll() {
             status_->setText(ui("Exported %1 bytes").arg(qulonglong(blob.size())));
         }
     } catch (const std::exception& e) {
+        if (!catalog_valid_) {
+            entries_.clear();
+            tree_->clear();
+        }
         status_->setText(QString::fromUtf8(e.what()));
     }
     if (was_busy && !busy())

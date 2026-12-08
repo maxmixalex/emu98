@@ -5,8 +5,6 @@
 #include <set>
 namespace emu98 {
 namespace {
-constexpr std::string_view os_digest =
-    "21e8993c44dab771fe8eafe57792461f83f70471607e4485806bcb8b63cf91da";
 constexpr u32 table = 0x801cdca4, return_pc = 0xdead0000;
 std::string upper(std::string s) {
     for (auto& c : s)
@@ -81,8 +79,7 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
                                      NorProfile nor, std::size_t max_g1a_size) {
     if (max_g1a_size < 128 * 1024 || max_g1a_size > 768 * 1024)
         throw Fault("invalid G1A research size limit");
-    if (image.size() != gii_sh4a.flash_bytes ||
-        sha256(image.subspan(0x10000, 0x240000)) != os_digest)
+    if (!matches_reference_os(image))
         throw Fault("native import requires the validated CASIOWIN 2.05 OS fingerprint");
     if (files.empty() || files.size() > 16)
         throw Fault("native import accepts 1..16 files");

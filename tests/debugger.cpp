@@ -28,11 +28,19 @@ int main() {
         require(machine_profiles().size() == 1 && find_profile(gii_sh4a.id).soc == "SH7305",
                 "Canonical profile registry");
         const auto identity = identify_rom(rom);
-        require(identity.profile_id == gii_sh4a.id && !identity.exact_reference,
+        require(identity.profile_id == gii_sh4a.id && !identity.exact_reference &&
+                    !identity.reference_bootcode && !identity.reference_os &&
+                    identity.os_version.empty() && identity.sha256 == sha256(rom) &&
+                    identity.boot_sha256 == sha256(std::span<const u8>(rom).first(0x10000)) &&
+                    identity.os_sha256 == sha256(std::span<const u8>(rom).subspan(0x10000, 0x240000)),
                 "Synthetic image is candidate, not verified reference");
+        require(!matches_reference_bootcode(rom) && !matches_reference_os(rom),
+                "Candidate does not enable known-firmware paths");
         rejects([&] { (void)identify_rom(std::span<const u8>(rom).first(4)); });
         rejects([&] { Machine wrong(rom, false, std::nullopt, "sh3"); });
         Session session(std::make_unique<Machine>(rom, false, std::nullopt, identity.profile_id));
+        require(session.baseline_identity().sha256 == identity.sha256,
+                "Session exposes the original baseline identity");
         auto& m = session.machine();
         m.add_breakpoint(0xa0000004);
         m.add_breakpoint(0xa0000000);

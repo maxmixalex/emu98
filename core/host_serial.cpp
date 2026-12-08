@@ -122,7 +122,7 @@ HostSerialPort::HostSerialPort(const std::string& path) : impl_(std::make_unique
         throw Fault("Physical port must be COMn (uppercase)");
     const auto device = "\\\\.\\" + path;
     impl_->handle = CreateFileA(device.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                               OPEN_EXISTING, 0, nullptr);
+                                OPEN_EXISTING, 0, nullptr);
     if (impl_->handle == INVALID_HANDLE_VALUE)
         port_fault("Open COM port");
     impl_->original.DCBlength = static_cast<DWORD>(sizeof(DCB));
@@ -157,7 +157,7 @@ void HostSerialPort::configure(SerialFormat format) {
     settings.BaudRate = format.baud;
     settings.ByteSize = static_cast<BYTE>(format.data_bits);
     settings.StopBits = static_cast<BYTE>(format.stop_bits == 2 ? TWOSTOPBITS : ONESTOPBIT);
-    const auto parity = format.parity == SerialParity::even   ? EVENPARITY
+    const auto parity = format.parity == SerialParity::even  ? EVENPARITY
                         : format.parity == SerialParity::odd ? ODDPARITY
                                                              : NOPARITY;
     settings.Parity = static_cast<BYTE>(parity);

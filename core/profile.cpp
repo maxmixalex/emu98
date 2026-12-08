@@ -8,6 +8,11 @@ namespace {
 constexpr std::array profiles{gii_sh4a};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
+constexpr std::string_view boot_digest =
+    "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837";
+constexpr std::string_view os_digest =
+    "21e8993c44dab771fe8eafe57792461f83f70471607e4485806bcb8b63cf91da";
+constexpr std::size_t os_bytes = 0x240000;
 } // namespace
 
 std::span<const MachineProfile> machine_profiles() noexcept {
@@ -27,15 +32,29 @@ bool matches_profile(std::span<const u8> image, const MachineProfile& profile) {
     return std::string_view(reinterpret_cast<const char*>(image.data() + profile.signature_offset),
                             signature.size()) == signature;
 }
+bool matches_reference_bootcode(std::span<const u8> image) {
+    return image.size() == gii_sh4a.flash_bytes &&
+           sha256(image.first(gii_sh4a.boot_bytes)) == boot_digest;
+}
+bool matches_reference_os(std::span<const u8> image) {
+    return image.size() == gii_sh4a.flash_bytes &&
+           sha256(image.subspan(gii_sh4a.boot_bytes, os_bytes)) == os_digest;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
-    RomIdentity result;
-    result.sha256 = sha256(image);
     for (const auto& profile : profiles) {
-        if (matches_profile(image, profile)) {
-            result.profile_id = profile.id;
-            result.exact_reference = result.sha256 == reference_digest;
-            return result;
-        }
+        if (!matches_profile(image, profile))
+            continue;
+        RomIdentity result;
+        result.profile_id = profile.id;
+        result.sha256 = sha256(image);
+        result.boot_sha256 = sha256(image.first(profile.boot_bytes));
+        result.os_sha256 = sha256(image.subspan(profile.boot_bytes, os_bytes));
+        result.exact_reference = result.sha256 == reference_digest;
+        result.reference_bootcode = result.boot_sha256 == boot_digest;
+        result.reference_os = result.os_sha256 == os_digest;
+        if (result.reference_os)
+            result.os_version = "2.05";
+        return result;
     }
     throw Fault("No supported machine profile matches the flash size and signature");
 }

@@ -37,6 +37,7 @@ class Session {
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
     std::string baseline_digest() const;
+    RomIdentity baseline_identity() const;
 
     // Stage and verify on a disposable copy, then cold boot the result.
     // Currently restricted to the validated Bfile ABI, compatibility NOR and

@@ -221,5 +221,17 @@
   "Disconnect cable": "断开线缆",
   "Serial link refused": "串口连接失败",
   "Open another calculator window first.": "请先打开另一台计算器窗口。",
-  "Connect a virtual cable to another calculator.": "连接另一台计算器的虚拟数据线。"
+  "Connect a virtual cable to another calculator.": "连接另一台计算器的虚拟数据线。",
+  "Browse…": "浏览…",
+  "Firmware": "固件",
+  "Unverified": "未验证",
+  "Flash SHA-256": "Flash SHA-256",
+  "Reference match": "匹配参考镜像",
+  "Inspect ROM": "检查 ROM",
+  "ROM information…": "ROM 信息…",
+  "OS unverified": "OS 未验证",
+  "Original flash baseline": "原始 Flash 基线",
+  "Open unverified firmware anyway": "仍然打开未验证的固件",
+  "Filter files": "筛选文件",
+  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode 和 OS 已验证；其他 Flash 数据与参考镜像不同。"
 }

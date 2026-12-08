@@ -21,10 +21,14 @@ inline constexpr MachineProfile gii_sh4a{
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
 bool matches_profile(std::span<const std::uint8_t> image, const MachineProfile& profile);
+// These checks identify known firmware regions independently of mutable storage.
+bool matches_reference_bootcode(std::span<const std::uint8_t> image);
+bool matches_reference_os(std::span<const std::uint8_t> image);
 struct RomIdentity {
-    std::string sha256;
-    std::string_view profile_id;
+    std::string sha256, boot_sha256, os_sha256;
+    std::string_view profile_id, os_version;
     bool exact_reference = false;
+    bool reference_bootcode = false, reference_os = false;
 };
 // A size/signature match is only a candidate, not proof of model or OS compatibility.
 RomIdentity identify_rom(std::span<const std::uint8_t> image);

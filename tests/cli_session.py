@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the public line protocol as a persistent automation client."""
 
+import hashlib
 import json
 import queue
 import subprocess
@@ -127,6 +128,27 @@ def main() -> None:
         image[:8] = bytes.fromhex("e0027003affe0009")
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
+        inspection = subprocess.run(
+            [str(executable), "--identify", str(rom)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        identity = record(inspection.stdout)
+        require(identity["sha256"] == hashlib.sha256(image).hexdigest(), "Full image digest")
+        require(
+            identity["boot_sha256"] == hashlib.sha256(image[:0x10000]).hexdigest()
+            and identity["os_sha256"] == hashlib.sha256(image[0x10000:0x250000]).hexdigest(),
+            "Independent firmware fingerprints",
+        )
+        require(
+            identity["reference_bootcode"] is False
+            and identity["reference_os"] is False
+            and identity["os_version"] is None
+            and identity["exact_reference"] is False,
+            "Candidate firmware is not a validated model",
+        )
         snapshot_state = verify_session(executable, rom)
         fresh = subprocess.run(
             [str(executable), str(rom), "--replay", "-"],

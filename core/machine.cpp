@@ -57,9 +57,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
 }
 std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool strict,
                                                 NorProfile nor) {
-    constexpr std::string_view boot_digest =
-        "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837";
-    if (image.size() != gii_sh4a.flash_bytes || sha256(image.first(0x10000)) != boot_digest)
+    if (!matches_reference_bootcode(image))
         throw Fault("recovery requires the validated intact SH4A Bootcode fingerprint");
     return std::unique_ptr<Machine>(new Machine(image, strict, std::move(nor), true, gii_sh4a.id));
 }

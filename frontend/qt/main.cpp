@@ -6,6 +6,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QDialog>
@@ -353,12 +354,91 @@ void serial_window_test(QApplication& app) {
     left.close();
 }
 
+void rom_wizard_test() {
+    const QTemporaryDir directory;
+    require(directory.isValid(), "ROM wizard test directory");
+    const auto path = directory.filePath(QStringLiteral("candidate.bin"));
+    QByteArray image(qsizetype(gii_sh4a.flash_bytes), char(0xff));
+    image.replace(0, 4, QByteArray::fromHex("affe0009"));
+    image.replace(gii_sh4a.signature_offset, 8, QByteArrayLiteral("CASIOWIN"));
+    const auto digest = sha256(std::span<const u8>(reinterpret_cast<const u8*>(image.constData()),
+                                                   std::size_t(image.size())));
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly | QIODevice::NewOnly), "Write wizard fixture");
+    require(file.write(image) == image.size() && file.flush(), "Write complete wizard fixture");
+    file.close();
+    CalculatorWindow window(std::unique_ptr<Machine>{}, {}, true);
+    auto* wizard = window.findChild<QAction*>(QStringLiteral("rom-wizard"));
+    auto* information = window.findChild<QAction*>(QStringLiteral("rom-information"));
+    require(wizard && information && !information->isEnabled(), "ROM actions on welcome page");
+    bool checked = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("rom-wizard-path"));
+        auto* inspect = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-inspect"));
+        auto* open = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-open"));
+        auto* acknowledge = dialog->findChild<QCheckBox*>(QStringLiteral("rom-wizard-acknowledge"));
+        auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
+        if (!input || !inspect || !open || !acknowledge || !hash) {
+            dialog->reject();
+            return;
+        }
+        input->setText(directory.filePath(QStringLiteral("missing.bin")));
+        inspect->click();
+        const bool refused = !open->isEnabled() && hash->text().isEmpty();
+        input->setText(path);
+        inspect->click();
+        const bool candidate = !open->isEnabled() && acknowledge->isVisible() &&
+                               hash->text() == QString::fromStdString(digest);
+        acknowledge->setChecked(true);
+        const bool accepted_candidate = open->isEnabled();
+        input->setText(path + QStringLiteral(".changed"));
+        const bool invalidated = !open->isEnabled() && hash->text().isEmpty();
+        input->setText(path);
+        inspect->click();
+        acknowledge->setChecked(true);
+        // Replacing the file after inspection must not change the accepted bytes.
+        image[0x250000] = char(0x12);
+        const bool replaced = file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                              file.write(image) == image.size() && file.flush();
+        file.close();
+        checked = refused && candidate && accepted_candidate && invalidated && replaced &&
+                  open->isEnabled();
+        if (checked)
+            open->click();
+        else
+            dialog->reject();
+    });
+    wizard->trigger();
+    window.set_running(false);
+    require(checked && window.observation().loaded && information->isEnabled() &&
+                window.test_machine([](Machine& m) { return sha256(m.flash_image()); }) == digest,
+            "ROM wizard validates candidates and opens only inspected bytes");
+    bool information_ok = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (dialog) {
+            auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
+            information_ok = hash && hash->text() == QString::fromStdString(digest);
+            dialog->reject();
+        }
+    });
+    const auto before = window.observation().cpu.cycles;
+    information->trigger();
+    require(information_ok && window.observation().cpu.cycles == before,
+            "ROM information uses original baseline without executing the guest");
+    window.close();
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
         preference_test();
         language_test(app);
         serial_window_test(app);
+        rom_wizard_test();
         CalculatorWindow welcome(std::unique_ptr<Machine>{}, {}, true);
         welcome.show();
         app.processEvents();
@@ -447,6 +527,26 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         probe.stop();
         auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
         require(dock && dock->isVisible(), "Non-modal storage panel");
+        auto* filter = dock->findChild<QLineEdit*>(QStringLiteral("storage-filter"));
+        auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+        require(filter && tree && !filter->isEnabled(), "Filter requires a valid catalog");
+        // Exercise local filtering with fixture items, not a forged guest catalog.
+        auto* root = new QTreeWidgetItem(tree, {QStringLiteral("Storage")});
+        auto* folder = new QTreeWidgetItem(root, {QStringLiteral("DATA")});
+        folder->setData(0, Qt::UserRole + 1, QStringLiteral("/DATA"));
+        auto* one = new QTreeWidgetItem(folder, {QStringLiteral("ONE.G1L")});
+        one->setData(0, Qt::UserRole + 1, QStringLiteral("/DATA/ONE.G1L"));
+        auto* two = new QTreeWidgetItem(root, {QStringLiteral("TWO.G1A")});
+        two->setData(0, Qt::UserRole + 1, QStringLiteral("/TWO.G1A"));
+        filter->setText(QStringLiteral("one.g1l"));
+        require(!root->isHidden() && !folder->isHidden() && !one->isHidden() && two->isHidden() &&
+                    folder->isExpanded(),
+                "Case-insensitive storage filtering reveals matching file and parent");
+        filter->setText(QStringLiteral("data"));
+        require(!one->isHidden() && two->isHidden(), "Filter by directory path");
+        filter->clear();
+        require(!one->isHidden() && !two->isHidden(), "Clearing filter restores all rows");
+        tree->clear();
         dock->hide();
         require(catalog_refused && window.observation().cpu.cycles == stopped,
                 "Asynchronous storage refusal and session preservation");

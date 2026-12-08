@@ -158,6 +158,63 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
     return kind;
 }
 
+QString identity_text(std::string_view value) {
+    return QString::fromUtf8(value.data(), qsizetype(value.size()));
+}
+
+class RomDetails final : public QWidget {
+  public:
+    explicit RomDetails(QWidget* parent) : QWidget(parent) {
+        auto* form = new QFormLayout(this);
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        const auto field = [this, form](const QString& label, const char* name) {
+            auto* value = new QLineEdit(this);
+            value->setObjectName(QString::fromLatin1(name));
+            value->setReadOnly(true);
+            form->addRow(label, value);
+            return value;
+        };
+        profile_ = field(ui("Machine profile"), "rom-profile");
+        cpu_ = field(ui("Processor"), "rom-processor");
+        firmware_ = field(ui("Firmware"), "rom-firmware");
+        boot_ = field(QStringLiteral("Bootcode"), "rom-bootcode");
+        flash_hash_ = field(ui("Flash SHA-256"), "rom-flash-sha256");
+        boot_hash_ = field(QStringLiteral("Bootcode SHA-256"), "rom-boot-sha256");
+        os_hash_ = field(QStringLiteral("OS SHA-256"), "rom-os-sha256");
+        for (auto* value : {flash_hash_, boot_hash_, os_hash_})
+            value->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        clear();
+    }
+    void clear() {
+        for (auto* value : {profile_, cpu_, firmware_, boot_, flash_hash_, boot_hash_, os_hash_})
+            value->clear();
+    }
+    void show_identity(const RomIdentity& identity) {
+        profile_->setText(identity_text(identity.profile_id));
+        cpu_->setText(identity_text(find_profile(identity.profile_id).soc));
+        firmware_->setText(identity.reference_os ? identity_text(identity.os_version)
+                                                  : ui("Unverified"));
+        boot_->setText(identity.reference_bootcode ? ui("Reference match") : ui("Unverified"));
+        flash_hash_->setText(QString::fromStdString(identity.sha256));
+        boot_hash_->setText(QString::fromStdString(identity.boot_sha256));
+        os_hash_->setText(QString::fromStdString(identity.os_sha256));
+        for (auto* value : {profile_, cpu_, firmware_, boot_, flash_hash_, boot_hash_, os_hash_})
+            value->setCursorPosition(0);
+    }
+
+  private:
+    QLineEdit *profile_, *cpu_, *firmware_, *boot_, *flash_hash_, *boot_hash_, *os_hash_;
+};
+
+QString identity_summary(const RomIdentity& identity) {
+    if (identity.exact_reference)
+        return ui("Verified reference image");
+    if (identity.reference_bootcode && identity.reference_os)
+        return ui("Verified bootcode and OS; other flash data differs from the reference.");
+    return ui("Candidate image; compatibility not verified");
+}
+
 class WaitCursor {
   public:
     WaitCursor() {
@@ -598,7 +655,11 @@ void CalculatorWindow::build_actions() {
         icon(action(file, "&Open ROM…", [this] { choose_open(); }), QStyle::SP_DialogOpenButton);
     open->setShortcut(QKeySequence::Open);
     toolbar->addAction(open);
-    icon(action(file, "ROM wizard…", [this] { rom_wizard(); }), QStyle::SP_FileDialogContentsView);
+    icon(action(file, "ROM wizard…", [this] { rom_wizard(); }), QStyle::SP_FileDialogContentsView)
+        ->setObjectName(QStringLiteral("rom-wizard"));
+    rom_information_action_ = icon(action(file, "ROM information…", [this] { rom_information(); }),
+                                   QStyle::SP_MessageBoxInformation);
+    rom_information_action_->setObjectName(QStringLiteral("rom-information"));
     action(file, "New &window", [this] { new_window(false); })->setShortcut(QKeySequence::New);
     recent_menu_ = submenu(file, "Recent ROMs");
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
@@ -790,12 +851,14 @@ void CalculatorWindow::build_actions() {
     model_status_ = status("status-cpu");
     profile_status_ = status("status-profile");
     rom_status_ = status("status-rom");
+    firmware_status_ = status("status-firmware");
     pc_status_ = status("status-pc");
     cycles_status_ = status("status-cycles");
     speed_status_ = status("status-speed");
     serial_status_ = status("status-serial");
     serial_status_->hide();
     rom_status_->hide();
+    firmware_status_->hide();
     pc_status_->hide();
     cycles_status_->hide();
 }
@@ -990,6 +1053,7 @@ void CalculatorWindow::update_actions() {
           screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
           state_load_action_, state_fork_action_, release_keys_action_})
         action->setEnabled(loaded);
+    rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     for (auto* action :
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
@@ -1020,8 +1084,14 @@ void CalculatorWindow::update_actions() {
         loaded ? ui("Machine profile (candidate, not a verified retail model)") +
                      QStringLiteral("\n") + QString::fromStdString(std::string(observed.profile.id))
                : QString{});
-    rom_status_->setText(loaded ? QStringLiteral("ROM %1").arg(rom_digest_.left(12)) : QString{});
-    rom_status_->setToolTip(rom_digest_);
+    const auto digest = QString::fromStdString(rom_identity_.sha256);
+    rom_status_->setText(loaded ? QStringLiteral("ROM %1").arg(digest.left(12)) : QString{});
+    rom_status_->setToolTip(digest);
+    firmware_status_->setText(loaded ? (rom_identity_.reference_os
+                                           ? QStringLiteral("OS %1").arg(identity_text(rom_identity_.os_version))
+                                           : ui("OS unverified"))
+                                      : QString{});
+    firmware_status_->setToolTip(loaded ? identity_summary(rom_identity_) : QString{});
     storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
     lcd_dock_->setVisible(split_display_ && loaded);
@@ -1539,10 +1609,9 @@ void CalculatorWindow::refresh_recent_list() {
 }
 
 void CalculatorWindow::update_identity() {
-    rom_digest_.clear();
+    rom_identity_ = {};
     if (observation().loaded)
-        rom_digest_ = QString::fromStdString(
-            runtime_.call([](Session& session) { return session.baseline_digest(); }));
+        rom_identity_ = runtime_.call([](Session& session) { return session.baseline_identity(); });
 }
 
 void CalculatorWindow::status_preferences() {
@@ -1552,6 +1621,7 @@ void CalculatorWindow::status_preferences() {
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
                             std::pair{rom_status_, ui("ROM fingerprint")},
+                            std::pair{firmware_status_, ui("Firmware")},
                             std::pair{pc_status_, QStringLiteral("PC")},
                             std::pair{cycles_status_, ui("Cycles")},
                             std::pair{speed_status_, ui("Speed")}};
@@ -1582,54 +1652,117 @@ void CalculatorWindow::rom_wizard() {
     set_running(false);
     QDialog dialog(this);
     dialog.setWindowTitle(ui("ROM wizard…"));
-    dialog.resize(490, 260);
+    dialog.resize(700, 360);
     auto* layout = new QVBoxLayout(&dialog);
     auto* instructions = new QLabel(
         ui("Select a complete 4 MiB flash backup from your own SH4A calculator."), &dialog);
     instructions->setWordWrap(true);
     layout->addWidget(instructions);
-    auto* choose = new QPushButton(ui("Open ROM…"), &dialog);
+    auto* file_row = new QHBoxLayout;
+    auto* path = new QLineEdit(&dialog);
+    path->setObjectName(QStringLiteral("rom-wizard-path"));
+    file_row->addWidget(path, 1);
+    auto* choose = new QPushButton(ui("Browse…"), &dialog);
     choose->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
-    layout->addWidget(choose);
-    auto* info = new QLabel(&dialog);
-    info->setWordWrap(true);
-    info->setTextFormat(Qt::PlainText);
-    info->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    layout->addWidget(info, 1);
-    auto* buttons =
-        new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Open)->setEnabled(false);
+    file_row->addWidget(choose);
+    auto* inspect = new QPushButton(ui("Inspect ROM"), &dialog);
+    inspect->setObjectName(QStringLiteral("rom-wizard-inspect"));
+    file_row->addWidget(inspect);
+    layout->addLayout(file_row);
+    auto* details = new RomDetails(&dialog);
+    layout->addWidget(details);
+    auto* summary = new QLabel(&dialog);
+    summary->setObjectName(QStringLiteral("rom-wizard-summary"));
+    summary->setWordWrap(true);
+    summary->setTextFormat(Qt::PlainText);
+    layout->addWidget(summary);
+    auto* acknowledge = new QCheckBox(ui("Open unverified firmware anyway"), &dialog);
+    acknowledge->setObjectName(QStringLiteral("rom-wizard-acknowledge"));
+    acknowledge->hide();
+    layout->addWidget(acknowledge);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    auto* open = buttons->button(QDialogButtonBox::Open);
+    open->setObjectName(QStringLiteral("rom-wizard-open"));
+    open->setEnabled(false);
+    inspect->setEnabled(false);
     QString selected;
-    connect(choose, &QPushButton::clicked, &dialog, [&] {
-        const auto path = QFileDialog::getOpenFileName(&dialog, ui("Open ROM"), {},
-                                                       ui("Flash (*.bin *.BIN);;All files (*)"));
-        if (path.isEmpty())
-            return;
+    std::unique_ptr<Machine> inspected;
+    bool verified = false;
+    const auto reset = [&] {
+        inspected.reset();
         selected.clear();
-        buttons->button(QDialogButtonBox::Open)->setEnabled(false);
+        verified = false;
+        details->clear();
+        summary->clear();
+        acknowledge->setChecked(false);
+        acknowledge->hide();
+        open->setEnabled(false);
+        inspect->setEnabled(!path->text().isEmpty());
+    };
+    const auto check = [&] {
+        reset();
         try {
-            const auto bytes = load_bytes(path, gii_sh4a.flash_bytes, true);
+            const auto absolute = QFileInfo(path->text()).absoluteFilePath();
+            const auto bytes = load_bytes(absolute, gii_sh4a.flash_bytes, true);
             const auto identity = identify_rom(bytes);
-            info->setText(QFileInfo(path).fileName() + QStringLiteral("\n") +
-                          QString::fromStdString(std::string(identity.profile_id)) +
-                          QStringLiteral("\nSHA-256: ") + QString::fromStdString(identity.sha256) +
-                          QStringLiteral("\n") +
-                          (identity.exact_reference
-                               ? ui("Verified reference image")
-                               : ui("Candidate image; compatibility not verified")));
-            selected = path;
-            buttons->button(QDialogButtonBox::Open)->setEnabled(true);
+            auto next = std::make_unique<Machine>(bytes, false, std::nullopt, identity.profile_id);
+            details->show_identity(identity);
+            summary->setText(identity_summary(identity));
+            verified = identity.reference_bootcode && identity.reference_os;
+            acknowledge->setVisible(!verified);
+            selected = absolute;
+            inspected = std::move(next);
+            open->setEnabled(verified);
         } catch (const std::exception& error) {
-            info->setText(QString::fromUtf8(error.what()));
+            summary->setText(QString::fromUtf8(error.what()));
+        }
+    };
+    connect(path, &QLineEdit::textChanged, &dialog, reset);
+    connect(path, &QLineEdit::returnPressed, &dialog, check);
+    connect(inspect, &QPushButton::clicked, &dialog, check);
+    connect(choose, &QPushButton::clicked, &dialog, [&] {
+        const auto chosen = QFileDialog::getOpenFileName(&dialog, ui("Open ROM"), path->text(),
+                                                        ui("Flash (*.bin *.BIN);;All files (*)"));
+        if (!chosen.isEmpty()) {
+            path->setText(chosen);
+            check();
         }
     });
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(acknowledge, &QCheckBox::toggled, &dialog,
+            [&](bool accepted) { open->setEnabled(inspected && (verified || accepted)); });
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (inspected && (verified || acknowledge->isChecked()))
+            dialog.accept();
+    });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addStretch();
     layout->addWidget(buttons);
-    const bool accepted = dialog.exec() == QDialog::Accepted && !selected.isEmpty();
+    const bool accepted = dialog.exec() == QDialog::Accepted && inspected;
     set_running(running);
     if (accepted)
-        load_path(selected);
+        load_path(selected, std::move(inspected));
+}
+
+void CalculatorWindow::rom_information() {
+    if (!observation().loaded)
+        return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(ui("ROM information…"));
+    dialog.resize(680, 300);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* summary = new QLabel(ui("Original flash baseline") + QStringLiteral("\n") +
+                                   identity_summary(rom_identity_), &dialog);
+    summary->setTextFormat(Qt::PlainText);
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
+    auto* details = new RomDetails(&dialog);
+    details->show_identity(rom_identity_);
+    layout->addWidget(details);
+    layout->addStretch();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void CalculatorWindow::choose_open() {
@@ -1642,11 +1775,11 @@ void CalculatorWindow::choose_open() {
         load_path(path);
 }
 
-void CalculatorWindow::load_path(const QString& path) {
+void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> inspected) {
     const bool running = observation().running;
     set_running(false);
     try {
-        auto next = open_image(path);
+        auto next = inspected ? std::move(inspected) : open_image(path);
         if (!confirm_discard()) {
             set_running(running);
             return;
@@ -2066,6 +2199,8 @@ void CalculatorWindow::finish_import() {
         note(ui("Files imported."));
         storage_panel_->invalidate();
         set_running(true);
+        if (storage_dock_->isVisible())
+            storage_panel_->reload();
     } catch (const std::exception& e) {
         note(ui("Import refused: %1").arg(QString::fromUtf8(e.what())));
         QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));
@@ -2141,7 +2276,8 @@ void CalculatorWindow::restore_preferences() {
     bindings_ = load_host_bindings();
     set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool());
     for (auto* label :
-         {model_status_, profile_status_, rom_status_, pc_status_, cycles_status_, speed_status_}) {
+         {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_, cycles_status_,
+          speed_status_}) {
         const bool default_visible =
             label == model_status_ || label == profile_status_ || label == speed_status_;
         label->setVisible(
@@ -2165,7 +2301,8 @@ void CalculatorWindow::store_preferences() {
         settings.setValue(QStringLiteral("startup/last-rom"),
                           QFileInfo(source_).absoluteFilePath());
     for (auto* label :
-         {model_status_, profile_status_, rom_status_, pc_status_, cycles_status_, speed_status_})
+         {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_, cycles_status_,
+          speed_status_})
         settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());
 }
 
