@@ -24,7 +24,7 @@ QString ui(const char* text) {
 
 QString preferred_language() {
     const QSettings settings;
-    const auto saved = settings.value(QStringLiteral("ui/language")).toString();
+    auto saved = settings.value(QStringLiteral("ui/language")).toString();
     if (known_language(saved))
         return saved;
     const auto system = QLocale::system().name();

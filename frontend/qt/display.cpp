@@ -211,9 +211,9 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     QObject::connect(background, &QPushButton::clicked, &dialog, [&] { change_color(false); });
     const auto name_for = [&](const QString& initial, const QString& except) {
         bool accepted = false;
-        const auto name = QInputDialog::getText(&dialog, ui("Color scheme name"), ui("Name"),
-                                                QLineEdit::Normal, initial, &accepted)
-                              .trimmed();
+        auto name = QInputDialog::getText(&dialog, ui("Color scheme name"), ui("Name"),
+                                          QLineEdit::Normal, initial, &accepted)
+                        .trimmed();
         if (!accepted)
             return QString{};
         const auto all = staged.palettes();
