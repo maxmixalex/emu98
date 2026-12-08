@@ -88,8 +88,8 @@ QPainterPath key_shape(const QRectF& area, bool soft, bool refined) {
 
 class FaceKey final : public QPushButton {
   public:
-    explicit FaceKey(const SkinKey& key, bool refined, QWidget* parent,
-                     bool image = false, bool labels = false, const QString& family = {})
+    explicit FaceKey(const SkinKey& key, bool refined, QWidget* parent, bool image = false,
+                     bool labels = false, const QString& family = {})
         : QPushButton(key.label, parent), fill_(key.fill), ink_(key.ink), role_(key.role),
           refined_(refined), image_(image), labels_(labels), family_(family) {
         setObjectName(QStringLiteral("key-") + key.key);
@@ -111,14 +111,16 @@ class FaceKey final : public QPushButton {
         QPainter painter(this);
         if (image_) {
             if (isDown() || underMouse()) {
-                painter.fillRect(rect(), isDown() ? QColor(0, 0, 0, 60) : QColor(255, 255, 255, 40));
+                painter.fillRect(rect(),
+                                 isDown() ? QColor(0, 0, 0, 60) : QColor(255, 255, 255, 40));
             }
             if (labels_) {
                 auto font = printed_font(false, false, false);
                 if (!family_.isEmpty())
                     font.setFamily(family_);
                 font.setPixelSize(std::max(6, height() / 2));
-                while (font.pixelSize() > 5 && QFontMetrics(font).horizontalAdvance(text()) > width())
+                while (font.pixelSize() > 5 &&
+                       QFontMetrics(font).horizontalAdvance(text()) > width())
                     font.setPixelSize(font.pixelSize() - 1);
                 painter.setFont(font);
                 painter.setPen(ink_);
@@ -336,7 +338,8 @@ Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(pare
     for (const auto& group : skin_.groups)
         for (const auto& key : group.keys)
             buttons_.emplace_back(new FaceKey(key, skin_.refined, this, !skin_.background.isNull(),
-                                              skin_.image_labels, family), key.bounds);
+                                              skin_.image_labels, family),
+                                  key.bounds);
 }
 
 Faceplate::~Faceplate() {
@@ -358,18 +361,18 @@ void Faceplate::set_keypad_only(bool enabled) {
 }
 
 QSize Faceplate::sizeHint() const {
-    return {skin_.canvas.width() + 16, skin_.canvas.height() + 16 -
-                                       (keypad_only_ ? skin_.keypad_top : 0)};
+    return {skin_.canvas.width() + 16,
+            skin_.canvas.height() + 16 - (keypad_only_ ? skin_.keypad_top : 0)};
 }
 
 QRectF Faceplate::drawing_area() const {
     const int top = keypad_only_ ? skin_.keypad_top : 0;
-    const int face_width = skin_.canvas.width(), face_height = skin_.canvas.height();
-    const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / face_width,
-                                                       qreal(height() - 16) / (face_height - top)));
-    const qreal w = face_width * scale;
-    const qreal h = face_height * scale;
-    return {(width() - w) / 2, (height() - (face_height - top) * scale) / 2 - top * scale, w, h};
+    const int skin_width = skin_.canvas.width(), skin_height = skin_.canvas.height();
+    const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / skin_width,
+                                                       qreal(height() - 16) / (skin_height - top)));
+    const qreal w = skin_width * scale;
+    const qreal h = skin_height * scale;
+    return {(width() - w) / 2, (height() - (skin_height - top) * scale) / 2 - top * scale, w, h};
 }
 
 void Faceplate::position_children() {

@@ -188,11 +188,10 @@ SkinDefinition parse_skin_json(const QByteArray& bytes, bool image_layout) {
                     values[std::size_t(i)] = number;
                 }
                 entry.bounds = QRect(values[0], values[1], values[2], values[3]);
-                const auto keypad = image_layout
-                                        ? QRect(0, skin.keypad_top, skin.canvas.width(),
-                                                skin.canvas.height() - skin.keypad_top)
-                                        : (skin.refined ? QRect(38, 252, 244, 363)
-                                                        : QRect(16, 252, 288, 393));
+                const auto keypad = image_layout ? QRect(0, skin.keypad_top, skin.canvas.width(),
+                                                         skin.canvas.height() - skin.keypad_top)
+                                                 : (skin.refined ? QRect(38, 252, 244, 363)
+                                                                 : QRect(16, 252, 288, 393));
                 require(values[2] >= 20 && values[3] >= 18 && keypad.contains(entry.bounds),
                         "Physical key outside keypad");
                 for (const auto& bounds : occupied)
@@ -208,7 +207,8 @@ SkinDefinition parse_skin_json(const QByteArray& bytes, bool image_layout) {
                 require(direction == (entry.role == QStringLiteral("replay")),
                         "Replay role must match the directional keys");
                 const auto pad = skin.refined ? refined_replay : face_replay;
-                require(image_layout || (direction ? pad.contains(entry.bounds) : !pad.intersects(entry.bounds)),
+                require(image_layout || (direction ? pad.contains(entry.bounds)
+                                                   : !pad.intersects(entry.bounds)),
                         "Invalid replay pad geometry");
                 const auto* fill = "key";
                 const auto* ink = "text";

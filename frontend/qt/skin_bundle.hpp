@@ -132,9 +132,10 @@ inline SkinDefinition parse_skin_bundle(const QByteArray& bytes) {
     require(!skin.background.isNull() && skin.background.size() == skin.canvas, "Invalid skin PNG");
     skin.image_labels = labels;
     if (!font.isEmpty()) {
-        require(labels && font.startsWith(QStringLiteral("assets/")) &&
-                    (font.endsWith(QStringLiteral(".ttf")) || font.endsWith(QStringLiteral(".otf"))),
-                "Font requires image labels and a packaged TTF/OTF");
+        require(
+            labels && font.startsWith(QStringLiteral("assets/")) &&
+                (font.endsWith(QStringLiteral(".ttf")) || font.endsWith(QStringLiteral(".otf"))),
+            "Font requires image labels and a packaged TTF/OTF");
         skin.font_data = asset(font, 1024 * 1024);
         require(QRawFont(skin.font_data, 12).isValid(), "Invalid skin font");
     }

@@ -37,8 +37,7 @@ inline QMap<QString, QByteArray> read_skin_zip(const QByteArray& zip) {
         return ~value;
     };
     const auto eocd = size - 22;
-    check(word(eocd, 4) == 0x06054b50 && word(eocd + 4, 4) == 0 &&
-          word(eocd + 20, 2) == 0);
+    check(word(eocd, 4) == 0x06054b50 && word(eocd + 4, 4) == 0 && word(eocd + 20, 2) == 0);
     const auto count = word(eocd + 10, 2);
     const auto directory = qsizetype(word(eocd + 16, 4));
     check(count > 0 && count <= 32 && word(eocd + 8, 2) == count && directory <= eocd &&
@@ -78,9 +77,9 @@ inline QMap<QString, QByteArray> read_skin_zip(const QByteArray& zip) {
         for (const auto& [begin, end] : used)
             check(start + length <= begin || local >= end);
         used.emplace_back(local, start + length);
-        auto content = zip.mid(start, length);
+        const auto content = zip.mid(start, length);
         check(crc(content) == expected_crc);
-        files.insert(name, std::move(content));
+        files.insert(name, content);
         entry += 46 + name_size + extra + comment;
     }
     check(entry == eocd);

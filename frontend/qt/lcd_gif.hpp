@@ -13,9 +13,9 @@ namespace emu98::desktop {
 class LcdGif {
   public:
     static constexpr unsigned frame_limit = 3000;
-    LcdGif() : bytes_{'G', 'I', 'F', '8', '9', 'a', 128, 0, 64, 0, 0x70, 0, 0,
-                     0x21, 0xff, 11, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
-                     3, 1, 0, 0, 0} {}
+    LcdGif()
+        : bytes_{'G', 'I', 'F', '8', '9', 'a', 128, 0,   64,  0,   0x70, 0, 0, 0x21, 0xff, 11,
+                 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',  3, 1, 0,    0,    0} {}
 
     void append(std::span<const u8, 1024> lcd, u32 foreground, u32 background, u16 delay) {
         if (frames_ >= frame_limit || delay == 0)
@@ -23,8 +23,8 @@ class LcdGif {
         // Coalesce identical frames. The GCE delay is in centiseconds.
         if (frames_ && foreground == foreground_ && background == background_ &&
             std::equal(lcd.begin(), lcd.end(), previous_.begin())) {
-            const unsigned duration = unsigned(bytes_[delay_offset_]) |
-                                      (unsigned(bytes_[delay_offset_ + 1]) << 8);
+            const unsigned duration =
+                unsigned(bytes_[delay_offset_]) | (unsigned(bytes_[delay_offset_ + 1]) << 8);
             if (duration + delay <= 65535) {
                 const auto sum = duration + delay;
                 bytes_[delay_offset_] = u8(sum);

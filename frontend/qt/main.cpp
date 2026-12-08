@@ -666,7 +666,8 @@ int main(int argc, char** argv) {
             for (const auto& group : skin.groups)
                 for (const auto& key : group.keys) {
                     auto* button = window.findChild<QPushButton*>(QStringLiteral("key-") + key.key);
-                    require(button && button->isVisible() && face->rect().contains(button->geometry()),
+                    require(button && button->isVisible() &&
+                                face->rect().contains(button->geometry()),
                             "Packaged key is missing or outside faceplate");
                 }
             window.set_split_display(true);

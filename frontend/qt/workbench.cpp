@@ -697,8 +697,8 @@ void CalculatorWindow::build_actions() {
     copy_action_ = action(tools, "Copy LCD to clipboard",
                           [this] { QApplication::clipboard()->setImage(rendered()); });
     copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
-    gif_action_ = icon(action(tools, "Record LCD GIF…", [this] { toggle_gif(); }),
-                       QStyle::SP_MediaPlay);
+    gif_action_ =
+        icon(action(tools, "Record LCD GIF…", [this] { toggle_gif(); }), QStyle::SP_MediaPlay);
     gif_action_->setObjectName(QStringLiteral("record-gif"));
     tools->addSeparator();
     storage_action_ =
@@ -1717,9 +1717,9 @@ void CalculatorWindow::toggle_gif() {
     }
     if (!observation().loaded || storage_dialog_active_ || import_future_)
         return;
-    const auto path = QFileDialog::getSaveFileName(this, ui("Record LCD GIF…"), {},
-                                                  QStringLiteral("GIF (*.gif)"), nullptr,
-                                                  QFileDialog::DontConfirmOverwrite);
+    const auto path =
+        QFileDialog::getSaveFileName(this, ui("Record LCD GIF…"), {}, QStringLiteral("GIF (*.gif)"),
+                                     nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
     if (QFileInfo::exists(path)) {
