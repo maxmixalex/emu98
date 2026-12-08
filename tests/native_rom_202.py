@@ -117,11 +117,12 @@ def test(executable: str, rom: Path) -> None:
             ],
         )[0]
         assert any(
-            entry["name"] == "E98TEST.BIN" and entry["size"] == 777
-            for entry in catalog["entries"]
+            entry["name"] == "E98TEST.BIN" and entry["size"] == 777 for entry in catalog["entries"]
         )
         assert (work / "output.bin").read_bytes() == sample
-        assert (work / "staged-before.state").read_bytes() == (work / "staged-after.state").read_bytes()
+        assert (work / "staged-before.state").read_bytes() == (
+            work / "staged-after.state"
+        ).read_bytes()
     assert rom.read_bytes() == original
     print("2.02: boot, calculation, version, isolated catalog and 777-byte export passed")
 
