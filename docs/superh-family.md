@@ -50,6 +50,46 @@ access, SLEEP and maskable interrupt entry, and precise alignment/miss exception
 a bootable Casio profile. The cache, P4 arrays, DSP, interrupt controller,
 manual/double-fault reset and complete delay-slot legality remain unqualified.
 
+## SH3 reference peripherals and reset-to-ISR execution
+
+`Sh3Tmu` implements three 32-bit internal-clock countdown timers at the SH3
+MMIO addresses, with TCOR reload, TCNT, TSTR start/stop, TCR prescaling and
+write-zero-to-clear UNF. The supported peripheral-clock divisors are
+4/16/64/256/1024. The three IPRA fields arbitrate level-sensitive timer
+requests; equal priority favors the lower channel number. Acceptance leaves
+UNF set until software clears it, and updates both INTEVT and the read-only
+INTEVT2 latch. Physical/P1/P2 aliases of INTEVT2 are supported. Unsupported
+RTC/external-clock selections and capture modes fail explicitly. The TOCR
+latch does not simulate TCLK pin signaling. Prescaler phase is reset on a
+start/stop or divisor change, a deterministic reference policy rather than
+a measured silicon timing claim.
+
+`Sh3Keyboard` implements the documented Casio SH3 keyboard-facing portion of
+PFC: port A reads eight columns, B selects rows 0–7, and M selects rows 8–11.
+The control-register pin modes and data latches distinguish active-low driven
+rows from inputs. Multiple selected rows combine their pressed columns, and
+output pins read their own latch. This is a digital, ideal-switch matrix;
+settling delay, ghosting, analog contention, port-specific alternate functions,
+key naming and ON interrupt routing still need board-specific qualification.
+The model is based on published register and wiring descriptions, not imported
+keyboard scanning implementation code.
+
+`Sh3ReferenceSystem<Memory>` composes the CPU, MMU, TMU, timer interrupt
+arbitration and keyboard GPIO without changing the SH7305 machine. The caller
+supplies the physical memory bus and explicit peripheral-clock intervals; it
+must not infer a hardware clock ratio from CPU instruction count. A sleeping
+CPU can receive device clocks, and pending requests are presented only at
+instruction boundaries. A reference reset clears CPU, MMU, device and key
+state. This reference fixture is not exposed as a supported machine profile.
+
+`sh3-reference-peripherals` tests width-aware MMIO, reset, underflow/reload,
+masking, interrupt priority and retriggering, partition-invariant advancement
+(including a maximum 64-bit interval), and GPIO scan/release across B/M. A
+self-contained synthetic program starts at the CPU reset vector, initializes
+SR/VBR, scans an injected key, configures the timer, sleeps, executes a guest
+ISR which acknowledges UNF and reads INTEVT2, then returns with RTE and writes
+a completion marker. No host register injection is used in that test.
+
 ## Integration gates
 
 - Identify full, owned SH7337/SH7355 flash dumps and document board-specific
@@ -58,8 +98,9 @@ manual/double-fault reset and complete delay-slot legality remain unqualified.
 - Adapt the shared integer interpreter to architecture-specific instruction
   legality, exception registers, alignment and reset behavior; test those
   paths independently before connecting devices.
-- Implement the verified SH3 GPIO keyboard, INTC, timers, LCD and boot path;
-  qualify each hardware/OS combination separately before registering it.
+- Connect the reference GPIO, TMU and timer interrupt routing to actual Casio
+  board profiles, qualify the remaining INTC/clock-tree/RTC/LCD/flash paths,
+  and boot owned ROMs before registering any new profile.
 - Preserve existing SH4A save-state identity and all public interfaces.
 
 ## References
@@ -67,6 +108,11 @@ manual/double-fault reset and complete delay-slot legality remain unqualified.
 - Renesas, *SH7709S Group Hardware Manual*, REJ09B0081-0500, rev. 5.00,
   September 2003, sections 3.2–3.7 and 4.2:
   https://www.renesas.com/en/document/mah/sh7709s-group-hardware-manual
+- Renesas, *SH7709S Group Hardware Manual*, sections 4.3, 6.2–6.4, and 12.1–12.3
+  (interrupt event registers, priorities and TMU).
+- Published Casio SH3 port A/B/M keyboard wiring and scan behavior:
+  https://www.casiopeia.net/forum/viewtopic.php?p=14201
+  and https://www.planet-casio.com/Fr/forums/topic15346-1-le-keysc-gestion-du-clavier.html
 - gint hardware identifiers (calculator-family and processor distinctions):
   https://classpaddev.github.io/wiki/gint/reference/kernel/hardware/
 
