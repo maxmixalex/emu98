@@ -1,0 +1,91 @@
+#pragma once
+#include "emu98/types.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <array>
+#include <span>
+#include <vector>
+
+namespace emu98::desktop {
+// Bounded GIF89a animation of the logical LCD, with a local two-color table per frame.
+// A deliberately small LZW dictionary (clear after two literals) needs no external codec.
+class LcdGif {
+  public:
+    static constexpr unsigned frame_limit = 3000;
+    LcdGif() : bytes_{'G', 'I', 'F', '8', '9', 'a', 128, 0, 64, 0, 0x70, 0, 0,
+                     0x21, 0xff, 11, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
+                     3, 1, 0, 0, 0} {}
+
+    void append(std::span<const u8, 1024> lcd, u32 foreground, u32 background, u16 delay) {
+        if (frames_ >= frame_limit || delay == 0)
+            throw Fault("Invalid GIF frame count or delay");
+        // Coalesce identical frames. The GCE delay is in centiseconds.
+        if (frames_ && foreground == foreground_ && background == background_ &&
+            std::equal(lcd.begin(), lcd.end(), previous_.begin())) {
+            const unsigned duration = unsigned(bytes_[delay_offset_]) |
+                                      (unsigned(bytes_[delay_offset_ + 1]) << 8);
+            if (duration + delay <= 65535) {
+                const auto sum = duration + delay;
+                bytes_[delay_offset_] = u8(sum);
+                bytes_[delay_offset_ + 1] = u8(sum >> 8);
+                return;
+            }
+        }
+        bytes_.insert(bytes_.end(), {0x21, 0xf9, 4, 4, u8(delay), u8(delay >> 8), 0, 0});
+        delay_offset_ = bytes_.size() - 4;
+        bytes_.insert(bytes_.end(), {0x2c, 0, 0, 0, 0, 128, 0, 64, 0, 0x80});
+        for (const auto color : {background, foreground})
+            bytes_.insert(bytes_.end(), {u8(color >> 16), u8(color >> 8), u8(color)});
+        bytes_.push_back(2);
+        std::vector<u8> codes;
+        codes.reserve(4610);
+        unsigned accumulator = 0, used = 0;
+        const auto emit_code = [&](unsigned code) {
+            accumulator |= code << used;
+            used += 3;
+            if (used >= 8) {
+                codes.push_back(u8(accumulator));
+                accumulator >>= 8;
+                used -= 8;
+            }
+        };
+        for (const auto byte : lcd) {
+            for (int bit = 7; bit >= 1; bit -= 2) {
+                emit_code(4);
+                emit_code((byte >> bit) & 1u);
+                emit_code((byte >> (bit - 1)) & 1u);
+            }
+        }
+        emit_code(5);
+        if (used)
+            codes.push_back(u8(accumulator));
+        for (std::size_t i = 0; i < codes.size(); i += 255) {
+            const auto count = std::min(std::size_t(255), codes.size() - i);
+            bytes_.push_back(u8(count));
+            bytes_.insert(bytes_.end(), codes.begin() + std::ptrdiff_t(i),
+                          codes.begin() + std::ptrdiff_t(i + count));
+        }
+        bytes_.push_back(0);
+        std::copy(lcd.begin(), lcd.end(), previous_.begin());
+        foreground_ = foreground;
+        background_ = background;
+        ++frames_;
+    }
+
+    std::vector<u8> finish() const {
+        if (!frames_)
+            throw Fault("GIF has no frames");
+        auto result = bytes_;
+        result.push_back(0x3b);
+        return result;
+    }
+
+  private:
+    std::vector<u8> bytes_;
+    std::array<u8, 1024> previous_{};
+    std::size_t delay_offset_ = 0;
+    u32 foreground_ = 0, background_ = 0;
+    unsigned frames_ = 0;
+};
+} // namespace emu98::desktop

@@ -44,7 +44,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
-      - run: ctest --test-dir build-qt -R "^qt-(frontend|version)$" --output-on-failure
+      - run: ctest --test-dir build-qt -R "^qt-(frontend|version|skin-packages)$" --output-on-failure
         env:
           EMU98_QT_TEST_WELCOME_CAPTURE: ${{ github.workspace }}/welcome.png
           EMU98_QT_TEST_SPLIT_CAPTURE: ${{ github.workspace }}/split-display.png
@@ -97,6 +97,8 @@ jobs:
           Copy-Item licenses -Destination dist/licenses -Recurse
           Copy-Item docs -Destination dist/docs -Recurse
           Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
+          Copy-Item build-qt/skin-packs/*.e98skin -Destination dist/skins
+          Copy-Item tools/pack_skin.py -Destination dist/skins
           Copy-Item python -Destination dist/python -Recurse
           Get-ChildItem dist/python -Directory -Recurse -Filter __pycache__ | Remove-Item -Recurse -Force
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe

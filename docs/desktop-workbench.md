@@ -130,8 +130,15 @@ Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, PC,
 cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-The next skin-format revision (ZIP/XML/styles/assets), OS disk mounting, serial
-link (SB-62) and full ROM extraction wizard are distinct compatibility projects.
-Do not treat them as implemented by the desktop reorganization. The internal
-storage path is native Bfile/Protocol 7, not an established host-mountable FAT
-volume; the separate SD controller currently reads a 32 MiB virtual SDSC image.
+Tools > Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
+using the currently selected foreground and background colors per frame. Stop
+recording from the same action; recordings automatically stop at five minutes
+or on closing/changing the ROM. Existing files are never overwritten. Repeated
+frames are merged. GIF output is intentionally a clean LCD capture, not a video
+of the calculator housing or simulated optical illumination. The native PNG
+screenshot and clipboard remain available in Tools.
+
+Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](skins.md).
+Direct host FAT mounting is out of scope: internal storage remains accessed through
+native Bfile/Protocol 7, and the SD controller retains its existing read-only image
+support. Serial link (SB-62) and physical ROM extraction remain separate projects.

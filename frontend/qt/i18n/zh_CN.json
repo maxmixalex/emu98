@@ -209,5 +209,8 @@
   "Storage memory": "存储内存",
   "Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus.": "使用不重复的单键或 Shift 组合。Ctrl、Alt 和 Meta 保留给菜单。",
   "Verified reference image": "已验证的参考镜像",
-  "Welcome": "欢迎"
+  "Welcome": "欢迎",
+  "Record LCD GIF…": "录制 LCD GIF…",
+  "Stop GIF recording": "停止 GIF 录制",
+  "GIF saved.": "GIF 已保存。"
 }

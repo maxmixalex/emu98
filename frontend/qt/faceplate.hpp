@@ -16,6 +16,7 @@ namespace emu98::desktop {
 class Faceplate final : public QWidget {
   public:
     explicit Faceplate(const SkinDefinition& skin, QWidget* parent = nullptr);
+    ~Faceplate() override;
     void attach_lcd(QWidget* lcd);
     void set_keypad_only(bool enabled);
     QSize sizeHint() const override;
@@ -28,6 +29,7 @@ class Faceplate final : public QWidget {
     SkinDefinition skin_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;
+    int font_id_ = -1;
     std::vector<std::pair<QPushButton*, QRect>> buttons_;
     QRectF drawing_area() const;
     void position_children();

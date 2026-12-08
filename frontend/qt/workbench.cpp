@@ -274,6 +274,8 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     if (!test_mode_ && QFileInfo(source_).isFile())
         remember_path(source_);
     refresh_recent_list();
+    gif_timer_.setTimerType(Qt::PreciseTimer);
+    connect(&gif_timer_, &QTimer::timeout, this, [this] { sample_gif(); });
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
     focus_connection_ =
@@ -294,6 +296,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
 }
 
 CalculatorWindow::~CalculatorWindow() {
+    gif_timer_.stop();
     timer_.stop();
     QObject::disconnect(focus_connection_);
 }
@@ -441,6 +444,7 @@ void CalculatorWindow::select_skin(const QString& path) {
     if (lcd_dock_) {
         auto* previous = dock_screen_;
         dock_screen_ = new Screen(skin, lcd_dock_);
+        dock_screen_->setMinimumSize(256, 128);
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
             previous->deleteLater();
@@ -462,6 +466,12 @@ void CalculatorWindow::set_split_display(bool enabled) {
     }
     screen_->setVisible(!enabled);
     lcd_dock_->setVisible(enabled && observation().loaded);
+    if (enabled) {
+        dock_screen_->setMinimumSize(256, 128);
+        resizeDocks({lcd_dock_}, {320}, Qt::Horizontal);
+        if (!lcd_dock_->isFloating() && width() < 660)
+            resize(660, height());
+    }
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
@@ -687,6 +697,9 @@ void CalculatorWindow::build_actions() {
     copy_action_ = action(tools, "Copy LCD to clipboard",
                           [this] { QApplication::clipboard()->setImage(rendered()); });
     copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+    gif_action_ = icon(action(tools, "Record LCD GIF…", [this] { toggle_gif(); }),
+                       QStyle::SP_MediaPlay);
+    gif_action_->setObjectName(QStringLiteral("record-gif"));
     tools->addSeparator();
     storage_action_ =
         icon(action(tools, "Storage", [this] { browse_storage(); }), QStyle::SP_DirIcon);
@@ -757,7 +770,7 @@ void CalculatorWindow::build_actions() {
                    dialog.exec();
                }),
         QStyle::SP_MessageBoxInformation);
-    action(help, "About Qt", [this] { QApplication::aboutQt(); });
+    action(help, "About Qt", [] { QApplication::aboutQt(); });
     const auto status = [this](const char* name) {
         auto* label = new QLabel(this);
         label->setObjectName(QString::fromLatin1(name));
@@ -906,6 +919,7 @@ void CalculatorWindow::build_docks() {
     lcd_dock_ = caption(new QDockWidget(this), "LCD");
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
     dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
+    dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);
     lcd_dock_->setWidget(dock_screen_);
@@ -965,6 +979,7 @@ void CalculatorWindow::update_actions() {
           screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
           state_load_action_, state_fork_action_, release_keys_action_})
         action->setEnabled(loaded);
+    update_gif_action();
     speed_->setEnabled(loaded);
     registers_dock_->widget()->setEnabled(loaded);
     memory_dock_->widget()->setEnabled(loaded);
@@ -1442,6 +1457,7 @@ void CalculatorWindow::load_path(const QString& path) {
             set_running(running);
             return;
         }
+        stop_gif();
         runtime_.call([next = std::move(next)](Session& session) mutable {
             session.replace(std::move(next));
         });
@@ -1686,6 +1702,71 @@ void CalculatorWindow::save_screen() {
         set_running(true);
 }
 
+void CalculatorWindow::update_gif_action() {
+    if (!gif_action_)
+        return;
+    gif_action_->setText(gif_ ? ui("Stop GIF recording") : ui("Record LCD GIF…"));
+    gif_action_->setIcon(style()->standardIcon(gif_ ? QStyle::SP_MediaStop : QStyle::SP_MediaPlay));
+    gif_action_->setEnabled(gif_.has_value() || observation().loaded);
+}
+
+void CalculatorWindow::toggle_gif() {
+    if (gif_) {
+        stop_gif();
+        return;
+    }
+    if (!observation().loaded || storage_dialog_active_ || import_future_)
+        return;
+    const auto path = QFileDialog::getSaveFileName(this, ui("Record LCD GIF…"), {},
+                                                  QStringLiteral("GIF (*.gif)"), nullptr,
+                                                  QFileDialog::DontConfirmOverwrite);
+    if (path.isEmpty())
+        return;
+    if (QFileInfo::exists(path)) {
+        QMessageBox::critical(this, ui("Export refused"),
+                              ui("Output already exists or cannot be opened."));
+        return;
+    }
+    gif_path_ = path;
+    gif_.emplace();
+    gif_clock_.start();
+    sample_gif();
+    gif_timer_.start(100);
+    update_gif_action();
+}
+
+void CalculatorWindow::sample_gif() {
+    if (!gif_)
+        return;
+    const auto observed = observation();
+    if (!observed.loaded || gif_clock_.elapsed() >= 300000) {
+        stop_gif();
+        return;
+    }
+    const auto palette = display_.current();
+    try {
+        gif_->append(observed.lcd, palette.foreground.rgb(), palette.background.rgb(), 10);
+    } catch (const std::exception&) {
+        stop_gif();
+    }
+}
+
+void CalculatorWindow::stop_gif() {
+    gif_timer_.stop();
+    if (!gif_)
+        return;
+    auto recording = std::move(*gif_);
+    gif_.reset();
+    update_gif_action();
+    try {
+        write_new(gif_path_, recording.finish());
+        note(ui("GIF saved."));
+    } catch (const std::exception& error) {
+        QMessageBox::critical(this, ui("Export failed"), QString::fromUtf8(error.what()));
+    }
+    gif_path_.clear();
+}
+
 void CalculatorWindow::browse_storage() {
     if (import_future_ || storage_dialog_active_ || !observation().loaded)
         return;
@@ -1889,6 +1970,7 @@ void CalculatorWindow::closeEvent(QCloseEvent* event) {
         set_running(running);
         return;
     }
+    stop_gif();
     store_preferences();
     event->accept();
 }

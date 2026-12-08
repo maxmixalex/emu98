@@ -110,7 +110,7 @@ std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
                     return guest;
         return {};
     };
-    const auto mapped = match(QKeyCombination(modifiers, Qt::Key(event.key())));
+    auto mapped = match(QKeyCombination(modifiers, Qt::Key(event.key())));
     if (!mapped.empty())
         return mapped;
     const auto text = event.text().toLatin1();

@@ -2,6 +2,8 @@
 #include <QByteArray>
 #include <QColor>
 #include <QRect>
+#include <QImage>
+#include <QSize>
 #include <QString>
 
 #include <vector>
@@ -26,6 +28,12 @@ struct SkinDefinition {
     bool physical = false;
     bool refined = false;
     QString model;
+    QSize canvas{320, 656};
+    QRect display_bounds{26, 77, 268, 134};
+    int keypad_top = 230;
+    QImage background;
+    QByteArray font_data;
+    bool image_labels = false;
     QColor shell, edge, panel, panel_ink, replay, shift_ink, alpha_ink;
     QColor lower_shift_ink, lower_alpha_ink, side_rail;
 };
@@ -39,7 +47,7 @@ inline constexpr auto sd_skin_path = ":/emu98/skins/fx9860gii-sd.e98skin";
 inline constexpr auto default_skin_path = ":/emu98/skins/fx9860gii.e98skin";
 inline constexpr auto graphite_skin_path = ":/emu98/skins/graphite.e98skin";
 inline constexpr auto light_skin_path = ":/emu98/skins/light.e98skin";
-// Data only: no script, image, path or user-supplied stylesheet evaluation.
+// Legacy JSON or bounded ZIP32/XML/CSS/PNG/font package; no extraction or scripts.
 SkinDefinition parse_skin(const QByteArray& bytes);
 SkinDefinition load_skin(const QString& path);
 } // namespace emu98::desktop

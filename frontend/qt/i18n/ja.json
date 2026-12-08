@@ -209,5 +209,8 @@
   "Storage memory": "ストレージメモリー",
   "Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus.": "重複しない単一キーまたは Shift の組み合わせを使用してください。Ctrl、Alt、Meta はメニュー用です。",
   "Verified reference image": "検証済み参照イメージ",
-  "Welcome": "ようこそ"
+  "Welcome": "ようこそ",
+  "Record LCD GIF…": "LCD GIF を録画…",
+  "Stop GIF recording": "GIF 録画を停止",
+  "GIF saved.": "GIF を保存しました。"
 }

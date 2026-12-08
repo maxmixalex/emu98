@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/emu98/skins">
-        <file alias="fx9860gii.e98skin">skins/fx9860gii.e98skin</file>
-        <file alias="fx9860gii-sd.e98skin">skins/fx9860gii-sd.e98skin</file>
+        <file alias="fx9860gii.e98skin">@EMU98_SKIN_PACK_DIR@/fx9860gii.e98skin</file>
+        <file alias="fx9860gii-sd.e98skin">@EMU98_SKIN_PACK_DIR@/fx9860gii-sd.e98skin</file>
+        <file alias="legacy-gii.json">@CMAKE_CURRENT_SOURCE_DIR@/frontend/qt/skins/legacy-gii.json</file>
     </qresource>
 </RCC>

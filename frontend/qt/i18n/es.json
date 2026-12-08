@@ -209,5 +209,8 @@
   "Storage memory": "Memoria de almacenamiento",
   "Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus.": "Usa teclas únicas o combinaciones con Mayús. Ctrl, Alt y Meta se reservan para menús.",
   "Verified reference image": "Imagen de referencia verificada",
-  "Welcome": "Bienvenido"
+  "Welcome": "Bienvenido",
+  "Record LCD GIF…": "Grabar GIF de LCD…",
+  "Stop GIF recording": "Detener grabación GIF",
+  "GIF saved.": "GIF guardado."
 }

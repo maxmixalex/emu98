@@ -2,6 +2,7 @@
 #include "emu98/runtime.hpp"
 #include "display.hpp"
 #include "keybindings.hpp"
+#include "lcd_gif.hpp"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -120,6 +121,15 @@ class CalculatorWindow final : public QMainWindow {
     QAction* storage_action_ = nullptr;
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
+    QAction* gif_action_ = nullptr;
+    QTimer gif_timer_;
+    QElapsedTimer gif_clock_;
+    std::optional<LcdGif> gif_;
+    QString gif_path_;
+    void toggle_gif();
+    void sample_gif();
+    void stop_gif();
+    void update_gif_action();
     QAction* copy_action_ = nullptr;
     QAction* duplicate_action_ = nullptr;
     QAction* state_save_action_ = nullptr;

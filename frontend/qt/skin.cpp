@@ -1,4 +1,5 @@
 #include "skin.hpp"
+#include "skin_bundle.hpp"
 #include "emu98/keymap.hpp"
 
 #include <QFile>
@@ -51,22 +52,44 @@ QString from_view(std::string_view text) {
 }
 } // namespace
 
-SkinDefinition parse_skin(const QByteArray& bytes) {
+SkinDefinition parse_skin_json(const QByteArray& bytes, bool image_layout) {
     require(!bytes.isEmpty() && bytes.size() <= max_skin_bytes, "Invalid skin file size");
     QJsonParseError error;
     const auto document = QJsonDocument::fromJson(bytes, &error);
     require(error.error == QJsonParseError::NoError && document.isObject(), "Invalid skin JSON");
     const auto root = document.object();
-    const int version = integer_field(root, "version", 1, 3);
+    const int version = integer_field(root, "version", image_layout ? 4 : 1, image_layout ? 4 : 3);
     SkinDefinition skin;
     skin.physical = version >= 2;
-    skin.refined = version == 3;
+    skin.refined = version >= 3;
+    skin.display_bounds = skin.refined ? refined_lcd : face_lcd;
     skin.model = QStringLiteral("fx-9860GII");
     if (skin.refined) {
         skin.model = string_field(root, "model", 24);
-        require(skin.model == QStringLiteral("fx-9860GII") ||
+        require(image_layout || skin.model == QStringLiteral("fx-9860GII") ||
                     skin.model == QStringLiteral("fx-9860GII SD"),
                 "Unknown GII faceplate variant");
+    }
+    if (image_layout) {
+        skin.canvas = QSize(integer_field(root, "width", 128, 2048),
+                            integer_field(root, "height", 128, 2048));
+        skin.keypad_top = integer_field(root, "keypad_top", 0, skin.canvas.height() - 20);
+        const auto lcd = root.value(QStringLiteral("lcd")).toArray();
+        require(lcd.size() == 4, "Invalid image LCD rectangle");
+        std::array<int, 4> values{};
+        for (qsizetype i = 0; i < lcd.size(); ++i) {
+            const auto item = lcd.at(i);
+            const int value = item.toInt(-1);
+            require(item.isDouble() && item.toDouble() == double(value) && value >= 0 &&
+                        value <= 2048,
+                    "Invalid image LCD coordinate");
+            values[std::size_t(i)] = value;
+        }
+        skin.display_bounds = QRect(values[0], values[1], values[2], values[3]);
+        require(values[2] >= 128 && values[3] >= 64 && values[2] == 2 * values[3] &&
+                    QRect(QPoint(0, 0), skin.canvas).contains(skin.display_bounds) &&
+                    skin.display_bounds.bottom() < skin.keypad_top,
+                "Image LCD must fit above keypad at 2:1 aspect ratio");
     }
     skin.name = string_field(root, "name", 64);
     skin.profile = string_field(root, "profile", 128);
@@ -160,14 +183,17 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                     const auto coordinate = coordinates.at(i);
                     const int number = coordinate.toInt(-1);
                     require(coordinate.isDouble() && coordinate.toDouble() == double(number) &&
-                                number >= 0 && number <= face_height,
+                                number >= 0 && number <= (image_layout ? 2048 : face_height),
                             "Invalid physical key coordinate");
                     values[std::size_t(i)] = number;
                 }
                 entry.bounds = QRect(values[0], values[1], values[2], values[3]);
-                require(values[2] >= 20 && values[3] >= 18 &&
-                            (skin.refined ? QRect(38, 252, 244, 363) : QRect(16, 252, 288, 393))
-                                .contains(entry.bounds),
+                const auto keypad = image_layout
+                                        ? QRect(0, skin.keypad_top, skin.canvas.width(),
+                                                skin.canvas.height() - skin.keypad_top)
+                                        : (skin.refined ? QRect(38, 252, 244, 363)
+                                                        : QRect(16, 252, 288, 393));
+                require(values[2] >= 20 && values[3] >= 18 && keypad.contains(entry.bounds),
                         "Physical key outside keypad");
                 for (const auto& bounds : occupied)
                     require(!bounds.intersects(entry.bounds), "Overlapping physical skin keys");
@@ -182,7 +208,7 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
                 require(direction == (entry.role == QStringLiteral("replay")),
                         "Replay role must match the directional keys");
                 const auto pad = skin.refined ? refined_replay : face_replay;
-                require(direction ? pad.contains(entry.bounds) : !pad.intersects(entry.bounds),
+                require(image_layout || (direction ? pad.contains(entry.bounds) : !pad.intersects(entry.bounds)),
                         "Invalid replay pad geometry");
                 const auto* fill = "key";
                 const auto* ink = "text";
@@ -220,11 +246,17 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     return skin;
 }
 
+SkinDefinition parse_skin(const QByteArray& bytes) {
+    if (bytes.startsWith("PK\003\004"))
+        return parse_skin_bundle(bytes);
+    return parse_skin_json(bytes);
+}
+
 SkinDefinition load_skin(const QString& path) {
     QFile file(path);
-    require(file.open(QIODevice::ReadOnly) && file.size() > 0 && file.size() <= max_skin_bytes,
+    require(file.open(QIODevice::ReadOnly) && file.size() > 0 && file.size() <= max_bundle_bytes,
             "Cannot read skin file");
-    const auto bytes = file.read(max_skin_bytes + 1);
+    const auto bytes = file.read(max_bundle_bytes + 1);
     require(file.atEnd() && bytes.size() == file.size(), "Incomplete skin read");
     return parse_skin(bytes);
 }

@@ -1,0 +1,31 @@
+:root {
+  --body: #d3d2ce;
+  --edge: #85858b;
+  --text: #f3f2ee;
+  --key: #282d48;
+  --hover: #565a60;
+  --pressed: #24272b;
+  --number_text: #202123;
+  --number: #efeeeb;
+  --number_pressed: #c4c7ca;
+  --shift_text: #f0c06b;
+  --alpha_text: #f4a0a9;
+  --power: #adadac;
+  --execute: #a6a0d0;
+  --soft: #b6b6b9;
+  --lcd_on: #161e16;
+  --lcd_off: #d3dcc4;
+  --lcd_frame: #10162c;
+  --panel: #242948;
+  --panel_ink: #e0dfdd;
+  --replay: #c5c5c8;
+  --replay_ink: #65676c;
+  --shift_key: #d9ad50;
+  --alpha_key: #e16b46;
+  --shift_ink: #d9bd79;
+  --alpha_ink: #d58d7a;
+  --lower_shift_ink: #75664c;
+  --lower_alpha_ink: #a3504a;
+  --side_rail: #343b60;
+  --soft_ink: #ffffff;
+}

@@ -95,7 +95,7 @@ void skin_test(CalculatorWindow& window) {
     window.select_lcd_palette(QStringLiteral("skin"));
     require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? sd.lcd_on : sd.lcd_off),
             "LCD palette after skin switch");
-    QFile file(QString::fromLatin1(default_skin_path));
+    QFile file(QStringLiteral(":/emu98/skins/legacy-gii.json"));
     require(file.open(QIODevice::ReadOnly), "Embedded skin resource");
     auto json = QJsonDocument::fromJson(file.readAll()).object();
     auto groups = json.value(QStringLiteral("groups")).toArray();
@@ -640,12 +640,40 @@ int main(int argc, char** argv) {
     try {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||
-                          args.contains(QStringLiteral("--self-test-rom"));
+                          args.contains(QStringLiteral("--self-test-rom")) ||
+                          args.contains(QStringLiteral("--validate-skin"));
         const auto language = test ? QStringLiteral("en") : preferred_language();
         if (!set_ui_language(language, false))
             throw Fault("Unable to load UI catalog");
         if (args.size() == 2 && args[1] == "--version") {
             std::cout << "Emu98 " EMU98_VERSION "\n";
+            return 0;
+        }
+        if (args.size() == 3 && args[1] == "--validate-skin") {
+            const auto skin = load_skin(args[2]);
+            std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+            std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+            rom[0] = 0xaf;
+            rom[1] = 0xfe;
+            rom[2] = 0;
+            rom[3] = 9;
+            CalculatorWindow window(std::make_unique<Machine>(rom), {}, true);
+            window.select_skin(args[2]);
+            window.show();
+            app.processEvents();
+            auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+            require(face, "Packaged faceplate missing");
+            for (const auto& group : skin.groups)
+                for (const auto& key : group.keys) {
+                    auto* button = window.findChild<QPushButton*>(QStringLiteral("key-") + key.key);
+                    require(button && button->isVisible() && face->rect().contains(button->geometry()),
+                            "Packaged key is missing or outside faceplate");
+                }
+            window.set_split_display(true);
+            app.processEvents();
+            auto* dock = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+            require(dock && dock->isVisible(), "Packaged skin split LCD missing");
+            window.close();
             return 0;
         }
         if (args.size() == 2 && args[1] == "--self-test")
@@ -680,7 +708,8 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         if (!app.arguments().contains("--self-test") &&
-            !app.arguments().contains("--self-test-rom"))
+            !app.arguments().contains("--self-test-rom") &&
+            !app.arguments().contains("--validate-skin"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));
         return 1;
     }
