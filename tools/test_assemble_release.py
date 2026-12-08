@@ -11,7 +11,7 @@ from pathlib import Path
 from assemble_release import assemble
 
 COMMIT = "1" * 40
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 PREFIX = f"Emu98-{VERSION}"
 BUILD_INFO = f"Commit: {COMMIT}\nVersion: {VERSION}\n"
 

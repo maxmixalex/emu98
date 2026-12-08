@@ -1,6 +1,6 @@
 # Release procedure
 
-Emu98 0.2.0 is the first candidate for a versioned Machine Platform release.
+Emu98 0.2.1 is a maintenance release of the SH4A Machine Platform.
 The verified hardware scope is still the owned 4 MiB SH7305 CASIOWIN 2.05
 baseline, not the whole fx-9860 family. See [platform validation](platform-validation.md).
 
@@ -13,7 +13,7 @@ baseline, not the whole fx-9860 family. See [platform validation](platform-valid
    original ROM SHA-256 unchanged. Do not upload firmware or private snapshots.
    Record the tested commit, test counts and any known limitations.
 3. Fast-forward `main` only after its head and the candidate are checked.
-   Create the `v0.2.0` tag on the verified commit. The tag triggers the same CI
+   Create the `v0.2.1` tag on the verified commit. The tag triggers the same CI
    matrix; its release job runs only after all required jobs succeed and creates
    a **draft**, never an automatically public release.
 4. Inspect the draft assets, checksums and license notices, and publish only

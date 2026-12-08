@@ -19,14 +19,14 @@ jobs:
         shell: bash
         run: |
           cmake --install build --config Release --prefix "$PWD/stage"
-          test "$(stage/emu98-cli --version)" = 'Emu98 0.2.0'
-          printf 'Commit: %s\nVersion: 0.2.0\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
-          tar -czf "Emu98-0.2.0-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
+          test "$(stage/emu98-cli --version)" = 'Emu98 0.2.1'
+          printf 'Commit: %s\nVersion: 0.2.1\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
+          tar -czf "Emu98-0.2.1-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Windows'
         with:
-          name: Emu98-0.2.0-CLI-${{ runner.os }}-${{ runner.arch }}
-          path: Emu98-0.2.0-CLI-*.tar.gz
+          name: Emu98-0.2.1-CLI-${{ runner.os }}-${{ runner.arch }}
+          path: Emu98-0.2.1-CLI-*.tar.gz
           if-no-files-found: error
       - name: Archive tracked source for local ROM regression
         if: matrix.os == 'ubuntu-latest'
@@ -101,7 +101,7 @@ jobs:
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
           "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
           @'
-          Emu98 0.2.0 Windows x64
+          Emu98 0.2.1 Windows x64
           Extract all files into one directory. Run emu98-qt.exe and choose your own
           full 4 MiB SH7305 flash backup. No ROM is supplied. The original is read-only.
           Ctrl+S saves a new running state; Ctrl+L restores it with the same open backup.
@@ -117,7 +117,7 @@ jobs:
           separate qtbase-source-6.8.3 artifact in the same workflow run or as a
           release asset alongside the published Windows ZIP.
           '@ | Set-Content -Encoding utf8 dist/START-HERE.txt
-          "Commit: ${{ github.sha }}`nVersion: 0.2.0`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
+          "Commit: ${{ github.sha }}`nVersion: 0.2.1`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -130,7 +130,7 @@ jobs:
             $env:QT_QPA_PLATFORM = "windows"
             $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Packaged native Windows Qt test failed" }
-            if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.0" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
+            if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.1" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
             $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--version' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Qt version launch failed" }
             & .\emu98-cli.exe --help
@@ -178,7 +178,7 @@ jobs:
       - name: Upload Windows x64 portable distribution
         uses: actions/upload-artifact@v4
         with:
-          name: Emu98-0.2.0-Windows-x64
+          name: Emu98-0.2.1-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -274,7 +274,7 @@ jobs:
       - run: mypy
 
   draft-release:
-    if: github.ref == 'refs/tags/v0.2.0'
+    if: github.ref == 'refs/tags/v0.2.1'
     needs: [headless, qt-linux, qt-windows, quality-native, quality-sanitizers, quality-thread, quality-python]
     runs-on: ubuntu-24.04
     permissions:
@@ -291,4 +291,4 @@ jobs:
       - name: Create draft for maintainer review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Emu98 ${GITHUB_REF_NAME#v}" --notes-file docs/release-0.2.0.md release-assets/*
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Emu98 ${GITHUB_REF_NAME#v}" --notes-file docs/release-0.2.1.md release-assets/*

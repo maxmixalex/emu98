@@ -2,11 +2,13 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2.0 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
+**Status: 0.2.1 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current verified target: one privately supplied 4 MiB CASIOWIN 2.05 SH7305 (SH4A) image. No firmware or proprietary ROM assets are included. No physical device connection or flashing is performed.
 
 ## Downloads
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](docs/release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.1-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own 4 MiB SH7305 flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase source (from the Qt online installer) is a separate artifact in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](docs/release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+
+See [0.2.1 acceptance checklist](docs/acceptance-0.2.1.md) before testing another ROM or exchanging data.
 
 ## Code quality
 

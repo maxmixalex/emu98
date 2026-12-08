@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Emu98 VERSION 0.2.0 LANGUAGES CXX)
+project(Emu98 VERSION 0.2.1 LANGUAGES CXX)
 option(EMU98_QT "Build the optional Qt6 desktop frontend" ON)
 option(EMU98_REQUIRE_QT "Fail configuration if the Qt frontend cannot be built" OFF)
 if(EMU98_REQUIRE_QT AND NOT EMU98_QT)
