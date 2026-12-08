@@ -18,8 +18,8 @@ void require_width(unsigned actual, unsigned expected) {
 
 bool Sh3Tmu::contains(u32 address) noexcept {
     address = canonical(address);
-    return (address >= tocr && address < 0xfffffebc) || address == ipra ||
-           address == ipra + 1 || (address >= intevt2 && address < intevt2 + 4);
+    return (address >= tocr && address < 0xfffffebc) || address == ipra || address == ipra + 1 ||
+           (address >= intevt2 && address < intevt2 + 4);
 }
 
 u32 Sh3Tmu::read(u32 address, unsigned width) const {
@@ -112,8 +112,8 @@ void Sh3Tmu::advance(u64 clocks) noexcept {
             channel.counter -= u32(ticks);
         } else {
             channel.control = u16(channel.control | underflow);
-            channel.counter = channel.reload -
-                              u32((ticks - channel.counter - 1) % (u64(channel.reload) + 1));
+            channel.counter =
+                channel.reload - u32((ticks - channel.counter - 1) % (u64(channel.reload) + 1));
         }
     }
 }

@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "emu98/disassembly.hpp"
+#include "emu98/sh3_board.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <limits>
 #include <cstdio>
+#include <utility>
 using namespace emu98;
 namespace {
 std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_bytes) {
@@ -88,6 +90,82 @@ std::string json_string(std::string_view s) {
     }
     o << '"';
     return o.str();
+}
+// Explicit research entry, deliberately outside the supported Machine/Agent ABI.
+int sh3_probe(int argc, char** argv) {
+    if (argc < 3)
+        throw Fault("--sh3-probe requires a full flash image");
+    u64 steps = 1000, clocks = 1;
+    std::string frame_path;
+    std::vector<std::pair<unsigned, unsigned>> keys;
+    for (int i = 3; i < argc; ++i) {
+        const std::string option = argv[i];
+        if (i + 1 == argc)
+            throw Fault("Missing SH3 probe argument: " + option);
+        const std::string value = argv[++i];
+        if (option == "--steps")
+            steps = num(value);
+        else if (option == "--clocks-per-step")
+            clocks = num(value);
+        else if (option == "--frame")
+            frame_path = value;
+        else if (option == "--key") {
+            const auto comma = value.find(',');
+            if (comma == std::string::npos)
+                throw Fault("SH3 probe key requires ROW,COLUMN");
+            const auto row = num(value.substr(0, comma));
+            const auto col = num(value.substr(comma + 1));
+            if (row >= 12 || col >= 8 || keys.size() >= 96)
+                throw Fault("SH3 probe key outside matrix or key limit exceeded");
+            keys.emplace_back(unsigned(row), unsigned(col));
+        } else
+            throw Fault("Unknown SH3 probe option: " + option);
+    }
+    if (steps == 0 || steps > 10'000'000 || clocks == 0 || clocks > 1024)
+        throw Fault("SH3 probe requires 1..10000000 steps and 1..1024 clocks per step");
+    const auto image = load(argv[2], Sh3BoardMemory::flash_bytes);
+    // The verified SH7305 Bootcode also contains the SH735501 product string.
+    // Reject that exact Bootcode even if the OS or user storage was modified.
+    if (sha256(std::span<const u8>(image).first(0x10000)) ==
+        "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837")
+        throw Fault("Known SH4A Bootcode; use the supported SH4A machine instead");
+    const auto digest = sha256(image);
+    Sh3Board board(image);
+    for (const auto& [row, col] : keys)
+        board.system().keyboard().set_key(row, col, true);
+    const auto& state = board.system().cpu().state();
+    u64 completed = 0;
+    u32 last_pc = state.pc;
+    std::string error;
+    while (completed < steps) {
+        last_pc = state.pc;
+        try {
+            board.step(clocks);
+        } catch (const Fault& fault) {
+            error = fault.what();
+            break;
+        }
+        ++completed;
+        if (state.illegal != 0) {
+            error = "Illegal SH3 instruction";
+            break;
+        }
+    }
+    if (!frame_path.empty())
+        output(frame_path, board.memory().lcd().frame());
+    std::cout << "{\"experimental\":true,\"architecture\":\"SH3-reference\",\"stop\":"
+              << json_string(error.empty() ? "budget" : "fault")
+              << ",\"steps\":" << completed << ",\"clocks\":" << board.memory().clocks()
+              << ",\"last_pc\":" << last_pc << ",\"pc\":" << state.pc << ",\"sr\":" << state.sr
+              << ",\"cycles\":" << state.cycles << ",\"interrupts\":" << state.interrupts
+              << ",\"exceptions\":" << state.exceptions << ",\"illegal\":" << state.illegal
+              << ",\"sleeping\":" << (state.sleeping ? "true" : "false")
+              << ",\"lcd_writes\":" << board.memory().lcd().writes()
+              << ",\"rom_sha256\":" << json_string(digest)
+              << ",\"flash_unchanged\":"
+              << (sha256(board.memory().flash_image()) == digest ? "true" : "false")
+              << ",\"fault\":" << (error.empty() ? "null" : json_string(error)) << "}\n";
+    return error.empty() ? 0 : 1;
 }
 void print_profiles(std::ostream& out) {
     out << "{\"profiles\":[";
@@ -385,6 +463,8 @@ int main(int argc, char** argv) {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "--sh3-probe")
+            return sh3_probe(argc, argv);
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
             return 0;
@@ -399,6 +479,8 @@ int main(int argc, char** argv) {
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
+                         "Research only: --sh3-probe ROM [--steps N] [--clocks-per-step N] "
+                         "[--key ROW,COLUMN] [--frame FILE]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
             return argc < 2 ? 2 : 0;
         }

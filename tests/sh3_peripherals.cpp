@@ -61,7 +61,8 @@ void arbitration_and_large_steps() {
     timer.write(Sh3Tmu::ipra, 2, 0x3770);
     timer.advance(4);
     const auto irq = timer.pending();
-    require(irq && irq->event == 0x420 && irq->level == 7, "Equal priority favors channel 1 over 2");
+    require(irq && irq->event == 0x420 && irq->level == 7,
+            "Equal priority favors channel 1 over 2");
     timer.accepted(*irq);
     require(timer.read(0x04000000, 4) == 0x420 && timer.read(0x84000000, 4) == 0x420 &&
                 timer.read(Sh3Tmu::intevt2, 4) == 0x420,
@@ -138,8 +139,8 @@ void guest_interrupt() {
     guest_write(Sh3Tmu::tcnt(0), 1, 0x2102);
     guest_write(Sh3Tmu::tcr(0), 0x20, 0x2101); // MOV.W R0,@R1
     guest_write(Sh3Tmu::ipra, 0x4000, 0x2101); // Masked by SR.IMASK.
-    guest_write(Sh3Tmu::tstr, 1, 0x2100);    // MOV.B R0,@R1
-    op(0x001b);                            // SLEEP
+    guest_write(Sh3Tmu::tstr, 1, 0x2100);      // MOV.B R0,@R1
+    op(0x001b);                                // SLEEP
     const auto resume = cpu.pc;
     require(cpu.sleeping && !system.advance(8), "Masked timer must not wake CPU");
     require(core.read(Sh3Tmu::tcr(0), 2) == 0x120, "Timer advances during SLEEP");

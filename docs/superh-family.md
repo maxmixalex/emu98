@@ -90,6 +90,51 @@ SR/VBR, scans an injected key, configures the timer, sleeps, executes a guest
 ISR which acknowledges UNF and reads INTEVT2, then returns with RTE and writes
 a completion marker. No host register injection is used in that test.
 
+## Experimental full physical board
+
+`Sh3Board` composes the reference CPU, MMU, interrupt/keyboard devices and a
+physical memory bus. The initial fx-9860G-era map uses 4 MiB flash at physical
+0, 512 KiB RAM at 0x08000000, and byte-wide display select/data ports at
+0x14000000/0x14010000, with P1/P2 aliases. These are the documented original
+fx-9860G addresses, not proof that all revisions have identical geometry.
+Unmapped accesses fail with their address and width instead of returning an
+invented value. The default flash is read-only; explicit NOR identification
+and geometry can enable the shared timed x16 model on a private in-memory
+copy, including small boot sectors. There is no host flash writeback.
+
+The original T6K11 LCD component implements R4/R7, all four counter modes,
+20 GRAM pages, separate icon RAM, scroll start and display blanking. It
+exports a logical 128x64 viewport (first 16 pages); physical wiring and
+CDR/SDR orientation, analog power/contrast, nonstandard duty cycles, icon
+rendering and later R8/R10 controller variants are not qualified. Analog
+configuration is latched but not simulated. Clock intervals are explicit
+reference ticks for TMU/NOR, not measured CPU/peripheral timing.
+
+`sh3-reference-board` boots a complete synthetic flash image at A0000000,
+configures the LCD and GPIO, scans a key, writes code to RAM, receives a timer
+interrupt that updates the LCD, returns through RTE and executes RAM code.
+Separate tests cover address aliases/bounds, GRAM wrap/read/scroll, protected
+boot-sector rejection, timed program/erase, and unchanged input flash.
+
+For owned, independently identified SH3 dumps, a bounded research-only CLI
+entry starts at reset with read-only flash:
+
+```sh
+emu98-cli --sh3-probe owned-sh3.bin --steps 100000 --clocks-per-step 4 --frame lcd.raw
+```
+
+Optional repeated `--key ROW,COLUMN` holds matrix keys from reset (rows 0–11,
+columns 0–7). `--steps` counts reference step intervals, including time spent
+sleeping; default 1000, range 1–10000000. `--clocks-per-step` defaults to 1,
+range 1–1024. Output JSON reports budget/fault, last attempted instruction PC,
+current PC, cycles, interrupts, exceptions, illegal count, LCD writes and flash
+hash. Unsupported device accesses or illegal opcodes stop with exit 1. Exit 0
+means only the requested budget completed, not that an OS booted. Input errors
+and output collisions exit 2. Frame files are 1024 raw bytes, created exclusively.
+The known SH7305 Bootcode fingerprint is rejected even on modified OS images;
+unknown images still require explicit user selection. No SH3 profile is exposed
+by `--profiles` or Agent API until native acceptance.
+
 ## Integration gates
 
 - Identify full, owned SH7337/SH7355 flash dumps and document board-specific
@@ -115,6 +160,13 @@ a completion marker. No host register injection is used in that test.
   and https://www.planet-casio.com/Fr/forums/topic15346-1-le-keysc-gestion-du-clavier.html
 - gint hardware identifiers (calculator-family and processor distinctions):
   https://classpaddev.github.io/wiki/gint/reference/kernel/hardware/
+
+- gbl08ma et al., *fxReverse* hardware research, chapter 2 (SH3-era memory map):
+  https://tny.im/dl/fxReverse2x.pdf
+- Toshiba, *T6K11*, 2001-03-13, command definitions and address counters:
+  https://dtsheet.com/doc/255057/toshiba-t6k11
+- Community documentation of the original vs. later LCD command differences:
+  https://www.planet-casio.com/Fr/forums/topic16862-1-outil-pour-rendre-compatible-un-add-in-graph-35-e-ii.html
 
 No third-party implementation is imported. The hardware behavior is derived
 from the manual; actual Casio SoC differences still require validation.
