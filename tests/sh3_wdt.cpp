@@ -20,8 +20,7 @@ template <class F> void fails(F action) {
 }
 void timer() {
     Sh3Wdt wdt;
-    require(wdt.read(Sh3Wdt::wtcsr, 1) == 0 && wdt.read(Sh3Wdt::wtcnt, 1) == 0,
-            "WDT reset values");
+    require(wdt.read(Sh3Wdt::wtcsr, 1) == 0 && wdt.read(Sh3Wdt::wtcnt, 1) == 0, "WDT reset values");
     wdt.write(Sh3Wdt::wtcnt, 2, 0x00ff);
     wdt.write(Sh3Wdt::wtcsr, 2, 0x0080);
     require(wdt.read(Sh3Wdt::wtcnt, 1) == 0 && wdt.read(Sh3Wdt::wtcsr, 1) == 0,

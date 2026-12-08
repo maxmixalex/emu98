@@ -88,7 +88,9 @@ def main() -> None:
         require(result.returncode == 1 and state["last_pc"] == 0xA000000A, "WDT reset boundary")
         require(state["wdt_control"] == 0xD0 and state["wdt_counter"] == 0, "WDT overflow state")
         require("requested power-on reset" in str(state["fault"]), "WDT reset class reported")
-        require(state["flash_unchanged"] is True and rom.read_bytes() == image, "Reset probe safety")
+        require(
+            state["flash_unchanged"] is True and rom.read_bytes() == image, "Reset probe safety"
+        )
         print("SH3 research CLI tests passed")
 
 
