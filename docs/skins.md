@@ -59,8 +59,11 @@ The loader never extracts files onto the host filesystem. It checks ZIP director
 and local header consistency, CRC32, unique safe relative paths, maximum 32 members,
 8 MiB total archive size, 64 KiB XML and 16 KiB CSS, image dimensions, optional
 1 MiB font and complete non-overlapping key mapping. Compression, encrypted ZIP,
-ZIP64, descriptors and XML DTDs are rejected. ZIP STORE is required for portability;
-use the provided packer rather than an archiver's default compression mode.
+ZIP64, descriptors and XML DTDs are rejected. ZIP STORE avoids a decompression
+dependency, simplifies resource limits, and is sufficient for the small XML/CSS
+layouts and already-compressed PNGs.
+Fonts may benefit from DEFLATE in future; the format remains standard ZIP.
+Use the provided packer rather than an archiver's default compression mode.
 
 `emu98-qt --validate-skin PATH` runs an offscreen-compatible load/layout check.
 Changing a skin never changes the running guest's machine profile or LCD data.

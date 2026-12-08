@@ -246,7 +246,40 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         m.enable_gpio_keys();
     else if (cmd == "audit-boot-fetches")
         m.audit_boot_fetches();
-    else if (cmd == "usb-enable")
+    else if (cmd == "serial-enable")
+        m.enable_serial();
+    else if (cmd == "serial-rx") {
+        if (!(in >> a) || a.empty() || a.size() % 2 || a.size() > 8192 || (in >> b))
+            throw Fault("serial-rx requires 1..4096 hex bytes");
+        const auto digit = [](char ch) -> unsigned {
+            if (ch >= '0' && ch <= '9')
+                return unsigned(ch - '0');
+            if (ch >= 'A' && ch <= 'F')
+                return unsigned(ch - 'A' + 10);
+            if (ch >= 'a' && ch <= 'f')
+                return unsigned(ch - 'a' + 10);
+            throw Fault("Invalid serial hex byte");
+        };
+        std::vector<u8> bytes;
+        bytes.reserve(a.size() / 2);
+        for (std::size_t i = 0; i < a.size(); i += 2)
+            bytes.push_back(u8((digit(a[i]) << 4) | digit(a[i + 1])));
+        m.serial_inject(bytes);
+    } else if (cmd == "serial-tx") {
+        constexpr char digits[] = "0123456789abcdef";
+        const auto bytes = m.serial_drain();
+        out << "{\"hex\":\"";
+        for (const auto byte : bytes)
+            out << digits[byte >> 4] << digits[byte & 15];
+        out << "\"}\n";
+    } else if (cmd == "serial-status") {
+        const auto* serial = m.serial();
+        if (!serial)
+            throw Fault("Experimental SCIF not enabled");
+        out << "{\"baud\":" << serial->baud() << ",\"mode\":" << serial->mode()
+            << ",\"control\":" << serial->control() << ",\"incoming\":" << serial->incoming()
+            << ",\"outgoing\":" << serial->outgoing() << "}\n";
+    } else if (cmd == "usb-enable")
         m.enable_usb();
     else if (cmd == "usb-connect") {
         if (!(in >> a) || (a != "on" && a != "off"))
@@ -399,7 +432,9 @@ int main(int argc, char** argv) {
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
-                         "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
+                         "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
+                         "Experimental SCIF replay: serial-enable | serial-rx HEX | serial-tx | "
+                         "serial-status\n";
             return argc < 2 ? 2 : 0;
         }
         std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);

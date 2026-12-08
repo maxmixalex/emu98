@@ -141,4 +141,5 @@ screenshot and clipboard remain available in Tools.
 Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](skins.md).
 Direct host FAT mounting is out of scope: internal storage remains accessed through
 native Bfile/Protocol 7, and the SD controller retains its existing read-only image
-support. Serial link (SB-62) and physical ROM extraction remain separate projects.
+support. [Experimental SCIF serial transport](serial.md) is available in CLI
+replay mode; physical SB-62 bridging and ROM extraction are not implemented.

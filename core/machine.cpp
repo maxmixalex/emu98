@@ -28,7 +28,7 @@ constexpr IrqMap irqmap[] = {
     {0xc20, 6, 8, 5, 2},     {0xc40, 6, 4, 5, 4},    {0x900, 4, 4, 2, 1},    {0xd00, 8, 12, 6, 16},
     {0xfa0, 11, 12, 8, 2},   {0x800, 4, 12, 1, 1},   {0x820, 4, 12, 1, 2},   {0x840, 4, 12, 1, 4},
     {0x860, 4, 12, 1, 8},    {0xb80, 5, 8, 5, 16},   {0xba0, 5, 8, 5, 32},   {0xaa0, 10, 12, 10, 2},
-    {0xa20, 5, 4, 9, 2},     {0xbe0, 5, 12, 5, 128}, {0x560, 1, 12, 4, 8}};
+    {0xa20, 5, 4, 9, 2},     {0xbe0, 5, 12, 5, 128}, {0x560, 1, 12, 4, 8},   {0xc00, 6, 12, 5, 1}};
 constexpr u32 regblock[] = {0xa4050000, 0xa4080000, 0xa4140000, 0xa4150000, 0xa4490000, 0xa44a0000,
                             0xa44b0000, 0xa44d0000, 0xa4520000, 0xa4610000, 0xa4cb0000, 0xfec10000,
                             0xfe008000, 0xff000000, 0xff200000, 0xff2f0000};
@@ -391,6 +391,11 @@ void Machine::drive_keys() {
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
     const auto a = mmio_alias(raw);
+    if (serial_ && a >= Scif::base && a < Scif::base + 0x100) {
+        const auto value = serial_->read(a - Scif::base, n, cpu.cycles);
+        sync_serial_irq();
+        return value;
+    }
     if (sd_ && a >= SdController::base && a < SdController::base + 0x100)
         return sd_->read(a - SdController::base, n);
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
@@ -514,6 +519,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     const auto a = mmio_alias(raw), b = a & ~0xfffu, o = a & 0xfff;
     dirty_ = true;
+    if (serial_ && a >= Scif::base && a < Scif::base + 0x100) {
+        serial_->write(a - Scif::base, n, v, cpu.cycles);
+        sync_serial_irq();
+        return;
+    }
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000) {
         usb_->write(a - UsbController::base, n, v);
         sync_usb_irq();
@@ -735,6 +745,34 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     if (strict_)
         throw Fault("unknown MMIO write: " + hex(raw));
 }
+void Machine::enable_serial() {
+    if (cpu.cycles || serial_)
+        throw Fault("Experimental SCIF must be enabled once before boot");
+    serial_ = std::make_unique<Scif>(profile.model_ips);
+    dirty_ = true;
+}
+void Machine::sync_serial_irq() {
+    if (!serial_)
+        return;
+    std::erase_if(pending_, [](const Interrupt& p) { return p.event == Scif::event; });
+    if (serial_->irq())
+        request_irq(Scif::event, 0);
+}
+void Machine::serial_inject(std::span<const u8> bytes) {
+    if (!serial_)
+        throw Fault("Experimental SCIF not enabled");
+    serial_->inject(bytes, cpu.cycles);
+    sync_serial_irq();
+    dirty_ = true;
+}
+std::vector<u8> Machine::serial_drain() {
+    if (!serial_)
+        throw Fault("Experimental SCIF not enabled");
+    auto bytes = serial_->drain();
+    sync_serial_irq();
+    dirty_ = true;
+    return bytes;
+}
 void Machine::enable_usb() {
     if (!timed_nor_)
         throw Fault("virtual USB requires timed NOR");
@@ -807,6 +845,8 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_)
         fresh->attach_sd(sd_->image());
+    if (serial_)
+        fresh->enable_serial();
     fresh->gpio_keys_ = gpio_keys_;
     return fresh;
 }

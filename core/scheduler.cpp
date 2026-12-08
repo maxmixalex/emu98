@@ -89,6 +89,10 @@ void Machine::tick() {
     scan_keys();
     if (usb_)
         sync_usb_irq();
+    if (serial_) {
+        serial_->advance(cpu.cycles);
+        sync_serial_irq();
+    }
     if (cpu.sleeping && (reg(0xa4150020) & 0x20) && (key_flags_ & 8))
         cpu.sleeping = false;
     if (rtc_period() && cpu.cycles >= rtc_next_) {
@@ -120,6 +124,8 @@ u64 Machine::next_event() const {
     u64 d = std::min(scan_next_, next_timer_event());
     if (timed_nor_)
         d = std::min(d, timed_nor_->deadline());
+    if (serial_)
+        d = std::min(d, serial_->deadline());
     if (rtc_period())
         d = std::min(d, rtc_next_);
     if (!adc_mode_)
@@ -162,5 +168,9 @@ void Machine::run(u64 n) {
     }
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);
+    if (serial_) {
+        serial_->advance(cpu.cycles);
+        sync_serial_irq();
+    }
 }
 } // namespace emu98

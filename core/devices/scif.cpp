@@ -1,0 +1,202 @@
+#include "emu98/scif.hpp"
+
+#include <algorithm>
+
+namespace emu98 {
+u64 Scif::after(u64 now, u64 delta) {
+    if (delta >= never - now)
+        throw Fault("SCIF deadline overflow");
+    return now + delta;
+}
+u32 Scif::baud() const noexcept {
+    const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
+    return u32(peripheral_hz / divisor);
+}
+u64 Scif::frame_cycles() const noexcept {
+    const unsigned bits = 1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) +
+                          ((mode_ & 8) ? 2 : 1);
+    const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
+    return (ips_ * divisor * bits + peripheral_hz - 1) / peripheral_hz;
+}
+unsigned Scif::rx_trigger() const noexcept {
+    constexpr unsigned levels[] = {1, 4, 8, 14};
+    return levels[(fifo_control_ >> 6) & 3];
+}
+unsigned Scif::tx_trigger() const noexcept {
+    constexpr unsigned levels[] = {8, 4, 2, 0};
+    return levels[(fifo_control_ >> 4) & 3];
+}
+u64 Scif::deadline() const noexcept {
+    return std::min({rx_deadline_, tx_deadline_, idle_deadline_});
+}
+bool Scif::irq() const noexcept {
+    return ((control_ & 0x40) && (status_ & (rdf | dr))) ||
+           ((control_ & 0x80) && (status_ & tdfe)) ||
+           ((control_ & 0x48) && line_status_);
+}
+void Scif::arm(u64 now) {
+    if (!receiving()) {
+        rx_deadline_ = idle_deadline_ = never;
+        incoming_.clear();
+    } else if (!incoming_.empty() && rx_deadline_ == never) {
+        rx_deadline_ = after(now, frame_cycles());
+    }
+    if (!transmitting()) {
+        tx_deadline_ = never;
+    } else if (!tx_.empty() && tx_deadline_ == never) {
+        tx_deadline_ = after(now, frame_cycles());
+    }
+}
+void Scif::receive_byte(u8 byte, u64 now) {
+    if (!receiving())
+        return;
+    if (rx_.size() == fifo_size) {
+        line_status_ |= 1;
+        return;
+    }
+    rx_.push_back(byte);
+    if (rx_.size() >= rx_trigger())
+        status_ |= rdf;
+    // A short packet must become visible even below the FIFO threshold.
+    idle_deadline_ = after(now, 4 * frame_cycles());
+}
+void Scif::advance(u64 now) {
+    while (deadline() != never && deadline() <= now) {
+        const auto at = deadline();
+        if (rx_deadline_ == at) {
+            rx_deadline_ = never;
+            const auto byte = incoming_.front();
+            incoming_.pop_front();
+            receive_byte(byte, at);
+        }
+        if (tx_deadline_ == at) {
+            if (!(fifo_control_ & 1) && outgoing_.size() == host_limit)
+                throw Fault("SCIF host output queue full; drain serial output");
+            tx_deadline_ = never;
+            const auto byte = tx_.front();
+            tx_.pop_front();
+            if (fifo_control_ & 1)
+                receive_byte(byte, at);
+            else
+                outgoing_.push_back(byte);
+            if (tx_.size() <= tx_trigger())
+                status_ |= tdfe;
+            if (tx_.empty())
+                status_ |= tend;
+        }
+        if (idle_deadline_ == at) {
+            idle_deadline_ = never;
+            if (!rx_.empty())
+                status_ |= dr;
+        }
+        arm(at);
+    }
+}
+void Scif::inject(std::span<const u8> bytes, u64 now) {
+    advance(now);
+    if (!receiving() || (fifo_control_ & 1))
+        throw Fault("SCIF receiver not available to external transport");
+    if (bytes.size() > host_limit - incoming_.size())
+        throw Fault("SCIF host input queue limit");
+    incoming_.insert(incoming_.end(), bytes.begin(), bytes.end());
+    arm(now);
+}
+std::vector<u8> Scif::drain() {
+    std::vector<u8> bytes(outgoing_.begin(), outgoing_.end());
+    outgoing_.clear();
+    return bytes;
+}
+u32 Scif::read(u32 offset, unsigned width, u64 now) {
+    advance(now);
+    if (width == 1) {
+        if (offset == 4)
+            return rate_;
+        if (offset == 0x14) {
+            if (rx_.empty())
+                return 0;
+            const auto byte = rx_.front();
+            rx_.pop_front();
+            if (rx_.empty())
+                idle_deadline_ = never;
+            return byte;
+        }
+    } else if (width == 2) {
+        switch (offset) {
+        case 0:
+            return mode_;
+        case 8:
+            return control_;
+        case 0x10:
+            read_flags_ |= status_;
+            return status_;
+        case 0x18:
+            return fifo_control_;
+        case 0x1c:
+            return (u32(tx_.size()) << 8) | u32(rx_.size());
+        case 0x24:
+            return line_status_;
+        default:
+            break;
+        }
+    }
+    throw Fault("Unsupported SCIF register read or width");
+}
+void Scif::write(u32 offset, unsigned width, u32 value, u64 now) {
+    advance(now);
+    if (width == 1) {
+        if (offset == 4)
+            rate_ = u8(value);
+        else if (offset == 0x0c) {
+            if (tx_.size() == fifo_size || (fifo_control_ & 4))
+                throw Fault("SCIF transmit FIFO unavailable");
+            tx_.push_back(u8(value));
+            status_ &= ~tend;
+            if (tx_.size() > tx_trigger())
+                status_ &= ~tdfe;
+        } else
+            throw Fault("Unsupported SCIF byte write");
+    } else if (width == 2) {
+        switch (offset) {
+        case 0:
+            if (value & ~0x7bu)
+                throw Fault("Unsupported SCIF serial mode");
+            mode_ = u16(value);
+            break;
+        case 8:
+            if (value & ~0xf8u)
+                throw Fault("Unsupported SCIF clock or control mode");
+            control_ = u16(value);
+            break;
+        case 0x10:
+            status_ &= u16(value | ~read_flags_);
+            read_flags_ &= status_;
+            if (rx_.size() >= rx_trigger())
+                status_ |= rdf;
+            break;
+        case 0x18:
+            if (value & 8)
+                throw Fault("SCIF hardware flow control is not modeled");
+            fifo_control_ = u16(value & 0x7f7);
+            if (value & 2) {
+                rx_.clear();
+                status_ &= ~(rdf | dr);
+                rx_deadline_ = idle_deadline_ = never;
+            }
+            if (value & 4) {
+                tx_.clear();
+                status_ |= tend | tdfe;
+                tx_deadline_ = never;
+            }
+            break;
+        case 0x24:
+            line_status_ &= u16(value);
+            break;
+        default:
+            throw Fault("Unsupported SCIF register write");
+        }
+    } else
+        throw Fault("Unsupported SCIF access width");
+    status_ &= status_mask;
+    arm(now);
+}
+} // namespace emu98

@@ -395,6 +395,7 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
+    require(!m.serial_, "Experimental SCIF snapshots are not supported");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     validate(m);
     Writer payload;

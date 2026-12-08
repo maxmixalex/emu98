@@ -6,6 +6,7 @@
 #include "emu98/profile.hpp"
 #include <algorithm>
 #include "emu98/sd.hpp"
+#include "emu98/scif.hpp"
 #include "emu98/storage.hpp"
 #include "emu98/usb.hpp"
 #include <initializer_list>
@@ -44,6 +45,12 @@ class Machine final {
         return sd_.get();
     }
     void enable_usb();
+    void enable_serial();
+    void serial_inject(std::span<const u8> bytes);
+    std::vector<u8> serial_drain();
+    const Scif* serial() const noexcept {
+        return serial_.get();
+    }
     void enable_gpio_keys() {
         gpio_keys_ = true;
     }
@@ -108,10 +115,12 @@ class Machine final {
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
     std::unique_ptr<UsbController> usb_;
+    std::unique_ptr<Scif> serial_;
     bool gpio_keys_ = false, audit_boot_ = false;
     u64 boot_fetches_ = 0;
     std::optional<u32> boot_outside_;
     void sync_usb_irq();
+    void sync_serial_irq();
     std::map<u32, u32> regs_;
     std::map<u32, u64> unknown_;
     bool strict_, dirty_ = true;

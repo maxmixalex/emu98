@@ -1,0 +1,66 @@
+#pragma once
+#include "emu98/types.hpp"
+
+#include <deque>
+#include <limits>
+#include <span>
+#include <vector>
+
+namespace emu98 {
+// Experimental SH7305 SCIF0 byte transport. No host ports, electrical signals,
+// DMA or protocol emulation. Clock frequency is a calibrated reference model.
+class Scif {
+  public:
+    static constexpr u32 base = 0xa4410000;
+    static constexpr u32 event = 0xc00;
+    static constexpr u64 never = std::numeric_limits<u64>::max();
+    static constexpr std::size_t fifo_size = 16, host_limit = 65536;
+    explicit Scif(u64 model_ips) : ips_(model_ips) {
+        if (!ips_ || ips_ > 1'000'000'000)
+            throw Fault("Invalid SCIF model clock");
+    }
+    u32 read(u32 offset, unsigned width, u64 now);
+    void write(u32 offset, unsigned width, u32 value, u64 now);
+    void advance(u64 now);
+    u64 deadline() const noexcept;
+    u64 frame_cycles() const noexcept;
+    u32 baud() const noexcept;
+    bool irq() const noexcept;
+    bool receiving() const noexcept {
+        return (control_ & 0x10) && !(fifo_control_ & 2);
+    }
+    void inject(std::span<const u8> bytes, u64 now);
+    std::vector<u8> drain();
+    u16 mode() const noexcept {
+        return mode_;
+    }
+    u16 control() const noexcept {
+        return control_;
+    }
+    std::size_t incoming() const noexcept {
+        return incoming_.size();
+    }
+    std::size_t outgoing() const noexcept {
+        return outgoing_.size();
+    }
+
+  private:
+    static constexpr u64 peripheral_hz = 14'745'600;
+    static constexpr u16 tend = 0x40, tdfe = 0x20, rdf = 2, dr = 1;
+    static constexpr u16 status_mask = tend | tdfe | rdf | dr;
+    u64 ips_;
+    u16 mode_ = 0, control_ = 0, status_ = tend | tdfe, read_flags_ = 0;
+    u16 fifo_control_ = 0, line_status_ = 0;
+    u8 rate_ = 0xff;
+    u64 rx_deadline_ = never, tx_deadline_ = never, idle_deadline_ = never;
+    std::deque<u8> rx_, tx_, incoming_, outgoing_;
+    bool transmitting() const noexcept {
+        return (control_ & 0x20) && !(fifo_control_ & 4);
+    }
+    unsigned rx_trigger() const noexcept;
+    unsigned tx_trigger() const noexcept;
+    static u64 after(u64 now, u64 delta);
+    void arm(u64 now);
+    void receive_byte(u8 byte, u64 now);
+};
+} // namespace emu98
