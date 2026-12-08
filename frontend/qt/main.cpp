@@ -312,7 +312,8 @@ void serial_window_test(QApplication& app) {
     right.test_machine([](Machine& m) { m.write(Scif::base + 0xc, 1, 0xaa); });
     left.advance(period * 4);
     require(left.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) == 0xaau &&
-                right.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) == 0x55u,
+                right.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) ==
+                    0x55u,
             "Desktop linked endpoints exchange guest serial bytes");
     right.set_running(true);
     QEventLoop events;

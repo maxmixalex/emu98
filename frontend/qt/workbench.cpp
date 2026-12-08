@@ -716,8 +716,7 @@ void CalculatorWindow::build_actions() {
     serial_connect_action_ =
         action(serial, "Connect virtual cable…", [this] { choose_serial_peer(); });
     serial_connect_action_->setObjectName(QStringLiteral("serial-connect"));
-    serial_disconnect_action_ =
-        action(serial, "Disconnect cable", [this] { disconnect_serial(); });
+    serial_disconnect_action_ = action(serial, "Disconnect cable", [this] { disconnect_serial(); });
     serial_disconnect_action_->setObjectName(QStringLiteral("serial-disconnect"));
 
     auto* settings = menu("&Settings");
@@ -995,7 +994,8 @@ void CalculatorWindow::update_actions() {
         action->setEnabled(loaded);
     const bool serial = observed.serial_enabled;
     const bool linked = serial_connected();
-    for (auto* action : {state_save_action_, state_load_action_, state_fork_action_, import_action_})
+    for (auto* action :
+         {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !serial);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
@@ -1060,7 +1060,8 @@ void CalculatorWindow::open_serial_window(bool copy) {
                 const auto& m = session.machine();
                 if (const auto nor = m.nor_status(); nor && nor->busy)
                     throw Fault("Cannot copy flash during a pending NOR operation");
-                return std::make_unique<Machine>(m.flash_image(), false, NorProfile{}, m.profile.id);
+                return std::make_unique<Machine>(m.flash_image(), false, NorProfile{},
+                                                 m.profile.id);
             });
             source = source_ + ui(" (serial copy)");
         } else {
@@ -1179,12 +1180,11 @@ void CalculatorWindow::update_serial_status() {
     if (serial_link_) {
         const auto link = serial_link_->observation();
         const auto& stats = link.stats;
-        serial_status_->setToolTip(
-            ui("Bytes: %1 / %2; dropped: %3 / %4")
-                .arg(qulonglong(stats.left_to_right))
-                .arg(qulonglong(stats.right_to_left))
-                .arg(qulonglong(stats.left_dropped))
-                .arg(qulonglong(stats.right_dropped)));
+        serial_status_->setToolTip(ui("Bytes: %1 / %2; dropped: %3 / %4")
+                                       .arg(qulonglong(stats.left_to_right))
+                                       .arg(qulonglong(stats.right_to_left))
+                                       .arg(qulonglong(stats.left_dropped))
+                                       .arg(qulonglong(stats.right_dropped)));
     } else {
         serial_status_->setToolTip(
             ui("Experimental serial window; snapshots and imports disabled."));
@@ -1868,8 +1868,7 @@ void CalculatorWindow::dragEnterEvent(QDragEnterEvent* event) {
     QStringList paths;
     const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
     if (!import_future_ && (event->possibleActions() & Qt::CopyAction) &&
-        kind != DropKind::invalid &&
-        (!observation().serial_enabled || kind == DropKind::flash)) {
+        kind != DropKind::invalid && (!observation().serial_enabled || kind == DropKind::flash)) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
     } else {
@@ -1881,8 +1880,7 @@ void CalculatorWindow::dropEvent(QDropEvent* event) {
     QStringList paths;
     const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
     if (import_future_ || !(event->possibleActions() & Qt::CopyAction) ||
-        kind == DropKind::invalid ||
-        (observation().serial_enabled && kind != DropKind::flash)) {
+        kind == DropKind::invalid || (observation().serial_enabled && kind != DropKind::flash)) {
         event->ignore();
         return;
     }

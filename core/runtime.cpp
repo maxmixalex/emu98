@@ -277,8 +277,7 @@ void SerialRuntimeLink::loop() {
             continue;
         const auto now = Clock::now();
         const auto elapsed = std::clamp<std::int64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(now - last_).count(), 1,
-            50'000);
+            std::chrono::duration_cast<std::chrono::microseconds>(now - last_).count(), 1, 50'000);
         last_ = now;
         const auto budget = std::min<u64>(250'000, ips_ * u64(elapsed) / 1'000'000);
         executing_ = true;
