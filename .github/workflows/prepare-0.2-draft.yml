@@ -1,0 +1,110 @@
+# One-time maintainer release preparation. The released tree is the pinned
+# verified candidate, never this orchestration branch.
+name: Prepare Emu98 0.2.0 draft
+on:
+  push:
+    branches: [codex/release-draft-v0.2.0]
+    paths: [.github/workflows/prepare-0.2-draft.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: emu98-0.2.0-draft
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'maxmixalex/emu98' && github.ref == 'refs/heads/codex/release-draft-v0.2.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_SHA: 2c7a2f510a4275c17a9700c44f0c65d0c3d01327
+      RELEASE_RUN: '47962596198'
+      RELEASE_TAG: v0.2.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c7a2f510a4275c17a9700c44f0c65d0c3d01327
+          persist-credentials: false
+      - name: Check immutable release candidate and all nine CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN" > candidate-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs?per_page=100" > candidate-jobs.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          run = json.loads(Path("candidate-run.json").read_text())
+          jobs = json.loads(Path("candidate-jobs.json").read_text())["jobs"]
+          expected = {
+              "headless (ubuntu-latest)", "headless (windows-latest)", "headless (macos-15)",
+              "qt-linux", "qt-windows", "quality-native", "quality-python",
+              "quality-sanitizers", "quality-thread",
+          }
+          if (
+              run["head_sha"] != os.environ["RELEASE_SHA"]
+              or run["status"] != "completed"
+              or run["conclusion"] != "success"
+              or run["repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]
+          ):
+              raise SystemExit("Candidate run identity or conclusion mismatch")
+          passed = {j["name"] for j in jobs if j["status"] == "completed" and j["conclusion"] == "success"}
+          if not expected.issubset(passed):
+              raise SystemExit(f"Missing successful jobs: {expected - passed}")
+          if any(j["name"] in expected and j["conclusion"] != "success" for j in jobs):
+              raise SystemExit("Candidate contains a failed required job")
+          print("All nine required jobs passed on the exact candidate")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47962596198'
+          path: release-input
+      - name: Assemble verified candidate assets
+        run: |
+          python3 tools/assemble_release.py --input release-input --output release-assets --commit "$RELEASE_SHA" --version 0.2.0
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+          cp docs/release-0.2.0.md release-notes.md
+          cat >> release-notes.md <<'NOTES'
+
+          ### Desktop refinements
+          - Standard and SD-style fx-9860GII faceplates, without a reproduced manufacturer logo.
+          - Editable LCD foreground/background palettes, three default schemes, and simulated blue illumination via SHIFT then OPTN.
+          - Seven embedded UI languages: English, Spanish, German, French, Portuguese, Simplified Chinese, Japanese.
+          - Windows desktop uses the GUI subsystem; the CLI retains console behavior.
+
+          ### Acceptance
+          Candidate: 2c7a2f510a4275c17a9700c44f0c65d0c3d01327.
+          The nine required jobs passed in run 47962596198. Local owned-ROM acceptance
+          on the exact source tree passed 19/19 CTest, 7/7 compatible-mode and 6/6
+          supported timed-NOR LCD frames, with unchanged input ROM hash.
+          NOTES
+      - name: Create immutable tag and draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets" >&2
+            exit 1
+          fi
+          if existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha 2>/dev/null)"; then
+            test "$existing" = "$RELEASE_SHA"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_SHA"
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$RELEASE_SHA"
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Emu98 0.2.0" --notes-file release-notes.md release-assets/*
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,url --jq 'select(.isDraft and .tagName=="v0.2.0")'
