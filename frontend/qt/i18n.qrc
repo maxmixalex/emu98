@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/emu98/i18n">
+        <file alias="es.json">i18n/es.json</file>
+        <file alias="de.json">i18n/de.json</file>
+        <file alias="fr.json">i18n/fr.json</file>
+        <file alias="pt.json">i18n/pt.json</file>
+        <file alias="zh_CN.json">i18n/zh_CN.json</file>
+        <file alias="ja.json">i18n/ja.json</file>
+    </qresource>
+</RCC>

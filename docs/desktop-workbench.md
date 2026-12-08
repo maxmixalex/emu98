@@ -78,3 +78,31 @@ guest or its ROM. Host-held keys are released when changing layouts.
 
 On Windows the desktop executable uses the GUI subsystem, so opening it does
 not start a console window. Use `emu98-cli.exe` for console and scripted use.
+
+### LCD colors and backlight
+
+Use **View → LCD colors** to select Classic green, Paper white, Blue backlight,
+Skin colors, or a saved custom scheme. **Manage color schemes…** copies the
+selected scheme into a named editable entry; change its foreground and background,
+rename it, or delete it. Presets are immutable. Changes are committed only with OK.
+Custom schemes (up to 64) and the selected scheme are stored locally in QSettings;
+they are independent of the faceplate and are not part of guest snapshots.
+
+**SHIFT then OPTN** (host F7 then F9), or **View → Backlight**, toggles simulated
+blue illumination and restores the previous palette when switched off. This is
+presentation only: the original guest key events still pass to the emulated
+calculator. The displayed blue background has a subtle lighting gradient; PNG
+LCD export uses the selected flat foreground/background colors and the raw 1-bit
+LCD data exposed to the core/CLI/Agent is unchanged. No electrical backlight or
+firmware-controlled timeout is emulated by this effect.
+
+### Interface language
+
+Use **View → Language** to choose English, Español, Deutsch, Français,
+Português, 简体中文, or 日本語. The preference takes effect on the next launch;
+there is no automatic restart or loss of a running session. The initial language
+follows a supported host locale, otherwise English. This localizes Emu98's own
+menus, dialogs, controls, statuses and frontend validation messages. The ROM's
+language, CPU/ISA data, core diagnostic payloads, file names and OS-native dialogs
+remain independent. Catalogs are embedded in the executable and do not require
+Qt Linguist at runtime.

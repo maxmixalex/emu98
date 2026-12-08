@@ -16,7 +16,7 @@ namespace {
 void text_at(QPainter& painter, const QRectF& area, const QString& text, const QColor& ink,
              int pixels, int alignment, bool bold = false, bool italic = false) {
     auto font = painter.font();
-    font.setBold(bold);
+    font.setWeight(bold ? QFont::DemiBold : std::min(font.weight(), QFont::Medium));
     font.setItalic(italic);
     font.setPixelSize(pixels);
     while (font.pixelSize() > 5 && QFontMetrics(font).horizontalAdvance(text) > area.width())
@@ -80,6 +80,11 @@ class FaceKey final : public QPushButton {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
+        auto key_font = painter.font();
+        key_font.setFamily(QStringLiteral("Arial"));
+        key_font.setStyleHint(QFont::SansSerif);
+        key_font.setWeight(QFont::Medium);
+        painter.setFont(key_font);
         painter.setRenderHint(QPainter::Antialiasing);
         const QRectF key_area = QRectF(rect()).adjusted(1, 1, -1, -2);
         if (role_ == QStringLiteral("replay")) {
@@ -112,7 +117,7 @@ class FaceKey final : public QPushButton {
         painter.drawLine(surface.topLeft() + QPointF(inset, 1),
                          surface.topRight() + QPointF(-inset, 1));
         const bool large = role_ == QStringLiteral("number");
-        const int percent = refined_ ? (large && text().size() == 1 ? 62 : 43) : (large ? 66 : 51);
+        const int percent = refined_ ? (large && text().size() == 1 ? 65 : 46) : (large ? 66 : 51);
         text_at(painter, surface.adjusted(2, 0, -2, 0), text(), ink_,
                 std::max(7, height() * percent / 100), Qt::AlignCenter, !large && !refined_);
     }
@@ -222,8 +227,6 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
 
     // The two model names are descriptive plain text, not imported logos or photographs.
     const QColor print(42, 44, 45);
-    text_at(painter, QRectF(36, 17, 105, 19), QStringLiteral("CASIO"), print, 17,
-            Qt::AlignLeft | Qt::AlignVCenter, true);
     painter.save();
     auto model_font = painter.font();
     model_font.setStyleHint(QFont::Serif);

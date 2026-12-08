@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "skin.hpp"
+#include "localization.hpp"
 #include "emu98/keymap.hpp"
 
 #include <QAction>
@@ -14,6 +15,12 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QLabel>
+#include <QMenuBar>
+#include <QMenu>
+#include <QSettings>
+#include <QUuid>
+#include <QLocale>
+#include <QVariant>
 #include <QTableWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -88,6 +95,7 @@ void skin_test(CalculatorWindow& window) {
     verify_keys();
     window.select_skin(QString::fromLatin1(light_skin_path));
     verify_keys();
+    window.select_lcd_palette(QStringLiteral("skin"));
     const auto light = load_skin(QString::fromLatin1(light_skin_path));
     require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? light.lcd_on : light.lcd_off),
             "LCD palette after skin switch");
@@ -194,6 +202,7 @@ void skin_test(CalculatorWindow& window) {
     require(refused && preserved && preserved->text() == QStringLiteral("Soft 1"),
             "Failed skin selection preserves existing keypad");
     window.select_skin(QString::fromLatin1(default_skin_path));
+    window.select_lcd_palette(QStringLiteral("green"));
     window.repaint();
     QApplication::processEvents();
     verify_face();
@@ -201,9 +210,76 @@ void skin_test(CalculatorWindow& window) {
                 window.observation().lcd == before_lcd,
             "Skin switch preserves guest execution state");
 }
+void preference_test() {
+    const QTemporaryDir settings_dir;
+    require(settings_dir.isValid(), "Isolated preference store");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settings_dir.path());
+    DisplayPreferences display;
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LcdPalette custom{id, QStringLiteral("Test palette"), QColor(15, 25, 45),
+                            QColor(240, 225, 200)};
+    display.custom.push_back(custom);
+    require(display.select(id), "Select a custom palette");
+    display.toggle_backlight();
+    require(display.current().backlit, "Illuminated palette selected");
+    save_display_preferences(display, true);
+    auto restored = load_display_preferences();
+    require(restored.selected == QStringLiteral("blue") && restored.unlit == id &&
+                restored.custom.size() == 1,
+            "Persistent palette library and unlit selection");
+    restored.toggle_backlight();
+    require(restored.current().foreground == custom.foreground &&
+                restored.current().background == custom.background,
+            "Restore custom colors after backlight");
+    // Cancelling the editor must leave the original preferences untouched.
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (dialog) {
+            auto* list = dialog->findChild<QComboBox*>(QStringLiteral("lcd-palette-list"));
+            if (list)
+                list->setCurrentIndex(list->findData(QStringLiteral("white")));
+            dialog->reject();
+        }
+    });
+    require(!manage_display_palettes(nullptr, restored) && restored.selected == id,
+            "Cancel palette edits transactionally");
+    restored.custom.push_back(custom);
+    save_display_preferences(restored, true);
+    require(load_display_preferences().custom.size() == 1, "Reject duplicate palette IDs");
+    QSettings settings;
+    settings.clear();
+}
+
+void language_test(QApplication& app) {
+    for (const auto& language : ui_languages) {
+        const auto code = QString::fromLatin1(language.code);
+        if (code == QStringLiteral("en"))
+            continue;
+        UiTranslator translator(code);
+        require(!translator.isEmpty(), "Embedded translation catalog");
+        require(app.installTranslator(&translator), "Install UI translator");
+        require(ui("LCD colors") != QStringLiteral("LCD colors") &&
+                    ui("Manage color schemes…") != QStringLiteral("Manage color schemes…") &&
+                    ui("Breakpoint %1").contains(QStringLiteral("%1")),
+                "Localized display controls and dynamic arguments");
+        if (code == QStringLiteral("zh_CN") || code == QStringLiteral("ja")) {
+            CalculatorWindow localized(std::unique_ptr<Machine>{}, {}, true);
+            auto* view = localized.findChild<QMenu*>(QStringLiteral("view-menu"));
+            require(view && view->title() == ui("&View"), "Localized real Qt menu");
+            auto* display = localized.findChild<QMenu*>(QStringLiteral("lcd-colors-menu"));
+            require(display && display->title() == ui("LCD colors"), "Localized LCD menu");
+        }
+        app.removeTranslator(&translator);
+    }
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
+        preference_test();
+        language_test(app);
         std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
         std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
         rom[0] = 0xaf;
@@ -420,11 +496,40 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         remove->click();
         require(window.observation().breakpoints == std::vector<u32>{initial_bp},
                 "Remove breakpoint");
-        auto* mono = window.findChild<QAction*>(QStringLiteral("mono-action"));
-        require(mono, "LCD theme action");
-        mono->setChecked(true);
-        require(window.rendered().pixel(0, 0) == qRgb(0, 0, 0), "Monochrome theme");
-        mono->setChecked(false);
+        window.select_lcd_palette(QStringLiteral("white"));
+        require(window.rendered().pixel(0, 0) == qRgb(0, 0, 0), "White palette");
+        const auto lcd_before = window.observation().lcd;
+        const auto state_before = window.test_machine([](Machine& m) { return m.status_json(); });
+        auto* backlight = window.findChild<QAction*>(QStringLiteral("backlight-action"));
+        require(backlight, "Backlight action");
+        backlight->trigger();
+        require(window.lcd_palette_id() == QStringLiteral("blue") &&
+                    window.rendered().pixel(1, 0) == ((lcd_before[0] & 64) ? qRgb(0, 0, 0)
+                                                                            : qRgb(165, 213, 250)),
+                "Blue backlight palette");
+        require(window.observation().lcd == lcd_before &&
+                    window.test_machine([](Machine& m) { return m.status_json(); }) == state_before,
+                "LCD palette does not modify guest");
+        backlight->trigger();
+        require(window.lcd_palette_id() == QStringLiteral("white"), "Restore previous palette");
+        auto* shift = window.findChild<QPushButton*>(QStringLiteral("key-SHIFT"));
+        auto* optn = window.findChild<QPushButton*>(QStringLiteral("key-OPTN"));
+        require(shift && optn, "Physical light shortcut");
+        shift->click();
+        optn->click();
+        require(window.lcd_palette_id() == QStringLiteral("blue"), "SHIFT OPTN toggles light");
+        shift->click();
+        optn->click();
+        require(window.lcd_palette_id() == QStringLiteral("white"), "SHIFT OPTN turns light off");
+        for (const auto host_key : {Qt::Key_F7, Qt::Key_F9}) {
+            QKeyEvent down(QEvent::KeyPress, host_key, Qt::NoModifier);
+            QApplication::sendEvent(&window, &down);
+            QKeyEvent up(QEvent::KeyRelease, host_key, Qt::NoModifier);
+            QApplication::sendEvent(&window, &up);
+        }
+        require(window.lcd_palette_id() == QStringLiteral("blue"), "Host F7 F9 backlight");
+        window.select_lcd_palette(QStringLiteral("green"));
+        window.test_machine([](Machine& m) { m.key("", "release-all"); });
         // Draw a synthetic graph through the emulated LCD controller for faceplate captures.
         // The CI capture is intentionally synthetic, never a proprietary OS screen.
         window.test_machine([](Machine& m) {
@@ -469,6 +574,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(face && face->grab().save(sd_capture), "Capture tested SD faceplate");
             require(window.observation().lcd == sd_lcd, "SD capture preserves LCD");
         }
+        const auto light_capture = qEnvironmentVariable("EMU98_QT_TEST_BACKLIGHT_CAPTURE");
+        if (!light_capture.isEmpty()) {
+            window.select_skin(QString::fromLatin1(sd_skin_path));
+            window.select_lcd_palette(QStringLiteral("blue"));
+            app.processEvents();
+            auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+            require(face && face->grab().save(light_capture), "Capture simulated backlight");
+        }
     }
     window.close();
     app.processEvents();
@@ -484,6 +597,12 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationVersion(QStringLiteral(EMU98_VERSION));
     try {
         const auto args = app.arguments();
+        const bool test = args.contains(QStringLiteral("--self-test")) ||
+                          args.contains(QStringLiteral("--self-test-rom"));
+        const auto language = test ? QStringLiteral("en") : preferred_language();
+        app.setProperty("emu98-language", language);
+        UiTranslator translator(language);
+        app.installTranslator(&translator);
         if (args.size() == 2 && args[1] == "--version") {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;

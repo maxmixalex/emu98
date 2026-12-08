@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/runtime.hpp"
+#include "display.hpp"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -57,6 +58,10 @@ class CalculatorWindow final : public QMainWindow {
     void set_running(bool running);
     void developer_layout();
     void select_skin(const QString& path);
+    void select_lcd_palette(const QString& id);
+    QString lcd_palette_id() const {
+        return display_.selected;
+    }
 
   protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -75,6 +80,14 @@ class CalculatorWindow final : public QMainWindow {
     QWidget* calculator_ = nullptr;
     QScrollArea* calculator_scroll_ = nullptr;
     QString skin_path_;
+    DisplayPreferences display_;
+    bool shift_pending_ = false;
+    QAction* backlight_action_ = nullptr;
+    QMenu* display_menu_ = nullptr;
+    void apply_lcd_palette();
+    void rebuild_display_menu();
+    void manage_palettes();
+    void toggle_backlight();
     QLabel* model_status_ = nullptr;
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;

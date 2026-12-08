@@ -1,4 +1,5 @@
 #include "storage_dialog.hpp"
+#include "localization.hpp"
 
 #include <QCloseEvent>
 #include <QFile>
@@ -31,12 +32,12 @@ bool exportable(const UsbEntry& entry) {
 StorageDialog::StorageDialog(SessionRuntime& runtime, QWidget* parent)
     : QDialog(parent), runtime_(runtime) {
     setObjectName(QStringLiteral("storage-dialog"));
-    setWindowTitle(tr("Storage"));
+    setWindowTitle(ui("Storage"));
     resize(580, 420);
     auto* layout = new QVBoxLayout(this);
     table_ = new QTableWidget(0, 3, this);
     table_->setObjectName(QStringLiteral("storage-table"));
-    table_->setHorizontalHeaderLabels({tr("Folder"), tr("Name"), tr("Bytes")});
+    table_->setHorizontalHeaderLabels({ui("Folder"), ui("Name"), ui("Bytes")});
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
@@ -49,12 +50,12 @@ StorageDialog::StorageDialog(SessionRuntime& runtime, QWidget* parent)
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("storage-status"));
     status_->setWordWrap(true);
-    refresh_ = new QPushButton(tr("Refresh"), this);
+    refresh_ = new QPushButton(ui("Refresh"), this);
     refresh_->setObjectName(QStringLiteral("storage-refresh"));
-    export_ = new QPushButton(tr("Export…"), this);
+    export_ = new QPushButton(ui("Export…"), this);
     export_->setObjectName(QStringLiteral("storage-export"));
-    export_->setToolTip(tr("Export a supported guest 8.3 file to a new local file"));
-    close_ = new QPushButton(tr("Close"), this);
+    export_->setToolTip(ui("Export a supported guest 8.3 file to a new local file"));
+    close_ = new QPushButton(ui("Close"), this);
     close_->setObjectName(QStringLiteral("storage-close"));
     bar->addWidget(status_, 1);
     bar->addWidget(refresh_);
@@ -91,7 +92,7 @@ void StorageDialog::reload() {
     try {
         catalog_.emplace(
             runtime_.submit([](Session& session) { return session.storage_catalog(); }));
-        status_->setText(tr("Reading…"));
+        status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
     }
@@ -106,7 +107,7 @@ void StorageDialog::export_selected() {
     if (!exportable(entry))
         return;
     const auto path =
-        QFileDialog::getSaveFileName(this, tr("Export file"), QString::fromStdString(entry.name),
+        QFileDialog::getSaveFileName(this, ui("Export file"), QString::fromStdString(entry.name),
                                      {}, nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
@@ -115,7 +116,7 @@ void StorageDialog::export_selected() {
         output_ = path;
         export_task_.emplace(
             runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
-        status_->setText(tr("Exporting…"));
+        status_->setText(ui("Exporting…"));
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
     }
@@ -141,7 +142,7 @@ void StorageDialog::poll() {
                                 new QTableWidgetItem(QString::fromStdString(entry.name)));
                 table_->setItem(int(i), 2, new QTableWidgetItem(QString::number(entry.size)));
             }
-            status_->setText(tr("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+            status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*export_task_);
@@ -149,15 +150,15 @@ void StorageDialog::poll() {
             const auto blob = task.get();
             QFile file(output_);
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-                throw Fault("Output exists or is not writable");
+                throw Fault(ui("Output exists or is not writable").toStdString());
             if (file.write(reinterpret_cast<const char*>(blob.data()), qint64(blob.size())) !=
                     qint64(blob.size()) ||
                 !file.flush()) {
                 file.close();
                 file.remove();
-                throw Fault("Export write failed");
+                throw Fault(ui("Export write failed").toStdString());
             }
-            status_->setText(tr("Exported %1 bytes").arg(qulonglong(blob.size())));
+            status_->setText(ui("Exported %1 bytes").arg(qulonglong(blob.size())));
         }
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
