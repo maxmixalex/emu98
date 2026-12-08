@@ -213,16 +213,13 @@
   "Record LCD GIF…": "LCD GIF を録画…",
   "Stop GIF recording": "GIF 録画を停止",
   "GIF saved.": "GIF を保存しました。",
-  " (serial copy)": "（シリアル用コピー）",
   "3Pin connected": "3Pin 接続中",
   "3Pin serial link": "3Pin シリアル接続",
   "3Pin unplugged": "3Pin 未接続",
   "Bytes: %1 / %2; dropped: %3 / %4": "バイト: %1 / %2、破棄: %3 / %4",
   "Connect virtual cable…": "仮想ケーブルを接続…",
   "Disconnect cable": "ケーブルを切断",
-  "Experimental serial window; snapshots and imports disabled.": "実験的なシリアルウィンドウ。状態保存とインポートは無効です。",
-  "New serial copy": "シリアル用コピーを作成",
-  "Open another serial-enabled calculator window first.": "先にシリアル対応の計算機ウィンドウをもう一つ開いてください。",
-  "Open serial ROM…": "シリアル ROM を開く…",
-  "Serial link refused": "シリアル接続に失敗"
+  "Serial link refused": "シリアル接続に失敗",
+  "Open another calculator window first.": "先に別の計算機ウィンドウを開いてください。",
+  "Connect a virtual cable to another calculator.": "別の計算機に仮想ケーブルを接続します。"
 }

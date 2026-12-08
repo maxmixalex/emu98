@@ -48,6 +48,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         throw Fault("Expected a full flash image matching the selected machine profile");
     if (nor)
         timed_nor_.emplace(std::move(*nor));
+    serial_ = std::make_unique<Scif>(profile.model_ips);
     cpu.pc = profile.reset_pc;
     ipr_[1] = 0xc000;
     ipr_[5] = 0xd000;
@@ -746,9 +747,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::enable_serial() {
-    if (cpu.cycles || serial_)
-        throw Fault("Experimental SCIF must be enabled once before boot");
-    serial_ = std::make_unique<Scif>(profile.model_ips);
+    // Compatibility entry point: attach a host byte endpoint, not the controller.
+    serial_->connect();
     dirty_ = true;
 }
 void Machine::sync_serial_irq() {
@@ -851,8 +851,6 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_)
         fresh->attach_sd(sd_->image());
-    if (serial_)
-        fresh->enable_serial();
     fresh->gpio_keys_ = gpio_keys_;
     return fresh;
 }

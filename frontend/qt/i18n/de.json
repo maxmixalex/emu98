@@ -213,16 +213,13 @@
   "Record LCD GIF…": "LCD-GIF aufnehmen…",
   "Stop GIF recording": "GIF-Aufnahme beenden",
   "GIF saved.": "GIF gespeichert.",
-  " (serial copy)": " (serielle Kopie)",
   "3Pin connected": "3Pin verbunden",
   "3Pin serial link": "3Pin-Verbindung",
   "3Pin unplugged": "3Pin getrennt",
   "Bytes: %1 / %2; dropped: %3 / %4": "Bytes: %1 / %2; verworfen: %3 / %4",
   "Connect virtual cable…": "Virtuelles Kabel verbinden…",
   "Disconnect cable": "Kabel trennen",
-  "Experimental serial window; snapshots and imports disabled.": "Experimentelles serielles Fenster; Zustände und Import deaktiviert.",
-  "New serial copy": "Serielle Kopie erstellen",
-  "Open another serial-enabled calculator window first.": "Zuerst ein weiteres Fenster mit serieller Schnittstelle öffnen.",
-  "Open serial ROM…": "Serielles ROM öffnen…",
-  "Serial link refused": "Serielle Verbindung fehlgeschlagen"
+  "Serial link refused": "Serielle Verbindung fehlgeschlagen",
+  "Open another calculator window first.": "Öffnen Sie zuerst ein weiteres Rechnerfenster.",
+  "Connect a virtual cable to another calculator.": "Verbinden Sie ein virtuelles Kabel mit einem anderen Rechner."
 }

@@ -278,11 +278,7 @@ void serial_window_test(QApplication& app) {
     rom[1] = 0xfe;
     rom[2] = 0;
     rom[3] = 9;
-    const auto endpoint = [&] {
-        auto machine = std::make_unique<Machine>(rom);
-        machine->enable_serial();
-        return machine;
-    };
+    const auto endpoint = [&] { return std::make_unique<Machine>(rom); };
     CalculatorWindow left(endpoint(), QStringLiteral("left.bin"), true);
     CalculatorWindow right(endpoint(), QStringLiteral("right.bin"), true);
     left.show();
@@ -297,6 +293,8 @@ void serial_window_test(QApplication& app) {
     };
     const auto period = left.test_machine(setup);
     right.test_machine(setup);
+    left.advance(10);
+    right.advance(20);
     left.connect_serial(right);
     require(left.serial_connected() && right.serial_connected(), "Two connected windows");
     auto* save = left.findChild<QAction*>(QStringLiteral("state-save"));
@@ -315,14 +313,15 @@ void serial_window_test(QApplication& app) {
                 right.test_machine([](Machine& m) { return m.read(Scif::base + 0x14, 1); }) ==
                     0x55u,
             "Desktop linked endpoints exchange guest serial bytes");
+    const auto prior = left.observation().cpu.cycles;
     right.set_running(true);
     QEventLoop events;
-    for (int retry = 0; retry < 20 && left.observation().cpu.cycles <= period * 4; ++retry) {
+    for (int retry = 0; retry < 40 && left.observation().cpu.cycles <= prior; ++retry) {
         QTimer::singleShot(50, &events, &QEventLoop::quit);
         events.exec();
     }
     require(left.observation().running && right.observation().running &&
-                left.observation().cpu.cycles > period * 4,
+                left.observation().cpu.cycles > prior,
             "Desktop shared Run");
     left.set_running(false);
     const auto a = left.observation().cpu.cycles;
@@ -336,8 +335,17 @@ void serial_window_test(QApplication& app) {
         require(left.grab().save(capture), "Capture linked desktop");
     disconnect->trigger();
     require(!left.serial_connected() && !right.serial_connected() && storage->isEnabled() &&
-                !save->isEnabled(),
-            "Disconnect restores storage read-only access, not snapshots");
+                save->isEnabled(),
+            "Disconnect restores storage access and snapshots");
+    left.set_running(true);
+    right.set_running(true);
+    left.connect_serial(right);
+    require(left.observation().running && right.observation().running,
+            "Hotplug preserves running ordinary windows");
+    right.disconnect_serial();
+    require(!left.serial_connected() && !right.serial_connected() &&
+                left.observation().running && right.observation().running,
+            "Hot unplug preserves independent Run state");
     left.connect_serial(right);
     right.close();
     require(!left.serial_connected() && !left.observation().running,

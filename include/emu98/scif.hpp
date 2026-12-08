@@ -35,7 +35,14 @@ class Scif {
     void inject(std::span<const u8> bytes, u64 now);
     std::vector<u8> drain();
     // Unplug only the external wire; leave guest registers and FIFOs intact.
+    void connect() noexcept {
+        connected_ = true;
+    }
+    bool connected() const noexcept {
+        return connected_;
+    }
     void disconnect() noexcept;
+    bool has_guest_state() const noexcept;
     u16 mode() const noexcept {
         return mode_;
     }
@@ -50,6 +57,8 @@ class Scif {
     }
 
   private:
+    friend class SnapshotCodec;
+    bool connected_ = false;
     static constexpr u64 peripheral_hz = 14'745'600;
     static constexpr u16 tend = 0x40, tdfe = 0x20, rdf = 2, dr = 1;
     static constexpr u16 status_mask = tend | tdfe | rdf | dr;

@@ -69,14 +69,14 @@ void Scif::advance(u64 now) {
             receive_byte(byte, at);
         }
         if (tx_deadline_ == at) {
-            if (!(fifo_control_ & 1) && outgoing_.size() == host_limit)
+            if (connected_ && !(fifo_control_ & 1) && outgoing_.size() == host_limit)
                 throw Fault("SCIF host output queue full; drain serial output");
             tx_deadline_ = never;
             const auto byte = tx_.front();
             tx_.pop_front();
             if (fifo_control_ & 1)
                 receive_byte(byte, at);
-            else
+            else if (connected_)
                 outgoing_.push_back(byte);
             if (tx_.size() <= tx_trigger())
                 status_ |= tdfe;
@@ -93,7 +93,7 @@ void Scif::advance(u64 now) {
 }
 void Scif::inject(std::span<const u8> bytes, u64 now) {
     advance(now);
-    if (!external_receiver_available())
+    if (!connected_ || !external_receiver_available())
         throw Fault("SCIF receiver not available to external transport");
     if (bytes.size() > host_limit - incoming_.size())
         throw Fault("SCIF host input queue limit");
@@ -106,9 +106,15 @@ std::vector<u8> Scif::drain() {
     return bytes;
 }
 void Scif::disconnect() noexcept {
+    connected_ = false;
     incoming_.clear();
     outgoing_.clear();
     rx_deadline_ = never;
+}
+bool Scif::has_guest_state() const noexcept {
+    return mode_ != 0 || control_ != 0 || status_ != (tend | tdfe) || read_flags_ != 0 ||
+           fifo_control_ != 0 || line_status_ != 0 || rate_ != 0xff || !rx_.empty() ||
+           !tx_.empty() || tx_deadline_ != never || idle_deadline_ != never;
 }
 u32 Scif::read(u32 offset, unsigned width, u64 now) {
     advance(now);

@@ -7,7 +7,6 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMainWindow>
-#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -84,13 +83,12 @@ class CalculatorWindow final : public QMainWindow {
   private:
     SessionRuntime runtime_;
     std::shared_ptr<SerialRuntimeLink> serial_link_;
-    QPointer<CalculatorWindow> serial_peer_;
-    QAction* serial_copy_action_ = nullptr;
+    // GUI-thread observer; reciprocal detach runs before either runtime is destroyed.
+    CalculatorWindow* serial_peer_ = nullptr;
     QAction* serial_connect_action_ = nullptr;
     QAction* serial_disconnect_action_ = nullptr;
     QLabel* serial_status_ = nullptr;
     unsigned serial_window_id_ = 0;
-    void open_serial_window(bool copy);
     void choose_serial_peer();
     void update_serial_status();
     void detach_serial(bool update_self);

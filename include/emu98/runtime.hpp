@@ -115,7 +115,7 @@ struct SerialLinkObservation {
 // Caller-owned endpoints must outlive the cable. The cable owns a single paced
 // worker, runs the existing lockstep pair engine, and is a pause barrier for
 // both sessions. Only serialized, non-execution commands may be submitted to
-// its attached endpoints. A disconnected SCIF remains enabled until ROM reload.
+// its attached endpoints. SCIF hardware persists independently of this cable.
 class SerialRuntimeLink {
   public:
     SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right);

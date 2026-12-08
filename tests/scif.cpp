@@ -21,6 +21,7 @@ template <typename F> void refused(F f) {
 }
 void fifo_test() {
     Scif port(30'000'000);
+    port.connect();
     require(port.read(0x10, 2, 0) == 0x60, "SCIF reset status");
     port.write(0, 2, 9, 0);
     port.write(4, 1, 11, 0);
@@ -95,7 +96,41 @@ void machine_test() {
     require(m.cpu.interrupts == 1 && m.read(0xff000028, 4) == Scif::event,
             "SCIF IPRG and native interrupt event");
     require(m.read(Scif::base + 0x14, 1) == 0x33, "SCIF MMIO receive");
-    refused([&] { (void)SnapshotCodec::save(m, rom); });
+    // Hold one guest RX byte, one TX byte in flight, and external bytes that
+    // have not reached the receiving FIFO. Only the guest state is portable.
+    m.set_sr(MD | IMASK);
+    m.write(Scif::base + 8, 2, 0x30);
+    const auto period = m.serial()->frame_cycles();
+    m.serial_inject(input);
+    m.run(period + 2);
+    m.write(Scif::base + 0xc, 1, 0x58);
+    m.serial_inject(input);
+    const auto state = SnapshotCodec::save(m, rom);
+    auto restored = SnapshotCodec::load(state, rom);
+    require(state[8] == 4 && !restored->serial_attached() &&
+                restored->serial()->control() == m.serial()->control() &&
+                restored->serial()->incoming() == 0 && restored->serial()->outgoing() == 0 &&
+                SnapshotCodec::save(*restored, rom) == state,
+            "SCIF v4 preserves guest state without restoring external wire queues");
+    require(restored->read(Scif::base + 0x14, 1) == 0x33, "Snapshot preserves guest RX FIFO");
+    require(restored->read(Scif::base + 0x1c, 2) == 0x100, "Snapshot preserves guest TX FIFO");
+    restored->enable_serial();
+    restored->run(period + 2);
+    require(restored->serial_drain() == std::vector<u8>{0x58},
+            "Restored in-flight guest TX completes after reconnect");
+    restored->serial_disconnect();
+    restored->write(Scif::base + 0xc, 1, 0x71);
+    restored->run(period + 2);
+    require(restored->serial_drain().empty(), "Unplugged output does not accumulate");
+    restored->enable_serial();
+    require(restored->serial_drain().empty(), "Hotplug does not replay stale output");
+    // Reject rechecksummed malformed FIFO count rather than trusting the digest.
+    auto malformed = state;
+    const auto count = malformed.size() - 5;
+    malformed[count] = 17;
+    const auto digest = sha256(std::span<const u8>(malformed).subspan(80));
+    std::copy(digest.begin(), digest.end(), malformed.begin() + 16);
+    refused([&] { (void)SnapshotCodec::load(malformed, rom); });
     const auto fresh = m.cold_restart();
     require(fresh->serial() && !fresh->serial()->control() && fresh->serial()->incoming() == 0,
             "SCIF cold restart discards transport state");

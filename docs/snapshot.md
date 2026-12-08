@@ -56,7 +56,8 @@ CLI `--import` retains the original pre-import baseline identity.
 
 `E98STATE` is an explicitly encoded little-endian format. V1 and v2 remain
 readable; v2 appends the bounded additional instruction-breakpoint sequence. V3
-appends virtual controller state; a machine without USB/SD still writes v2. The 80-byte
+appends virtual USB/SD controller state. V4 appends non-reset SCIF guest state;
+a machine with reset SCIF and no USB/SD still writes v2. The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
 bounded machine profile id and baseline digest, optional timed NOR profile,
@@ -75,6 +76,16 @@ and timer state, keyboard queue and held/release events, ADC, RTC, breakpoints,
 MMIO state, compatibility NOR command state, timed NOR profile, ID query mode,
 operation deadline and poll toggle. This includes in-progress NOR program/erase.
 It does not imply cycle-accurate or complete physical hardware emulation.
+
+## SCIF and virtual serial
+
+V4 preserves SCIF mode, divisor, control/status and read-acknowledgement flags,
+FIFO control, overrun state, guest RX/TX FIFO contents, pending transmit and
+receive-idle deadlines. It does not serialize external queued wire bytes,
+completed host output or cable attachments. Restore of v1–v3 starts SCIF in reset
+state. A restored v4 machine is unplugged; attach a new transport explicitly.
+Desktop save/fork/restore require disconnecting the virtual cable first, so a
+single-machine snapshot is never presented as an atomic two-machine rewind.
 
 ## Virtual USB and SD
 

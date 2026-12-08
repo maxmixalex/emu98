@@ -45,7 +45,10 @@ class Machine final {
         return sd_.get();
     }
     void enable_usb();
-    void enable_serial();
+    void enable_serial(); // Legacy name: attach the external byte transport.
+    bool serial_attached() const noexcept {
+        return serial_->connected();
+    }
     void serial_inject(std::span<const u8> bytes);
     std::vector<u8> serial_drain();
     void serial_disconnect() noexcept;

@@ -7,7 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
-constexpr u32 legacy_version = 2, peripheral_version = 3;
+constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -331,8 +331,28 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
         transfer_nor(a, *m.timed_nor_);
 }
 
+template <class Archive, class Controller> void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
+    a(s.mode_, s.control_, s.status_, s.read_flags_, s.fifo_control_, s.line_status_, s.rate_,
+      s.tx_deadline_, s.idle_deadline_);
+    sequence(a, s.rx_, u32(Scif::fifo_size));
+    sequence(a, s.tx_, u32(Scif::fifo_size));
+}
+
 void SnapshotCodec::validate(const Machine& m) {
     validate_devices(m);
+    const auto& s = *m.serial_;
+    const auto deadline_valid = [&](u64 deadline) {
+        return deadline == Scif::never ||
+               (deadline >= m.cpu.cycles && deadline - m.cpu.cycles <= 4'000'000'000ull);
+    };
+    require(!(s.mode_ & ~0x7bu) && !(s.control_ & ~0xf8u) &&
+                !(s.status_ & ~Scif::status_mask) && !(s.read_flags_ & ~Scif::status_mask) &&
+                !(s.fifo_control_ & ~0x7f7u) && !(s.line_status_ & ~1u) &&
+                s.rx_.size() <= Scif::fifo_size && s.tx_.size() <= Scif::fifo_size &&
+                deadline_valid(s.tx_deadline_) && deadline_valid(s.idle_deadline_) &&
+                (s.tx_deadline_ != Scif::never) == (s.transmitting() && !s.tx_.empty()) &&
+                (s.idle_deadline_ == Scif::never || (s.receiving() && !s.rx_.empty())),
+            "Invalid snapshot SCIF state");
     require((!m.has_breakpoint_ || !(m.breakpoint_ & 1u)) &&
                 (m.has_breakpoint_ || m.extra_breakpoints_.empty()) &&
                 m.extra_breakpoints_.size() <= 255 &&
@@ -395,7 +415,6 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
-    require(!m.serial_, "Experimental SCIF snapshots are not supported");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     validate(m);
     Writer payload;
@@ -408,7 +427,8 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     save_delta(payload, baseline, m.memory_.flash_);
     transfer(payload, m);
     sequence(payload, m.extra_breakpoints_, 255);
-    const bool peripherals = m.usb_ || m.sd_;
+    const bool serial = m.serial_->has_guest_state();
+    const bool peripherals = m.usb_ || m.sd_ || serial;
     if (peripherals) {
         payload(bool(m.usb_));
         if (m.usb_)
@@ -422,10 +442,13 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
             transfer_sd(payload, *m.sd_);
         }
     }
+    if (serial)
+        transfer_scif(payload, *m.serial_);
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(peripherals ? peripheral_version : legacy_version, u32(payload.data.size()));
+    header(serial ? serial_version : (peripherals ? peripheral_version : legacy_version),
+           u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
     header.data.reserve(header_size + payload.data.size());
@@ -443,7 +466,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= peripheral_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= serial_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
@@ -485,8 +508,10 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             m->sd_ = std::make_unique<SdController>(present ? sd_image : std::span<const u8>{});
             transfer_sd(a, *m->sd_);
         }
-        require(usb || sd, "Empty peripheral snapshot extension");
+        require(usb || sd || schema == serial_version, "Empty peripheral snapshot extension");
     }
+    if (schema == serial_version)
+        transfer_scif(a, *m->serial_);
     require(a.empty(), "Trailing snapshot payload data");
     validate(*m);
     return m;

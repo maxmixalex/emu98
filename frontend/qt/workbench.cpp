@@ -22,6 +22,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
 #include <QDialog>
@@ -710,9 +711,6 @@ void CalculatorWindow::build_actions() {
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
 
     auto* serial = submenu(tools, "3Pin serial link");
-    icon(action(serial, "Open serial ROM…", [this] { open_serial_window(false); }),
-         QStyle::SP_DialogOpenButton);
-    serial_copy_action_ = action(serial, "New serial copy", [this] { open_serial_window(true); });
     serial_connect_action_ =
         action(serial, "Connect virtual cable…", [this] { choose_serial_peer(); });
     serial_connect_action_->setObjectName(QStringLiteral("serial-connect"));
@@ -992,17 +990,16 @@ void CalculatorWindow::update_actions() {
           screenshot_action_, copy_action_, duplicate_action_, state_save_action_,
           state_load_action_, state_fork_action_, release_keys_action_})
         action->setEnabled(loaded);
-    const bool serial = observed.serial_enabled;
     const bool linked = serial_connected();
     for (auto* action :
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
-        action->setEnabled(loaded && !serial);
+        action->setEnabled(loaded && !linked);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
-    serial_copy_action_->setEnabled(loaded && !linked);
-    serial_connect_action_->setEnabled(serial && !linked);
+    serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
+                                       !storage_dialog_active_);
     serial_disconnect_action_->setEnabled(linked);
-    storage_panel_->set_import_allowed(!serial);
+    storage_panel_->set_import_allowed(!linked);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
     update_gif_action();
@@ -1013,12 +1010,9 @@ void CalculatorWindow::update_actions() {
     pages_->setCurrentIndex(loaded ? 1 : 0);
     const auto name = source_.isEmpty() ? ui("Virtual calculator") : QFileInfo(source_).fileName();
     static unsigned next_serial_window = 0;
-    if (serial && !serial_window_id_)
+    if (loaded && !serial_window_id_)
         serial_window_id_ = ++next_serial_window;
-    if (serial)
-        setWindowTitle(QStringLiteral("%1 - 3Pin %2 - Emu98").arg(name).arg(serial_window_id_));
-    else
-        setWindowTitle(loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98"));
+    setWindowTitle(loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98"));
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
     profile_status_->setText(loaded ? QStringLiteral("GII (SH4A)") : QString{});
@@ -1049,72 +1043,40 @@ RuntimeObservation CalculatorWindow::observation() const {
     return observed;
 }
 
-void CalculatorWindow::open_serial_window(bool copy) {
-    try {
-        std::unique_ptr<Machine> machine;
-        QString source;
-        if (copy) {
-            if (serial_connected() || !observation().loaded)
-                return;
-            machine = runtime_.call([](Session& session) {
-                const auto& m = session.machine();
-                if (const auto nor = m.nor_status(); nor && nor->busy)
-                    throw Fault("Cannot copy flash during a pending NOR operation");
-                return std::make_unique<Machine>(m.flash_image(), false, NorProfile{},
-                                                 m.profile.id);
-            });
-            source = source_ + ui(" (serial copy)");
-        } else {
-            source = QFileDialog::getOpenFileName(this, ui("Open serial ROM…"), {},
-                                                  ui("Flash (*.bin *.BIN);;All files (*)"));
-            if (source.isEmpty())
-                return;
-            const auto image = load_bytes(source, gii_sh4a.flash_bytes, true);
-            const auto identity = identify_rom(image);
-            machine = std::make_unique<Machine>(image, false, NorProfile{}, identity.profile_id);
-        }
-        machine->enable_serial();
-        auto* window = new CalculatorWindow(std::move(machine), source);
-        window->setAttribute(Qt::WA_DeleteOnClose);
-        window->show();
-        window->set_running(true);
-    } catch (const std::exception& e) {
-        QMessageBox::critical(this, ui("Serial link refused"), QString::fromUtf8(e.what()));
-    }
-}
-
 void CalculatorWindow::choose_serial_peer() {
-    QDialog dialog(this);
-    dialog.setWindowTitle(ui("Connect virtual cable…"));
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* choices = new QComboBox(&dialog);
-    std::vector<QPointer<CalculatorWindow>> peers;
+    const auto eligible = [this](CalculatorWindow* peer) {
+        return peer && peer != this && peer->isVisible() && !peer->serial_connected() &&
+               !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded;
+    };
+    const auto identity = [](const CalculatorWindow& peer) {
+        return QStringLiteral("%1 [%2]").arg(peer.windowTitle()).arg(peer.serial_window_id_);
+    };
+    QStringList choices;
     for (auto* widget : QApplication::topLevelWidgets()) {
         auto* peer = dynamic_cast<CalculatorWindow*>(widget);
-        if (!peer || peer == this || !peer->isVisible() || peer->serial_connected() ||
-            peer->import_future_ || peer->storage_dialog_active_ ||
-            !peer->observation().serial_enabled)
-            continue;
-        peers.emplace_back(peer);
-        choices->addItem(peer->windowTitle());
+        if (eligible(peer))
+            choices.append(identity(*peer));
     }
-    if (peers.empty()) {
+    if (choices.isEmpty()) {
         QMessageBox::information(this, ui("3Pin serial link"),
-                                 ui("Open another serial-enabled calculator window first."));
+                                 ui("Open another calculator window first."));
         return;
     }
-    layout->addWidget(choices);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-    if (dialog.exec() != QDialog::Accepted || choices->currentIndex() < 0)
+    bool ok = false;
+    const auto choice = QInputDialog::getItem(this, ui("Connect virtual cable…"),
+                                              ui("3Pin serial link"), choices, 0, false, &ok);
+    if (!ok)
         return;
-    auto* peer = peers.at(std::size_t(choices->currentIndex())).data();
     try {
-        if (!peer)
-            throw Fault("Serial peer closed");
-        connect_serial(*peer);
+        // Resolve the ID again after the modal dialog; its peer may have closed.
+        for (auto* widget : QApplication::topLevelWidgets()) {
+            auto* peer = dynamic_cast<CalculatorWindow*>(widget);
+            if (eligible(peer) && identity(*peer) == choice) {
+                connect_serial(*peer);
+                return;
+            }
+        }
+        throw Fault("Serial peer no longer available");
     } catch (const std::exception& e) {
         QMessageBox::critical(this, ui("Serial link refused"), QString::fromUtf8(e.what()));
     }
@@ -1123,15 +1085,26 @@ void CalculatorWindow::choose_serial_peer() {
 void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     if (&peer == this || serial_connected() || peer.serial_connected() || import_future_ ||
         peer.import_future_ || storage_dialog_active_ || peer.storage_dialog_active_ ||
-        !observation().serial_enabled || !peer.observation().serial_enabled)
-        throw Fault("Two unlinked serial-enabled windows are required");
+        !observation().loaded || !peer.observation().loaded)
+        throw Fault("Two unlinked calculator windows are required");
+    const bool running = observation().running;
+    const bool peer_running = peer.observation().running;
     set_running(false);
     peer.set_running(false);
-    auto cable = std::make_shared<SerialRuntimeLink>(runtime_, peer.runtime_);
+    std::shared_ptr<SerialRuntimeLink> cable;
+    try {
+        cable = std::make_shared<SerialRuntimeLink>(runtime_, peer.runtime_);
+    } catch (...) {
+        set_running(running);
+        peer.set_running(peer_running);
+        throw;
+    }
     serial_link_ = cable;
     peer.serial_link_ = std::move(cable);
     serial_peer_ = &peer;
     peer.serial_peer_ = this;
+    if (running && peer_running)
+        serial_link_->start();
     reported_fault_.clear();
     peer.reported_fault_.clear();
     storage_panel_->invalidate();
@@ -1146,10 +1119,10 @@ void CalculatorWindow::detach_serial(bool update_self) {
     if (!serial_link_)
         return;
     serial_link_->pause();
-    auto* peer = serial_peer_.data();
-    serial_peer_.clear();
+    auto* peer = serial_peer_;
+    serial_peer_ = nullptr;
     if (peer) {
-        peer->serial_peer_.clear();
+        peer->serial_peer_ = nullptr;
         peer->serial_link_.reset();
     }
     serial_link_.reset();
@@ -1168,7 +1141,14 @@ void CalculatorWindow::detach_serial(bool update_self) {
 }
 
 void CalculatorWindow::disconnect_serial() {
+    const bool resume = serial_connected() && observation().running;
+    auto* peer = serial_peer_;
     detach_serial(true);
+    if (resume) {
+        set_running(true);
+        if (peer)
+            peer->set_running(true);
+    }
 }
 
 void CalculatorWindow::update_serial_status() {
@@ -1186,8 +1166,7 @@ void CalculatorWindow::update_serial_status() {
                                        .arg(qulonglong(stats.left_dropped))
                                        .arg(qulonglong(stats.right_dropped)));
     } else {
-        serial_status_->setToolTip(
-            ui("Experimental serial window; snapshots and imports disabled."));
+        serial_status_->setToolTip(ui("Connect a virtual cable to another calculator."));
     }
 }
 
@@ -1776,12 +1755,16 @@ bool CalculatorWindow::save_flash() {
 }
 
 void CalculatorWindow::save_state_file(const QString& path) {
+    if (serial_connected())
+        throw Fault("Disconnect the virtual cable before saving a state");
     if (observation().running)
         throw Fault(ui("Pause emulation before saving a state").toStdString());
     write_new(path, runtime_.call([](Session& session) { return session.save_snapshot(); }));
 }
 
 void CalculatorWindow::load_state_file(const QString& path) {
+    if (serial_connected())
+        throw Fault("Disconnect the virtual cable before restoring a state");
     if (observation().running)
         throw Fault(ui("Pause emulation before restoring a state").toStdString());
     auto bytes = load_bytes(path, qint64(SnapshotCodec::max_bytes));
@@ -1849,6 +1832,8 @@ void CalculatorWindow::load_state(const QString& selected) {
 }
 
 void CalculatorWindow::fork_window() {
+    if (serial_connected())
+        return;
     const bool running = observation().running;
     set_running(false);
     try {
@@ -1868,7 +1853,7 @@ void CalculatorWindow::dragEnterEvent(QDragEnterEvent* event) {
     QStringList paths;
     const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
     if (!import_future_ && (event->possibleActions() & Qt::CopyAction) &&
-        kind != DropKind::invalid && (!observation().serial_enabled || kind == DropKind::flash)) {
+        kind != DropKind::invalid && (!serial_connected() || kind == DropKind::flash)) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
     } else {
@@ -1880,7 +1865,7 @@ void CalculatorWindow::dropEvent(QDropEvent* event) {
     QStringList paths;
     const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
     if (import_future_ || !(event->possibleActions() & Qt::CopyAction) ||
-        kind == DropKind::invalid || (observation().serial_enabled && kind != DropKind::flash)) {
+        kind == DropKind::invalid || (serial_connected() && kind != DropKind::flash)) {
         event->ignore();
         return;
     }
@@ -2009,7 +1994,7 @@ void CalculatorWindow::storage_busy(bool busy) {
 }
 
 void CalculatorWindow::import_files() {
-    if (observation().serial_enabled)
+    if (serial_connected())
         return;
     const bool running = observation().running;
     set_running(false);
@@ -2022,7 +2007,7 @@ void CalculatorWindow::import_files() {
 }
 
 void CalculatorWindow::import_paths(const QStringList& paths) {
-    if (observation().serial_enabled)
+    if (serial_connected())
         return;
     const bool running = observation().running;
     set_running(false);

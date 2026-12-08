@@ -13,7 +13,7 @@ def test(executable: str, rom: Path) -> None:
     data = b"0" * 12 + b"060401000000" + b"115200EVEN1"
     settings = b"\x01021" + f"{len(data):04X}".encode() + data
     settings += f"{(-sum(settings[1:])) & 255:02X}".encode()
-    script = ["serial-enable", "wait 25000000"]
+    script = ["wait 25000000", "serial-enable"]
     for key in ("DOWN", "DOWN", "DOWN", "RIGHT", "EXE", "F4", "F2", "F2"):
         script.extend((f"tap {key}", "wait 12000000"))
     script.extend(

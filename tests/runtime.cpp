@@ -46,7 +46,8 @@ void concurrent_clients(const std::vector<u8>& rom) {
                 failed = true;
             previous = observation.cpu.cycles;
             ++reads;
-            std::this_thread::yield();
+            // Avoid a busy observer starving command publication on Windows.
+            std::this_thread::sleep_for(100us);
         }
     });
     // Stop the observer before its future joins, including on exceptional exits.
@@ -93,8 +94,8 @@ void linked_runtimes(const std::vector<u8>& rom) {
     SessionRuntime right{Session(std::make_unique<Machine>(rom))};
     const auto configure = [](Session& session) {
         auto& m = session.machine();
-        m.enable_serial();
         m.set_sr(MD | IMASK);
+        m.run(10);
         m.write(Scif::base, 2, 9);
         m.write(Scif::base + 4, 1, 11);
         m.write(Scif::base + 8, 2, 0x30);
@@ -102,10 +103,22 @@ void linked_runtimes(const std::vector<u8>& rom) {
     };
     const auto frame = left.call(configure);
     right.call(configure);
+    left.call([](Session& s) {
+        s.machine().write(0x88001000, 4, 0x12345678);
+        s.run(100);
+    });
+    const auto left_start = left.observation().cpu.cycles;
+    const auto right_start = right.observation().cpu.cycles;
+    require(left_start > right_start, "Independent preconnection clocks");
     require(left.observation().serial_enabled && right.observation().serial_enabled,
             "Serial endpoint observation");
     {
         SerialRuntimeLink cable(left, right);
+        require(left.observation().cpu.cycles == left_start &&
+                    right.observation().cpu.cycles == right_start &&
+                    left.call([](Session& s) { return s.machine().peek(0x88001000, 4); }) ==
+                        0x12345678u,
+                "Hotplug does not reset CPU clocks or RAM");
         bool refused = false;
         try {
             left.start();
@@ -138,7 +151,8 @@ void linked_runtimes(const std::vector<u8>& rom) {
         require(left.observation().cpu.cycles == l && right.observation().cpu.cycles == r &&
                     !cable.observation().running,
                 "Linked pause is a two-endpoint barrier");
-        require(l >= r ? l - r <= 2 : r - l <= 2, "Equal linked clock budgets");
+        const auto le = l - left_start, re = r - right_start;
+        require(le >= re ? le - re <= 2 : re - le <= 2, "Equal linked clock budgets");
         right.call([](Session& s) { s.machine().add_breakpoint(0xa0000000); });
         cable.start();
         wait_for([&] { return !cable.observation().fault.empty(); });
@@ -152,6 +166,10 @@ void linked_runtimes(const std::vector<u8>& rom) {
     }
     require(left.call([](Session& s) { return s.machine().serial()->incoming(); }) == 0,
             "Unplug clears stale line input");
+    const auto state = left.call([](Session& s) { return s.save_snapshot(); });
+    left.call([&](Session& s) { s.load_snapshot(state); });
+    require(left.call([](Session& s) { return !s.machine().serial_attached(); }),
+            "Detached runtime snapshots remain available");
     const auto before = right.observation().cpu.cycles;
     left.start();
     wait_for([&] { return left.observation().running; });

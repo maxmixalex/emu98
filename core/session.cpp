@@ -93,8 +93,8 @@ std::vector<u8> Session::save_snapshot() const {
 
 void Session::load_snapshot(std::span<const u8> bytes) {
     // A failed decode never touches the current instance or the export baseline.
-    if (machine().serial())
-        throw Fault("Experimental SCIF snapshot restore is not supported");
+    if (machine().serial_attached())
+        throw Fault("Disconnect the serial transport before restoring a state");
     const auto* sd = machine().sd();
     auto restored = SnapshotCodec::load(bytes, baseline_, sd ? sd->image() : std::span<const u8>{});
     machine_ = std::move(restored);
@@ -114,7 +114,7 @@ std::string Session::baseline_digest() const {
 
 void Session::import_storage(std::span<const StorageFile> files) {
     const auto& m = machine();
-    if (m.nor_status() || m.sd() || m.usb() || m.serial())
+    if (m.nor_status() || m.sd() || m.usb() || m.serial_attached())
         throw Fault("Staged desktop import requires compatibility NOR and no attached devices");
     auto image = Machine::stage_files(m.flash_image(), files);
     auto next = std::make_unique<Machine>(image, m.strict_mmio(), std::nullopt, m.profile.id);

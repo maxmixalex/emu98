@@ -89,7 +89,7 @@ void Machine::tick() {
     scan_keys();
     if (usb_)
         sync_usb_irq();
-    if (serial_) {
+    if (serial_->deadline() <= cpu.cycles || serial_->irq()) {
         serial_->advance(cpu.cycles);
         sync_serial_irq();
     }

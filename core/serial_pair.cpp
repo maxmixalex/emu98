@@ -26,7 +26,7 @@ void route(Machine& source, Machine& destination, u64& delivered, u64& dropped) 
 SerialPairStats run_serial_pair(Machine& left, Machine& right, u64 cycles) {
     constexpr u64 quantum = 1024;
     constexpr u64 max_cycles = 50'000'000;
-    if (&left == &right || !left.serial() || !right.serial() ||
+    if (&left == &right || !left.serial_attached() || !right.serial_attached() ||
         left.profile.model_ips != right.profile.model_ips)
         throw Fault("Virtual serial cable requires two distinct enabled peers with equal clocks");
     if (left.breakpoint_address() || right.breakpoint_address())

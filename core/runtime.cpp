@@ -100,9 +100,6 @@ void SessionRuntime::slice() {
         // Drop excessive wall-clock debt rather than accumulating a catch-up queue.
         const auto budget = std::min<u64>(250'000, ips * speed_ * u64(elapsed) / 100'000'000);
         session_.run(budget);
-        // An unplugged desktop serial port has no external receiver.
-        if (session_.machine().serial() && session_.machine().serial()->outgoing())
-            (void)session_.machine().serial_drain();
         const auto cycles = session_.machine().cpu.cycles;
         const auto duration = std::chrono::duration<double>(now - sample_time_).count();
         if (cycles < sample_cycles_) {
@@ -159,14 +156,13 @@ SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right
         throw Fault("Pause both unlinked runtimes before connecting");
     const auto& a = left_.session_.machine();
     const auto& b = right_.session_.machine();
-    if (!a.serial() || !b.serial() || a.profile.model_ips != b.profile.model_ips ||
+    if (a.serial_attached() || b.serial_attached() || a.profile.model_ips != b.profile.model_ips ||
         a.breakpoint_address() || b.breakpoint_address())
-        throw Fault("Virtual cable requires serial-enabled peers with equal clocks and no "
-                    "breakpoints");
+        throw Fault("Virtual cable requires unplugged peers with equal clocks and no breakpoints");
     ips_ = a.profile.model_ips;
     worker_ = std::thread([this] { loop(); });
-    left_.session_.machine().serial_disconnect();
-    right_.session_.machine().serial_disconnect();
+    left_.session_.machine().enable_serial();
+    right_.session_.machine().enable_serial();
     left_.serial_linked_ = right_.serial_linked_ = true;
 }
 

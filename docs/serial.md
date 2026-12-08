@@ -1,8 +1,8 @@
 # Experimental SH7305 three-pin serial transport
 
 This is an experimental SB-62 byte transport, not a physical cable bridge or a
-fully supported machine feature. It is opt-in in the CLI replay interfaces and
-serial-enabled desktop windows; ordinary desktop and Agent sessions remain unchanged. The guest controls the
+fully supported physical cable feature. SCIF0 is always present in the SH4A machine.
+External transports can be plugged and unplugged without rebooting. The guest controls the
 SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
 
 ## Hardware evidence and model
@@ -30,15 +30,17 @@ physical port. It is not cycle-accurate. Synchronous modes are rejected.
 ## CLI research interface
 
 Use a full owned compatible flash backup and `--replay` (file or standard input).
-`serial-enable` must precede any execution. Navigate LINK > CABL > 3PIN > RECV
+`serial-enable` attaches a host byte endpoint at any instruction boundary;
+`serial-disconnect` removes it. Navigate LINK > CABL > 3PIN > RECV
 using the ordinary guest key commands; `serial-status` reports the guest's
 configured baud, mode, control and pending byte counts. `serial-rx HEX` queues
 1..4096 bytes at the guest's configured frame rate. `serial-tx` drains completed
 outgoing bytes as JSON hex. Incoming data are discarded when the receiver is
-reset or disabled. Cold restart keeps the experimental device enabled but
-clears all communication state. Snapshots and staged imports explicitly refuse
-SCIF-enabled sessions until serial state serialization is implemented. The ordinary
-GUI workflow, Agent protocol and existing snapshot schemas are unchanged.
+reset, unplugged or disabled. Cold restart clears serial state and detaches the wire.
+Unplugged transmission completes internally but is not buffered for future cables.
+Snapshots v4 preserve non-reset guest registers, FIFO contents and deadlines, not
+host queues or connections. Old snapshots restore a reset SCIF. Restore and staged
+imports require the external transport to be disconnected. The Agent API is unchanged.
 
 Local owned-ROM test `native-serial` validates the actual LINK app's initial
 check ACK, a 115200 8E1 settings negotiation, a checksummed 174-byte extended
@@ -55,9 +57,11 @@ emu98-cli --serial-pair sender.bin receiver.bin --replay link.txt
 ```
 
 Both inputs must be owned full compatible flash images. Both machines use timed
-NOR and have SCIF enabled before boot. Each is independent, even when the same
-input path is supplied. The inputs are never written. `wait N` advances both
-machines by up to 50 million model cycles per command. Prefix keys, `status`,
+NOR by default (use `--nor-compat` after the replay filename for the desktop
+compatibility NOR model) and start with a virtual cable connected. Each is independent, even when the same
+input path is supplied. The inputs are never written. `connect` and `disconnect`
+change the wire at any instruction boundary. `wait N` advances both machines by
+up to 50 million model cycles per command, whether connected or not. Prefix keys, `status`,
 `serial-status`, `frame`, `shot`, `flash-save`, `storage-list` and `storage-export`
 with `left` or `right`. A single-side `wait`, raw injection, snapshots, debugger,
 and other unsupported commands are refused. Output paths must not already exist.
@@ -68,35 +72,34 @@ explicit fault. The counters do not certify physical framing or absence of RX
 FIFO overruns. The 1024-cycle scheduling quantum and separate transmit/receive
 frame delays are an approximation, not an electrical or bit-level simulation.
 
-In the native regression, both original LINK apps enter 3Pin mode; the sender
+In the native regression, both original LINK apps enter 3Pin mode while unplugged.
+After the receiver initializes SCIF, the replay connects the cable; the sender
 selects the test file in Storage Memory and confirms transmission while the
 receiver waits. The guest endpoints negotiate 115200 baud and exchange native
 Protocol 7 packets. An independent native USB storage readback checks both
 files byte-for-byte and verifies the receiver Bootcode and OS region did not
-change. Only disposable copies are written. The public synthetic test checks
+change. Both timed and desktop compatibility NOR modes are tested. Only disposable copies are written. The public synthetic test checks
 bidirectional FIFO ordering, bounded scheduling, disabled receiver drops and
 invalid endpoint refusal. No private directory listings, device IDs, or ROM
 are included in logs or source archives.
 
 ## Desktop virtual cable
 
-Tools > 3Pin serial link > Open serial ROM opens an independent timed-NOR
-serial-enabled window. New serial copy makes a cold-booted copy of the current
-virtual flash, leaving the original window and its RAM untouched. Neither action
-modifies the backup on disk. Serial mode must be enabled before the guest boots.
-
-Open two serial windows in the same process, select Connect virtual cable and
-choose the other window. Both pause on connection. Run/Pause on either controls
+Open two ordinary calculator windows in the same process. Tools > 3Pin serial
+link > Connect virtual cable lets you choose the other loaded window. No special
+ROM mode, copy, reset or restart is necessary. The scheduler pauses both briefly
+at instruction boundaries and resumes the pair automatically if both were running.
+Run/Pause on either controls
 both endpoints using a common bounded scheduler (100% target; actual rate depends
 on host speed). The status indicator reports connected/unplugged and a tooltip
 shows directional queued and dropped byte counters. Use each native LINK app to
-select 3Pin and send/receive normally. Disconnect leaves both windows paused,
-clears undelivered external wire queues and preserves their guest state. Closing
+select 3Pin and send/receive normally. Disconnect preserves the prior shared Run/Pause state, clears undelivered
+external wire queues and preserves guest state. Closing
 or replacing a connected window disconnects the peer as well. After unplugging,
 refresh the read-only Storage panel or export the virtual flash to a new file.
-Do not unplug during a file write. Snapshots and staged imports remain disabled
-in serial windows; reset and debugger stepping are disabled while linked. Open
-a normal non-serial copy for those features. Independent speed selection is
+Do not unplug during a file write. Snapshots, staged imports, reset and debugger
+stepping are disabled while linked; they are available again after disconnecting
+(subject to the existing NOR/storage restrictions). Independent speed selection is
 unavailable while linked. Cross-process links are not supported.
 
 `SerialRuntimeLink` runs the same lockstep pair engine as the CLI, which now uses
@@ -104,7 +107,7 @@ the linked runtime's manual advance path for deterministic native replay. Each
 runtime command is serialized against the shared execution worker; neither
 endpoint's autonomous scheduler can start until the cable is removed.
 
-Physical COM/TTY transport, serial snapshots, Main Memory transfer, and arbitrary
+Physical COM/TTY transport, Main Memory transfer, and arbitrary
 firmware combinations remain unverified or unimplemented. Do not connect a raw RS-232 level adapter directly to a
 calculator's three-pin jack. The virtual cable does not model mismatched serial
 framing or line voltage. Direct FAT mounting is outside project scope.

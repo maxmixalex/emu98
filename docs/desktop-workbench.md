@@ -143,7 +143,8 @@ Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](ski
 Direct host FAT mounting is out of scope: internal storage remains accessed through
 native Bfile/Protocol 7, and the SD controller retains its existing read-only image
 support. [Experimental SCIF serial transport](serial.md) is available in CLI
-replay and via Tools > 3Pin serial link in the desktop. Two serial-enabled
-windows in the same process can share the virtual cable. Both pause on connect
-or disconnect; Run/Pause controls both. Physical SB-62 bridging and ROM
-extraction are not implemented.
+replay and via Tools > 3Pin serial link in the desktop. Two ordinary loaded
+windows in the same process can share a virtual cable without rebooting. Both
+are paused at the connection boundary, then resume together if both were running.
+Disconnect restores independent Run/Pause control and snapshot access; closing a peer pauses the survivor.
+Physical SB-62 bridging and ROM extraction are not implemented.

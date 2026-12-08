@@ -249,6 +249,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         m.audit_boot_fetches();
     else if (cmd == "serial-enable")
         m.enable_serial();
+    else if (cmd == "serial-disconnect")
+        m.serial_disconnect();
     else if (cmd == "serial-rx") {
         if (!(in >> a) || a.empty() || a.size() % 2 || a.size() > 8192 || (in >> b))
             throw Fault("serial-rx requires 1..4096 hex bytes");
@@ -277,7 +279,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         const auto* serial = m.serial();
         if (!serial)
             throw Fault("Experimental SCIF not enabled");
-        out << "{\"baud\":" << serial->baud() << ",\"mode\":" << serial->mode()
+        out << "{\"connected\":" << (serial->connected() ? "true" : "false")
+            << ",\"baud\":" << serial->baud() << ",\"mode\":" << serial->mode()
             << ",\"control\":" << serial->control() << ",\"incoming\":" << serial->incoming()
             << ",\"outgoing\":" << serial->outgoing() << "}\n";
     } else if (cmd == "usb-enable")
@@ -338,14 +341,13 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
 }
 // Deliberately separate from the stable single-machine replay and Agent API.
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
-                         const std::string& script) {
-    const auto endpoint = [](const std::string& path) {
-        auto machine = std::make_unique<Machine>(load(path), false, NorProfile{});
-        machine->enable_serial();
-        return Session(std::move(machine));
+                         const std::string& script, bool timed = true) {
+    const auto endpoint = [timed](const std::string& path) {
+        return Session(std::make_unique<Machine>(
+            load(path), false, timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     };
     SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
-    SerialRuntimeLink cable(left, right);
+    auto cable = std::make_unique<SerialRuntimeLink>(left, right);
     std::ifstream file;
     std::istream* input = &std::cin;
     if (script != "-") {
@@ -365,11 +367,28 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
         std::string side, cmd, rest;
         if (!(in >> side) || side.starts_with('#'))
             continue;
-        if (side == "wait") {
+        if (side == "connect" || side == "disconnect") {
+            std::string extra;
+            if (in >> extra)
+                throw Fault("Serial pair cable command takes no arguments");
+            if (side == "connect" && !cable)
+                cable = std::make_unique<SerialRuntimeLink>(left, right);
+            else if (side == "disconnect")
+                cable.reset();
+        } else if (side == "wait") {
             std::string count, extra;
             if (!(in >> count) || (in >> extra))
                 throw Fault("Serial pair wait requires one cycle count");
-            const auto stats = cable.advance(num(count));
+            const auto cycles = num(count);
+            if (cycles > 50'000'000)
+                throw Fault("Serial pair wait exceeds cycle budget");
+            SerialPairStats stats;
+            if (cable) {
+                stats = cable->advance(cycles);
+            } else {
+                left.call([cycles](Session& session) { session.run(cycles); });
+                right.call([cycles](Session& session) { session.run(cycles); });
+            }
             std::cout << "{\"left_to_right\":" << stats.left_to_right
                       << ",\"right_to_left\":" << stats.right_to_left
                       << ",\"left_dropped\":" << stats.left_dropped
@@ -479,9 +498,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
-            if (argc != 6 || std::string_view(argv[4]) != "--replay")
-                throw Fault("usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|-");
-            serial_pair_session(argv[2], argv[3], argv[5]);
+            if ((argc != 6 && argc != 7) || std::string_view(argv[4]) != "--replay" ||
+                (argc == 7 && std::string_view(argv[6]) != "--nor-compat"))
+                throw Fault("usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
+            serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
             return 0;
         }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
@@ -490,10 +510,10 @@ int main(int argc, char** argv) {
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
-                         "Experimental: --serial-pair LEFT RIGHT --replay FILE|-\n"
+                         "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
-                         "Experimental SCIF replay: serial-enable | serial-rx HEX | serial-tx | "
-                         "serial-status\n";
+                         "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
+                         "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
         }
         std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);
