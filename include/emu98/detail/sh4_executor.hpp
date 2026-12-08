@@ -112,7 +112,8 @@ constexpr bool sh3_privileged(u16 op) {
     return hi == 4 && (d == 3 || d == 7 || d == 14) && (imm >> 4) != 1;
 }
 } // namespace detail
-template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::exception(u32 code, u32 at, u32 vector) {
+template <class Port, bool Sh3>
+void Sh4Executor<Port, Sh3>::exception(u32 code, u32 at, u32 vector) {
     if (cpu.sr & BL)
         throw Fault("exception while SR.BL set; hardware reset not modeled");
     write_event(0xff000024, 0xffffffd4, code);
@@ -170,13 +171,17 @@ template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute_translated(
     try {
         execute_instruction();
     } catch (const MmuFault& fault) {
-        if (Sh3 || bus_.translation_enabled())
+        if constexpr (Sh3)
+            cpu = checkpoint;
+        else if (bus_.translation_enabled())
             cpu = checkpoint;
         handle_address_fault(fault, checkpoint.pc);
     }
 }
 template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute_next() {
-    if (Sh3 || bus_.translation_enabled()) {
+    if constexpr (Sh3) {
+        execute_translated();
+    } else if (bus_.translation_enabled()) {
         execute_translated();
     } else {
         // The untranslated hot path need not initialize or copy a CPU checkpoint.

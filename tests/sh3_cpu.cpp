@@ -56,9 +56,8 @@ void arithmetic_and_legality() {
     f.cpu.r[1] = 3;
     f.op(0x401c); // SHAD R1,R0
     require(f.cpu.r[0] == 1024 && f.cpu.cycles == 3, "Shared integer semantics");
-    for (const u16 opcode : {u16(0x0063), u16(0x0073), u16(0x00c3), u16(0x00ab),
-                             u16(0x003a), u16(0x40a9), u16(0x405a), u16(0x40fa),
-                             u16(0xf000), u16(0x404a)}) {
+    for (const u16 opcode : {u16(0x0063), u16(0x0073), u16(0x00c3), u16(0x00ab), u16(0x003a),
+                             u16(0x40a9), u16(0x405a), u16(0x40fa), u16(0xf000), u16(0x404a)}) {
         f.reset();
         f.cpu.sgr = 0x1234;
         f.op(opcode);
@@ -85,8 +84,7 @@ void trap_and_return() {
     f.cpu.bank[0] = 0x34;
     f.op(0xc307); // User TRAPA #7 writes TRA internally.
     require(f.event() == 0x160 && f.core.read(Sh3Cpu<Memory>::tra_address, 4) == 28 &&
-                f.cpu.ssr == 0 && f.cpu.spc == 2 && f.cpu.pc == 0xa0001100 &&
-                f.cpu.r[0] == 0x34,
+                f.cpu.ssr == 0 && f.cpu.spc == 2 && f.cpu.pc == 0xa0001100 && f.cpu.r[0] == 0x34,
             "SH3 TRAPA entry and event addresses");
     // Handler in privileged P2; the delay slot fetch must precede the user-mode return.
     f.memory.write(0xa0001102, 2, 0x7001);
@@ -138,8 +136,7 @@ void guest_tlb_and_faults() {
     f.cpu.r[15] = 0x34567004;
     f.op(0x2f06); // Predecrement into an unmapped page.
     require(f.cpu.pc == 0xa0001400 && f.cpu.spc == 0xa0000040 && f.event() == 0x60 &&
-                f.cpu.r[15] == 0x34567004 &&
-                f.core.read(Sh3Mmu::tea_address, 4) == 0x34567000,
+                f.cpu.r[15] == 0x34567004 && f.core.read(Sh3Mmu::tea_address, 4) == 0x34567000,
             "TLB miss vector and precise CPU rollback");
     f.reset();
     f.cpu.r[15] = 0x301;

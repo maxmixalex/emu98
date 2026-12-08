@@ -31,7 +31,8 @@ QFont printed_font(bool serif, bool bold, bool italic) {
     return font;
 }
 void text_at(QPainter& painter, const QRectF& area, const QString& text, const QColor& ink,
-             int pixels, int alignment, bool bold = false, bool italic = false, bool serif = false) {
+             int pixels, int alignment, bool bold = false, bool italic = false,
+             bool serif = false) {
     auto font = printed_font(serif, bold, italic);
     font.setPixelSize(pixels);
     font.setStretch(100);
