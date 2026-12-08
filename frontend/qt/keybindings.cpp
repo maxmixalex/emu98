@@ -1,0 +1,182 @@
+#include "keybindings.hpp"
+#include "localization.hpp"
+#include "emu98/keymap.hpp"
+#include "emu98/profile.hpp"
+
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QKeySequenceEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include <set>
+
+namespace emu98::desktop {
+namespace {
+QString portable(const QKeySequence& sequence) {
+    return sequence.toString(QKeySequence::PortableText);
+}
+QKeySequence sequence(const QString& text) {
+    return QKeySequence::fromString(text, QKeySequence::PortableText);
+}
+} // namespace
+HostBindings default_host_bindings() {
+    HostBindings result;
+    for (const auto& key : key_bindings(gii_sh4a.id))
+        result.emplace(key.name, QStringList{});
+    const auto assign = [&result](const std::string& key, Qt::Key host, Qt::Key alternate = Qt::Key_unknown) {
+        auto& values = result.at(key);
+        values.append(portable(QKeySequence(host)));
+        if (alternate != Qt::Key_unknown)
+            values.append(portable(QKeySequence(alternate)));
+    };
+    assign("EXE", Qt::Key_Return, Qt::Key_Enter);
+    assign("EXIT", Qt::Key_Escape);
+    assign("DEL", Qt::Key_Delete, Qt::Key_Backspace);
+    assign("MENU", Qt::Key_Home);
+    assign("AC/ON", Qt::Key_End);
+    assign("SHIFT", Qt::Key_F7);
+    assign("ALPHA", Qt::Key_F8);
+    assign("OPTN", Qt::Key_F9);
+    assign("LEFT", Qt::Key_Left);
+    assign("RIGHT", Qt::Key_Right);
+    assign("UP", Qt::Key_Up);
+    assign("DOWN", Qt::Key_Down);
+    for (int i = 0; i < 6; ++i)
+        assign("F" + std::to_string(i + 1), Qt::Key(Qt::Key_F1 + i));
+    for (const char c : std::string_view("0123456789.+-*/^(),"))
+        assign(std::string(1, c), Qt::Key(c));
+    return result;
+}
+
+bool valid_host_bindings(const HostBindings& bindings) {
+    const auto defaults = default_host_bindings();
+    if (bindings.size() != defaults.size())
+        return false;
+    std::set<int> used;
+    for (const auto& [key, values] : bindings) {
+        if (!defaults.contains(key) || values.size() > 2)
+            return false;
+        for (const auto& value : values) {
+            const auto s = sequence(value);
+            if (s.count() != 1 || s[0].key() == Qt::Key_unknown ||
+                s[0].key() == Qt::Key_Shift || s[0].key() == Qt::Key_Control ||
+                s[0].key() == Qt::Key_Alt || s[0].key() == Qt::Key_Meta ||
+                (s[0].keyboardModifiers() &
+                 (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier)) ||
+                !used.insert(s[0].toCombined()).second)
+                return false;
+        }
+    }
+    return true;
+}
+
+HostBindings load_host_bindings() {
+    const QSettings settings;
+    auto result = default_host_bindings();
+    const auto stored = settings.value(QStringLiteral("input/bindings")).toMap();
+    for (auto& [key, values] : result) {
+        const auto it = stored.constFind(QString::fromStdString(key));
+        if (it != stored.cend())
+            values = it.value().toStringList();
+    }
+    return valid_host_bindings(result) ? result : default_host_bindings();
+}
+
+void save_host_bindings(const HostBindings& bindings) {
+    if (!valid_host_bindings(bindings))
+        return;
+    QVariantMap stored;
+    for (const auto& [key, values] : bindings)
+        stored.insert(QString::fromStdString(key), values);
+    QSettings settings;
+    settings.setValue(QStringLiteral("input/bindings"), stored);
+}
+
+std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
+    const auto modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    if (modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        return {};
+    const auto match = [&bindings](QKeyCombination key) -> std::string {
+        for (const auto& [guest, values] : bindings)
+            for (const auto& value : values)
+                if (sequence(value) == QKeySequence(key))
+                    return guest;
+        return {};
+    };
+    const auto mapped = match(QKeyCombination(modifiers, Qt::Key(event.key())));
+    if (!mapped.empty())
+        return mapped;
+    const auto text = event.text().toLatin1();
+    // Layout-dependent symbols (+, *, parentheses, etc.) may require Shift.
+    if (modifiers == Qt::ShiftModifier && text.size() == 1 &&
+        std::string_view(".+-*/^(),").find(text[0]) != std::string_view::npos)
+        return match(QKeyCombination(Qt::NoModifier, Qt::Key(text[0])));
+    return {};
+}
+
+bool edit_host_bindings(QWidget* parent, HostBindings& bindings) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(ui("Keyboard shortcuts"));
+    dialog.resize(450, 580);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* table = new QTableWidget(int(bindings.size()), 3, &dialog);
+    table->setHorizontalHeaderLabels({ui("Calculator key"), ui("Primary"), ui("Alternate")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->hide();
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    int row = 0;
+    for (const auto& [key, values] : bindings) {
+        table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(key)));
+        for (int col = 1; col <= 2; ++col) {
+            auto* editor = new QKeySequenceEdit(sequence(values.value(col - 1)), table);
+            table->setCellWidget(row, col, editor);
+        }
+        ++row;
+    }
+    layout->addWidget(table);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+                                         QDialogButtonBox::RestoreDefaults, &dialog);
+    auto* clear = buttons->addButton(ui("Clear selected"), QDialogButtonBox::ActionRole);
+    QObject::connect(clear, &QPushButton::clicked, &dialog, [table] {
+        if (auto* editor = qobject_cast<QKeySequenceEdit*>(table->cellWidget(table->currentRow(), table->currentColumn())))
+            editor->clear();
+    });
+    QObject::connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
+                     &dialog, [table] {
+                         const auto defaults = default_host_bindings();
+                         for (int r = 0; r < table->rowCount(); ++r) {
+                             const auto values = defaults.at(table->item(r, 0)->text().toStdString());
+                             for (int col = 1; col <= 2; ++col)
+                                 qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
+                                     ->setKeySequence(sequence(values.value(col - 1)));
+                         }
+                     });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        HostBindings staged;
+        for (int r = 0; r < table->rowCount(); ++r) {
+            auto& values = staged[table->item(r, 0)->text().toStdString()];
+            for (int col = 1; col <= 2; ++col) {
+                const auto value = portable(qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
+                if (!value.isEmpty())
+                    values.append(value);
+            }
+        }
+        if (!valid_host_bindings(staged)) {
+            QMessageBox::warning(&dialog, ui("Keyboard shortcuts"),
+                                 ui("Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus."));
+            return;
+        }
+        bindings = std::move(staged);
+        dialog.accept();
+    });
+    layout->addWidget(buttons);
+    return dialog.exec() == QDialog::Accepted;
+}
+} // namespace emu98::desktop

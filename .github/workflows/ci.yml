@@ -46,6 +46,8 @@ jobs:
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-(frontend|version)$" --output-on-failure
         env:
+          EMU98_QT_TEST_WELCOME_CAPTURE: ${{ github.workspace }}/welcome.png
+          EMU98_QT_TEST_SPLIT_CAPTURE: ${{ github.workspace }}/split-display.png
           EMU98_QT_TEST_CAPTURE: ${{ github.workspace }}/workbench.png
           EMU98_QT_TEST_FACE_CAPTURE: ${{ github.workspace }}/calculator.png
           EMU98_QT_TEST_SD_FACE_CAPTURE: ${{ github.workspace }}/calculator-sd.png
@@ -54,6 +56,8 @@ jobs:
         with:
           name: desktop-workbench-synthetic
           path: |
+            welcome.png
+            split-display.png
             workbench.png
             calculator.png
             calculator-sd.png

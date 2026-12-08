@@ -1,39 +1,45 @@
 #pragma once
 #include "emu98/runtime.hpp"
-#include <QDialog>
 #include <QTimer>
+#include <QWidget>
 
-class QCloseEvent;
+#include <functional>
+
 class QLabel;
 class QPushButton;
-class QTableWidget;
+class QTreeWidget;
 
 namespace emu98::desktop {
-class StorageDialog final : public QDialog {
+class StoragePanel final : public QWidget {
   public:
-    explicit StorageDialog(SessionRuntime& runtime, QWidget* parent = nullptr);
-    void reject() override;
-
-  protected:
-    void closeEvent(QCloseEvent* event) override;
+    explicit StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
+                          std::function<void()> on_import, QWidget* parent = nullptr);
+    void reload();
+    void invalidate();
+    void set_loaded(bool loaded);
+    void set_available(bool available);
+    void retranslate();
 
   private:
     SessionRuntime& runtime_;
-    QTableWidget* table_ = nullptr;
+    std::function<void(bool)> on_busy_;
+    QTreeWidget* tree_ = nullptr;
     QLabel* status_ = nullptr;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
-    QPushButton* close_ = nullptr;
+    QPushButton* import_ = nullptr;
     QTimer timer_;
     std::optional<std::future<StorageCatalog>> catalog_;
     std::optional<std::future<std::vector<u8>>> export_task_;
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;
+    bool loaded_ = false, available_ = true, catalog_valid_ = false;
     bool busy() const;
     void update_controls();
-    void reload();
     void export_selected();
     void poll();
+    void populate();
+    std::optional<std::size_t> selected() const;
 };
 } // namespace emu98::desktop

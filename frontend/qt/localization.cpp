@@ -6,6 +6,14 @@
 #include <QLocale>
 #include <QSettings>
 #include <QVariant>
+#include <QAction>
+#include <QAbstractButton>
+#include <QDockWidget>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QToolBar>
+#include <QWidget>
 
 #include <algorithm>
 
@@ -43,6 +51,66 @@ void save_language(const QString& code) {
         return;
     QSettings settings;
     settings.setValue(QStringLiteral("ui/language"), code);
+}
+
+bool set_ui_language(const QString& code, bool persist) {
+    auto* app = QCoreApplication::instance();
+    if (!known_language(code) || !app)
+        return false;
+    auto* old = app->findChild<QTranslator*>(QStringLiteral("emu98-translator"),
+                                            Qt::FindDirectChildrenOnly);
+    auto* next = new UiTranslator(code);
+    if (code != QStringLiteral("en") && next->isEmpty()) {
+        delete next;
+        return false;
+    }
+    next->setParent(app);
+    next->setObjectName(QStringLiteral("emu98-translator"));
+    app->setProperty("emu98-language", code);
+    if (old) {
+        app->removeTranslator(old);
+        delete old;
+    }
+    if (!next->isEmpty())
+        app->installTranslator(next);
+    if (persist)
+        save_language(code);
+    return true;
+}
+
+void translate_object(QObject* object) {
+    const auto translated = [object](const char* property) {
+        const auto source = object->property(property).toString();
+        return source.isEmpty() ? QString{} : ui(source.toUtf8().constData());
+    };
+    if (const auto text = translated("emu98-caption"); !text.isEmpty()) {
+        if (auto* action = qobject_cast<QAction*>(object))
+            action->setText(text);
+        else if (auto* menu = qobject_cast<QMenu*>(object))
+            menu->setTitle(text);
+        else if (auto* button = qobject_cast<QAbstractButton*>(object))
+            button->setText(text);
+        else if (auto* label = qobject_cast<QLabel*>(object))
+            label->setText(text);
+        else if (auto* dock = qobject_cast<QDockWidget*>(object))
+            dock->setWindowTitle(text);
+        else if (auto* toolbar = qobject_cast<QToolBar*>(object))
+            toolbar->setWindowTitle(text);
+    }
+    if (const auto text = translated("emu98-hint"); !text.isEmpty()) {
+        if (auto* action = qobject_cast<QAction*>(object))
+            action->setToolTip(text);
+        else if (auto* widget = qobject_cast<QWidget*>(object))
+            widget->setToolTip(text);
+    }
+    if (const auto text = translated("emu98-placeholder"); !text.isEmpty())
+        if (auto* edit = qobject_cast<QLineEdit*>(object))
+            edit->setPlaceholderText(text);
+}
+
+void retranslate_children(QObject* root) {
+    for (auto* object : root->findChildren<QObject*>())
+        translate_object(object);
 }
 
 UiTranslator::UiTranslator(const QString& language) {

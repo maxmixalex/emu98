@@ -316,16 +316,25 @@ void Faceplate::attach_lcd(QWidget* lcd) {
     position_children();
 }
 
+void Faceplate::set_keypad_only(bool enabled) {
+    keypad_only_ = enabled;
+    setMinimumSize(enabled ? QSize(248, 334) : QSize(248, 510));
+    updateGeometry();
+    position_children();
+    update();
+}
+
 QSize Faceplate::sizeHint() const {
-    return {face_width + 16, face_height + 16};
+    return {face_width + 16, face_height + 16 - (keypad_only_ ? 230 : 0)};
 }
 
 QRectF Faceplate::drawing_area() const {
-    const qreal scale =
-        std::min(qreal(width() - 16) / face_width, qreal(height() - 16) / face_height);
+    const int top = keypad_only_ ? 230 : 0;
+    const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / face_width,
+                                            qreal(height() - 16) / (face_height - top)));
     const qreal w = face_width * scale;
     const qreal h = face_height * scale;
-    return {(width() - w) / 2, (height() - h) / 2, w, h};
+    return {(width() - w) / 2, (height() - (face_height - top) * scale) / 2 - top * scale, w, h};
 }
 
 void Faceplate::position_children() {
@@ -353,6 +362,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
     const auto area = drawing_area();
     painter.translate(area.topLeft());
     painter.scale(area.width() / face_width, area.height() / face_height);
+    if (keypad_only_)
+        painter.setClipRect(QRectF(0, 230, face_width, face_height - 230));
     if (skin_.refined) {
         draw_refined_housing(painter, skin_);
     } else {

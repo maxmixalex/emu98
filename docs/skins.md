@@ -11,11 +11,11 @@ artwork are not distributed. Only descriptive model names are rendered; the
 manufacturer wordmark is not reproduced. Emu98 is an independent emulator, not an official CASIO product.
 Minor pictographic key legends and the molded surface remain approximations.
 
-Choose **View → Skin** to select either GII variant, the legacy Graphite/Light
+Choose **View → Skin** to select either GII variant, the legacy Legacy Graphite/Light
 grid styles, or open a local `.e98skin` file. The SD variant is an appearance
 option, not a new machine profile or a claim of native FAT mount support.
 Existing versions 1 and 2 definitions remain valid. Previously saved default
-Graphite preferences migrate to the standard faceplate once; custom skins and
+Legacy Graphite preferences migrate to the standard faceplate once; custom skins and
 explicit later selections remain unchanged.
 
 The physical faceplate scales as one unit, keeping the LCD, legends and keys in
@@ -74,3 +74,5 @@ No font files are bundled; install an open family locally if desired.
 
 References: https://github.com/googlefonts/Arimo and
 https://github.com/liberationfonts/liberation-fonts.
+
+The bundled grid resources are retired; existing external version-1 skin definitions remain readable for migration.

@@ -22,7 +22,7 @@ Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
 Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
-File → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
+Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
 each, on the previously validated 2.05 Bfile ABI. It verifies a disposable
 flash copy and cold-restarts the result only on success. It cannot overwrite
 existing guest files, does not retain volatile RAM on success, and refuses
@@ -55,7 +55,7 @@ owner queue. Owner callbacks cannot recursively submit commands to any runtime;
 this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target and excessive catch-up debt is
 not accumulated. CLI replay still runs deterministically without this runtime.
 
-File → Storage lists persisted virtual Flash files and free capacity. Browse and
+Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
 original ROM nor the current session's CPU, RAM or Flash is modified. Only the
 validated 2.05 firmware and the bounded uppercase 8.3 path subset (one optional
@@ -70,7 +70,8 @@ ROM opening and host file I/O are not yet fully asynchronous.
 ## Skins
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
-the legacy Graphite/Light grid resources, or a local `.e98skin` definition. See
+or a local `.e98skin` definition. The two built-in grid skins have been retired;
+old saved grid selections fall back to the physical skin. See
 [skin format](skins.md). The faceplate preserves the physical GII key positions,
 colored secondary legends, circular REPLAY pad and LCD proportions at different
 window sizes. Selection changes only appearance and keypad layout, not the
@@ -98,11 +99,39 @@ firmware-controlled timeout is emulated by this effect.
 
 ### Interface language
 
-Use **View → Language** to choose English, Español, Deutsch, Français,
-Português, 简体中文, or 日本語. The preference takes effect on the next launch;
-there is no automatic restart or loss of a running session. The initial language
+Use **Settings → Language** to choose English, Español, Deutsch, Français,
+Português, 简体中文, or 日本語. Existing main windows update immediately without resetting their sessions.
+New dialogs use the active language. Existing diagnostic log messages and host-native dialogs are not translated retroactively. The initial language
 follows a supported host locale, otherwise English. This localizes Emu98's own
 menus, dialogs, controls, statuses and frontend validation messages. The ROM's
 language, CPU/ISA data, core diagnostic payloads, file names and OS-native dialogs
 remain independent. Catalogs are embedded in the executable and do not require
 Qt Linguist at runtime.
+
+
+## Desktop workflow refresh
+
+The welcome page has Start and Recent ROMs sections. File > ROM wizard checks a
+user-supplied complete 4 MiB backup, identifies the candidate profile and SHA-256,
+and distinguishes the exact reference image from unverified candidates. It does
+not extract ROMs from physical hardware. The most recently closed valid ROM is
+reopened on startup by default; disable this under Settings. This is a cold boot,
+not automatic save-state recovery. A missing file falls back to the welcome page.
+
+Settings > Keyboard shortcuts assigns two optional host keys per physical key,
+rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
+Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
+the screen presentation to a dock, which can be floated; the keypad remains
+interactive and shares the same session and display palette. Tools > Storage
+opens a tree with toolbar actions rather than a modal window. Read/export remain
+serialized on the owner thread and use the same disposable native storage path.
+Folder display does not expand the existing import/export ABI restrictions.
+Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, PC,
+cycles and speed. The profile is a candidate family, not a verified retail
+model or hardware serial number. Help includes About Emu98 and About Qt.
+
+The next skin-format revision (ZIP/XML/styles/assets), OS disk mounting, serial
+link (SB-62) and full ROM extraction wizard are distinct compatibility projects.
+Do not treat them as implemented by the desktop reorganization. The internal
+storage path is native Bfile/Protocol 7, not an established host-mountable FAT
+volume; the separate SD controller currently reads a 32 MiB virtual SDSC image.

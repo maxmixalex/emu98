@@ -1,6 +1,7 @@
 #pragma once
 #include "emu98/runtime.hpp"
 #include "display.hpp"
+#include "keybindings.hpp"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -20,6 +21,7 @@ class QDropEvent;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QMenu;
 class QPlainTextEdit;
 class QPushButton;
@@ -30,6 +32,7 @@ class QWidget;
 
 namespace emu98::desktop {
 class Screen;
+class StoragePanel;
 std::unique_ptr<Machine> open_image(const QString& path);
 
 class CalculatorWindow final : public QMainWindow {
@@ -59,6 +62,8 @@ class CalculatorWindow final : public QMainWindow {
     void developer_layout();
     void select_skin(const QString& path);
     void select_lcd_palette(const QString& id);
+    void set_split_display(bool enabled);
+    void set_host_bindings(HostBindings bindings);
     QString lcd_palette_id() const {
         return display_.selected;
     }
@@ -76,6 +81,17 @@ class CalculatorWindow final : public QMainWindow {
     QString source_;
     bool test_mode_ = false;
     Screen* screen_ = nullptr;
+    Screen* dock_screen_ = nullptr;
+    QDockWidget* lcd_dock_ = nullptr;
+    bool split_display_ = false;
+    QAction* split_action_ = nullptr;
+    QListWidget* recent_list_ = nullptr;
+    QLabel* welcome_empty_ = nullptr;
+    HostBindings bindings_ = default_host_bindings();
+    void edit_bindings();
+    void rom_wizard();
+    void retranslate();
+    void refresh_recent_list();
     QStackedWidget* pages_ = nullptr;
     QWidget* calculator_ = nullptr;
     QScrollArea* calculator_scroll_ = nullptr;
@@ -89,6 +105,14 @@ class CalculatorWindow final : public QMainWindow {
     void manage_palettes();
     void toggle_backlight();
     QLabel* model_status_ = nullptr;
+    QLabel* profile_status_ = nullptr;
+    QLabel* rom_status_ = nullptr;
+    QLabel* pc_status_ = nullptr;
+    QLabel* cycles_status_ = nullptr;
+    QLabel* speed_status_ = nullptr;
+    QString rom_digest_;
+    void update_identity();
+    void status_preferences();
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
@@ -125,6 +149,10 @@ class CalculatorWindow final : public QMainWindow {
     std::string reported_fault_;
     bool shown_running_ = false, shown_breakpoint_ = false;
     bool storage_dialog_active_ = false;
+    bool resume_after_storage_ = false;
+    QDockWidget* storage_dock_ = nullptr;
+    StoragePanel* storage_panel_ = nullptr;
+    void storage_busy(bool busy);
     std::optional<std::future<void>> import_future_;
     bool resume_after_import_ = false;
     void finish_import();

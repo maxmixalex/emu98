@@ -1,6 +1,8 @@
 #pragma once
 #include <QJsonObject>
 #include <QString>
+#include <QObject>
+#include <QVariant>
 #include <QTranslator>
 
 #include <array>
@@ -23,6 +25,25 @@ QString ui(const char* text);
 QString preferred_language();
 QString active_language();
 void save_language(const QString& code);
+bool set_ui_language(const QString& code, bool persist = true);
+void translate_object(QObject* object);
+void retranslate_children(QObject* root);
+
+template <class T> T* caption(T* object, const char* source) {
+    object->setProperty("emu98-caption", QString::fromUtf8(source));
+    translate_object(object);
+    return object;
+}
+template <class T> T* hint(T* object, const char* source) {
+    object->setProperty("emu98-hint", QString::fromUtf8(source));
+    translate_object(object);
+    return object;
+}
+template <class T> T* placeholder(T* object, const char* source) {
+    object->setProperty("emu98-placeholder", QString::fromUtf8(source));
+    translate_object(object);
+    return object;
+}
 
 // Embedded, source-keyed catalogs avoid a runtime dependency on Qt Linguist.
 class UiTranslator final : public QTranslator {

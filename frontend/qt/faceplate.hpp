@@ -17,6 +17,7 @@ class Faceplate final : public QWidget {
   public:
     explicit Faceplate(const SkinDefinition& skin, QWidget* parent = nullptr);
     void attach_lcd(QWidget* lcd);
+    void set_keypad_only(bool enabled);
     QSize sizeHint() const override;
 
   protected:
@@ -26,6 +27,7 @@ class Faceplate final : public QWidget {
   private:
     SkinDefinition skin_;
     QWidget* lcd_ = nullptr;
+    bool keypad_only_ = false;
     std::vector<std::pair<QPushButton*, QRect>> buttons_;
     QRectF drawing_area() const;
     void position_children();

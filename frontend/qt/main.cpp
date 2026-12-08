@@ -21,7 +21,8 @@
 #include <QUuid>
 #include <QLocale>
 #include <QVariant>
-#include <QTableWidget>
+#include <QTreeWidget>
+#include <QDockWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -91,13 +92,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    window.select_skin(QString::fromLatin1(graphite_skin_path));
-    verify_keys();
-    window.select_skin(QString::fromLatin1(light_skin_path));
-    verify_keys();
     window.select_lcd_palette(QStringLiteral("skin"));
-    const auto light = load_skin(QString::fromLatin1(light_skin_path));
-    require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? light.lcd_on : light.lcd_off),
+    require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? sd.lcd_on : sd.lcd_off),
             "LCD palette after skin switch");
     QFile file(QString::fromLatin1(default_skin_path));
     require(file.open(QIODevice::ReadOnly), "Embedded skin resource");
@@ -280,6 +276,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     if (private_rom.isEmpty()) {
         preference_test();
         language_test(app);
+        CalculatorWindow welcome(std::unique_ptr<Machine>{}, {}, true);
+        welcome.show();
+        app.processEvents();
+        const auto welcome_capture = qEnvironmentVariable("EMU98_QT_TEST_WELCOME_CAPTURE");
+        if (!welcome_capture.isEmpty())
+            require(welcome.grab().save(welcome_capture), "Capture welcome workspace");
+        welcome.close();
         std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
         std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
         rom[0] = 0xaf;
@@ -342,33 +345,71 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
         require(storage, "Storage action");
         bool catalog_refused = false;
+        storage->trigger();
         QTimer probe;
         QObject::connect(&probe, &QTimer::timeout, &window, [&] {
-            auto* dialog = window.findChild<QDialog*>(QStringLiteral("storage-dialog"));
-            if (!dialog)
-                return;
-            auto* close = dialog->findChild<QPushButton*>(QStringLiteral("storage-close"));
-            auto* status = dialog->findChild<QLabel*>(QStringLiteral("storage-status"));
-            auto* table = dialog->findChild<QTableWidget*>(QStringLiteral("storage-table"));
-            if (close && close->isEnabled() && status && table) {
-                catalog_refused =
-                    table->rowCount() == 0 && status->text().contains(QStringLiteral("validated"));
-                close->click();
+            auto* panel = window.findChild<QWidget*>(QStringLiteral("storage-panel"));
+            auto* refresh = panel->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+            auto* status = panel->findChild<QLabel*>(QStringLiteral("storage-status"));
+            auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+            if (refresh && refresh->isEnabled() && status && tree) {
+                catalog_refused = tree->topLevelItemCount() == 0 &&
+                                  status->text().contains(QStringLiteral("validated"));
+                events.quit();
             }
         });
         probe.start(20);
-        QTimer watchdog;
-        watchdog.setSingleShot(true);
-        QObject::connect(&watchdog, &QTimer::timeout, &window, [&] {
-            if (auto* dialog = window.findChild<QDialog*>(QStringLiteral("storage-dialog")))
-                dialog->done(0);
-        });
-        watchdog.start(4000);
-        storage->trigger();
-        watchdog.stop();
+        QTimer::singleShot(4000, &events, &QEventLoop::quit);
+        events.exec();
         probe.stop();
+        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
+        require(dock && dock->isVisible(), "Non-modal storage panel");
+        dock->hide();
         require(catalog_refused && window.observation().cpu.cycles == stopped,
                 "Asynchronous storage refusal and session preservation");
+        const auto before_ui = window.test_machine([](Machine& m) { return m.status_json(); });
+        const auto raw_ui = window.observation().lcd;
+        for (const auto& language : ui_languages) {
+            const auto code = QString::fromLatin1(language.code);
+            require(set_ui_language(code, false), "Live language selection");
+            app.processEvents();
+            const auto* menu = window.findChild<QMenu*>(QStringLiteral("view-menu"));
+            require(menu && menu->title() == ui("&View"), "Live menu translation");
+            const auto* memory_button = window.findChild<QPushButton*>(QStringLiteral("memory-read"));
+            require(memory_button && memory_button->text() == ui("Read"), "Live dock translation");
+        }
+        require(set_ui_language(QStringLiteral("en"), false), "Restore English");
+        app.processEvents();
+        window.set_split_display(true);
+        app.processEvents();
+        auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+        require(lcd && lcd->isVisible(), "Separate LCD dock");
+        const auto* exe = window.findChild<QPushButton*>(QStringLiteral("key-EXE"));
+        require(exe && exe->isVisible(), "Separate keypad stays interactive");
+        const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
+        if (!split_capture.isEmpty())
+            require(window.grab().save(split_capture), "Capture separated workspace");
+        window.set_split_display(false);
+        app.processEvents();
+        require(lcd->isHidden() && window.observation().lcd == raw_ui &&
+                    window.test_machine([](Machine& m) { return m.status_json(); }) == before_ui,
+                "UI language and layout preserve guest state");
+        auto bindings = default_host_bindings();
+        require(valid_host_bindings(bindings), "Valid default host mappings");
+        bindings["EXE"] = {QStringLiteral("A")};
+        auto conflict = bindings;
+        conflict["EXIT"] = {QStringLiteral("A")};
+        require(!valid_host_bindings(conflict), "Reject duplicate host mappings");
+        QKeyEvent mapped(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
+        require(host_key(bindings, mapped) == "EXE", "Remapped key resolution");
+        window.set_host_bindings(bindings);
+        QApplication::sendEvent(&window, &mapped);
+        window.test_machine([](Machine& m) {
+            require(m.read(0xa44b0000, 2) == (1u << 10), "Remapped key reaches guest matrix");
+        });
+        QKeyEvent mapped_up(QEvent::KeyRelease, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
+        QApplication::sendEvent(&window, &mapped_up);
+        window.set_host_bindings(default_host_bindings());
     } else {
         window.advance(25'000'000);
         require(sha256(window.observation().lcd) ==
@@ -600,9 +641,8 @@ int main(int argc, char** argv) {
         const bool test = args.contains(QStringLiteral("--self-test")) ||
                           args.contains(QStringLiteral("--self-test-rom"));
         const auto language = test ? QStringLiteral("en") : preferred_language();
-        app.setProperty("emu98-language", language);
-        UiTranslator translator(language);
-        app.installTranslator(&translator);
+        if (!set_ui_language(language, false))
+            throw Fault("Unable to load UI catalog");
         if (args.size() == 2 && args[1] == "--version") {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
@@ -613,8 +653,23 @@ int main(int argc, char** argv) {
             return self_test(app, args[2]);
         if (args.size() > 2)
             throw Fault("Usage: emu98-qt [owned-flash.bin]");
-        const auto source = args.size() == 2 ? args[1] : QString{};
-        auto machine = source.isEmpty() ? nullptr : open_image(source);
+        QString source = args.size() == 2 ? args[1] : QString{};
+        std::unique_ptr<Machine> machine;
+        if (!source.isEmpty()) {
+            machine = open_image(source);
+        } else {
+            const QSettings settings;
+            if (settings.value(QStringLiteral("startup/reopen"), true).toBool()) {
+                source = settings.value(QStringLiteral("startup/last-rom")).toString();
+                try {
+                    if (!source.isEmpty())
+                        machine = open_image(source);
+                } catch (const std::exception&) {
+                    // A missing or incompatible recent backup must not prevent startup.
+                    source.clear();
+                }
+            }
+        }
         auto* window = new CalculatorWindow(std::move(machine), source);
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();

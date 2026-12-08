@@ -10,6 +10,8 @@ QT_DIR = Path(__file__).resolve().parents[1] / "frontend" / "qt"
 LANGUAGES = {"es", "de", "fr", "pt", "zh_CN", "ja"}
 STRING = r'"(?:[^"\\]|\\.)*"'
 CALL = re.compile(rf"\bui\(\s*((?:{STRING}\s*)+)\)")
+BOUND = re.compile(rf"\b(?:caption|hint|placeholder|action|submenu)\([^\n]*?,\s*({STRING})")
+SINGLE = re.compile(rf"\b(?:menu|link|add_skin)\(\s*({STRING})")
 PLACEHOLDER = re.compile(r"%\d+|%n")
 
 
@@ -17,8 +19,10 @@ class UiCatalogTests(unittest.TestCase):
     def test_coverage(self) -> None:
         sources = set()
         for source in QT_DIR.glob("*.cpp"):
-            for match in CALL.findall(source.read_text(encoding="utf-8")):
-                sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
+            text = source.read_text(encoding="utf-8")
+            for pattern in (CALL, BOUND, SINGLE):
+                for match in pattern.findall(text):
+                    sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
         self.assertGreater(len(sources), 150)
         self.assertEqual({p.stem for p in (QT_DIR / "i18n").glob("*.json")}, LANGUAGES)
         for language in sorted(LANGUAGES):

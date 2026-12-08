@@ -1,17 +1,19 @@
 #include "storage_dialog.hpp"
 #include "localization.hpp"
 
-#include <QCloseEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QTableWidget>
+#include <QStyle>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 namespace emu98::desktop {
 namespace {
@@ -29,102 +31,173 @@ bool exportable(const UsbEntry& entry) {
 }
 } // namespace
 
-StorageDialog::StorageDialog(SessionRuntime& runtime, QWidget* parent)
-    : QDialog(parent), runtime_(runtime) {
-    setObjectName(QStringLiteral("storage-dialog"));
-    setWindowTitle(ui("Storage"));
-    resize(580, 420);
+StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
+                           std::function<void()> on_import, QWidget* parent)
+    : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)) {
+    setObjectName(QStringLiteral("storage-panel"));
+    setMinimumWidth(220);
     auto* layout = new QVBoxLayout(this);
-    table_ = new QTableWidget(0, 3, this);
-    table_->setObjectName(QStringLiteral("storage-table"));
-    table_->setHorizontalHeaderLabels({ui("Folder"), ui("Name"), ui("Bytes")});
-    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    table_->verticalHeader()->hide();
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table_->setSelectionMode(QAbstractItemView::SingleSelection);
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    layout->addWidget(table_, 1);
+    layout->setContentsMargins(6, 6, 6, 6);
     auto* bar = new QHBoxLayout;
+    refresh_ = caption(new QPushButton(this), "Refresh");
+    refresh_->setObjectName(QStringLiteral("storage-refresh"));
+    refresh_->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    import_ = caption(new QPushButton(this), "Import…");
+    import_->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    export_ = caption(new QPushButton(this), "Export…");
+    export_->setObjectName(QStringLiteral("storage-export"));
+    export_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    hint(export_, "Export a supported guest 8.3 file to a new local file");
+    bar->addWidget(refresh_);
+    bar->addWidget(import_);
+    bar->addWidget(export_);
+    bar->addStretch();
+    layout->addLayout(bar);
+    tree_ = new QTreeWidget(this);
+    tree_->setObjectName(QStringLiteral("storage-tree"));
+    tree_->setColumnCount(2);
+    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    tree_->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree_->setAlternatingRowColors(true);
+    layout->addWidget(tree_, 1);
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("storage-status"));
     status_->setWordWrap(true);
-    refresh_ = new QPushButton(ui("Refresh"), this);
-    refresh_->setObjectName(QStringLiteral("storage-refresh"));
-    export_ = new QPushButton(ui("Export…"), this);
-    export_->setObjectName(QStringLiteral("storage-export"));
-    export_->setToolTip(ui("Export a supported guest 8.3 file to a new local file"));
-    close_ = new QPushButton(ui("Close"), this);
-    close_->setObjectName(QStringLiteral("storage-close"));
-    bar->addWidget(status_, 1);
-    bar->addWidget(refresh_);
-    bar->addWidget(export_);
-    bar->addWidget(close_);
-    layout->addLayout(bar);
+    status_->setTextFormat(Qt::PlainText);
+    layout->addWidget(status_);
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
-    connect(close_, &QPushButton::clicked, this, [this] { reject(); });
-    connect(table_, &QTableWidget::itemSelectionChanged, this, [this] { update_controls(); });
+    connect(import_, &QPushButton::clicked, this, [callback = std::move(on_import)] { callback(); });
+    connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start(20);
-    reload();
+    retranslate();
+    update_controls();
 }
 
-bool StorageDialog::busy() const {
+void StoragePanel::retranslate() {
+    retranslate_children(this);
+    tree_->setHeaderLabels({ui("Name"), ui("Bytes")});
+    if (tree_->topLevelItemCount())
+        tree_->topLevelItem(0)->setText(0, ui("Storage memory"));
+    if (!busy() && !catalog_valid_ && entries_.empty())
+        status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+    else if (catalog_valid_ && !busy())
+        status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+}
+
+void StoragePanel::set_loaded(bool loaded) {
+    loaded_ = loaded;
+    if (!loaded_)
+        invalidate();
+    update_controls();
+}
+
+void StoragePanel::set_available(bool available) {
+    available_ = available;
+    update_controls();
+}
+
+void StoragePanel::invalidate() {
+    if (busy())
+        return;
+    catalog_valid_ = false;
+    entries_.clear();
+    tree_->clear();
+    status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+    update_controls();
+}
+
+bool StoragePanel::busy() const {
     return catalog_.has_value() || export_task_.has_value();
 }
 
-void StorageDialog::update_controls() {
-    const auto row = table_->currentRow();
-    refresh_->setEnabled(!busy());
-    close_->setEnabled(!busy());
-    table_->setEnabled(!busy());
-    export_->setEnabled(!busy() && row >= 0 && std::size_t(row) < entries_.size() &&
-                        exportable(entries_[std::size_t(row)]));
+std::optional<std::size_t> StoragePanel::selected() const {
+    if (auto* item = tree_->currentItem()) {
+        bool ok = false;
+        const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
+        if (ok && index < entries_.size())
+            return std::size_t(index);
+    }
+    return std::nullopt;
 }
 
-void StorageDialog::reload() {
-    if (busy())
+void StoragePanel::update_controls() {
+    const auto row = selected();
+    const bool available = loaded_ && available_ && !busy();
+    refresh_->setEnabled(available);
+    import_->setEnabled(available);
+    tree_->setEnabled(available);
+    export_->setEnabled(available && row && exportable(entries_[*row]));
+}
+
+void StoragePanel::reload() {
+    if (busy() || !loaded_ || !available_)
         return;
-    entries_.clear();
-    table_->setRowCount(0);
+    invalidate();
+    on_busy_(true);
     try {
-        catalog_.emplace(
-            runtime_.submit([](Session& session) { return session.storage_catalog(); }));
+        catalog_.emplace(runtime_.submit([](Session& session) { return session.storage_catalog(); }));
         status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
+        on_busy_(false);
         status_->setText(QString::fromUtf8(e.what()));
     }
     update_controls();
 }
 
-void StorageDialog::export_selected() {
-    const auto row = table_->currentRow();
-    if (busy() || row < 0 || std::size_t(row) >= entries_.size())
+void StoragePanel::export_selected() {
+    const auto row = selected();
+    if (busy() || !loaded_ || !available_ || !row || !exportable(entries_[*row]))
         return;
-    const auto& entry = entries_[std::size_t(row)];
-    if (!exportable(entry))
-        return;
-    const auto path =
-        QFileDialog::getSaveFileName(this, ui("Export file"), QString::fromStdString(entry.name),
-                                     {}, nullptr, QFileDialog::DontConfirmOverwrite);
+    const auto entry = entries_[*row];
+    const auto path = QFileDialog::getSaveFileName(this, ui("Export file"),
+        QString::fromStdString(entry.name), {}, nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
     const auto guest = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+    on_busy_(true);
     try {
         output_ = path;
-        export_task_.emplace(
-            runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
+        export_task_.emplace(runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
         status_->setText(ui("Exporting…"));
     } catch (const std::exception& e) {
+        on_busy_(false);
         status_->setText(QString::fromUtf8(e.what()));
     }
     update_controls();
 }
 
-void StorageDialog::poll() {
+void StoragePanel::populate() {
+    tree_->clear();
+    auto* root = new QTreeWidgetItem(tree_, {ui("Storage memory")});
+    root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
+    std::map<QString, QTreeWidgetItem*> folders;
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        const auto& entry = entries_[i];
+        auto* parent = root;
+        QString path;
+        for (const auto& part : QString::fromStdString(entry.directory).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+            path += QLatin1Char('/') + part;
+            auto& folder = folders[path];
+            if (!folder) {
+                folder = new QTreeWidgetItem(parent, {part});
+                folder->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+            }
+            parent = folder;
+        }
+        auto* item = new QTreeWidgetItem(parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
+        item->setData(0, Qt::UserRole, qulonglong(i));
+        item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+    }
+    root->setExpanded(true);
+}
+
+void StoragePanel::poll() {
     using namespace std::chrono_literals;
+    const bool was_busy = busy();
     try {
         if (catalog_ && catalog_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*catalog_);
@@ -132,16 +205,8 @@ void StorageDialog::poll() {
             auto catalog = task.get();
             entries_ = std::move(catalog.entries);
             capacity_ = catalog.free_bytes;
-            table_->setRowCount(0);
-            table_->setRowCount(int(entries_.size()));
-            for (std::size_t i = 0; i < entries_.size(); ++i) {
-                const auto& entry = entries_[i];
-                table_->setItem(int(i), 0,
-                                new QTableWidgetItem(QString::fromStdString(entry.directory)));
-                table_->setItem(int(i), 1,
-                                new QTableWidgetItem(QString::fromStdString(entry.name)));
-                table_->setItem(int(i), 2, new QTableWidgetItem(QString::number(entry.size)));
-            }
+            catalog_valid_ = true;
+            populate();
             status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
@@ -152,8 +217,7 @@ void StorageDialog::poll() {
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
                 throw Fault(ui("Output exists or is not writable").toStdString());
             if (file.write(reinterpret_cast<const char*>(blob.data()), qint64(blob.size())) !=
-                    qint64(blob.size()) ||
-                !file.flush()) {
+                    qint64(blob.size()) || !file.flush()) {
                 file.close();
                 file.remove();
                 throw Fault(ui("Export write failed").toStdString());
@@ -163,18 +227,8 @@ void StorageDialog::poll() {
     } catch (const std::exception& e) {
         status_->setText(QString::fromUtf8(e.what()));
     }
+    if (was_busy && !busy())
+        on_busy_(false);
     update_controls();
-}
-
-void StorageDialog::reject() {
-    if (!busy())
-        QDialog::reject();
-}
-
-void StorageDialog::closeEvent(QCloseEvent* event) {
-    if (busy())
-        event->ignore();
-    else
-        QDialog::closeEvent(event);
 }
 } // namespace emu98::desktop

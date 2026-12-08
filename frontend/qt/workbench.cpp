@@ -23,6 +23,12 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QCheckBox>
+#include <QFormLayout>
+#include <QLinearGradient>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -99,46 +105,6 @@ void write_new(const QString& path, std::span<const u8> bytes) {
     }
 }
 
-std::string key_for(QKeyEvent& event) {
-    switch (event.key()) {
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-        return "EXE";
-    case Qt::Key_Escape:
-        return "EXIT";
-    case Qt::Key_Backspace:
-    case Qt::Key_Delete:
-        return "DEL";
-    case Qt::Key_Home:
-        return "MENU";
-    case Qt::Key_End:
-        return "AC/ON";
-    case Qt::Key_Left:
-        return "LEFT";
-    case Qt::Key_Right:
-        return "RIGHT";
-    case Qt::Key_Up:
-        return "UP";
-    case Qt::Key_Down:
-        return "DOWN";
-    case Qt::Key_F7:
-        return "SHIFT";
-    case Qt::Key_F8:
-        return "ALPHA";
-    case Qt::Key_F9:
-        return "OPTN";
-    default:
-        break;
-    }
-    if (event.key() >= Qt::Key_F1 && event.key() <= Qt::Key_F6)
-        return "F" + std::to_string(event.key() - Qt::Key_F1 + 1);
-    const auto text = event.text().toLatin1();
-    if (text.size() == 1 &&
-        std::string_view("0123456789.+-*/^(),").find(text[0]) != std::string_view::npos)
-        return std::string(1, text[0]);
-    return {};
-}
-
 QPlainTextEdit* readout(QWidget* parent, const QString& name) {
     auto* widget = new QPlainTextEdit(parent);
     widget->setObjectName(name);
@@ -212,7 +178,7 @@ class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32),
-          lit_image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on), lcd_off_(skin.lcd_off),
+          lit_image_(128, 64, QImage::Format_ARGB32_Premultiplied), lcd_on_(skin.lcd_on), lcd_off_(skin.lcd_off),
           lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -248,11 +214,26 @@ class Screen final : public QWidget {
         const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
                            size);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        painter.drawImage(target, backlit_ ? lit_image_ : image_);
-        if (backlit_) {
-            painter.setPen(QPen(QColor(152, 207, 255, 160), 1));
-            painter.drawRect(target.adjusted(0, 0, -1, -1));
+        if (!backlit_) {
+            painter.drawImage(target, image_);
+            return;
         }
+        // Draw the illumination at display resolution, not at the 128x64 pixel grid.
+        QLinearGradient light(target.topLeft(), target.bottomLeft());
+        light.setColorAt(0, QColor(lcd_off_).darker(112));
+        light.setColorAt(0.18, QColor(lcd_off_).lighter(109));
+        light.setColorAt(0.72, QColor(lcd_off_).lighter(116));
+        light.setColorAt(1, QColor(lcd_off_).darker(109));
+        painter.fillRect(target, light);
+        QRadialGradient glow(QPointF(target.center()), target.width() * 0.62);
+        glow.setColorAt(0, QColor(220, 246, 255, 65));
+        glow.setColorAt(0.7, QColor(220, 246, 255, 16));
+        glow.setColorAt(1, QColor(14, 54, 100, 35));
+        painter.fillRect(target, glow);
+        painter.drawImage(target, lit_image_);
+        painter.setPen(QColor(35, 81, 128, 80));
+        painter.drawLine(target.topLeft(), target.topRight());
+        painter.drawLine(target.topLeft(), target.bottomLeft());
     }
 
   private:
@@ -264,14 +245,8 @@ class Screen final : public QWidget {
     bool physical_ = false;
 
     void redraw() {
-        if (backlit_) {
-            QPainter glow(&lit_image_);
-            QRadialGradient gradient(QPointF(64, 28), 76);
-            gradient.setColorAt(0, QColor(lcd_off_).lighter(119));
-            gradient.setColorAt(0.65, QColor(lcd_off_));
-            gradient.setColorAt(1, QColor(lcd_off_).darker(114));
-            glow.fillRect(lit_image_.rect(), gradient);
-        }
+        if (backlit_)
+            lit_image_.fill(Qt::transparent);
         for (int y = 0; y < 64; ++y)
             for (int x = 0; x < 128; ++x) {
                 const bool pixel =
@@ -295,6 +270,10 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     build_calculator();
     build_actions();
     build_docks();
+    update_identity();
+    if (!test_mode_ && QFileInfo(source_).isFile())
+        remember_path(source_);
+    refresh_recent_list();
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
     focus_connection_ =
@@ -310,6 +289,8 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     update_actions();
     if (observation().loaded)
         note(ui("ROM opened."));
+    else
+        refresh();
 }
 
 CalculatorWindow::~CalculatorWindow() {
@@ -323,17 +304,48 @@ void CalculatorWindow::build_calculator() {
     auto* welcome = new QWidget(pages_);
     auto* welcome_layout = new QVBoxLayout(welcome);
     welcome_layout->setContentsMargins(28, 28, 28, 28);
-    auto* title = new QLabel(ui("Emu98"), welcome);
+    welcome_layout->setSpacing(12);
+    auto* title = caption(new QLabel(welcome), "Welcome");
     auto font = title->font();
-    font.setPointSize(24);
+    font.setPointSize(18);
     font.setBold(true);
     title->setFont(font);
-    auto* open = new QPushButton(ui("Open ROM…"), welcome);
+    auto* start = caption(new QLabel(welcome), "Start");
+    auto heading = start->font();
+    heading.setBold(true);
+    start->setFont(heading);
+    const auto link = [&](const char* text, QStyle::StandardPixmap icon) {
+        auto* button = caption(new QPushButton(welcome), text);
+        button->setIcon(style()->standardIcon(icon));
+        button->setFlat(true);
+        button->setStyleSheet(QStringLiteral("text-align: left; padding: 7px;"));
+        welcome_layout->addWidget(button);
+        return button;
+    };
+    welcome_layout->addWidget(title);
+    welcome_layout->addSpacing(12);
+    welcome_layout->addWidget(start);
+    auto* open = link("Open ROM…", QStyle::SP_DialogOpenButton);
     open->setObjectName(QStringLiteral("welcome-open"));
     connect(open, &QPushButton::clicked, this, [this] { choose_open(); });
-    welcome_layout->addStretch();
-    welcome_layout->addWidget(title);
-    welcome_layout->addWidget(open);
+    auto* wizard = link("ROM wizard…", QStyle::SP_FileDialogContentsView);
+    connect(wizard, &QPushButton::clicked, this, [this] { rom_wizard(); });
+    auto* recent = caption(new QLabel(welcome), "Recent ROMs");
+    recent->setFont(heading);
+    welcome_layout->addSpacing(10);
+    welcome_layout->addWidget(recent);
+    recent_list_ = new QListWidget(welcome);
+    recent_list_->setObjectName(QStringLiteral("welcome-recent"));
+    recent_list_->setFrameShape(QFrame::NoFrame);
+    recent_list_->setAlternatingRowColors(true);
+    recent_list_->setMinimumHeight(120);
+    recent_list_->setMaximumHeight(240);
+    connect(recent_list_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+        load_path(item->data(Qt::UserRole).toString());
+    });
+    welcome_layout->addWidget(recent_list_);
+    welcome_empty_ = caption(new QLabel(welcome), "No recent backups");
+    welcome_layout->addWidget(welcome_empty_);
     welcome_layout->addStretch();
     pages_->addWidget(welcome);
 
@@ -427,11 +439,63 @@ void CalculatorWindow::select_skin(const QString& path) {
     screen_ = screen;
     calculator_scroll_->setWidget(replacement);
     skin_path_ = path;
+    if (lcd_dock_) {
+        auto* previous = dock_screen_;
+        dock_screen_ = new Screen(skin, lcd_dock_);
+        lcd_dock_->setWidget(dock_screen_);
+        if (previous)
+            previous->deleteLater();
+        dock_screen_->set_palette(display_.current());
+        dock_screen_->present(observed.lcd);
+        set_split_display(split_display_);
+    }
     calculator_->setFocus(Qt::OtherFocusReason);
+}
+
+void CalculatorWindow::set_split_display(bool enabled) {
+    if (!lcd_dock_ || !dock_screen_ || storage_dialog_active_ || import_future_)
+        return;
+    release_inputs();
+    split_display_ = enabled;
+    if (auto* face = calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))) {
+        if (auto* physical = dynamic_cast<Faceplate*>(face))
+            physical->set_keypad_only(enabled);
+    }
+    screen_->setVisible(!enabled);
+    lcd_dock_->setVisible(enabled && observation().loaded);
+    if (split_action_) {
+        const QSignalBlocker block(split_action_);
+        split_action_->setChecked(enabled);
+    }
+    dock_screen_->present(observation().lcd);
+}
+
+void CalculatorWindow::set_host_bindings(HostBindings bindings) {
+    if (!valid_host_bindings(bindings))
+        throw Fault("Invalid host bindings");
+    release_inputs();
+    bindings_ = std::move(bindings);
+}
+
+void CalculatorWindow::edit_bindings() {
+    auto staged = bindings_;
+    release_inputs();
+    if (!edit_host_bindings(this, staged))
+        return;
+    set_host_bindings(std::move(staged));
+    if (!test_mode_) {
+        save_host_bindings(bindings_);
+        for (auto* widget : QApplication::topLevelWidgets())
+            if (auto* window = dynamic_cast<CalculatorWindow*>(widget); window && window != this &&
+                !window->test_mode_ && !window->import_future_ && !window->storage_dialog_active_)
+                window->set_host_bindings(bindings_);
+    }
 }
 
 void CalculatorWindow::apply_lcd_palette() {
     screen_->set_palette(display_.current());
+    if (dock_screen_)
+        dock_screen_->set_palette(display_.current());
     if (backlight_action_)
         backlight_action_->setChecked(display_.selected == QStringLiteral("blue"));
 }
@@ -500,64 +564,62 @@ void CalculatorWindow::choose_skin() {
 }
 
 void CalculatorWindow::build_actions() {
-    auto* toolbar = addToolBar(ui("Emulation"));
+    const auto menu = [this](const char* name) { return caption(menuBar()->addMenu(QString{}), name); };
+    const auto submenu = [](QMenu* parent, const char* name) {
+        return caption(parent->addMenu(QString{}), name);
+    };
+    const auto action = [this](QMenu* parent, const char* name, auto callback) {
+        return caption(parent->addAction(QString{}, this, callback), name);
+    };
+    const auto icon = [this](QAction* item, QStyle::StandardPixmap pixmap) {
+        item->setIcon(style()->standardIcon(pixmap));
+        return item;
+    };
+    auto* toolbar = caption(addToolBar(QString{}), "Emulation");
     toolbar->setObjectName(QStringLiteral("emulation-toolbar"));
     toolbar->setMovable(false);
-    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    auto* file = menuBar()->addMenu(ui("&File"));
-    auto* open = file->addAction(ui("&Open ROM…"), this, [this] { choose_open(); });
+    toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    auto* file = menu("&File");
+    auto* open = icon(action(file, "&Open ROM…", [this] { choose_open(); }), QStyle::SP_DialogOpenButton);
     open->setShortcut(QKeySequence::Open);
-    open->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
     toolbar->addAction(open);
-    file->addAction(ui("New &window"), this, [this] { new_window(false); })
-        ->setShortcut(QKeySequence::New);
-    duplicate_action_ = file->addAction(ui("Duplicate flash"), this, [this] { new_window(true); });
-    recent_menu_ = file->addMenu(ui("Recent ROMs"));
+    icon(action(file, "ROM wizard…", [this] { rom_wizard(); }), QStyle::SP_FileDialogContentsView);
+    action(file, "New &window", [this] { new_window(false); })->setShortcut(QKeySequence::New);
+    recent_menu_ = submenu(file, "Recent ROMs");
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
     file->addSeparator();
-    state_save_action_ = file->addAction(ui("Save &state…"), this, [this] { save_state(); });
-    state_save_action_->setShortcut(QKeySequence::Save);
-    state_save_action_->setObjectName(QStringLiteral("state-save"));
-    state_load_action_ = file->addAction(ui("&Load state…"), this, [this] { load_state(); });
-    state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
-    state_load_action_->setObjectName(QStringLiteral("state-load"));
-    state_fork_action_ = file->addAction(ui("Fork state"), this, [this] { fork_window(); });
-    state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
-    state_fork_action_->setObjectName(QStringLiteral("state-fork"));
-    file->addSeparator();
-    storage_action_ = file->addAction(ui("Storage…"), this, [this] { browse_storage(); });
-    storage_action_->setObjectName(QStringLiteral("storage-action"));
-    import_action_ = file->addAction(ui("&Import files…"), this, [this] { import_files(); });
-    import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
-    save_action_ = file->addAction(ui("Export &flash…"), this, [this] { save_flash(); });
+    save_action_ = icon(action(file, "Export &flash…", [this] { save_flash(); }), QStyle::SP_DialogSaveButton);
     save_action_->setShortcut(QKeySequence::SaveAs);
-    screenshot_action_ = file->addAction(ui("Save &screenshot…"), this, [this] { save_screen(); });
-    copy_action_ = file->addAction(ui("Copy LCD to clipboard"), this,
-                                   [this] { QApplication::clipboard()->setImage(rendered()); });
-    copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
     file->addSeparator();
-    file->addAction(ui("&Close window"), this, [this] { close(); })
+    icon(action(file, "&Close window", [this] { close(); }), QStyle::SP_DialogCloseButton)
         ->setShortcut(QKeySequence::Close);
 
-    auto* emulation = menuBar()->addMenu(ui("&Emulation"));
-    run_action_ =
-        emulation->addAction(ui("Run"), this, [this] { set_running(!observation().running); });
+    auto* emulation = menu("&Emulation");
+    run_action_ = action(emulation, "Run", [this] { set_running(!observation().running); });
     run_action_->setObjectName(QStringLiteral("run-action"));
     run_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
-    step_action_ = emulation->addAction(ui("Step"), this, [this] { step_once(); });
+    step_action_ = icon(action(emulation, "Step", [this] { step_once(); }), QStyle::SP_MediaSkipForward);
     step_action_->setObjectName(QStringLiteral("step-action"));
-    step_action_->setToolTip(
-        ui("One scheduler-cycle budget; delayed branches can execute a slot."));
+    hint(step_action_, "One scheduler-cycle budget; delayed branches can execute a slot.");
     step_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
-    reset_action_ = emulation->addAction(ui("Reset"), this, [this] { restart(); });
+    reset_action_ = icon(action(emulation, "Reset", [this] { restart(); }), QStyle::SP_BrowserReload);
     reset_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
-    reset_action_->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-    step_action_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
-    release_keys_action_ = emulation->addAction(ui("Release keys"), this, [this] {
+    release_keys_action_ = action(emulation, "Release keys", [this] {
         release_inputs();
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
         refresh();
     });
+    emulation->addSeparator();
+    state_save_action_ = icon(action(emulation, "Save &state…", [this] { save_state(); }), QStyle::SP_DialogSaveButton);
+    state_save_action_->setShortcut(QKeySequence::Save);
+    state_save_action_->setObjectName(QStringLiteral("state-save"));
+    state_load_action_ = icon(action(emulation, "&Load state…", [this] { load_state(); }), QStyle::SP_DialogOpenButton);
+    state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
+    state_load_action_->setObjectName(QStringLiteral("state-load"));
+    state_fork_action_ = action(emulation, "Fork state", [this] { fork_window(); });
+    state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
+    state_fork_action_->setObjectName(QStringLiteral("state-fork"));
+    duplicate_action_ = action(emulation, "Duplicate flash", [this] { new_window(true); });
     toolbar->addSeparator();
     toolbar->addAction(run_action_);
     toolbar->addAction(step_action_);
@@ -568,41 +630,30 @@ void CalculatorWindow::build_actions() {
     for (int percent : {25, 50, 100, 200, 400})
         speed_->addItem(QStringLiteral("%1%").arg(percent), percent);
     speed_->setCurrentIndex(2);
-    speed_->setToolTip(ui("Target model-clock speed (host performance may limit it)"));
+    hint(speed_, "Target model-clock speed (host performance may limit it)");
     toolbar->addWidget(speed_);
     connect(speed_, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (!import_future_)
+        if (!import_future_ && !storage_dialog_active_)
             runtime_.set_speed(speed_->currentData().toUInt());
     });
-    auto* view = menuBar()->addMenu(ui("&View"));
+
+    auto* view = menu("&View");
     view->setObjectName(QStringLiteral("view-menu"));
-    display_menu_ = view->addMenu(ui("LCD colors"));
+    split_action_ = action(view, "Separate LCD and keypad", [this] {
+        set_split_display(split_action_->isChecked());
+    });
+    split_action_->setObjectName(QStringLiteral("split-display"));
+    split_action_->setCheckable(true);
+    display_menu_ = submenu(view, "LCD colors");
     display_menu_->setObjectName(QStringLiteral("lcd-colors-menu"));
     connect(display_menu_, &QMenu::aboutToShow, this, [this] { rebuild_display_menu(); });
-    backlight_action_ = view->addAction(ui("Backlight"), this, [this] { toggle_backlight(); });
+    backlight_action_ = action(view, "Backlight", [this] { toggle_backlight(); });
     backlight_action_->setObjectName(QStringLiteral("backlight-action"));
     backlight_action_->setCheckable(true);
-    backlight_action_->setToolTip(ui("Toggle blue backlight (SHIFT, then OPTN)"));
-    auto* languages = view->addMenu(ui("Language"));
-    auto* language_group = new QActionGroup(languages);
-    language_group->setExclusive(true);
-    for (const auto& language : ui_languages) {
-        const auto code = QString::fromLatin1(language.code);
-        auto* action = languages->addAction(QString::fromUtf8(language.name));
-        action->setCheckable(true);
-        language_group->addAction(action);
-        action->setChecked(code == active_language());
-        connect(action, &QAction::triggered, this, [this, code] {
-            save_language(code);
-            if (code != active_language())
-                QMessageBox::information(
-                    this, ui("Language"),
-                    ui("The interface language changes after restarting Emu98."));
-        });
-    }
-    auto* skins = view->addMenu(ui("Skin"));
-    const auto add_skin = [&](const QString& label, const char* path) {
-        skins->addAction(label, this, [this, path] {
+    hint(backlight_action_, "Toggle blue backlight (SHIFT, then OPTN)");
+    auto* skins = submenu(view, "Skin");
+    const auto add_skin = [&](const char* label, const char* path) {
+        action(skins, label, [this, path] {
             try {
                 select_skin(QString::fromLatin1(path));
             } catch (const std::exception& error) {
@@ -610,43 +661,102 @@ void CalculatorWindow::build_actions() {
             }
         });
     };
-    add_skin(ui("fx-9860GII"), default_skin_path);
-    add_skin(ui("fx-9860GII SD"), sd_skin_path);
-    add_skin(ui("Graphite (grid)"), graphite_skin_path);
-    add_skin(ui("Light (grid)"), light_skin_path);
-    skins->addAction(ui("Open skin…"), this, [this] { choose_skin(); });
+    add_skin("fx-9860GII", default_skin_path);
+    add_skin("fx-9860GII SD", sd_skin_path);
+    action(skins, "Open skin…", [this] { choose_skin(); });
     view->addSeparator();
-    view->addAction(ui("Calculator only"), this, [this] {
-        registers_dock_->hide();
-        memory_dock_->hide();
-        log_dock_->hide();
-        disassembly_dock_->hide();
+    action(view, "Calculator only", [this] {
+        set_split_display(false);
+        for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_, storage_dock_})
+            dock->hide();
         resize(420, 760);
     });
-    view->addAction(ui("Developer workspace"), this, [this] { developer_layout(); });
-    auto* help = menuBar()->addMenu(ui("&Help"));
-    help->addAction(ui("Keyboard shortcuts"), this, [this] {
-        QMessageBox::information(this, ui("Keyboard shortcuts"),
-                                 ui("F1–F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\n"
-                                    "Home: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\n"
-                                    "Delete/Backspace: DEL • arrows: navigation\n"
-                                    "Digits and operators: calculator keys\n"
-                                    "Ctrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\n"
-                                    "SHIFT, then OPTN: toggle simulated backlight.\nHost keys and "
-                                    "mouse keys can be held or combined."));
+    action(view, "Developer workspace", [this] { developer_layout(); });
+
+    auto* tools = menu("&Tools");
+    screenshot_action_ = icon(action(tools, "Save &screenshot…", [this] { save_screen(); }), QStyle::SP_DialogSaveButton);
+    copy_action_ = action(tools, "Copy LCD to clipboard", [this] { QApplication::clipboard()->setImage(rendered()); });
+    copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+    tools->addSeparator();
+    storage_action_ = icon(action(tools, "Storage", [this] { browse_storage(); }), QStyle::SP_DirIcon);
+    storage_action_->setObjectName(QStringLiteral("storage-action"));
+    import_action_ = icon(action(tools, "&Import files…", [this] { import_files(); }), QStyle::SP_DialogOpenButton);
+    import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+
+    auto* settings = menu("&Settings");
+    auto* languages = submenu(settings, "Language");
+    auto* group = new QActionGroup(languages);
+    group->setExclusive(true);
+    for (const auto& language : ui_languages) {
+        const auto code = QString::fromLatin1(language.code);
+        auto* choice = languages->addAction(QString::fromUtf8(language.name));
+        choice->setCheckable(true);
+        choice->setData(code);
+        choice->setObjectName(QStringLiteral("language-") + code);
+        group->addAction(choice);
+        choice->setChecked(code == active_language());
+        connect(choice, &QAction::triggered, this, [this, code] {
+            (void)set_ui_language(code, !test_mode_);
+        });
+    }
+    action(settings, "Keyboard shortcuts", [this] { edit_bindings(); });
+    auto* reopen = action(settings, "Reopen last ROM on startup", [this] {
+        if (!test_mode_) {
+            const auto* item = findChild<QAction*>(QStringLiteral("reopen-rom"));
+            QSettings preferences;
+            preferences.setValue(QStringLiteral("startup/reopen"), item->isChecked());
+        }
     });
-    help->addAction(ui("About Emu98"), this, [this] {
-        const auto title = ui("Emu98 %1").arg(QCoreApplication::applicationVersion());
-        QMessageBox::about(this, title,
-                           ui("Experimental SH4A full-system emulation.\n"
-                              "MIT licensed core; Qt desktop frontend."));
-    });
-    model_status_ = new QLabel(this);
-    statusBar()->addPermanentWidget(model_status_);
+    reopen->setObjectName(QStringLiteral("reopen-rom"));
+    reopen->setCheckable(true);
+    reopen->setChecked(test_mode_ || QSettings().value(QStringLiteral("startup/reopen"), true).toBool());
+    action(settings, "Status bar…", [this] { status_preferences(); });
+
+    auto* help = menu("&Help");
+    icon(action(help, "About Emu98", [this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(ui("About Emu98"));
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* title = new QLabel(QStringLiteral("Emu98 %1").arg(QCoreApplication::applicationVersion()), &dialog);
+        auto font = title->font();
+        font.setPointSize(17);
+        font.setBold(true);
+        title->setFont(font);
+        layout->addWidget(title);
+        auto* details = new QFormLayout;
+        details->addRow(ui("License"), new QLabel(QStringLiteral("MIT"), &dialog));
+        details->addRow(ui("Architecture"), new QLabel(QStringLiteral("SuperH SH4A"), &dialog));
+        details->addRow(QStringLiteral("Qt"), new QLabel(QString::fromLatin1(qVersion()), &dialog));
+        layout->addLayout(details);
+        auto* link = new QLabel(QStringLiteral("<a href=\"https://github.com/maxmixalex/emu98\">GitHub</a>"), &dialog);
+        link->setOpenExternalLinks(true);
+        layout->addWidget(link);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+        dialog.exec();
+    }), QStyle::SP_MessageBoxInformation);
+    action(help, "About Qt", [this] { QApplication::aboutQt(); });
+    const auto status = [this](const char* name) {
+        auto* label = new QLabel(this);
+        label->setObjectName(QString::fromLatin1(name));
+        label->setTextFormat(Qt::PlainText);
+        statusBar()->addPermanentWidget(label);
+        return label;
+    };
+    model_status_ = status("status-cpu");
+    profile_status_ = status("status-profile");
+    rom_status_ = status("status-rom");
+    pc_status_ = status("status-pc");
+    cycles_status_ = status("status-cycles");
+    speed_status_ = status("status-speed");
+    rom_status_->hide();
+    pc_status_->hide();
+    cycles_status_->hide();
 }
 
 void CalculatorWindow::build_docks() {
-    registers_dock_ = new QDockWidget(ui("CPU registers"), this);
+    registers_dock_ = caption(new QDockWidget(this), "CPU registers");
     registers_dock_->setObjectName(QStringLiteral("registers-dock"));
     auto* reg_page = new QWidget(registers_dock_);
     auto* reg_layout = new QVBoxLayout(reg_page);
@@ -655,11 +765,11 @@ void CalculatorWindow::build_docks() {
     auto* break_row = new QHBoxLayout;
     breakpoint_address_ = new QLineEdit(reg_page);
     breakpoint_address_->setObjectName(QStringLiteral("breakpoint-address"));
-    breakpoint_address_->setPlaceholderText(ui("Hex address"));
-    auto* set = new QPushButton(ui("Add"), reg_page);
-    set->setToolTip(ui("Add instruction breakpoint"));
+    placeholder(breakpoint_address_, "Hex address");
+    auto* set = caption(new QPushButton(reg_page), "Add");
+    hint(set, "Add instruction breakpoint");
     set->setObjectName(QStringLiteral("breakpoint-set"));
-    auto* clear = new QPushButton(ui("Clear all"), reg_page);
+    auto* clear = caption(new QPushButton(reg_page), "Clear all");
     clear->setObjectName(QStringLiteral("breakpoint-clear"));
     break_row->addWidget(breakpoint_address_);
     break_row->addWidget(set);
@@ -668,8 +778,8 @@ void CalculatorWindow::build_docks() {
     auto* list_row = new QHBoxLayout;
     breakpoint_list_ = new QComboBox(reg_page);
     breakpoint_list_->setObjectName(QStringLiteral("breakpoint-list"));
-    breakpoint_list_->setToolTip(ui("Instruction breakpoints"));
-    auto* remove = new QPushButton(ui("Remove"), reg_page);
+    hint(breakpoint_list_, "Instruction breakpoints");
+    auto* remove = caption(new QPushButton(reg_page), "Remove");
     remove->setObjectName(QStringLiteral("breakpoint-remove"));
     list_row->addWidget(breakpoint_list_, 1);
     list_row->addWidget(remove);
@@ -692,7 +802,7 @@ void CalculatorWindow::build_docks() {
     registers_dock_->setWidget(reg_page);
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
 
-    memory_dock_ = new QDockWidget(ui("Memory inspector"), this);
+    memory_dock_ = caption(new QDockWidget(this), "Memory inspector");
     memory_dock_->setObjectName(QStringLiteral("memory-dock"));
     auto* mem_page = new QWidget(memory_dock_);
     auto* mem_layout = new QVBoxLayout(mem_page);
@@ -704,18 +814,17 @@ void CalculatorWindow::build_docks() {
     memory_count_->setRange(16, 4096);
     memory_count_->setSingleStep(16);
     memory_count_->setValue(128);
-    auto* read = new QPushButton(ui("Read"), mem_page);
+    auto* read = caption(new QPushButton(mem_page), "Read");
     read->setObjectName(QStringLiteral("memory-read"));
-    auto* pc = new QPushButton(ui("PC"), mem_page);
-    row->addWidget(new QLabel(ui("Address"), mem_page));
+    auto* pc = caption(new QPushButton(mem_page), "PC");
+    row->addWidget(caption(new QLabel(mem_page), "Address"));
     row->addWidget(memory_address_);
     row->addWidget(memory_count_);
     row->addWidget(read);
     row->addWidget(pc);
     mem_layout->addLayout(row);
-    const auto memory_hint = ui("Read-only mapped array memory; no MMIO or TLB translation.");
-    read->setToolTip(memory_hint);
-    memory_address_->setToolTip(memory_hint);
+    hint(read, "Read-only mapped array memory; no MMIO or TLB translation.");
+    hint(memory_address_, "Read-only mapped array memory; no MMIO or TLB translation.");
     memory_ = readout(mem_page, QStringLiteral("memory-view"));
     mem_layout->addWidget(memory_);
     connect(read, &QPushButton::clicked, this, [this] { inspect_memory(); });
@@ -729,7 +838,7 @@ void CalculatorWindow::build_docks() {
     memory_dock_->setWidget(mem_page);
     splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
 
-    log_dock_ = new QDockWidget(ui("Session log"), this);
+    log_dock_ = caption(new QDockWidget(this), "Session log");
     log_dock_->setObjectName(QStringLiteral("log-dock"));
     log_ = readout(log_dock_, QStringLiteral("session-log"));
     log_->document()->setMaximumBlockCount(250);
@@ -737,27 +846,27 @@ void CalculatorWindow::build_docks() {
     addDockWidget(Qt::RightDockWidgetArea, log_dock_);
     tabifyDockWidget(memory_dock_, log_dock_);
 
-    disassembly_dock_ = new QDockWidget(ui("Disassembly"), this);
+    disassembly_dock_ = caption(new QDockWidget(this), "Disassembly");
     disassembly_dock_->setObjectName(QStringLiteral("disassembly-dock"));
     auto* code_page = new QWidget(disassembly_dock_);
     auto* code_layout = new QVBoxLayout(code_page);
     auto* code_row = new QHBoxLayout;
     disassembly_address_ = new QLineEdit(QStringLiteral("A0000000"), code_page);
     disassembly_address_->setObjectName(QStringLiteral("disassembly-address"));
-    disassembly_address_->setToolTip(ui("Mapped array address, hexadecimal"));
-    auto* go = new QPushButton(ui("Go"), code_page);
+    hint(disassembly_address_, "Mapped array address, hexadecimal");
+    auto* go = caption(new QPushButton(code_page), "Go");
     go->setObjectName(QStringLiteral("disassembly-go"));
-    follow_pc_ = new QPushButton(ui("PC"), code_page);
+    follow_pc_ = caption(new QPushButton(code_page), "PC");
     follow_pc_->setObjectName(QStringLiteral("disassembly-follow-pc"));
     follow_pc_->setCheckable(true);
     follow_pc_->setChecked(true);
-    follow_pc_->setToolTip(ui("Follow PC; raw mapped memory, no TLB translation"));
+    hint(follow_pc_, "Follow PC; raw mapped memory, no TLB translation");
     code_row->addWidget(disassembly_address_, 1);
     code_row->addWidget(go);
     code_row->addWidget(follow_pc_);
     code_layout->addLayout(code_row);
     disassembly_ = readout(code_page, QStringLiteral("disassembly-view"));
-    disassembly_->setToolTip(ui("> current PC, * breakpoint; unknown opcodes are .word"));
+    hint(disassembly_, "> current PC, * breakpoint; unknown opcodes are .word");
     code_layout->addWidget(disassembly_, 1);
     const auto jump = [this] {
         follow_pc_->setChecked(false);
@@ -773,8 +882,29 @@ void CalculatorWindow::build_docks() {
         if (visible)
             update_disassembly();
     });
+    lcd_dock_ = caption(new QDockWidget(this), "LCD");
+    lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
+    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
+    dock_screen_->set_palette(display_.current());
+    dock_screen_->present(observation().lcd);
+    lcd_dock_->setWidget(dock_screen_);
+    addDockWidget(Qt::RightDockWidgetArea, lcd_dock_);
+    lcd_dock_->hide();
+    connect(lcd_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (!visible && isVisible() && lcd_dock_->isHidden() && split_display_ &&
+            observation().loaded && !storage_dialog_active_ && !import_future_)
+            set_split_display(false);
+    });
+
+    storage_dock_ = caption(new QDockWidget(this), "Storage");
+    storage_dock_->setObjectName(QStringLiteral("storage-dock"));
+    storage_panel_ = new StoragePanel(runtime_, [this](bool busy) { storage_busy(busy); },
+                                      [this] { import_files(); }, storage_dock_);
+    storage_dock_->setWidget(storage_panel_);
+    addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
+    storage_dock_->hide();
     auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
-    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_}) {
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_, storage_dock_}) {
         view->addAction(dock->toggleViewAction());
         dock->hide();
     }
@@ -818,14 +948,22 @@ void CalculatorWindow::update_actions() {
     disassembly_dock_->widget()->setEnabled(loaded);
     pages_->setCurrentIndex(loaded ? 1 : 0);
     const auto name = source_.isEmpty() ? ui("Virtual calculator") : QFileInfo(source_).fileName();
-    setWindowTitle(loaded ? ui("%1 — Emu98").arg(name) : QStringLiteral("Emu98"));
-    model_status_->setText(loaded ? QString::fromLatin1(observed.profile.soc.data(),
-                                                        qsizetype(observed.profile.soc.size()))
-                                  : QString{});
-    model_status_->setToolTip(
-        loaded ? ui("Experimental model: %1")
-                     .arg(QString::fromStdString(std::string(observed.profile.id)))
-               : QString{});
+    setWindowTitle(loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98"));
+    model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc)) : QString{});
+    profile_status_->setText(loaded ? QStringLiteral("GII (SH4A)") : QString{});
+    profile_status_->setToolTip(loaded ? ui("Machine profile (candidate, not a verified retail model)") +
+                                            QStringLiteral("\n") + QString::fromStdString(std::string(observed.profile.id))
+                                      : QString{});
+    rom_status_->setText(loaded ? QStringLiteral("ROM %1").arg(rom_digest_.left(12)) : QString{});
+    rom_status_->setToolTip(rom_digest_);
+    storage_panel_->set_loaded(loaded);
+    split_action_->setEnabled(loaded);
+    lcd_dock_->setVisible(split_display_ && loaded);
+    if (!loaded) {
+        pc_status_->clear();
+        cycles_status_->clear();
+        speed_status_->clear();
+    }
 }
 
 void CalculatorWindow::set_running(bool running) {
@@ -889,13 +1027,15 @@ void CalculatorWindow::refresh() {
     run_action_->setIcon(
         style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     screen_->present(observed.lcd);
+    if (dock_screen_ && split_display_)
+        dock_screen_->present(observed.lcd);
     const QString run_state = observed.breakpoint ? ui("Breakpoint")
                               : observed.running  ? ui("Running")
                                                   : ui("Paused");
-    statusBar()->showMessage(ui("%1  |  PC %2  |  %3 cyc  |  %4%")
-                                 .arg(run_state, hex32(observed.cpu.pc))
-                                 .arg(qulonglong(observed.cpu.cycles))
-                                 .arg(observed.model_rate * 100.0, 0, 'f', 0));
+    statusBar()->showMessage(run_state);
+    pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
+    cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) + QStringLiteral(" cyc"));
+    speed_status_->setText(QStringLiteral("%1%").arg(observed.model_rate * 100.0, 0, 'f', 0));
     if (!observed.running || !inspector_clock_.isValid() || inspector_clock_.elapsed() >= 125) {
         inspector_clock_.start();
         if (registers_dock_->isVisible())
@@ -1081,7 +1221,7 @@ void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
         QMainWindow::keyPressEvent(event);
         return;
     }
-    const auto key = key_for(*event);
+    const auto key = host_key(bindings_, *event);
     if (!import_future_ && observation().loaded && !key.empty()) {
         if (!event->isAutoRepeat() && !keyboard_down_.contains(event->key())) {
             keyboard_down_.emplace(event->key(), key);
@@ -1110,6 +1250,8 @@ void CalculatorWindow::keyReleaseEvent(QKeyEvent* event) {
 bool CalculatorWindow::event(QEvent* event) {
     if (event->type() == QEvent::WindowDeactivate)
         release_inputs();
+    if (event->type() == QEvent::LanguageChange && model_status_)
+        QTimer::singleShot(0, this, [this] { retranslate(); });
     return QMainWindow::event(event);
 }
 
@@ -1125,6 +1267,124 @@ void CalculatorWindow::report_error(const QString& message) {
 
 const QImage& CalculatorWindow::rendered() const {
     return screen_->image();
+}
+
+void CalculatorWindow::retranslate() {
+    retranslate_children(this);
+    for (const auto& language : ui_languages) {
+        const auto code = QString::fromLatin1(language.code);
+        if (auto* item = findChild<QAction*>(QStringLiteral("language-") + code))
+            item->setChecked(code == active_language());
+    }
+    if (storage_panel_)
+        storage_panel_->retranslate();
+    if (!storage_dialog_active_ && !import_future_) {
+        update_actions();
+        refresh();
+    }
+}
+
+void CalculatorWindow::refresh_recent_list() {
+    if (!recent_list_)
+        return;
+    recent_list_->clear();
+    if (!test_mode_) {
+        for (const auto& path : QSettings().value(QStringLiteral("recentBackups")).toStringList()) {
+            auto* item = new QListWidgetItem(style()->standardIcon(QStyle::SP_FileIcon), QFileInfo(path).fileName(), recent_list_);
+            item->setData(Qt::UserRole, path);
+            item->setToolTip(path);
+            if (!QFileInfo(path).isFile())
+                item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+        }
+    }
+    recent_list_->setVisible(recent_list_->count() > 0);
+    welcome_empty_->setVisible(recent_list_->count() == 0);
+}
+
+void CalculatorWindow::update_identity() {
+    rom_digest_.clear();
+    if (observation().loaded)
+        rom_digest_ = QString::fromStdString(runtime_.call([](Session& session) { return session.baseline_digest(); }));
+}
+
+void CalculatorWindow::status_preferences() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(ui("Status bar…"));
+    auto* layout = new QVBoxLayout(&dialog);
+    const std::array fields{std::pair{model_status_, ui("Processor")},
+                           std::pair{profile_status_, ui("Machine profile")},
+                           std::pair{rom_status_, ui("ROM fingerprint")},
+                           std::pair{pc_status_, QStringLiteral("PC")},
+                           std::pair{cycles_status_, ui("Cycles")},
+                           std::pair{speed_status_, ui("Speed")}};
+    std::vector<QCheckBox*> choices;
+    for (const auto& [label, title] : fields) {
+        auto* check = new QCheckBox(title, &dialog);
+        check->setChecked(!label->isHidden());
+        choices.push_back(check);
+        layout->addWidget(check);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() == QDialog::Accepted) {
+        QSettings settings;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            fields[i].first->setVisible(choices[i]->isChecked());
+            if (!test_mode_)
+                settings.setValue(QStringLiteral("status/") + fields[i].first->objectName(), choices[i]->isChecked());
+        }
+    }
+}
+
+void CalculatorWindow::rom_wizard() {
+    const bool running = observation().running;
+    set_running(false);
+    QDialog dialog(this);
+    dialog.setWindowTitle(ui("ROM wizard…"));
+    dialog.resize(490, 260);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* instructions = new QLabel(ui("Select a complete 4 MiB flash backup from your own SH4A calculator."), &dialog);
+    instructions->setWordWrap(true);
+    layout->addWidget(instructions);
+    auto* choose = new QPushButton(ui("Open ROM…"), &dialog);
+    choose->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    layout->addWidget(choose);
+    auto* info = new QLabel(&dialog);
+    info->setWordWrap(true);
+    info->setTextFormat(Qt::PlainText);
+    info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(info, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Open)->setEnabled(false);
+    QString selected;
+    connect(choose, &QPushButton::clicked, &dialog, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dialog, ui("Open ROM"), {}, ui("Flash (*.bin *.BIN);;All files (*)"));
+        if (path.isEmpty())
+            return;
+        selected.clear();
+        buttons->button(QDialogButtonBox::Open)->setEnabled(false);
+        try {
+            const auto bytes = load_bytes(path, gii_sh4a.flash_bytes, true);
+            const auto identity = identify_rom(bytes);
+            info->setText(QFileInfo(path).fileName() + QStringLiteral("\n") +
+                          QString::fromStdString(std::string(identity.profile_id)) + QStringLiteral("\nSHA-256: ") +
+                          QString::fromStdString(identity.sha256) + QStringLiteral("\n") +
+                          (identity.exact_reference ? ui("Verified reference image") : ui("Candidate image; compatibility not verified")));
+            selected = path;
+            buttons->button(QDialogButtonBox::Open)->setEnabled(true);
+        } catch (const std::exception& error) {
+            info->setText(QString::fromUtf8(error.what()));
+        }
+    });
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    const bool accepted = dialog.exec() == QDialog::Accepted && !selected.isEmpty();
+    set_running(running);
+    if (accepted)
+        load_path(selected);
 }
 
 void CalculatorWindow::choose_open() {
@@ -1149,7 +1409,9 @@ void CalculatorWindow::load_path(const QString& path) {
         runtime_.call([next = std::move(next)](Session& session) mutable {
             session.replace(std::move(next));
         });
-        source_ = path;
+        source_ = QFileInfo(path).absoluteFilePath();
+        update_identity();
+        storage_panel_->invalidate();
         memory_->clear();
         breakpoint_address_->clear();
         remember_path(path);
@@ -1175,6 +1437,7 @@ void CalculatorWindow::remember_path(const QString& path) {
     while (recent.size() > 8)
         recent.removeLast();
     settings.setValue(QStringLiteral("recentBackups"), recent);
+    refresh_recent_list();
 }
 
 void CalculatorWindow::rebuild_recent() {
@@ -1193,6 +1456,7 @@ void CalculatorWindow::rebuild_recent() {
             recent_menu_->addAction(ui("Clear recent backups"), this, [this] {
                 QSettings settings;
                 settings.remove(QStringLiteral("recentBackups"));
+                refresh_recent_list();
                 rebuild_recent();
             });
             return;
@@ -1303,6 +1567,7 @@ void CalculatorWindow::load_state(const QString& selected) {
     try {
         const WaitCursor busy;
         load_state_file(path);
+        storage_panel_->invalidate();
         note(ui("State restored."));
         calculator_->setFocus(Qt::OtherFocusReason);
     } catch (const std::exception& e) {
@@ -1386,19 +1651,24 @@ void CalculatorWindow::save_screen() {
 }
 
 void CalculatorWindow::browse_storage() {
-    if (import_future_)
+    if (import_future_ || storage_dialog_active_ || !observation().loaded)
         return;
-    const bool running = observation().running;
-    set_running(false);
-    storage_dialog_active_ = true;
-    try {
-        StorageDialog dialog(runtime_, this);
-        dialog.exec();
-    } catch (const std::exception& e) {
-        note(QString::fromUtf8(e.what()));
+    storage_dock_->show();
+    storage_dock_->raise();
+    storage_panel_->reload();
+}
+
+void CalculatorWindow::storage_busy(bool busy) {
+    if (busy) {
+        resume_after_storage_ = observation().running;
+        set_running(false);
+        storage_dialog_active_ = true;
+        set_busy(true);
+    } else {
+        storage_dialog_active_ = false;
+        set_busy(false);
+        set_running(resume_after_storage_);
     }
-    storage_dialog_active_ = false;
-    set_running(running);
 }
 
 void CalculatorWindow::import_files() {
@@ -1447,8 +1717,10 @@ void CalculatorWindow::set_busy(bool busy) {
     centralWidget()->setEnabled(!busy);
     for (auto* toolbar : findChildren<QToolBar*>())
         toolbar->setEnabled(!busy);
-    for (auto* dock : {registers_dock_, memory_dock_, disassembly_dock_, log_dock_})
+    for (auto* dock : {registers_dock_, memory_dock_, disassembly_dock_, log_dock_, lcd_dock_})
         dock->setEnabled(!busy);
+    if (storage_panel_)
+        storage_panel_->set_available(!busy || storage_dialog_active_);
     if (busy)
         statusBar()->showMessage(ui("Importing…"));
     else
@@ -1466,6 +1738,7 @@ void CalculatorWindow::finish_import() {
         memory_->clear();
         breakpoint_address_->clear();
         note(ui("Files imported."));
+        storage_panel_->invalidate();
         set_running(true);
     } catch (const std::exception& e) {
         note(ui("Import refused: %1").arg(QString::fromUtf8(e.what())));
@@ -1488,6 +1761,7 @@ void CalculatorWindow::restart() {
         runtime_.call([](Session& session) { session.restart(); });
         memory_->clear();
         breakpoint_address_->clear();
+        storage_panel_->invalidate();
         note(ui("Cold restart completed."));
         set_running(running);
     } catch (const std::exception& e) {
@@ -1517,9 +1791,8 @@ void CalculatorWindow::restore_preferences() {
     const QSettings settings;
     const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
     // Upgrade the former default grid once; preserve explicitly chosen custom skins.
-    const bool legacy_default =
-        settings.value(QStringLiteral("window/skin-revision"), 1).toInt() < 2 &&
-        saved_skin == QString::fromLatin1(graphite_skin_path);
+    const bool legacy_default = saved_skin == QString::fromLatin1(graphite_skin_path) ||
+                                saved_skin == QString::fromLatin1(light_skin_path);
     if (!saved_skin.isEmpty() && !legacy_default) {
         try {
             select_skin(saved_skin);
@@ -1537,6 +1810,12 @@ void CalculatorWindow::restore_preferences() {
     display.skin_background = display_.skin_background;
     display_ = std::move(display);
     apply_lcd_palette();
+    bindings_ = load_host_bindings();
+    set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool());
+    for (auto* label : {model_status_, profile_status_, rom_status_, pc_status_, cycles_status_, speed_status_}) {
+        const bool default_visible = label == model_status_ || label == profile_status_ || label == speed_status_;
+        label->setVisible(settings.value(QStringLiteral("status/") + label->objectName(), default_visible).toBool());
+    }
 }
 
 void CalculatorWindow::store_preferences() {
@@ -1548,11 +1827,16 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
     save_display_preferences(display_, false);
     settings.setValue(QStringLiteral("window/skin"), skin_path_);
-    settings.setValue(QStringLiteral("window/skin-revision"), 2);
+    settings.setValue(QStringLiteral("window/skin-revision"), 3);
+    settings.setValue(QStringLiteral("window/split-lcd"), split_display_);
+    if (observation().loaded && QFileInfo(source_).isFile())
+        settings.setValue(QStringLiteral("startup/last-rom"), QFileInfo(source_).absoluteFilePath());
+    for (auto* label : {model_status_, profile_status_, rom_status_, pc_status_, cycles_status_, speed_status_})
+        settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());
 }
 
 void CalculatorWindow::closeEvent(QCloseEvent* event) {
-    if (import_future_) {
+    if (import_future_ || storage_dialog_active_) {
         event->ignore();
         return;
     }
