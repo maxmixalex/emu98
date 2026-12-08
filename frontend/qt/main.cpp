@@ -425,7 +425,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         mono->setChecked(true);
         require(window.rendered().pixel(0, 0) == qRgb(0, 0, 0), "Monochrome theme");
         mono->setChecked(false);
-        // Exercise a visible LCD diagnostic pattern via the emulated controller.
+        // Draw a synthetic graph through the emulated LCD controller for faceplate captures.
         // The CI capture is intentionally synthetic, never a proprietary OS screen.
         window.test_machine([](Machine& m) {
             for (unsigned y = 0; y < 64; ++y) {
@@ -433,12 +433,19 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 m.write(0xb4010000, 1, 0x80u | y);
                 m.write(0xb4010000, 1, 0);
                 m.write(0xb4000000, 1, 7);
-                for (unsigned x = 0; x < 16; ++x) {
-                    const u8 value = y == 0 || y == 63      ? u8{0xff}
-                                     : x == 0               ? u8{0x80}
-                                     : x == 15              ? u8{1}
-                                     : (y / 8 + x) % 2 == 0 ? u8{0xaa}
-                                                            : u8{0x55};
+                for (unsigned byte = 0; byte < 16; ++byte) {
+                    u8 value = 0;
+                    for (unsigned bit = 0; bit < 8; ++bit) {
+                        const int x = int(8 * byte + bit);
+                        const int py = int(y);
+                        const int dx = x - 64;
+                        const int curve = 48 - dx * dx / 96;
+                        const bool axes = py == 48 || x == 64;
+                        const bool tick = (x % 16 == 0 && py >= 47 && py <= 49) ||
+                                          (py % 8 == 0 && x >= 63 && x <= 65);
+                        if (axes || tick || py == curve)
+                            value = u8(value | (128u >> bit));
+                    }
                     m.write(0xb4010000, 1, value);
                 }
             }
