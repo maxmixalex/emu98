@@ -331,7 +331,7 @@ QSize Faceplate::sizeHint() const {
 QRectF Faceplate::drawing_area() const {
     const int top = keypad_only_ ? 230 : 0;
     const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / face_width,
-                                            qreal(height() - 16) / (face_height - top)));
+                                                       qreal(height() - 16) / (face_height - top)));
     const qreal w = face_width * scale;
     const qreal h = face_height * scale;
     return {(width() - w) / 2, (height() - (face_height - top) * scale) / 2 - top * scale, w, h};

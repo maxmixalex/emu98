@@ -69,7 +69,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     layout->addWidget(status_);
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
-    connect(import_, &QPushButton::clicked, this, [callback = std::move(on_import)] { callback(); });
+    connect(import_, &QPushButton::clicked, this,
+            [callback = std::move(on_import)] { callback(); });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
     timer_.start(20);
@@ -139,7 +140,8 @@ void StoragePanel::reload() {
     invalidate();
     on_busy_(true);
     try {
-        catalog_.emplace(runtime_.submit([](Session& session) { return session.storage_catalog(); }));
+        catalog_.emplace(
+            runtime_.submit([](Session& session) { return session.storage_catalog(); }));
         status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
         on_busy_(false);
@@ -153,15 +155,17 @@ void StoragePanel::export_selected() {
     if (busy() || !loaded_ || !available_ || !row || !exportable(entries_[*row]))
         return;
     const auto entry = entries_[*row];
-    const auto path = QFileDialog::getSaveFileName(this, ui("Export file"),
-        QString::fromStdString(entry.name), {}, nullptr, QFileDialog::DontConfirmOverwrite);
+    const auto path =
+        QFileDialog::getSaveFileName(this, ui("Export file"), QString::fromStdString(entry.name),
+                                     {}, nullptr, QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
     const auto guest = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
     on_busy_(true);
     try {
         output_ = path;
-        export_task_.emplace(runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
+        export_task_.emplace(
+            runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
         status_->setText(ui("Exporting…"));
     } catch (const std::exception& e) {
         on_busy_(false);
@@ -179,7 +183,8 @@ void StoragePanel::populate() {
         const auto& entry = entries_[i];
         auto* parent = root;
         QString path;
-        for (const auto& part : QString::fromStdString(entry.directory).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        for (const auto& part :
+             QString::fromStdString(entry.directory).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
             path += QLatin1Char('/') + part;
             auto& folder = folders[path];
             if (!folder) {
@@ -188,7 +193,8 @@ void StoragePanel::populate() {
             }
             parent = folder;
         }
-        auto* item = new QTreeWidgetItem(parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
+        auto* item = new QTreeWidgetItem(
+            parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
         item->setData(0, Qt::UserRole, qulonglong(i));
         item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
     }
@@ -217,7 +223,8 @@ void StoragePanel::poll() {
             if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
                 throw Fault(ui("Output exists or is not writable").toStdString());
             if (file.write(reinterpret_cast<const char*>(blob.data()), qint64(blob.size())) !=
-                    qint64(blob.size()) || !file.flush()) {
+                    qint64(blob.size()) ||
+                !file.flush()) {
                 file.close();
                 file.remove();
                 throw Fault(ui("Export write failed").toStdString());

@@ -375,7 +375,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             app.processEvents();
             const auto* menu = window.findChild<QMenu*>(QStringLiteral("view-menu"));
             require(menu && menu->title() == ui("&View"), "Live menu translation");
-            const auto* memory_button = window.findChild<QPushButton*>(QStringLiteral("memory-read"));
+            const auto* memory_button =
+                window.findChild<QPushButton*>(QStringLiteral("memory-read"));
             require(memory_button && memory_button->text() == ui("Read"), "Live dock translation");
         }
         require(set_ui_language(QStringLiteral("en"), false), "Restore English");

@@ -58,7 +58,7 @@ bool set_ui_language(const QString& code, bool persist) {
     if (!known_language(code) || !app)
         return false;
     auto* old = app->findChild<QTranslator*>(QStringLiteral("emu98-translator"),
-                                            Qt::FindDirectChildrenOnly);
+                                             Qt::FindDirectChildrenOnly);
     auto* next = new UiTranslator(code);
     if (code != QStringLiteral("en") && next->isEmpty()) {
         delete next;

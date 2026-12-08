@@ -29,7 +29,8 @@ HostBindings default_host_bindings() {
     HostBindings result;
     for (const auto& key : key_bindings(gii_sh4a.id))
         result.emplace(key.name, QStringList{});
-    const auto assign = [&result](const std::string& key, Qt::Key host, Qt::Key alternate = Qt::Key_unknown) {
+    const auto assign = [&result](const std::string& key, Qt::Key host,
+                                  Qt::Key alternate = Qt::Key_unknown) {
         auto& values = result.at(key);
         values.append(portable(QKeySequence(host)));
         if (alternate != Qt::Key_unknown)
@@ -64,9 +65,9 @@ bool valid_host_bindings(const HostBindings& bindings) {
             return false;
         for (const auto& value : values) {
             const auto s = sequence(value);
-            if (s.count() != 1 || s[0].key() == Qt::Key_unknown ||
-                s[0].key() == Qt::Key_Shift || s[0].key() == Qt::Key_Control ||
-                s[0].key() == Qt::Key_Alt || s[0].key() == Qt::Key_Meta ||
+            if (s.count() != 1 || s[0].key() == Qt::Key_unknown || s[0].key() == Qt::Key_Shift ||
+                s[0].key() == Qt::Key_Control || s[0].key() == Qt::Key_Alt ||
+                s[0].key() == Qt::Key_Meta ||
                 (s[0].keyboardModifiers() &
                  (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier)) ||
                 !used.insert(s[0].toCombined()).second)
@@ -141,17 +142,20 @@ bool edit_host_bindings(QWidget* parent, HostBindings& bindings) {
     }
     layout->addWidget(table);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
-                                         QDialogButtonBox::RestoreDefaults, &dialog);
+                                             QDialogButtonBox::RestoreDefaults,
+                                         &dialog);
     auto* clear = buttons->addButton(ui("Clear selected"), QDialogButtonBox::ActionRole);
     QObject::connect(clear, &QPushButton::clicked, &dialog, [table] {
-        if (auto* editor = qobject_cast<QKeySequenceEdit*>(table->cellWidget(table->currentRow(), table->currentColumn())))
+        if (auto* editor = qobject_cast<QKeySequenceEdit*>(
+                table->cellWidget(table->currentRow(), table->currentColumn())))
             editor->clear();
     });
     QObject::connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
                      &dialog, [table] {
                          const auto defaults = default_host_bindings();
                          for (int r = 0; r < table->rowCount(); ++r) {
-                             const auto values = defaults.at(table->item(r, 0)->text().toStdString());
+                             const auto values =
+                                 defaults.at(table->item(r, 0)->text().toStdString());
                              for (int col = 1; col <= 2; ++col)
                                  qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
                                      ->setKeySequence(sequence(values.value(col - 1)));
@@ -163,14 +167,16 @@ bool edit_host_bindings(QWidget* parent, HostBindings& bindings) {
         for (int r = 0; r < table->rowCount(); ++r) {
             auto& values = staged[table->item(r, 0)->text().toStdString()];
             for (int col = 1; col <= 2; ++col) {
-                const auto value = portable(qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
+                const auto value = portable(
+                    qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
                 if (!value.isEmpty())
                     values.append(value);
             }
         }
         if (!valid_host_bindings(staged)) {
             QMessageBox::warning(&dialog, ui("Keyboard shortcuts"),
-                                 ui("Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus."));
+                                 ui("Use unique single keys or Shift combinations. Ctrl, Alt and "
+                                    "Meta are reserved for menus."));
             return;
         }
         bindings = std::move(staged);
