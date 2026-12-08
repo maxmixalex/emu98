@@ -773,6 +773,12 @@ std::vector<u8> Machine::serial_drain() {
     dirty_ = true;
     return bytes;
 }
+std::vector<SerialFrame> Machine::serial_drain_frames() {
+    auto frames = serial_->drain_frames();
+    sync_serial_irq();
+    dirty_ = true;
+    return frames;
+}
 void Machine::serial_disconnect() noexcept {
     if (serial_) {
         serial_->disconnect();

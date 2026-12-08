@@ -1,6 +1,7 @@
 #include "emu98/session.hpp"
 #include "emu98/disassembly.hpp"
 #include "emu98/runtime.hpp"
+#include "emu98/host_serial.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -406,6 +407,92 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
     const auto status = [](Session& session) { return session.machine().status_json(); };
     std::cout << "{\"left\":" << left.call(status) << ",\"right\":" << right.call(status) << "}\n";
 }
+// Physical I/O is intentionally separate from deterministic replays and agents.
+void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
+    using namespace std::chrono_literals;
+    Session session(std::make_unique<Machine>(
+        load(rom), false, timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+    std::unique_ptr<HostSerialLink> link;
+    std::ifstream file;
+    std::istream* input = &std::cin;
+    if (script != "-") {
+        file.open(script);
+        if (!file)
+            throw Fault("Physical serial replay open failed");
+        input = &file;
+    }
+    constexpr std::array<std::string_view, 12> allowed{
+        "tap",           "down",  "up",   "release-all", "status",       "profile",
+        "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
+    std::string line;
+    while (std::getline(*input, line)) {
+        if (line.size() > 8192)
+            throw Fault("Physical serial replay line too long");
+        std::istringstream in(line);
+        std::string cmd, argument, extra;
+        if (!(in >> cmd) || cmd.starts_with('#'))
+            continue;
+        if (cmd == "connect-port") {
+            if (link || !(in >> std::quoted(argument)) || argument.empty() || (in >> extra))
+                throw Fault("connect-port requires an unplugged session and a port path");
+            link = std::make_unique<HostSerialLink>(session.machine(), argument);
+        } else if (cmd == "disconnect-port") {
+            if (in >> extra)
+                throw Fault("disconnect-port takes no arguments");
+            link.reset();
+        } else if (cmd == "host-status") {
+            if (in >> extra)
+                throw Fault("host-status takes no arguments");
+            if (link) {
+                const auto format = link->format();
+                const auto stats = link->stats();
+                const auto parity = format.parity == SerialParity::even   ? "even"
+                                    : format.parity == SerialParity::odd ? "odd"
+                                                                         : "none";
+                std::cout << "{\"connected\":true,\"baud\":" << format.baud
+                          << ",\"data_bits\":" << format.data_bits << ",\"stop_bits\":"
+                          << format.stop_bits << ",\"parity\":" << json_string(parity)
+                          << ",\"sent\":" << stats.sent << ",\"received\":" << stats.received
+                          << ",\"dropped\":" << stats.dropped << "}\n";
+            } else {
+                std::cout << "{\"connected\":false}\n";
+            }
+        } else if (cmd == "wait-ms") {
+            if (!(in >> argument) || (in >> extra))
+                throw Fault("wait-ms requires a millisecond count");
+            const auto duration = num(argument);
+            if (!duration || duration > 60'000)
+                throw Fault("wait-ms requires 1..60000 milliseconds");
+            const auto ips = session.machine().profile.model_ips;
+            auto next = std::chrono::steady_clock::now();
+            for (u64 tick = 0; tick < duration; ++tick) {
+                if (link)
+                    link->pump();
+                session.run(ips / 1000);
+                if (link)
+                    link->pump();
+                next += 1ms;
+                const auto now = std::chrono::steady_clock::now();
+                if (next + 10ms < now)
+                    next = now; // Bound catch-up after a slow host operation.
+                std::this_thread::sleep_until(next);
+            }
+        } else if (cmd == "wait" && !link) {
+            if (!(in >> argument) || (in >> extra) || num(argument) > 50'000'000)
+                throw Fault("Unplugged wait requires a bounded cycle count");
+            session.run(num(argument));
+        } else if (std::ranges::find(allowed, cmd) != allowed.end() &&
+                   !(link && (cmd == "flash-save" || cmd == "storage-list" ||
+                              cmd == "storage-export"))) {
+            command(session, line);
+        } else {
+            throw Fault("Unsupported physical serial command or disconnect required");
+        }
+        std::cout.flush();
+    }
+    link.reset();
+    std::cout << session.machine().status_json() << '\n';
+}
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
@@ -505,6 +592,13 @@ int main(int argc, char** argv) {
             serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
             return 0;
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "--serial-host") {
+            if ((argc != 5 && argc != 6) || std::string_view(argv[3]) != "--replay" ||
+                (argc == 6 && std::string_view(argv[5]) != "--nor-compat"))
+                throw Fault("usage: emu98-cli --serial-host ROM --replay FILE|- [--nor-compat]");
+            serial_host_session(argv[2], argv[4], argc == 5);
+            return 0;
+        }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
@@ -512,6 +606,7 @@ int main(int argc, char** argv) {
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
                          "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
+                         "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
                          "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
                          "serial-tx | serial-status\n";

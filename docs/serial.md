@@ -1,7 +1,7 @@
 # Experimental SH7305 three-pin serial transport
 
-This is an experimental SB-62 byte transport, not a physical cable bridge or a
-fully supported physical cable feature. SCIF0 is always present in the SH4A machine.
+This is an experimental SB-62 byte transport. The physical COM/TTY backend is
+available through a separate real-time CLI; physical hardware is not yet validated. SCIF0 is always present in the SH4A machine.
 External transports can be plugged and unplugged without rebooting. The guest controls the
 SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
 
@@ -24,8 +24,7 @@ scheduling in machine cycles, a short-packet receive timeout, FIFO threshold
 flags, reset, loopback, receive overrun and combined level-triggered IRQ.
 Input and completed output queues are limited to 65536 bytes. It does not
 model electrical levels, cable noise, parity/framing errors, exact shift
-register timing, GPIO transceiver power, hardware flow control, DMA, or a
-physical port. It is not cycle-accurate. Synchronous modes are rejected.
+register timing, GPIO transceiver power, hardware flow control, or DMA. It is not cycle-accurate. Synchronous modes are rejected.
 
 ## CLI research interface
 
@@ -110,7 +109,39 @@ Queued owner commands take precedence over paced pair slices, including on hosts
 where an execution slice overruns its wall-clock budget. The paired worker
 waits without holding execution locks, preserving command and pause responsiveness.
 
-Physical COM/TTY transport, Main Memory transfer, and arbitrary
-firmware combinations remain unverified or unimplemented. Do not connect a raw RS-232 level adapter directly to a
-calculator's three-pin jack. The virtual cable does not model mismatched serial
-framing or line voltage. Direct FAT mounting is outside project scope.
+## Physical COM/TTY transport (experimental CLI)
+
+```sh
+emu98-cli --serial-host owned.bin --replay - --nor-compat
+```
+
+Boot and navigate the guest using the usual `wait N` and `tap KEY` commands.
+`connect-port "COM4"` on Windows or `connect-port "/dev/ttyUSB0"` on Linux
+attaches a host serial port at the current instruction boundary without rebooting.
+On macOS select the appropriate `/dev/cu.*` device. While connected, use
+`wait-ms N` (1–60000) to advance guest time and service the physical port. It
+paces execution at the reference model rate, but can run slower on a busy host.
+`host-status` reports the applied baud, data bits, parity, stop bits and byte
+counts. `disconnect-port` discards external queues, closes the port, restores
+its previous settings, and leaves the guest SCIF state intact. Ordinary cycle
+waits and storage listing/export are available again after disconnecting. The deterministic Agent API
+and virtual cable replay are unchanged.
+
+The native port is exclusive; it uses bounded I/O and changes settings only
+when old-format output has been submitted and the host output queue is empty.
+Each transmitted byte carries its SCIF format at completion. No P7 packets or
+responses are synthesized. Windows COM errors and POSIX unplug/error events
+are reported; parity/framing error reporting depends on the host driver. A
+physical timing mismatch can still cause a transfer to fail. Do not use a raw
+RS-232 voltage-level adapter on the calculator's three-pin jack: use a
+compatible SB-62/three-pin serial interface. The bridge does not drive modem
+control lines or model cable power, flow control, or electrical signaling.
+
+The public test covers byte framing, live attachment and data transfer via a
+POSIX pseudoterminal. An opt-in owned-ROM test runs the original LINK application
+through that same OS serial backend and verifies the 9600 8N2 -> 115200 8E1
+negotiation, checksummed device response and termination without changing the
+ROM. A PTY does not prove actual physical parity or voltage behavior. The
+Windows backend requires separate physical validation. Qt does not yet expose
+physical ports. Main Memory transfer and arbitrary firmware combinations remain
+unverified. Direct FAT mounting is outside project scope.

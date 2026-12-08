@@ -51,6 +51,7 @@ class Machine final {
     }
     void serial_inject(std::span<const u8> bytes);
     std::vector<u8> serial_drain();
+    std::vector<SerialFrame> serial_drain_frames();
     void serial_disconnect() noexcept;
     const Scif* serial() const noexcept {
         return serial_.get();

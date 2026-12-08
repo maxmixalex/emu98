@@ -12,6 +12,11 @@ u32 Scif::baud() const noexcept {
     const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
     return u32(peripheral_hz / divisor);
 }
+SerialFormat Scif::format() const noexcept {
+    const auto parity = (mode_ & 0x20) ? ((mode_ & 0x10) ? SerialParity::odd : SerialParity::even)
+                                       : SerialParity::none;
+    return {baud(), (mode_ & 0x40) ? 7u : 8u, (mode_ & 8) ? 2u : 1u, parity};
+}
 u64 Scif::frame_cycles() const noexcept {
     const unsigned bits =
         1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) + ((mode_ & 8) ? 2 : 1);
@@ -77,7 +82,7 @@ void Scif::advance(u64 now) {
             if (fifo_control_ & 1)
                 receive_byte(byte, at);
             else if (connected_)
-                outgoing_.push_back(byte);
+                outgoing_.push_back({byte, format()});
             if (tx_.size() <= tx_trigger())
                 status_ |= tdfe;
             if (tx_.empty())
@@ -100,8 +105,16 @@ void Scif::inject(std::span<const u8> bytes, u64 now) {
     incoming_.insert(incoming_.end(), bytes.begin(), bytes.end());
     arm(now);
 }
+std::vector<SerialFrame> Scif::drain_frames() {
+    std::vector<SerialFrame> frames(outgoing_.begin(), outgoing_.end());
+    outgoing_.clear();
+    return frames;
+}
 std::vector<u8> Scif::drain() {
-    std::vector<u8> bytes(outgoing_.begin(), outgoing_.end());
+    std::vector<u8> bytes;
+    bytes.reserve(outgoing_.size());
+    for (const auto& frame : outgoing_)
+        bytes.push_back(frame.byte);
     outgoing_.clear();
     return bytes;
 }

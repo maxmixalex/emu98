@@ -7,6 +7,17 @@
 #include <vector>
 
 namespace emu98 {
+enum class SerialParity { none, even, odd };
+struct SerialFormat {
+    u32 baud;
+    unsigned data_bits, stop_bits;
+    SerialParity parity;
+    bool operator==(const SerialFormat&) const = default;
+};
+struct SerialFrame {
+    u8 byte;
+    SerialFormat format;
+};
 // Experimental SH7305 SCIF0 byte transport. No host ports, electrical signals,
 // DMA or protocol emulation. Clock frequency is a calibrated reference model.
 class Scif {
@@ -25,6 +36,7 @@ class Scif {
     u64 deadline() const noexcept;
     u64 frame_cycles() const noexcept;
     u32 baud() const noexcept;
+    SerialFormat format() const noexcept;
     bool irq() const noexcept;
     bool receiving() const noexcept {
         return (control_ & 0x10) && !(fifo_control_ & 2);
@@ -34,6 +46,7 @@ class Scif {
     }
     void inject(std::span<const u8> bytes, u64 now);
     std::vector<u8> drain();
+    std::vector<SerialFrame> drain_frames();
     // Unplug only the external wire; leave guest registers and FIFOs intact.
     void connect() noexcept {
         connected_ = true;
@@ -67,7 +80,8 @@ class Scif {
     u16 fifo_control_ = 0, line_status_ = 0;
     u8 rate_ = 0xff;
     u64 rx_deadline_ = never, tx_deadline_ = never, idle_deadline_ = never;
-    std::deque<u8> rx_, tx_, incoming_, outgoing_;
+    std::deque<u8> rx_, tx_, incoming_;
+    std::deque<SerialFrame> outgoing_;
     bool transmitting() const noexcept {
         return (control_ & 0x20) && !(fifo_control_ & 4);
     }
