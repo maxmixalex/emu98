@@ -13,17 +13,43 @@
 
 namespace emu98::desktop {
 namespace {
-void text_at(QPainter& painter, const QRectF& area, const QString& text, const QColor& ink,
-             int pixels, int alignment, bool bold = false, bool italic = false) {
-    auto font = painter.font();
-    font.setWeight(bold ? QFont::DemiBold : std::min(font.weight(), QFont::Medium));
+// Restrict font choices to the printed faceplate, not the host UI or guest LCD.
+// These are installed-font preferences; no proprietary font data is bundled.
+QFont printed_font(bool serif, bool bold, bool italic) {
+    QFont font;
+    if (serif) {
+        font.setFamilies({QStringLiteral("Tinos"), QStringLiteral("Liberation Serif"),
+                          QStringLiteral("Times New Roman"), QStringLiteral("Times")});
+        font.setStyleHint(QFont::Serif);
+    } else {
+        font.setFamilies({QStringLiteral("Arimo"), QStringLiteral("Liberation Sans"),
+                          QStringLiteral("Arial"), QStringLiteral("Helvetica")});
+        font.setStyleHint(QFont::SansSerif);
+    }
+    font.setWeight(bold ? QFont::DemiBold : QFont::Normal);
     font.setItalic(italic);
+    return font;
+}
+void text_at(QPainter& painter, const QRectF& area, const QString& text, const QColor& ink,
+             int pixels, int alignment, bool bold = false, bool italic = false, bool serif = false) {
+    auto font = printed_font(serif, bold, italic);
     font.setPixelSize(pixels);
-    while (font.pixelSize() > 5 && QFontMetrics(font).horizontalAdvance(text) > area.width())
+    font.setStretch(100);
+    // Original key legends are narrow, but digits and isolated symbols are not.
+    // Fit width before shrinking height so adjacent legends retain a common baseline.
+    if (!serif && text.size() > 1)
+        font.setStretch(92);
+    const auto available = area.width();
+    const auto measured = QFontMetricsF(font).horizontalAdvance(text);
+    if (measured > available && available > 0)
+        font.setStretch(std::clamp(int(font.stretch() * available / measured), 75, 100));
+    while (font.pixelSize() > 5 && QFontMetricsF(font).horizontalAdvance(text) > available)
         font.setPixelSize(font.pixelSize() - 1);
+    painter.save();
     painter.setFont(font);
     painter.setPen(ink);
     painter.drawText(area, alignment, text);
+    painter.restore();
 }
 
 QPainterPath key_shape(const QRectF& area, bool soft, bool refined) {
@@ -227,14 +253,8 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
 
     // The two model names are descriptive plain text, not imported logos or photographs.
     const QColor print(42, 44, 45);
-    painter.save();
-    auto model_font = painter.font();
-    model_font.setStyleHint(QFont::Serif);
-    model_font.setFamily(QStringLiteral("serif"));
-    painter.setFont(model_font);
     text_at(painter, QRectF(160, 18, 122, 17), skin.model, print, 12,
-            Qt::AlignRight | Qt::AlignVCenter, false, true);
-    painter.restore();
+            Qt::AlignRight | Qt::AlignVCenter, false, true, true);
 
     QLinearGradient panel(0, 45, 0, 377);
     panel.setColorAt(0, skin.panel.lighter(120));

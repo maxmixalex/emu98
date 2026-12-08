@@ -18,8 +18,8 @@ The model intentionally rejects multiple simultaneous valid hits (undefined by
 the hardware specification). Uninitialized tags are modeled deterministically
 as non-matching; loaded invalid tags remain observable after a flush. Indexed
 entries can be inspected/set by the component API. The P4 memory-mapped array
-interface, CPU fault entry, cache, silicon-specific errata and MMU pipeline
-hazards are not implemented by this milestone. The 128-entry geometry is a
+interface, cache, silicon-specific errata and MMU pipeline hazards are not
+implemented by this component. The 128-entry geometry is a
 reference implementation, not an assertion about every SH7337/SH7355 revision.
 
 The `sh3-reference-mmu` test links only the independent component. No ROM is
@@ -28,6 +28,27 @@ ASIDs, shared pages, supervisor mode, collision replacement, flush and fault
 metadata. The SH4A permission matrix is tested separately; the previous
 privileged-write check incorrectly allowed writes to a PR=10 read-only page.
 The fix preserves existing state formats and is covered by the ROM tests.
+
+## SH3 CPU reference execution
+
+`Sh3Cpu<Bus>` connects the shared integer executor to the reference MMU and
+SH3 exception registers (TRA/EXPEVT/INTEVT at FFFFFFD0/D4/D8). It owns CPU,
+pipeline and MMU state; the physical bus is injected. `Sh3Executor` selects
+its architecture at compile time; existing SH4A instantiations retain their
+old policy. The SH3 path rejects SH4-only control registers, cache operations,
+atomic and unaligned-move encodings and plain-SH3 unsupported DSP/FPU opcodes.
+Privileged control instructions trap in user mode. RTE fetches its delay slot
+before restoring privilege and bank state. Alignment and translated-memory
+faults restore the CPU checkpoint, including predecrement. Guest writes to
+PTEH/PTEL/MMUCR and LDTLB drive subsequent translated fetches and reads.
+Maskable interrupt entry observes BL and IMASK, saves SSR/SPC, updates INTEVT
+and wakes SLEEP; the INTC and NMI/INTEVT2 routing remain SoC-specific.
+
+`sh3-reference-cpu` verifies reset, shared arithmetic, rejected encodings,
+user-mode TRAPA and RTE, guest TLB installation, translated fetch and data
+access, SLEEP and maskable interrupt entry, and precise alignment/miss exceptions. It is a component fixture, not
+a bootable Casio profile. The cache, P4 arrays, DSP, interrupt controller,
+manual/double-fault reset and complete delay-slot legality remain unqualified.
 
 ## Integration gates
 

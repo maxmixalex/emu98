@@ -7,8 +7,8 @@ Hardware User’s Guide](https://www.casio.com/content/dam/casio/global/support/
 and the manufacturer's [standard model](https://www.casio.com/intl/scientific-calculators/product.FX-9860GII/)
 and [SD model](https://www.casio.com/intl/scientific-calculators/product.FX-9860GIISD/) photographs.
 The artwork is drawn with Qt vector paths; OEM photographs, bitmaps and logo
-artwork are not distributed. CASIO and the model names are rendered as plain
-identifying text. Emu98 is an independent emulator, not an official CASIO product.
+artwork are not distributed. Only descriptive model names are rendered; the
+manufacturer wordmark is not reproduced. Emu98 is an independent emulator, not an official CASIO product.
 Minor pictographic key legends and the molded surface remain approximations.
 
 Choose **View → Skin** to select either GII variant, the legacy Graphite/Light
@@ -59,3 +59,18 @@ sheets, or changes to the guest key matrix. Invalid definitions leave the
 existing layout intact. Missing or invalid saved resources fall back to the
 silver faceplate. Skin selection is not part of the emulated machine state or
 the portable save-state format.
+
+## Printed typography
+
+The faceplate uses Arimo or Liberation Sans for the key and secondary legends,
+with Arial and Helvetica as compatible installed-font fallbacks. Model names
+use Tinos/Liberation Serif (or Times New Roman/Times) in italic. Arimo and
+Liberation Sans are open-font alternatives to Arial; Tinos/Liberation Serif
+match Times-style metrics. These are visual approximations, not an identified
+OEM typeface. Font preference is limited to faceplate paint operations; normal
+Qt widgets and the guest bitmap LCD are unchanged. Narrow labels are fitted
+horizontally before reducing height, and font state cannot leak between labels.
+No font files are bundled; install an open family locally if desired.
+
+References: https://github.com/googlefonts/Arimo and
+https://github.com/liberationfonts/liberation-fonts.

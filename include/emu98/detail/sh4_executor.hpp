@@ -25,30 +25,119 @@ constexpr bool slot_forbidden(u16 op) {
            (op & 0xf0ff) == 0x400b || (op & 0xf0ff) == 0x402b || (op & 0xf0ff) == 0x400e ||
            (op & 0xf0ff) == 0x4007 || op == 0x000b || op == 0x002b;
 }
+// Plain SH3 integer ISA: explicitly exclude later SH4/SH4A and DSP encodings.
+// The shared decoder checks the remaining arithmetic and branch encodings.
+constexpr bool sh3_available(u16 op) {
+    const unsigned hi = op >> 12, imm = op & 255, d = op & 15;
+    if (hi == 15)
+        return false;
+    if (hi == 0) {
+        switch (op) {
+        case 0x0008:
+        case 0x0009:
+        case 0x000b:
+        case 0x0018:
+        case 0x0019:
+        case 0x001b:
+        case 0x0028:
+        case 0x002b:
+        case 0x0038:
+        case 0x0048:
+        case 0x0058:
+            return true;
+        default:
+            break;
+        }
+        switch (imm) {
+        case 0x02:
+        case 0x12:
+        case 0x22:
+        case 0x32:
+        case 0x42:
+        case 0x0a:
+        case 0x1a:
+        case 0x2a:
+        case 0x29:
+        case 0x03:
+        case 0x23:
+        case 0x83:
+            return true;
+        default:
+            break;
+        }
+        return (op & 0x8f) == 0x82 || (d >= 4 && d <= 7) || d >= 12;
+    }
+    if (hi == 4) {
+        // Control-register transfers have fixed register selectors. In particular,
+        // SH4's SGR, DBR, FPUL and FPSCR cannot be addressed on plain SH3.
+        const unsigned selector = imm >> 4;
+        if (d == 3 || d == 7 || d == 14)
+            return selector <= 4 || selector >= 8;
+        if (d == 2 || d == 6 || d == 10)
+            return selector <= 2;
+        switch (imm) {
+        case 0x00:
+        case 0x01:
+        case 0x04:
+        case 0x05:
+        case 0x08:
+        case 0x09:
+        case 0x0b:
+        case 0x10:
+        case 0x11:
+        case 0x15:
+        case 0x18:
+        case 0x19:
+        case 0x1b:
+        case 0x20:
+        case 0x21:
+        case 0x24:
+        case 0x25:
+        case 0x28:
+        case 0x29:
+        case 0x2b:
+            return true;
+        default:
+            return d == 12 || d == 13 || d == 15;
+        }
+    }
+    return true;
+}
+constexpr bool sh3_privileged(u16 op) {
+    if (op == 0x001b || op == 0x002b || op == 0x0038)
+        return true;
+    const unsigned hi = op >> 12, imm = op & 255, d = op & 15;
+    if (hi == 0)
+        return imm == 0x02 || imm == 0x22 || imm == 0x32 || imm == 0x42 || (op & 0x8f) == 0x82;
+    return hi == 4 && (d == 3 || d == 7 || d == 14) && (imm >> 4) != 1;
+}
 } // namespace detail
-template <class Port> void Sh4Executor<Port>::exception(u32 code, u32 at, u32 vector) {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::exception(u32 code, u32 at, u32 vector) {
     if (cpu.sr & BL)
         throw Fault("exception while SR.BL set; hardware reset not modeled");
-    bus_.write(0xff000024, 4, code);
+    write_event(0xff000024, 0xffffffd4, code);
     cpu.ssr = cpu.sr;
     cpu.spc = at;
-    cpu.sgr = cpu.r[15];
+    if constexpr (!Sh3)
+        cpu.sgr = cpu.r[15];
     cpu.reservation = false;
-    sh4_set_sr(cpu, cpu.sr | MD | RB | BL);
+    set_status(cpu.sr | MD | RB | BL);
     cpu.pc = cpu.vbr + vector;
     pipeline_.slot_exception = pipeline_.in_slot;
     ++cpu.exceptions;
     cpu.last_exception = code;
 }
-template <class Port> void Sh4Executor<Port>::illegal(u16) {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::illegal(u16) {
     ++cpu.illegal;
     exception(pipeline_.in_slot ? 0x1a0 : 0x180,
               pipeline_.in_slot ? pipeline_.slot_pc : cpu.pc - 2);
 }
-template <class Port> void Sh4Executor<Port>::branch(u32 target) {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::branch(u32 target) {
+    branch_slot(target, bus_.fetch(cpu.pc));
+}
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::branch_slot(u32 target, u16 op) {
     const u32 at = cpu.pc - 2;
-    const u16 op = bus_.fetch(cpu.pc);
-    if (detail::slot_forbidden(op)) {
+    if (detail::slot_forbidden(op) || (Sh3 && op == 0x0038)) {
         ++cpu.illegal;
         exception(0x1a0, at);
         return;
@@ -64,29 +153,30 @@ template <class Port> void Sh4Executor<Port>::branch(u32 target) {
     }
     cpu.pc = target;
 }
-template <class Port> void Sh4Executor<Port>::execute_instruction() {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute_instruction() {
     const auto op = bus_.fetch(cpu.pc);
     cpu.pc += 2;
     execute(op);
 }
-template <class Port> void Sh4Executor<Port>::handle_address_fault(const MmuFault& fault, u32 at) {
+template <class Port, bool Sh3>
+void Sh4Executor<Port, Sh3>::handle_address_fault(const MmuFault& fault, u32 at) {
     bus_.record_mmu_fault(fault);
     exception(fault.code, pipeline_.in_slot ? pipeline_.slot_pc : at, fault.vector);
     pipeline_.in_slot = false;
     pipeline_.slot_exception = false;
 }
-template <class Port> void Sh4Executor<Port>::execute_translated() {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute_translated() {
     const CpuState checkpoint = cpu;
     try {
         execute_instruction();
     } catch (const MmuFault& fault) {
-        if (bus_.translation_enabled())
+        if (Sh3 || bus_.translation_enabled())
             cpu = checkpoint;
         handle_address_fault(fault, checkpoint.pc);
     }
 }
-template <class Port> void Sh4Executor<Port>::execute_next() {
-    if (bus_.translation_enabled()) {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute_next() {
+    if (Sh3 || bus_.translation_enabled()) {
         execute_translated();
     } else {
         // The untranslated hot path need not initialize or copy a CPU checkpoint.
@@ -99,7 +189,13 @@ template <class Port> void Sh4Executor<Port>::execute_next() {
     }
     ++cpu.cycles;
 }
-template <class Port> void Sh4Executor<Port>::execute(u16 op) {
+template <class Port, bool Sh3> void Sh4Executor<Port, Sh3>::execute(u16 op) {
+    if constexpr (Sh3) {
+        if (!detail::sh3_available(op) || (!(cpu.sr & MD) && detail::sh3_privileged(op))) {
+            illegal(op);
+            return;
+        }
+    }
     auto& r = cpu.r;
     const unsigned n = (op >> 8) & 15, m = (op >> 4) & 15, d = op & 15, imm = op & 255,
                    hi = op >> 12;
@@ -182,8 +278,21 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op) {
         return;
     case 0x002b: {
         auto target = cpu.spc;
-        sh4_set_sr(cpu, cpu.ssr);
-        branch(target);
+        if constexpr (Sh3) {
+            // RTE fetches its slot with the pre-return privilege, but executes it
+            // with the restored SR and register bank.
+            const auto slot = bus_.fetch(cpu.pc);
+            if (detail::slot_forbidden(slot) || slot == 0x0038) {
+                ++cpu.illegal;
+                exception(0x1a0, cpu.pc - 2);
+                return;
+            }
+            set_status(cpu.ssr);
+            branch_slot(target, slot);
+        } else {
+            set_status(cpu.ssr);
+            branch(target);
+        }
         return;
     }
     default:
@@ -511,18 +620,27 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op) {
         if (cr) {
             if (mode == 0xe || mode == 0xa) {
                 if (cr == &cpu.sr)
-                    sh4_set_sr(cpu, r[n]);
+                    set_status(r[n]);
                 else
                     *cr = r[n];
                 return;
             }
             if (mode == 7 || mode == 6) {
                 u32 v = bus_.read(r[n], 4);
-                if (cr == &cpu.sr)
-                    sh4_set_sr(cpu, v);
-                else
-                    *cr = v;
-                r[n] += 4;
+                if constexpr (Sh3) {
+                    // The address register belongs to the pre-load bank.
+                    r[n] += 4;
+                    if (cr == &cpu.sr)
+                        set_status(v);
+                    else
+                        *cr = v;
+                } else {
+                    if (cr == &cpu.sr)
+                        set_status(v);
+                    else
+                        *cr = v;
+                    r[n] += 4;
+                }
                 return;
             }
             if (mode == 3 || mode == 2) {
@@ -674,7 +792,7 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op) {
         }
         switch (n) {
         case 3:
-            bus_.write(0xff000020, 4, imm << 2);
+            write_event(0xff000020, 0xffffffd0, imm << 2);
             exception(0x160, cpu.pc);
             return;
         case 7:
