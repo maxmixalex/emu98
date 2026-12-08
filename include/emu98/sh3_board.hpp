@@ -40,7 +40,8 @@ class Sh3Lcd {
 class Sh3BoardMemory {
   public:
     static constexpr u32 flash_bytes = 0x400000, ram_base = 0x08000000, ram_bytes = 0x80000;
-    explicit Sh3BoardMemory(std::span<const u8> image, std::optional<NorProfile> nor = std::nullopt);
+    explicit Sh3BoardMemory(std::span<const u8> image,
+                            std::optional<NorProfile> nor = std::nullopt);
     u32 read(u32 address, unsigned width);
     void write(u32 address, unsigned width, u32 value);
     void advance(u64 clocks);
@@ -63,7 +64,8 @@ class Sh3BoardMemory {
 
 class Sh3Board {
   public:
-    explicit Sh3Board(std::span<const u8> image, std::optional<NorProfile> nor = std::nullopt);
+    explicit Sh3Board(std::span<const u8> image, std::optional<NorProfile> nor = std::nullopt,
+                      u32 peripheral_hz = 0);
     Sh3Board(const Sh3Board&) = delete;
     Sh3Board& operator=(const Sh3Board&) = delete;
     Sh3ReferenceSystem<Sh3BoardMemory>& system() noexcept {

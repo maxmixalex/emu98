@@ -114,7 +114,7 @@ NorProfile synthetic_nor() {
     set(0x2f, 32);
     set(0x31, 62);
     set(0x34, 1);
-    id.autoselect = {{0, 1}, {1, 0x1234}, {2, 1}};
+    id.autoselect = {{0u, u16(1)}, {1u, u16(0x1234)}, {2u, u16(1)}};
     id.protected_sectors = {0};
     NorProfile profile;
     profile.identification = std::move(id);
@@ -222,6 +222,33 @@ void boot_and_ram() {
             "ROM boot, keyboard, guest LCD, timer ISR and RAM execution");
     require(std::ranges::equal(board.memory().flash_image(), rom), "Guest did not modify ROM");
 }
+void boot_rtc() {
+    auto rom = image();
+    Program boot(rom, 0, 0x300);
+    boot.load(0, MD);
+    boot.emit(0x400e);
+    boot.load(0, 0xa0001000);
+    boot.emit(0x402e);
+    boot.write(Sh3Tmu::ipra, 5, 1);
+    boot.write(Sh3Rtc::rcr2, 0x6b, 0); // Start periodic 1-second interrupt.
+    boot.emit(0x001b);
+    boot.write(0x88000000, 0x98765432, 2);
+    boot.emit(0x001b);
+    Program handler(rom, 0x1600, 0x1800);
+    handler.write(Sh3Rtc::rcr2, 9, 0); // ACK and disable periodic requests.
+    handler.write(0x88000004, 0x12345678, 2);
+    handler.emit(0x002b);
+    handler.emit(0x0009);
+    Sh3Board board(rom, std::nullopt, 256);
+    auto& cpu = board.system().cpu();
+    for (unsigned i = 0; i < 512; ++i)
+        board.step(1);
+    require(cpu.state().sleeping && cpu.state().illegal == 0 && cpu.state().interrupts == 1 &&
+                cpu.read(0xa8000000, 4) == 0x98765432 && cpu.read(0xa8000004, 4) == 0x12345678 &&
+                cpu.read(Sh3Tmu::intevt2, 4) == 0x4a0,
+            "Complete guest RTC setup, SLEEP, interrupt ACK and RTE");
+    require(std::ranges::equal(board.memory().flash_image(), rom), "RTC boot preserves flash");
+}
 } // namespace
 
 int main() {
@@ -229,6 +256,7 @@ int main() {
         arrays_and_display();
         nor_copy();
         boot_and_ram();
+        boot_rtc();
         std::cout << "SH3 reference board memory, LCD, NOR and complete guest boot tests passed\n";
         return 0;
     } catch (const std::exception& e) {

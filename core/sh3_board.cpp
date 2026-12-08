@@ -157,8 +157,8 @@ void Sh3BoardMemory::advance(u64 clocks) {
     if (nor_)
         nor_->advance(flash_, clocks_);
 }
-Sh3Board::Sh3Board(std::span<const u8> image, std::optional<NorProfile> nor)
-    : memory_(image, std::move(nor)), system_(memory_) {}
+Sh3Board::Sh3Board(std::span<const u8> image, std::optional<NorProfile> nor, u32 peripheral_hz)
+    : memory_(image, std::move(nor)), system_(memory_, peripheral_hz) {}
 void Sh3Board::step(u64 clocks) {
     if (clocks > std::numeric_limits<u64>::max() - memory_.clocks())
         throw Fault("SH3 board clock overflow");

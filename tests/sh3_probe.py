@@ -36,6 +36,24 @@ def main() -> None:
         require(state["rom_sha256"] == hashlib.sha256(image).hexdigest(), "Probe image identity")
         require(state["flash_unchanged"] is True and rom.read_bytes() == image, "Read-only input")
         require(frame.read_bytes() == bytes(1024), "Blank LCD viewport")
+        require(state["peripheral_hz"] == 0 and state["rtc_r64cnt"] == 0, "Unclocked RTC default")
+        result = subprocess.run(
+            [*args, "--peripheral-hz", "256", "--trace-depth", "3"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        require(result.returncode == 0, result.stderr)
+        state = cast(dict[str, object], json.loads(result.stdout))
+        trace = cast(list[dict[str, object]], state["trace"])
+        require(state["peripheral_hz"] == 256 and state["rtc_r64cnt"] == 16, "Explicit RTC rate")
+        require([point["step"] for point in trace] == [5, 6, 7], "Ordered bounded trace")
+        require(trace[-1]["pc"] == state["last_pc"], "Trace last attempted PC")
+        for flag, value in (("--peripheral-hz", "255"), ("--trace-depth", "4097")):
+            result = subprocess.run(
+                [*args, flag, value], capture_output=True, text=True, timeout=10
+            )
+            require(result.returncode == 2, f"Invalid {flag} rejected")
         result = subprocess.run(
             [*args, "--frame", str(frame)], capture_output=True, text=True, timeout=10
         )
@@ -53,9 +71,13 @@ def main() -> None:
         # MOV.L @(disp,PC),R1; MOV.B @R1,R0; literal = unmapped board register.
         image[:8] = bytes.fromhex("d1006010a4000020")
         rom.write_bytes(image)
-        result = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(
+            [*args, "--trace-depth", "16"], capture_output=True, text=True, timeout=10
+        )
         state = cast(dict[str, object], json.loads(result.stdout))
+        trace = cast(list[dict[str, object]], state["trace"])
         require(result.returncode == 1 and state["last_pc"] == 0xA0000002, "MMIO fault PC")
+        require(len(trace) == 2 and trace[-1]["pc"] == 0xA0000002, "Faulting attempt traced")
         require("0xa4000020" in str(state["fault"]), "Unsupported bus address reported")
         print("SH3 research CLI tests passed")
 

@@ -79,8 +79,8 @@ arbitration and keyboard GPIO without changing the SH7305 machine. The caller
 supplies the physical memory bus and explicit peripheral-clock intervals; it
 must not infer a hardware clock ratio from CPU instruction count. A sleeping
 CPU can receive device clocks, and pending requests are presented only at
-instruction boundaries. A reference reset clears CPU, MMU, device and key
-state. This reference fixture is not exposed as a supported machine profile.
+instruction boundaries. A reference reset clears CPU, MMU, TMU and key state while preserving the
+RTC calendar and divider. This reference fixture is not exposed as a supported machine profile.
 
 `sh3-reference-peripherals` tests width-aware MMIO, reset, underflow/reload,
 masking, interrupt priority and retriggering, partition-invariant advancement
@@ -135,6 +135,47 @@ The known SH7305 Bootcode fingerprint is rejected even on modified OS images;
 unknown images still require explicit user selection. No SH3 profile is exposed
 by `--profiles` or Agent API until native acceptance.
 
+## Reference RTC and explicit clock domain
+
+`Sh3Rtc` covers the SH7709S byte-access registers FFFFFEC0–FFFFFEDE:
+R64CNT, seven BCD calendar counters, six masked alarm fields and RCR1/RCR2.
+It implements leap-day and two-digit-year rollover, START versus RTCEN,
+RESET and immediate ADJ rounding, the carry/alarm/periodic flags, and seven
+periodic rates from 1/256 second through 2 seconds. It routes ATI/PRI/CUI
+(events 480/4A0/4C0 hexadecimal) through IPRA bits 3:0; TMU precedes RTC at
+equal priority and RTC chooses alarm, periodic, then carry. Guest ACK clears
+pending flags; accepting an interrupt does not clear them. Power-on reset
+preserves the modeled battery calendar and divider, clears interrupt controls
+and disables alarms. An invalid partially set calendar is kept stopped.
+
+No host wall clock is consulted: the initial date is deterministically
+2000-01-01 at midnight (weekday 6). `advance_ticks` supplies 1/256-second
+quanta, including the half-cycle phases of R64CNT. An explicit P-clock rate
+in 256..1000000000 Hz converts supplied peripheral clocks using an integer
+remainder accumulator; rate zero (the default) leaves the RTC undriven.
+One advancement call is bounded to one day. These are reference semantics,
+not measured Casio clock-tree or oscillator phase behavior. Calendar writes
+while START is set and invalid BCD/date values fail explicitly. Alarm checks
+are evaluated on calendar-second boundaries and upward adjustment; analog
+settling time, exact flag races and battery persistence across process runs
+are not modeled. FRQCR, PLL, standby and watchdog are still unqualified.
+
+`sh3-reference-rtc` exercises BCD/calendar boundaries, control flags, all
+periodic rates, priority and pending-source preservation, clock partition
+invariance and RTC wakeup. The full board fixture also boots a separate
+synthetic ROM which sets up IPRA and RCR2 itself, sleeps, acknowledges its
+RTC interrupt and returns to a RAM completion-marker write with RTE.
+
+The probe now accepts `--peripheral-hz N` to select an explicit reference
+clock rate, reports that rate and the BCD seconds / R64CNT values, and
+accepts `--trace-depth N` (0..4096, default 0). When enabled, the JSON
+`trace` contains the last N pre-step states in chronological order, including
+the faulting attempt: step, PC, SR, SP, PR, cycles and sleeping state.
+It does not read the guest bus or alter the emulation to capture state.
+The trace counts attempted reference step intervals, not retired instructions;
+sleeping and interrupt-only intervals can appear. It is not a bus transaction
+trace or a supported-machine debug API.
+
 ## Integration gates
 
 - Identify full, owned SH7337/SH7355 flash dumps and document board-specific
@@ -154,7 +195,7 @@ by `--profiles` or Agent API until native acceptance.
   September 2003, sections 3.2–3.7 and 4.2:
   https://www.renesas.com/en/document/mah/sh7709s-group-hardware-manual
 - Renesas, *SH7709S Group Hardware Manual*, sections 4.3, 6.2–6.4, and 12.1–12.3
-  (interrupt event registers, priorities and TMU).
+  (interrupt event registers, priorities and TMU); sections 13.1–13.4 (RTC).
 - Published Casio SH3 port A/B/M keyboard wiring and scan behavior:
   https://www.casiopeia.net/forum/viewtopic.php?p=14201
   and https://www.planet-casio.com/Fr/forums/topic15346-1-le-keysc-gestion-du-clavier.html

@@ -96,6 +96,7 @@ int sh3_probe(int argc, char** argv) {
     if (argc < 3)
         throw Fault("--sh3-probe requires a full flash image");
     u64 steps = 1000, clocks = 1;
+    u32 peripheral_hz = 0, trace_depth = 0;
     std::string frame_path;
     std::vector<std::pair<unsigned, unsigned>> keys;
     for (int i = 3; i < argc; ++i) {
@@ -107,6 +108,10 @@ int sh3_probe(int argc, char** argv) {
             steps = num(value);
         else if (option == "--clocks-per-step")
             clocks = num(value);
+        else if (option == "--peripheral-hz")
+            peripheral_hz = address(value);
+        else if (option == "--trace-depth")
+            trace_depth = address(value);
         else if (option == "--frame")
             frame_path = value;
         else if (option == "--key") {
@@ -123,6 +128,8 @@ int sh3_probe(int argc, char** argv) {
     }
     if (steps == 0 || steps > 10'000'000 || clocks == 0 || clocks > 1024)
         throw Fault("SH3 probe requires 1..10000000 steps and 1..1024 clocks per step");
+    if (trace_depth > 4096)
+        throw Fault("SH3 probe trace depth must be 0..4096");
     const auto image = load(argv[2], Sh3BoardMemory::flash_bytes);
     // The verified SH7305 Bootcode also contains the SH735501 product string.
     // Reject that exact Bootcode even if the OS or user storage was modified.
@@ -130,15 +137,26 @@ int sh3_probe(int argc, char** argv) {
         "3d2d463ad7bd912e9a87b9303ad59f2ac610259273ae592996f0b288aa29a837")
         throw Fault("Known SH4A Bootcode; use the supported SH4A machine instead");
     const auto digest = sha256(image);
-    Sh3Board board(image);
+    Sh3Board board(image, std::nullopt, peripheral_hz);
     for (const auto& [row, col] : keys)
         board.system().keyboard().set_key(row, col, true);
     const auto& state = board.system().cpu().state();
     u64 completed = 0;
     u32 last_pc = state.pc;
     std::string error;
+    struct TracePoint {
+        u64 step = 0, cycles = 0;
+        u32 pc = 0, sr = 0, sp = 0, pr = 0;
+        bool sleeping = false;
+    };
+    std::vector<TracePoint> trace(trace_depth);
+    u64 attempts = 0;
     while (completed < steps) {
         last_pc = state.pc;
+        if (trace_depth)
+            trace[attempts % trace_depth] = {attempts, state.cycles, state.pc, state.sr,
+                                             state.r[15], state.pr, state.sleeping};
+        ++attempts;
         try {
             board.step(clocks);
         } catch (const Fault& fault) {
@@ -154,17 +172,34 @@ int sh3_probe(int argc, char** argv) {
     if (!frame_path.empty())
         output(frame_path, board.memory().lcd().frame());
     std::cout << "{\"experimental\":true,\"architecture\":\"SH3-reference\",\"stop\":"
-              << json_string(error.empty() ? "budget" : "fault")
-              << ",\"steps\":" << completed << ",\"clocks\":" << board.memory().clocks()
-              << ",\"last_pc\":" << last_pc << ",\"pc\":" << state.pc << ",\"sr\":" << state.sr
-              << ",\"cycles\":" << state.cycles << ",\"interrupts\":" << state.interrupts
-              << ",\"exceptions\":" << state.exceptions << ",\"illegal\":" << state.illegal
+              << json_string(error.empty() ? "budget" : "fault") << ",\"steps\":" << completed
+              << ",\"clocks\":" << board.memory().clocks() << ",\"last_pc\":" << last_pc
+              << ",\"pc\":" << state.pc << ",\"sr\":" << state.sr << ",\"cycles\":" << state.cycles
+              << ",\"interrupts\":" << state.interrupts << ",\"exceptions\":" << state.exceptions
+              << ",\"illegal\":" << state.illegal
               << ",\"sleeping\":" << (state.sleeping ? "true" : "false")
+              << ",\"peripheral_hz\":" << peripheral_hz
+              << ",\"rtc_seconds_bcd\":" << board.system().rtc().read(Sh3Rtc::rseccnt, 1)
+              << ",\"rtc_r64cnt\":" << board.system().rtc().read(Sh3Rtc::r64cnt, 1)
               << ",\"lcd_writes\":" << board.memory().lcd().writes()
-              << ",\"rom_sha256\":" << json_string(digest)
-              << ",\"flash_unchanged\":"
+              << ",\"rom_sha256\":" << json_string(digest) << ",\"flash_unchanged\":"
               << (sha256(board.memory().flash_image()) == digest ? "true" : "false")
-              << ",\"fault\":" << (error.empty() ? "null" : json_string(error)) << "}\n";
+              << ",\"fault\":" << (error.empty() ? "null" : json_string(error));
+    if (trace_depth) {
+        std::cout << ",\"trace\":[";
+        const u64 first = attempts > trace_depth ? attempts - trace_depth : 0;
+        for (u64 i = first; i < attempts; ++i) {
+            const auto& point = trace[i % trace_depth];
+            if (i != first)
+                std::cout << ',';
+            std::cout << "{\"step\":" << point.step << ",\"pc\":" << point.pc
+                      << ",\"sr\":" << point.sr << ",\"sp\":" << point.sp << ",\"pr\":" << point.pr
+                      << ",\"cycles\":" << point.cycles
+                      << ",\"sleeping\":" << (point.sleeping ? "true" : "false") << '}';
+        }
+        std::cout << ']';
+    }
+    std::cout << "}\n";
     return error.empty() ? 0 : 1;
 }
 void print_profiles(std::ostream& out) {
@@ -480,6 +515,7 @@ int main(int argc, char** argv) {
                          "[--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM\n"
                          "Research only: --sh3-probe ROM [--steps N] [--clocks-per-step N] "
+                         "[--peripheral-hz N] [--trace-depth N] "
                          "[--key ROW,COLUMN] [--frame FILE]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n";
             return argc < 2 ? 2 : 0;
