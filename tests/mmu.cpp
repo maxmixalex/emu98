@@ -52,6 +52,24 @@ void standalone() {
     fault([&] { mmu.translate(va, false, true, asid, 1); }, va, 0x40, 0x400);
     require(mmu.write_control(0) == 0 && !mmu.enabled(), "Disable address translation");
 }
+void protection_matrix() {
+    constexpr u32 va = 0x00234000, pa = 0x08004000, asid = 17;
+    for (u32 protection = 0; protection < 4; ++protection) {
+        for (bool privileged : {false, true}) {
+            for (bool write : {false, true}) {
+                Sh4Mmu mmu;
+                mmu.write_control(1);
+                mmu.load_entry(0, va | asid, pa | 0x114 | (protection << 5), 0);
+                if ((privileged || protection >= 2) && (!write || (protection & 1)))
+                    require(mmu.translate(va, write, privileged, asid, 1) == 0xa8004000,
+                            "SH4A protection matrix permits access");
+                else
+                    fault([&] { mmu.translate(va, write, privileged, asid, 1); }, va,
+                          write ? 0xc0 : 0xa0, 0x100);
+            }
+        }
+    }
+}
 void integration() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});
     std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
@@ -74,6 +92,7 @@ void integration() {
 int main() {
     try {
         standalone();
+        protection_matrix();
         integration();
         std::cout << "SH4A MMU translation, protection and bus routing passed\n";
         return 0;

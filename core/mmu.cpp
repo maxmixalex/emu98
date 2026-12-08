@@ -32,8 +32,7 @@ u32 Sh4Mmu::translate(u32 address, bool write, bool privileged, u32 pteh, u32 mm
     last_ = i;
     const auto& e = entries_[i];
     const u32 protection = (e.data >> 5) & 3;
-    if ((privileged && write && protection == 0) ||
-        (!privileged && (protection < 2 || (write && protection == 2))))
+    if ((!privileged && protection < 2) || (write && !(protection & 1)))
         throw MmuFault{address, write ? 0xc0u : 0xa0u, 0x100};
     if (write && !(e.data & 4))
         throw MmuFault{address, 0x80, 0x100};
