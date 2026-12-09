@@ -54,13 +54,17 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     copy->run(25'000'000);
     check_storage_machine(*copy);
     const auto booted = copy->flash_image();
-    // 2.02 may update one metadata sector at cold boot; permit only that sector.
+    // Both verified versions may normalize storage metadata at cold boot. On 2.05
+    // the observed change after native deletion only clears bits in this sector.
     constexpr std::size_t metadata_begin = 0x270000, metadata_end = 0x280000;
     const bool unchanged = std::equal(image.begin(), image.end(), booted.begin());
     const bool metadata_only =
-        identity.os_version == "02.02.0201" &&
         std::equal(image.begin(), image.begin() + metadata_begin, booted.begin()) &&
-        std::equal(image.begin() + metadata_end, image.end(), booted.begin() + metadata_end);
+        std::equal(image.begin() + metadata_end, image.end(), booted.begin() + metadata_end) &&
+        (identity.os_version == "02.02.0201" ||
+         std::equal(image.begin() + metadata_begin, image.begin() + metadata_end,
+                    booted.begin() + metadata_begin,
+                    [](u8 before, u8 after) { return (before & after) == after; }));
     if (!unchanged && !metadata_only)
         throw Fault("Native storage changed unexpected flash during cold boot");
     std::vector<u8> post_boot(booted.begin(), booted.end());

@@ -1011,6 +1011,11 @@ void CalculatorWindow::build_docks() {
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
     storage_panel_ = new StoragePanel(
         runtime_, [this](bool busy) { storage_busy(busy); }, [this] { import_files(); },
+        [this] {
+            memory_->clear();
+            breakpoint_address_->clear();
+            note(ui("Storage updated; calculator restarted."));
+        },
         storage_dock_);
     storage_dock_->setWidget(storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);

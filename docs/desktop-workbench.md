@@ -150,7 +150,18 @@ Single-file exports choose a local filename. Multi-file exports create a new
 and never overwriting existing files. A failed batch returns no guest data to
 the UI, and a failed host write removes the new batch directory. Unsupported
 8.3 paths, empty files, and reserved Win32 device names are not exportable.
-Folder display does not expand the existing import/export ABI restrictions.
+Directory markers are rendered as folders, including empty directories. The
+Manage menu and tree context menu support creating root-level directories,
+deleting explicitly selected files, and deleting a single empty directory.
+Recursive deletion is deliberately disabled, and hidden selections are refused.
+Directory names are 1–8 uppercase ASCII letters, digits or underscores; file
+deletion currently shares the conservative exportable-path restrictions.
+The confirmation dialog lists targets and warns that successful writes cold
+restart the calculator, losing volatile RAM. Changes are staged on a separate
+native Protocol 7 session; the entire expected catalog is checked again after
+cold boot before replacing the live machine. Failure preserves the live state.
+These operations work on the verified 2.02 and 2.05 images without direct FAT
+access. Import into directories and file rename are not yet exposed.
 Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.

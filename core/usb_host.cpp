@@ -266,6 +266,34 @@ void UsbHost::mkdir(const std::string& dir) {
         throw;
     }
 }
+void UsbHost::remove_empty_directory(const std::string& dir) {
+    require_active();
+    if (!part(dir, 8))
+        throw Fault("invalid guest directory");
+    try {
+        const auto entries = list();
+        if (std::ranges::any_of(entries, [&](const UsbEntry& entry) {
+                return entry.directory == dir && !entry.name.empty();
+            }))
+            throw Fault("Refusing to delete a nonempty directory");
+        send(storage_cmd(0x41, dir, ""));
+        expect(6);
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
+void UsbHost::remove_file(const std::string& path) {
+    require_active();
+    auto [dir, name] = path_parts(path);
+    try {
+        send(storage_cmd(0x46, dir, name));
+        expect(6);
+    } catch (...) {
+        u_.active_ = false;
+        throw;
+    }
+}
 void UsbHost::put(const std::string& path, std::span<const u8> data) {
     require_active();
     auto [dir, name] = path_parts(path);

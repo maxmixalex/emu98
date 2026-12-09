@@ -238,5 +238,15 @@
   "Choose parent folder for export": "エクスポート先の親フォルダーを選択",
   "Could not create export folder": "エクスポートフォルダーを作成できませんでした",
   "Exported %1 files to %2": "%1 個のファイルを %2 にエクスポートしました",
-  "Verified bootcode and OS version.": "Bootcode と OS バージョンを検証済みです。"
+  "Verified bootcode and OS version.": "Bootcode と OS バージョンを検証済みです。",
+  "Manage": "管理",
+  "New folder…": "新しいフォルダー…",
+  "Delete…": "削除…",
+  "Folder name (1–8 ASCII letters, digits or underscores)": "フォルダー名（ASCII 英字、数字、アンダースコアの1～8文字）",
+  "Invalid folder name": "無効なフォルダー名",
+  "Create this folder and restart the calculator?": "このフォルダーを作成して計算機を再起動しますか？",
+  "Delete these items and restart the calculator?": "これらの項目を削除して計算機を再起動しますか？",
+  "Volatile RAM will be lost on success.": "成功すると揮発性 RAM の内容が失われます。",
+  "Updating storage…": "ストレージを更新中…",
+  "Storage updated; calculator restarted.": "ストレージを更新し、計算機を再起動しました。"
 }

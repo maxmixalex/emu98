@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -137,6 +138,75 @@ detail::NativeStorageTransaction storage_reader(const Machine& source) {
     return detail::open_native_storage(source.flash_image());
 }
 } // namespace
+
+StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
+    const auto& source = machine();
+    if (source.nor_status() || source.sd() || source.usb() || source.serial_attached())
+        throw Fault("Staged desktop edit requires compatibility NOR and no attached devices");
+    if (paths.empty() || paths.size() > export_file_limit ||
+        (edit != StorageEdit::delete_files && paths.size() != 1))
+        throw Fault("Invalid storage edit count");
+    const std::set<std::string_view> unique(paths.begin(), paths.end());
+    if (unique.size() != paths.size())
+        throw Fault("Duplicate storage edit path");
+    auto writer = storage_reader(source);
+    auto host = writer.copy->usb_host();
+    using Catalog = std::map<std::pair<std::string, std::string>, u32>;
+    const auto index = [](const std::vector<UsbEntry>& entries) {
+        Catalog result;
+        for (const auto& entry : entries)
+            result.emplace(std::pair{entry.directory, entry.name}, entry.size);
+        return result;
+    };
+    auto expected = index(host.list());
+    if (edit == StorageEdit::create_directory) {
+        const auto& name = paths.front();
+        if (std::ranges::any_of(expected, [&](const auto& entry) {
+                return entry.first.first == name ||
+                       (entry.first.first.empty() && entry.first.second == name);
+            }))
+            throw Fault("Directory already exists");
+        expected.emplace(std::pair{name, std::string{}}, 0);
+        host.mkdir(name);
+    } else if (edit == StorageEdit::delete_empty_directory) {
+        const auto& name = paths.front();
+        if (!expected.contains({name, {}}) ||
+            std::ranges::any_of(expected, [&](const auto& entry) {
+                return entry.first.first == name && !entry.first.second.empty();
+            }))
+            throw Fault("Expected an existing empty directory");
+        expected.erase({name, {}});
+        host.remove_empty_directory(name);
+    } else if (edit == StorageEdit::delete_files) {
+        // Verify all targets exist before issuing any deletion command. A directory
+        // marker is never a file, and folder deletion is deliberately non-recursive.
+        for (const auto& path : paths) {
+            const auto slash = path.find('/');
+            const auto dir = slash == std::string::npos ? std::string{} : path.substr(0, slash);
+            const auto name = slash == std::string::npos ? path : path.substr(slash + 1);
+            if (name.empty() || !expected.erase({dir, name}))
+                throw Fault("Storage edit target not found");
+        }
+        for (const auto& path : paths)
+            host.remove_file(path);
+    } else {
+        throw Fault("Unsupported storage edit");
+    }
+    if (index(host.list()) != expected)
+        throw Fault("Native storage edit changed unexpected catalog entries");
+    detail::close_native_storage(writer, false);
+    const auto staged = writer.copy->flash_image();
+    auto reader = detail::open_native_storage(staged);
+    auto verifier = reader.copy->usb_host();
+    StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
+    if (index(catalog.entries) != expected)
+        throw Fault("Native storage edit catalog did not survive cold boot");
+    detail::close_native_storage(reader, true);
+    auto next = std::make_unique<Machine>(staged, source.strict_mmio(), std::nullopt,
+                                          source.profile.id);
+    machine_ = std::move(next);
+    return catalog;
+}
 
 StorageCatalog Session::storage_catalog() const {
     auto reader = storage_reader(machine());

@@ -238,5 +238,15 @@
   "Choose parent folder for export": "Elegir carpeta principal para exportar",
   "Could not create export folder": "No se pudo crear la carpeta de exportación",
   "Exported %1 files to %2": "%1 archivos exportados a %2",
-  "Verified bootcode and OS version.": "Bootcode y versión del SO verificados."
+  "Verified bootcode and OS version.": "Bootcode y versión del SO verificados.",
+  "Manage": "Gestionar",
+  "New folder…": "Nueva carpeta…",
+  "Delete…": "Eliminar…",
+  "Folder name (1–8 ASCII letters, digits or underscores)": "Nombre de carpeta (1–8 letras ASCII, dígitos o guiones bajos)",
+  "Invalid folder name": "Nombre de carpeta no válido",
+  "Create this folder and restart the calculator?": "¿Crear esta carpeta y reiniciar la calculadora?",
+  "Delete these items and restart the calculator?": "¿Eliminar estos elementos y reiniciar la calculadora?",
+  "Volatile RAM will be lost on success.": "Si la operación tiene éxito, se perderán los datos volátiles de la RAM.",
+  "Updating storage…": "Actualizando almacenamiento…",
+  "Storage updated; calculator restarted.": "Almacenamiento actualizado; calculadora reiniciada."
 }

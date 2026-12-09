@@ -238,5 +238,15 @@
   "Choose parent folder for export": "Choisir le dossier parent de l’exportation",
   "Could not create export folder": "Impossible de créer le dossier d’exportation",
   "Exported %1 files to %2": "%1 fichiers exportés vers %2",
-  "Verified bootcode and OS version.": "Bootcode et version du système vérifiés."
+  "Verified bootcode and OS version.": "Bootcode et version du système vérifiés.",
+  "Manage": "Gérer",
+  "New folder…": "Nouveau dossier…",
+  "Delete…": "Supprimer…",
+  "Folder name (1–8 ASCII letters, digits or underscores)": "Nom du dossier (1–8 lettres ASCII, chiffres ou tirets bas)",
+  "Invalid folder name": "Nom de dossier invalide",
+  "Create this folder and restart the calculator?": "Créer ce dossier et redémarrer la calculatrice ?",
+  "Delete these items and restart the calculator?": "Supprimer ces éléments et redémarrer la calculatrice ?",
+  "Volatile RAM will be lost on success.": "En cas de réussite, les données volatiles de la RAM seront perdues.",
+  "Updating storage…": "Mise à jour du stockage…",
+  "Storage updated; calculator restarted.": "Stockage mis à jour ; calculatrice redémarrée."
 }

@@ -45,10 +45,19 @@ void stage(Machine& m, const std::string& root, const std::string& nested,
     host.put(root, first);
     host.mkdir("E98BATCH");
     host.put(nested, second);
+    host.put("E98EXTRA.BIN", first);
     host.end();
     m.usb_connect(false);
     m.run(20'000'000);
     clean(m);
+}
+template <class F> void refuse(F operation) {
+    try {
+        operation();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault("Expected storage edit refusal");
 }
 void test(const char* path) {
     const auto rom = load_rom(path);
@@ -86,7 +95,56 @@ void test(const char* path) {
                 files[0].data == second && files[1].name == root && files[1].data == first,
             "Native batch preserves directories, byte contents and requested order");
     require(browser.save_snapshot() == before, "Native batch preserves the whole live session");
+    // Directory records have an empty filename, and must not be treated as files.
+    const auto has_directory = [](const StorageCatalog& listing, const std::string& name) {
+        return std::ranges::any_of(listing.entries, [&](const UsbEntry& entry) {
+            return entry.directory == name && entry.name.empty() && entry.size == 0;
+        });
+    };
+    const std::array<std::string, 1> dir{"E98EMPTY"}, nonempty{"E98BATCH"};
+    const auto created = browser.edit_storage(StorageEdit::create_directory, dir);
+    require(has_directory(created, dir.front()) && browser.machine().cpu.cycles == 0,
+            "Empty directory persists and successful edit restarts the guest");
+    require(browser.export_storage(root) == first && browser.export_storage(nested) == second,
+            "Directory creation preserves both files");
+    browser.run(25'000'000);
+    const auto edit_checkpoint = browser.save_snapshot();
+    const std::array<std::string, 2> missing{root, "E98MISS.BIN"};
+    const std::array<std::string, 2> duplicate{root, root};
+    const std::array<std::string, 1> unsafe{"../NO"};
+    refuse([&] { browser.edit_storage(StorageEdit::create_directory, dir); });
+    refuse([&] { browser.edit_storage(StorageEdit::delete_empty_directory, nonempty); });
+    refuse([&] { browser.edit_storage(StorageEdit::delete_files, missing); });
+    refuse([&] { browser.edit_storage(StorageEdit::delete_files, duplicate); });
+    refuse([&] { browser.edit_storage(StorageEdit::create_directory, unsafe); });
+    require(browser.save_snapshot() == edit_checkpoint, "Failed edits preserve complete state");
+    const std::array<std::string, 2> delete_paths{nested, "E98EXTRA.BIN"};
+    const auto deleted = browser.edit_storage(StorageEdit::delete_files, delete_paths);
+    require(has_directory(deleted, nonempty.front()) &&
+                std::ranges::none_of(deleted.entries, [&](const UsbEntry& entry) {
+                    return (entry.directory == nonempty.front() && !entry.name.empty()) ||
+                           (entry.directory.empty() && entry.name == "E98EXTRA.BIN");
+                }) &&
+                browser.export_storage(root) == first,
+            "Native file deletion preserves the parent directory and root file");
+    const auto removed = browser.edit_storage(StorageEdit::delete_empty_directory, nonempty);
+    require(!has_directory(removed, nonempty.front()) && has_directory(removed, dir.front()) &&
+                browser.export_storage(root) == first,
+            "Empty directory deletion preserves other entries");
+    const std::array<std::string, 1> root_only{root};
+    const auto final = browser.edit_storage(StorageEdit::delete_files, root_only);
+    require(std::ranges::none_of(final.entries, [&](const UsbEntry& entry) {
+                return entry.directory.empty() && entry.name == root;
+            }) &&
+                has_directory(final, dir.front()),
+            "Root file deletion survives cold boot");
+    require(std::equal(rom.begin(), rom.begin() + 0x250000,
+                       browser.machine().flash_image().begin()),
+            "Native edits preserve Bootcode and OS");
+    browser.load_snapshot(before);
+    require(browser.save_snapshot() == before, "Pre-edit snapshot restores the original state");
     require(load_rom(path) == rom, "Input ROM is unchanged");
+    std::cout << "Native directory and file management passed; cold persistence and rollback\n";
     std::cout << identity.os_version << " batch export passed; separate reads "
               << std::chrono::duration_cast<std::chrono::milliseconds>(sequential).count()
               << " ms, batch "

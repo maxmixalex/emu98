@@ -5,6 +5,7 @@
 
 #include <functional>
 
+class QAction;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -13,10 +14,19 @@ class QTreeWidget;
 namespace emu98::desktop {
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
+// Render directory records (including empty directories) as folders, not files.
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries);
+struct StorageSelection {
+    StorageEdit edit;
+    std::vector<std::string> paths;
+};
+std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
+                                                       std::span<const UsbEntry> entries);
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
-                          std::function<void()> on_import, QWidget* parent = nullptr);
+                          std::function<void()> on_import, std::function<void()> on_mutated,
+                          QWidget* parent = nullptr);
     void reload();
     void invalidate();
     void set_loaded(bool loaded);
@@ -27,14 +37,18 @@ class StoragePanel final : public QWidget {
   private:
     SessionRuntime& runtime_;
     std::function<void(bool)> on_busy_;
+    std::function<void()> on_mutated_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;
+    QPushButton* manage_ = nullptr;
+    QAction* mkdir_ = nullptr;
+    QAction* delete_ = nullptr;
     QTimer timer_;
-    std::optional<std::future<StorageCatalog>> catalog_;
+    std::optional<std::future<StorageCatalog>> catalog_, edit_task_;
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
     QString output_;
     std::vector<UsbEntry> entries_;
@@ -43,6 +57,9 @@ class StoragePanel final : public QWidget {
     bool busy() const;
     void update_controls();
     void export_selected();
+    void create_directory();
+    void delete_selected();
+    void start_edit(StorageSelection selection);
     void poll();
     void populate();
     void apply_filter();

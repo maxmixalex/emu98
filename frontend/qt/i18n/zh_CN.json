@@ -238,5 +238,15 @@
   "Choose parent folder for export": "选择导出目录的上级文件夹",
   "Could not create export folder": "无法创建导出文件夹",
   "Exported %1 files to %2": "已将 %1 个文件导出至 %2",
-  "Verified bootcode and OS version.": "Bootcode 和 OS 版本已验证。"
+  "Verified bootcode and OS version.": "Bootcode 和 OS 版本已验证。",
+  "Manage": "管理",
+  "New folder…": "新建文件夹…",
+  "Delete…": "删除…",
+  "Folder name (1–8 ASCII letters, digits or underscores)": "文件夹名称（1–8 个 ASCII 字母、数字或下划线）",
+  "Invalid folder name": "无效的文件夹名称",
+  "Create this folder and restart the calculator?": "创建此文件夹并重启计算器？",
+  "Delete these items and restart the calculator?": "删除这些项目并重启计算器？",
+  "Volatile RAM will be lost on success.": "操作成功后，RAM 中的易失性数据将丢失。",
+  "Updating storage…": "正在更新存储…",
+  "Storage updated; calculator restarted.": "存储已更新，计算器已重启。"
 }

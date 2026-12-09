@@ -563,6 +563,35 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0, 1},
                 "Root selection includes all visible files");
         tree->clear();
+        const std::array<UsbEntry, 3> entries{
+            {{"EMPTY", "", 0}, {"DATA", "", 0}, {"DATA", "ONE.G1L", 777}}};
+        render_storage_tree(*tree, entries);
+        root = tree->topLevelItem(0);
+        require(root && root->childCount() == 2, "Directory markers render as folders");
+        auto* empty = root->child(0);
+        auto* data_folder = root->child(1);
+        require(empty->text(0) == QStringLiteral("EMPTY") && empty->childCount() == 0 &&
+                    data_folder->childCount() == 1,
+                "Empty folder retained; no blank file rows");
+        empty->setSelected(true);
+        const auto directory_edit = storage_delete_selection(*tree, entries);
+        require(directory_edit && directory_edit->edit == StorageEdit::delete_empty_directory &&
+                    directory_edit->paths == std::vector<std::string>{"EMPTY"},
+                "Only an empty folder is a directory delete target");
+        tree->clearSelection();
+        data_folder->setSelected(true);
+        require(!storage_delete_selection(*tree, entries), "Recursive deletion is disabled");
+        tree->clearSelection();
+        auto* file = data_folder->child(0);
+        file->setSelected(true);
+        const auto file_edit = storage_delete_selection(*tree, entries);
+        require(file_edit && file_edit->edit == StorageEdit::delete_files &&
+                    file_edit->paths == std::vector<std::string>{"DATA/ONE.G1L"},
+                "Delete uses explicitly selected files only");
+        filter->setText(QStringLiteral("empty"));
+        require(!storage_delete_selection(*tree, entries), "Hidden files cannot be deleted");
+        filter->clear();
+        tree->clear();
         dock->hide();
         require(catalog_refused && window.observation().cpu.cycles == stopped,
                 "Asynchronous storage refusal and session preservation");

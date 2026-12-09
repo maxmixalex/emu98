@@ -73,6 +73,8 @@ class UsbHost {
     std::string recovery_protocol();
     void end();
     void mkdir(const std::string& name);
+    void remove_file(const std::string& path);
+    void remove_empty_directory(const std::string& name);
     void put(const std::string& name, std::span<const std::uint8_t> data);
     std::vector<std::uint8_t> get(const std::string& name);
     std::vector<UsbEntry> list();

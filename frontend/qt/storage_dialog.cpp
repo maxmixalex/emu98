@@ -1,17 +1,22 @@
 #include "storage_dialog.hpp"
 #include "localization.hpp"
 
+#include <QAction>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
 #include <QSignalBlocker>
 #include <QPushButton>
 #include <QStyle>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -89,9 +94,76 @@ std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t en
     return rows;
 }
 
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries) {
+    auto* root = new QTreeWidgetItem(&tree, {ui("Storage memory")});
+    root->setIcon(0, tree.style()->standardIcon(QStyle::SP_DriveHDIcon));
+    root->setData(0, path_role, QStringLiteral("/"));
+    std::map<QString, QTreeWidgetItem*> folders;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& entry = entries[i];
+        auto* parent = root;
+        QString path;
+        for (const auto& part :
+             QString::fromStdString(entry.directory).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+            path += QLatin1Char('/') + part;
+            auto& folder = folders[path];
+            if (!folder) {
+                folder = new QTreeWidgetItem(parent, {part});
+                folder->setIcon(0, tree.style()->standardIcon(QStyle::SP_DirIcon));
+                folder->setData(0, path_role, path);
+            }
+            parent = folder;
+        }
+        if (entry.name.empty())
+            continue;
+        auto* item = new QTreeWidgetItem(
+            parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
+        item->setData(0, Qt::UserRole, qulonglong(i));
+        item->setData(0, path_role, path + QLatin1Char('/') + QString::fromStdString(entry.name));
+        item->setIcon(0, tree.style()->standardIcon(QStyle::SP_FileIcon));
+    }
+    root->setExpanded(true);
+}
+
+std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
+                                                       std::span<const UsbEntry> entries) {
+    const auto selected = tree.selectedItems();
+    if (selected.isEmpty() || selected.size() > qsizetype(Session::export_file_limit))
+        return std::nullopt;
+    StorageSelection result{StorageEdit::delete_files, {}};
+    for (const auto* item : selected) {
+        if (item->isHidden())
+            return std::nullopt;
+        bool ok = false;
+        const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
+        if (ok && index < entries.size()) {
+            const auto& entry = entries[std::size_t(index)];
+            if (!exportable(entry))
+                return std::nullopt;
+            result.paths.push_back(entry.directory.empty() ? entry.name
+                                                           : entry.directory + "/" + entry.name);
+        } else if (selected.size() == 1 && item->parent() && !item->childCount()) {
+            const auto path = item->data(0, path_role).toString().mid(1).toStdString();
+            if (!component(path, 8) ||
+                !std::ranges::any_of(entries, [&](const UsbEntry& entry) {
+                    return entry.directory == path && entry.name.empty() && entry.size == 0;
+                }))
+                return std::nullopt;
+            result.edit = StorageEdit::delete_empty_directory;
+            result.paths.push_back(path);
+        } else {
+            // Do not treat a selected folder or root as recursive deletion.
+            return std::nullopt;
+        }
+    }
+    return result;
+}
+
 StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
-                           std::function<void()> on_import, QWidget* parent)
-    : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)) {
+                           std::function<void()> on_import, std::function<void()> on_mutated,
+                           QWidget* parent)
+    : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
+      on_mutated_(std::move(on_mutated)) {
     setObjectName(QStringLiteral("storage-panel"));
     setMinimumWidth(220);
     auto* layout = new QVBoxLayout(this);
@@ -109,6 +181,19 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     bar->addWidget(refresh_);
     bar->addWidget(import_);
     bar->addWidget(export_);
+    manage_ = caption(new QPushButton(this), "Manage");
+    manage_->setObjectName(QStringLiteral("storage-manage"));
+    auto* menu = new QMenu(manage_);
+    mkdir_ = caption(new QAction(menu), "New folder…");
+    mkdir_->setObjectName(QStringLiteral("storage-mkdir"));
+    mkdir_->setIcon(style()->standardIcon(QStyle::SP_FileDialogNewFolder));
+    delete_ = caption(new QAction(menu), "Delete…");
+    delete_->setObjectName(QStringLiteral("storage-delete"));
+    delete_->setIcon(style()->standardIcon(QStyle::SP_TrashIcon));
+    menu->addAction(mkdir_);
+    menu->addAction(delete_);
+    manage_->setMenu(menu);
+    bar->addWidget(manage_);
     bar->addStretch();
     layout->addLayout(bar);
     filter_ = placeholder(new QLineEdit(this), "Filter files");
@@ -122,6 +207,9 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    tree_->addAction(mkdir_);
+    tree_->addAction(delete_);
+    tree_->setContextMenuPolicy(Qt::ActionsContextMenu);
     tree_->setAlternatingRowColors(true);
     layout->addWidget(tree_, 1);
     status_ = new QLabel(this);
@@ -131,6 +219,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     layout->addWidget(status_);
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
+    connect(mkdir_, &QAction::triggered, this, [this] { create_directory(); });
+    connect(delete_, &QAction::triggered, this, [this] { delete_selected(); });
     connect(import_, &QPushButton::clicked, this,
             [callback = std::move(on_import)] { callback(); });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
@@ -181,7 +271,7 @@ void StoragePanel::invalidate() {
 }
 
 bool StoragePanel::busy() const {
-    return catalog_.has_value() || export_task_.has_value();
+    return catalog_.has_value() || export_task_.has_value() || edit_task_.has_value();
 }
 
 std::vector<std::size_t> StoragePanel::selected() const {
@@ -210,6 +300,10 @@ void StoragePanel::update_controls() {
     tree_->setEnabled(available);
     filter_->setEnabled(available && catalog_valid_);
     export_->setEnabled(available && can_export(rows));
+    const bool editable = available && catalog_valid_ && import_allowed_;
+    manage_->setEnabled(editable);
+    mkdir_->setEnabled(editable);
+    delete_->setEnabled(editable && storage_delete_selection(*tree_, entries_).has_value());
 }
 
 void StoragePanel::reload() {
@@ -265,6 +359,68 @@ void StoragePanel::export_selected() {
     update_controls();
 }
 
+void StoragePanel::create_directory() {
+    if (!mkdir_->isEnabled())
+        return;
+    bool ok = false;
+    const auto name = QInputDialog::getText(
+                          this, ui("New folder…"),
+                          ui("Folder name (1–8 ASCII letters, digits or underscores)"),
+                          QLineEdit::Normal, {}, &ok)
+                          .trimmed()
+                          .toUpper();
+    if (!ok)
+        return;
+    const auto guest = name.toStdString();
+    if (!component(guest, 8)) {
+        QMessageBox::warning(this, ui("New folder…"), ui("Invalid folder name"));
+        return;
+    }
+    start_edit({StorageEdit::create_directory, {guest}});
+}
+
+void StoragePanel::delete_selected() {
+    if (!delete_->isEnabled())
+        return;
+    auto selection = storage_delete_selection(*tree_, entries_);
+    if (selection)
+        start_edit(std::move(*selection));
+}
+
+void StoragePanel::start_edit(StorageSelection selection) {
+    if (busy() || !loaded_ || !available_ || !catalog_valid_ || !import_allowed_)
+        return;
+    QStringList paths;
+    for (const auto& path : selection.paths)
+        paths.push_back(QString::fromStdString(path));
+    const bool creating = selection.edit == StorageEdit::create_directory;
+    QMessageBox confirm(QMessageBox::Question, creating ? ui("New folder…") : ui("Delete…"),
+                        creating ? ui("Create this folder and restart the calculator?")
+                                 : ui("Delete these items and restart the calculator?"),
+                        QMessageBox::Yes | QMessageBox::Cancel, this);
+    const auto summary = paths.mid(0, 5).join(QLatin1Char('\n'));
+    confirm.setInformativeText(ui("Volatile RAM will be lost on success.") +
+                               QStringLiteral("\n\n") + summary +
+                               (paths.size() > 5 ? QStringLiteral("\n… (%1)").arg(paths.size())
+                                                 : QString{}));
+    confirm.setTextFormat(Qt::PlainText);
+    confirm.setDetailedText(paths.join(QLatin1Char('\n')));
+    confirm.setDefaultButton(QMessageBox::Cancel);
+    if (confirm.exec() != QMessageBox::Yes)
+        return;
+    on_busy_(true);
+    try {
+        edit_task_.emplace(runtime_.submit([request = std::move(selection)](Session& session) {
+            return session.edit_storage(request.edit, request.paths);
+        }));
+        status_->setText(ui("Updating storage…"));
+    } catch (const std::exception& e) {
+        on_busy_(false);
+        status_->setText(QString::fromUtf8(e.what()));
+    }
+    update_controls();
+}
+
 void StoragePanel::populate() {
     const QSignalBlocker block(tree_);
     std::set<QString> selected_paths;
@@ -277,32 +433,7 @@ void StoragePanel::populate() {
         if ((*it)->isExpanded())
             expanded.insert((*it)->data(0, path_role).toString());
     tree_->clear();
-    auto* root = new QTreeWidgetItem(tree_, {ui("Storage memory")});
-    root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
-    root->setData(0, path_role, QStringLiteral("/"));
-    std::map<QString, QTreeWidgetItem*> folders;
-    for (std::size_t i = 0; i < entries_.size(); ++i) {
-        const auto& entry = entries_[i];
-        auto* parent = root;
-        QString path;
-        for (const auto& part :
-             QString::fromStdString(entry.directory).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
-            path += QLatin1Char('/') + part;
-            auto& folder = folders[path];
-            if (!folder) {
-                folder = new QTreeWidgetItem(parent, {part});
-                folder->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
-                folder->setData(0, path_role, path);
-            }
-            parent = folder;
-        }
-        auto* item = new QTreeWidgetItem(
-            parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
-        item->setData(0, Qt::UserRole, qulonglong(i));
-        item->setData(0, path_role, path + QLatin1Char('/') + QString::fromStdString(entry.name));
-        item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
-    }
-    root->setExpanded(true);
+    render_storage_tree(*tree_, entries_);
     for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
         const auto path = (*it)->data(0, path_role).toString();
         if (expanded.contains(path))
@@ -334,6 +465,17 @@ void StoragePanel::poll() {
             capacity_ = catalog.free_bytes;
             catalog_valid_ = true;
             populate();
+            status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+        }
+        if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
+            auto task = std::move(*edit_task_);
+            edit_task_.reset();
+            auto catalog = task.get();
+            entries_ = std::move(catalog.entries);
+            capacity_ = catalog.free_bytes;
+            catalog_valid_ = true;
+            populate();
+            on_mutated_();
             status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {

@@ -109,8 +109,8 @@ void legacy_import(const std::vector<u8>& rom) {
     const auto original = session.save_snapshot();
     const std::vector<u8> data(777, 0x52), resource(8193, 0xa7);
     const auto g1a = probe();
-    const std::vector<StorageFile> files{{"E98LEG.G1L", data}, {"E98LEG.G1A", g1a},
-                                         {"E98LEG.G1N", resource}};
+    const std::vector<StorageFile> files{
+        {"E98LEG.G1L", data}, {"E98LEG.G1A", g1a}, {"E98LEG.G1N", resource}};
     const auto old_catalog = session.storage_catalog();
     session.import_storage(files);
     check(session.machine().cpu.cycles == 0 && session.flash_modified(),
