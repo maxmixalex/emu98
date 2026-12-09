@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "host_usb_rom.hpp"
 #include "skin.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
@@ -372,11 +373,29 @@ void rom_wizard_test() {
     auto* wizard = window.findChild<QAction*>(QStringLiteral("rom-wizard"));
     auto* information = window.findChild<QAction*>(QStringLiteral("rom-information"));
     require(wizard && information && !information->isEnabled(), "ROM actions on welcome page");
-    bool checked = false;
+    bool checked = false, acquisition_checked = false;
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (!dialog)
             return;
+        auto* acquire = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-acquire"));
+        if (acquire) {
+            QTimer::singleShot(0, [&] {
+                auto* capture = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!capture || capture == dialog)
+                    return;
+                auto* native =
+                    capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
+                auto* fallback =
+                    capture->findChild<QPushButton*>(QStringLiteral("rom-capture-receive"));
+                auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
+                acquisition_checked = native && native->isEnabled() == host_usb_available() &&
+                                      fallback && fallback->isEnabled() && save &&
+                                      !save->isEnabled();
+                capture->reject();
+            });
+            acquire->click();
+        }
         auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("rom-wizard-path"));
         auto* inspect = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-inspect"));
         auto* open = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-open"));
@@ -414,6 +433,7 @@ void rom_wizard_test() {
     });
     wizard->trigger();
     window.set_running(false);
+    require(acquisition_checked, "ROM acquisition provides native USB and fxlink fallback");
     require(checked && window.observation().loaded && information->isEnabled() &&
                 window.test_machine([](Machine& m) { return sha256(m.flash_image()); }) == digest,
             "ROM wizard validates candidates and opens only inspected bytes");

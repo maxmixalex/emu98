@@ -255,8 +255,6 @@
   "Import into %1": "Importar para %1",
   "Select one file or folder to choose the import destination": "Selecionar um ficheiro ou pasta como destino da importação",
   "Acquire ROM from calculator…": "Obter ROM da calculadora…",
-  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "Instale o add-in de cópia Emu98 numa calculadora SH4A compatível. Inicie o recetor fxlink, execute o add-in e confirme a transferência. Não é necessário atualizar o SO.",
-  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "O código e as instruções de compilação estão em tools/rom-dumper. É necessária uma instalação compatível do fxlink.",
   "Receive using fxlink…": "Receber através do fxlink…",
   "Load captured dump…": "Carregar cópia capturada…",
   "Stop capture": "Parar captura",
@@ -268,5 +266,9 @@
   "Waiting for calculator. Confirm EXE in the dump add-in.": "A aguardar a calculadora. Confirme EXE no add-in.",
   "Capture stopped or receiver failed.": "Captura interrompida ou falha do recetor.",
   "Expected exactly one complete Emu98 capture.": "Era esperada exatamente uma captura Emu98 completa.",
-  "Save raw ROM…": "Guardar ROM bruta…"
+  "Save raw ROM…": "Guardar ROM bruta…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the receiver, run the add-in, and confirm the transfer. No OS update is required.": "Instale o add-in de cópia ROM do Emu98 numa calculadora SH4A compatível. Inicie o recetor, execute o add-in e confirme a transferência. Não é necessário atualizar o SO.",
+  "The dump companion and build instructions are in tools/rom-dumper. Windows may require a WinUSB driver.": "O add-in e as instruções de compilação estão em tools/rom-dumper. O Windows pode exigir um controlador WinUSB.",
+  "Receive via USB": "Receber por USB",
+  "Receiving ROM over USB…": "A receber ROM por USB…"
 }

@@ -1,4 +1,5 @@
 #include "emu98/rom_capture.hpp"
+#include "emu98/usb_rom_capture.hpp"
 #include "emu98/bfile.hpp"
 #include "emu98/machine.hpp"
 #include "emu98/session.hpp"
@@ -71,6 +72,44 @@ void sender_round_trip(std::span<const u8> rom) {
             "Transport failure never produces a valid trailer");
     refuse([&] { decode_rom_capture(fixture.output); });
 }
+void usb_receiver_test(std::span<const u8> capture, std::span<const u8> rom) {
+    std::vector<u8> packet(fxlink_header_bytes, 0);
+    const auto word = [&](std::size_t offset, u32 value) {
+        for (unsigned i = 0; i < 4; ++i)
+            packet[offset + i] = u8(value >> (8 * i));
+    };
+    word(0, 0x100);
+    word(4, u32(capture.size()));
+    word(8, 2048);
+    std::copy_n("emu98", 5, packet.begin() + 12);
+    std::copy_n("rom", 3, packet.begin() + 28);
+    packet.insert(packet.end(), capture.begin(), capture.end());
+    UsbRomStream receiver;
+    for (std::size_t offset = 0; offset < packet.size();) {
+        const auto count = std::min<std::size_t>(offset < 64 ? 7 : 4096, packet.size() - offset);
+        receiver.append(std::span(packet).subspan(offset, count));
+        offset += count;
+    }
+    require(receiver.complete() && receiver.received() == capture.size() &&
+                std::ranges::equal(receiver.finish().image, rom),
+            "Fragmented USB header and payload reconstruct exact ROM");
+    UsbRomStream truncated;
+    truncated.append(std::span(packet).first(packet.size() - 1));
+    refuse([&] { truncated.finish(); });
+    const std::array<u8, 2> extra{0, 0};
+    refuse([&] { truncated.append(extra); });
+    UsbRomStream corrupt;
+    packet.back() ^= 1;
+    corrupt.append(packet);
+    refuse([&] { corrupt.finish(); });
+    packet[12] = 'x';
+    UsbRomStream wrong_type;
+    refuse([&] { wrong_type.append(packet); });
+    packet[12] = 'e';
+    packet[4] ^= 1;
+    UsbRomStream wrong_size;
+    refuse([&] { wrong_size.append(packet); });
+}
 void synthetic() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -117,6 +156,7 @@ void synthetic() {
     const auto decoded = decode_rom_capture(captured);
     require(decoded.checksummed && decoded.image == rom,
             "Checksummed capture recovers exact image");
+    usb_receiver_test(captured, rom);
     captured[16 + 0x300000] ^= 1;
     refuse([&] { decode_rom_capture(captured); });
     captured[16 + 0x300000] ^= 1;

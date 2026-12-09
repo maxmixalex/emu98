@@ -255,8 +255,6 @@
   "Import into %1": "Importar en %1",
   "Select one file or folder to choose the import destination": "Seleccionar un archivo o carpeta como destino de importación",
   "Acquire ROM from calculator…": "Obtener ROM de la calculadora…",
-  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "Instale el complemento de volcado Emu98 en una calculadora SH4A compatible. Inicie el receptor fxlink, ejecute el complemento y confirme la transferencia. No requiere actualizar el SO.",
-  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "El código y las instrucciones de compilación están en tools/rom-dumper. Se necesita una instalación compatible de fxlink.",
   "Receive using fxlink…": "Recibir mediante fxlink…",
   "Load captured dump…": "Cargar volcado capturado…",
   "Stop capture": "Detener captura",
@@ -268,5 +266,9 @@
   "Waiting for calculator. Confirm EXE in the dump add-in.": "Esperando la calculadora. Confirme EXE en el complemento.",
   "Capture stopped or receiver failed.": "Captura detenida o error del receptor.",
   "Expected exactly one complete Emu98 capture.": "Se esperaba exactamente una captura completa de Emu98.",
-  "Save raw ROM…": "Guardar ROM en bruto…"
+  "Save raw ROM…": "Guardar ROM en bruto…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the receiver, run the add-in, and confirm the transfer. No OS update is required.": "Instale el complemento de volcado ROM de Emu98 en una calculadora SH4A compatible. Inicie el receptor, ejecute el complemento y confirme la transferencia. No se requiere actualizar el SO.",
+  "The dump companion and build instructions are in tools/rom-dumper. Windows may require a WinUSB driver.": "El complemento y las instrucciones de compilación están en tools/rom-dumper. Windows puede requerir un controlador WinUSB.",
+  "Receive via USB": "Recibir por USB",
+  "Receiving ROM over USB…": "Recibiendo ROM por USB…"
 }

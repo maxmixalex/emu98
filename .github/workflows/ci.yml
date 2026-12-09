@@ -41,8 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
-      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libusb-1.0-0-dev
+      - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-(frontend|version|skin-packages)$" --output-on-failure
         env:
@@ -81,14 +81,17 @@ jobs:
           source: true
           src-archives: qtbase
           cache: true
+      - name: Prepare verified native USB SDK
+        run: ./tools/prepare_libusb.ps1
       - name: Configure and build
         run: |
-          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+          cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON "-DEMU98_LIBUSB_INCLUDE_DIR=$env:EMU98_LIBUSB_INCLUDE_DIR" "-DEMU98_LIBUSB_LIBRARY=$env:EMU98_LIBUSB_LIBRARY"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run tests
         run: |
+          Copy-Item $env:EMU98_LIBUSB_DLL -Destination build-qt/Release
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -97,6 +100,10 @@ jobs:
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE,pyproject.toml -Destination dist
           Copy-Item licenses -Destination dist/licenses -Recurse
+          Copy-Item $env:EMU98_LIBUSB_DLL -Destination dist
+          New-Item -ItemType Directory -Path dist/libusb-source,dist/tools | Out-Null
+          Copy-Item $env:EMU98_LIBUSB_SOURCE,$env:EMU98_LIBUSB_LICENSE -Destination dist/libusb-source
+          Copy-Item tools/rom-dumper -Destination dist/tools -Recurse
           Copy-Item docs -Destination dist/docs -Recurse
           Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
           Copy-Item build-qt/skin-packs/*.e98skin -Destination dist/skins
@@ -117,6 +124,10 @@ jobs:
           emu98-cli.exe is the headless frontend; use --help and see README.md.
           If the Microsoft Visual C++ runtime is missing, install the official x64
           redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe
+          Native ROM acquisition uses libusb 1.0.30 (LGPL-2.1-or-later).
+          The matching upstream source archive and license are in libusb-source/.
+          Replace libusb-1.0.dll with a compatible modified build if desired.
+          Windows may need WinUSB for the active dump add-in interface.
           This is an unsigned build. CI artifacts are release candidates; see GitHub Releases.
           Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs
           with compatible modified versions; reverse engineering for debugging those
@@ -201,9 +212,9 @@ jobs:
       - name: Install LLVM and Qt development tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev
+          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev libusb-1.0-0-dev
       - name: Configure strict native build
-        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
+        run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting
         id: formatting
         run: cmake --build build-quality --target format-check

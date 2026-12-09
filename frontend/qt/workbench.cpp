@@ -5,6 +5,7 @@
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
 #include "emu98/rom_capture.hpp"
+#include "host_usb_rom.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -15,6 +16,7 @@
 #include <QDockWidget>
 #include <QDir>
 #include <QProcess>
+#include <QProgressBar>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QDragEnterEvent>
@@ -60,6 +62,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <future>
 #include <utility>
 
 namespace emu98::desktop {
@@ -122,16 +125,20 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     dialog.resize(560, 320);
     auto* layout = new QVBoxLayout(&dialog);
     auto* guide = new QLabel(
-        ui("Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink "
+        ui("Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the "
            "receiver, run the add-in, and confirm the transfer. No OS update is required."),
         &dialog);
     guide->setWordWrap(true);
     layout->addWidget(guide);
     auto* source = new QLabel(ui("The dump companion and build instructions are in "
-                                 "tools/rom-dumper. A compatible fxlink installation is required."),
+                                 "tools/rom-dumper. Windows may require a WinUSB driver."),
                               &dialog);
     source->setWordWrap(true);
     layout->addWidget(source);
+    auto* native = new QPushButton(ui("Receive via USB"), &dialog);
+    native->setObjectName(QStringLiteral("rom-capture-native"));
+    native->setEnabled(host_usb_available());
+    layout->addWidget(native);
     auto* capture_button = new QPushButton(ui("Receive using fxlink…"), &dialog);
     capture_button->setObjectName(QStringLiteral("rom-capture-receive"));
     layout->addWidget(capture_button);
@@ -146,6 +153,11 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     status->setWordWrap(true);
     status->setTextFormat(Qt::PlainText);
     layout->addWidget(status);
+    auto* progress = new QProgressBar(&dialog);
+    progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
+    progress->setValue(0);
+    progress->hide();
+    layout->addWidget(progress);
     auto* digest = new QLineEdit(&dialog);
     digest->setObjectName(QStringLiteral("rom-capture-sha256"));
     digest->setReadOnly(true);
@@ -162,7 +174,10 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     std::optional<AcquiredRom> result;
     QTemporaryDir temporary;
     QProcess receiver;
-    QTimer limit, poll;
+    QTimer limit, poll, native_poll;
+    native_poll.setInterval(100);
+    UsbCaptureStatus usb_status;
+    std::future<RomCapture> usb_task;
     limit.setSingleShot(true);
     poll.setInterval(250);
     bool completed = false;
@@ -188,10 +203,51 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
         }
     };
     const auto active = [&](bool running) {
+        native->setEnabled(!running && host_usb_available());
         capture_button->setEnabled(!running);
         choose->setEnabled(!running);
         stop->setEnabled(running);
     };
+    QObject::connect(native, &QPushButton::clicked, &dialog, [&] {
+        clear();
+        usb_status.cancelled = false;
+        usb_status.connected = false;
+        usb_status.bytes = 0;
+        progress->setValue(0);
+        progress->show();
+        active(true);
+        status->setText(ui("Waiting for calculator. Confirm EXE in the dump add-in."));
+        try {
+            usb_task = std::async(std::launch::async,
+                                  [&usb_status] { return receive_usb_rom(usb_status); });
+            native_poll.start();
+        } catch (const std::exception& error) {
+            active(false);
+            status->setText(QString::fromUtf8(error.what()));
+        }
+    });
+    QObject::connect(&native_poll, &QTimer::timeout, &dialog, [&] {
+        using namespace std::chrono_literals;
+        progress->setValue(int(usb_status.bytes.load()));
+        if (usb_status.connected && !usb_status.cancelled)
+            status->setText(ui("Receiving ROM over USB…"));
+        if (!usb_task.valid() || usb_task.wait_for(0ms) != std::future_status::ready)
+            return;
+        native_poll.stop();
+        active(false);
+        try {
+            auto next = usb_task.get();
+            if (usb_status.cancelled)
+                throw Fault("USB capture cancelled");
+            digest->setText(QString::fromStdString(sha256(next.image)));
+            status->setText(ui("Complete capture; CRC32 verified."));
+            captured = std::move(next);
+            progress->setValue(progress->maximum());
+            save->setEnabled(true);
+        } catch (const std::exception& error) {
+            status->setText(QString::fromUtf8(error.what()));
+        }
+    });
     // External receiver is optional and selected by the user, never downloaded
     // or executed automatically. Only a single complete, checksummed dump is accepted.
     QObject::connect(capture_button, &QPushButton::clicked, &dialog, [&] {
@@ -211,6 +267,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
             }
         clear();
         completed = false;
+        progress->hide();
         active(true);
         status->setText(ui("Waiting for calculator. Confirm EXE in the dump add-in."));
         receiver.setWorkingDirectory(temporary.path());
@@ -269,12 +326,21 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
                          finish_capture();
                      });
     QObject::connect(&limit, &QTimer::timeout, &dialog, [&] { receiver.kill(); });
-    QObject::connect(stop, &QPushButton::clicked, &dialog, [&] { receiver.kill(); });
+    QObject::connect(stop, &QPushButton::clicked, &dialog, [&] {
+        if (usb_task.valid()) {
+            usb_status.cancelled = true;
+            stop->setEnabled(false);
+        } else {
+            receiver.kill();
+        }
+    });
     QObject::connect(choose, &QPushButton::clicked, &dialog, [&] {
         const auto path = QFileDialog::getOpenFileName(&dialog, ui("Load captured dump…"), {},
                                                        ui("Flash (*.bin *.BIN);;All files (*)"));
-        if (!path.isEmpty())
+        if (!path.isEmpty()) {
+            progress->hide();
             read(path, false);
+        }
     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         if (!captured)
@@ -294,6 +360,10 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     dialog.exec();
+    native_poll.stop();
+    usb_status.cancelled = true;
+    if (usb_task.valid())
+        usb_task.wait();
     limit.stop();
     poll.stop();
     QObject::disconnect(&receiver, nullptr, &dialog, nullptr);
