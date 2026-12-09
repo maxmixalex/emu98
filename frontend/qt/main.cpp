@@ -396,15 +396,15 @@ void rom_wizard_test() {
                 auto* native =
                     capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
                 auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
-                auto* progress = capture->findChild<QProgressBar*>(
-                    QStringLiteral("rom-capture-progress"));
+                auto* progress =
+                    capture->findChild<QProgressBar*>(QStringLiteral("rom-capture-progress"));
                 bool no_external_receiver = true;
                 for (const auto* item : capture->findChildren<QPushButton*>())
                     no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
                 for (const auto* item : capture->findChildren<QLabel*>())
                     no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
                 acquisition_checked = native && native->isEnabled() == host_usb_available() &&
-                                      save && !save->isEnabled() && progress &&
+                                      save && !save->isEnabled() && !save->isVisible() && progress &&
                                       progress->value() == 0 && no_external_receiver;
                 capture_dialog(capture, "EMU98_QT_TEST_ROM_USB_CAPTURE");
                 capture->reject();
@@ -425,8 +425,8 @@ void rom_wizard_test() {
         }
         input->setText(directory.filePath(QStringLiteral("missing.bin")));
         inspect->click();
-        const bool refused = !open->isEnabled() && hash->text().isEmpty() &&
-                             pages->currentIndex() == 0;
+        const bool refused =
+            !open->isEnabled() && hash->text().isEmpty() && pages->currentIndex() == 0;
         input->setText(path);
         inspect->click();
         const bool candidate = !open->isEnabled() && acknowledge->isVisible() &&
@@ -440,8 +440,8 @@ void rom_wizard_test() {
         acknowledge->setChecked(true);
         const bool accepted_candidate = open->isEnabled();
         back->click();
-        const bool backed = pages->currentIndex() == 0 && !open->isEnabled() &&
-                            hash->text().isEmpty();
+        const bool backed =
+            pages->currentIndex() == 0 && !open->isEnabled() && hash->text().isEmpty();
         input->setText(path + QStringLiteral(".changed"));
         const bool invalidated = !open->isEnabled() && hash->text().isEmpty();
         input->setText(path);
@@ -470,8 +470,8 @@ void rom_wizard_test() {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog) {
             auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
-            information_ok = hash && !hash->isVisible() &&
-                             hash->text() == QString::fromStdString(digest);
+            information_ok =
+                hash && !hash->isVisible() && hash->text() == QString::fromStdString(digest);
             capture_dialog(dialog, "EMU98_QT_TEST_ROM_INFO_CAPTURE");
             dialog->reject();
         }

@@ -282,5 +282,6 @@
   "Review ROM": "ROM を確認",
   "Version %1": "バージョン %1",
   "Graphing calculator emulator": "グラフ電卓エミュレーター",
-  "fx-9860GII family": "fx-9860GII シリーズ"
+  "fx-9860GII family": "fx-9860GII シリーズ",
+  "Connected. Press EXE to start transfer.": "接続済み。EXE を押して転送を開始します。"
 }
