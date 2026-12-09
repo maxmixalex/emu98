@@ -135,7 +135,7 @@ confirmation in the wizard. Editing the path clears the inspection; Open uses
 the already inspected private image, not a second file read. File > ROM information
 shows the currently loaded session's original baseline, not the mutable flash.
 No serial number or retail hardware model is inferred from the candidate profile.
-The wizard does not extract ROMs from physical hardware. The most recently closed valid ROM is
+The wizard includes an acquisition dialog for the experimental source-only ROM dump companion (see [build and transfer instructions](../tools/rom-dumper/README.md)). It can run a user-selected fxlink receiver or load an existing raw/framed backup, verify the capture CRC32 and save a new raw image. The device companion is not hardware-validated. The most recently closed valid ROM is
 reopened on startup by default; disable this under Settings. This is a cold boot,
 not automatic save-state recovery. A missing file falls back to the welcome page.
 

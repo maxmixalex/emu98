@@ -80,7 +80,8 @@ void test(const char* path) {
     session.edit_storage(StorageEdit::delete_empty_directory, dir);
     continued();
     recall(session);
-    require(session.machine().lcd == expected, "RUN-MAT variable and calculation history survive writes");
+    require(session.machine().lcd == expected,
+            "RUN-MAT variable and calculation history survive writes");
     const auto live = session.save_snapshot();
     auto resumed = session.fork();
     require(resumed.save_snapshot() == live, "Post-transfer compatibility USB snapshot round trip");

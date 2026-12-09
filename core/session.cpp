@@ -121,7 +121,8 @@ Session Session::fork() const {
     auto state = save_snapshot();
     const auto* sd = machine().sd();
     Session branch;
-    branch.machine_ = SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{});
+    branch.machine_ =
+        SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{});
     branch.baseline_ = baseline_;
     branch.saved_flash_digest_ = sha256(baseline_);
     return branch;

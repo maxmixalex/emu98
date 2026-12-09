@@ -92,6 +92,10 @@ shot result.pbm
 
 ## Virtual storage and I/O
 
+For physical ROM acquisition, see the [experimental ROM dump companion](tools/rom-dumper/README.md). The wizard can receive its checksummed capture via a user-selected fxlink executable or unpack a previously saved capture. The companion is source-only, not hardware-validated. The CLI also supports `--unpack-rom CAPTURE OUTPUT` (no overwrite).
+
+For research on verified firmware only, `--bfile-inspect ROM` resolves the syscall table from the native dispatcher, and `ROM --import-bfile --import FILE` explicitly selects the offline Bfile backend. The desktop and default CLI still use USB Protocol 7. Dynamic resolution does not establish ABI compatibility with arbitrary firmware; execution is gated by known firmware, and Bfile writes are checked via an independent native USB cold-boot readback.
+
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
 For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and an independent cold-boot readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.

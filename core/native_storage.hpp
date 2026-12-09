@@ -39,6 +39,7 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy);
 void close_native_storage(NativeStorageTransaction& transaction, bool read_only);
 void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
                              std::size_t max_g1a_size);
-void import_native_storage(NativeStorageTransaction& transaction, std::span<const StorageFile> files,
-                           std::string_view directory, const NorProfile& nor = {});
+void import_native_storage(NativeStorageTransaction& transaction,
+                           std::span<const StorageFile> files, std::string_view directory,
+                           const NorProfile& nor = {});
 } // namespace emu98::detail

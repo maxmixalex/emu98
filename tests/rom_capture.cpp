@@ -1,0 +1,111 @@
+#include "emu98/rom_capture.hpp"
+#include "emu98/bfile.hpp"
+#include "emu98/machine.hpp"
+#include "emu98/session.hpp"
+
+#include <fstream>
+
+#include <iostream>
+#include <string_view>
+
+using namespace emu98;
+namespace {
+void require(bool condition, const char* message) {
+    if (!condition)
+        throw Fault(message);
+}
+template <class F> void refuse(F action) {
+    try {
+        action();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault("Expected malformed input rejection");
+}
+void put(std::vector<u8>& image, std::size_t at, unsigned bytes, u32 value) {
+    for (unsigned i = 0; i < bytes; ++i)
+        image[at + i] = u8(value >> (8 * (bytes - i - 1)));
+}
+void synthetic() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    // Same dispatcher shape but a relocated literal and table; no known ROM data.
+    constexpr u32 table = 0x80123400, target = 0x80010100;
+    put(rom, 0x10070, 2, 0xd203);
+    put(rom, 0x10072, 2, 0x4008);
+    put(rom, 0x10074, 2, 0x002e);
+    put(rom, 0x10076, 2, 0x402b);
+    put(rom, 0x10078, 2, 0x0009);
+    put(rom, 0x10080, 4, table);
+    put(rom, target - 0x80000000, 2, 0x000b);
+    for (const auto id : {0xacd, 0xacc, 0x42c, 0x42d, 0x434, 0x435, 0x42f, 0x432})
+        put(rom, table - 0x80000000 + 4 * id, 4, target);
+    const auto abi = inspect_bfile_abi(rom);
+    require(!abi.verified_firmware && abi.table == table && abi.targets.size() == 8,
+            "Structural parsing follows the actual PC-relative table literal");
+    const std::array<StorageFile, 1> files{{{"TEST.G1L", {1, 2}}}};
+    refuse([&] { Machine::stage_files_bfile(rom, files); });
+    const auto raw = decode_rom_capture(rom);
+    require(!raw.checksummed && raw.image == rom, "Raw ROM import preserves bytes");
+    auto altered = rom;
+    put(altered, 0x10080, 4, 0x8024fffc);
+    refuse([&] { inspect_bfile_abi(altered); });
+    put(altered, 0x10080, 4, table);
+    put(altered, table - 0x80000000 + 4 * 0x42c, 4, 0x88000000);
+    refuse([&] { inspect_bfile_abi(altered); });
+    altered = rom;
+    put(altered, 0x10072, 2, 0x0009);
+    refuse([&] { inspect_bfile_abi(altered); });
+    std::vector<u8> captured(rom.size() + capture_overhead);
+    std::copy_n("E98ROM1\0", 8, captured.begin());
+    put(captured, 8, 4, 0x80000000);
+    put(captured, 12, 4, u32(rom.size()));
+    std::ranges::copy(rom, captured.begin() + 16);
+    // Independent expected CRC calculated using zlib for this synthetic fixture.
+    put(captured, captured.size() - 4, 4, 0xaa86c054u);
+    const auto decoded = decode_rom_capture(captured);
+    require(decoded.checksummed && decoded.image == rom, "Checksummed capture recovers exact image");
+    captured[16 + 0x300000] ^= 1;
+    refuse([&] { decode_rom_capture(captured); });
+    captured[16 + 0x300000] ^= 1;
+    put(captured, 8, 4, 0xa0000000);
+    refuse([&] { decode_rom_capture(captured); });
+    put(captured, 8, 4, 0x80000000);
+    captured.pop_back();
+    refuse([&] { decode_rom_capture(captured); });
+}
+void native(const char* path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected full private ROM");
+    std::vector<u8> rom(gii_sh4a.flash_bytes);
+    file.seekg(0);
+    require(bool(file.read(reinterpret_cast<char*>(rom.data()), rom.size())), "Read private ROM");
+    const auto abi = inspect_bfile_abi(rom);
+    require(abi.verified_firmware, "Verified native dispatcher required");
+    const std::array<StorageFile, 2> files{{{"E98BF.G1L", std::vector<u8>(777, 0x5a)},
+                                           {"E98BF.G1N", std::vector<u8>(1024, 0xa5)}}};
+    const auto staged = Machine::stage_files_bfile(rom, files);
+    require(std::equal(rom.begin(), rom.begin() + 0x250000, staged.begin()), "Bootcode and OS unchanged");
+    Session reader(std::make_unique<Machine>(staged));
+    for (const auto& f : files)
+        require(reader.export_storage(f.name) == f.data, "Native Bfile cold readback");
+    refuse([&] { Machine::stage_files_bfile(staged, files); });
+    file.seekg(0);
+    std::vector<u8> after(rom.size());
+    require(bool(file.read(reinterpret_cast<char*>(after.data()), after.size())) && after == rom,
+            "Original ROM unchanged");
+    std::cout << "Native Bfile staging and duplicate rejection passed\n";
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        synthetic();
+        if (argc == 2)
+            native(argv[1]);
+        std::cout << "ROM capture and relocatable syscall dispatcher validation passed\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

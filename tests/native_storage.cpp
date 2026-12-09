@@ -205,8 +205,9 @@ int main(int argc, char** argv) {
         check(staged == before, "duplicate Protocol 7 staging leaves source intact");
         Machine imported(staged, false, NorProfile{});
         launch(imported);
-        std::cout << "PASS Protocol 7 multi-file create/write/readback, no-overwrite, native Add-in "
-                     "entry/return\n";
+        std::cout
+            << "PASS Protocol 7 multi-file create/write/readback, no-overwrite, native Add-in "
+               "entry/return\n";
         Session browser(std::make_unique<Machine>(staged), rom);
         browser.run(25'000'000);
         const auto browser_before = browser.save_snapshot();

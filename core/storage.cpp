@@ -115,8 +115,9 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
     return result;
 }
 } // namespace
-void import_native_storage(NativeStorageTransaction& transaction, std::span<const StorageFile> files,
-                           std::string_view directory, const NorProfile& nor) {
+void import_native_storage(NativeStorageTransaction& transaction,
+                           std::span<const StorageFile> files, std::string_view directory,
+                           const NorProfile& nor) {
     auto host = transaction.copy->usb_host();
     auto expected = catalog_map(host.list());
     const std::string dir(directory);
@@ -193,7 +194,7 @@ void validate_storage_import(std::span<const StorageFile> files, std::string_vie
 }
 } // namespace detail
 std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const StorageFile> files,
-                                     NorProfile nor, std::size_t max_g1a_size,
+                                     const NorProfile& nor, std::size_t max_g1a_size,
                                      std::string_view directory) {
     detail::validate_storage_import(files, directory, max_g1a_size);
     auto transaction = detail::open_native_storage(image, nor);

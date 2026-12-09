@@ -1,4 +1,6 @@
 #include "emu98/session.hpp"
+#include "emu98/bfile.hpp"
+#include "emu98/rom_capture.hpp"
 #include "emu98/disassembly.hpp"
 #include "emu98/runtime.hpp"
 #include "emu98/host_serial.hpp"
@@ -582,6 +584,30 @@ int main(int argc, char** argv) {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
         }
+        if (argc == 4 && std::string_view(argv[1]) == "--unpack-rom") {
+            const auto size = std::filesystem::file_size(argv[2]);
+            if (size != gii_sh4a.flash_bytes && size != gii_sh4a.flash_bytes + capture_overhead)
+                throw Fault("Expected a complete raw or framed ROM capture");
+            const auto capture = decode_rom_capture(load(argv[2], std::size_t(size)));
+            output(argv[3], capture.image);
+            print_identity(std::cout, identify_rom(capture.image));
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--bfile-inspect") {
+            const auto abi = inspect_bfile_abi(load(argv[2]));
+            std::cout << "{\"dispatcher\":" << abi.dispatcher << ",\"table\":" << abi.table
+                      << ",\"verified_firmware\":" << (abi.verified_firmware ? "true" : "false")
+                      << ",\"targets\":{";
+            bool first = true;
+            for (const auto& [id, target] : abi.targets) {
+                if (!first)
+                    std::cout << ',';
+                first = false;
+                std::cout << '"' << id << "\":" << target;
+            }
+            std::cout << "}}\n";
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
             return 0;
@@ -609,8 +635,9 @@ int main(int argc, char** argv) {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
                          "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
-                         "[--large-addin] [--model ID] [--agent-session]\n"
-                         "Also: --version | --profiles | --identify ROM\n"
+                         "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
+                         "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                         "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                          "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                          "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
@@ -622,7 +649,7 @@ int main(int argc, char** argv) {
         bool sd_empty = false, agent = false;
         std::vector<StorageFile> imports;
         u64 cycles = 0;
-        bool strict = false, recovery = false, large_addin = false;
+        bool strict = false, recovery = false, large_addin = false, bfile = false;
         std::optional<NorProfile> nor;
         for (int i = 2; i < argc; ++i) {
             std::string a = argv[i];
@@ -632,6 +659,8 @@ int main(int argc, char** argv) {
                 strict = true;
             else if (a == "--recovery")
                 recovery = true;
+            else if (a == "--import-bfile")
+                bfile = true;
             else if (a == "--large-addin")
                 large_addin = true;
             else if (a == "--sd-empty")
@@ -674,9 +703,14 @@ int main(int argc, char** argv) {
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");
-        if (!imports.empty())
-            image = Machine::stage_files(image, imports, nor.value_or(NorProfile{}),
-                                         large_addin ? 768 * 1024 : 128 * 1024);
+        if (bfile && (imports.empty() || agent || recovery))
+            throw Fault("--import-bfile requires offline --import, not agent or recovery mode");
+        if (!imports.empty()) {
+            const auto limit = large_addin ? 768 * 1024 : 128 * 1024;
+            image = bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
+                                                        limit)
+                          : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
+        }
         if (sd_empty && !sd_path.empty())
             throw Fault("choose SD image or no card");
         auto m = recovery ? Machine::open_recovery(image, strict, nor.value_or(NorProfile{}))

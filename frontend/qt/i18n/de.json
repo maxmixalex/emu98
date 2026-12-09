@@ -253,5 +253,20 @@
   "Invalid name": "Ungültiger Name",
   "Rename this item (including folder contents)?": "Dieses Element (einschließlich Ordnerinhalt) umbenennen?",
   "Import into %1": "Importieren nach %1",
-  "Select one file or folder to choose the import destination": "Eine Datei oder einen Ordner als Importziel auswählen"
+  "Select one file or folder to choose the import destination": "Eine Datei oder einen Ordner als Importziel auswählen",
+  "Acquire ROM from calculator…": "ROM vom Rechner beziehen…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "Das Emu98-Dump-Add-in auf einem unterstützten SH4A-Rechner installieren. Den fxlink-Empfänger starten, das Add-in ausführen und die Übertragung bestätigen. Kein OS-Update erforderlich.",
+  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "Quellcode und Bauanleitung stehen in tools/rom-dumper. Eine kompatible fxlink-Installation ist erforderlich.",
+  "Receive using fxlink…": "Mit fxlink empfangen…",
+  "Load captured dump…": "Aufgezeichnetes Abbild laden…",
+  "Stop capture": "Aufzeichnung stoppen",
+  "Complete capture; CRC32 verified.": "Abbild vollständig; CRC32 geprüft.",
+  "Raw image; transport checksum unavailable.": "Rohabbild; keine Transportprüfsumme vorhanden.",
+  "Select fxlink executable": "fxlink-Programm auswählen",
+  "Could not create capture directory": "Aufzeichnungsordner konnte nicht erstellt werden",
+  "Could not clear previous capture": "Vorherige Aufzeichnung konnte nicht entfernt werden",
+  "Waiting for calculator. Confirm EXE in the dump add-in.": "Warte auf Rechner. EXE im Dump-Add-in bestätigen.",
+  "Capture stopped or receiver failed.": "Aufzeichnung gestoppt oder Empfang fehlgeschlagen.",
+  "Expected exactly one complete Emu98 capture.": "Genau eine vollständige Emu98-Aufzeichnung erwartet.",
+  "Save raw ROM…": "ROM-Rohabbild speichern…"
 }

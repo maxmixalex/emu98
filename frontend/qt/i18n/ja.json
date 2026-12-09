@@ -253,5 +253,20 @@
   "Invalid name": "無効な名前",
   "Rename this item (including folder contents)?": "この項目（フォルダー内のファイルを含む）の名前を変更しますか？",
   "Import into %1": "%1 にインポート",
-  "Select one file or folder to choose the import destination": "インポート先としてファイルまたはフォルダーを1つ選択してください"
+  "Select one file or folder to choose the import destination": "インポート先としてファイルまたはフォルダーを1つ選択してください",
+  "Acquire ROM from calculator…": "計算機から ROM を取得…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "対応する SH4A 計算機に Emu98 ダンプ用アドインをインストールしてください。fxlink 受信側とアドインを起動し、転送を確認します。OS の更新は不要です。",
+  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "ソースとビルド手順は tools/rom-dumper にあります。対応する fxlink が必要です。",
+  "Receive using fxlink…": "fxlink で受信…",
+  "Load captured dump…": "取得済みダンプを読み込む…",
+  "Stop capture": "取得を停止",
+  "Complete capture; CRC32 verified.": "取得完了。CRC32 検証済み。",
+  "Raw image; transport checksum unavailable.": "生イメージ。転送チェックサムはありません。",
+  "Select fxlink executable": "fxlink 実行ファイルを選択",
+  "Could not create capture directory": "取得用フォルダーを作成できませんでした",
+  "Could not clear previous capture": "以前の取得データを削除できませんでした",
+  "Waiting for calculator. Confirm EXE in the dump add-in.": "計算機を待機中。アドインで EXE を押してください。",
+  "Capture stopped or receiver failed.": "取得を停止したか、受信に失敗しました。",
+  "Expected exactly one complete Emu98 capture.": "完全な Emu98 取得データが1件必要です。",
+  "Save raw ROM…": "生 ROM を保存…"
 }

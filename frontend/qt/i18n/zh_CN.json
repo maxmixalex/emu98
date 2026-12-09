@@ -253,5 +253,20 @@
   "Invalid name": "无效的名称",
   "Rename this item (including folder contents)?": "重命名此项目（含文件夹内容）？",
   "Import into %1": "导入至 %1",
-  "Select one file or folder to choose the import destination": "选择单个文件或文件夹以确定导入位置"
+  "Select one file or folder to choose the import destination": "选择单个文件或文件夹以确定导入位置",
+  "Acquire ROM from calculator…": "从计算器获取 ROM…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "在受支持的 SH4A 计算器上安装 Emu98 ROM 导出插件。启动 fxlink 接收端，运行插件并确认传输。无需更新 OS。",
+  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "导出插件源码与编译说明位于 tools/rom-dumper。需要兼容的 fxlink。",
+  "Receive using fxlink…": "通过 fxlink 接收…",
+  "Load captured dump…": "载入已获取的镜像…",
+  "Stop capture": "停止接收",
+  "Complete capture; CRC32 verified.": "接收完成，CRC32 校验通过。",
+  "Raw image; transport checksum unavailable.": "原始镜像，无传输校验和。",
+  "Select fxlink executable": "选择 fxlink 可执行文件",
+  "Could not create capture directory": "无法创建接收目录",
+  "Could not clear previous capture": "无法清除上一次接收的镜像",
+  "Waiting for calculator. Confirm EXE in the dump add-in.": "等待计算器，请在导出插件中按 EXE 确认。",
+  "Capture stopped or receiver failed.": "接收已停止或接收端失败。",
+  "Expected exactly one complete Emu98 capture.": "应当收到恰好一份完整的 Emu98 镜像。",
+  "Save raw ROM…": "保存原始 ROM…"
 }

@@ -253,5 +253,20 @@
   "Invalid name": "Nom invalide",
   "Rename this item (including folder contents)?": "Renommer cet élément (y compris le contenu du dossier) ?",
   "Import into %1": "Importer dans %1",
-  "Select one file or folder to choose the import destination": "Sélectionner un fichier ou un dossier comme destination de l’importation"
+  "Select one file or folder to choose the import destination": "Sélectionner un fichier ou un dossier comme destination de l’importation",
+  "Acquire ROM from calculator…": "Obtenir la ROM de la calculatrice…",
+  "Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the fxlink receiver, run the add-in, and confirm the transfer. No OS update is required.": "Installez le module de sauvegarde Emu98 sur une calculatrice SH4A compatible. Lancez le récepteur fxlink, exécutez le module et confirmez le transfert. Aucune mise à jour du système requise.",
+  "The dump companion and build instructions are in tools/rom-dumper. A compatible fxlink installation is required.": "Le code et les instructions de compilation se trouvent dans tools/rom-dumper. Une installation compatible de fxlink est nécessaire.",
+  "Receive using fxlink…": "Recevoir via fxlink…",
+  "Load captured dump…": "Charger une capture…",
+  "Stop capture": "Arrêter la capture",
+  "Complete capture; CRC32 verified.": "Capture complète ; CRC32 vérifié.",
+  "Raw image; transport checksum unavailable.": "Image brute ; somme de contrôle de transport indisponible.",
+  "Select fxlink executable": "Choisir l’exécutable fxlink",
+  "Could not create capture directory": "Impossible de créer le dossier de capture",
+  "Could not clear previous capture": "Impossible de supprimer la capture précédente",
+  "Waiting for calculator. Confirm EXE in the dump add-in.": "En attente de la calculatrice. Confirmez EXE dans le module.",
+  "Capture stopped or receiver failed.": "Capture arrêtée ou échec du récepteur.",
+  "Expected exactly one complete Emu98 capture.": "Une seule capture Emu98 complète est attendue.",
+  "Save raw ROM…": "Enregistrer la ROM brute…"
 }
