@@ -8,12 +8,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
-#include <QCheckBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QDialog>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -35,8 +36,6 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTemporaryDir>
-#include <QToolButton>
-#include <QStackedWidget>
 #include <QProgressBar>
 #include <QUrl>
 
@@ -382,96 +381,110 @@ void rom_wizard_test() {
         if (!destination.isEmpty())
             captures_ok = dialog->grab().save(destination) && captures_ok;
     };
+    // The production file picker stays native. Use Qt's own file dialog in the
+    // self-test so it can exercise selection and cancellation on every platform.
+    const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    const auto choose_file = [](const QString& name) {
+        QTimer::singleShot(0, [name] {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (picker) {
+                picker->selectFile(name);
+                static_cast<QDialog*>(picker)->accept();
+            } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                dialog->reject();
+            }
+        });
+    };
+    const auto bad_path = directory.filePath(QStringLiteral("invalid.bin"));
+    QFile bad(bad_path);
+    require(bad.open(QIODevice::WriteOnly | QIODevice::NewOnly) && bad.write("invalid") == 7,
+            "Write invalid ROM fixture");
+    bad.close();
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (!dialog)
             return;
         capture_dialog(dialog, "EMU98_QT_TEST_ROM_SOURCE_CAPTURE");
         auto* acquire = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-acquire"));
-        if (acquire) {
-            QTimer::singleShot(0, [&] {
-                auto* capture = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!capture || capture == dialog)
-                    return;
-                auto* native =
-                    capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
-                auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
-                auto* progress =
-                    capture->findChild<QProgressBar*>(QStringLiteral("rom-capture-progress"));
-                bool no_external_receiver = true;
-                for (const auto* item : capture->findChildren<QPushButton*>())
-                    no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
-                for (const auto* item : capture->findChildren<QLabel*>())
-                    no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
-                acquisition_checked = native && native->isEnabled() == host_usb_available() &&
-                                      save && !save->isEnabled() && !save->isVisible() &&
-                                      progress && progress->value() == 0 && no_external_receiver;
-                capture_dialog(capture, "EMU98_QT_TEST_ROM_USB_CAPTURE");
-                capture->reject();
-            });
-            acquire->click();
-        }
-        auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("rom-wizard-path"));
-        auto* inspect = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-inspect"));
         auto* open = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-open"));
-        auto* acknowledge = dialog->findChild<QCheckBox*>(QStringLiteral("rom-wizard-acknowledge"));
-        auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
-        auto* back = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-back"));
-        auto* checksums = dialog->findChild<QToolButton*>(QStringLiteral("rom-checksums"));
-        auto* pages = dialog->findChild<QStackedWidget*>(QStringLiteral("rom-wizard-pages"));
-        if (!input || !inspect || !open || !acknowledge || !hash || !back || !checksums || !pages) {
+        if (!acquire || !open) {
             dialog->reject();
             return;
         }
-        input->setText(directory.filePath(QStringLiteral("missing.bin")));
-        inspect->click();
-        const bool refused =
-            !open->isEnabled() && hash->text().isEmpty() && pages->currentIndex() == 0;
-        input->setText(path);
-        inspect->click();
-        const bool candidate = !open->isEnabled() && acknowledge->isVisible() &&
-                               pages->currentIndex() == 1 && !hash->isVisible() &&
-                               hash->text() == QString::fromStdString(digest);
-        capture_dialog(dialog, "EMU98_QT_TEST_ROM_REVIEW_CAPTURE");
-        checksums->click();
-        const bool expanded = hash->isVisible();
-        checksums->click();
-        const bool collapsed = !hash->isVisible();
-        acknowledge->setChecked(true);
-        const bool accepted_candidate = open->isEnabled();
-        back->click();
-        const bool backed =
-            pages->currentIndex() == 0 && !open->isEnabled() && hash->text().isEmpty();
-        input->setText(path + QStringLiteral(".changed"));
-        const bool invalidated = !open->isEnabled() && hash->text().isEmpty();
-        input->setText(path);
-        inspect->click();
-        acknowledge->setChecked(true);
-        // Replacing the file after inspection must not change the accepted bytes.
-        image[0x250000] = char(0x12);
-        const bool replaced = file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
-                              file.write(image) == image.size() && file.flush();
-        file.close();
-        checked = refused && candidate && expanded && collapsed && accepted_candidate && backed &&
-                  invalidated && replaced && open->isEnabled();
-        if (checked)
-            open->click();
-        else
+        QTimer::singleShot(0, [&] {
+            auto* capture = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!capture || capture == dialog)
+                return;
+            auto* native = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
+            auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
+            auto* dump = capture->findChild<QPushButton*>(QStringLiteral("rom-dumper-save"));
+            auto* progress = capture->findChild<QProgressBar*>(QStringLiteral("rom-capture-progress"));
+            bool clean = true;
+            for (const auto* item : capture->findChildren<QLabel*>())
+                clean &= !item->text().contains("CRC32") && !item->text().contains("fxlink");
+            const auto companion = QCoreApplication::applicationDirPath() +
+                                   QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
+            const bool bundled = QFileInfo(companion).isFile();
+            acquisition_checked = native && native->isEnabled() == host_usb_available() &&
+                                  save && !save->isVisible() && progress && progress->value() == 0 &&
+                                  dump && dump->isVisible() == bundled && clean;
+            if (bundled && dump) {
+                const auto output = directory.filePath(QStringLiteral("E98DUMP.G1A"));
+                choose_file(output);
+                dump->click();
+                QFile original(companion), exported(output);
+                acquisition_checked &= original.open(QIODevice::ReadOnly) &&
+                                       exported.open(QIODevice::ReadOnly) &&
+                                       original.readAll() == exported.readAll();
+            }
+            capture_dialog(capture, "EMU98_QT_TEST_ROM_USB_CAPTURE");
+            capture->reject();
+        });
+        acquire->click();
+        // Cancelling the first file picker does not close ROM setup.
+        QTimer::singleShot(0, [] {
+            if (auto* picker = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                picker->reject();
+        });
+        open->click();
+        const bool cancelled = dialog->isVisible();
+        // An invalid file raises an error and leaves setup open, with no review page.
+        QTimer::singleShot(0, [&] {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QTimer::singleShot(0, [] {
+                if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                    warning->accept();
+            });
+            if (picker) {
+                picker->selectFile(bad_path);
+                static_cast<QDialog*>(picker)->accept();
+            }
+        });
+        open->click();
+        checked = cancelled && dialog->isVisible() && !dialog->findChild<QLineEdit*>(
+                       QStringLiteral("rom-flash-sha256"));
+        choose_file(path);
+        open->click();
+        if (dialog->isVisible())
             dialog->reject();
     });
     wizard->trigger();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
     window.set_running(false);
-    require(acquisition_checked, "ROM acquisition exposes only native USB reception");
+    require(acquisition_checked, "ROM acquisition uses native USB and exports bundled add-in");
     require(checked && window.observation().loaded && information->isEnabled() &&
                 window.test_machine([](Machine& m) { return sha256(m.flash_image()); }) == digest,
-            "ROM wizard validates candidates and opens only inspected bytes");
+            "ROM setup opens a structurally valid candidate directly");
     bool information_ok = false;
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog) {
-            auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
-            information_ok =
-                hash && !hash->isVisible() && hash->text() == QString::fromStdString(digest);
+            auto* firmware = dialog->findChild<QLabel*>(QStringLiteral("rom-firmware"));
+            auto* filename = dialog->findChild<QLabel*>(QStringLiteral("rom-filename"));
+            information_ok = firmware && firmware->text() == ui("Unknown") && filename &&
+                             filename->text() == QStringLiteral("candidate.bin") &&
+                             !dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
             capture_dialog(dialog, "EMU98_QT_TEST_ROM_INFO_CAPTURE");
             dialog->reject();
         }
@@ -479,21 +492,23 @@ void rom_wizard_test() {
     const auto before = window.observation().cpu.cycles;
     information->trigger();
     require(information_ok && window.observation().cpu.cycles == before,
-            "ROM information uses original baseline without executing the guest");
+            "ROM information is read-only and contains no fingerprints");
     auto* about = window.findChild<QAction*>(QStringLiteral("about-emu98"));
     require(about, "About action");
     bool about_ok = false;
     QTimer::singleShot(0, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         if (!dialog)
             return;
-        auto* title = dialog->findChild<QLabel*>(QStringLiteral("about-title"));
-        about_ok = title && title->text() == QStringLiteral("Emu98");
+        about_ok = dialog->text().contains(QStringLiteral("Emu98 ") +
+                                           QCoreApplication::applicationVersion()) &&
+                   dialog->text().contains("github.com/maxmixalex/emu98") &&
+                   !dialog->text().contains("SH4A");
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
-        dialog->reject();
+        dialog->accept();
     });
     about->trigger();
-    require(about_ok && captures_ok, "About dialog and visual checkpoints");
+    require(about_ok && captures_ok, "Native About dialog and visual checkpoints");
     window.close();
 }
 

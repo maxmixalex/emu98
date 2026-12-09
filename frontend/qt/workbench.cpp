@@ -150,8 +150,7 @@ class WaitCursor {
 
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
-    const auto identity = identify_rom(image);
-    return std::make_unique<Machine>(image, false, std::nullopt, identity.profile_id);
+    return std::make_unique<Machine>(image);
 }
 
 class Screen final : public QWidget {
@@ -982,15 +981,14 @@ void CalculatorWindow::update_actions() {
         loaded ? ui("Machine profile (candidate, not a verified retail model)") +
                      QStringLiteral("\n") + QString::fromStdString(std::string(observed.profile.id))
                : QString{});
-    const auto digest = QString::fromStdString(rom_identity_.sha256);
-    rom_status_->setText(loaded ? QStringLiteral("ROM %1").arg(digest.left(12)) : QString{});
-    rom_status_->setToolTip(digest);
+    rom_status_->setText(loaded ? QFileInfo(source_).fileName() : QString{});
+    rom_status_->setToolTip(loaded ? source_ : QString{});
     firmware_status_->setText(
         loaded ? (!rom_identity_.os_version.empty()
                       ? QStringLiteral("OS %1").arg(identity_text(rom_identity_.os_version))
-                      : ui("OS unverified"))
+                      : ui("Unknown OS"))
                : QString{});
-    firmware_status_->setToolTip(loaded ? identity_summary(rom_identity_) : QString{});
+
     storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
     lcd_dock_->setVisible(split_display_ && loaded);
@@ -1519,7 +1517,7 @@ void CalculatorWindow::status_preferences() {
     auto* layout = new QVBoxLayout(&dialog);
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
-                            std::pair{rom_status_, ui("ROM fingerprint")},
+                            std::pair{rom_status_, ui("ROM file")},
                             std::pair{firmware_status_, ui("Firmware")},
                             std::pair{pc_status_, QStringLiteral("PC")},
                             std::pair{cycles_status_, ui("Cycles")},
@@ -1557,17 +1555,16 @@ void CalculatorWindow::rom_wizard() {
 
 void CalculatorWindow::rom_information() {
     if (observation().loaded)
-        show_rom_information(this, rom_identity_);
+        show_rom_information(this, rom_identity_, source_);
 }
 
 void CalculatorWindow::choose_open() {
     const bool running = observation().running;
     set_running(false);
-    const auto path = QFileDialog::getOpenFileName(this, ui("Open ROM"), {},
-                                                   ui("Flash (*.bin *.BIN);;All files (*)"));
+    auto selected = open_rom_file(this);
     set_running(running);
-    if (!path.isEmpty())
-        load_path(path);
+    if (selected)
+        load_path(selected->path, std::move(selected->machine));
 }
 
 void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> inspected) {

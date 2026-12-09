@@ -17,8 +17,8 @@ struct RomSelection {
     QString path;
     std::unique_ptr<Machine> machine;
 };
-QString identity_summary(const RomIdentity& identity);
+std::optional<RomSelection> open_rom_file(QWidget* parent);
 std::optional<RomSelection> select_rom(QWidget* parent);
-void show_rom_information(QWidget* parent, const RomIdentity& identity);
+void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path);
 void show_about(QWidget* parent);
 } // namespace emu98::desktop

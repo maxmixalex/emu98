@@ -5,6 +5,7 @@ on:
       - 'tools/rom-dumper/**'
       - '.github/workflows/rom-dumper.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

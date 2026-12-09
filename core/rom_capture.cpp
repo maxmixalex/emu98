@@ -1,6 +1,7 @@
 #include "emu98/rom_capture.hpp"
 #include "emu98/machine.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace emu98 {
@@ -38,8 +39,12 @@ RomCapture decode_rom_capture(std::span<const u8> data) {
         data = image;
         checksummed = true;
     }
-    // identify_rom enforces the full raw image size and CASIOWIN signature.
-    (void)identify_rom(data);
+    // Loading a normal dump only needs the structural profile check. Firmware
+    // fingerprints belong to feature compatibility checks, not capture decoding.
+    if (std::ranges::none_of(machine_profiles(), [&](const MachineProfile& profile) {
+            return matches_profile(data, profile);
+        }))
+        throw Fault("No supported machine profile matches the flash size and signature");
     return {{data.begin(), data.end()}, checksummed};
 }
 } // namespace emu98

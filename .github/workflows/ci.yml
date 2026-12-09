@@ -3,6 +3,9 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  rom-dumper:
+    uses: ./.github/workflows/rom-dumper.yml
+
   headless:
     strategy:
       fail-fast: false
@@ -38,16 +41,24 @@ jobs:
           path: emu98-source.zip
           if-no-files-found: error
   qt-linux:
+    needs: rom-dumper
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libusb-1.0-0-dev
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: Emu98-ROM-dumper-experimental
+          path: rom-companion
+      - name: Stage the calculator companion
+        run: |
+          mkdir -p build-qt/tools/rom-dumper
+          cp rom-companion/E98DUMP.G1A build-qt/tools/rom-dumper/
       - run: ctest --test-dir build-qt -R "^qt-(frontend|version|skin-packages)$" --output-on-failure
         env:
           EMU98_QT_TEST_ROM_SOURCE_CAPTURE: ${{ github.workspace }}/rom-source.png
-          EMU98_QT_TEST_ROM_REVIEW_CAPTURE: ${{ github.workspace }}/rom-review.png
           EMU98_QT_TEST_ROM_USB_CAPTURE: ${{ github.workspace }}/rom-usb.png
           EMU98_QT_TEST_ROM_INFO_CAPTURE: ${{ github.workspace }}/rom-information.png
           EMU98_QT_TEST_ABOUT_CAPTURE: ${{ github.workspace }}/about.png
@@ -63,7 +74,6 @@ jobs:
           name: desktop-workbench-synthetic
           path: |
             rom-source.png
-            rom-review.png
             rom-usb.png
             rom-information.png
             about.png
@@ -77,6 +87,7 @@ jobs:
           if-no-files-found: error
 
   qt-windows:
+    needs: rom-dumper
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
@@ -100,8 +111,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v4
+        with:
+          name: Emu98-ROM-dumper-experimental
+          path: rom-companion
       - name: Run tests
         run: |
+          New-Item -ItemType Directory -Force -Path build-qt/Release/tools/rom-dumper | Out-Null
+          Copy-Item rom-companion/E98DUMP.G1A -Destination build-qt/Release/tools/rom-dumper
           Copy-Item $env:EMU98_LIBUSB_DLL -Destination build-qt/Release
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
@@ -115,6 +132,7 @@ jobs:
           New-Item -ItemType Directory -Path dist/libusb-source,dist/tools | Out-Null
           Copy-Item $env:EMU98_LIBUSB_SOURCE,$env:EMU98_LIBUSB_LICENSE -Destination dist/libusb-source
           Copy-Item tools/rom-dumper -Destination dist/tools -Recurse
+          Copy-Item rom-companion/E98DUMP.G1A,rom-companion/BUILD.txt -Destination dist/tools/rom-dumper
           Copy-Item docs -Destination dist/docs -Recurse
           Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
           Copy-Item build-qt/skin-packs/*.e98skin -Destination dist/skins
@@ -138,6 +156,7 @@ jobs:
           Native ROM acquisition uses libusb 1.0.30 (LGPL-2.1-or-later).
           The matching upstream source archive and license are in libusb-source/.
           Replace libusb-1.0.dll with a compatible modified build if desired.
+          The ROM setup dialog can save the bundled E98DUMP.G1A calculator add-in.
           Windows may need WinUSB for the active dump add-in interface.
           This is an unsigned build. CI artifacts are release candidates; see GitHub Releases.
           Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs

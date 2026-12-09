@@ -10,7 +10,8 @@ Do not use it on SH3, G-III, color, or other unsupported models.
 
 ## Build and use
 
-1. Install [fxSDK](https://github.com/lephe/Fx-SDK) with gint and the SuperH
+1. In the desktop ROM setup, use **Save dump program** to export the bundled
+   E98DUMP.G1A. For manual builds, install [fxSDK](https://github.com/lephe/Fx-SDK) with gint and the SuperH
    toolchain. Alternatively, use the experimental cross-build artifact from
    the repository's **Experimental ROM dumper** workflow. Its BUILD.txt records
    the source revision and exact SDK container digest; it is not a release.
@@ -25,15 +26,14 @@ Do not use it on SH3, G-III, color, or other unsupported models.
    **Receive via USB**. Press EXE again after the host has connected. Do not use
    an OS updater. Hold EXIT during transfer to cancel at the next chunk.
    The native receiver shows progress and validates the complete capture in memory.
-4. Select **Save ROM** to store the verified raw backup and review the firmware.
+4. Select **Save ROM** to store the raw backup and open it in Emu98.
    The CLI can also use `emu98-cli --unpack-rom CAPTURE.bin OUTPUT.bin`.
-   Output files are never overwritten. Compare the SHA-256 of two independent
-   captures when possible, especially for previously unknown firmware.
+   Existing output files are never overwritten.
 
 Raw dumps produced by other trusted read-only dumpers can still be opened
 normally. Protocol 7's optional flash-backup commands are not generally supported
 by the target SH4 calculators; a native flash backup is not the same as an FA-124
-file archive. No ROM or USB driver is included. The experimental binary is distributed separately from the main desktop release, after a successful cross-build.
+file archive. No ROM or USB driver is included. The experimental binary is included in the desktop CI package, with the matching source and BUILD.txt.
 
 ## Capture protocol
 
@@ -58,5 +58,5 @@ created until the user saves the verified capture. Linux may need USB access
 permissions; Windows may require WinUSB on the active add-in interface. Do not
 replace the normal FA-124 driver indiscriminately. The Windows portable build
 includes the verified upstream libusb DLL and corresponding source/license.
-Existing raw or framed files can be opened through the source-selection page. The fxlink message format is an internal wire format, not a desktop dependency.
+Existing raw or framed files can be opened through the standard file dialog. The fxlink message format is an internal wire format, not a desktop dependency.
 Physical transfers must still be tested on supported calculators.

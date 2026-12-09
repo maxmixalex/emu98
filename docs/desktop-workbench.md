@@ -125,19 +125,28 @@ Qt Linguist at runtime.
 
 ## Desktop workflow refresh
 
-The welcome page has Start and Recent ROMs sections. File > ROM wizard checks a
-user-supplied complete 4 MiB backup and reports the candidate profile, processor,
-known OS version, Bootcode match, and independent SHA-256 fingerprints of the
-whole image, Bootcode and OS. Matching both firmware regions is distinct from
-matching the whole reference image: normal storage changes do not invalidate the
-firmware match. Unknown firmware remains experimental and requires explicit
-confirmation in the wizard. Editing the path clears the inspection; Open uses
-the already inspected private image, not a second file read. File > ROM information
-shows the currently loaded session's original baseline, not the mutable flash.
-No serial number or retail hardware model is inferred from the candidate profile.
-The wizard separates source selection from firmware review. SHA-256 fingerprints are available under a collapsed Checksums section; ordinary users see the candidate family, processor, firmware and Bootcode status. Acquisition uses native USB only, with three connection steps, progress, cancellation and save. Existing framed backups are verified and saved as new raw files before opening. See [build and transfer instructions](../tools/rom-dumper/README.md) for the separately built, experimental ROM dump companion; it is not hardware-validated. The most recently closed valid ROM is
-reopened on startup by default; disable this under Settings. This is a cold boot,
-not automatic save-state recovery. A missing file falls back to the welcome page.
+The welcome page has Start and Recent ROMs sections. File > ROM wizard opens a
+small setup dialog with two choices: open an existing backup or acquire a ROM
+from a calculator. A structurally supported raw 4 MiB backup opens directly;
+there is no extra review page or checksum confirmation. A framed capture is
+checked automatically and saved as a new raw backup before opening. The desktop
+package includes the experimental E98DUMP.G1A companion; Save dump program
+exports a copy for installation on a supported calculator. The acquisition page
+receives the backup using native USB, shows progress and allows cancellation.
+Physical transfers have not yet been hardware-validated.
+File > ROM information lists the file, family, processor and known OS version.
+Unknown OS versions can be opened; internal compatibility gates for native
+storage and Bfile remain separate. The CLI retains detailed ROM identification
+for research. The most recently closed valid ROM is reopened on startup by
+default; disable this under Settings. This is a cold boot, not automatic
+save-state recovery. A missing file falls back to the welcome page.
+
+The setup interaction is inspired by CEmu's [ROM selection](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/romselection.cpp)
+and [Qt layout](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/romselection.ui).
+The native About dialog follows the project/version/credits approach of
+[Firebird](https://github.com/nspire-emus/firebird/blob/master/fbaboutdialog.cpp)
+and [CEmu](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/mainwindow.cpp).
+These are design references, not imported source code.
 
 Settings > Keyboard shortcuts assigns two optional host keys per physical key,
 rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
@@ -185,7 +194,7 @@ Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.
-Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, firmware,
+Settings > Status bar selects processor, profile, ROM filename, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
@@ -206,4 +215,5 @@ windows in the same process can share a virtual cable without rebooting. Both
 are paused at the connection boundary, then resume together if both were running.
 Disconnect restores independent Run/Pause control and snapshot access; closing a peer pauses the survivor.
 An experimental physical SB-62 host port is available via the CLI; desktop port
-selection, physical device validation, and ROM extraction are not implemented.
+selection and physical serial validation are not implemented. Physical USB ROM
+acquisition uses the separate experimental companion.
