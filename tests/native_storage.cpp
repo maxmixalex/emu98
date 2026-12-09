@@ -103,7 +103,7 @@ void legacy_import(const std::vector<u8>& rom) {
     const auto identity = identify_rom(rom);
     check(identity.known_firmware() && !identity.reference_os &&
               identity.os_version == "02.02.0201",
-          "Known legacy firmware is distinct from the 2.05 Bfile ABI");
+          "Known 2.02 firmware is distinct from the 2.05 fingerprint");
     Session session(std::make_unique<Machine>(rom));
     session.run(25'000'000);
     const auto original = session.save_snapshot();
@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
         std::vector<StorageFile> files{{"EMUTEST.G1L", data}, {"EMU98.G1A", g1a}};
         auto staged = Machine::stage_files(rom, files);
         check(std::equal(rom.begin(), rom.begin() + 0x250000, staged.begin()),
-              "Bfile boot/OS unchanged");
+              "Protocol 7 boot/OS unchanged");
         const auto staged_identity = identify_rom(staged);
         check(!staged_identity.exact_reference && staged_identity.reference_bootcode &&
                   staged_identity.reference_os && staged_identity.os_version == "02.05.0201" &&
@@ -200,10 +200,10 @@ int main(int argc, char** argv) {
               "Native storage changes preserve known firmware identity");
         auto before = staged;
         fail([&] { Machine::stage_files(staged, files); });
-        check(staged == before, "duplicate Bfile staging leaves source intact");
+        check(staged == before, "duplicate Protocol 7 staging leaves source intact");
         Machine imported(staged, false, NorProfile{});
         launch(imported);
-        std::cout << "PASS Bfile multi-file create/write/readback, no-overwrite, native Add-in "
+        std::cout << "PASS Protocol 7 multi-file create/write/readback, no-overwrite, native Add-in "
                      "entry/return\n";
         Session browser(std::make_unique<Machine>(staged), rom);
         browser.run(25'000'000);
@@ -234,6 +234,18 @@ int main(int argc, char** argv) {
         fail([&] { browser.export_storage("../INVALID.G1A"); });
         check(browser.save_snapshot() == browser_before,
               "Storage browser must preserve entire live session");
+        const std::vector<StorageFile> conflict{{"E98NEW.G1L", data}, {"emutest.g1l", data}};
+        fail([&] { browser.import_storage(conflict); });
+        check(browser.save_snapshot() == browser_before,
+              "Conflicting Protocol 7 import preserves the entire live session");
+        const std::array<StorageFile, 1> fresh_file{{{"E98NEW.G1L", data}}};
+        browser.import_storage(fresh_file);
+        check(browser.machine().cpu.cycles == 0 && browser.export_storage("E98NEW.G1L") == data &&
+                  browser.export_storage("EMUTEST.G1L") == data,
+              "2.05 Protocol 7 import preserves old bytes and persists new bytes");
+        browser.load_snapshot(browser_before);
+        check(browser.save_snapshot() == browser_before,
+              "Snapshot rewind after 2.05 Protocol 7 import restores the complete session");
         std::cout << "PASS isolated native storage browse/export and full state identity\n";
         // Preserve the conservative default; explicit research opt-in restores the
         // legacy large-Add-in staging path. This fixture contains synthetic code only.

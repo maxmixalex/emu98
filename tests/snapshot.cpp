@@ -394,7 +394,7 @@ void native(const char* path) {
     require(!session.flash_modified() && session.save_snapshot() == menu,
             "Rewind before import restores original flash and machine state");
     std::cout
-        << "PASS original OS snapshot, input continuation, calculator result and Bfile delta\n";
+        << "PASS original OS snapshot, input continuation, calculator result and Protocol 7 delta\n";
 }
 } // namespace
 

@@ -94,7 +94,7 @@ shot result.pbm
 
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
-For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. 2.05 uses native Bfile services; 2.02 uses the original OS via virtual USB Protocol 7, including catalog checks and an independent cold-boot readback. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
+For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. Both versions use the original OS via virtual USB Protocol 7, including catalog checks and an independent cold-boot readback; no internal Bfile entry points are called. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -
@@ -126,7 +126,7 @@ Existing guest files are not overwritten; protocol failure invalidates the sessi
 ## Layout
 
 - `include/emu98/` — machine interface and state, independent of frontends
-- `core/` — interpreter, memory bus, peripherals, NOR, SDHI, USB device/host and native Bfile staging
+- `core/` — interpreter, memory bus, peripherals, NOR, SDHI, USB device/host and native Protocol 7 staging
 - `frontend/cli/` — deterministic replay, JSON observations, screenshots, breakpoints
 - `frontend/qt/` — Qt 6 calculator display, input, pause/restart and copy/screenshot export
 - `tests/` — synthetic tests and opt-in owned-ROM regression
@@ -147,7 +147,7 @@ cmake --build build-rom --config Release
 ctest --test-dir build-rom -C Release --output-on-failure
 ```
 
-The public test suite covers CPU/MMU, runtime, peripherals, snapshots, version reporting, debugger, persistent CLI and Agent sessions; Python 3.11+ is required for the latter two (CI requires it explicitly). Three opt-in native tests cover Bfile/USB, cold persistence, G1A execution, intact/damaged/erased OS recovery and native snapshots. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
+The public test suite covers CPU/MMU, runtime, peripherals, snapshots, version reporting, debugger, persistent CLI and Agent sessions; Python 3.11+ is required for the latter two (CI requires it explicitly). Three opt-in native tests cover native USB file transfer, cold persistence, G1A execution, intact/damaged/erased OS recovery and native snapshots. With Qt installed, an offscreen synthetic test and an optional native ROM frontend test are added. Never submit the ROM or its directory contents to CI or Git.
 
 This is a particular historical development image, not a claim of general compatibility across all OS builds or calculators.
 

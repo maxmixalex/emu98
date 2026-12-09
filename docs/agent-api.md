@@ -91,10 +91,10 @@ name and size. `storage.export` accepts `guest_path` (uppercase 8.3, optional
 one directory) and `path` (new local output). Both operate on a disposable
 virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
 operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
-browse/export and staged import. Import uses the 2.05 Bfile ABI or the 2.02
-native virtual USB path, refuses attached virtual devices and resets the session
-only on success. The 2.02 path checks the native catalog and verifies the imported
-bytes after an independent cold boot. Browse/export never reset or modify the
+browse/export and staged import. Both firmware versions use native virtual USB
+Protocol 7, refuse attached virtual devices and reset the session only on success.
+The transaction checks the native catalog and verifies the imported bytes after
+an independent cold boot. Browse/export never reset or modify the
 current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.

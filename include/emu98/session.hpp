@@ -47,7 +47,7 @@ class Session {
     RomIdentity baseline_identity() const;
 
     // Stage and verify on a disposable copy, then cold boot the result.
-    // Known 2.02 (Protocol 7) or 2.05 (Bfile), compatibility NOR and no
+    // Known 2.02 or 2.05 via native Protocol 7, compatibility NOR and no
     // attached virtual devices. Failure leaves the entire session intact.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {});
     // Native, isolated storage edit. All requested paths must succeed and the

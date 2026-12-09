@@ -9,7 +9,6 @@
 #include "emu98/scif.hpp"
 #include "emu98/storage.hpp"
 #include "emu98/usb.hpp"
-#include <initializer_list>
 #include <array>
 #include <memory>
 #include <optional>
@@ -211,6 +210,5 @@ class Machine final {
     u32 translate(u32, bool);
     u16 fetch(u32);
     u32 reg(u32 addr, u32 fallback = 0) const;
-    u32 call_storage_os(u32 syscall, std::initializer_list<u32> args);
 };
 } // namespace emu98

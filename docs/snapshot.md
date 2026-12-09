@@ -116,4 +116,4 @@ The public synthetic suite exercises deterministic state equality, independent
 forks, malformed inputs (including valid rechecksummed malformed payloads),
 mid-program and mid-erase restore, and persistent/fresh-process CLI use. An
 opt-in private-ROM test verifies the original menu, queued keyboard events,
-RUN-MAT result, native Bfile import and exact rewind to pre-import flash.
+RUN-MAT result, native Protocol 7 import and exact rewind to pre-import flash.

@@ -23,8 +23,9 @@ Unknown instruction encodings are shown as `.word`. Memory inspection is explici
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
 Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
-each, on the recognized 2.02 and 2.05 firmware. The 2.05 path uses native Bfile;
-2.02 uses virtual USB Protocol 7 with catalog and cold-boot byte verification.
+each, on the recognized 2.02 and 2.05 firmware. Both use virtual USB
+Protocol 7 with catalog and cold-boot byte verification. No guest syscall
+table address or injected Bfile call frame is used.
 Both require the known Bootcode, stage a disposable flash copy and cold-restart
 the result only on success. It cannot overwrite
 existing guest files, does not retain volatile RAM on success, and refuses
@@ -173,8 +174,8 @@ no selection or the storage root means root-level import. Multiple or hidden
 selections are refused, including mixed visible and hidden selections. Filtering
 cannot silently change a selected import target to the root. The confirmation
 and tooltip identify the destination.
-Known 2.02 and 2.05 both support import to an existing directory using Protocol 7;
-2.05 root import retains the existing Bfile path. Import still accepts only the
+Known 2.02 and 2.05 both support root and existing-directory import using
+Protocol 7. Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.
@@ -192,7 +193,7 @@ screenshot and clipboard remain available in Tools.
 
 Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](skins.md).
 Direct host FAT mounting is out of scope: internal storage remains accessed through
-native Bfile/Protocol 7, and the SD controller retains its existing read-only image
+native Protocol 7, and the SD controller retains its existing read-only image
 support. [Experimental SCIF serial transport](serial.md) is available in CLI
 replay and via Tools > 3Pin serial link in the desktop. Two ordinary loaded
 windows in the same process can share a virtual cable without rebooting. Both

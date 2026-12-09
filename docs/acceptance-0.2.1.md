@@ -5,15 +5,16 @@ Use the complete Windows x64 portable ZIP, extracted to a fresh directory. Check
 | Test | Expected |
 | --- | --- |
 | Start GUI | No persistent console window; open the owned ROM and reach the original menu. |
+| ROM wizard | Inspect a full owned ROM and verify the three fingerprints and OS version. Edit the path, confirm inspection is invalidated, then reopen. A modified/unknown firmware must require acknowledgment. This wizard imports existing backups, not dumps physical devices. |
 | RUN-MAT | 2+3=5; scientific operations, cursor, DEL and EXIT behave normally. |
 | GRAPH | Plot a simple function; navigate between menus and graphs. |
 | Input | Click and hold keys; F1–F9, arrows, digits, Enter, Escape, Home and End work. |
 | Appearance | Both GII skins and resize work; legends do not overlap; no manufacturer wordmark. |
 | LCD | Green, white and blue palettes; SHIFT then OPTN toggles backlight and restores the prior palette. Create, edit, rename and delete a custom scheme; reopen the program to check persistence. |
-| Language | Select each of the seven languages under View, restart, and check menus and dialogs. Guest OS language remains independent. |
+| Language | Select each of the seven languages under View and check menus and dialogs without restarting. Guest OS language remains independent. |
 | Runtime | Pause/resume, step, reset and speed settings; two windows remain independent. |
 | Snapshots | Save in RUN-MAT; change RAM state; restore with the same ROM and compare. Fork a running state and change one window only. |
-| Storage | Browse/export a known small file and compare bytes. Import a disposable supported G1A, G1L or G1N on the known reference firmware. Export modified flash to a new path; reopen it. |
+| Storage | Browse/export a known small file and compare bytes. Import disposable G1A, G1L and G1N files on verified 2.02 or 2.05. Create an empty directory, import into it, rename a file and the folder, export multiple files, then delete a test file and the empty folder. Write operations require a confirmed restart; duplicate names must fail without changing the session. Export modified flash to a new path and reopen it. |
 | Debugger | Inspect registers, memory and disassembly; set and remove an instruction breakpoint. |
 | Regression | Open a compatible older state with its original ROM and any required external media. Verify the input ROM SHA-256 is unchanged. |
 

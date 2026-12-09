@@ -63,7 +63,7 @@ all races in every frontend or on real hardware.
 | NOR | Deterministic synthetic timed x16 model | Physical chip timing or hardware power-cut outcomes; strict Roadstar workload |
 | USB | Virtual native OS P7 read/write and active-session snapshot | Complete updater, real-device USB driver |
 | SD | Read-only SDSC sector transfer and mid-transfer snapshot | Native FAT mount, writes, DMA |
-| Storage | Native Bfile and bounded virtual P7 browse/export | General OS ABI, arbitrary guest file formats |
+| Storage | Bounded native virtual P7 import/browse/export and file management | General OS ABI, arbitrary guest file formats |
 | Desktop | Synthetic Qt interaction, skin and session tests | Full interactive native-ROM GUI verification on every host |
 | Agent | Local JSON Lines, SDK and deterministic replay | Public network server, stable C ABI or MCP server |
 
