@@ -1547,7 +1547,7 @@ void CalculatorWindow::status_preferences() {
 void CalculatorWindow::rom_wizard() {
     const bool running = observation().running;
     set_running(false);
-    auto selected = select_rom(this);
+    auto selected = select_rom(this, test_mode_);
     set_running(running);
     if (selected)
         load_path(selected->path, std::move(selected->machine));

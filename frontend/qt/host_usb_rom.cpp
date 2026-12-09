@@ -1,8 +1,10 @@
 #include "host_usb_rom.hpp"
 #include "emu98/usb_rom_capture.hpp"
+#include "emu98/usb.hpp"
 
 #ifdef EMU98_HOST_USB
 #include <libusb.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <memory>
@@ -36,28 +38,48 @@ struct DeviceList {
             libusb_free_device_list(value, 1);
     }
 };
+enum class InterfaceKind : u8 { data_trans, capture };
+struct PortPath {
+    u8 bus = 0;
+    std::vector<u8> ports;
+    bool operator==(const PortPath&) const = default;
+};
+PortPath port_path(libusb_device* device) {
+    std::array<u8, 8> path{};
+    const int count = libusb_get_port_numbers(device, path.data(), int(path.size()));
+    if (count <= 0)
+        throw Fault("Cannot identify calculator USB port");
+    return {libusb_get_bus_number(device), {path.begin(), path.begin() + count}};
+}
 struct Connection {
     libusb_device_handle* handle = nullptr;
     int interface_number = -1;
-    u8 endpoint = 0;
+    u8 in = 0, out = 0;
+    InterfaceKind kind = InterfaceKind::capture;
+    PortPath port;
     ~Connection() {
+        close();
+    }
+    void close() {
         if (handle) {
             if (interface_number >= 0)
                 libusb_release_interface(handle, interface_number);
             libusb_close(handle);
+            handle = nullptr;
+            interface_number = -1;
         }
     }
 };
-// Only match the actual gint device and its FF-Bulk interface. Never open the
-// native calculator transfer interface or detach a kernel driver.
-bool connect_receiver(libusb_context* context, Connection& connection) {
+// Only match normal DataTrans or the companion's FF-Bulk interface. Never
+// detach a kernel driver, reset the device, or choose a different calculator
+// during the switch from the original OS to the add-in.
+bool connect_receiver(libusb_context* context, Connection& connection, bool allow_install,
+                      const PortPath* required_port) {
     DeviceList list;
     const auto count = libusb_get_device_list(context, &list.value);
     if (count < 0)
         check(int(count), "Enumerate USB");
     libusb_device* device = nullptr;
-    int number = -1;
-    u8 endpoint = 0;
     for (std::size_t i = 0; i < std::size_t(count); ++i) {
         libusb_device_descriptor descriptor{};
         if (libusb_get_device_descriptor(list.value[i], &descriptor) ||
@@ -72,66 +94,149 @@ bool connect_receiver(libusb_context* context, Connection& connection) {
             const auto& interface = config->interface[j];
             for (int k = 0; k < interface.num_altsetting; ++k) {
                 const auto& alt = interface.altsetting[k];
-                if (alt.bInterfaceClass != 0xff || alt.bInterfaceSubClass != 0x77 ||
-                    alt.bInterfaceProtocol != 0 || alt.bAlternateSetting != 0 ||
-                    alt.bNumEndpoints != 2)
+                if (alt.bInterfaceClass != 0xff || alt.bAlternateSetting != 0)
                     continue;
-                u8 in = 0;
-                unsigned out = 0;
+                const bool capture = alt.bInterfaceSubClass == 0x77 &&
+                                     alt.bInterfaceProtocol == 0 && alt.bNumEndpoints == 2;
+                const bool normal = allow_install && alt.bInterfaceSubClass == 0 &&
+                                    alt.bInterfaceProtocol == 0xff && alt.bNumEndpoints == 3;
+                if (!capture && !normal)
+                    continue;
+                u8 in = 0, out = 0;
+                unsigned bulk = 0;
                 for (unsigned e = 0; e < alt.bNumEndpoints; ++e) {
                     const auto& ep = alt.endpoint[e];
                     if ((ep.bmAttributes & 3u) != LIBUSB_TRANSFER_TYPE_BULK ||
                         !(ep.bEndpointAddress & 0x0fu))
                         continue;
+                    ++bulk;
                     if (ep.bEndpointAddress & LIBUSB_ENDPOINT_IN)
                         in = ep.bEndpointAddress;
                     else
-                        ++out;
+                        out = ep.bEndpointAddress;
                 }
-                if (!in || out != 1)
+                if (bulk != 2 || !in || !out || (normal && (in != 0x82 || out != 1)))
+                    continue;
+                auto port = port_path(list.value[i]);
+                if (required_port && port != *required_port)
                     continue;
                 if (device)
                     throw Fault("Disconnect other calculators before receiving a ROM");
                 device = list.value[i];
-                number = alt.bInterfaceNumber;
-                endpoint = in;
+                connection.interface_number = alt.bInterfaceNumber;
+                connection.in = in;
+                connection.out = out;
+                connection.kind = capture ? InterfaceKind::capture : InterfaceKind::data_trans;
+                connection.port = std::move(port);
             }
         }
     }
     if (!device)
         return false;
+    const int number = connection.interface_number;
+    connection.interface_number = -1;
     check(libusb_open(device, &connection.handle),
           "Open calculator (check WinUSB driver or USB permissions)");
-    check(libusb_claim_interface(connection.handle, number), "Claim calculator FF-Bulk interface");
+    check(libusb_claim_interface(connection.handle, number), "Claim calculator USB interface");
     connection.interface_number = number;
-    connection.endpoint = endpoint;
     return true;
 }
+
+class PhysicalP7 final : public Protocol7Host {
+  public:
+    PhysicalP7(Connection& connection, const UsbCaptureStatus& status)
+        : connection_(connection), status_(status) {}
+    void enable() {
+        check(libusb_control_transfer(connection_.handle, 0x41, 1, 0, 0, nullptr, 0, 1000),
+              "Enable calculator data transfer");
+        start();
+    }
+
+  private:
+    Connection& connection_;
+    const UsbCaptureStatus& status_;
+    bool active_ = false;
+    const Clock::time_point deadline_ = Clock::now() + 3min;
+    void check_transfer() const {
+        if (status_.cancelled)
+            throw Fault("USB capture cancelled");
+        if (Clock::now() >= deadline_)
+            throw Fault("Calculator file transfer timed out");
+    }
+    bool active() const override {
+        return active_;
+    }
+    void set_active(bool value) override {
+        active_ = value;
+    }
+    void send(std::span<const u8> data, unsigned) override {
+        check_transfer();
+        int count = 0;
+        // libusb's API uses a mutable buffer even for an OUT transfer.
+        std::vector<u8> bytes(data.begin(), data.end());
+        check(libusb_bulk_transfer(connection_.handle, connection_.out, bytes.data(),
+                                   int(bytes.size()), &count, 2000),
+              "Send calculator file data");
+        if (count != int(bytes.size()))
+            throw Fault("Incomplete calculator file transfer");
+    }
+    std::vector<u8> packet(unsigned) override {
+        std::array<u8, 2048> buffer{};
+        const auto deadline = std::min(deadline_, Clock::now() + 10s);
+        while (!status_.cancelled && Clock::now() < deadline) {
+            int count = 0;
+            const int result = libusb_bulk_transfer(connection_.handle, connection_.in,
+                                                    buffer.data(), int(buffer.size()), &count, 200);
+            if (result != LIBUSB_ERROR_TIMEOUT)
+                check(result, "Receive calculator file data");
+            if (count < 0 || std::size_t(count) > buffer.size())
+                throw Fault("Invalid USB transfer length");
+            if (count)
+                return {buffer.begin(), buffer.begin() + count};
+        }
+        throw Fault(status_.cancelled ? "USB capture cancelled" : "Calculator file transfer timed out");
+    }
+};
 } // namespace
 bool host_usb_available() noexcept {
     return true;
 }
-RomCapture receive_usb_rom(UsbCaptureStatus& status) {
+RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> companion) {
     if (status.cancelled)
         throw Fault("USB capture cancelled");
     Context context;
     Connection connection;
-    const auto deadline = Clock::now() + 5min;
-    while (!status.cancelled && Clock::now() < deadline) {
-        if (connect_receiver(context.value, connection))
-            break;
-        std::this_thread::sleep_for(100ms);
+    const auto wait = [&](bool allow_install, const PortPath* port) {
+        const auto deadline = Clock::now() + 5min;
+        while (!status.cancelled && Clock::now() < deadline) {
+            if (connect_receiver(context.value, connection, allow_install, port))
+                break;
+            std::this_thread::sleep_for(100ms);
+        }
+        if (!connection.handle || status.cancelled)
+            throw Fault(status.cancelled ? "USB capture cancelled" : "Calculator connection timed out");
+    };
+    wait(!companion.empty(), nullptr);
+    if (connection.kind == InterfaceKind::data_trans) {
+        status.phase = UsbCapturePhase::installing;
+        PhysicalP7 host(connection, status);
+        host.enable();
+        host.prepare_rom_dumper(companion);
+        host.end();
+        const auto port = connection.port;
+        connection.close();
+        status.phase = UsbCapturePhase::launch;
+        wait(false, &port);
     }
-    if (!connection.handle || status.cancelled)
-        throw Fault(status.cancelled ? "USB capture cancelled" : "Calculator connection timed out");
-    status.connected = true;
+    status.phase = UsbCapturePhase::receiving;
+    const auto deadline = Clock::now() + 5min;
     UsbRomStream stream;
     // Request a multiple of full-/high-speed bulk packet size. Preserve partial
     // reads on timeout and never treat transport short reads as end of capture.
     std::array<u8, 4096> buffer{};
     while (!status.cancelled && Clock::now() < deadline) {
         int count = 0;
-        const int result = libusb_bulk_transfer(connection.handle, connection.endpoint,
+        const int result = libusb_bulk_transfer(connection.handle, connection.in,
                                                 buffer.data(), int(buffer.size()), &count, 200);
         if (result != LIBUSB_ERROR_TIMEOUT)
             check(result, "Receive calculator ROM");
@@ -148,7 +253,7 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status) {
 bool host_usb_available() noexcept {
     return false;
 }
-RomCapture receive_usb_rom(UsbCaptureStatus&) {
+RomCapture receive_usb_rom(UsbCaptureStatus&, std::span<const u8>) {
     throw Fault("USB reception is unavailable in this build");
 }
 #endif

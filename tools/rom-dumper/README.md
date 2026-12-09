@@ -20,12 +20,15 @@ Do not use it on SH3, G-III, color, or other unsupported models.
    The cross-build workflow checks G1A header/length and the SuperH ELF header
    before uploading the companion and SHA-256 manifest. It exposes no private ROM
    to the SDK container. The SDK image is pinned to the digest resolved by the first cross-build.
-3. Back up important user files, install the G1A normally with FA-124 or Cahute,
-   disconnect, and run the add-in. In Emu98 open the ROM wizard and select
-   Acquire ROM. Connect the cable and press EXE on the calculator, then select
-   **Receive via USB**. Press EXE again after the host has connected. Do not use
-   an OS updater. Hold EXIT during transfer to cancel at the next chunk.
-   The native receiver shows progress and validates the complete capture in memory.
+3. Back up important user files. Connect a supported calculator in its ordinary
+   DataTrans mode. Select **Acquire ROM** in Emu98. The receiver identifies the
+   SH4 GII and uploads the bundled E98DUMP.G1A if needed; an identical existing
+   copy is reused. A different file with that name is never overwritten. When
+   prompted, open E98Dump from the calculator menu. Keep the same USB connection
+   (reconnect at the same port if the calculator requires it). The add-in waits
+   for USB and starts sending without another key press. Hold EXIT to cancel.
+   If automatic installation is unavailable, save the G1A and install normally.
+   No updater, bootcode, or arbitrary remote execution command is used.
 4. Select **Save ROM** to store the raw backup and open it in Emu98.
    The CLI can also use `emu98-cli --unpack-rom CAPTURE.bin OUTPUT.bin`.
    Existing output files are never overwritten.
@@ -49,10 +52,16 @@ and a failed write; this does not simulate gint USB or the physical calculator.
 
 ## Native host receiver
 
-Desktop builds with libusb development files support direct reception. The receiver matches USB `07cf:6101`, interface `ff/77/00`,
-and a pair of bulk endpoints. It refuses multiple matching interfaces, does
-not detach kernel drivers, sends no bulk OUT data, and uses bounded reads with
-cancellation. It checks the fxlink message version, application/type and exact
+Desktop builds with libusb development files support direct reception.
+The ordinary DataTrans interface (`ff/00/ff`) shares the same bounded Protocol 7
+file implementation as the virtual USB host. Device information must identify
+an SH4 GII with 4 MiB flash before any file write. Only ordinary file transfer
+is used. The receiver then waits on the same physical USB port for the capture
+interface (`ff/77/00`) and reads it without sending bulk OUT data. Multiple
+matching interfaces are refused; kernel drivers are not detached. Reads and
+installation are bounded and cancellable. Installation changes storage and
+may leave the add-in or an incomplete file if interrupted. No automatic
+cleanup deletes existing calculator files. It checks the fxlink message version, application/type and exact
 length before accepting the inner ROM frame and CRC32. No output file is
 created until the user saves the verified capture. Linux may need USB access
 permissions; Windows may require WinUSB on the active add-in interface. Do not
@@ -60,3 +69,8 @@ replace the normal FA-124 driver indiscriminately. The Windows portable build
 includes the verified upstream libusb DLL and corresponding source/license.
 Existing raw or framed files can be opened through the standard file dialog. The fxlink message format is an internal wire format, not a desktop dependency.
 Physical transfers must still be tested on supported calculators.
+
+Local integration tests: configure with `EMU98_TEST_ROM`, `EMU98_TEST_ROM_202` and
+`EMU98_TEST_DUMPER` pointing to the owned ROMs and a compiled G1A, then run
+`ctest -R native-dumper`. They exercise the original DataTrans firmware in the
+emulator, not a physical USB device.

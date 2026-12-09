@@ -273,5 +273,8 @@
   "Transfer complete.": "転送が完了しました。",
   "Unknown": "不明",
   "Unknown OS": "不明な OS",
-  "MIT License": "MIT ライセンス"
+  "MIT License": "MIT ライセンス",
+  "Connect in DataTrans mode. The dump program installs automatically.": "DataTrans モードで接続してください。ダンププログラムを自動でインストールします。",
+  "Installing dump program…": "ダンププログラムをインストール中…",
+  "Open E98Dump from the calculator menu.": "計算機のメニューから E98Dump を開いてください。"
 }

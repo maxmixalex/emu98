@@ -131,8 +131,10 @@ from a calculator. A structurally supported raw 4 MiB backup opens directly;
 there is no extra review page or checksum confirmation. A framed capture is
 checked automatically and saved as a new raw backup before opening. The desktop
 package includes the experimental E98DUMP.G1A companion; Save dump program
-exports a copy for installation on a supported calculator. The acquisition page
-receives the backup using native USB, shows progress and allows cancellation.
+exports a copy for manual installation if needed. Selecting Acquire ROM starts
+USB discovery and ordinary DataTrans installation automatically. Open E98Dump
+from the calculator menu when prompted; it sends the backup automatically.
+The acquisition page shows progress and allows cancellation.
 Physical transfers have not yet been hardware-validated.
 File > ROM information lists the file, family, processor and known OS version.
 Unknown OS versions can be opened; internal compatibility gates for native

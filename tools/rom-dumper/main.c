@@ -3,6 +3,7 @@
  * The initial installation itself changes storage, like any other add-in.
  */
 #include <gint/display.h>
+#include <gint/clock.h>
 #include <gint/keyboard.h>
 #include <gint/hardware.h>
 #include <gint/usb.h>
@@ -64,18 +65,17 @@ int main(void)
         getkey();
         return 1;
     }
-    show("ROM backup", "Connect USB cable", "EXE: start  EXIT: quit");
-    if (getkey().key != KEY_EXE)
-        return 0;
+
     if (usb_open(interfaces, GINT_CALL_NULL)) {
         show("USB open failed", "", "Press a key");
         getkey();
         return 1;
     }
-    /* Explicit second key press instead of an indefinitely blocking open wait.
-     * The host must have enumerated the interface before the user starts capture. */
-    show("Wait for PC link", "EXE when connected", "EXIT: cancel");
-    if (getkey().key != KEY_EXE || !usb_is_open()) {
+    show("ROM backup", "Waiting for computer", "EXIT: cancel");
+    timeout_t wait = timeout_make_ms(300000);
+    while (!usb_is_open() && !keydown(KEY_EXIT) && !timeout_elapsed(&wait))
+        sleep_ms(20);
+    if (!usb_is_open() || keydown(KEY_EXIT)) {
         usb_close();
         return 1;
     }

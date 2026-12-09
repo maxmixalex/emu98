@@ -72,12 +72,11 @@ struct AcquiredRom {
     std::vector<u8> bytes;
 };
 
-std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
+std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("rom-acquire-dialog"));
     dialog.setWindowTitle(ui("Acquire ROM from calculator…"));
     auto* layout = new QVBoxLayout(&dialog);
-    layout->addWidget(label(&dialog, ui("Install E98DUMP.G1A and open the add-in.")));
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
     const auto companion =
@@ -100,9 +99,10 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
                                  QString::fromUtf8(error.what()));
         }
     });
-    layout->addWidget(label(&dialog, ui("Connect the USB cable. Press EXE on the calculator.")));
-    layout->addWidget(
-        label(&dialog, ui("Start receiving below, then press EXE again when connected.")));
+    if (bundled)
+        layout->insertWidget(0, label(&dialog, ui("Connect in DataTrans mode. The dump program installs automatically.")));
+    else
+        layout->insertWidget(0, label(&dialog, ui("Install E98DUMP.G1A and open the add-in.")));
     layout->addSpacing(8);
     auto* status =
         label(&dialog, host_usb_available() ? ui("Ready to receive")
@@ -138,8 +138,10 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     poll.setInterval(100);
     const auto idle = [&] {
         native->setText(ui("Receive via USB"));
+        native->show();
         native->setEnabled(host_usb_available());
         native->setDefault(true);
+        dumper->setEnabled(true);
     };
     QObject::connect(native, &QPushButton::clicked, &dialog, [&] {
         if (usb_task.valid()) {
@@ -147,17 +149,22 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
             native->setEnabled(false);
             return;
         }
+        if (test_mode)
+            return; // Self-tests must never open a real USB device.
         captured.reset();
+        dumper->setEnabled(false);
         save->setEnabled(false);
         usb_status.cancelled = false;
-        usb_status.connected = false;
+        usb_status.phase = UsbCapturePhase::waiting;
         usb_status.bytes = 0;
         progress->setValue(0);
-        native->setText(ui("Stop capture"));
+        native->hide();
         status->setText(ui("Waiting for calculator…"));
         try {
-            usb_task = std::async(std::launch::async,
-                                  [&usb_status] { return receive_usb_rom(usb_status); });
+            auto program = bundled ? load_bytes(companion, 128 * 1024) : std::vector<u8>{};
+            usb_task = std::async(std::launch::async, [&usb_status, program = std::move(program)] {
+                return receive_usb_rom(usb_status, program);
+            });
             poll.start();
         } catch (const std::exception& error) {
             idle();
@@ -168,9 +175,22 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
         using namespace std::chrono_literals;
         const auto bytes = usb_status.bytes.load();
         progress->setValue(int(bytes));
-        if (usb_status.connected && !usb_status.cancelled)
-            status->setText(bytes ? ui("Receiving ROM over USB…")
-                                  : ui("Connected. Press EXE to start transfer."));
+        if (!usb_status.cancelled) {
+            switch (usb_status.phase.load()) {
+            case UsbCapturePhase::waiting:
+                status->setText(ui("Waiting for calculator…"));
+                break;
+            case UsbCapturePhase::installing:
+                status->setText(ui("Installing dump program…"));
+                break;
+            case UsbCapturePhase::launch:
+                status->setText(ui("Open E98Dump from the calculator menu."));
+                break;
+            case UsbCapturePhase::receiving:
+                status->setText(ui("Receiving ROM over USB…"));
+                break;
+            }
+        }
         if (!usb_task.valid() || usb_task.wait_for(0ms) != std::future_status::ready)
             return;
         poll.stop();
@@ -209,6 +229,9 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     });
     QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     dialog.resize(440, dialog.sizeHint().height());
+    // Selecting acquisition is the start action; no second desktop click.
+    if (!test_mode && host_usb_available())
+        QTimer::singleShot(0, native, &QPushButton::click);
     dialog.exec();
     poll.stop();
     usb_status.cancelled = true;
@@ -246,7 +269,7 @@ std::optional<RomSelection> open_rom_file(QWidget* parent) {
     }
 }
 
-std::optional<RomSelection> select_rom(QWidget* parent) {
+std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("rom-wizard-dialog"));
     dialog.setWindowTitle(ui("ROM setup"));
@@ -270,7 +293,7 @@ std::optional<RomSelection> select_rom(QWidget* parent) {
             dialog.accept();
     });
     QObject::connect(acquire, &QPushButton::clicked, &dialog, [&] {
-        if (auto acquired = acquire_rom(&dialog)) {
+        if (auto acquired = acquire_rom(&dialog, test_mode)) {
             try {
                 selected = RomSelection{std::move(acquired->path),
                                         std::make_unique<Machine>(acquired->bytes)};

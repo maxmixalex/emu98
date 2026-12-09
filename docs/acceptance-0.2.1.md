@@ -5,7 +5,7 @@ Use the complete Windows x64 portable ZIP, extracted to a fresh directory. Check
 | Test | Expected |
 | --- | --- |
 | Start GUI | No persistent console window; open the owned ROM and reach the original menu. |
-| ROM setup | Open a supported raw ROM directly; cancelling selection or opening an invalid file leaves setup available. Export the bundled dump program and check that the USB dialog uses only native reception. ROM information and About contain no checksum or unnecessary CPU/debug fields. Physical acquisition still requires a supported calculator and USB permissions (WinUSB if needed). |
+| ROM setup | Open a supported raw ROM directly; cancelling selection or opening an invalid file leaves setup available. Check native USB acquisition: automatic DataTrans installation/reuse, open E98Dump on the calculator, automatic transfer and save. Export the bundled program for manual installation if necessary. ROM information and About contain no checksum or unnecessary CPU/debug fields. Physical acquisition still requires a supported calculator and USB permissions (WinUSB if needed). |
 | RUN-MAT | 2+3=5; scientific operations, cursor, DEL and EXIT behave normally. |
 | GRAPH | Plot a simple function; navigate between menus and graphs. |
 | Input | Click and hold keys; F1–F9, arrows, digits, Enter, Escape, Home and End work. |

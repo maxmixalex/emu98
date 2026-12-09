@@ -273,5 +273,8 @@
   "Transfer complete.": "传输完成。",
   "Unknown": "未知",
   "Unknown OS": "未知系统",
-  "MIT License": "MIT 许可证"
+  "MIT License": "MIT 许可证",
+  "Connect in DataTrans mode. The dump program installs automatically.": "以 DataTrans 模式连接计算器，导出程序将自动安装。",
+  "Installing dump program…": "正在安装导出程序…",
+  "Open E98Dump from the calculator menu.": "请从计算器主菜单打开 E98Dump。"
 }

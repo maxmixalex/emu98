@@ -62,15 +62,12 @@ class UsbController {
     void fifo_write(std::uint32_t sel, unsigned width, std::uint32_t value);
     void ctr(Pipe& p, std::uint16_t v, bool dcp);
 };
-// Bounded logical host for native DataTrans / Protocol 7. Public paths are
-// guest fls0 names only, never host paths. No direct Bfile or ROM access.
-class UsbHost {
+// Transport-independent Protocol 7 file session, shared by virtual and physical USB.
+// Only ordinary file operations are exposed; no OS-update or execution commands.
+class Protocol7Host {
   public:
-    UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
-    void enumerate();
-    // Read-only Bootcode information exchange. Returns protocol version only;
-    // device identifiers and user fields are deliberately not exported.
-    std::string recovery_protocol();
+    virtual ~Protocol7Host() = default;
+    void start();
     void end();
     void mkdir(const std::string& name);
     void remove_file(const std::string& path);
@@ -79,18 +76,42 @@ class UsbHost {
     std::vector<std::uint8_t> get(const std::string& name);
     std::vector<UsbEntry> list();
     std::uint32_t free_bytes();
+    // Upload or reuse the bundled add-in, after identifying a supported 4 MiB SH4 GII.
+    // Never overwrite a different existing file or enter the firmware updater.
+    void prepare_rom_dumper(std::span<const std::uint8_t> addin);
+
+  protected:
+    virtual bool active() const = 0;
+    virtual void set_active(bool value) = 0;
+    virtual void send(std::span<const std::uint8_t> data, unsigned delay = 20000) = 0;
+    virtual std::vector<std::uint8_t> packet(unsigned poll) = 0;
+    std::vector<std::uint8_t> frame(unsigned poll = 10000);
+    void expect(std::uint8_t kind, std::uint8_t sub = 0);
+    void require_active();
+};
+
+class UsbHost final : public Protocol7Host {
+  public:
+    UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
+    void enumerate();
+    // Read-only Bootcode information exchange. Returns protocol version only;
+    // device identifiers and user fields are deliberately not exported.
+    std::string recovery_protocol();
 
   private:
     Machine& m_;
     UsbController& u_;
+    bool active() const override {
+        return u_.active_;
+    }
+    void set_active(bool value) override {
+        u_.active_ = value;
+    }
     void run(std::uint64_t cycles);
     std::vector<std::uint8_t> control_read(std::uint8_t req, std::uint16_t value,
                                            std::uint16_t length);
     void control_write(std::uint8_t bm, std::uint8_t req, std::uint16_t value);
-    void send(std::span<const std::uint8_t> data, unsigned delay = 20000);
-    std::vector<std::uint8_t> packet(unsigned poll);
-    std::vector<std::uint8_t> frame(unsigned poll = 10000);
-    void expect(std::uint8_t kind, std::uint8_t sub = 0);
-    void require_active();
+    void send(std::span<const std::uint8_t> data, unsigned delay = 20000) override;
+    std::vector<std::uint8_t> packet(unsigned poll) override;
 };
 } // namespace emu98

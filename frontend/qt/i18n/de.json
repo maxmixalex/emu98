@@ -273,5 +273,8 @@
   "Transfer complete.": "Übertragung abgeschlossen.",
   "Unknown": "Unbekannt",
   "Unknown OS": "Unbekanntes OS",
-  "MIT License": "MIT-Lizenz"
+  "MIT License": "MIT-Lizenz",
+  "Connect in DataTrans mode. The dump program installs automatically.": "Im DataTrans-Modus verbinden. Das Dump-Programm wird automatisch installiert.",
+  "Installing dump program…": "Dump-Programm wird installiert…",
+  "Open E98Dump from the calculator menu.": "E98Dump im Rechnermenü öffnen."
 }

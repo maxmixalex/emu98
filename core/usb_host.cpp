@@ -164,9 +164,7 @@ void UsbHost::enumerate() {
         (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)
         throw Fault("unexpected native USB endpoint mapping");
     control_write(0x41, 1, 0);
-    send(p7(5, 0));
-    expect(6);
-    u_.active_ = true;
+    start();
 }
 void UsbHost::send(std::span<const u8> b, unsigned delay) {
     while (!b.empty()) {
@@ -200,7 +198,14 @@ std::vector<u8> UsbHost::packet(unsigned poll) {
     }
     throw Fault("Protocol 7 IN timeout");
 }
-std::vector<u8> UsbHost::frame(unsigned poll) {
+void Protocol7Host::start() {
+    if (active())
+        throw Fault("Protocol 7 already active");
+    send(p7(5, 0));
+    expect(6);
+    set_active(true);
+}
+std::vector<u8> Protocol7Host::frame(unsigned poll) {
     auto b = packet(poll);
     auto fill = [&](std::size_t n) {
         while (b.size() < n) {
@@ -230,15 +235,15 @@ std::vector<u8> UsbHost::frame(unsigned poll) {
         throw Fault("Protocol 7 checksum mismatch");
     return b;
 }
-void UsbHost::expect(u8 kind, u8 sub) {
+void Protocol7Host::expect(u8 kind, u8 sub) {
     if (frame() != p7(kind, sub))
         throw Fault("unexpected Protocol 7 acknowledgement");
 }
-void UsbHost::require_active() {
-    if (!u_.active_)
+void Protocol7Host::require_active() {
+    if (!active())
         throw Fault("Protocol 7 session inactive");
 }
-void UsbHost::mkdir(const std::string& dir) {
+void Protocol7Host::mkdir(const std::string& dir) {
     require_active();
     if (!detail::valid_storage_component(dir, 8))
         throw Fault("invalid guest directory");
@@ -246,11 +251,11 @@ void UsbHost::mkdir(const std::string& dir) {
         send(storage_cmd(0x40, dir, ""));
         expect(6);
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-void UsbHost::remove_empty_directory(const std::string& dir) {
+void Protocol7Host::remove_empty_directory(const std::string& dir) {
     require_active();
     if (!detail::valid_storage_component(dir, 8))
         throw Fault("invalid guest directory");
@@ -263,22 +268,22 @@ void UsbHost::remove_empty_directory(const std::string& dir) {
         send(storage_cmd(0x41, dir, ""));
         expect(6);
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-void UsbHost::remove_file(const std::string& path) {
+void Protocol7Host::remove_file(const std::string& path) {
     require_active();
     auto [dir, name] = detail::split_storage_path(path);
     try {
         send(storage_cmd(0x46, dir, name));
         expect(6);
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-void UsbHost::put(const std::string& path, std::span<const u8> data) {
+void Protocol7Host::put(const std::string& path, std::span<const u8> data) {
     require_active();
     auto [dir, name] = detail::split_storage_path(path);
     if (data.empty() || data.size() > file_limit)
@@ -296,11 +301,11 @@ void UsbHost::put(const std::string& path, std::span<const u8> data) {
             expect(6);
         }
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-std::vector<u8> UsbHost::get(const std::string& path) {
+std::vector<u8> Protocol7Host::get(const std::string& path) {
     require_active();
     auto [dir, name] = detail::split_storage_path(path);
     try {
@@ -339,11 +344,11 @@ std::vector<u8> UsbHost::get(const std::string& path) {
         expect(3);
         return out;
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-std::vector<UsbEntry> UsbHost::list() {
+std::vector<UsbEntry> Protocol7Host::list() {
     require_active();
     try {
         send(storage_cmd(0x4d, "", ""));
@@ -364,11 +369,11 @@ std::vector<UsbEntry> UsbHost::list() {
         }
         throw Fault("Protocol 7 listing exceeds bound");
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-u32 UsbHost::free_bytes() {
+u32 Protocol7Host::free_bytes() {
     require_active();
     try {
         send(storage_cmd(0x4b, "", ""));
@@ -383,9 +388,40 @@ u32 UsbHost::free_bytes() {
         expect(3);
         return entry.size;
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
+}
+void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin) {
+    require_active();
+    const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
+    detail::validate_storage_import(files, {}, 128 * 1024);
+    // Protocol 7 device information: hardware ID at 0, flash capacity at 32.
+    // Only SH4 GII device-mode IDs are accepted, never Bootcode or updater IDs.
+    send(p7(1, 1));
+    auto reply = frame();
+    type(reply, 6, 2);
+    const auto info = decode(reply);
+    if (info.size() != 164)
+        throw Fault("Unsupported calculator information");
+    const auto id = text(std::span(info).first(8));
+    const auto flash = text(std::span(info).subspan(32, 8));
+    if ((id != "Gy362007" && id != "Gy36200F" && id != "Gy363007" && id != "Gy36300F") ||
+        flash != "00004096")
+        throw Fault("ROM acquisition requires a supported SH4 GII calculator in DataTrans mode");
+    for (const auto& entry : list()) {
+        if (!entry.directory.empty() || detail::uppercase_storage_name(entry.name) != files[0].name)
+            continue;
+        if (entry.name != files[0].name || entry.size != addin.size() ||
+            !std::ranges::equal(get(entry.name), addin))
+            throw Fault("A different E98DUMP.G1A already exists; remove it manually or use it");
+        return;
+    }
+    if (addin.size() > free_bytes())
+        throw Fault("Not enough calculator storage for the dump program");
+    put(files[0].name, addin);
+    if (!std::ranges::equal(get(files[0].name), addin))
+        throw Fault("Dump program transfer failed");
 }
 std::string UsbHost::recovery_protocol() {
     require_active();
@@ -405,13 +441,13 @@ std::string UsbHost::recovery_protocol() {
         run(1'000'000);
         return version;
     } catch (...) {
-        u_.active_ = false;
+        set_active(false);
         throw;
     }
 }
-void UsbHost::end() {
+void Protocol7Host::end() {
     require_active();
-    u_.active_ = false;
+    set_active(false);
     send(p7(0x18, 0), 0);
     if (frame(100) != p7(6, 0))
         throw Fault("invalid Protocol 7 termination acknowledgement");
