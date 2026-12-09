@@ -27,8 +27,7 @@ void UsbRomStream::append(std::span<const u8> bytes) {
     if (!valid_header_ && bytes_.size() >= fxlink_header_bytes) {
         const auto transfer_size = little(bytes_, 8);
         if (little(bytes_, 0) != 0x100 || little(bytes_, 4) != payload_bytes || !transfer_size ||
-            transfer_size > 1024 * 1024 || !field(bytes_, 12, "emu98") ||
-            !field(bytes_, 28, "rom"))
+            transfer_size > 1024 * 1024 || !field(bytes_, 12, "emu98") || !field(bytes_, 28, "rom"))
             throw Fault("Expected an Emu98 ROM message from the dump add-in");
         valid_header_ = true;
     }

@@ -131,8 +131,8 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status) {
     std::array<u8, 4096> buffer{};
     while (!status.cancelled && Clock::now() < deadline) {
         int count = 0;
-        const int result = libusb_bulk_transfer(connection.handle, connection.endpoint, buffer.data(),
-                                                int(buffer.size()), &count, 200);
+        const int result = libusb_bulk_transfer(connection.handle, connection.endpoint,
+                                                buffer.data(), int(buffer.size()), &count, 200);
         if (result != LIBUSB_ERROR_TIMEOUT)
             check(result, "Receive calculator ROM");
         if (count < 0 || std::size_t(count) > buffer.size())
