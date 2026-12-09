@@ -6,6 +6,8 @@
 #else
 #include <gint/display.h>
 #include <gint/gint.h>
+#include <gint/cpu.h>
+#include <gint/intc.h>
 #include <gint/clock.h>
 #include <gint/keyboard.h>
 #include <gint/hardware.h>
@@ -15,10 +17,18 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #include "capture_stream.h"
 #include "mini_font.h"
 
 static uint8_t buffer[E98_CHUNK_SIZE];
+/* Non-DMA USB writes may outlive a timeout or cancellation. Keep the source
+   and callback flag valid until the SDK transfer state has been quiesced. */
+static uint8_t wire_buffer[E98_CHUNK_SIZE];
+static volatile int wire_done;
+/* Internal gint API, tied to the pinned SDK build. With USB interrupts
+   masked and no DMA, clearing these descriptors cannot race a callback. */
+extern void usb_pipe_init_transfers(void);
 static usb_interface_t const *interfaces[] = { &usb_ff_bulk, NULL };
 
 enum {
@@ -282,7 +292,7 @@ static void finished(enum outcome result)
         center(41, C_BLACK, result == CANCELLED ? "No ROM saved here" :
                "Retry from Emu98");
     }
-    footer("EXIT  Close");
+    footer("F1 Retry  EXIT Close");
     dupdate();
 }
 
@@ -300,15 +310,26 @@ static int exit_requested(void)
     return pressed || keydown(KEY_EXIT);
 }
 
-static void wait_exit(void)
+static void release_key(int key)
 {
-    /* A held cancel key must not also acknowledge the result screen. */
-    (void)exit_requested();
-    while (keydown(KEY_EXIT)) {
+    while (keydown(key)) {
         sleep_ms(20);
         (void)exit_requested();
     }
-    while (getkey().key != KEY_EXIT) {}
+}
+
+static int wait_action(int allow_retry)
+{
+    /* A held cancel key must not also acknowledge the result screen. */
+    (void)exit_requested();
+    release_key(KEY_EXIT);
+    for (;;) {
+        key_event_t event = getkey();
+        if (event.key == KEY_EXIT || (allow_retry && event.key == KEY_F1)) {
+            release_key(event.key);
+            return event.key == KEY_F1;
+        }
+    }
 }
 
 struct transfer {
@@ -317,17 +338,44 @@ struct transfer {
     int cancelled;
 };
 
-static int send_bytes(int pipe, void const *bytes, int count)
-{
-    timeout_t deadline = timeout_make_ms(10000);
-    return usb_write_sync_timeout(pipe, bytes, count, false, &deadline);
-}
-
 static int cancelled(struct transfer *state)
 {
     if (exit_requested())
         state->cancelled = 1;
     return state->cancelled;
+}
+
+/* Abort only our own non-DMA operations, before usb_close() waits for
+   outstanding writes. The SDK then powers off USB normally. */
+static void abort_usb(void)
+{
+    intc_priority(INTC_USB, 0);
+    usb_pipe_init_transfers();
+}
+
+static int await_wire(struct transfer *state)
+{
+    timeout_t deadline = timeout_make_ms(10000);
+    while (!wire_done) {
+        if (cancelled(state) || timeout_elapsed(&deadline)) {
+            abort_usb();
+            return -1;
+        }
+        sleep();
+    }
+    return 0;
+}
+
+static int send_bytes(struct transfer *state, void const *bytes, size_t count)
+{
+    if (!count || count > sizeof wire_buffer || cancelled(state))
+        return -1;
+    memcpy(wire_buffer, bytes, count);
+    wire_done = 0;
+    if (usb_write_async(state->pipe, wire_buffer, (int)count, false,
+                        GINT_CALL_SET(&wire_done)))
+        return -1;
+    return await_wire(state);
 }
 
 static int read_flash(void *context, uint32_t offset, uint8_t *bytes, size_t count)
@@ -345,7 +393,7 @@ static int read_flash(void *context, uint32_t offset, uint8_t *bytes, size_t cou
 static int send_chunk(void *context, void const *bytes, size_t count)
 {
     struct transfer *state = context;
-    if (cancelled(state) || send_bytes(state->pipe, bytes, (int)count))
+    if (send_bytes(state, bytes, count))
         return -1;
     /* The other stream writes are the 16-byte header and 4-byte trailer.
        Redraw only after a successful data write and at 64 KiB intervals. */
@@ -364,31 +412,20 @@ static enum outcome capture(void)
         return FAILED;
     struct transfer state = { .pipe = usb_ff_bulk_output(), .sent = 0, .cancelled = 0 };
     if (state.pipe < 0 || cancelled(&state) ||
-        send_bytes(state.pipe, &frame, sizeof frame) ||
+        send_bytes(&state, &frame, sizeof frame) ||
         e98_capture_stream(&state, read_flash, send_chunk, buffer) || cancelled(&state))
         return cancelled(&state) ? CANCELLED : FAILED;
-    timeout_t deadline = timeout_make_ms(10000);
-    int result = usb_commit_sync_timeout(state.pipe, &deadline);
+    wire_done = 0;
+    int result = usb_commit_async(state.pipe, GINT_CALL_SET(&wire_done));
+    if (!result)
+        result = await_wire(&state);
     return result ? (cancelled(&state) ? CANCELLED : FAILED) : SENT;
 }
 
-int main(void)
+static enum outcome acquire(void)
 {
-    /* Permit relaunching the same add-in from the original menu. */
-    gint_setrestart(1);
-    mini_ready = 0;
-    unsigned errors = hardware_errors();
-    if (errors) {
-        unsupported(errors);
-        wait_exit();
-        return 1;
-    }
-    load_mini();
-    if (usb_open(interfaces, GINT_CALL_NULL)) {
-        finished(USB_FAILED);
-        wait_exit();
-        return 1;
-    }
+    if (usb_open(interfaces, GINT_CALL_NULL))
+        return USB_FAILED;
     waiting();
     timeout_t wait = timeout_make_ms(300000);
     int stop = exit_requested();
@@ -405,8 +442,28 @@ int main(void)
         sending(0);
         result = capture();
     }
+    if (result != SENT)
+        abort_usb();
     usb_close();
-    finished(result);
-    wait_exit();
-    return result != SENT;
+    return result;
+}
+
+int main(void)
+{
+    /* Permit relaunching the same add-in from the original menu. */
+    gint_setrestart(1);
+    mini_ready = 0;
+    unsigned errors = hardware_errors();
+    if (errors) {
+        unsupported(errors);
+        (void)wait_action(0);
+        return 1;
+    }
+    load_mini();
+    for (;;) {
+        enum outcome result = acquire();
+        finished(result);
+        if (!wait_action(1))
+            return result != SENT;
+    }
 }

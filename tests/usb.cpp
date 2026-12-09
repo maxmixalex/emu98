@@ -97,6 +97,10 @@ int main() {
         check(r(0x46) == 16 && (r(0x76) & 3) == 0, "short OUT PID and BRDY");
         check(u.read(0x18, 4) == 0x01020304 && u.read(0x18, 4) == 0x05060000, "short read padding");
         fail([&] { u.read(0x18, 1); });
+        u.power_off();
+        check(u.attached() && !u.ready() && !u.active() && !u.irq(), "power-off retains cable");
+        w(0, 0x411);
+        check(u.ready(), "power-off allows pull-up re-enable");
         u.connect(false);
         check(!u.ready() && !u.active() && r(0x50) == 0, "detach reset");
         // Cable flag must survive masking, then clear and not duplicate the edge.
@@ -110,6 +114,13 @@ int main() {
         m.usb_connect(true);
         check(m.read(0xa4140024, 1) & 0x40, "masked cable edge retained");
         check(m.read(0xa4050162, 1) & 2, "GPIO cable level");
+        m.write(UsbController::base, 2, 0x411);
+        check(m.usb()->ready(), "powered USB ready");
+        m.write(0xa40501d4, 2, 0);
+        check(!m.usb()->ready() && m.usb()->attached(), "UPONCR power-off");
+        m.write(0xa40501d4, 2, 0x600);
+        m.write(UsbController::base, 2, 0x411);
+        check(m.usb()->ready(), "UPONCR power-on and pull-up");
         m.write(0xa4140064, 1, 0x40);
         m.write(0xa4140024, 1, 0xbf);
         m.usb_connect(true);

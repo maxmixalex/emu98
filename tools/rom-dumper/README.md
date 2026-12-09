@@ -8,6 +8,12 @@ after installation. It can contain personal files. Keep the dump private.
 The companion has its own cross-build workflow; a successful build is not physical validation.
 Do not use it on SH3, G-III, color, or other unsupported models.
 
+Version 00.05.0000 uses cancellable non-DMA asynchronous USB writes with
+stable buffers and callback storage. On cancellation or timeout it masks
+USB interrupts, clears the pinned gint SDK's transfer descriptors, and
+closes USB normally without waiting for an absent host. The result screen
+supports F1 Retry and EXIT Close; the host must start a fresh acquisition.
+
 Version 00.04.0000 uses the emu98 wordmark in the transfer header, drains
 keyboard events before checking EXIT (including short presses), waits for
 release before accepting a result-screen acknowledgement, and enables

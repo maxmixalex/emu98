@@ -26,6 +26,7 @@ class UsbController {
     std::uint32_t read(std::uint32_t offset, unsigned width);
     void write(std::uint32_t offset, unsigned width, std::uint32_t value);
     void connect(bool on);
+    void power_off();
     bool attached() const {
         return attached_;
     }

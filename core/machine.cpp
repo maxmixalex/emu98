@@ -528,6 +528,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         sync_usb_irq();
         return;
     }
+    if (usb_ && a == 0xa40501d4 && n == 2) {
+        regs_[a] = v & 0xffffu;
+        if (!(v & 0x0600u))
+            usb_->power_off();
+        sync_usb_irq();
+        return;
+    }
     if (usb_ && b == 0xa4140000 && n == 1 && (o == 0x44 || o == 0x64)) {
         if (o == 0x44)
             regs_[b + 0x44] |= v;

@@ -49,6 +49,19 @@ void UsbController::connect(bool on) {
             regs_[a / 2] = 0;
     }
 }
+void UsbController::power_off() {
+    // Module power-off drops the pull-up but does not remove the cable.
+    regs_[0] &= u16(~0x10u);
+    active_ = false;
+    flags_ = state_ = stage_ = speed_ = config_ = 0;
+    control_bytes_ = 0;
+    control_complete_ = false;
+    pipes_ = {};
+    for (unsigned a : {0x50, 0x46, 0x48, 0x4a, 0x20, 0x28, 0x2c, 0x64})
+        regs_[a / 2] = 0;
+    for (unsigned a = 0x90; a <= 0xa2; a += 2)
+        regs_[a / 2] = 0;
+}
 void UsbController::reset_bus() {
     if (!ready())
         throw Fault("USB device is not attached and enabled");

@@ -14,6 +14,9 @@
 #define C_WHITE 0
 #define C_BLACK 1
 #define KEY_EXIT 1
+#define KEY_F1 2
+#define INTC_USB 3
+#define GINT_CALL_SET(p) (p)
 #define GINT_CALL_NULL 0
 #define GINT_CALL(f) (f)
 int gint_world_switch(int (*f)(void));
@@ -42,6 +45,9 @@ int usb_is_open(void);
 void usb_close(void);
 int usb_fxlink_fill_header(usb_fxlink_header_t *, char const *, char const *, int);
 int usb_ff_bulk_output(void);
-int usb_write_sync_timeout(int, void const *, int, bool, timeout_t *);
-int usb_commit_sync_timeout(int, timeout_t *);
+int usb_write_async(int, void const *, int, bool, volatile int *);
+int usb_commit_async(int, volatile int *);
+int intc_priority(int, int);
+void usb_pipe_init_transfers(void);
+void sleep(void);
 #endif
