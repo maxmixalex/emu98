@@ -186,7 +186,7 @@ class RomDetails final : public QWidget {
 
     void show_identity(const RomIdentity& identity) {
         profile_->setText(identity.profile_id == gii_sh4a.id ? ui("fx-9860GII family")
-                                                            : from_view(identity.profile_id));
+                                                             : from_view(identity.profile_id));
         profile_->setToolTip(from_view(identity.profile_id));
         cpu_->setText(from_view(find_profile(identity.profile_id).soc));
         firmware_->setText(identity.os_version.empty() ? ui("Unverified")

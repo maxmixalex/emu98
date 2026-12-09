@@ -404,8 +404,8 @@ void rom_wizard_test() {
                 for (const auto* item : capture->findChildren<QLabel*>())
                     no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
                 acquisition_checked = native && native->isEnabled() == host_usb_available() &&
-                                      save && !save->isEnabled() && !save->isVisible() && progress &&
-                                      progress->value() == 0 && no_external_receiver;
+                                      save && !save->isEnabled() && !save->isVisible() &&
+                                      progress && progress->value() == 0 && no_external_receiver;
                 capture_dialog(capture, "EMU98_QT_TEST_ROM_USB_CAPTURE");
                 capture->reject();
             });
