@@ -244,8 +244,8 @@ void StoragePanel::export_selected() {
     QString path;
     if (rows.size() == 1) {
         path = QFileDialog::getSaveFileName(this, ui("Export file"),
-                                            QString::fromStdString(entries_[rows.front()].name),
-                                            {}, nullptr, QFileDialog::DontConfirmOverwrite);
+                                            QString::fromStdString(entries_[rows.front()].name), {},
+                                            nullptr, QFileDialog::DontConfirmOverwrite);
     } else {
         path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"));
     }
@@ -342,7 +342,8 @@ void StoragePanel::poll() {
             const auto files = task.get();
             if (files.size() == 1) {
                 write_new_file(output_, files.front().data);
-                status_->setText(ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
+                status_->setText(
+                    ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
             } else {
                 // The new directory is exclusively ours and automatically removed on failure.
                 QTemporaryDir folder(QDir(output_).filePath(QStringLiteral("Emu98-export-XXXXXX")));
