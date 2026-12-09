@@ -82,6 +82,7 @@ jobs:
           src-archives: qtbase
           cache: true
       - name: Prepare verified native USB SDK
+        timeout-minutes: 5
         run: ./tools/prepare_libusb.ps1
       - name: Configure and build
         run: |
