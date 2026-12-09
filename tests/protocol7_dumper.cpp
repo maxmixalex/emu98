@@ -50,8 +50,8 @@ Bytes fields(u8 kind, u8 subtype, std::string_view data) {
     return wire(kind, subtype, {reinterpret_cast<const u8*>(data.data()), data.size()});
 }
 Bytes storage(u8 subtype, std::string_view name = {}, u32 size = 0, unsigned overwrite = 0) {
-    const auto header = hex(overwrite, 2) + "00" + hex(size, 8) + "00" +
-                        hex(u32(name.size()), 2) + "00000400";
+    const auto header =
+        hex(overwrite, 2) + "00" + hex(size, 8) + "00" + hex(u32(name.size()), 2) + "00000400";
     return fields(1, subtype, header + std::string(name) + "fls0");
 }
 Bytes chunk(std::span<const u8> file, unsigned index) {

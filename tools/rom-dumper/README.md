@@ -8,6 +8,16 @@ after installation. It can contain personal files. Keep the dump private.
 The companion has its own cross-build workflow; a successful build is not physical validation.
 Do not use it on SH3, G-III, color, or other unsupported models.
 
+Version 00.02.0000 accepts both bare and HW_LOADED-marked gint hardware
+values for the exact supported Flash geometry and CASIOWIN filesystem.
+If it refuses a device, the LCD shows the raw CPU, model, ROM and filesystem
+values with pass/fail marks. A native-size English UI shows Link/Send/Done,
+transferred KiB, percentage, segmented progress, and distinct cancel/error
+screens. The host still verifies the received CRC. The public workflow now
+runs a firmware-free test of the actual companion's gate and LCD bounds.
+If the previous E98DUMP.G1A is installed, remove that old add-in manually
+before acquisition; the host deliberately never overwrites a different file.
+
 ## Build and use
 
 1. In the desktop ROM setup, use **Save dump program** to export the bundled

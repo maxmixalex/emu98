@@ -63,7 +63,7 @@ class UsbController {
     void fifo_write(std::uint32_t sel, unsigned width, std::uint32_t value);
     void ctr(Pipe& p, std::uint16_t v, bool dcp);
 };
-enum class RomDumperStage { checking, installing, verifying };
+enum class RomDumperStage : std::uint8_t { checking, installing, verifying };
 // Transport-independent Protocol 7 file session, shared by virtual and physical USB.
 // Only ordinary file operations are exposed; no OS-update or execution commands.
 class Protocol7Host {

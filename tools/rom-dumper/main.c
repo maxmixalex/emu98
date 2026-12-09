@@ -1,37 +1,248 @@
 /* Read-only flash acquisition companion, for fxSDK/gint on SH7305 GII only.
- * Install as an ordinary add-in; it never writes flash or the file system.
- * The initial installation itself changes storage, like any other add-in.
+ * Installing the add-in changes storage, but the running companion does not.
  */
+#ifdef E98_HOST_TEST
+#include "test_gint.h"
+#else
 #include <gint/display.h>
 #include <gint/clock.h>
 #include <gint/keyboard.h>
 #include <gint/hardware.h>
 #include <gint/usb.h>
 #include <gint/usb-ff-bulk.h>
+#endif
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include "capture_stream.h"
 
 static uint8_t buffer[E98_CHUNK_SIZE];
 static usb_interface_t const *interfaces[] = { &usb_ff_bulk, NULL };
 
-static void show(char const *a, char const *b, char const *c)
+enum {
+    BAD_CPU = 1u, BAD_MODEL = 2u, BAD_ROM = 4u, BAD_FS = 8u
+};
+
+static unsigned hardware_errors(void)
+{
+    /* gint's hw_detect() stores HWROM and HWFS as bare values in some
+       versions, despite the header's HW_LOADED convention. Accept both
+       encodings, but never treat zero/unknown or another geometry as valid. */
+    unsigned errors = 0;
+    if (gint[HWMPU] != HWMPU_SH7305)
+        errors |= BAD_CPU;
+    if (gint[HWCALC] != HWCALC_FX9860G_SH4)
+        errors |= BAD_MODEL;
+    if ((gint[HWROM] & ~(uint32_t)HW_LOADED) != E98_FLASH_SIZE)
+        errors |= BAD_ROM;
+    if ((gint[HWFS] & ~(uint32_t)HW_LOADED) != HWFS_CASIOWIN)
+        errors |= BAD_FS;
+    return errors;
+}
+
+/* 128x64 monochrome UI. Status icons, a native-size font, fixed margins,
+   segmented progress and an inverse instruction band keep it readable. */
+static int text_width(char const *s)
+{
+    int w;
+    dsize(s, NULL, &w, NULL);
+    return w;
+}
+
+static void center(int y, int color, char const *s)
+{
+    dtext((128 - text_width(s)) / 2, y, color, s);
+}
+
+static void right(int x, int y, char const *s)
+{
+    dtext(x - text_width(s) + 1, y, C_BLACK, s);
+}
+
+static void footer(char const *s)
+{
+    drect(0, 54, 127, 63, C_BLACK);
+    center(55, C_WHITE, s);
+}
+
+static void header(char const *title)
 {
     dclear(C_WHITE);
-    dtext(1, 1, C_BLACK, a);
-    dtext(1, 20, C_BLACK, b);
-    dtext(1, 44, C_BLACK, c);
+    dtext(4, 3, C_BLACK, title);
+    right(123, 3, "4 MiB");
+    drect(4, 13, 123, 13, C_BLACK);
+}
+
+static void box(int x, int y, int w, int h)
+{
+    drect(x, y, x + w - 1, y, C_BLACK);
+    drect(x, y + h - 1, x + w - 1, y + h - 1, C_BLACK);
+    drect(x, y + 1, x, y + h - 2, C_BLACK);
+    drect(x + w - 1, y + 1, x + w - 1, y + h - 2, C_BLACK);
+}
+
+static void tick(int x, int y, int color)
+{
+    for (int i = 0; i < 3; ++i)
+        dpixel(x + i, y + 2 + i, color);
+    for (int i = 0; i < 5; ++i)
+        dpixel(x + 2 + i, y + 4 - i, color);
+}
+
+static void cross(int x, int y)
+{
+    for (int i = 0; i < 7; ++i) {
+        dpixel(x + i, y + i, C_BLACK);
+        dpixel(x + 6 - i, y + i, C_BLACK);
+    }
+}
+
+static void steps(unsigned active)
+{
+    static int const centers[] = {22, 64, 106};
+    static char const *const labels[] = {"Link", "Send", "Done"};
+    for (unsigned i = 0; i < 3; ++i) {
+        int x = centers[i];
+        if (i < 2) {
+            if (i < active)
+                drect(x + 5, 21, centers[i + 1] - 5, 21, C_BLACK);
+            else
+                for (int p = x + 6; p < centers[i + 1] - 4; p += 3)
+                    dpixel(p, 21, C_BLACK);
+        }
+        box(x - 4, 17, 9, 9);
+        if (i < active) {
+            drect(x - 3, 18, x + 3, 24, C_BLACK);
+            tick(x - 3, 19, C_WHITE);
+        } else if (i == active) {
+            drect(x - 1, 20, x + 1, 22, C_BLACK);
+        }
+        dtext(x - text_width(labels[i]) / 2, 28, C_BLACK, labels[i]);
+    }
+}
+
+static void waiting(void)
+{
+    header("ROM Backup");
+    steps(0);
+    center(41, C_BLACK, "Waiting for PC");
+    footer("EXIT  Cancel");
     dupdate();
 }
+
+static void sending(uint32_t sent)
+{
+    char counter[24], percent[8];
+    if (sent > E98_FLASH_SIZE)
+        sent = E98_FLASH_SIZE;
+    (void)snprintf(counter, sizeof counter, "%lu/4096 KiB",
+                   (unsigned long)(sent / 1024u));
+    (void)snprintf(percent, sizeof percent, "%lu%%",
+                   (unsigned long)(sent * 100u / E98_FLASH_SIZE));
+    header("ROM Backup");
+    steps(1);
+    dtext(4, 38, C_BLACK, counter);
+    right(123, 38, percent);
+    unsigned filled = sent * 96u / E98_FLASH_SIZE;
+    for (unsigned i = 0; i < 8; ++i) {
+        int x = 4 + (int)i * 15;
+        box(x, 46, 14, 7);
+        for (unsigned j = 0; j < 12 && i * 12 + j < filled; ++j)
+            drect(x + 1 + (int)j, 47, x + 1 + (int)j, 51, C_BLACK);
+    }
+    footer("Hold EXIT to cancel");
+    dupdate();
+}
+
+static void warning(int x, int y)
+{
+    for (int row = 0; row < 13; ++row) {
+        int half = row * 7 / 12;
+        drect(x + 7 - half, y + row, x + 7 + half, y + row, C_BLACK);
+    }
+    drect(x + 7, y + 4, x + 7, y + 8, C_WHITE);
+    dpixel(x + 7, y + 10, C_WHITE);
+}
+
+static void hardware_row(int y, char const *label, uint32_t raw, int bad)
+{
+    char value[9];
+    (void)snprintf(value, sizeof value, "%08lX", (unsigned long)raw);
+    dtext(4, y, C_BLACK, label);
+    right(110, y, value);
+    if (bad)
+        cross(117, y);
+    else
+        tick(117, y, C_BLACK);
+}
+
+static void unsupported(unsigned errors)
+{
+    dclear(C_WHITE);
+    warning(4, 1);
+    dtext(23, 4, C_BLACK, "Unsupported model");
+    drect(4, 15, 123, 15, C_BLACK);
+    hardware_row(17, "CPU", gint[HWMPU], errors & BAD_CPU);
+    hardware_row(26, "Model", gint[HWCALC], errors & BAD_MODEL);
+    hardware_row(35, "ROM", gint[HWROM], errors & BAD_ROM);
+    hardware_row(44, "FS", gint[HWFS], errors & BAD_FS);
+    footer("EXIT  Close");
+    dupdate();
+}
+
+enum outcome { SENT, CANCELLED, FAILED, USB_FAILED, TIMED_OUT };
+
+static void finished(enum outcome result)
+{
+    dclear(C_WHITE);
+    if (result == SENT) {
+        box(53, 4, 22, 20);
+        for (int i = 0; i < 5; ++i)
+            drect(58 + i, 13 + i, 59 + i, 14 + i, C_BLACK);
+        for (int i = 0; i < 10; ++i)
+            drect(62 + i, 17 - i, 63 + i, 18 - i, C_BLACK);
+        center(28, C_BLACK, "ROM sent");
+        center(41, C_BLACK, "Verify on computer");
+    } else {
+        warning(57, 6);
+        center(28, C_BLACK, result == CANCELLED ? "Cancelled" :
+               result == USB_FAILED ? "USB open failed" :
+               result == TIMED_OUT ? "Connection timeout" : "Transfer failed");
+        center(41, C_BLACK, result == CANCELLED ? "No ROM saved here" :
+               "Retry from Emu98");
+    }
+    footer("EXIT  Close");
+    dupdate();
+}
+
+static void wait_exit(void)
+{
+    while (getkey().key != KEY_EXIT) {}
+}
+
+struct transfer {
+    int pipe;
+    uint32_t sent;
+    int cancelled;
+};
+
 static int send_bytes(int pipe, void const *bytes, int count)
 {
     timeout_t deadline = timeout_make_ms(10000);
     return usb_write_sync_timeout(pipe, bytes, count, false, &deadline);
 }
+
+static int cancelled(struct transfer *state)
+{
+    if (keydown(KEY_EXIT))
+        state->cancelled = 1;
+    return state->cancelled;
+}
+
 static int read_flash(void *context, uint32_t offset, uint8_t *bytes, size_t count)
 {
-    (void)context;
-    if (keydown(KEY_EXIT))
+    struct transfer *state = context;
+    if (cancelled(state) || offset > E98_FLASH_SIZE || count > E98_FLASH_SIZE - offset)
         return -1;
     /* Uncached read-only mirror. Copy into RAM so USB never reads flash directly. */
     volatile uint8_t const *flash = (volatile uint8_t const *)0xa0000000u;
@@ -39,50 +250,65 @@ static int read_flash(void *context, uint32_t offset, uint8_t *bytes, size_t cou
         bytes[i] = flash[offset + i];
     return 0;
 }
+
 static int send_chunk(void *context, void const *bytes, size_t count)
 {
-    int pipe = *(int *)context;
-    return send_bytes(pipe, bytes, (int)count);
+    struct transfer *state = context;
+    if (cancelled(state) || send_bytes(state->pipe, bytes, (int)count))
+        return -1;
+    /* The other stream writes are the 16-byte header and 4-byte trailer.
+       Redraw only after a successful data write and at 64 KiB intervals. */
+    if (count == E98_CHUNK_SIZE) {
+        state->sent += E98_CHUNK_SIZE;
+        if ((state->sent % (64u * 1024u)) == 0 || state->sent == E98_FLASH_SIZE)
+            sending(state->sent);
+    }
+    return 0;
 }
-static int capture(void)
+
+static enum outcome capture(void)
 {
     usb_fxlink_header_t frame;
     if (!usb_fxlink_fill_header(&frame, "emu98", "rom", E98_CAPTURE_SIZE))
-        return -1;
-    int pipe = usb_ff_bulk_output();
-    if (pipe < 0 || send_bytes(pipe, &frame, sizeof frame) ||
-        e98_capture_stream(&pipe, read_flash, send_chunk, buffer))
-        return -1;
+        return FAILED;
+    struct transfer state = { .pipe = usb_ff_bulk_output(), .sent = 0, .cancelled = 0 };
+    if (state.pipe < 0 || cancelled(&state) ||
+        send_bytes(state.pipe, &frame, sizeof frame) ||
+        e98_capture_stream(&state, read_flash, send_chunk, buffer) || cancelled(&state))
+        return state.cancelled ? CANCELLED : FAILED;
     timeout_t deadline = timeout_make_ms(10000);
-    return usb_commit_sync_timeout(pipe, &deadline);
+    int result = usb_commit_sync_timeout(state.pipe, &deadline);
+    return result ? (cancelled(&state) ? CANCELLED : FAILED) : SENT;
 }
+
 int main(void)
 {
-    if (gint[HWMPU] != HWMPU_SH7305 || gint[HWCALC] != HWCALC_FX9860G_SH4 ||
-        (gint[HWROM] & HW_LOADED) == 0 ||
-        (gint[HWROM] & ~HW_LOADED) != E98_FLASH_SIZE) {
-        show("Unsupported model", "SH4 GII / 4 MiB", "EXIT");
-        getkey();
+    unsigned errors = hardware_errors();
+    if (errors) {
+        unsupported(errors);
+        wait_exit();
         return 1;
     }
-
     if (usb_open(interfaces, GINT_CALL_NULL)) {
-        show("USB open failed", "", "Press a key");
-        getkey();
+        finished(USB_FAILED);
+        wait_exit();
         return 1;
     }
-    show("ROM backup", "Waiting for computer", "EXIT: cancel");
+    waiting();
     timeout_t wait = timeout_make_ms(300000);
     while (!usb_is_open() && !keydown(KEY_EXIT) && !timeout_elapsed(&wait))
         sleep_ms(20);
-    if (!usb_is_open() || keydown(KEY_EXIT)) {
-        usb_close();
-        return 1;
+    enum outcome result;
+    if (keydown(KEY_EXIT))
+        result = CANCELLED;
+    else if (!usb_is_open())
+        result = TIMED_OUT;
+    else {
+        sending(0);
+        result = capture();
     }
-    show("Sending 4 MiB...", "Keep cable connected", "Hold EXIT: cancel");
-    int result = capture();
     usb_close();
-    show(result ? "Stopped or failed" : "Capture sent", "Verify on computer", "Press a key");
-    getkey();
-    return result != 0;
+    finished(result);
+    wait_exit();
+    return result != SENT;
 }
