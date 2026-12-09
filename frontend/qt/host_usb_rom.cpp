@@ -194,7 +194,8 @@ class PhysicalP7 final : public Protocol7Host {
             if (count)
                 return {buffer.begin(), buffer.begin() + count};
         }
-        throw Fault(status_.cancelled ? "USB capture cancelled" : "Calculator file transfer timed out");
+        throw Fault(status_.cancelled ? "USB capture cancelled"
+                                      : "Calculator file transfer timed out");
     }
 };
 } // namespace
@@ -214,7 +215,8 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
             std::this_thread::sleep_for(100ms);
         }
         if (!connection.handle || status.cancelled)
-            throw Fault(status.cancelled ? "USB capture cancelled" : "Calculator connection timed out");
+            throw Fault(status.cancelled ? "USB capture cancelled"
+                                         : "Calculator connection timed out");
     };
     wait(!companion.empty(), nullptr);
     if (connection.kind == InterfaceKind::data_trans) {
@@ -236,8 +238,8 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
     std::array<u8, 4096> buffer{};
     while (!status.cancelled && Clock::now() < deadline) {
         int count = 0;
-        const int result = libusb_bulk_transfer(connection.handle, connection.in,
-                                                buffer.data(), int(buffer.size()), &count, 200);
+        const int result = libusb_bulk_transfer(connection.handle, connection.in, buffer.data(),
+                                                int(buffer.size()), &count, 200);
         if (result != LIBUSB_ERROR_TIMEOUT)
             check(result, "Receive calculator ROM");
         if (count < 0 || std::size_t(count) > buffer.size())

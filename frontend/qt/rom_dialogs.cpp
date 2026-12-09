@@ -100,7 +100,9 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         }
     });
     if (bundled)
-        layout->insertWidget(0, label(&dialog, ui("Connect in DataTrans mode. The dump program installs automatically.")));
+        layout->insertWidget(
+            0, label(&dialog,
+                     ui("Connect in DataTrans mode. The dump program installs automatically.")));
     else
         layout->insertWidget(0, label(&dialog, ui("Install E98DUMP.G1A and open the add-in.")));
     layout->addSpacing(8);

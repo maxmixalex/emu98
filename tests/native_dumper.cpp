@@ -52,7 +52,7 @@ void test(const char* path, const char* companion) {
     host.prepare_rom_dumper(addin);
     require(sha256(machine.flash_image()) == before_reuse, "Existing companion reused unchanged");
     auto different = addin;
-    different.back() ^= 1;
+    different.at(0x310) ^= 1;
     bool refused = false;
     try {
         host.prepare_rom_dumper(different);
@@ -74,7 +74,8 @@ void test(const char* path, const char* companion) {
     require(reader.get("E98DUMP.G1A") == addin, "Companion persists after cold boot");
     reader.end();
     require(load(path, gii_sh4a.flash_bytes) == rom, "Original input remains unchanged");
-    std::cout << identify_rom(rom).os_version << " native companion install/reuse/conflict passed\n";
+    std::cout << identify_rom(rom).os_version
+              << " native companion install/reuse/conflict passed\n";
 }
 } // namespace
 int main(int argc, char** argv) {
