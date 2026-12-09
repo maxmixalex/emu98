@@ -182,7 +182,7 @@ class PhysicalP7 final : public Protocol7Host {
     }
     std::vector<u8> packet(unsigned) override {
         std::array<u8, 2048> buffer{};
-        const auto deadline = std::min(deadline_, Clock::now() + 10s);
+        const auto deadline = (std::min)(deadline_, Clock::now() + 10s);
         while (!status_.cancelled && Clock::now() < deadline) {
             int count = 0;
             const int result = libusb_bulk_transfer(connection_.handle, connection_.in,
