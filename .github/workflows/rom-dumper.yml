@@ -30,7 +30,7 @@ jobs:
           docker pull "$image"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           mkdir -p "$RUNNER_TEMP/emu98-dumper" "$RUNNER_TEMP/emu98-dumper-out"
-          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h,mini_font.h,mini_glyph.S} "$RUNNER_TEMP/emu98-dumper/"
+          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h,mini_font.h,mini_glyph.S,menu.png} "$RUNNER_TEMP/emu98-dumper/"
           printf 'Commit: %s\nToolchain image: %s\nStatus: cross-build only; no physical validation\n' "$GITHUB_SHA" "$digest" > "$RUNNER_TEMP/emu98-dumper-out/BUILD.txt"
           printf 'EMU98_DUMPER_IMAGE=%s\n' "$digest" >> "$GITHUB_ENV"
       - name: Compile in isolated SDK container
@@ -62,7 +62,12 @@ jobs:
           assert 0x310 <= len(data) <= 768 * 1024
           assert bytes(b ^ 255 for b in data[:len(magic)]) == magic
           assert (int.from_bytes(data[0x10:0x14], 'big') ^ 0xffffffff) == len(data)
-          print(f'G1A header and length OK: {len(data)} bytes')
+          # Check all 68 bytes of the native 30x17 icon, not just non-emptiness.
+          expected_icon = bytes.fromhex('eeeca8b08aaaada8ceeaaab082aaa8a0eeece8a00000000000000000154007fc1fc084147fe0442436cfe5447fefd48436c024047fe047fc3fc080e0154000e0000003f8')
+          assert len(expected_icon) == 68
+          assert data[0x4c:0x90] == expected_icon, 'G1A menu icon mismatch'
+          assert data[0x30:0x3a] == b'00.05.0001'
+          print(f'G1A header, length and menu icon OK: {len(data)} bytes')
           PY
           grep -Ei 'Machine:.*(SuperH|SH)' ELF-header.txt
           sha256sum E98DUMP.G1A BUILD.txt ELF-header.txt ELF-size.txt > SHA256SUMS.txt

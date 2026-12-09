@@ -8,6 +8,11 @@ after installation. It can contain personal files. Keep the dump private.
 The companion has its own cross-build workflow; a successful build is not physical validation.
 Do not use it on SH3, G-III, color, or other unsupported models.
 
+Version 00.05.0001 adds an original 30x17 monochrome menu icon showing a
+Flash chip sending data to a desktop computer. It changes no capture code.
+The fxSDK build embeds `menu.png` in the G1A header, and CI verifies all 68
+icon bytes. The native OS handles menu selection and inversion.
+
 Version 00.05.0000 uses cancellable non-DMA asynchronous USB writes with
 stable buffers and callback storage. On cancellation or timeout it masks
 USB interrupts, clears the pinned gint SDK's transfer descriptors, and

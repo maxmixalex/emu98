@@ -10,4 +10,5 @@ add_executable(emu98-rom-dump main.c mini_glyph.S)
 target_compile_features(emu98-rom-dump PRIVATE c_std_11)
 target_compile_options(emu98-rom-dump PRIVATE -Wall -Wextra -Werror -Os)
 target_link_libraries(emu98-rom-dump PRIVATE Gint::Gint)
-generate_g1a(TARGET emu98-rom-dump OUTPUT "E98DUMP.G1A" NAME "E98Dump" VERSION "00.05.0000")
+generate_g1a(TARGET emu98-rom-dump OUTPUT "E98DUMP.G1A" NAME "E98Dump"
+    VERSION "00.05.0001" ICON "menu.png")
