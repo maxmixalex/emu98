@@ -46,6 +46,11 @@ jobs:
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - run: ctest --test-dir build-qt -R "^qt-(frontend|version|skin-packages)$" --output-on-failure
         env:
+          EMU98_QT_TEST_ROM_SOURCE_CAPTURE: ${{ github.workspace }}/rom-source.png
+          EMU98_QT_TEST_ROM_REVIEW_CAPTURE: ${{ github.workspace }}/rom-review.png
+          EMU98_QT_TEST_ROM_USB_CAPTURE: ${{ github.workspace }}/rom-usb.png
+          EMU98_QT_TEST_ROM_INFO_CAPTURE: ${{ github.workspace }}/rom-information.png
+          EMU98_QT_TEST_ABOUT_CAPTURE: ${{ github.workspace }}/about.png
           EMU98_QT_TEST_WELCOME_CAPTURE: ${{ github.workspace }}/welcome.png
           EMU98_QT_TEST_SPLIT_CAPTURE: ${{ github.workspace }}/split-display.png
           EMU98_QT_TEST_SERIAL_CAPTURE: ${{ github.workspace }}/serial-link.png
@@ -57,6 +62,11 @@ jobs:
         with:
           name: desktop-workbench-synthetic
           path: |
+            rom-source.png
+            rom-review.png
+            rom-usb.png
+            rom-information.png
+            about.png
             welcome.png
             split-display.png
             serial-link.png

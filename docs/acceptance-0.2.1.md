@@ -5,7 +5,7 @@ Use the complete Windows x64 portable ZIP, extracted to a fresh directory. Check
 | Test | Expected |
 | --- | --- |
 | Start GUI | No persistent console window; open the owned ROM and reach the original menu. |
-| ROM wizard | Inspect a full owned ROM and verify the three fingerprints and OS version. Edit the path, confirm inspection is invalidated, then reopen. A modified/unknown firmware must require acknowledgment. Check the acquisition dialog and load a checksummed capture. Physical acquisition requires a separately built, unvalidated companion and compatible fxlink. |
+| ROM wizard | Inspect a full owned ROM and verify the three fingerprints and OS version. Edit the path, confirm inspection is invalidated, then reopen. A modified/unknown firmware must require acknowledgment. Check the source/review navigation, collapsed checksums, and the native-only acquisition dialog. Physical acquisition requires the separately cross-built, unvalidated companion and USB permissions (WinUSB on Windows if needed). Check the compact About dialog. |
 | RUN-MAT | 2+3=5; scientific operations, cursor, DEL and EXIT behave normally. |
 | GRAPH | Plot a simple function; navigate between menus and graphs. |
 | Input | Click and hold keys; F1–F9, arrows, digits, Enter, Escape, Home and End work. |

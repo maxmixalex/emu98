@@ -4,8 +4,7 @@
 #include "faceplate.hpp"
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
-#include "emu98/rom_capture.hpp"
-#include "host_usb_rom.hpp"
+#include "rom_dialogs.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -14,10 +13,6 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDockWidget>
-#include <QDir>
-#include <QProcess>
-#include <QProgressBar>
-#include <QTemporaryDir>
 #include <QTimer>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -35,7 +30,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QCheckBox>
-#include <QFormLayout>
 #include <QLinearGradient>
 #include <QLineEdit>
 #include <QMenu>
@@ -85,293 +79,6 @@ u32 parse_address(QString text) {
         text.startsWith(QLatin1Char('+')) || value > std::numeric_limits<u32>::max())
         throw Fault(ui("Enter a 32-bit hexadecimal address").toStdString());
     return u32(value);
-}
-
-std::vector<u8> load_bytes(const QString& path, qint64 maximum, bool exact = false) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > maximum ||
-        (exact && file.size() != maximum))
-        throw Fault(ui("Invalid or unreadable input file").toStdString());
-    const auto size = file.size();
-    const auto bytes = file.read(size);
-    if (bytes.size() != size || !file.atEnd())
-        throw Fault(ui("Input file changed or could not be read completely").toStdString());
-    const auto* start = reinterpret_cast<const u8*>(bytes.constData());
-    return {start, start + bytes.size()};
-}
-
-void write_new(const QString& path, std::span<const u8> bytes) {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-        throw Fault(
-            ui("Cannot create output (existing files are never overwritten)").toStdString());
-    if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
-            qint64(bytes.size()) ||
-        !file.flush()) {
-        file.close();
-        file.remove();
-        throw Fault(ui("Output write failed").toStdString());
-    }
-}
-
-struct AcquiredRom {
-    QString path;
-    std::vector<u8> bytes;
-};
-std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
-    QDialog dialog(parent);
-    dialog.setObjectName(QStringLiteral("rom-acquire-dialog"));
-    dialog.setWindowTitle(ui("Acquire ROM from calculator…"));
-    dialog.resize(560, 320);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* guide = new QLabel(
-        ui("Install the Emu98 ROM dump add-in on a supported SH4A calculator. Start the "
-           "receiver, run the add-in, and confirm the transfer. No OS update is required."),
-        &dialog);
-    guide->setWordWrap(true);
-    layout->addWidget(guide);
-    auto* source = new QLabel(ui("The dump companion and build instructions are in "
-                                 "tools/rom-dumper. Windows may require a WinUSB driver."),
-                              &dialog);
-    source->setWordWrap(true);
-    layout->addWidget(source);
-    auto* native = new QPushButton(ui("Receive via USB"), &dialog);
-    native->setObjectName(QStringLiteral("rom-capture-native"));
-    native->setEnabled(host_usb_available());
-    layout->addWidget(native);
-    auto* capture_button = new QPushButton(ui("Receive using fxlink…"), &dialog);
-    capture_button->setObjectName(QStringLiteral("rom-capture-receive"));
-    layout->addWidget(capture_button);
-    auto* choose = new QPushButton(ui("Load captured dump…"), &dialog);
-    choose->setObjectName(QStringLiteral("rom-capture-load"));
-    layout->addWidget(choose);
-    auto* stop = new QPushButton(ui("Stop capture"), &dialog);
-    stop->setEnabled(false);
-    layout->addWidget(stop);
-    auto* status = new QLabel(&dialog);
-    status->setObjectName(QStringLiteral("rom-capture-status"));
-    status->setWordWrap(true);
-    status->setTextFormat(Qt::PlainText);
-    layout->addWidget(status);
-    auto* progress = new QProgressBar(&dialog);
-    progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
-    progress->setValue(0);
-    progress->hide();
-    layout->addWidget(progress);
-    auto* digest = new QLineEdit(&dialog);
-    digest->setObjectName(QStringLiteral("rom-capture-sha256"));
-    digest->setReadOnly(true);
-    digest->setPlaceholderText(QStringLiteral("SHA-256"));
-    layout->addWidget(digest);
-    auto* buttons =
-        new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
-    auto* save = buttons->button(QDialogButtonBox::Save);
-    save->setObjectName(QStringLiteral("rom-capture-save"));
-    save->setEnabled(false);
-    layout->addStretch();
-    layout->addWidget(buttons);
-    std::optional<RomCapture> captured;
-    std::optional<AcquiredRom> result;
-    QTemporaryDir temporary;
-    QProcess receiver;
-    QTimer limit, poll, native_poll;
-    native_poll.setInterval(100);
-    UsbCaptureStatus usb_status;
-    std::future<RomCapture> usb_task;
-    limit.setSingleShot(true);
-    poll.setInterval(250);
-    bool completed = false;
-    const auto clear = [&] {
-        captured.reset();
-        digest->clear();
-        save->setEnabled(false);
-    };
-    const auto read = [&](const QString& path, bool require_checksum) {
-        clear();
-        try {
-            auto next = decode_rom_capture(
-                load_bytes(path, qint64(gii_sh4a.flash_bytes + capture_overhead)));
-            if (require_checksum && !next.checksummed)
-                throw Fault("Expected a checksummed Emu98 device capture");
-            digest->setText(QString::fromStdString(sha256(next.image)));
-            status->setText(next.checksummed ? ui("Complete capture; CRC32 verified.")
-                                             : ui("Raw image; transport checksum unavailable."));
-            captured = std::move(next);
-            save->setEnabled(true);
-        } catch (const std::exception& error) {
-            status->setText(QString::fromUtf8(error.what()));
-        }
-    };
-    const auto active = [&](bool running) {
-        native->setEnabled(!running && host_usb_available());
-        capture_button->setEnabled(!running);
-        choose->setEnabled(!running);
-        stop->setEnabled(running);
-    };
-    QObject::connect(native, &QPushButton::clicked, &dialog, [&] {
-        clear();
-        usb_status.cancelled = false;
-        usb_status.connected = false;
-        usb_status.bytes = 0;
-        progress->setValue(0);
-        progress->show();
-        active(true);
-        status->setText(ui("Waiting for calculator. Confirm EXE in the dump add-in."));
-        try {
-            usb_task = std::async(std::launch::async,
-                                  [&usb_status] { return receive_usb_rom(usb_status); });
-            native_poll.start();
-        } catch (const std::exception& error) {
-            active(false);
-            status->setText(QString::fromUtf8(error.what()));
-        }
-    });
-    QObject::connect(&native_poll, &QTimer::timeout, &dialog, [&] {
-        using namespace std::chrono_literals;
-        progress->setValue(int(usb_status.bytes.load()));
-        if (usb_status.connected && !usb_status.cancelled)
-            status->setText(ui("Receiving ROM over USB…"));
-        if (!usb_task.valid() || usb_task.wait_for(0ms) != std::future_status::ready)
-            return;
-        native_poll.stop();
-        active(false);
-        try {
-            auto next = usb_task.get();
-            if (usb_status.cancelled)
-                throw Fault("USB capture cancelled");
-            digest->setText(QString::fromStdString(sha256(next.image)));
-            status->setText(ui("Complete capture; CRC32 verified."));
-            captured = std::move(next);
-            progress->setValue(progress->maximum());
-            save->setEnabled(true);
-        } catch (const std::exception& error) {
-            status->setText(QString::fromUtf8(error.what()));
-        }
-    });
-    // External receiver is optional and selected by the user, never downloaded
-    // or executed automatically. Only a single complete, checksummed dump is accepted.
-    QObject::connect(capture_button, &QPushButton::clicked, &dialog, [&] {
-        const auto executable =
-            QFileDialog::getOpenFileName(&dialog, ui("Select fxlink executable"));
-        if (executable.isEmpty())
-            return;
-        if (!temporary.isValid()) {
-            status->setText(ui("Could not create capture directory"));
-            return;
-        }
-        QDir dir(temporary.path());
-        for (const auto& name : dir.entryList({QStringLiteral("*.bin")}, QDir::Files))
-            if (!dir.remove(name)) {
-                status->setText(ui("Could not clear previous capture"));
-                return;
-            }
-        clear();
-        completed = false;
-        progress->hide();
-        active(true);
-        status->setText(ui("Waiting for calculator. Confirm EXE in the dump add-in."));
-        receiver.setWorkingDirectory(temporary.path());
-        receiver.setStandardOutputFile(QProcess::nullDevice());
-        receiver.setStandardErrorFile(QProcess::nullDevice());
-        receiver.start(QFileInfo(executable).absoluteFilePath(),
-                       {QStringLiteral("-i"), QStringLiteral("-w")});
-        limit.start(300000);
-        poll.start();
-    });
-    QObject::connect(&receiver, &QProcess::errorOccurred, &dialog,
-                     [&](QProcess::ProcessError error) {
-                         if (error == QProcess::FailedToStart) {
-                             limit.stop();
-                             poll.stop();
-                             active(false);
-                             status->setText(receiver.errorString());
-                         }
-                     });
-    const auto capture_files = [&] {
-        return QDir(temporary.path())
-            .entryList({QStringLiteral("*emu98-rom*.bin")}, QDir::Files | QDir::NoSymLinks);
-    };
-    const auto finish_capture = [&] {
-        const auto files = capture_files();
-        if (files.size() != 1) {
-            status->setText(ui("Expected exactly one complete Emu98 capture."));
-            return;
-        }
-        read(QDir(temporary.path()).filePath(files.front()), true);
-    };
-    QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
-        const auto files = capture_files();
-        if (files.size() == 1 && QFileInfo(QDir(temporary.path()).filePath(files.front())).size() ==
-                                     qint64(gii_sh4a.flash_bytes + capture_overhead)) {
-            finish_capture();
-            if (captured) {
-                completed = true;
-                poll.stop();
-                limit.stop();
-                receiver.kill();
-            }
-        }
-    });
-    QObject::connect(&receiver, &QProcess::finished, &dialog,
-                     [&](int code, QProcess::ExitStatus state) {
-                         limit.stop();
-                         poll.stop();
-                         active(false);
-                         if (completed)
-                             return;
-                         if (code || state != QProcess::NormalExit) {
-                             status->setText(ui("Capture stopped or receiver failed."));
-                             return;
-                         }
-                         finish_capture();
-                     });
-    QObject::connect(&limit, &QTimer::timeout, &dialog, [&] { receiver.kill(); });
-    QObject::connect(stop, &QPushButton::clicked, &dialog, [&] {
-        if (usb_task.valid()) {
-            usb_status.cancelled = true;
-            stop->setEnabled(false);
-        } else {
-            receiver.kill();
-        }
-    });
-    QObject::connect(choose, &QPushButton::clicked, &dialog, [&] {
-        const auto path = QFileDialog::getOpenFileName(&dialog, ui("Load captured dump…"), {},
-                                                       ui("Flash (*.bin *.BIN);;All files (*)"));
-        if (!path.isEmpty()) {
-            progress->hide();
-            read(path, false);
-        }
-    });
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        if (!captured)
-            return;
-        const auto path = QFileDialog::getSaveFileName(&dialog, ui("Save raw ROM…"),
-                                                       QStringLiteral("calculator.bin"),
-                                                       ui("Flash (*.bin *.BIN);;All files (*)"));
-        if (path.isEmpty())
-            return;
-        try {
-            write_new(path, captured->image);
-            result = AcquiredRom{QFileInfo(path).absoluteFilePath(), std::move(captured->image)};
-            dialog.accept();
-        } catch (const std::exception& error) {
-            status->setText(QString::fromUtf8(error.what()));
-        }
-    });
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    dialog.exec();
-    native_poll.stop();
-    usb_status.cancelled = true;
-    if (usb_task.valid())
-        usb_task.wait();
-    limit.stop();
-    poll.stop();
-    QObject::disconnect(&receiver, nullptr, &dialog, nullptr);
-    if (receiver.state() != QProcess::NotRunning) {
-        receiver.kill();
-        receiver.waitForFinished(1000);
-    }
-    return result;
 }
 
 QPlainTextEdit* readout(QWidget* parent, const QString& name) {
@@ -428,61 +135,6 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
 
 QString identity_text(std::string_view value) {
     return QString::fromUtf8(value.data(), qsizetype(value.size()));
-}
-
-class RomDetails final : public QWidget {
-  public:
-    explicit RomDetails(QWidget* parent) : QWidget(parent) {
-        auto* form = new QFormLayout(this);
-        form->setContentsMargins(0, 0, 0, 0);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        const auto field = [this, form](const QString& label, const char* name) {
-            auto* value = new QLineEdit(this);
-            value->setObjectName(QString::fromLatin1(name));
-            value->setReadOnly(true);
-            form->addRow(label, value);
-            return value;
-        };
-        profile_ = field(ui("Machine profile"), "rom-profile");
-        cpu_ = field(ui("Processor"), "rom-processor");
-        firmware_ = field(ui("Firmware"), "rom-firmware");
-        boot_ = field(QStringLiteral("Bootcode"), "rom-bootcode");
-        flash_hash_ = field(ui("Flash SHA-256"), "rom-flash-sha256");
-        boot_hash_ = field(QStringLiteral("Bootcode SHA-256"), "rom-boot-sha256");
-        os_hash_ = field(QStringLiteral("OS SHA-256"), "rom-os-sha256");
-        for (auto* value : {flash_hash_, boot_hash_, os_hash_})
-            value->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-        clear();
-    }
-    void clear() {
-        for (auto* value : {profile_, cpu_, firmware_, boot_, flash_hash_, boot_hash_, os_hash_})
-            value->clear();
-    }
-    void show_identity(const RomIdentity& identity) {
-        profile_->setText(identity_text(identity.profile_id));
-        cpu_->setText(identity_text(find_profile(identity.profile_id).soc));
-        firmware_->setText(identity.os_version.empty() ? ui("Unverified")
-                                                       : identity_text(identity.os_version));
-        boot_->setText(identity.reference_bootcode ? ui("Reference match") : ui("Unverified"));
-        flash_hash_->setText(QString::fromStdString(identity.sha256));
-        boot_hash_->setText(QString::fromStdString(identity.boot_sha256));
-        os_hash_->setText(QString::fromStdString(identity.os_sha256));
-        for (auto* value : {profile_, cpu_, firmware_, boot_, flash_hash_, boot_hash_, os_hash_})
-            value->setCursorPosition(0);
-    }
-
-  private:
-    QLineEdit *profile_, *cpu_, *firmware_, *boot_, *flash_hash_, *boot_hash_, *os_hash_;
-};
-
-QString identity_summary(const RomIdentity& identity) {
-    if (identity.exact_reference)
-        return ui("Verified reference image");
-    if (identity.reference_bootcode && identity.reference_os)
-        return ui("Verified bootcode and OS; other flash data differs from the reference.");
-    if (identity.known_firmware())
-        return ui("Verified bootcode and OS version.");
-    return ui("Candidate image; compatibility not verified");
 }
 
 class WaitCursor {
@@ -1078,38 +730,9 @@ void CalculatorWindow::build_actions() {
     action(settings, "Status bar…", [this] { status_preferences(); });
 
     auto* help = menu("&Help");
-    icon(
-        action(help, "About Emu98",
-               [this] {
-                   QDialog dialog(this);
-                   dialog.setWindowTitle(ui("About Emu98"));
-                   auto* layout = new QVBoxLayout(&dialog);
-                   auto* title = new QLabel(
-                       QStringLiteral("Emu98 %1").arg(QCoreApplication::applicationVersion()),
-                       &dialog);
-                   auto font = title->font();
-                   font.setPointSize(17);
-                   font.setBold(true);
-                   title->setFont(font);
-                   layout->addWidget(title);
-                   auto* details = new QFormLayout;
-                   details->addRow(ui("License"), new QLabel(QStringLiteral("MIT"), &dialog));
-                   details->addRow(ui("Architecture"),
-                                   new QLabel(QStringLiteral("SuperH SH4A"), &dialog));
-                   details->addRow(QStringLiteral("Qt"),
-                                   new QLabel(QString::fromLatin1(qVersion()), &dialog));
-                   layout->addLayout(details);
-                   auto* link = new QLabel(
-                       QStringLiteral("<a href=\"https://github.com/maxmixalex/emu98\">GitHub</a>"),
-                       &dialog);
-                   link->setOpenExternalLinks(true);
-                   layout->addWidget(link);
-                   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-                   connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                   layout->addWidget(buttons);
-                   dialog.exec();
-               }),
-        QStyle::SP_MessageBoxInformation);
+    icon(action(help, "About Emu98", [this] { show_about(this); }),
+         QStyle::SP_MessageBoxInformation)
+        ->setObjectName(QStringLiteral("about-emu98"));
     action(help, "About Qt", [] { QApplication::aboutQt(); });
     const auto status = [this](const char* name) {
         auto* label = new QLabel(this);
@@ -1926,138 +1549,15 @@ void CalculatorWindow::status_preferences() {
 void CalculatorWindow::rom_wizard() {
     const bool running = observation().running;
     set_running(false);
-    QDialog dialog(this);
-    dialog.setWindowTitle(ui("ROM wizard…"));
-    dialog.resize(700, 360);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* instructions = new QLabel(
-        ui("Select a complete 4 MiB flash backup from your own SH4A calculator."), &dialog);
-    instructions->setWordWrap(true);
-    layout->addWidget(instructions);
-    auto* acquire = new QPushButton(ui("Acquire ROM from calculator…"), &dialog);
-    acquire->setObjectName(QStringLiteral("rom-wizard-acquire"));
-    layout->addWidget(acquire);
-    auto* file_row = new QHBoxLayout;
-    auto* path = new QLineEdit(&dialog);
-    path->setObjectName(QStringLiteral("rom-wizard-path"));
-    file_row->addWidget(path, 1);
-    auto* choose = new QPushButton(ui("Browse…"), &dialog);
-    choose->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
-    file_row->addWidget(choose);
-    auto* inspect = new QPushButton(ui("Inspect ROM"), &dialog);
-    inspect->setObjectName(QStringLiteral("rom-wizard-inspect"));
-    file_row->addWidget(inspect);
-    layout->addLayout(file_row);
-    auto* details = new RomDetails(&dialog);
-    layout->addWidget(details);
-    auto* summary = new QLabel(&dialog);
-    summary->setObjectName(QStringLiteral("rom-wizard-summary"));
-    summary->setWordWrap(true);
-    summary->setTextFormat(Qt::PlainText);
-    layout->addWidget(summary);
-    auto* acknowledge = new QCheckBox(ui("Open unverified firmware anyway"), &dialog);
-    acknowledge->setObjectName(QStringLiteral("rom-wizard-acknowledge"));
-    acknowledge->hide();
-    layout->addWidget(acknowledge);
-    auto* buttons =
-        new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
-    auto* open = buttons->button(QDialogButtonBox::Open);
-    open->setObjectName(QStringLiteral("rom-wizard-open"));
-    open->setEnabled(false);
-    inspect->setEnabled(false);
-    QString selected;
-    std::unique_ptr<Machine> inspected;
-    bool verified = false;
-    const auto reset = [&] {
-        inspected.reset();
-        selected.clear();
-        verified = false;
-        details->clear();
-        summary->clear();
-        acknowledge->setChecked(false);
-        acknowledge->hide();
-        open->setEnabled(false);
-        inspect->setEnabled(!path->text().isEmpty());
-    };
-    const auto inspect_image = [&](const QString& absolute, std::span<const u8> bytes) {
-        const auto identity = identify_rom(bytes);
-        auto next = std::make_unique<Machine>(bytes, false, std::nullopt, identity.profile_id);
-        details->show_identity(identity);
-        summary->setText(identity_summary(identity));
-        verified = identity.known_firmware();
-        acknowledge->setVisible(!verified);
-        selected = absolute;
-        inspected = std::move(next);
-        open->setEnabled(verified);
-    };
-    const auto check = [&] {
-        reset();
-        try {
-            const auto absolute = QFileInfo(path->text()).absoluteFilePath();
-            const auto bytes = load_bytes(absolute, gii_sh4a.flash_bytes, true);
-            inspect_image(absolute, bytes);
-        } catch (const std::exception& error) {
-            summary->setText(QString::fromUtf8(error.what()));
-        }
-    };
-    connect(acquire, &QPushButton::clicked, &dialog, [&] {
-        if (auto acquired = acquire_rom(&dialog)) {
-            path->setText(acquired->path);
-            reset();
-            try {
-                inspect_image(acquired->path, acquired->bytes);
-            } catch (const std::exception& error) {
-                summary->setText(QString::fromUtf8(error.what()));
-            }
-        }
-    });
-    connect(path, &QLineEdit::textChanged, &dialog, reset);
-    connect(path, &QLineEdit::returnPressed, &dialog, check);
-    connect(inspect, &QPushButton::clicked, &dialog, check);
-    connect(choose, &QPushButton::clicked, &dialog, [&] {
-        const auto chosen = QFileDialog::getOpenFileName(&dialog, ui("Open ROM"), path->text(),
-                                                         ui("Flash (*.bin *.BIN);;All files (*)"));
-        if (!chosen.isEmpty()) {
-            path->setText(chosen);
-            check();
-        }
-    });
-    connect(acknowledge, &QCheckBox::toggled, &dialog,
-            [&](bool accepted) { open->setEnabled(inspected && (verified || accepted)); });
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        if (inspected && (verified || acknowledge->isChecked()))
-            dialog.accept();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addStretch();
-    layout->addWidget(buttons);
-    const bool accepted = dialog.exec() == QDialog::Accepted && inspected;
+    auto selected = select_rom(this);
     set_running(running);
-    if (accepted)
-        load_path(selected, std::move(inspected));
+    if (selected)
+        load_path(selected->path, std::move(selected->machine));
 }
 
 void CalculatorWindow::rom_information() {
-    if (!observation().loaded)
-        return;
-    QDialog dialog(this);
-    dialog.setWindowTitle(ui("ROM information…"));
-    dialog.resize(680, 300);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* summary = new QLabel(ui("Original flash baseline") + QStringLiteral("\n") +
-                                   identity_summary(rom_identity_),
-                               &dialog);
-    summary->setTextFormat(Qt::PlainText);
-    summary->setWordWrap(true);
-    layout->addWidget(summary);
-    auto* details = new RomDetails(&dialog);
-    details->show_identity(rom_identity_);
-    layout->addWidget(details);
-    layout->addStretch();
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-    dialog.exec();
+    if (observation().loaded)
+        show_rom_information(this, rom_identity_);
 }
 
 void CalculatorWindow::choose_open() {

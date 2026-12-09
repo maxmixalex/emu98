@@ -135,7 +135,7 @@ confirmation in the wizard. Editing the path clears the inspection; Open uses
 the already inspected private image, not a second file read. File > ROM information
 shows the currently loaded session's original baseline, not the mutable flash.
 No serial number or retail hardware model is inferred from the candidate profile.
-The wizard includes an acquisition dialog for the experimental source-only ROM dump companion (see [build and transfer instructions](../tools/rom-dumper/README.md)). It can run a user-selected fxlink receiver or load an existing raw/framed backup, verify the capture CRC32 and save a new raw image. The device companion is not hardware-validated. The most recently closed valid ROM is
+The wizard separates source selection from firmware review. SHA-256 fingerprints are available under a collapsed Checksums section; ordinary users see the candidate family, processor, firmware and Bootcode status. Acquisition uses native USB only, with three connection steps, progress, cancellation and save. Existing framed backups are verified and saved as new raw files before opening. See [build and transfer instructions](../tools/rom-dumper/README.md) for the separately built, experimental ROM dump companion; it is not hardware-validated. The most recently closed valid ROM is
 reopened on startup by default; disable this under Settings. This is a cold boot,
 not automatic save-state recovery. A missing file falls back to the welcome page.
 

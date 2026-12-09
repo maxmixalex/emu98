@@ -92,7 +92,7 @@ shot result.pbm
 
 ## Virtual storage and I/O
 
-For physical ROM acquisition, see the [experimental ROM dump companion](tools/rom-dumper/README.md). The wizard can receive its checksummed capture via a user-selected fxlink executable or unpack a previously saved capture. The companion is source-only, not hardware-validated. The CLI also supports `--unpack-rom CAPTURE OUTPUT` (no overwrite).
+For physical ROM acquisition, see the [experimental ROM dump companion](tools/rom-dumper/README.md). The wizard receives its checksummed capture directly over USB or opens an existing raw or framed backup. The separately cross-built companion is experimental and not hardware-validated. The CLI also supports `--unpack-rom CAPTURE OUTPUT` (no overwrite).
 
 For research on verified firmware only, `--bfile-inspect ROM` resolves the syscall table from the native dispatcher, and `ROM --import-bfile --import FILE` explicitly selects the offline Bfile backend. The desktop and default CLI still use USB Protocol 7. Dynamic resolution does not establish ABI compatibility with arbitrary firmware; execution is gated by known firmware, and Bfile writes are checked via an independent native USB cold-boot readback.
 

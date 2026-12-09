@@ -35,6 +35,9 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTemporaryDir>
+#include <QToolButton>
+#include <QStackedWidget>
+#include <QProgressBar>
 #include <QUrl>
 
 #include <algorithm>
@@ -373,11 +376,17 @@ void rom_wizard_test() {
     auto* wizard = window.findChild<QAction*>(QStringLiteral("rom-wizard"));
     auto* information = window.findChild<QAction*>(QStringLiteral("rom-information"));
     require(wizard && information && !information->isEnabled(), "ROM actions on welcome page");
-    bool checked = false, acquisition_checked = false;
+    bool checked = false, acquisition_checked = false, captures_ok = true;
+    const auto capture_dialog = [&](QDialog* dialog, const char* variable) {
+        const auto destination = qEnvironmentVariable(variable);
+        if (!destination.isEmpty())
+            captures_ok = dialog->grab().save(destination) && captures_ok;
+    };
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (!dialog)
             return;
+        capture_dialog(dialog, "EMU98_QT_TEST_ROM_SOURCE_CAPTURE");
         auto* acquire = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-acquire"));
         if (acquire) {
             QTimer::singleShot(0, [&] {
@@ -386,12 +395,18 @@ void rom_wizard_test() {
                     return;
                 auto* native =
                     capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
-                auto* fallback =
-                    capture->findChild<QPushButton*>(QStringLiteral("rom-capture-receive"));
                 auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
+                auto* progress = capture->findChild<QProgressBar*>(
+                    QStringLiteral("rom-capture-progress"));
+                bool no_external_receiver = true;
+                for (const auto* item : capture->findChildren<QPushButton*>())
+                    no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
+                for (const auto* item : capture->findChildren<QLabel*>())
+                    no_external_receiver &= !item->text().contains("fxlink", Qt::CaseInsensitive);
                 acquisition_checked = native && native->isEnabled() == host_usb_available() &&
-                                      fallback && fallback->isEnabled() && save &&
-                                      !save->isEnabled();
+                                      save && !save->isEnabled() && progress &&
+                                      progress->value() == 0 && no_external_receiver;
+                capture_dialog(capture, "EMU98_QT_TEST_ROM_USB_CAPTURE");
                 capture->reject();
             });
             acquire->click();
@@ -401,19 +416,32 @@ void rom_wizard_test() {
         auto* open = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-open"));
         auto* acknowledge = dialog->findChild<QCheckBox*>(QStringLiteral("rom-wizard-acknowledge"));
         auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
-        if (!input || !inspect || !open || !acknowledge || !hash) {
+        auto* back = dialog->findChild<QPushButton*>(QStringLiteral("rom-wizard-back"));
+        auto* checksums = dialog->findChild<QToolButton*>(QStringLiteral("rom-checksums"));
+        auto* pages = dialog->findChild<QStackedWidget*>(QStringLiteral("rom-wizard-pages"));
+        if (!input || !inspect || !open || !acknowledge || !hash || !back || !checksums || !pages) {
             dialog->reject();
             return;
         }
         input->setText(directory.filePath(QStringLiteral("missing.bin")));
         inspect->click();
-        const bool refused = !open->isEnabled() && hash->text().isEmpty();
+        const bool refused = !open->isEnabled() && hash->text().isEmpty() &&
+                             pages->currentIndex() == 0;
         input->setText(path);
         inspect->click();
         const bool candidate = !open->isEnabled() && acknowledge->isVisible() &&
+                               pages->currentIndex() == 1 && !hash->isVisible() &&
                                hash->text() == QString::fromStdString(digest);
+        capture_dialog(dialog, "EMU98_QT_TEST_ROM_REVIEW_CAPTURE");
+        checksums->click();
+        const bool expanded = hash->isVisible();
+        checksums->click();
+        const bool collapsed = !hash->isVisible();
         acknowledge->setChecked(true);
         const bool accepted_candidate = open->isEnabled();
+        back->click();
+        const bool backed = pages->currentIndex() == 0 && !open->isEnabled() &&
+                            hash->text().isEmpty();
         input->setText(path + QStringLiteral(".changed"));
         const bool invalidated = !open->isEnabled() && hash->text().isEmpty();
         input->setText(path);
@@ -424,8 +452,8 @@ void rom_wizard_test() {
         const bool replaced = file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
                               file.write(image) == image.size() && file.flush();
         file.close();
-        checked = refused && candidate && accepted_candidate && invalidated && replaced &&
-                  open->isEnabled();
+        checked = refused && candidate && expanded && collapsed && accepted_candidate && backed &&
+                  invalidated && replaced && open->isEnabled();
         if (checked)
             open->click();
         else
@@ -433,7 +461,7 @@ void rom_wizard_test() {
     });
     wizard->trigger();
     window.set_running(false);
-    require(acquisition_checked, "ROM acquisition provides native USB and fxlink fallback");
+    require(acquisition_checked, "ROM acquisition exposes only native USB reception");
     require(checked && window.observation().loaded && information->isEnabled() &&
                 window.test_machine([](Machine& m) { return sha256(m.flash_image()); }) == digest,
             "ROM wizard validates candidates and opens only inspected bytes");
@@ -442,7 +470,9 @@ void rom_wizard_test() {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog) {
             auto* hash = dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
-            information_ok = hash && hash->text() == QString::fromStdString(digest);
+            information_ok = hash && !hash->isVisible() &&
+                             hash->text() == QString::fromStdString(digest);
+            capture_dialog(dialog, "EMU98_QT_TEST_ROM_INFO_CAPTURE");
             dialog->reject();
         }
     });
@@ -450,6 +480,20 @@ void rom_wizard_test() {
     information->trigger();
     require(information_ok && window.observation().cpu.cycles == before,
             "ROM information uses original baseline without executing the guest");
+    auto* about = window.findChild<QAction*>(QStringLiteral("about-emu98"));
+    require(about, "About action");
+    bool about_ok = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* title = dialog->findChild<QLabel*>(QStringLiteral("about-title"));
+        about_ok = title && title->text() == QStringLiteral("Emu98");
+        capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
+        dialog->reject();
+    });
+    about->trigger();
+    require(about_ok && captures_ok, "About dialog and visual checkpoints");
     window.close();
 }
 

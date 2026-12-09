@@ -91,7 +91,7 @@ bool connect_receiver(libusb_context* context, Connection& connection) {
                 if (!in || out != 1)
                     continue;
                 if (device)
-                    throw Fault("Disconnect other fxlink calculators before receiving a ROM");
+                    throw Fault("Disconnect other calculators before receiving a ROM");
                 device = list.value[i];
                 number = alt.bInterfaceNumber;
                 endpoint = in;
@@ -149,7 +149,7 @@ bool host_usb_available() noexcept {
     return false;
 }
 RomCapture receive_usb_rom(UsbCaptureStatus&) {
-    throw Fault("Native USB receiver was not built; use the external fxlink receiver");
+    throw Fault("USB reception is unavailable in this build");
 }
 #endif
 } // namespace emu98::desktop

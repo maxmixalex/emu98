@@ -64,7 +64,7 @@ int main(void)
         getkey();
         return 1;
     }
-    show("ROM backup", "Connect USB / fxlink", "EXE: start  EXIT: quit");
+    show("ROM backup", "Connect USB cable", "EXE: start  EXIT: quit");
     if (getkey().key != KEY_EXE)
         return 0;
     if (usb_open(interfaces, GINT_CALL_NULL)) {
@@ -73,7 +73,7 @@ int main(void)
         return 1;
     }
     /* Explicit second key press instead of an indefinitely blocking open wait.
-     * fxlink must have enumerated the interface before the user starts capture. */
+     * The host must have enumerated the interface before the user starts capture. */
     show("Wait for PC link", "EXE when connected", "EXIT: cancel");
     if (getkey().key != KEY_EXE || !usb_is_open()) {
         usb_close();
