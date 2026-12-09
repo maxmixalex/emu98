@@ -419,15 +419,16 @@ void rom_wizard_test() {
             auto* native = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-native"));
             auto* save = capture->findChild<QPushButton*>(QStringLiteral("rom-capture-save"));
             auto* dump = capture->findChild<QPushButton*>(QStringLiteral("rom-dumper-save"));
-            auto* progress = capture->findChild<QProgressBar*>(QStringLiteral("rom-capture-progress"));
+            auto* progress =
+                capture->findChild<QProgressBar*>(QStringLiteral("rom-capture-progress"));
             bool clean = true;
             for (const auto* item : capture->findChildren<QLabel*>())
                 clean &= !item->text().contains("CRC32") && !item->text().contains("fxlink");
             const auto companion = QCoreApplication::applicationDirPath() +
                                    QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
             const bool bundled = QFileInfo(companion).isFile();
-            acquisition_checked = native && native->isEnabled() == host_usb_available() &&
-                                  save && !save->isVisible() && progress && progress->value() == 0 &&
+            acquisition_checked = native && native->isEnabled() == host_usb_available() && save &&
+                                  !save->isVisible() && progress && progress->value() == 0 &&
                                   dump && dump->isVisible() == bundled && clean;
             if (bundled && dump) {
                 const auto output = directory.filePath(QStringLiteral("E98DUMP.G1A"));
@@ -462,8 +463,8 @@ void rom_wizard_test() {
             }
         });
         open->click();
-        checked = cancelled && dialog->isVisible() && !dialog->findChild<QLineEdit*>(
-                       QStringLiteral("rom-flash-sha256"));
+        checked = cancelled && dialog->isVisible() &&
+                  !dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
         choose_file(path);
         open->click();
         if (dialog->isVisible())

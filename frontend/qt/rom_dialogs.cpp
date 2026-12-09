@@ -80,8 +80,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     layout->addWidget(label(&dialog, ui("Install E98DUMP.G1A and open the add-in.")));
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
-    const auto companion = QCoreApplication::applicationDirPath() +
-                           QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
+    const auto companion =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
     const bool bundled = QFileInfo(companion).isFile();
     dumper->setVisible(bundled);
     layout->addWidget(dumper, 0, Qt::AlignLeft);
@@ -96,11 +96,13 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
         try {
             write_new(path, load_bytes(companion, 768 * 1024));
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Save dump program…"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Save dump program…"),
+                                 QString::fromUtf8(error.what()));
         }
     });
     layout->addWidget(label(&dialog, ui("Connect the USB cable. Press EXE on the calculator.")));
-    layout->addWidget(label(&dialog, ui("Start receiving below, then press EXE again when connected.")));
+    layout->addWidget(
+        label(&dialog, ui("Start receiving below, then press EXE again when connected.")));
     layout->addSpacing(8);
     auto* status =
         label(&dialog, host_usb_available() ? ui("Ready to receive")
@@ -219,17 +221,19 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
 
 std::optional<RomSelection> open_rom_file(QWidget* parent) {
     const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), {},
-                                                  ui("Flash (*.bin *.BIN);;All files (*)"));
+                                                   ui("Flash (*.bin *.BIN);;All files (*)"));
     if (path.isEmpty())
         return std::nullopt;
     try {
-        auto capture = decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));
+        auto capture =
+            decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));
         auto machine = std::make_unique<Machine>(capture.image);
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {
             const auto output = QFileDialog::getSaveFileName(
                 parent, ui("Save raw ROM…"), QStringLiteral("calculator.bin"),
-                ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
+                ui("Flash (*.bin *.BIN);;All files (*)"), nullptr,
+                QFileDialog::DontConfirmOverwrite);
             if (output.isEmpty())
                 return std::nullopt;
             write_new(output, capture.image);
@@ -299,7 +303,8 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("ROM file"), QFileInfo(path).fileName(), "rom-filename");
     field(ui("Machine profile"), ui("fx-9860GII family"), "rom-profile");
     field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
-    field(ui("Firmware"), identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
+    field(ui("Firmware"),
+          identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");
     layout->addLayout(form);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -315,13 +320,14 @@ void show_about(QWidget* parent) {
     dialog.setWindowTitle(ui("About Emu98"));
     dialog.setTextFormat(Qt::RichText);
     dialog.setTextInteractionFlags(Qt::TextBrowserInteraction);
-    dialog.setText(QStringLiteral("<h3>Emu98 %1</h3><p>%2</p><p>%3</p>"
-                                 "<p><a href='https://github.com/maxmixalex/emu98'>GitHub</a><br>"
-                                 "<a href='https://github.com/maxmixalex/emu98/blob/main/LICENSE'>%4</a></p>")
-                       .arg(QCoreApplication::applicationVersion().toHtmlEscaped(),
-                            ui("Graphing calculator emulator").toHtmlEscaped(),
-                            QStringLiteral("Copyright © 2026 Emu98 contributors"),
-                            ui("MIT License").toHtmlEscaped()));
+    dialog.setText(
+        QStringLiteral("<h3>Emu98 %1</h3><p>%2</p><p>%3</p>"
+                       "<p><a href='https://github.com/maxmixalex/emu98'>GitHub</a><br>"
+                       "<a href='https://github.com/maxmixalex/emu98/blob/main/LICENSE'>%4</a></p>")
+            .arg(QCoreApplication::applicationVersion().toHtmlEscaped(),
+                 ui("Graphing calculator emulator").toHtmlEscaped(),
+                 QStringLiteral("Copyright © 2026 Emu98 contributors"),
+                 ui("MIT License").toHtmlEscaped()));
     if (parent && !parent->windowIcon().isNull())
         dialog.setIconPixmap(parent->windowIcon().pixmap(64, 64));
     dialog.setStandardButtons(QMessageBox::Ok);
