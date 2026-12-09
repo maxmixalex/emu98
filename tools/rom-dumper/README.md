@@ -8,6 +8,11 @@ after installation. It can contain personal files. Keep the dump private.
 The companion has its own cross-build workflow; a successful build is not physical validation.
 Do not use it on SH3, G-III, color, or other unsupported models.
 
+Version 00.04.0000 uses the emu98 wordmark in the transfer header, drains
+keyboard events before checking EXIT (including short presses), waits for
+release before accepting a result-screen acknowledgement, and enables
+relaunching the same add-in from the menu.
+
 Version 00.03.0000 loads the original CASIOWIN mini glyphs through the
 read-only 0x137 syscall before opening USB. The glyphs are copied into a small
 RAM cache and drawn with their native proportional advances. No font files

@@ -31,7 +31,32 @@ int main() {
         u.connect(true);
         w(0, 0x411);
         check(u.ready(), "USB enabled");
+        // gint configures DCP before the host resets the bus.
+        w(0x5c, 0x10);
+        w(0x5e, 64);
+        w(0x92, 19);
+        w(0x90, 0x200);
+        check(r(0x90) == 0x200 && r(0x92) == 19, "transaction counter state");
+        w(0x90, 0x100);
+        check(r(0x90) == 0 && r(0x92) == 0, "transaction counter clear");
+        w(0xa2, 5);
+        w(0xa0, 0x200);
         u.reset_bus();
+        check(r(0x5c) == 0x10 && r(0x5e) == 64, "DCP configuration survives reset");
+        check(r(0xa0) == 0 && r(0xa2) == 0, "bus reset clears transaction counters");
+        check(r(0x42) == 0 && r(0x4c) == 0 && r(0x4e) == 0, "status register reads");
+        w(0x42, 0);
+        w(0x4c, 0);
+        for (unsigned a : {0x68, 0x6a, 0x6c, 0x6e}) {
+            w(a, 0xffff);
+            check(r(a) == 0, "no pipe selected");
+        }
+        w(0x64, 1);
+        check(r(0x68) == 0 && r(0x6a) == 0 && r(0x6c) == 0 && r(0x6e) == 0,
+              "unselected writes do not configure a pipe");
+        w(0x64, 10);
+        fail([&] { r(0x68); });
+        w(0x64, 0);
         u.setup(0, 5, 7, 0, 0);
         w(0x60, 5);
         u.control_write_status();

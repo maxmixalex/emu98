@@ -45,6 +45,8 @@ void UsbController::connect(bool on) {
         pipes_ = {};
         for (unsigned a : {0x46, 0x48, 0x4a})
             regs_[a / 2] = 0;
+        for (unsigned a = 0x90; a <= 0xa2; a += 2)
+            regs_[a / 2] = 0;
     }
 }
 void UsbController::reset_bus() {
@@ -58,8 +60,16 @@ void UsbController::reset_bus() {
     config_ = 0;
     control_bytes_ = 0;
     control_complete_ = false;
+    // A bus reset clears endpoint state, not the driver's programmed
+    // DCP configuration. gint sets these before receiving the reset event.
+    const auto dcp_maxp = pipes_[0].maxp;
+    const auto dcp_cfg = pipes_[0].cfg;
     pipes_ = {};
+    pipes_[0].maxp = dcp_maxp;
+    pipes_[0].cfg = dcp_cfg;
     for (unsigned a : {0x50, 0x46, 0x48, 0x4a, 0x20, 0x28, 0x2c, 0x64})
+        regs_[a / 2] = 0;
+    for (unsigned a = 0x90; a <= 0xa2; a += 2)
         regs_[a / 2] = 0;
 }
 UsbController::Pipe& UsbController::fifo(u32 sel) {
@@ -115,9 +125,12 @@ u32 UsbController::read(u32 off, unsigned n) {
     case 0x38:
     case 0x3a:
     case 0x3c:
+    case 0x42:
     case 0x46:
     case 0x48:
     case 0x4a:
+    case 0x4c:
+    case 0x4e:
     case 0x50:
     case 0x54:
     case 0x56:
@@ -145,14 +158,16 @@ u32 UsbController::read(u32 off, unsigned n) {
     case 0x60:
         return pipes_[0].ctr | (control_complete_ ? 4 : 0);
     case 0x68:
-        return window().cfg;
+        return (regs_[0x64 / 2] & 15) ? window().cfg : 0;
     case 0x6a:
-        return window().buf;
+        return (regs_[0x64 / 2] & 15) ? window().buf : 0;
     case 0x6c:
-        return window().maxp;
+        return (regs_[0x64 / 2] & 15) ? window().maxp : 0;
     case 0x6e:
-        return window().peri;
+        return (regs_[0x64 / 2] & 15) ? window().peri : 0;
     default:
+        if (off >= 0x90 && off <= 0xa2)
+            return regs_[off / 2];
         if (off >= 0x70 && off <= 0x80)
             return pipes_[1 + (off - 0x70) / 2].ctr;
         throw Fault("unsupported USB register read offset " + std::to_string(off));
@@ -209,10 +224,15 @@ void UsbController::write(u32 off, unsigned n, u32 v) {
             p.valid = true;
         return;
     }
+    case 0x42:
     case 0x46:
     case 0x48:
     case 0x4a:
         regs_[off / 2] &= a;
+        return;
+    case 0x4c:
+        // Clear frame overrun/CRC error flags; frame number is read-only.
+        regs_[off / 2] &= u16(a | 0x07ffu);
         return;
     case 0x40:
         flags_ &= a;
@@ -229,18 +249,34 @@ void UsbController::write(u32 off, unsigned n, u32 v) {
             control_complete_ = true;
         return;
     case 0x68:
-        window().cfg = a;
+        if (regs_[0x64 / 2] & 15)
+            window().cfg = a;
         return;
     case 0x6a:
-        window().buf = a;
+        if (regs_[0x64 / 2] & 15)
+            window().buf = a;
         return;
     case 0x6c:
-        window().maxp = a;
+        if (regs_[0x64 / 2] & 15)
+            window().maxp = a;
         return;
     case 0x6e:
-        window().peri = a;
+        if (regs_[0x64 / 2] & 15)
+            window().peri = a;
         return;
     default:
+        // Transaction counter registers are saved and cleared by gint.
+        // Transfer-count timing is not modeled by this packet-level controller.
+        if (off >= 0x90 && off <= 0xa2) {
+            if ((off & 3u) == 0) {
+                if (a & 0x100u)
+                    regs_[off / 2 + 1] = 0;
+                regs_[off / 2] = a & 0x200u;
+            } else {
+                regs_[off / 2] = a;
+            }
+            return;
+        }
         if (off >= 0x70 && off <= 0x80) {
             ctr(pipes_[1 + (off - 0x70) / 2], a, false);
             return;

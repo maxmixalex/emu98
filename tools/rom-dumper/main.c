@@ -140,7 +140,7 @@ static void header(char const *title)
 {
     dclear(C_WHITE);
     ui_text(4, 3, C_BLACK, title);
-    right(123, 3, "4 MiB");
+    right(123, 3, "emu98");
     drect(4, 13, 123, 13, C_BLACK);
 }
 
@@ -286,8 +286,28 @@ static void finished(enum outcome result)
     dupdate();
 }
 
+/* gint keydown() reflects consumed events, not just the physical scan.
+   Drain the queue and latch a quick press even if release is already queued. */
+static int exit_requested(void)
+{
+    int pressed = 0;
+    key_event_t event;
+    do {
+        event = pollevent();
+        if (event.key == KEY_EXIT && event.type == KEYEV_DOWN)
+            pressed = 1;
+    } while (event.type != KEYEV_NONE);
+    return pressed || keydown(KEY_EXIT);
+}
+
 static void wait_exit(void)
 {
+    /* A held cancel key must not also acknowledge the result screen. */
+    (void)exit_requested();
+    while (keydown(KEY_EXIT)) {
+        sleep_ms(20);
+        (void)exit_requested();
+    }
     while (getkey().key != KEY_EXIT) {}
 }
 
@@ -305,7 +325,7 @@ static int send_bytes(int pipe, void const *bytes, int count)
 
 static int cancelled(struct transfer *state)
 {
-    if (keydown(KEY_EXIT))
+    if (exit_requested())
         state->cancelled = 1;
     return state->cancelled;
 }
@@ -346,7 +366,7 @@ static enum outcome capture(void)
     if (state.pipe < 0 || cancelled(&state) ||
         send_bytes(state.pipe, &frame, sizeof frame) ||
         e98_capture_stream(&state, read_flash, send_chunk, buffer) || cancelled(&state))
-        return state.cancelled ? CANCELLED : FAILED;
+        return cancelled(&state) ? CANCELLED : FAILED;
     timeout_t deadline = timeout_make_ms(10000);
     int result = usb_commit_sync_timeout(state.pipe, &deadline);
     return result ? (cancelled(&state) ? CANCELLED : FAILED) : SENT;
@@ -354,6 +374,8 @@ static enum outcome capture(void)
 
 int main(void)
 {
+    /* Permit relaunching the same add-in from the original menu. */
+    gint_setrestart(1);
     mini_ready = 0;
     unsigned errors = hardware_errors();
     if (errors) {
@@ -369,10 +391,13 @@ int main(void)
     }
     waiting();
     timeout_t wait = timeout_make_ms(300000);
-    while (!usb_is_open() && !keydown(KEY_EXIT) && !timeout_elapsed(&wait))
+    int stop = exit_requested();
+    while (!usb_is_open() && !stop && !timeout_elapsed(&wait)) {
         sleep_ms(20);
+        stop = exit_requested();
+    }
     enum outcome result;
-    if (keydown(KEY_EXIT))
+    if (stop || exit_requested())
         result = CANCELLED;
     else if (!usb_is_open())
         result = TIMED_OUT;

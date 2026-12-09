@@ -11,6 +11,8 @@ uint32_t gint[16];
 usb_interface_t usb_ff_bulk;
 static unsigned frames, usb_opens, usb_closes, writes;
 static int open_error, exit_down, write_error;
+static int pending_down, pending_up;
+static unsigned restart_calls;
 static int in_os, invalid_font, usb_active;
 static unsigned os_calls, glyph_calls;
 static unsigned char pixels[64][128];
@@ -58,10 +60,26 @@ void drect(int x1, int y1, int x2, int y2, int color)
 void dpixel(int x, int y, int color) { drect(x, y, x, y, color); pixels[y][x] = (unsigned char)(color == C_BLACK); }
 void dupdate(void) { ++frames; }
 int keydown(int key) { assert(key == KEY_EXIT); return exit_down; }
-key_event_t getkey(void) { return (key_event_t){ KEY_EXIT }; }
+/* Model gint: keydown changes only as queued events are consumed. */
+void gint_setrestart(int enabled) { assert(enabled == 1); ++restart_calls; }
+key_event_t pollevent(void)
+{
+    if (pending_down) {
+        pending_down = 0;
+        exit_down = 1;
+        return (key_event_t){ KEY_EXIT, KEYEV_DOWN };
+    }
+    if (pending_up) {
+        pending_up = 0;
+        exit_down = 0;
+        return (key_event_t){ KEY_EXIT, KEYEV_UP };
+    }
+    return (key_event_t){ 0, KEYEV_NONE };
+}
+key_event_t getkey(void) { return (key_event_t){ KEY_EXIT, KEYEV_DOWN }; }
 timeout_t timeout_make_ms(int ms) { return ms; }
 int timeout_elapsed(timeout_t *t) { (void)t; return 1; }
-void sleep_ms(int ms) { (void)ms; }
+void sleep_ms(int ms) { (void)ms; if (exit_down) pending_up = 1; }
 int usb_open(usb_interface_t const **i, int call)
 {
     (void)i; (void)call; ++usb_opens; assert(!in_os); usb_active = !open_error; return open_error;
@@ -144,9 +162,12 @@ int main(void)
     assert(device_main() == 1 && usb_opens == 1 && usb_closes == 0);
     open_error = 0;
     assert(device_main() == 1 && usb_opens == 2 && usb_closes == 1);
-    exit_down = 1;
+    pending_down = 1;
+    assert(!keydown(KEY_EXIT));
     assert(device_main() == 1 && usb_opens == 3 && usb_closes == 2);
-    exit_down = 0;
+    assert(!keydown(KEY_EXIT) && restart_calls == 4);
+    pending_down = pending_up = 1;
+    assert(exit_requested() && !keydown(KEY_EXIT));
     assert(mini_ready);
     unsigned glyphs_before = glyph_calls, calls_before = os_calls;
     usb_active = 1;
@@ -167,9 +188,9 @@ int main(void)
     assert(send_chunk(&state, buffer, E98_CHUNK_SIZE) == -1 && state.sent == 65536u);
     write_error = 0;
     before = writes;
-    exit_down = 1;
+    pending_down = pending_up = 1;
     assert(send_chunk(&state, buffer, E98_CHUNK_SIZE) == -1 && writes == before);
     assert(state.cancelled);
-    puts("ROM dumper native mini decoding, proportional drawing, USB isolation, hardware gate and progress passed");
+    puts("ROM dumper native mini decoding, proportional drawing, USB isolation, hardware gate, progress and queued EXIT cancellation passed");
     return 0;
 }
