@@ -9,8 +9,7 @@ namespace {
 constexpr u32 flash_base = 0x80000000, os_start = 0x80010000, os_end = 0x80250000;
 // Public OS syscall entry, not the revision-dependent table address.
 constexpr u32 dispatcher = 0x80010070, return_pc = 0xdead0000;
-constexpr std::array<u32, 8> required_calls{0xacd, 0xacc, 0x42c, 0x42d,
-                                           0x434, 0x435, 0x42f, 0x432};
+constexpr std::array<u32, 8> required_calls{0xacd, 0xacc, 0x42c, 0x42d, 0x434, 0x435, 0x42f, 0x432};
 bool code_address(u32 address, u32 width) {
     return address >= os_start && address <= os_end - width && !(address & 1);
 }
@@ -68,9 +67,10 @@ BfileAbi inspect_bfile_abi(std::span<const u8> image) {
     return abi;
 }
 
-u32 Machine::call_storage_os(u32 dispatcher, u32 syscall, std::initializer_list<u32> args) {
+u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args) {
     // Only a newly booted, disposable, known-firmware staging machine.
-    if (args.size() > 4 || !storage_transfer_idle() || (cpu.sr & RB) || mmu_.enabled() || !(cpu.sr & MD))
+    if (args.size() > 4 || !storage_transfer_idle() || (cpu.sr & RB) || mmu_.enabled() ||
+        !(cpu.sr & MD))
         throw Fault("native Bfile requires the expected main idle context");
     // Execute the actual OS dispatcher with r0 as the syscall number.
     CpuState saved = cpu;
@@ -81,7 +81,7 @@ u32 Machine::call_storage_os(u32 dispatcher, u32 syscall, std::initializer_list<
         cpu.r[i++] = v;
     cpu.pr = return_pc;
     cpu.r[0] = syscall;
-    cpu.pc = dispatcher;
+    cpu.pc = entry;
     set_sr(saved.sr & ~(BL | RB | IMASK));
     cpu.sleeping = false;
     set_breakpoint(return_pc);
@@ -106,8 +106,8 @@ u32 Machine::call_storage_os(u32 dispatcher, u32 syscall, std::initializer_list<
     return result;
 }
 std::vector<u8> Machine::stage_files_bfile(std::span<const u8> image,
-                                           std::span<const StorageFile> files, const NorProfile& nor,
-                                           std::size_t max_g1a_size) {
+                                           std::span<const StorageFile> files,
+                                           const NorProfile& nor, std::size_t max_g1a_size) {
     detail::validate_storage_import(files, {}, max_g1a_size);
     const auto abi = inspect_bfile_abi(image);
     if (!abi.verified_firmware)

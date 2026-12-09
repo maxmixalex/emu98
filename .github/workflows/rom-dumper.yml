@@ -1,0 +1,66 @@
+name: Experimental ROM dumper
+on:
+  push:
+    paths:
+      - 'tools/rom-dumper/**'
+      - '.github/workflows/rom-dumper.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-companion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve and record public toolchain image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=ghcr.io/therainbowphoenix/gint-docker:main
+          docker pull "$image"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          mkdir -p "$RUNNER_TEMP/emu98-dumper" "$RUNNER_TEMP/emu98-dumper-out"
+          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h} "$RUNNER_TEMP/emu98-dumper/"
+          printf 'Commit: %s\nToolchain image: %s\nStatus: cross-build only; no physical validation\n' "$GITHUB_SHA" "$digest" > "$RUNNER_TEMP/emu98-dumper-out/BUILD.txt"
+          printf 'EMU98_DUMPER_IMAGE=%s\n' "$digest" >> "$GITHUB_ENV"
+      - name: Compile in isolated SDK container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$RUNNER_TEMP/emu98-dumper,target=/work" \
+            --workdir /work --entrypoint /bin/bash "$EMU98_DUMPER_IMAGE" -ec '
+              command -v fxsdk
+              sh-elf-gcc --version
+              fxsdk build-fx
+              sh-elf-readelf -h build-fx/emu98-rom-dump
+              sh-elf-size build-fx/emu98-rom-dump
+              sh-elf-readelf -h build-fx/emu98-rom-dump > ELF-header.txt
+              sh-elf-size build-fx/emu98-rom-dump > ELF-size.txt
+            '
+          cp "$RUNNER_TEMP/emu98-dumper/"{E98DUMP.G1A,ELF-header.txt,ELF-size.txt} "$RUNNER_TEMP/emu98-dumper-out/"
+      - name: Check G1A structure and package evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/emu98-dumper-out"
+          python3 - <<'PY'
+          from pathlib import Path
+          data = Path('E98DUMP.G1A').read_bytes()
+          magic = b'USBPower\xf3\x00\x10\x00\x10\x00'
+          assert 0x310 <= len(data) <= 768 * 1024
+          assert bytes(b ^ 255 for b in data[:len(magic)]) == magic
+          assert (int.from_bytes(data[0x10:0x14], 'big') ^ 0xffffffff) == len(data)
+          print(f'G1A header and length OK: {len(data)} bytes')
+          PY
+          grep -Ei 'Machine:.*(SuperH|SH)' ELF-header.txt
+          sha256sum E98DUMP.G1A BUILD.txt ELF-header.txt ELF-size.txt > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Emu98-ROM-dumper-experimental
+          path: ${{ runner.temp }}/emu98-dumper-out/*
+          if-no-files-found: error

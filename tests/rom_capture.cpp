@@ -2,6 +2,7 @@
 #include "emu98/bfile.hpp"
 #include "emu98/machine.hpp"
 #include "emu98/session.hpp"
+#include "../tools/rom-dumper/capture_stream.h"
 
 #include <fstream>
 
@@ -26,6 +27,50 @@ void put(std::vector<u8>& image, std::size_t at, unsigned bytes, u32 value) {
     for (unsigned i = 0; i < bytes; ++i)
         image[at + i] = u8(value >> (8 * (bytes - i - 1)));
 }
+struct CaptureFixture {
+    std::span<const u8> source;
+    std::vector<u8> output;
+    std::size_t offset = 0, fail_read_at = E98_FLASH_SIZE, fail_write_at = E98_CAPTURE_SIZE;
+};
+int read_chunk(void* context, u32 offset, u8* bytes, std::size_t count) {
+    auto& fixture = *static_cast<CaptureFixture*>(context);
+    if (offset != fixture.offset || count != E98_CHUNK_SIZE || offset >= fixture.fail_read_at ||
+        offset > fixture.source.size() || count > fixture.source.size() - offset)
+        return -1;
+    std::ranges::copy(fixture.source.subspan(offset, count), bytes);
+    fixture.offset += count;
+    return 0;
+}
+int write_chunk(void* context, const void* bytes, std::size_t count) {
+    auto& fixture = *static_cast<CaptureFixture*>(context);
+    if (fixture.output.size() >= fixture.fail_write_at)
+        return -1;
+    const auto* data = static_cast<const u8*>(bytes);
+    fixture.output.insert(fixture.output.end(), data, data + count);
+    return 0;
+}
+void sender_round_trip(std::span<const u8> rom) {
+    std::array<u8, E98_CHUNK_SIZE> buffer{};
+    CaptureFixture fixture{rom, {}};
+    require(e98_capture_stream(&fixture, read_chunk, write_chunk, buffer.data()) == 0 &&
+                fixture.offset == E98_FLASH_SIZE && fixture.output.size() == E98_CAPTURE_SIZE,
+            "Calculator sender streams exactly 4 MiB plus framing");
+    const auto decoded = decode_rom_capture(fixture.output);
+    require(decoded.checksummed && std::ranges::equal(decoded.image, rom),
+            "Actual calculator sender round-trips through host decoder");
+    fixture = CaptureFixture{rom, {}};
+    fixture.fail_read_at = E98_CHUNK_SIZE;
+    require(e98_capture_stream(&fixture, read_chunk, write_chunk, buffer.data()) != 0 &&
+                fixture.offset == E98_CHUNK_SIZE,
+            "Read failure or cancellation stops streaming");
+    refuse([&] { decode_rom_capture(fixture.output); });
+    fixture = CaptureFixture{rom, {}};
+    fixture.fail_write_at = 16 + E98_CHUNK_SIZE;
+    require(e98_capture_stream(&fixture, read_chunk, write_chunk, buffer.data()) != 0 &&
+                fixture.output.size() == fixture.fail_write_at,
+            "Transport failure never produces a valid trailer");
+    refuse([&] { decode_rom_capture(fixture.output); });
+}
 void synthetic() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -45,6 +90,12 @@ void synthetic() {
             "Structural parsing follows the actual PC-relative table literal");
     const std::array<StorageFile, 1> files{{{"TEST.G1L", {1, 2}}}};
     refuse([&] { Machine::stage_files_bfile(rom, files); });
+    sender_round_trip(rom);
+    auto incomplete = rom;
+    // Even when a truncated framed file happens to have a raw-ROM signature,
+    // its framing magic must prevent it from being accepted as a raw dump.
+    std::copy_n("E98ROM1\0", 8, incomplete.begin());
+    refuse([&] { decode_rom_capture(incomplete); });
     const auto raw = decode_rom_capture(rom);
     require(!raw.checksummed && raw.image == rom, "Raw ROM import preserves bytes");
     auto altered = rom;
@@ -64,7 +115,8 @@ void synthetic() {
     // Independent expected CRC calculated using zlib for this synthetic fixture.
     put(captured, captured.size() - 4, 4, 0xaa86c054u);
     const auto decoded = decode_rom_capture(captured);
-    require(decoded.checksummed && decoded.image == rom, "Checksummed capture recovers exact image");
+    require(decoded.checksummed && decoded.image == rom,
+            "Checksummed capture recovers exact image");
     captured[16 + 0x300000] ^= 1;
     refuse([&] { decode_rom_capture(captured); });
     captured[16 + 0x300000] ^= 1;
@@ -82,10 +134,11 @@ void native(const char* path) {
     require(bool(file.read(reinterpret_cast<char*>(rom.data()), rom.size())), "Read private ROM");
     const auto abi = inspect_bfile_abi(rom);
     require(abi.verified_firmware, "Verified native dispatcher required");
-    const std::array<StorageFile, 2> files{{{"E98BF.G1L", std::vector<u8>(777, 0x5a)},
-                                           {"E98BF.G1N", std::vector<u8>(1024, 0xa5)}}};
+    const std::array<StorageFile, 2> files{
+        {{"E98BF.G1L", std::vector<u8>(777, 0x5a)}, {"E98BF.G1N", std::vector<u8>(1024, 0xa5)}}};
     const auto staged = Machine::stage_files_bfile(rom, files);
-    require(std::equal(rom.begin(), rom.begin() + 0x250000, staged.begin()), "Bootcode and OS unchanged");
+    require(std::equal(rom.begin(), rom.begin() + 0x250000, staged.begin()),
+            "Bootcode and OS unchanged");
     Session reader(std::make_unique<Machine>(staged));
     for (const auto& f : files)
         require(reader.export_storage(f.name) == f.data, "Native Bfile cold readback");

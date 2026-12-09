@@ -708,7 +708,7 @@ int main(int argc, char** argv) {
         if (!imports.empty()) {
             const auto limit = large_addin ? 768 * 1024 : 128 * 1024;
             image = bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
-                                                        limit)
+                                                       limit)
                           : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
         }
         if (sd_empty && !sd_path.empty())

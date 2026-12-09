@@ -151,8 +151,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     digest->setReadOnly(true);
     digest->setPlaceholderText(QStringLiteral("SHA-256"));
     layout->addWidget(digest);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel,
-                                         &dialog);
+    auto* buttons =
+        new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
     auto* save = buttons->button(QDialogButtonBox::Save);
     save->setObjectName(QStringLiteral("rom-capture-save"));
     save->setEnabled(false);
@@ -174,8 +174,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     const auto read = [&](const QString& path, bool require_checksum) {
         clear();
         try {
-            auto next = decode_rom_capture(load_bytes(
-                path, qint64(gii_sh4a.flash_bytes + capture_overhead)));
+            auto next = decode_rom_capture(
+                load_bytes(path, qint64(gii_sh4a.flash_bytes + capture_overhead)));
             if (require_checksum && !next.checksummed)
                 throw Fault("Expected a checksummed Emu98 device capture");
             digest->setText(QString::fromStdString(sha256(next.image)));
@@ -195,7 +195,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     // External receiver is optional and selected by the user, never downloaded
     // or executed automatically. Only a single complete, checksummed dump is accepted.
     QObject::connect(capture_button, &QPushButton::clicked, &dialog, [&] {
-        const auto executable = QFileDialog::getOpenFileName(&dialog, ui("Select fxlink executable"));
+        const auto executable =
+            QFileDialog::getOpenFileName(&dialog, ui("Select fxlink executable"));
         if (executable.isEmpty())
             return;
         if (!temporary.isValid()) {
@@ -220,17 +221,18 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
         limit.start(300000);
         poll.start();
     });
-    QObject::connect(&receiver, &QProcess::errorOccurred, &dialog, [&](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            limit.stop();
-            poll.stop();
-            active(false);
-            status->setText(receiver.errorString());
-        }
-    });
+    QObject::connect(&receiver, &QProcess::errorOccurred, &dialog,
+                     [&](QProcess::ProcessError error) {
+                         if (error == QProcess::FailedToStart) {
+                             limit.stop();
+                             poll.stop();
+                             active(false);
+                             status->setText(receiver.errorString());
+                         }
+                     });
     const auto capture_files = [&] {
-        return QDir(temporary.path()).entryList({QStringLiteral("*emu98-rom*.bin")},
-                                                QDir::Files | QDir::NoSymLinks);
+        return QDir(temporary.path())
+            .entryList({QStringLiteral("*emu98-rom*.bin")}, QDir::Files | QDir::NoSymLinks);
     };
     const auto finish_capture = [&] {
         const auto files = capture_files();
@@ -242,9 +244,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     };
     QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
         const auto files = capture_files();
-        if (files.size() == 1 &&
-            QFileInfo(QDir(temporary.path()).filePath(files.front())).size() ==
-                qint64(gii_sh4a.flash_bytes + capture_overhead)) {
+        if (files.size() == 1 && QFileInfo(QDir(temporary.path()).filePath(files.front())).size() ==
+                                     qint64(gii_sh4a.flash_bytes + capture_overhead)) {
             finish_capture();
             if (captured) {
                 completed = true;
@@ -256,17 +257,17 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent) {
     });
     QObject::connect(&receiver, &QProcess::finished, &dialog,
                      [&](int code, QProcess::ExitStatus state) {
-        limit.stop();
-        poll.stop();
-        active(false);
-        if (completed)
-            return;
-        if (code || state != QProcess::NormalExit) {
-            status->setText(ui("Capture stopped or receiver failed."));
-            return;
-        }
-        finish_capture();
-    });
+                         limit.stop();
+                         poll.stop();
+                         active(false);
+                         if (completed)
+                             return;
+                         if (code || state != QProcess::NormalExit) {
+                             status->setText(ui("Capture stopped or receiver failed."));
+                             return;
+                         }
+                         finish_capture();
+                     });
     QObject::connect(&limit, &QTimer::timeout, &dialog, [&] { receiver.kill(); });
     QObject::connect(stop, &QPushButton::clicked, &dialog, [&] { receiver.kill(); });
     QObject::connect(choose, &QPushButton::clicked, &dialog, [&] {

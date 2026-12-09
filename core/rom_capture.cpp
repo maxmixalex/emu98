@@ -24,6 +24,10 @@ u32 crc32(std::span<const u8> bytes) {
 } // namespace
 RomCapture decode_rom_capture(std::span<const u8> data) {
     bool checksummed = false;
+    const bool framed = data.size() >= magic.size() &&
+                        std::ranges::equal(data.first(magic.size()), magic);
+    if (framed && data.size() != gii_sh4a.flash_bytes + capture_overhead)
+        throw Fault("Incomplete Emu98 ROM capture");
     if (data.size() == gii_sh4a.flash_bytes + capture_overhead) {
         if (!std::ranges::equal(data.first(magic.size()), magic) ||
             big_endian(data, 8) != 0x80000000u || big_endian(data, 12) != gii_sh4a.flash_bytes)
