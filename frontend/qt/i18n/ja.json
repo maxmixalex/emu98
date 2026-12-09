@@ -233,5 +233,9 @@
   "Original flash baseline": "元のフラッシュイメージ",
   "Open unverified firmware anyway": "未検証のファームウェアを開く",
   "Filter files": "ファイルを絞り込む",
-  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode と OS は検証済みです。その他のフラッシュデータが参照イメージと異なります。"
+  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode と OS は検証済みです。その他のフラッシュデータが参照イメージと異なります。",
+  "Export selected files or folders (filtered files only)": "選択したファイルまたはフォルダーをエクスポート（絞り込み対象のみ）",
+  "Choose parent folder for export": "エクスポート先の親フォルダーを選択",
+  "Could not create export folder": "エクスポートフォルダーを作成できませんでした",
+  "Exported %1 files to %2": "%1 個のファイルを %2 にエクスポートしました"
 }

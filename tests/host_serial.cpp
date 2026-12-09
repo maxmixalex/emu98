@@ -94,10 +94,14 @@ void terminal() {
         close(pty.fd);
         pty.fd = -1;
         bool disconnected = false;
-        try {
-            again.pump();
-        } catch (const Fault&) {
-            disconnected = true;
+        for (unsigned i = 0; i < 200 && !disconnected; ++i) {
+            try {
+                again.pump();
+            } catch (const Fault&) {
+                disconnected = true;
+            }
+            if (!disconnected)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         require(disconnected, "Physical peer loss is reported");
     }

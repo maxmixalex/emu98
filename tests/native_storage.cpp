@@ -165,6 +165,18 @@ int main(int argc, char** argv) {
         check(browser.export_storage("EMUTEST.G1L") == data &&
                   browser.export_storage("EMU98.G1A") == g1a,
               "Read-only session export bytes");
+        const std::array<std::string, 2> paths{"EMUTEST.G1L", "EMU98.G1A"};
+        const auto batch = browser.export_storage_batch(paths);
+        check(batch.size() == 2 && batch[0].name == paths[0] && batch[0].data == data &&
+                  batch[1].name == paths[1] && batch[1].data == g1a,
+              "Native batch export preserves order and bytes");
+        const std::array<std::string, 2> duplicate{paths[0], paths[0]};
+        const std::array<std::string, 2> invalid{paths[0], "../INVALID.G1A"};
+        fail([&] { browser.export_storage_batch({}); });
+        fail([&] { browser.export_storage_batch(duplicate); });
+        fail([&] { browser.export_storage_batch(invalid); });
+        const std::vector<std::string> oversized(Session::export_file_limit + 1, paths[0]);
+        fail([&] { browser.export_storage_batch(oversized); });
         fail([&] { browser.export_storage("../INVALID.G1A"); });
         check(browser.save_snapshot() == browser_before,
               "Storage browser must preserve entire live session");

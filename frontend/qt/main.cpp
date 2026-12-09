@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "skin.hpp"
+#include "storage_dialog.hpp"
 #include "localization.hpp"
 #include "emu98/keymap.hpp"
 
@@ -546,6 +547,21 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(!one->isHidden() && two->isHidden(), "Filter by directory path");
         filter->clear();
         require(!one->isHidden() && !two->isHidden(), "Clearing filter restores all rows");
+        one->setData(0, Qt::UserRole, qulonglong(0));
+        two->setData(0, Qt::UserRole, qulonglong(1));
+        folder->setSelected(true);
+        one->setSelected(true);
+        two->setSelected(true);
+        require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0, 1},
+                "Folder and direct selection do not duplicate file rows");
+        filter->setText(QStringLiteral("data"));
+        require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0},
+                "Hidden selection is excluded from export");
+        filter->clear();
+        tree->clearSelection();
+        root->setSelected(true);
+        require(selected_storage_rows(*tree, 2) == std::vector<std::size_t>{0, 1},
+                "Root selection includes all visible files");
         tree->clear();
         dock->hide();
         require(catalog_refused && window.observation().cpu.cycles == stopped,

@@ -1,15 +1,18 @@
 #include "storage_dialog.hpp"
 #include "localization.hpp"
 
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QPushButton>
 #include <QStyle>
+#include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
@@ -39,14 +42,52 @@ bool component(std::string_view name, std::size_t maximum) {
         return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
     });
 }
+bool host_component(std::string_view name) {
+    // Win32 reserves these names even with an extension; enforce portable output names.
+    return name != "CON" && name != "PRN" && name != "AUX" && name != "NUL" &&
+           !(name.size() == 4 && (name.starts_with("COM") || name.starts_with("LPT")) &&
+             name.back() >= '1' && name.back() <= '9');
+}
 bool exportable(const UsbEntry& entry) {
     const auto dot = entry.name.find('.');
     return entry.size > 0 && entry.size <= 768 * 1024 &&
            (entry.directory.empty() || component(entry.directory, 8)) && dot != std::string::npos &&
            component(std::string_view(entry.name).substr(0, dot), 8) &&
-           component(std::string_view(entry.name).substr(dot + 1), 3);
+           component(std::string_view(entry.name).substr(dot + 1), 3) &&
+           host_component(std::string_view(entry.name).substr(0, dot)) &&
+           host_component(entry.directory);
+}
+void write_new_file(const QString& path, std::span<const u8> bytes) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        throw Fault(ui("Output exists or is not writable").toStdString());
+    if (file.write(reinterpret_cast<const char*>(bytes.data()), qint64(bytes.size())) !=
+            qint64(bytes.size()) ||
+        !file.flush()) {
+        file.close();
+        file.remove();
+        throw Fault(ui("Export write failed").toStdString());
+    }
 }
 } // namespace
+
+std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count) {
+    std::vector<std::size_t> rows;
+    for (QTreeWidgetItemIterator it(&tree); *it; ++it) {
+        const auto* item = *it;
+        bool ok = false;
+        const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
+        if (!ok || index >= entry_count || item->isHidden())
+            continue;
+        for (const auto* ancestor = item; ancestor; ancestor = ancestor->parent()) {
+            if (ancestor->isSelected()) {
+                rows.push_back(std::size_t(index));
+                break;
+            }
+        }
+    }
+    return rows;
+}
 
 StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
                            std::function<void()> on_import, QWidget* parent)
@@ -64,7 +105,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     export_ = caption(new QPushButton(this), "Export…");
     export_->setObjectName(QStringLiteral("storage-export"));
     export_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
-    hint(export_, "Export a supported guest 8.3 file to a new local file");
+    hint(export_, "Export selected files or folders (filtered files only)");
     bar->addWidget(refresh_);
     bar->addWidget(import_);
     bar->addWidget(export_);
@@ -80,7 +121,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    tree_->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     tree_->setAlternatingRowColors(true);
     layout->addWidget(tree_, 1);
     status_ = new QLabel(this);
@@ -143,24 +184,32 @@ bool StoragePanel::busy() const {
     return catalog_.has_value() || export_task_.has_value();
 }
 
-std::optional<std::size_t> StoragePanel::selected() const {
-    if (auto* item = tree_->currentItem(); catalog_valid_ && item && !item->isHidden()) {
-        bool ok = false;
-        const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
-        if (ok && index < entries_.size())
-            return std::size_t(index);
+std::vector<std::size_t> StoragePanel::selected() const {
+    return catalog_valid_ ? selected_storage_rows(*tree_, entries_.size())
+                          : std::vector<std::size_t>{};
+}
+
+bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
+    if (rows.empty() || rows.size() > Session::export_file_limit)
+        return false;
+    std::size_t total = 0;
+    for (const auto index : rows) {
+        const auto& entry = entries_[index];
+        if (!exportable(entry) || entry.size > Session::export_byte_limit - total)
+            return false;
+        total += entry.size;
     }
-    return std::nullopt;
+    return true;
 }
 
 void StoragePanel::update_controls() {
-    const auto row = selected();
+    const auto rows = selected();
     const bool available = loaded_ && available_ && !busy();
     refresh_->setEnabled(available);
     import_->setEnabled(available && import_allowed_);
     tree_->setEnabled(available);
     filter_->setEnabled(available && catalog_valid_);
-    export_->setEnabled(available && row && exportable(entries_[*row]));
+    export_->setEnabled(available && can_export(rows));
 }
 
 void StoragePanel::reload() {
@@ -183,21 +232,31 @@ void StoragePanel::reload() {
 }
 
 void StoragePanel::export_selected() {
-    const auto row = selected();
-    if (busy() || !loaded_ || !available_ || !row || !exportable(entries_[*row]))
+    const auto rows = selected();
+    if (busy() || !loaded_ || !available_ || !can_export(rows))
         return;
-    const auto entry = entries_[*row];
-    const auto path =
-        QFileDialog::getSaveFileName(this, ui("Export file"), QString::fromStdString(entry.name),
-                                     {}, nullptr, QFileDialog::DontConfirmOverwrite);
+    std::vector<std::string> guests;
+    guests.reserve(rows.size());
+    for (const auto index : rows) {
+        const auto& entry = entries_[index];
+        guests.push_back(entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name);
+    }
+    QString path;
+    if (rows.size() == 1) {
+        path = QFileDialog::getSaveFileName(this, ui("Export file"),
+                                            QString::fromStdString(entries_[rows.front()].name),
+                                            {}, nullptr, QFileDialog::DontConfirmOverwrite);
+    } else {
+        path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"));
+    }
     if (path.isEmpty())
         return;
-    const auto guest = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
     on_busy_(true);
     try {
         output_ = path;
-        export_task_.emplace(
-            runtime_.submit([guest](Session& session) { return session.export_storage(guest); }));
+        export_task_.emplace(runtime_.submit([guests = std::move(guests)](Session& session) {
+            return session.export_storage_batch(guests);
+        }));
         status_->setText(ui("Exporting…"));
     } catch (const std::exception& e) {
         on_busy_(false);
@@ -208,7 +267,10 @@ void StoragePanel::export_selected() {
 
 void StoragePanel::populate() {
     const QSignalBlocker block(tree_);
-    const auto selected_path =
+    std::set<QString> selected_paths;
+    for (const auto* item : tree_->selectedItems())
+        selected_paths.insert(item->data(0, path_role).toString());
+    const auto current_path =
         tree_->currentItem() ? tree_->currentItem()->data(0, path_role).toString() : QString{};
     std::set<QString> expanded;
     for (QTreeWidgetItemIterator it(tree_); *it; ++it)
@@ -245,8 +307,10 @@ void StoragePanel::populate() {
         const auto path = (*it)->data(0, path_role).toString();
         if (expanded.contains(path))
             (*it)->setExpanded(true);
-        if (path == selected_path)
-            tree_->setCurrentItem(*it);
+        if (path == current_path)
+            tree_->setCurrentItem(*it, 0, QItemSelectionModel::NoUpdate);
+        if (selected_paths.contains(path))
+            (*it)->setSelected(true);
     }
     apply_filter();
 }
@@ -275,18 +339,28 @@ void StoragePanel::poll() {
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*export_task_);
             export_task_.reset();
-            const auto blob = task.get();
-            QFile file(output_);
-            if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-                throw Fault(ui("Output exists or is not writable").toStdString());
-            if (file.write(reinterpret_cast<const char*>(blob.data()), qint64(blob.size())) !=
-                    qint64(blob.size()) ||
-                !file.flush()) {
-                file.close();
-                file.remove();
-                throw Fault(ui("Export write failed").toStdString());
+            const auto files = task.get();
+            if (files.size() == 1) {
+                write_new_file(output_, files.front().data);
+                status_->setText(ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
+            } else {
+                // The new directory is exclusively ours and automatically removed on failure.
+                QTemporaryDir folder(QDir(output_).filePath(QStringLiteral("Emu98-export-XXXXXX")));
+                if (!folder.isValid())
+                    throw Fault(ui("Could not create export folder").toStdString());
+                const QDir destination(folder.path());
+                for (const auto& file : files) {
+                    const auto relative = QString::fromStdString(file.name);
+                    const auto slash = relative.indexOf(QLatin1Char('/'));
+                    if (slash >= 0 && !destination.mkpath(relative.left(slash)))
+                        throw Fault(ui("Could not create export folder").toStdString());
+                    write_new_file(destination.filePath(relative), file.data);
+                }
+                folder.setAutoRemove(false);
+                status_->setText(ui("Exported %1 files to %2")
+                                     .arg(qulonglong(files.size()))
+                                     .arg(QDir::toNativeSeparators(folder.path())));
             }
-            status_->setText(ui("Exported %1 bytes").arg(qulonglong(blob.size())));
         }
     } catch (const std::exception& e) {
         if (!catalog_valid_) {

@@ -46,6 +46,10 @@ class Session {
     // Read-only native Protocol 7 on a disposable virtual copy.
     StorageCatalog storage_catalog() const;
     std::vector<u8> export_storage(const std::string& guest_path) const;
+    // One disposable native transaction, with all results returned only after verification.
+    static constexpr std::size_t export_file_limit = 64;
+    static constexpr std::size_t export_byte_limit = gii_sh4a.flash_bytes;
+    std::vector<StorageFile> export_storage_batch(std::span<const std::string> guest_paths) const;
 
   private:
     std::unique_ptr<Machine> machine_;

@@ -11,6 +11,8 @@ class QPushButton;
 class QTreeWidget;
 
 namespace emu98::desktop {
+// Collect visible file rows selected directly or through their parent folder.
+std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
@@ -33,7 +35,7 @@ class StoragePanel final : public QWidget {
     QPushButton* import_ = nullptr;
     QTimer timer_;
     std::optional<std::future<StorageCatalog>> catalog_;
-    std::optional<std::future<std::vector<u8>>> export_task_;
+    std::optional<std::future<std::vector<StorageFile>>> export_task_;
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;
@@ -44,6 +46,7 @@ class StoragePanel final : public QWidget {
     void poll();
     void populate();
     void apply_filter();
-    std::optional<std::size_t> selected() const;
+    std::vector<std::size_t> selected() const;
+    bool can_export(std::span<const std::size_t> rows) const;
 };
 } // namespace emu98::desktop

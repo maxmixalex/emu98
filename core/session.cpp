@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <utility>
 
 namespace emu98 {
@@ -189,9 +190,29 @@ StorageCatalog Session::storage_catalog() const {
 }
 
 std::vector<u8> Session::export_storage(const std::string& guest_path) const {
+    auto files = export_storage_batch(std::span(&guest_path, 1));
+    return std::move(files.front().data);
+}
+
+std::vector<StorageFile>
+Session::export_storage_batch(std::span<const std::string> guest_paths) const {
+    if (guest_paths.empty() || guest_paths.size() > export_file_limit)
+        throw Fault("Storage export requires 1..64 files");
+    const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
+    if (unique.size() != guest_paths.size())
+        throw Fault("Duplicate guest export path");
     auto reader = storage_reader(machine());
-    auto bytes = reader.copy->usb_host().get(guest_path);
+    std::vector<StorageFile> result;
+    result.reserve(guest_paths.size());
+    std::size_t total = 0;
+    for (const auto& path : guest_paths) {
+        auto bytes = reader.copy->usb_host().get(path);
+        if (bytes.size() > export_byte_limit - total)
+            throw Fault("Storage export exceeds 4 MiB aggregate limit");
+        total += bytes.size();
+        result.push_back({path, std::move(bytes)});
+    }
     finish_storage_read(reader);
-    return bytes;
+    return result;
 }
 } // namespace emu98

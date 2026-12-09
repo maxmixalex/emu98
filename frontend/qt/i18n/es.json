@@ -233,5 +233,9 @@
   "Original flash baseline": "Imagen flash original",
   "Open unverified firmware anyway": "Abrir firmware sin verificar de todos modos",
   "Filter files": "Filtrar archivos",
-  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode y SO verificados; otros datos de flash difieren de la referencia."
+  "Verified bootcode and OS; other flash data differs from the reference.": "Bootcode y SO verificados; otros datos de flash difieren de la referencia.",
+  "Export selected files or folders (filtered files only)": "Exportar archivos o carpetas seleccionados (solo archivos filtrados)",
+  "Choose parent folder for export": "Elegir carpeta principal para exportar",
+  "Could not create export folder": "No se pudo crear la carpeta de exportación",
+  "Exported %1 files to %2": "%1 archivos exportados a %2"
 }

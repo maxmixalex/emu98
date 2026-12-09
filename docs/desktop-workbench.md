@@ -136,9 +136,17 @@ interactive and shares the same session and display palette. Tools > Storage
 opens a tree with toolbar actions rather than a modal window. Read/export remain
 serialized on the owner thread and use the same disposable native storage path.
 The filter searches case-insensitive guest paths without running the guest.
-Refreshing the catalog retains the selected path and expanded folders that still
+Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. A visible storage dock refreshes
-after a successful import. Folder display does not expand the existing import/export ABI restrictions.
+after a successful import. Select multiple files with Ctrl/Shift or select a
+folder to include its filtered descendants; duplicates are removed. Export
+uses one isolated Protocol 7 transaction for up to 64 files and 4 MiB total.
+Single-file exports choose a local filename. Multi-file exports create a new
+`Emu98-export-*` directory in the chosen parent, preserving guest directories
+and never overwriting existing files. A failed batch returns no guest data to
+the UI, and a failed host write removes the new batch directory. Unsupported
+8.3 paths, empty files, and reserved Win32 device names are not exportable.
+Folder display does not expand the existing import/export ABI restrictions.
 Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.

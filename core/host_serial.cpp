@@ -105,13 +105,15 @@ struct HostSerialPort::Impl {
             close(fd);
         }
     }
-    void check() const {
-        pollfd p{fd, 0, 0};
+    bool readable() const {
+        // Request read readiness explicitly: some BSD PTYs signal EOF as readable.
+        pollfd p{fd, POLLIN, 0};
         const auto result = poll(&p, 1, 0);
         if (result < 0 && errno != EINTR)
             port_fault("Poll TTY");
         if (result > 0 && (p.revents & (POLLERR | POLLHUP | POLLNVAL)))
             throw Fault("Physical TTY disconnected");
+        return result > 0 && (p.revents & POLLIN);
     }
 #endif
 };
@@ -181,7 +183,8 @@ void HostSerialPort::configure(SerialFormat format) {
         settings.c_cflag |= PARENB;
     if (format.parity == SerialParity::odd)
         settings.c_cflag |= PARODD;
-    settings.c_cc[VMIN] = settings.c_cc[VTIME] = 0;
+    settings.c_cc[VMIN] = 1;
+    settings.c_cc[VTIME] = 0;
     const auto speed = host_speed(format.baud);
     if (cfsetispeed(&settings, speed) != 0 || cfsetospeed(&settings, speed) != 0 ||
         tcsetattr(impl_->fd, TCSANOW, &settings) != 0)
@@ -197,8 +200,11 @@ std::size_t HostSerialPort::read(std::span<u8> bytes) {
     if (!ReadFile(impl_->handle, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr))
         port_fault("Read COM port");
 #else
-    impl_->check();
+    if (bytes.empty() || !impl_->readable())
+        return 0;
     const auto count = ::read(impl_->fd, bytes.data(), bytes.size());
+    if (count == 0)
+        throw Fault("Physical TTY disconnected");
     if (count < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
             return 0;
@@ -216,7 +222,7 @@ std::size_t HostSerialPort::write(std::span<const u8> bytes) {
     if (!WriteFile(impl_->handle, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr))
         port_fault("Write COM port");
 #else
-    impl_->check();
+    (void)impl_->readable();
     const auto count = ::write(impl_->fd, bytes.data(), bytes.size());
     if (count < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
@@ -230,7 +236,7 @@ bool HostSerialPort::output_idle() {
 #ifdef _WIN32
     return impl_->status().cbOutQue == 0;
 #else
-    impl_->check();
+    (void)impl_->readable();
     int queued = 0;
     if (ioctl(impl_->fd, TIOCOUTQ, &queued) != 0)
         port_fault("Query TTY output queue");
