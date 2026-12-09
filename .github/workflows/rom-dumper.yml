@@ -19,7 +19,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image=ghcr.io/therainbowphoenix/gint-docker:main
+          image=ghcr.io/therainbowphoenix/gint-docker@sha256:9f358bfc47ee95cfd8ee973aabdd641d995ca4bdd1324c92dc1bd87c78d8661e
           docker pull "$image"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           mkdir -p "$RUNNER_TEMP/emu98-dumper" "$RUNNER_TEMP/emu98-dumper-out"

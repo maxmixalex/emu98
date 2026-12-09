@@ -18,7 +18,7 @@ Do not use it on SH3, G-III, color, or other unsupported models.
    generates `E98DUMP.G1A`. No calculator firmware is required to build it.
    The cross-build workflow checks G1A header/length and the SuperH ELF header
    before uploading the companion and SHA-256 manifest. It exposes no private ROM
-   to the SDK container. The container tag is resolved to a digest per run.
+   to the SDK container. The SDK image is pinned to the digest resolved by the first cross-build.
 3. Back up important user files, install the G1A normally with FA-124 or Cahute,
    disconnect, and run the add-in. Launch a native fxlink installation with
    `fxlink -i -w` in a fresh private directory (or use the ROM wizard's receiver).
@@ -43,6 +43,6 @@ One fxlink message application `emu98`, type `rom`, payload 4,194,324 bytes:
 bytes (big-endian). The receiver verifies all fields and the checksum; a
 checksum verifies transport integrity, not model or firmware compatibility.
 The helper copies the uncached read-only flash window into a small RAM buffer
-and sends it in 4096-byte chunks with bounded USB write timeouts. The exact
+and sends it in 512-byte chunks with bounded USB write timeouts. The exact
 streaming routine is exercised by the host `rom-capture` test, including cancellation
 and a failed write; this does not simulate gint USB or the physical calculator.

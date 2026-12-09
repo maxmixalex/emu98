@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define E98_FLASH_SIZE (4u * 1024u * 1024u)
-#define E98_CHUNK_SIZE 4096u
+#define E98_CHUNK_SIZE 512u
 #define E98_CAPTURE_SIZE (E98_FLASH_SIZE + 20u)
 
 typedef int (*e98_capture_read)(void *context, uint32_t offset, uint8_t *bytes, size_t count);
