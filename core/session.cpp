@@ -1,4 +1,5 @@
 #include "emu98/session.hpp"
+#include "native_storage.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -128,64 +129,19 @@ void Session::import_storage(std::span<const StorageFile> files) {
     machine_ = std::move(next);
 }
 namespace {
-struct StorageReader {
-    std::unique_ptr<Machine> copy;
-    std::vector<u8> post_boot;
-};
-
-void check_reader(const Machine& copy) {
-    const auto nor = copy.nor_status();
-    if (copy.cpu.illegal || copy.cpu.exceptions || !nor || nor->busy || nor->rejected)
-        throw Fault("Storage reader encountered an unexpected CPU or NOR state");
-}
-
-StorageReader storage_reader(const Machine& source) {
-    const auto flash = source.flash_image();
-    const auto identity = identify_rom(flash);
-    const bool legacy = identity.os_version == "02.02.0201";
-    if (source.profile.id != gii_sh4a.id || !identity.reference_bootcode ||
-        (!identity.reference_os && !legacy))
-        throw Fault("Storage browser requires validated CASIOWIN 2.02 or 2.05 firmware");
+detail::NativeStorageTransaction storage_reader(const Machine& source) {
+    if (source.profile.id != gii_sh4a.id)
+        throw Fault("Storage browser requires the supported SH4A machine profile");
     if (const auto nor = source.nor_status(); nor && nor->busy)
         throw Fault("Cannot inspect storage during a pending NOR operation");
-    auto copy = std::make_unique<Machine>(flash, false, NorProfile{});
-    copy->enable_usb();
-    copy->run(25'000'000);
-    check_reader(*copy);
-    const auto booted = copy->flash_image();
-    // The known 2.02 OS updates one metadata sector during cold boot. Never allow
-    // those writes to escape the disposable clone or excuse writes during USB I/O.
-    constexpr std::size_t metadata_begin = 0x270000, metadata_end = 0x280000;
-    const bool unchanged = std::equal(flash.begin(), flash.end(), booted.begin());
-    const bool metadata_only =
-        legacy && std::equal(flash.begin(), flash.begin() + metadata_begin, booted.begin()) &&
-        std::equal(flash.begin() + metadata_end, flash.end(), booted.begin() + metadata_end);
-    if (!unchanged && !metadata_only)
-        throw Fault("Storage reader changed unexpected flash during cold boot");
-    std::vector<u8> post_boot(booted.begin(), booted.end());
-    copy->usb_connect(true);
-    copy->run(20'000'000);
-    copy->key("F1");
-    copy->run(12'000'000);
-    copy->usb_host().enumerate();
-    return {std::move(copy), std::move(post_boot)};
-}
-
-void finish_storage_read(StorageReader& reader) {
-    auto& copy = *reader.copy;
-    copy.usb_host().end();
-    copy.usb_connect(false);
-    copy.run(20'000'000);
-    check_reader(copy);
-    if (!std::equal(reader.post_boot.begin(), reader.post_boot.end(), copy.flash_image().begin()))
-        throw Fault("Read-only storage transaction modified its disposable flash");
+    return detail::open_native_storage(source.flash_image());
 }
 } // namespace
 
 StorageCatalog Session::storage_catalog() const {
     auto reader = storage_reader(machine());
     StorageCatalog catalog{reader.copy->usb_host().list(), reader.copy->usb_host().free_bytes()};
-    finish_storage_read(reader);
+    detail::close_native_storage(reader, true);
     return catalog;
 }
 
@@ -212,7 +168,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths) const {
         total += bytes.size();
         result.push_back({path, std::move(bytes)});
     }
-    finish_storage_read(reader);
+    detail::close_native_storage(reader, true);
     return result;
 }
 } // namespace emu98

@@ -94,7 +94,7 @@ shot result.pbm
 
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
-For the tested OS fingerprint, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files using native Bfile services in a disposable machine. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit. This is a host-assisted native Bfile path, distinct from the guest USB path.
+For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. 2.05 uses native Bfile services; 2.02 uses the original OS via virtual USB Protocol 7, including catalog checks and an independent cold-boot readback. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -

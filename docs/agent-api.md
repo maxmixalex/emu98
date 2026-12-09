@@ -46,7 +46,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.breakpoint.add`, `.remove` | aligned numeric `address` |
 | `debug.breakpoint.list`, `.clear` | list or clear all breakpoints |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
-| `storage.import` | `paths`, 1–16 G1A/G1L/G1N; existing compatibility-mode Bfile ABI limits apply |
+| `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 
@@ -91,7 +91,10 @@ name and size. `storage.export` accepts `guest_path` (uppercase 8.3, optional
 one directory) and `path` (new local output). Both operate on a disposable
 virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
 operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
-browse/export; staged Bfile import remains limited to 2.05.
-No real USB device is contacted and the current session is not reset or modified.
+browse/export and staged import. Import uses the 2.05 Bfile ABI or the 2.02
+native virtual USB path, refuses attached virtual devices and resets the session
+only on success. The 2.02 path checks the native catalog and verifies the imported
+bytes after an independent cold boot. Browse/export never reset or modify the
+current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.

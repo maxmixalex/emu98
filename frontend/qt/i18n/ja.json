@@ -237,5 +237,6 @@
   "Export selected files or folders (filtered files only)": "選択したファイルまたはフォルダーをエクスポート（絞り込み対象のみ）",
   "Choose parent folder for export": "エクスポート先の親フォルダーを選択",
   "Could not create export folder": "エクスポートフォルダーを作成できませんでした",
-  "Exported %1 files to %2": "%1 個のファイルを %2 にエクスポートしました"
+  "Exported %1 files to %2": "%1 個のファイルを %2 にエクスポートしました",
+  "Verified bootcode and OS version.": "Bootcode と OS バージョンを検証済みです。"
 }

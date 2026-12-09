@@ -30,6 +30,9 @@ struct RomIdentity {
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference ABI, not every identified OS.
     bool reference_bootcode = false, reference_os = false;
+    bool known_firmware() const noexcept {
+        return reference_bootcode && (reference_os || os_version == "02.02.0201");
+    }
 };
 // A size/signature match is only a candidate, not proof of model or OS compatibility.
 RomIdentity identify_rom(std::span<const std::uint8_t> image);

@@ -212,6 +212,8 @@ QString identity_summary(const RomIdentity& identity) {
         return ui("Verified reference image");
     if (identity.reference_bootcode && identity.reference_os)
         return ui("Verified bootcode and OS; other flash data differs from the reference.");
+    if (identity.known_firmware())
+        return ui("Verified bootcode and OS version.");
     return ui("Candidate image; compatibility not verified");
 }
 
@@ -1710,7 +1712,7 @@ void CalculatorWindow::rom_wizard() {
             auto next = std::make_unique<Machine>(bytes, false, std::nullopt, identity.profile_id);
             details->show_identity(identity);
             summary->setText(identity_summary(identity));
-            verified = identity.reference_bootcode && identity.reference_os;
+            verified = identity.known_firmware();
             acknowledge->setVisible(!verified);
             selected = absolute;
             inspected = std::move(next);

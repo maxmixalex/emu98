@@ -40,8 +40,8 @@ class Session {
     RomIdentity baseline_identity() const;
 
     // Stage and verify on a disposable copy, then cold boot the result.
-    // Currently restricted to the validated Bfile ABI, compatibility NOR and
-    // no attached virtual devices. Failure leaves the entire session intact.
+    // Known 2.02 (Protocol 7) or 2.05 (Bfile), compatibility NOR and no
+    // attached virtual devices. Failure leaves the entire session intact.
     void import_storage(std::span<const StorageFile> files);
     // Read-only native Protocol 7 on a disposable virtual copy.
     StorageCatalog storage_catalog() const;

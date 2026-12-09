@@ -237,5 +237,6 @@
   "Export selected files or folders (filtered files only)": "Exportar archivos o carpetas seleccionados (solo archivos filtrados)",
   "Choose parent folder for export": "Elegir carpeta principal para exportar",
   "Could not create export folder": "No se pudo crear la carpeta de exportación",
-  "Exported %1 files to %2": "%1 archivos exportados a %2"
+  "Exported %1 files to %2": "%1 archivos exportados a %2",
+  "Verified bootcode and OS version.": "Bootcode y versión del SO verificados."
 }

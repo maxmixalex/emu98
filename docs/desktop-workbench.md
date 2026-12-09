@@ -23,8 +23,10 @@ Unknown instruction encodings are shown as `.word`. Memory inspection is explici
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
 Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
-each, on the previously validated 2.05 Bfile ABI. It verifies a disposable
-flash copy and cold-restarts the result only on success. It cannot overwrite
+each, on the recognized 2.02 and 2.05 firmware. The 2.05 path uses native Bfile;
+2.02 uses virtual USB Protocol 7 with catalog and cold-boot byte verification.
+Both require the known Bootcode, stage a disposable flash copy and cold-restart
+the result only on success. It cannot overwrite
 existing guest files, does not retain volatile RAM on success, and refuses
 unrecognized OS images. Import runs on the dedicated session thread while the
 guest is paused. No G1M support is claimed.
@@ -64,7 +66,9 @@ subset (one optional folder, nonempty files up to 768 KiB) are supported for
 export. The 2.02 cold boot may update its metadata sector in the disposable
 clone; subsequent USB enumeration, browsing, export and disconnect must leave
 that clone unchanged. The original live session and ROM must remain unchanged. Other entries can
-be displayed but cannot be exported. Import remains the bounded 2.05 Bfile path and cold-restarts on success. Storage browsing/export and import execute on the owner
+be displayed but cannot be exported. Import supports the same two verified
+firmwares, with the above root-file restrictions and a cold restart on success.
+Storage browsing/export and import execute on the owner
 thread while the GUI event loop stays responsive; controls that would conflict
 with a transaction are disabled until it finishes. A short synchronous command
 may still wait for the current execution slice. Large snapshot serialization,

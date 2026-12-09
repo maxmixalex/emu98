@@ -99,10 +99,60 @@ void launch(Machine& m) {
     m.run(20'000'000);
     clean(m);
 }
+void legacy_import(const std::vector<u8>& rom) {
+    const auto identity = identify_rom(rom);
+    check(identity.known_firmware() && !identity.reference_os &&
+              identity.os_version == "02.02.0201",
+          "Known legacy firmware is distinct from the 2.05 Bfile ABI");
+    Session session(std::make_unique<Machine>(rom));
+    session.run(25'000'000);
+    const auto original = session.save_snapshot();
+    const std::vector<u8> data(777, 0x52), resource(8193, 0xa7);
+    const auto g1a = probe();
+    const std::vector<StorageFile> files{{"E98LEG.G1L", data}, {"E98LEG.G1A", g1a},
+                                         {"E98LEG.G1N", resource}};
+    const auto old_catalog = session.storage_catalog();
+    session.import_storage(files);
+    check(session.machine().cpu.cycles == 0 && session.flash_modified(),
+          "Successful import replaces only the staged flash and cold-restarts");
+    check(session.baseline_digest() == identity.sha256 &&
+              std::equal(rom.begin(), rom.begin() + 0x250000,
+                         session.machine().flash_image().begin()),
+          "Import preserves original baseline and Boot/OS");
+    session.run(25'000'000);
+    const std::array<std::string, 3> paths{"E98LEG.G1L", "E98LEG.G1A", "E98LEG.G1N"};
+    const auto persisted = session.export_storage_batch(paths);
+    check(persisted.size() == files.size(), "Imported files survive cold boot");
+    for (std::size_t i = 0; i < files.size(); ++i)
+        check(persisted[i].name == files[i].name && persisted[i].data == files[i].data,
+              "Legacy import preserves file bytes");
+    const auto catalog = session.storage_catalog();
+    check(catalog.entries.size() == old_catalog.entries.size() + files.size(),
+          "Legacy import preserves existing catalog entries");
+    const auto checkpoint = session.save_snapshot();
+    const std::vector<StorageFile> duplicate{{"E98NEW.G1L", resource}, {"e98leg.g1l", resource}};
+    fail([&] { session.import_storage(duplicate); });
+    const std::vector<StorageFile> malformed{{"E98BAD.G1A", {1, 2, 3}}};
+    fail([&] { session.import_storage(malformed); });
+    check(session.save_snapshot() == checkpoint, "Failed legacy batch preserves complete state");
+    const std::vector<StorageFile> next{{"E98NEW.G1L", resource}};
+    session.import_storage(next);
+    const std::array<std::string, 2> after{"E98NEW.G1L", "E98LEG.G1L"};
+    const auto existing = session.export_storage_batch(after);
+    check(existing.size() == 2 && existing[0].data == resource && existing[1].data == data,
+          "Second import preserves prior file contents");
+    session.load_snapshot(original);
+    check(session.save_snapshot() == original, "Pre-import snapshot restores original session");
+    auto modified = rom;
+    modified[0] ^= 1;
+    fail([&] { Machine::stage_files(modified, files); });
+    std::cout << "PASS 2.02 native multi-file import, cold persistence, no-overwrite, "
+                 "snapshot rollback and Boot/OS protection\n";
+}
 int main(int argc, char** argv) {
     try {
         if (argc != 2)
-            throw Fault("provide exact owned 2.05 ROM");
+            throw Fault("provide a supported owned 2.02 or 2.05 ROM");
         std::ifstream f(argv[1], std::ios::binary | std::ios::ate);
         if (!f || f.tellg() != gii_sh4a.flash_bytes)
             throw Fault("expected 4 MiB image");
@@ -110,10 +160,14 @@ int main(int argc, char** argv) {
         f.seekg(0);
         if (!f.read(reinterpret_cast<char*>(rom.data()), rom.size()))
             throw Fault("read failure");
+        const auto identity = identify_rom(rom);
+        if (identity.os_version == "02.02.0201") {
+            legacy_import(rom);
+            return 0;
+        }
         auto digest = sha256(rom);
         check(digest == "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac",
               "wrong owned regression image");
-        const auto identity = identify_rom(rom);
         check(identity.exact_reference && identity.reference_bootcode && identity.reference_os &&
                   identity.os_version == "02.05.0201",
               "Reference bootcode and OS fingerprints");
