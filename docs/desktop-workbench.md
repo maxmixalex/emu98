@@ -23,14 +23,20 @@ Unknown instruction encodings are shown as `.word`. Memory inspection is explici
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
 Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
-each, on the recognized 2.02 and 2.05 firmware. Both use virtual USB
-Protocol 7 with catalog and cold-boot byte verification. No guest syscall
-table address or injected Bfile call frame is used.
-Both require the known Bootcode, stage a disposable flash copy and cold-restart
-the result only on success. It cannot overwrite
-existing guest files, does not retain volatile RAM on success, and refuses
-unrecognized OS images. Import runs on the dedicated session thread while the
-guest is paused. No G1M support is claimed.
+each, on recognized 2.02 and 2.05 firmware. Both use virtual USB Protocol 7,
+not internal Bfile addresses. The original guest initializes its disconnected
+USB controller on boot. Writes fork the complete current machine state and
+run the original LINK application's native file operations. The verified fork
+is adopted without a guest reset; failed transfers leave the original session
+unchanged. LINK can take over the screen, as on a physical cable. Save unfinished
+editor work first; return to the desired application with MENU after transfer.
+Readback and catalog persistence are checked on a separate cold-boot verifier,
+not by restarting the live session. Writes require an idle guest, compatibility
+NOR, no breakpoints or attached devices, and recognized firmware. Old snapshots
+without an initialized USB controller remain readable, but cannot be used for
+writes until the ROM is reopened (export/save important data first). The owner
+thread performs the transfer while ordinary execution is paused. No G1M support
+is claimed.
 Export virtual flash writes a new file only, never overwrites. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
 screenshots and clipboard copies are the actual 128×64 pixel image.
@@ -158,10 +164,10 @@ renaming one file or root-level folder (including its files).
 Recursive deletion is deliberately disabled, and hidden selections are refused.
 Directory names are 1–8 uppercase ASCII letters, digits or underscores; file
 deletion currently shares the conservative exportable-path restrictions.
-The confirmation dialog lists targets and warns that successful writes cold
-restart the calculator, losing volatile RAM. Changes are staged on a separate
-native Protocol 7 session; the entire expected catalog is checked again after
-cold boot before replacing the live machine. Failure preserves the live state.
+The confirmation dialog lists targets and notes the native LINK application
+may take over without restarting. Changes run on a complete running-state
+fork; the entire expected catalog is checked again in an independent cold-boot
+verifier before committing the running fork. Failure preserves the live state.
 These operations work on the verified 2.02 and 2.05 images without direct FAT
 access. Rename uses native copy, byte verification and deletion in an isolated
 transaction rather than a guessed rename ABI. It needs temporary free space for
@@ -174,8 +180,8 @@ no selection or the storage root means root-level import. Multiple or hidden
 selections are refused, including mixed visible and hidden selections. Filtering
 cannot silently change a selected import target to the root. The confirmation
 and tooltip identify the destination.
-Known 2.02 and 2.05 both support root and existing-directory import using
-Protocol 7. Import still accepts only the
+Known 2.02 and 2.05 both support root and directory import through Protocol 7.
+Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
 validates file contents and persistence but does not guarantee that an add-in
 stored outside the root appears in the original OS application menu.

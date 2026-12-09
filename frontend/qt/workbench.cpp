@@ -1014,8 +1014,7 @@ void CalculatorWindow::build_docks() {
         [this](std::string directory) { import_files(std::move(directory)); },
         [this] {
             memory_->clear();
-            breakpoint_address_->clear();
-            note(ui("Storage updated; calculator restarted."));
+            note(ui("Storage updated."));
         },
         storage_dock_);
     storage_dock_->setWidget(storage_panel_);
@@ -2159,9 +2158,10 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
     const auto target =
         directory.empty() ? ui("Storage memory") : QString::fromStdString(directory);
     const auto consent =
-        QMessageBox::question(this, ui("Stage files and restart"),
-                              ui("Import and reset? Volatile RAM will be lost on success. Existing "
-                                 "files are preserved.") +
+        QMessageBox::question(this, ui("Import files"),
+                              ui("Import via USB? Existing files are preserved.") +
+                                  QStringLiteral("\n") +
+                                  ui("The calculator may switch to LINK without restarting.") +
                                   QStringLiteral("\n\n") + ui("Import into %1").arg(target),
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (consent != QMessageBox::Yes) {
@@ -2213,9 +2213,8 @@ void CalculatorWindow::finish_import() {
     try {
         result.get();
         memory_->clear();
-        breakpoint_address_->clear();
         note(ui("Files imported."));
-        set_running(true);
+        set_running(resume_after_import_);
         if (storage_dock_->isVisible())
             storage_panel_->reload();
         else

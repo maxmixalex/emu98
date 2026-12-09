@@ -91,10 +91,12 @@ name and size. `storage.export` accepts `guest_path` (uppercase 8.3, optional
 one directory) and `path` (new local output). Both operate on a disposable
 virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
 operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
-browse/export and staged import. Both firmware versions use native virtual USB
-Protocol 7, refuse attached virtual devices and reset the session only on success.
-The transaction checks the native catalog and verifies the imported bytes after
-an independent cold boot. Browse/export never reset or modify the
-current session. No real USB device is contacted.
+browse/export and import. Import uses native virtual USB on a complete running-state
+fork for both OS versions, with catalog and independent cold-boot verification.
+It commits the fork without a reset; the original LINK application may take over
+the screen. Requires an idle supported guest with initialized, disconnected USB,
+compatibility NOR, no breakpoints or other attached devices. Old controllerless
+snapshots remain readable but refuse writes. Browse/export never reset or modify
+the current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.

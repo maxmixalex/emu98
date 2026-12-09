@@ -162,9 +162,10 @@ void test(const char* path, bool rename_only) {
             "Native batch preserves directories, byte contents and requested order");
     require(browser.save_snapshot() == before, "Native batch preserves the whole live session");
     const std::array<std::string, 1> dir{"E98EMPTY"}, nonempty{"E98BATCH"};
+    const auto cycles = browser.machine().cpu.cycles;
     const auto created = browser.edit_storage(StorageEdit::create_directory, dir);
-    require(has_directory(created, dir.front()) && browser.machine().cpu.cycles == 0,
-            "Empty directory persists and successful edit restarts the guest");
+    require(has_directory(created, dir.front()) && browser.machine().cpu.cycles > cycles,
+            "Empty directory persists and successful edit does not reset the guest");
     require(browser.export_storage(root) == first && browser.export_storage(nested) == second,
             "Directory creation preserves both files");
     browser.run(25'000'000);

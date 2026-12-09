@@ -8,6 +8,16 @@
 #include <utility>
 
 namespace emu98 {
+namespace {
+void prepare_usb(Machine& machine) {
+    // The native OS initializes its USB controller during boot. The controller
+    // is present from reset, but no cable is attached until a transfer.
+    if (!machine.cpu.cycles && !machine.usb() &&
+        matches_profile(machine.flash_image(), machine.profile) &&
+        identify_rom(machine.flash_image()).known_firmware())
+        machine.enable_usb();
+}
+} // namespace
 Session::Session(std::unique_ptr<Machine> machine) {
     replace(std::move(machine));
 }
@@ -15,6 +25,7 @@ Session::Session(std::unique_ptr<Machine> machine) {
 Session::Session(std::unique_ptr<Machine> machine, std::span<const u8> baseline) {
     if (!machine || baseline.size() != machine->profile.flash_bytes)
         throw Fault("Invalid session flash baseline");
+    prepare_usb(*machine);
     baseline_.assign(baseline.begin(), baseline.end());
     saved_flash_digest_ = sha256(baseline_);
     machine_ = std::move(machine);
@@ -35,6 +46,7 @@ const Machine& Session::machine() const {
 void Session::replace(std::unique_ptr<Machine> machine) {
     if (!machine)
         throw Fault("Cannot open an empty machine");
+    prepare_usb(*machine);
     const auto image = machine->flash_image();
     std::vector<u8> baseline(image.begin(), image.end());
     auto digest = sha256(baseline);
@@ -45,6 +57,7 @@ void Session::replace(std::unique_ptr<Machine> machine) {
 
 void Session::restart(std::optional<CutOutcome> cut) {
     auto next = machine().cold_restart(cut);
+    prepare_usb(*next);
     machine_ = std::move(next);
 }
 
@@ -107,8 +120,11 @@ void Session::load_snapshot(std::span<const u8> bytes) {
 Session Session::fork() const {
     auto state = save_snapshot();
     const auto* sd = machine().sd();
-    return Session(SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{}),
-                   baseline_);
+    Session branch;
+    branch.machine_ = SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{});
+    branch.baseline_ = baseline_;
+    branch.saved_flash_digest_ = sha256(baseline_);
+    return branch;
 }
 
 std::string Session::baseline_digest() const {
@@ -121,13 +137,24 @@ RomIdentity Session::baseline_identity() const {
     return identify_rom(baseline_);
 }
 
+std::unique_ptr<Machine> Session::storage_write_fork() const {
+    const auto& source = machine();
+    // External links are intentionally not restored by snapshots, so reject
+    // attached transports before creating the transaction fork.
+    if (source.serial_attached() || source.sd() || source.nor_status() ||
+        !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
+        throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
+    if (!source.usb())
+        throw Fault("Legacy state has no initialized USB controller; save your data and reopen "
+                    "the ROM before writing");
+    return SnapshotCodec::load(save_snapshot(), baseline_);
+}
+
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {
-    const auto& m = machine();
-    if (m.nor_status() || m.sd() || m.usb() || m.serial_attached())
-        throw Fault("Staged desktop import requires compatibility NOR and no attached devices");
-    auto image = Machine::stage_files(m.flash_image(), files, NorProfile{}, 128 * 1024, directory);
-    auto next = std::make_unique<Machine>(image, m.strict_mmio(), std::nullopt, m.profile.id);
-    machine_ = std::move(next);
+    detail::validate_storage_import(files, directory, 128 * 1024);
+    auto writer = detail::open_live_storage(storage_write_fork());
+    detail::import_native_storage(writer, files, directory);
+    machine_ = std::move(writer.copy);
 }
 namespace {
 detail::NativeStorageTransaction storage_reader(const Machine& source) {
@@ -140,9 +167,6 @@ detail::NativeStorageTransaction storage_reader(const Machine& source) {
 } // namespace
 
 StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
-    const auto& source = machine();
-    if (source.nor_status() || source.sd() || source.usb() || source.serial_attached())
-        throw Fault("Staged desktop edit requires compatibility NOR and no attached devices");
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
     if (paths.empty() || paths.size() > export_file_limit ||
         (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u)))
@@ -150,7 +174,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
-    auto writer = storage_reader(source);
+    auto writer = detail::open_live_storage(storage_write_fork());
     auto host = writer.copy->usb_host();
     using Catalog = std::map<std::pair<std::string, std::string>, u32>;
     const auto index = [](const std::vector<UsbEntry>& entries) {
@@ -281,9 +305,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         if (verifier.get(file.name) != file.data)
             throw Fault("Native rename cold readback mismatch");
     detail::close_native_storage(reader, true);
-    auto next =
-        std::make_unique<Machine>(staged, source.strict_mmio(), std::nullopt, source.profile.id);
-    machine_ = std::move(next);
+    machine_ = std::move(writer.copy);
     return catalog;
 }
 

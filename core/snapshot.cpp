@@ -246,8 +246,7 @@ void SnapshotCodec::transfer_sd(Archive& a, Controller& s) {
 }
 
 void SnapshotCodec::validate_devices(const Machine& m) {
-    require((!m.usb_ && !m.sd_) || m.timed_nor_.has_value(),
-            "Virtual storage controllers require timed NOR");
+    require(!m.sd_ || m.timed_nor_.has_value(), "Virtual SD requires timed NOR");
     if (m.usb_) {
         const auto& u = *m.usb_;
         require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&

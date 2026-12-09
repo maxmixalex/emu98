@@ -45,6 +45,7 @@ class Machine final {
         return sd_.get();
     }
     void enable_usb();
+    bool storage_transfer_idle() const noexcept;
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
         return serial_->connected();

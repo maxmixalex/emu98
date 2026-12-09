@@ -14,7 +14,7 @@ Use the complete Windows x64 portable ZIP, extracted to a fresh directory. Check
 | Language | Select each of the seven languages under View and check menus and dialogs without restarting. Guest OS language remains independent. |
 | Runtime | Pause/resume, step, reset and speed settings; two windows remain independent. |
 | Snapshots | Save in RUN-MAT; change RAM state; restore with the same ROM and compare. Fork a running state and change one window only. |
-| Storage | Browse/export a known small file and compare bytes. Import disposable G1A, G1L and G1N files on verified 2.02 or 2.05. Create an empty directory, import into it, rename a file and the folder, export multiple files, then delete a test file and the empty folder. Write operations require a confirmed restart; duplicate names must fail without changing the session. Export modified flash to a new path and reopen it. |
+| Storage | Browse/export a known small file and compare bytes. Import disposable G1A, G1L and G1N files on verified 2.02 or 2.05. Create an empty directory, import into it, rename a file and the folder, export multiple files, then delete a test file and the empty folder. Store a RUN-MAT variable and recall it after transfers; LINK may take over the screen but there must be no guest reset. Duplicate names must fail without changing the session. Export modified flash to a new path and reopen it. |
 | Debugger | Inspect registers, memory and disassembly; set and remove an instruction breakpoint. |
 | Regression | Open a compatible older state with its original ROM and any required external media. Verify the input ROM SHA-256 is unchanged. |
 

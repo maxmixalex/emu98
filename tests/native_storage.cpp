@@ -112,9 +112,11 @@ void legacy_import(const std::vector<u8>& rom) {
     const std::vector<StorageFile> files{
         {"E98LEG.G1L", data}, {"E98LEG.G1A", g1a}, {"E98LEG.G1N", resource}};
     const auto old_catalog = session.storage_catalog();
+    const auto cycles = session.machine().cpu.cycles;
     session.import_storage(files);
-    check(session.machine().cpu.cycles == 0 && session.flash_modified(),
-          "Successful import replaces only the staged flash and cold-restarts");
+    check(session.machine().cpu.cycles > cycles && session.flash_modified() &&
+              session.machine().usb() && !session.machine().usb()->attached(),
+          "Successful native import continues running session without reset");
     check(session.baseline_digest() == identity.sha256 &&
               std::equal(rom.begin(), rom.begin() + 0x250000,
                          session.machine().flash_image().begin()),
@@ -239,10 +241,12 @@ int main(int argc, char** argv) {
         check(browser.save_snapshot() == browser_before,
               "Conflicting Protocol 7 import preserves the entire live session");
         const std::array<StorageFile, 1> fresh_file{{{"E98NEW.G1L", data}}};
+        const auto before_import_cycles = browser.machine().cpu.cycles;
         browser.import_storage(fresh_file);
-        check(browser.machine().cpu.cycles == 0 && browser.export_storage("E98NEW.G1L") == data &&
+        check(browser.machine().cpu.cycles > before_import_cycles &&
+                  browser.export_storage("E98NEW.G1L") == data &&
                   browser.export_storage("EMUTEST.G1L") == data,
-              "2.05 Protocol 7 import preserves old bytes and persists new bytes");
+              "2.05 live Protocol 7 import preserves old bytes and persists new bytes");
         browser.load_snapshot(browser_before);
         check(browser.save_snapshot() == browser_before,
               "Snapshot rewind after 2.05 Protocol 7 import restores the complete session");

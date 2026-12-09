@@ -783,9 +783,13 @@ void Machine::serial_disconnect() noexcept {
         dirty_ = true;
     }
 }
+bool Machine::storage_transfer_idle() const noexcept {
+    return !has_breakpoint_ && cpu.sleeping && !tap_active_ && tap_queue_.empty() &&
+           key_down_at_.empty() && key_release_at_.empty() &&
+           std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) &&
+           nor_ == Nor::idle && !erase_reads_;
+}
 void Machine::enable_usb() {
-    if (!timed_nor_)
-        throw Fault("virtual USB requires timed NOR");
     if (!usb_)
         usb_ = std::make_unique<UsbController>();
     dirty_ = true;

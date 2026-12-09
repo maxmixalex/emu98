@@ -503,14 +503,14 @@ void StoragePanel::start_edit(StorageSelection selection) {
                           selection.edit == StorageEdit::rename_directory;
     const auto title = creating ? ui("New folder…") : renaming ? ui("Rename…") : ui("Delete…");
     const auto question =
-        creating   ? ui("Create this folder and restart the calculator?")
-        : renaming ? ui("Rename this item (including folder contents) and restart the calculator?")
-                   : ui("Delete these items and restart the calculator?");
+        creating   ? ui("Create this folder?")
+        : renaming ? ui("Rename this item (including folder contents)?")
+                   : ui("Delete these items?");
     QMessageBox confirm(QMessageBox::Question, title, question,
                         QMessageBox::Yes | QMessageBox::Cancel, this);
     const auto summary = paths.mid(0, 5).join(QLatin1Char('\n'));
     confirm.setInformativeText(
-        ui("Volatile RAM will be lost on success.") + QStringLiteral("\n\n") + summary +
+        ui("The calculator may switch to LINK without restarting.") + QStringLiteral("\n\n") + summary +
         (paths.size() > 5 ? QStringLiteral("\n… (%1)").arg(paths.size()) : QString{}));
     confirm.setTextFormat(Qt::PlainText);
     confirm.setDetailedText(paths.join(QLatin1Char('\n')));

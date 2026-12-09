@@ -22,7 +22,7 @@ u32 be32(std::span<const u8> b, std::size_t i) {
 }
 void check_storage_machine(const Machine& copy) {
     const auto nor = copy.nor_status();
-    if (copy.cpu.illegal || copy.cpu.exceptions || !nor || nor->busy || nor->rejected)
+    if (copy.cpu.illegal || copy.cpu.exceptions || (nor && (nor->busy || nor->rejected)))
         throw Fault("Native storage encountered an unexpected CPU or NOR state");
 }
 } // namespace
@@ -58,11 +58,46 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     copy->usb_host().enumerate();
     return {std::move(copy), std::move(post_boot)};
 }
+NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
+    if (!identify_rom(copy->flash_image()).known_firmware() || copy->nor_status() || copy->sd() ||
+        copy->serial_attached() || !copy->storage_transfer_idle())
+        throw Fault("Native file transfer requires a supported idle calculator and no attached "
+                    "devices or breakpoints");
+    if (!copy->usb() || copy->usb()->attached())
+        throw Fault("Native file transfer requires an initialized, disconnected USB controller; "
+                    "reopen a legacy state before writing");
+    const auto flash = copy->flash_image();
+    std::vector<u8> before(flash.begin(), flash.end());
+    const auto screen = copy->lcd;
+    copy->usb_connect(true);
+    copy->run(20'000'000);
+    if (!copy->usb()->ready()) {
+        // The original OS opens the connection-mode dialog on attach. In LINK's
+        // communication menu, it instead expects RECV (F2). No OS memory is patched.
+        // These key actions are confined to the disposable running-state fork;
+        // an unsuccessful enumeration never touches the original session.
+        copy->key(copy->lcd == screen ? "F2" : "F1");
+        copy->run(12'000'000);
+    }
+    copy->usb_host().enumerate();
+    check_storage_machine(*copy);
+    if (!std::equal(before.begin(), before.end(), copy->flash_image().begin()))
+        throw Fault("Opening native file transfer modified flash unexpectedly");
+    return {std::move(copy), std::move(before), true};
+}
 void close_native_storage(NativeStorageTransaction& transaction, bool read_only) {
     auto& copy = *transaction.copy;
     copy.usb_host().end();
     copy.usb_connect(false);
     copy.run(20'000'000);
+    if (transaction.live) {
+        // Acknowledge the original LINK completion dialog. The guest stays in
+        // its communication application, just as after a physical transfer.
+        copy.key("EXIT");
+        copy.run(12'000'000);
+        if (!copy.storage_transfer_idle() || copy.usb()->attached())
+            throw Fault("Native file transfer did not return to a disconnected idle state");
+    }
     check_storage_machine(copy);
     const auto flash = copy.flash_image();
     const auto end = transaction.post_boot.begin() + (read_only ? flash.size() : 0x250000);
@@ -70,7 +105,6 @@ void close_native_storage(NativeStorageTransaction& transaction, bool read_only)
         throw Fault(read_only ? "Read-only native storage changed disposable flash"
                               : "Native storage import modified Bootcode or OS");
 }
-} // namespace detail
 
 namespace {
 using Catalog = std::map<std::pair<std::string, std::string>, u32>;
@@ -80,9 +114,9 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
         result.emplace(std::pair{entry.directory, entry.name}, entry.size);
     return result;
 }
-std::vector<u8> stage_protocol_files(std::span<const u8> image, std::span<const StorageFile> files,
-                                     const NorProfile& nor, std::string_view directory) {
-    auto transaction = detail::open_native_storage(image, nor);
+} // namespace
+void import_native_storage(NativeStorageTransaction& transaction, std::span<const StorageFile> files,
+                           std::string_view directory, const NorProfile& nor) {
     auto host = transaction.copy->usb_host();
     auto expected = catalog_map(host.list());
     const std::string dir(directory);
@@ -131,17 +165,11 @@ std::vector<u8> stage_protocol_files(std::span<const u8> image, std::span<const 
         if (verifier.get(guest_path(file)) != file.data)
             throw Fault("Native import cold readback mismatch");
     detail::close_native_storage(reader, true);
-    return staged;
 }
-} // namespace
-std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const StorageFile> files,
-                                     NorProfile nor, std::size_t max_g1a_size,
-                                     std::string_view directory) {
+void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
+                             std::size_t max_g1a_size) {
     if (max_g1a_size < 128 * 1024 || max_g1a_size > 768 * 1024)
         throw Fault("invalid G1A research size limit");
-    const auto identity = identify_rom(image);
-    if (!identity.known_firmware())
-        throw Fault("native import requires validated CASIOWIN 2.02 or 2.05 firmware");
     if (!directory.empty() && !detail::valid_storage_component(directory, 8))
         throw Fault("invalid native import directory");
     if (files.empty() || files.size() > 16)
@@ -162,8 +190,15 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
                     throw Fault("invalid G1A signature");
         }
     }
-    // Every supported import uses the same native LINK/Protocol 7 transport.
-    // Never enter the guest's internal syscall table or inject a call frame.
-    return stage_protocol_files(image, files, nor, directory);
+}
+} // namespace detail
+std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const StorageFile> files,
+                                     NorProfile nor, std::size_t max_g1a_size,
+                                     std::string_view directory) {
+    detail::validate_storage_import(files, directory, max_g1a_size);
+    auto transaction = detail::open_native_storage(image, nor);
+    detail::import_native_storage(transaction, files, directory, nor);
+    const auto staged = transaction.copy->flash_image();
+    return {staged.begin(), staged.end()};
 }
 } // namespace emu98
