@@ -609,10 +609,24 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     file_edit->paths == std::vector<std::string>{"DATA/ONE.G1L"},
                 "Delete uses explicitly selected files only");
         filter->setText(QStringLiteral("empty"));
+        require(file->isSelected() && file->isHidden() && tree->selectedItems().isEmpty(),
+                "Qt hides selected items without clearing the selection");
         require(!storage_delete_selection(*tree, entries) &&
                     !storage_rename_selection(*tree, entries) &&
                     !storage_import_directory(*tree, entries),
                 "Hidden files cannot be deleted, renamed or selected as import targets");
+        empty->setSelected(true);
+        require(!storage_delete_selection(*tree, entries) &&
+                    !storage_rename_selection(*tree, entries) &&
+                    !storage_import_directory(*tree, entries),
+                "Mixed hidden and visible selections refuse storage writes");
+        tree->clearSelection();
+        empty->setSelected(true);
+        require(storage_import_directory(*tree, entries) == std::string("EMPTY"),
+                "Explicit visible selection restores directory import");
+        tree->clearSelection();
+        require(storage_import_directory(*tree, entries) == std::string{},
+                "Only a genuinely empty selection chooses the root");
         filter->clear();
         tree->clear();
         dock->hide();

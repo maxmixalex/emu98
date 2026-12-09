@@ -8,7 +8,11 @@ struct StorageCatalog {
     u32 free_bytes = 0;
 };
 enum class StorageEdit : u8 {
-    create_directory, delete_empty_directory, delete_files, rename_file, rename_directory
+    create_directory,
+    delete_empty_directory,
+    delete_files,
+    rename_file,
+    rename_directory
 };
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.

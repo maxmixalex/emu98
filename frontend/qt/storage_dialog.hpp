@@ -31,8 +31,8 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
-                          std::function<void(std::string)> on_import, std::function<void()> on_mutated,
-                          QWidget* parent = nullptr);
+                          std::function<void(std::string)> on_import,
+                          std::function<void()> on_mutated, QWidget* parent = nullptr);
     void reload();
     void invalidate();
     void set_loaded(bool loaded);

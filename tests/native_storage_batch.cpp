@@ -106,9 +106,11 @@ void test(const char* path, bool rename_only) {
                 "Refused imports and renames preserve the complete session");
         const std::array<std::string, 2> rename_root{root, "E98NEW.BIN"};
         const auto new_root = browser.edit_storage(StorageEdit::rename_file, rename_root);
-        require(std::ranges::none_of(new_root.entries, [&](const UsbEntry& entry) {
-                    return entry.directory.empty() && entry.name == root;
-                }) && browser.export_storage(rename_root[1]) == first,
+        require(std::ranges::none_of(new_root.entries,
+                                     [&](const UsbEntry& entry) {
+                                         return entry.directory.empty() && entry.name == root;
+                                     }) &&
+                    browser.export_storage(rename_root[1]) == first,
                 "Root rename removes old name and preserves file bytes");
         const std::array<std::string, 2> rename_nested{nested, "E98BATCH/NEW.BIN"};
         browser.edit_storage(StorageEdit::rename_file, rename_nested);

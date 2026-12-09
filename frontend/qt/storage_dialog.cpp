@@ -30,6 +30,14 @@
 namespace emu98::desktop {
 namespace {
 constexpr int path_role = Qt::UserRole + 1;
+// QTreeWidget::selectedItems() omits hidden items. Destructive operations
+// and import destination selection must consider the complete selection.
+QList<QTreeWidgetItem*> all_selected_items(QTreeWidget& tree) {
+    QList<QTreeWidgetItem*> result;
+    for (QTreeWidgetItemIterator it(&tree, QTreeWidgetItemIterator::Selected); *it; ++it)
+        result.push_back(*it);
+    return result;
+}
 bool filter_item(QTreeWidgetItem& item, const QString& query) {
     bool child_matches = false;
     for (int i = 0; i < item.childCount(); ++i)
@@ -131,7 +139,7 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries) {
 
 std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
                                                          std::span<const UsbEntry> entries) {
-    const auto selected = tree.selectedItems();
+    const auto selected = all_selected_items(tree);
     if (selected.isEmpty() || selected.size() > qsizetype(Session::export_file_limit))
         return std::nullopt;
     StorageSelection result{StorageEdit::delete_files, {}};
@@ -164,7 +172,7 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
 
 std::optional<std::string> storage_import_directory(QTreeWidget& tree,
                                                     std::span<const UsbEntry> entries) {
-    const auto selected = tree.selectedItems();
+    const auto selected = all_selected_items(tree);
     if (selected.isEmpty())
         return std::string{};
     if (selected.size() != 1 || selected.front()->isHidden())
@@ -175,8 +183,8 @@ std::optional<std::string> storage_import_directory(QTreeWidget& tree,
     bool ok = false;
     const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
     auto directory = ok && index < entries.size()
-                               ? entries[std::size_t(index)].directory
-                               : item->data(0, path_role).toString().mid(1).toStdString();
+                         ? entries[std::size_t(index)].directory
+                         : item->data(0, path_role).toString().mid(1).toStdString();
     if (directory.empty() ||
         (component(directory, 8) && std::ranges::any_of(entries, [&](const UsbEntry& entry) {
              return entry.directory == directory && entry.name.empty() && entry.size == 0;
@@ -187,7 +195,7 @@ std::optional<std::string> storage_import_directory(QTreeWidget& tree,
 
 std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
                                                          std::span<const UsbEntry> entries) {
-    const auto selected = tree.selectedItems();
+    const auto selected = all_selected_items(tree);
     if (selected.size() != 1 || selected.front()->isHidden() || !selected.front()->parent())
         return std::nullopt;
     const auto* item = selected.front();
@@ -197,9 +205,9 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
         const auto& entry = entries[std::size_t(index)];
         if (!exportable(entry))
             return std::nullopt;
-        return StorageSelection{StorageEdit::rename_file,
-                                {entry.directory.empty() ? entry.name
-                                                         : entry.directory + "/" + entry.name}};
+        return StorageSelection{
+            StorageEdit::rename_file,
+            {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name}};
     }
     const auto dir = item->data(0, path_role).toString().mid(1).toStdString();
     if (!component(dir, 8) || !std::ranges::any_of(entries, [&](const UsbEntry& entry) {
@@ -211,8 +219,7 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
 
 StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
                            std::function<void(std::string)> on_import,
-                           std::function<void()> on_mutated,
-                           QWidget* parent)
+                           std::function<void()> on_mutated, QWidget* parent)
     : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
       on_mutated_(std::move(on_mutated)) {
     setObjectName(QStringLiteral("storage-panel"));
@@ -363,10 +370,10 @@ void StoragePanel::update_controls() {
     refresh_->setEnabled(available);
     const auto target = import_directory();
     import_->setEnabled(available && import_allowed_ && target.has_value());
-    import_->setToolTip(target ? ui("Import into %1").arg(target->empty()
-                                          ? ui("Storage memory")
-                                          : QString::fromStdString(*target))
-                               : ui("Select one file or folder to choose the import destination"));
+    import_->setToolTip(
+        target ? ui("Import into %1")
+                     .arg(target->empty() ? ui("Storage memory") : QString::fromStdString(*target))
+               : ui("Select one file or folder to choose the import destination"));
     tree_->setEnabled(available);
     filter_->setEnabled(available && catalog_valid_);
     export_->setEnabled(available && can_export(rows));
@@ -468,9 +475,11 @@ void StoragePanel::rename_selected() {
     const auto slash = source.find('/');
     const auto name = slash == std::string::npos ? source : source.substr(slash + 1);
     bool ok = false;
-    const auto next = QInputDialog::getText(this, ui("Rename…"), ui("New name"),
-                                            QLineEdit::Normal, QString::fromStdString(name), &ok)
-                          .trimmed().toUpper().toStdString();
+    const auto next = QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
+                                            QString::fromStdString(name), &ok)
+                          .trimmed()
+                          .toUpper()
+                          .toStdString();
     if (!ok || next == name)
         return;
     if (!(selection->edit == StorageEdit::rename_directory ? component(next, 8)
@@ -479,7 +488,7 @@ void StoragePanel::rename_selected() {
         return;
     }
     selection->paths.push_back(slash == std::string::npos ? next
-                                                         : source.substr(0, slash + 1) + next);
+                                                          : source.substr(0, slash + 1) + next);
     start_edit(std::move(*selection));
 }
 
@@ -493,9 +502,10 @@ void StoragePanel::start_edit(StorageSelection selection) {
     const bool renaming = selection.edit == StorageEdit::rename_file ||
                           selection.edit == StorageEdit::rename_directory;
     const auto title = creating ? ui("New folder…") : renaming ? ui("Rename…") : ui("Delete…");
-    const auto question = creating ? ui("Create this folder and restart the calculator?")
-                          : renaming ? ui("Rename this item (including folder contents) and restart the calculator?")
-                                     : ui("Delete these items and restart the calculator?");
+    const auto question =
+        creating   ? ui("Create this folder and restart the calculator?")
+        : renaming ? ui("Rename this item (including folder contents) and restart the calculator?")
+                   : ui("Delete these items and restart the calculator?");
     QMessageBox confirm(QMessageBox::Question, title, question,
                         QMessageBox::Yes | QMessageBox::Cancel, this);
     const auto summary = paths.mid(0, 5).join(QLatin1Char('\n'));
@@ -523,7 +533,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
 void StoragePanel::populate() {
     const QSignalBlocker block(tree_);
     std::set<QString> selected_paths;
-    for (const auto* item : tree_->selectedItems())
+    for (const auto* item : all_selected_items(*tree_))
         selected_paths.insert(item->data(0, path_role).toString());
     const auto current_path =
         tree_->currentItem() ? tree_->currentItem()->data(0, path_role).toString() : QString{};

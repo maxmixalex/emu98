@@ -16,7 +16,8 @@ inline std::pair<std::string, std::string> split_storage_path(const std::string&
                 name = slash == std::string::npos ? path : path.substr(slash + 1);
     const auto dot = name.find('.');
     if ((slash != std::string::npos && !valid_storage_component(dir, 8)) ||
-        dot == std::string::npos || !valid_storage_component(std::string_view(name).substr(0, dot), 8) ||
+        dot == std::string::npos ||
+        !valid_storage_component(std::string_view(name).substr(0, dot), 8) ||
         !valid_storage_component(std::string_view(name).substr(dot + 1), 3))
         throw Fault("expected uppercase guest 8.3 path (one optional directory)");
     return {dir, name};

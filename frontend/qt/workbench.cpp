@@ -2156,13 +2156,14 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         return;
     const bool running = observation().running;
     set_running(false);
-    const auto target = directory.empty() ? ui("Storage memory")
-                                          : QString::fromStdString(directory);
-    const auto consent = QMessageBox::question(
-        this, ui("Stage files and restart"),
-        ui("Import and reset? Volatile RAM will be lost on success. Existing files are preserved.") +
-            QStringLiteral("\n\n") + ui("Import into %1").arg(target),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    const auto target =
+        directory.empty() ? ui("Storage memory") : QString::fromStdString(directory);
+    const auto consent =
+        QMessageBox::question(this, ui("Stage files and restart"),
+                              ui("Import and reset? Volatile RAM will be lost on success. Existing "
+                                 "files are preserved.") +
+                                  QStringLiteral("\n\n") + ui("Import into %1").arg(target),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (consent != QMessageBox::Yes) {
         set_running(running);
         return;
@@ -2177,10 +2178,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 {QFileInfo(path).fileName().toStdString(), load_bytes(path, 128 * 1024)});
         }
         resume_after_import_ = running;
-        import_future_.emplace(runtime_.submit(
-            [files = std::move(files), directory = std::move(directory)](Session& session) {
-                session.import_storage(files, directory);
-            }));
+        import_future_.emplace(
+            runtime_.submit([files = std::move(files), directory = std::move(directory)](
+                                Session& session) { session.import_storage(files, directory); }));
         set_busy(true);
     } catch (const std::exception& e) {
         note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())));

@@ -170,7 +170,9 @@ files are refused. File contents are preserved, not unverified filesystem metada
 
 Import in the storage toolbar targets a selected folder or selected file's parent;
 no selection or the storage root means root-level import. Multiple or hidden
-selections are refused. The confirmation and tooltip identify the destination.
+selections are refused, including mixed visible and hidden selections. Filtering
+cannot silently change a selected import target to the root. The confirmation
+and tooltip identify the destination.
 Known 2.02 and 2.05 both support import to an existing directory using Protocol 7;
 2.05 root import retains the existing Bfile path. Import still accepts only the
 supported G1A/G1L/G1N formats and existing size limits. Import into a directory
