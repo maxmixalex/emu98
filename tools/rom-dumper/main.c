@@ -5,6 +5,7 @@
 #include "test_gint.h"
 #else
 #include <gint/display.h>
+#include <gint/gint.h>
 #include <gint/clock.h>
 #include <gint/keyboard.h>
 #include <gint/hardware.h>
@@ -15,6 +16,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include "capture_stream.h"
+#include "mini_font.h"
 
 static uint8_t buffer[E98_CHUNK_SIZE];
 static usb_interface_t const *interfaces[] = { &usb_ff_bulk, NULL };
@@ -40,23 +42,92 @@ static unsigned hardware_errors(void)
     return errors;
 }
 
-/* 128x64 monochrome UI. Status icons, a native-size font, fixed margins,
-   segmented progress and an inverse instruction band keep it readable. */
+/* Copy the native glyphs once while the OS owns the hardware. Never call
+   OS services after opening USB: a world switch would interrupt gint USB. */
+extern uint8_t const *e98_os_mini_glyph(short code, short *width);
+static struct e98_mini_glyph mini[95];
+static int mini_ready;
+
+static int load_mini_in_os(void)
+{
+    /* The complete ASCII repertoire used by this English UI. The digits,
+       letters and punctuation can also appear in dynamic status counters. */
+    static char const alphabet[] = " !%/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    for (char const *c = alphabet; *c; ++c) {
+        short width = 0;
+        uint8_t const *bitmap = e98_os_mini_glyph((short)*c, &width);
+        struct e98_mini_glyph *glyph = &mini[(unsigned)*c - 32u];
+        if (*c == ' ' && width >= 1 && width <= 8) {
+            glyph->advance = (uint8_t)width;
+            for (unsigned y = 0; y < 5; ++y)
+                glyph->rows[y] = 0;
+        } else if (!e98_mini_decode(glyph, width, bitmap)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void load_mini(void)
+{
+    mini_ready = gint_world_switch(GINT_CALL(load_mini_in_os));
+}
+
+static struct e98_mini_glyph const *mini_char(unsigned c)
+{
+    if (c < 32 || c > 126 || !mini[c - 32].advance)
+        return NULL;
+    return &mini[c - 32];
+}
+
+/* Width and drawing use the same proportional native advance. Keep the
+   fallback only for unsupported hardware or an invalid font response. */
 static int text_width(char const *s)
 {
-    int w;
-    dsize(s, NULL, &w, NULL);
+    int w = 0;
+    if (!mini_ready) {
+        dsize(s, NULL, &w, NULL);
+        return w;
+    }
+    for (; *s; ++s) {
+        struct e98_mini_glyph const *g = mini_char((unsigned char)*s);
+        w += g ? g->advance : 4;
+    }
     return w;
 }
 
+static void ui_text(int x, int y, int color, char const *s)
+{
+    if (!mini_ready) {
+        dtext(x, y, color, s);
+        return;
+    }
+    /* Native mini is five pixels high; center it in the existing 8px row. */
+    for (; *s; ++s) {
+        struct e98_mini_glyph const *g = mini_char((unsigned char)*s);
+        if (!g) {
+            x += 4;
+            continue;
+        }
+        for (unsigned row = 0; row < 5; ++row)
+            for (unsigned col = 0; col < g->advance; ++col)
+                if ((g->rows[row] & (0x80u >> col)) && x + (int)col >= 0 &&
+                    x + (int)col < 128 && y + 1 + (int)row >= 0 && y + 1 + (int)row < 64)
+                    dpixel(x + (int)col, y + 1 + (int)row, color);
+        x += g->advance;
+    }
+}
+
+/* 128x64 monochrome UI with native proportional text, status icons and
+   segmented progress. */
 static void center(int y, int color, char const *s)
 {
-    dtext((128 - text_width(s)) / 2, y, color, s);
+    ui_text((128 - text_width(s)) / 2, y, color, s);
 }
 
 static void right(int x, int y, char const *s)
 {
-    dtext(x - text_width(s) + 1, y, C_BLACK, s);
+    ui_text(x - text_width(s) + 1, y, C_BLACK, s);
 }
 
 static void footer(char const *s)
@@ -68,7 +139,7 @@ static void footer(char const *s)
 static void header(char const *title)
 {
     dclear(C_WHITE);
-    dtext(4, 3, C_BLACK, title);
+    ui_text(4, 3, C_BLACK, title);
     right(123, 3, "4 MiB");
     drect(4, 13, 123, 13, C_BLACK);
 }
@@ -117,7 +188,7 @@ static void steps(unsigned active)
         } else if (i == active) {
             drect(x - 1, 20, x + 1, 22, C_BLACK);
         }
-        dtext(x - text_width(labels[i]) / 2, 28, C_BLACK, labels[i]);
+        ui_text(x - text_width(labels[i]) / 2, 28, C_BLACK, labels[i]);
     }
 }
 
@@ -141,7 +212,7 @@ static void sending(uint32_t sent)
                    (unsigned long)(sent * 100u / E98_FLASH_SIZE));
     header("ROM Backup");
     steps(1);
-    dtext(4, 38, C_BLACK, counter);
+    ui_text(4, 38, C_BLACK, counter);
     right(123, 38, percent);
     unsigned filled = sent * 96u / E98_FLASH_SIZE;
     for (unsigned i = 0; i < 8; ++i) {
@@ -168,7 +239,7 @@ static void hardware_row(int y, char const *label, uint32_t raw, int bad)
 {
     char value[9];
     (void)snprintf(value, sizeof value, "%08lX", (unsigned long)raw);
-    dtext(4, y, C_BLACK, label);
+    ui_text(4, y, C_BLACK, label);
     right(110, y, value);
     if (bad)
         cross(117, y);
@@ -180,7 +251,7 @@ static void unsupported(unsigned errors)
 {
     dclear(C_WHITE);
     warning(4, 1);
-    dtext(23, 4, C_BLACK, "Unsupported model");
+    ui_text(23, 4, C_BLACK, "Unsupported model");
     drect(4, 15, 123, 15, C_BLACK);
     hardware_row(17, "CPU", gint[HWMPU], errors & BAD_CPU);
     hardware_row(26, "Model", gint[HWCALC], errors & BAD_MODEL);
@@ -283,12 +354,14 @@ static enum outcome capture(void)
 
 int main(void)
 {
+    mini_ready = 0;
     unsigned errors = hardware_errors();
     if (errors) {
         unsupported(errors);
         wait_exit();
         return 1;
     }
+    load_mini();
     if (usb_open(interfaces, GINT_CALL_NULL)) {
         finished(USB_FAILED);
         wait_exit();

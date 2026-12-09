@@ -30,7 +30,7 @@ jobs:
           docker pull "$image"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           mkdir -p "$RUNNER_TEMP/emu98-dumper" "$RUNNER_TEMP/emu98-dumper-out"
-          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h} "$RUNNER_TEMP/emu98-dumper/"
+          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h,mini_font.h,mini_glyph.S} "$RUNNER_TEMP/emu98-dumper/"
           printf 'Commit: %s\nToolchain image: %s\nStatus: cross-build only; no physical validation\n' "$GITHUB_SHA" "$digest" > "$RUNNER_TEMP/emu98-dumper-out/BUILD.txt"
           printf 'EMU98_DUMPER_IMAGE=%s\n' "$digest" >> "$GITHUB_ENV"
       - name: Compile in isolated SDK container

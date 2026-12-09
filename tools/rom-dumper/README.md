@@ -8,6 +8,12 @@ after installation. It can contain personal files. Keep the dump private.
 The companion has its own cross-build workflow; a successful build is not physical validation.
 Do not use it on SH3, G-III, color, or other unsupported models.
 
+Version 00.03.0000 loads the original CASIOWIN mini glyphs through the
+read-only 0x137 syscall before opening USB. The glyphs are copied into a small
+RAM cache and drawn with their native proportional advances. No font files
+are included; unsupported hardware or an invalid glyph response uses the
+gint diagnostic fallback. No OS world switches occur during capture.
+
 Version 00.02.0000 accepts both bare and HW_LOADED-marked gint hardware
 values for the exact supported Flash geometry and CASIOWIN filesystem.
 If it refuses a device, the LCD shows the raw CPU, model, ROM and filesystem

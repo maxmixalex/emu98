@@ -15,6 +15,8 @@
 #define C_BLACK 1
 #define KEY_EXIT 1
 #define GINT_CALL_NULL 0
+#define GINT_CALL(f) (f)
+int gint_world_switch(int (*f)(void));
 extern uint32_t gint[16];
 typedef int timeout_t;
 typedef int usb_interface_t;
