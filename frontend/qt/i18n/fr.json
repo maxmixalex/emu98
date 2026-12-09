@@ -275,6 +275,8 @@
   "Unknown OS": "OS inconnu",
   "MIT License": "Licence MIT",
   "Connect in DataTrans mode. The dump program installs automatically.": "Connectez en mode DataTrans. Le programme de sauvegarde s’installe automatiquement.",
+  "Checking calculator…": "Vérification de la calculatrice…",
+  "Verifying dump program…": "Vérification du programme de sauvegarde…",
   "Installing dump program…": "Installation du programme de sauvegarde…",
   "Open E98Dump from the calculator menu.": "Ouvrez E98Dump dans le menu de la calculatrice."
 }

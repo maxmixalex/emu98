@@ -134,7 +134,8 @@ package includes the experimental E98DUMP.G1A companion; Save dump program
 exports a copy for manual installation if needed. Selecting Acquire ROM starts
 USB discovery and ordinary DataTrans installation automatically. Open E98Dump
 from the calculator menu when prompted; it sends the backup automatically.
-The acquisition page shows progress and allows cancellation.
+The acquisition page shows separate checking, installation, verification and
+receipt stages, with byte-based progress during receipt, and allows cancellation.
 Physical transfers have not yet been hardware-validated.
 File > ROM information lists the file, family, processor and known OS version.
 Unknown OS versions can be opened; internal compatibility gates for native

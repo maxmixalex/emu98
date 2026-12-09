@@ -159,7 +159,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         usb_status.cancelled = false;
         usb_status.phase = UsbCapturePhase::waiting;
         usb_status.bytes = 0;
-        progress->setValue(0);
+        progress->setRange(0, 0);
         native->hide();
         status->setText(ui("Waiting for calculator…"));
         try {
@@ -170,20 +170,31 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             poll.start();
         } catch (const std::exception& error) {
             idle();
+            progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
+            progress->setValue(0);
             status->setText(QString::fromUtf8(error.what()));
         }
     });
     QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
         using namespace std::chrono_literals;
-        const auto bytes = usb_status.bytes.load();
-        progress->setValue(int(bytes));
+        const auto phase = usb_status.phase.load();
+        if (phase == UsbCapturePhase::receiving) {
+            progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
+            progress->setValue(int(usb_status.bytes.load()));
+        }
         if (!usb_status.cancelled) {
-            switch (usb_status.phase.load()) {
+            switch (phase) {
             case UsbCapturePhase::waiting:
                 status->setText(ui("Waiting for calculator…"));
                 break;
+            case UsbCapturePhase::checking:
+                status->setText(ui("Checking calculator…"));
+                break;
             case UsbCapturePhase::installing:
                 status->setText(ui("Installing dump program…"));
+                break;
+            case UsbCapturePhase::verifying:
+                status->setText(ui("Verifying dump program…"));
                 break;
             case UsbCapturePhase::launch:
                 status->setText(ui("Open E98Dump from the calculator menu."));
@@ -197,6 +208,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             return;
         poll.stop();
         idle();
+        progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
         try {
             auto next = usb_task.get();
             if (usb_status.cancelled)
@@ -209,6 +221,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             save->show();
             save->setDefault(true);
         } catch (const std::exception& error) {
+            progress->setValue(0);
             status->setText(usb_status.cancelled ? ui("Capture cancelled")
                                                  : QString::fromUtf8(error.what()));
         }

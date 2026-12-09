@@ -135,9 +135,18 @@ bool connect_receiver(libusb_context* context, Connection& connection, bool allo
         return false;
     const int number = connection.interface_number;
     connection.interface_number = -1;
-    check(libusb_open(device, &connection.handle),
-          "Open calculator (check WinUSB driver or USB permissions)");
-    check(libusb_claim_interface(connection.handle, number), "Claim calculator USB interface");
+    const int opened = libusb_open(device, &connection.handle);
+    if (opened == LIBUSB_ERROR_NO_DEVICE) {
+        connection.close();
+        return false;
+    }
+    check(opened, "Open calculator (check WinUSB driver or USB permissions)");
+    const int claimed = libusb_claim_interface(connection.handle, number);
+    if (claimed == LIBUSB_ERROR_NO_DEVICE) {
+        connection.close();
+        return false;
+    }
+    check(claimed, "Claim calculator USB interface");
     connection.interface_number = number;
     return true;
 }
@@ -220,10 +229,22 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
     };
     wait(!companion.empty(), nullptr);
     if (connection.kind == InterfaceKind::data_trans) {
-        status.phase = UsbCapturePhase::installing;
+        status.phase = UsbCapturePhase::checking;
         PhysicalP7 host(connection, status);
         host.enable();
-        host.prepare_rom_dumper(companion);
+        host.prepare_rom_dumper(companion, [&](RomDumperStage stage) {
+            switch (stage) {
+            case RomDumperStage::checking:
+                status.phase = UsbCapturePhase::checking;
+                break;
+            case RomDumperStage::installing:
+                status.phase = UsbCapturePhase::installing;
+                break;
+            case RomDumperStage::verifying:
+                status.phase = UsbCapturePhase::verifying;
+                break;
+            }
+        });
         host.end();
         const auto port = connection.port;
         connection.close();

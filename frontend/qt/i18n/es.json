@@ -275,6 +275,8 @@
   "Unknown OS": "SO desconocido",
   "MIT License": "Licencia MIT",
   "Connect in DataTrans mode. The dump program installs automatically.": "Conecta en modo DataTrans. El programa se instala automáticamente.",
+  "Checking calculator…": "Comprobando la calculadora…",
+  "Verifying dump program…": "Verificando el programa de volcado…",
   "Installing dump program…": "Instalando el programa de volcado…",
   "Open E98Dump from the calculator menu.": "Abre E98Dump en el menú de la calculadora."
 }

@@ -275,6 +275,8 @@
   "Unknown OS": "不明な OS",
   "MIT License": "MIT ライセンス",
   "Connect in DataTrans mode. The dump program installs automatically.": "DataTrans モードで接続してください。ダンププログラムを自動でインストールします。",
+  "Checking calculator…": "計算機を確認中…",
+  "Verifying dump program…": "ダンププログラムを検証中…",
   "Installing dump program…": "ダンププログラムをインストール中…",
   "Open E98Dump from the calculator menu.": "計算機のメニューから E98Dump を開いてください。"
 }

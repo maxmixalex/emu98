@@ -23,8 +23,10 @@ Do not use it on SH3, G-III, color, or other unsupported models.
 3. Back up important user files. Connect a supported calculator in its ordinary
    DataTrans mode. Select **Acquire ROM** in Emu98. The receiver identifies the
    SH4 GII and uploads the bundled E98DUMP.G1A if needed; an identical existing
-   copy is reused. A different file with that name is never overwritten. When
-   prompted, open E98Dump from the calculator menu. Keep the same USB connection
+   copy is reused. A different file with that name is never overwritten. The
+   progress display separates checking, installation, readback verification,
+   and receipt of the ROM. When prompted, open E98Dump from the calculator menu.
+   Keep the same USB connection
    (reconnect at the same port if the calculator requires it). The add-in waits
    for USB and starts sending without another key press. Hold EXIT to cancel.
    If automatic installation is unavailable, save the G1A and install normally.

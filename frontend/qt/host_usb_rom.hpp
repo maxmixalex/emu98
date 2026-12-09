@@ -6,7 +6,7 @@
 
 namespace emu98::desktop {
 // Only the worker thread touches libusb. The UI observes these atomic counters.
-enum class UsbCapturePhase : u8 { waiting, installing, launch, receiving };
+enum class UsbCapturePhase : u8 { waiting, checking, installing, verifying, launch, receiving };
 struct UsbCaptureStatus {
     std::atomic<bool> cancelled{false};
     std::atomic<UsbCapturePhase> phase{UsbCapturePhase::waiting};

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -62,6 +63,7 @@ class UsbController {
     void fifo_write(std::uint32_t sel, unsigned width, std::uint32_t value);
     void ctr(Pipe& p, std::uint16_t v, bool dcp);
 };
+enum class RomDumperStage { checking, installing, verifying };
 // Transport-independent Protocol 7 file session, shared by virtual and physical USB.
 // Only ordinary file operations are exposed; no OS-update or execution commands.
 class Protocol7Host {
@@ -78,7 +80,8 @@ class Protocol7Host {
     std::uint32_t free_bytes();
     // Upload or reuse the bundled add-in, after identifying a supported 4 MiB SH4 GII.
     // Never overwrite a different existing file or enter the firmware updater.
-    void prepare_rom_dumper(std::span<const std::uint8_t> addin);
+    void prepare_rom_dumper(std::span<const std::uint8_t> addin,
+                            const std::function<void(RomDumperStage)>& observe = {});
 
   protected:
     virtual bool active() const = 0;
