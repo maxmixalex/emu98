@@ -1,4 +1,4 @@
-#include "emu98/machine.hpp"
+#include "native_storage.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <set>
@@ -98,22 +98,6 @@ Bytes storage_cmd(u8 sub, const std::string& dir, const std::string& name, u32 s
     auto s = hexnum(ow, 2) + "00" + hexnum(size, 8) + hexnum(u32(dir.size()), 2) +
              hexnum(u32(name.size()), 2) + "00000400" + dir + name + "fls0";
     return p7(1, sub, view(s));
-}
-bool part(std::string_view s, unsigned max) {
-    return !s.empty() && s.size() <= max && std::all_of(s.begin(), s.end(), [](char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-    });
-}
-std::pair<std::string, std::string> path_parts(const std::string& path) {
-    auto slash = path.find('/');
-    std::string dir = slash == std::string::npos ? "" : path.substr(0, slash),
-                name = slash == std::string::npos ? path : path.substr(slash + 1);
-    auto dot = name.find('.');
-    if ((slash != std::string::npos && !part(dir, 8)) || dot == std::string::npos ||
-        !part(std::string_view(name).substr(0, dot), 8) ||
-        !part(std::string_view(name).substr(dot + 1), 3))
-        throw Fault("expected uppercase guest 8.3 path (one optional directory)");
-    return {dir, name};
 }
 std::string escaped(std::span<const u8> b) {
     std::string s;
@@ -256,7 +240,7 @@ void UsbHost::require_active() {
 }
 void UsbHost::mkdir(const std::string& dir) {
     require_active();
-    if (!part(dir, 8))
+    if (!detail::valid_storage_component(dir, 8))
         throw Fault("invalid guest directory");
     try {
         send(storage_cmd(0x40, dir, ""));
@@ -268,7 +252,7 @@ void UsbHost::mkdir(const std::string& dir) {
 }
 void UsbHost::remove_empty_directory(const std::string& dir) {
     require_active();
-    if (!part(dir, 8))
+    if (!detail::valid_storage_component(dir, 8))
         throw Fault("invalid guest directory");
     try {
         const auto entries = list();
@@ -285,7 +269,7 @@ void UsbHost::remove_empty_directory(const std::string& dir) {
 }
 void UsbHost::remove_file(const std::string& path) {
     require_active();
-    auto [dir, name] = path_parts(path);
+    auto [dir, name] = detail::split_storage_path(path);
     try {
         send(storage_cmd(0x46, dir, name));
         expect(6);
@@ -296,7 +280,7 @@ void UsbHost::remove_file(const std::string& path) {
 }
 void UsbHost::put(const std::string& path, std::span<const u8> data) {
     require_active();
-    auto [dir, name] = path_parts(path);
+    auto [dir, name] = detail::split_storage_path(path);
     if (data.empty() || data.size() > file_limit)
         throw Fault("invalid Protocol 7 file size");
     try {
@@ -318,7 +302,7 @@ void UsbHost::put(const std::string& path, std::span<const u8> data) {
 }
 std::vector<u8> UsbHost::get(const std::string& path) {
     require_active();
-    auto [dir, name] = path_parts(path);
+    auto [dir, name] = detail::split_storage_path(path);
     try {
         send(storage_cmd(0x44, dir, name));
         expect(6);

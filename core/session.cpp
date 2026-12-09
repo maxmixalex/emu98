@@ -121,11 +121,11 @@ RomIdentity Session::baseline_identity() const {
     return identify_rom(baseline_);
 }
 
-void Session::import_storage(std::span<const StorageFile> files) {
+void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {
     const auto& m = machine();
     if (m.nor_status() || m.sd() || m.usb() || m.serial_attached())
         throw Fault("Staged desktop import requires compatibility NOR and no attached devices");
-    auto image = Machine::stage_files(m.flash_image(), files);
+    auto image = Machine::stage_files(m.flash_image(), files, NorProfile{}, 128 * 1024, directory);
     auto next = std::make_unique<Machine>(image, m.strict_mmio(), std::nullopt, m.profile.id);
     machine_ = std::move(next);
 }
@@ -143,8 +143,9 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const auto& source = machine();
     if (source.nor_status() || source.sd() || source.usb() || source.serial_attached())
         throw Fault("Staged desktop edit requires compatibility NOR and no attached devices");
+    const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
     if (paths.empty() || paths.size() > export_file_limit ||
-        (edit != StorageEdit::delete_files && paths.size() != 1))
+        (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u)))
         throw Fault("Invalid storage edit count");
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
@@ -159,7 +160,83 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         return result;
     };
     auto expected = index(host.list());
-    if (edit == StorageEdit::create_directory) {
+    // A rename is composed of native copy/readback/delete operations on this
+    // disposable clone. No unverified guest rename ABI or direct FAT edits.
+    std::vector<StorageFile> renamed;
+    const auto occupied = [&](const std::string& dir, const std::string& name) {
+        return std::ranges::any_of(expected, [&](const auto& entry) {
+            return detail::uppercase_storage_name(entry.first.first) == dir &&
+                   detail::uppercase_storage_name(entry.first.second) == name;
+        });
+    };
+    if (edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory) {
+        using Path = std::pair<std::string, std::string>;
+        std::vector<std::pair<Path, Path>> moves;
+        if (edit == StorageEdit::rename_file) {
+            const auto from = detail::split_storage_path(paths[0]);
+            const auto to = detail::split_storage_path(paths[1]);
+            if (from.first != to.first || !expected.contains(from) || occupied(to.first, to.second))
+                throw Fault("Rename requires an existing file and an unused name in its directory");
+            moves.emplace_back(from, to);
+        } else {
+            const auto& from = paths[0];
+            const auto& to = paths[1];
+            if (!detail::valid_storage_component(from, 8) ||
+                !detail::valid_storage_component(to, 8) || !expected.contains({from, {}}) ||
+                occupied(to, {}) || occupied({}, to))
+                throw Fault("Rename requires an existing root folder and an unused folder name");
+            for (const auto& entry : expected) {
+                const auto& directory = entry.first.first;
+                if (detail::uppercase_storage_name(directory) == to ||
+                    directory.starts_with(from + "/"))
+                    throw Fault("Destination exists or nested directories are unsupported");
+                if (directory == from && !entry.first.second.empty())
+                    moves.emplace_back(entry.first, Path{to, entry.first.second});
+            }
+        }
+        if (moves.size() > export_file_limit)
+            throw Fault("Rename exceeds the 64-file transaction limit");
+        const auto guest_path = [](const Path& path) {
+            return path.first.empty() ? path.second : path.first + "/" + path.second;
+        };
+        // Read and bound all source bytes before the first write. Copy before
+        // delete; each file must fit in the currently available storage.
+        std::size_t total = 0;
+        for (const auto& [from, to] : moves) {
+            const auto old_path = guest_path(from);
+            const auto new_path = guest_path(to);
+            (void)detail::split_storage_path(old_path);
+            (void)detail::split_storage_path(new_path);
+            const auto size = expected.at(from);
+            if (!size || size > 768 * 1024 || size > export_byte_limit - total)
+                throw Fault("Unsupported file size in rename");
+            auto data = host.get(old_path);
+            if (data.size() != size)
+                throw Fault("Rename source size mismatch");
+            total += data.size();
+            renamed.push_back({new_path, std::move(data)});
+        }
+        if (edit == StorageEdit::rename_directory) {
+            host.mkdir(paths[1]);
+            expected.emplace(Path{paths[1], {}}, 0);
+        }
+        for (std::size_t i = 0; i < moves.size(); ++i) {
+            const auto& [from, to] = moves[i];
+            const auto& file = renamed[i];
+            if (file.data.size() > host.free_bytes())
+                throw Fault("Not enough temporary storage for native rename");
+            host.put(file.name, file.data);
+            if (host.get(file.name) != file.data)
+                throw Fault("Native rename readback mismatch");
+            host.remove_file(guest_path(from));
+            expected.erase(from);
+            expected.emplace(to, u32(file.data.size()));
+        }
+        if (edit == StorageEdit::rename_directory) {
+            host.remove_empty_directory(paths[0]);
+            expected.erase({paths[0], {}});
+        }
+    } else if (edit == StorageEdit::create_directory) {
         const auto& name = paths.front();
         if (std::ranges::any_of(expected, [&](const auto& entry) {
                 return entry.first.first == name ||
@@ -170,8 +247,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         host.mkdir(name);
     } else if (edit == StorageEdit::delete_empty_directory) {
         const auto& name = paths.front();
-        if (!expected.contains({name, {}}) ||
-            std::ranges::any_of(expected, [&](const auto& entry) {
+        if (!expected.contains({name, {}}) || std::ranges::any_of(expected, [&](const auto& entry) {
                 return entry.first.first == name && !entry.first.second.empty();
             }))
             throw Fault("Expected an existing empty directory");
@@ -201,9 +277,12 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
     if (index(catalog.entries) != expected)
         throw Fault("Native storage edit catalog did not survive cold boot");
+    for (const auto& file : renamed)
+        if (verifier.get(file.name) != file.data)
+            throw Fault("Native rename cold readback mismatch");
     detail::close_native_storage(reader, true);
-    auto next = std::make_unique<Machine>(staged, source.strict_mmio(), std::nullopt,
-                                          source.profile.id);
+    auto next =
+        std::make_unique<Machine>(staged, source.strict_mmio(), std::nullopt, source.profile.id);
     machine_ = std::move(next);
     return catalog;
 }

@@ -248,5 +248,10 @@
   "Delete these items and restart the calculator?": "删除这些项目并重启计算器？",
   "Volatile RAM will be lost on success.": "操作成功后，RAM 中的易失性数据将丢失。",
   "Updating storage…": "正在更新存储…",
-  "Storage updated; calculator restarted.": "存储已更新，计算器已重启。"
+  "Storage updated; calculator restarted.": "存储已更新，计算器已重启。",
+  "New name": "新名称",
+  "Invalid name": "无效的名称",
+  "Rename this item (including folder contents) and restart the calculator?": "重命名此项目（含文件夹内容）并重启计算器？",
+  "Import into %1": "导入至 %1",
+  "Select one file or folder to choose the import destination": "选择单个文件或文件夹以确定导入位置"
 }

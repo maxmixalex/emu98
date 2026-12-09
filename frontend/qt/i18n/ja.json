@@ -248,5 +248,10 @@
   "Delete these items and restart the calculator?": "これらの項目を削除して計算機を再起動しますか？",
   "Volatile RAM will be lost on success.": "成功すると揮発性 RAM の内容が失われます。",
   "Updating storage…": "ストレージを更新中…",
-  "Storage updated; calculator restarted.": "ストレージを更新し、計算機を再起動しました。"
+  "Storage updated; calculator restarted.": "ストレージを更新し、計算機を再起動しました。",
+  "New name": "新しい名前",
+  "Invalid name": "無効な名前",
+  "Rename this item (including folder contents) and restart the calculator?": "この項目（フォルダー内のファイルを含む）の名前を変更して計算機を再起動しますか？",
+  "Import into %1": "%1 にインポート",
+  "Select one file or folder to choose the import destination": "インポート先としてファイルまたはフォルダーを1つ選択してください"
 }

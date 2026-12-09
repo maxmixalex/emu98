@@ -1,7 +1,32 @@
 #pragma once
 #include "emu98/machine.hpp"
 
+#include <algorithm>
+#include <utility>
+
 namespace emu98::detail {
+inline bool valid_storage_component(std::string_view name, std::size_t maximum) {
+    return !name.empty() && name.size() <= maximum && std::ranges::all_of(name, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+inline std::pair<std::string, std::string> split_storage_path(const std::string& path) {
+    const auto slash = path.find('/');
+    std::string dir = slash == std::string::npos ? "" : path.substr(0, slash),
+                name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const auto dot = name.find('.');
+    if ((slash != std::string::npos && !valid_storage_component(dir, 8)) ||
+        dot == std::string::npos || !valid_storage_component(std::string_view(name).substr(0, dot), 8) ||
+        !valid_storage_component(std::string_view(name).substr(dot + 1), 3))
+        throw Fault("expected uppercase guest 8.3 path (one optional directory)");
+    return {dir, name};
+}
+inline std::string uppercase_storage_name(std::string name) {
+    for (auto& c : name)
+        if (c >= 'a' && c <= 'z')
+            c = char(c - 'a' + 'A');
+    return name;
+}
 // Native file operations run on an isolated, known-firmware, timed-NOR clone.
 struct NativeStorageTransaction {
     std::unique_ptr<Machine> copy;

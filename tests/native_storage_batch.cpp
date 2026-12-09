@@ -59,7 +59,7 @@ template <class F> void refuse(F operation) {
     }
     throw Fault("Expected storage edit refusal");
 }
-void test(const char* path) {
+void test(const char* path, bool rename_only) {
     const auto rom = load_rom(path);
     const auto identity = identify_rom(rom);
     require(identity.reference_bootcode &&
@@ -74,6 +74,70 @@ void test(const char* path) {
     Session browser(std::make_unique<Machine>(flash), rom);
     browser.run(25'000'000);
     const auto before = browser.save_snapshot();
+    // Directory records have an empty filename, and must not be treated as files.
+    const auto has_directory = [](const StorageCatalog& listing, const std::string& name) {
+        return std::ranges::any_of(listing.entries, [&](const UsbEntry& entry) {
+            return entry.directory == name && entry.name.empty() && entry.size == 0;
+        });
+    };
+    if (rename_only) {
+        // Targeted import and rename exercise both verified firmware versions.
+        const std::vector<StorageFile> imports{{"E98BTCH.G1L", first}, {"E98RES.G1N", second}};
+        browser.import_storage(imports, "E98BATCH");
+        const std::array<std::string, 2> imported{"E98BATCH/E98BTCH.G1L", "E98BATCH/E98RES.G1N"};
+        const auto readback = browser.export_storage_batch(imported);
+        require(readback.size() == 2 && readback[0].data == first && readback[1].data == second &&
+                    browser.export_storage(root) == first,
+                "Targeted imports preserve directory and bytes");
+        browser.run(25'000'000);
+        const auto rename_checkpoint = browser.save_snapshot();
+        const std::array<std::string, 2> collision{root, "E98EXTRA.BIN"};
+        const std::array<std::string, 2> traversal{root, "../BAD.BIN"};
+        const std::array<std::string, 2> cross_dir{root, "E98BATCH/OTHER.BIN"};
+        const std::array<std::string, 2> bad_folder{"E98BATCH", "../BAD"};
+        refuse([&] { browser.import_storage(imports, "E98BATCH"); });
+        refuse([&] { browser.import_storage(imports, "MISSING"); });
+        refuse([&] { browser.import_storage(imports, "../BAD"); });
+        refuse([&] { browser.edit_storage(StorageEdit::rename_file, collision); });
+        refuse([&] { browser.edit_storage(StorageEdit::rename_file, traversal); });
+        refuse([&] { browser.edit_storage(StorageEdit::rename_file, cross_dir); });
+        refuse([&] { browser.edit_storage(StorageEdit::rename_directory, bad_folder); });
+        require(browser.save_snapshot() == rename_checkpoint,
+                "Refused imports and renames preserve the complete session");
+        const std::array<std::string, 2> rename_root{root, "E98NEW.BIN"};
+        const auto new_root = browser.edit_storage(StorageEdit::rename_file, rename_root);
+        require(std::ranges::none_of(new_root.entries, [&](const UsbEntry& entry) {
+                    return entry.directory.empty() && entry.name == root;
+                }) && browser.export_storage(rename_root[1]) == first,
+                "Root rename removes old name and preserves file bytes");
+        const std::array<std::string, 2> rename_nested{nested, "E98BATCH/NEW.BIN"};
+        browser.edit_storage(StorageEdit::rename_file, rename_nested);
+        require(browser.export_storage(rename_nested[1]) == second, "Nested file rename");
+        const std::array<std::string, 2> rename_folder{"E98BATCH", "E98REN"};
+        const auto folder = browser.edit_storage(StorageEdit::rename_directory, rename_folder);
+        require(has_directory(folder, rename_folder[1]) && !has_directory(folder, rename_folder[0]),
+                "Folder rename persists without old directory");
+        const std::array<std::string, 4> moved{"E98REN/NEW.BIN", "E98REN/E98BTCH.G1L",
+                                               "E98REN/E98RES.G1N", "E98EXTRA.BIN"};
+        const auto moved_files = browser.export_storage_batch(moved);
+        require(moved_files[0].data == second && moved_files[1].data == first &&
+                    moved_files[2].data == second && moved_files[3].data == first,
+                "Folder rename preserves files and unrelated content");
+        const std::array<std::string, 1> empty_dir{"E98TMP"};
+        browser.edit_storage(StorageEdit::create_directory, empty_dir);
+        const std::array<std::string, 2> rename_empty{"E98TMP", "E98TMP2"};
+        const auto empty = browser.edit_storage(StorageEdit::rename_directory, rename_empty);
+        require(has_directory(empty, rename_empty[1]) && !has_directory(empty, rename_empty[0]),
+                "Empty directory rename persists");
+        require(std::equal(rom.begin(), rom.begin() + 0x250000,
+                           browser.machine().flash_image().begin()),
+                "Rename and targeted import preserve Bootcode and OS");
+        browser.load_snapshot(before);
+        require(browser.save_snapshot() == before, "Pre-rename snapshot restores original state");
+        std::cout << "Native targeted import and file/folder rename passed\n";
+        require(load_rom(path) == rom, "Input ROM is unchanged");
+        return;
+    }
     const auto catalog = browser.storage_catalog();
     const auto contains = [&](const std::string& dir, std::size_t size) {
         return std::ranges::any_of(catalog.entries, [&](const UsbEntry& e) {
@@ -95,12 +159,6 @@ void test(const char* path) {
                 files[0].data == second && files[1].name == root && files[1].data == first,
             "Native batch preserves directories, byte contents and requested order");
     require(browser.save_snapshot() == before, "Native batch preserves the whole live session");
-    // Directory records have an empty filename, and must not be treated as files.
-    const auto has_directory = [](const StorageCatalog& listing, const std::string& name) {
-        return std::ranges::any_of(listing.entries, [&](const UsbEntry& entry) {
-            return entry.directory == name && entry.name.empty() && entry.size == 0;
-        });
-    };
     const std::array<std::string, 1> dir{"E98EMPTY"}, nonempty{"E98BATCH"};
     const auto created = browser.edit_storage(StorageEdit::create_directory, dir);
     require(has_directory(created, dir.front()) && browser.machine().cpu.cycles == 0,
@@ -121,10 +179,12 @@ void test(const char* path) {
     const std::array<std::string, 2> delete_paths{nested, "E98EXTRA.BIN"};
     const auto deleted = browser.edit_storage(StorageEdit::delete_files, delete_paths);
     require(has_directory(deleted, nonempty.front()) &&
-                std::ranges::none_of(deleted.entries, [&](const UsbEntry& entry) {
-                    return (entry.directory == nonempty.front() && !entry.name.empty()) ||
-                           (entry.directory.empty() && entry.name == "E98EXTRA.BIN");
-                }) &&
+                std::ranges::none_of(
+                    deleted.entries,
+                    [&](const UsbEntry& entry) {
+                        return (entry.directory == nonempty.front() && !entry.name.empty()) ||
+                               (entry.directory.empty() && entry.name == "E98EXTRA.BIN");
+                    }) &&
                 browser.export_storage(root) == first,
             "Native file deletion preserves the parent directory and root file");
     const auto removed = browser.edit_storage(StorageEdit::delete_empty_directory, nonempty);
@@ -133,14 +193,15 @@ void test(const char* path) {
             "Empty directory deletion preserves other entries");
     const std::array<std::string, 1> root_only{root};
     const auto final = browser.edit_storage(StorageEdit::delete_files, root_only);
-    require(std::ranges::none_of(final.entries, [&](const UsbEntry& entry) {
-                return entry.directory.empty() && entry.name == root;
-            }) &&
+    require(std::ranges::none_of(final.entries,
+                                 [&](const UsbEntry& entry) {
+                                     return entry.directory.empty() && entry.name == root;
+                                 }) &&
                 has_directory(final, dir.front()),
             "Root file deletion survives cold boot");
-    require(std::equal(rom.begin(), rom.begin() + 0x250000,
-                       browser.machine().flash_image().begin()),
-            "Native edits preserve Bootcode and OS");
+    require(
+        std::equal(rom.begin(), rom.begin() + 0x250000, browser.machine().flash_image().begin()),
+        "Native edits preserve Bootcode and OS");
     browser.load_snapshot(before);
     require(browser.save_snapshot() == before, "Pre-edit snapshot restores the original state");
     require(load_rom(path) == rom, "Input ROM is unchanged");
@@ -153,8 +214,9 @@ void test(const char* path) {
 } // namespace
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "Pass one owned ROM");
-        test(argv[1]);
+        require(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--rename"),
+                "Pass one owned ROM and optional --rename");
+        test(argv[1], argc == 3);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -574,6 +574,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     data_folder->childCount() == 1,
                 "Empty folder retained; no blank file rows");
         empty->setSelected(true);
+        require(storage_import_directory(*tree, entries) == std::string("EMPTY"),
+                "Empty directory is a valid import destination");
+        const auto empty_rename = storage_rename_selection(*tree, entries);
+        require(empty_rename && empty_rename->edit == StorageEdit::rename_directory &&
+                    empty_rename->paths == std::vector<std::string>{"EMPTY"},
+                "Empty directory can be renamed");
         const auto directory_edit = storage_delete_selection(*tree, entries);
         require(directory_edit && directory_edit->edit == StorageEdit::delete_empty_directory &&
                     directory_edit->paths == std::vector<std::string>{"EMPTY"},
@@ -581,15 +587,32 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         tree->clearSelection();
         data_folder->setSelected(true);
         require(!storage_delete_selection(*tree, entries), "Recursive deletion is disabled");
+        const auto folder_rename = storage_rename_selection(*tree, entries);
+        require(folder_rename && folder_rename->edit == StorageEdit::rename_directory &&
+                    folder_rename->paths == std::vector<std::string>{"DATA"},
+                "Nonempty directory is a single rename target");
+        empty->setSelected(true);
+        require(!storage_rename_selection(*tree, entries) &&
+                    !storage_import_directory(*tree, entries),
+                "Ambiguous destination and rename are refused");
         tree->clearSelection();
         auto* file = data_folder->child(0);
         file->setSelected(true);
+        require(storage_import_directory(*tree, entries) == std::string("DATA"),
+                "Selected file imports to parent directory");
+        const auto file_rename = storage_rename_selection(*tree, entries);
+        require(file_rename && file_rename->edit == StorageEdit::rename_file &&
+                    file_rename->paths == std::vector<std::string>{"DATA/ONE.G1L"},
+                "Rename identifies exactly the selected file");
         const auto file_edit = storage_delete_selection(*tree, entries);
         require(file_edit && file_edit->edit == StorageEdit::delete_files &&
                     file_edit->paths == std::vector<std::string>{"DATA/ONE.G1L"},
                 "Delete uses explicitly selected files only");
         filter->setText(QStringLiteral("empty"));
-        require(!storage_delete_selection(*tree, entries), "Hidden files cannot be deleted");
+        require(!storage_delete_selection(*tree, entries) &&
+                    !storage_rename_selection(*tree, entries) &&
+                    !storage_import_directory(*tree, entries),
+                "Hidden files cannot be deleted, renamed or selected as import targets");
         filter->clear();
         tree->clear();
         dock->hide();

@@ -248,5 +248,10 @@
   "Delete these items and restart the calculator?": "Supprimer ces éléments et redémarrer la calculatrice ?",
   "Volatile RAM will be lost on success.": "En cas de réussite, les données volatiles de la RAM seront perdues.",
   "Updating storage…": "Mise à jour du stockage…",
-  "Storage updated; calculator restarted.": "Stockage mis à jour ; calculatrice redémarrée."
+  "Storage updated; calculator restarted.": "Stockage mis à jour ; calculatrice redémarrée.",
+  "New name": "Nouveau nom",
+  "Invalid name": "Nom invalide",
+  "Rename this item (including folder contents) and restart the calculator?": "Renommer cet élément (y compris le contenu du dossier) et redémarrer la calculatrice ?",
+  "Import into %1": "Importer dans %1",
+  "Select one file or folder to choose the import destination": "Sélectionner un fichier ou un dossier comme destination de l’importation"
 }

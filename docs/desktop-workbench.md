@@ -152,7 +152,8 @@ the UI, and a failed host write removes the new batch directory. Unsupported
 8.3 paths, empty files, and reserved Win32 device names are not exportable.
 Directory markers are rendered as folders, including empty directories. The
 Manage menu and tree context menu support creating root-level directories,
-deleting explicitly selected files, and deleting a single empty directory.
+deleting explicitly selected files, deleting a single empty directory, and
+renaming one file or root-level folder (including its files).
 Recursive deletion is deliberately disabled, and hidden selections are refused.
 Directory names are 1–8 uppercase ASCII letters, digits or underscores; file
 deletion currently shares the conservative exportable-path restrictions.
@@ -161,7 +162,20 @@ restart the calculator, losing volatile RAM. Changes are staged on a separate
 native Protocol 7 session; the entire expected catalog is checked again after
 cold boot before replacing the live machine. Failure preserves the live state.
 These operations work on the verified 2.02 and 2.05 images without direct FAT
-access. Import into directories and file rename are not yet exposed.
+access. Rename uses native copy, byte verification and deletion in an isolated
+transaction rather than a guessed rename ABI. It needs temporary free space for
+each copied file, supports up to 64 files / 4 MiB total, and checks the new names
+and bytes again after cold boot. Nested folders, unsupported names and zero-length
+files are refused. File contents are preserved, not unverified filesystem metadata.
+
+Import in the storage toolbar targets a selected folder or selected file's parent;
+no selection or the storage root means root-level import. Multiple or hidden
+selections are refused. The confirmation and tooltip identify the destination.
+Known 2.02 and 2.05 both support import to an existing directory using Protocol 7;
+2.05 root import retains the existing Bfile path. Import still accepts only the
+supported G1A/G1L/G1N formats and existing size limits. Import into a directory
+validates file contents and persistence but does not guarantee that an add-in
+stored outside the root appears in the original OS application menu.
 Settings > Status bar selects processor, profile, ROM SHA-256 fingerprint, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.

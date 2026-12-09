@@ -208,8 +208,8 @@ class CalculatorWindow final : public QMainWindow {
     bool confirm_discard();
     bool save_flash();
     void save_screen();
-    void import_files();
-    void import_paths(const QStringList& paths);
+    void import_files(std::string directory = {});
+    void import_paths(const QStringList& paths, std::string directory = {});
     void save_state();
     void load_state(const QString& selected = {});
     void fork_window();

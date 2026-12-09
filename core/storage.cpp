@@ -7,12 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr u32 table = 0x801cdca4, return_pc = 0xdead0000;
-std::string upper(std::string s) {
-    for (auto& c : s)
-        if (c >= 'a' && c <= 'z')
-            c = char(c - 'a' + 'A');
-    return s;
-}
+using detail::uppercase_storage_name;
 std::string lower(std::string s) {
     for (auto& c : s)
         if (c >= 'A' && c <= 'Z')
@@ -97,33 +92,41 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
         result.emplace(std::pair{entry.directory, entry.name}, entry.size);
     return result;
 }
-std::vector<u8> stage_legacy_files(std::span<const u8> image, std::span<const StorageFile> files,
-                                   const NorProfile& nor) {
+std::vector<u8> stage_protocol_files(std::span<const u8> image, std::span<const StorageFile> files,
+                                     const NorProfile& nor, std::string_view directory) {
     auto transaction = detail::open_native_storage(image, nor);
     auto host = transaction.copy->usb_host();
     auto expected = catalog_map(host.list());
+    const std::string dir(directory);
+    if (!dir.empty() && !expected.contains({dir, {}}))
+        throw Fault("Import destination directory not found");
     const auto free = host.free_bytes();
     std::size_t bytes = 0;
+    const auto guest_path = [&](const StorageFile& file) {
+        const auto name = uppercase_storage_name(file.name);
+        return dir.empty() ? name : dir + "/" + name;
+    };
     // Preflight every name and the aggregate capacity before submitting any write.
     for (const auto& file : files) {
-        const auto name = upper(file.name);
+        const auto name = uppercase_storage_name(file.name);
         for (const auto& [path, size] : expected) {
             (void)size;
-            if (path.first.empty() && upper(path.second) == name)
-                throw Fault("Refusing to overwrite " + name);
+            if (uppercase_storage_name(path.first) == dir &&
+                uppercase_storage_name(path.second) == name)
+                throw Fault("Refusing to overwrite " + guest_path(file));
         }
-        if (file.data.size() > free - bytes)
+        if (bytes > free || file.data.size() > free - bytes)
             throw Fault("Native import exceeds available storage");
         bytes += file.data.size();
-        expected.emplace(std::pair{std::string{}, name}, u32(file.data.size()));
+        expected.emplace(std::pair{dir, name}, u32(file.data.size()));
     }
     if (!std::equal(transaction.post_boot.begin(), transaction.post_boot.end(),
                     transaction.copy->flash_image().begin()))
         throw Fault("Native storage preflight changed disposable flash");
     for (const auto& file : files)
-        host.put(upper(file.name), file.data);
+        host.put(guest_path(file), file.data);
     for (const auto& file : files)
-        if (host.get(upper(file.name)) != file.data)
+        if (host.get(guest_path(file)) != file.data)
             throw Fault("Native import readback mismatch");
     if (catalog_map(host.list()) != expected)
         throw Fault("Native import changed unexpected catalog entries");
@@ -137,7 +140,7 @@ std::vector<u8> stage_legacy_files(std::span<const u8> image, std::span<const St
     if (catalog_map(verifier.list()) != expected)
         throw Fault("Native import catalog did not survive cold boot");
     for (const auto& file : files)
-        if (verifier.get(upper(file.name)) != file.data)
+        if (verifier.get(guest_path(file)) != file.data)
             throw Fault("Native import cold readback mismatch");
     detail::close_native_storage(reader, true);
     return staged;
@@ -182,19 +185,22 @@ u32 Machine::call_storage_os(u32 syscall, std::initializer_list<u32> args) {
     return result;
 }
 std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const StorageFile> files,
-                                     NorProfile nor, std::size_t max_g1a_size) {
+                                     NorProfile nor, std::size_t max_g1a_size,
+                                     std::string_view directory) {
     if (max_g1a_size < 128 * 1024 || max_g1a_size > 768 * 1024)
         throw Fault("invalid G1A research size limit");
     const auto identity = identify_rom(image);
     if (!identity.known_firmware())
         throw Fault("native import requires validated CASIOWIN 2.02 or 2.05 firmware");
+    if (!directory.empty() && !detail::valid_storage_component(directory, 8))
+        throw Fault("invalid native import directory");
     if (files.empty() || files.size() > 16)
         throw Fault("native import accepts 1..16 files");
     std::set<std::string> seen;
     constexpr std::array<u8, 14> magic = {'U', 'S',  'B', 'P',  'o', 'w',  'e',
                                           'r', 0xf3, 0,   0x10, 0,   0x10, 0};
     for (const auto& f : files) {
-        auto n = upper(f.name);
+        auto n = uppercase_storage_name(f.name);
         if (!valid_name(n) || !seen.insert(n).second || f.data.empty() ||
             f.data.size() > (n.ends_with(".G1A") ? max_g1a_size : 128 * 1024))
             throw Fault("invalid/duplicate native storage file: " + f.name);
@@ -206,8 +212,8 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
                     throw Fault("invalid G1A signature");
         }
     }
-    if (!identity.reference_os)
-        return stage_legacy_files(image, files, nor);
+    if (!identity.reference_os || !directory.empty())
+        return stage_protocol_files(image, files, nor, directory);
     Machine m(image, false, std::move(nor));
     m.run(25'000'000);
     if (!m.pending_.empty() || !m.cpu.sleeping || m.cpu.pc != 0x80010c3c)
@@ -239,7 +245,7 @@ std::vector<u8> Machine::stage_files(std::span<const u8> image, std::span<const 
         m.write(a, 2, 0);
     };
     for (const auto& f : files) {
-        auto n = upper(f.name);
+        auto n = uppercase_storage_name(f.name);
         auto dot = n.find('.');
         std::set<std::string> cases{n, lower(n), n.substr(0, dot) + lower(n.substr(dot)),
                                     lower(n.substr(0, dot)) + n.substr(dot)};

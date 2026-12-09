@@ -1010,7 +1010,8 @@ void CalculatorWindow::build_docks() {
     storage_dock_ = caption(new QDockWidget(this), "Storage");
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
     storage_panel_ = new StoragePanel(
-        runtime_, [this](bool busy) { storage_busy(busy); }, [this] { import_files(); },
+        runtime_, [this](bool busy) { storage_busy(busy); },
+        [this](std::string directory) { import_files(std::move(directory)); },
         [this] {
             memory_->clear();
             breakpoint_address_->clear();
@@ -2137,7 +2138,7 @@ void CalculatorWindow::storage_busy(bool busy) {
     }
 }
 
-void CalculatorWindow::import_files() {
+void CalculatorWindow::import_files(std::string directory) {
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -2147,17 +2148,21 @@ void CalculatorWindow::import_files() {
                                       ui("Storage files (*.g1a *.G1A *.g1l *.G1L *.g1n *.G1N)"));
     set_running(running);
     if (!paths.isEmpty())
-        import_paths(paths);
+        import_paths(paths, std::move(directory));
 }
 
-void CalculatorWindow::import_paths(const QStringList& paths) {
+void CalculatorWindow::import_paths(const QStringList& paths, std::string directory) {
     if (serial_connected())
         return;
     const bool running = observation().running;
     set_running(false);
-    const auto consent = QMessageBox::question(this, ui("Stage files and restart"),
-                                               ui("Import and reset? Volatile RAM will be lost on "
-                                                  "success. Existing files are preserved."));
+    const auto target = directory.empty() ? ui("Storage memory")
+                                          : QString::fromStdString(directory);
+    const auto consent = QMessageBox::question(
+        this, ui("Stage files and restart"),
+        ui("Import and reset? Volatile RAM will be lost on success. Existing files are preserved.") +
+            QStringLiteral("\n\n") + ui("Import into %1").arg(target),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (consent != QMessageBox::Yes) {
         set_running(running);
         return;
@@ -2173,7 +2178,9 @@ void CalculatorWindow::import_paths(const QStringList& paths) {
         }
         resume_after_import_ = running;
         import_future_.emplace(runtime_.submit(
-            [files = std::move(files)](Session& session) { session.import_storage(files); }));
+            [files = std::move(files), directory = std::move(directory)](Session& session) {
+                session.import_storage(files, directory);
+            }));
         set_busy(true);
     } catch (const std::exception& e) {
         note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())));
@@ -2208,10 +2215,11 @@ void CalculatorWindow::finish_import() {
         memory_->clear();
         breakpoint_address_->clear();
         note(ui("Files imported."));
-        storage_panel_->invalidate();
         set_running(true);
         if (storage_dock_->isVisible())
             storage_panel_->reload();
+        else
+            storage_panel_->invalidate();
     } catch (const std::exception& e) {
         note(ui("Import refused: %1").arg(QString::fromUtf8(e.what())));
         QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));

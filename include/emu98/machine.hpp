@@ -40,7 +40,8 @@ class Machine final {
     void attach_sd(std::span<const u8> image);
     static std::vector<u8> stage_files(std::span<const u8> image,
                                        std::span<const StorageFile> files, NorProfile nor = {},
-                                       std::size_t max_g1a_size = 128 * 1024);
+                                       std::size_t max_g1a_size = 128 * 1024,
+                                       std::string_view directory = {});
     const SdController* sd() const {
         return sd_.get();
     }

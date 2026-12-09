@@ -7,7 +7,9 @@ struct StorageCatalog {
     std::vector<UsbEntry> entries;
     u32 free_bytes = 0;
 };
-enum class StorageEdit : u8 { create_directory, delete_empty_directory, delete_files };
+enum class StorageEdit : u8 {
+    create_directory, delete_empty_directory, delete_files, rename_file, rename_directory
+};
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.
 class Session {
@@ -43,7 +45,7 @@ class Session {
     // Stage and verify on a disposable copy, then cold boot the result.
     // Known 2.02 (Protocol 7) or 2.05 (Bfile), compatibility NOR and no
     // attached virtual devices. Failure leaves the entire session intact.
-    void import_storage(std::span<const StorageFile> files);
+    void import_storage(std::span<const StorageFile> files, std::string_view directory = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive cold boot before replacing the live machine.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths);
