@@ -51,7 +51,7 @@ void UsbController::connect(bool on) {
 }
 void UsbController::power_off() {
     // Module power-off drops the pull-up but does not remove the cable.
-    regs_[0] &= u16(~0x10u);
+    regs_[0] &= 0xffefu;
     active_ = false;
     flags_ = state_ = stage_ = speed_ = config_ = 0;
     control_bytes_ = 0;
