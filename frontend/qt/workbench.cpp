@@ -680,15 +680,9 @@ void CalculatorWindow::build_actions() {
             }
         });
     };
-    add_skin("fx-9860GII 'SH4'", default_skin_path);
-    add_skin("fx-9860GII SD 'SH4'", sd_skin_path);
+    for (const auto& preset : builtin_skins())
+        add_skin(preset.name, preset.path);
     skins->addSeparator();
-    add_skin("fx-9860GII 'SH3'", "builtin:variant/gii-sh3");
-    add_skin("fx-9860GII SD 'SH3'", "builtin:variant/gii-sd-sh3");
-    add_skin("Graph 75 'SH3'", "builtin:variant/graph75-sh3");
-    add_skin("Graph 75 'SH4'", "builtin:variant/graph75-sh4");
-    add_skin("Graph 75+", "builtin:variant/graph75plus");
-    add_skin("Graph 75+E", "builtin:variant/graph75pluse");
     action(skins, "Open skin…", [this] { choose_skin(); });
     view->addSeparator();
     action(view, "Calculator only", [this] {
@@ -716,6 +710,17 @@ void CalculatorWindow::build_actions() {
     import_action_ = icon(action(tools, "&Import files…", [this] { import_files(); }),
                           QStyle::SP_DialogOpenButton);
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+
+    auto* card = submenu(tools, "SD card");
+    sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
+    sd_attach_action_ = action(card, "Insert SD image…", [this] { change_sd(1); });
+    sd_readonly_action_ = action(card, "Insert read-only SD image…", [this] { change_sd(2); });
+    sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
+    sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(3); });
+    sd_create_action_->setObjectName(QStringLiteral("sd-create"));
+    sd_attach_action_->setObjectName(QStringLiteral("sd-attach"));
+    sd_export_action_->setObjectName(QStringLiteral("sd-export"));
+    sd_eject_action_->setObjectName(QStringLiteral("sd-eject"));
 
     auto* serial = submenu(tools, "3Pin serial link");
     serial_connect_action_ =
@@ -951,6 +956,11 @@ void CalculatorWindow::update_actions() {
         action->setEnabled(loaded);
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
+    const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_})
+        action->setEnabled(card_available);
+    for (auto* action : {sd_export_action_, sd_eject_action_})
+        action->setEnabled(card_available && observed.sd_present);
     for (auto* action :
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !linked);
@@ -1204,7 +1214,8 @@ void CalculatorWindow::tick() {
     if (shown_running_ && !observed.running)
         release_inputs();
     if (shown_running_ != observed.running)
-        note(observed.running ? ui("Execution resumed.") : ui("Execution paused."), LogLevel::debug);
+        note(observed.running ? ui("Execution resumed.") : ui("Execution paused."),
+             LogLevel::debug);
     if (observed.running || shown_running_ != observed.running ||
         shown_breakpoint_ != observed.breakpoint)
         refresh();
@@ -1468,12 +1479,13 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
         QApplication::activePopupWidget() || storage_dialog_active_ || import_future_ ||
         !observation().loaded)
         return QMainWindow::eventFilter(watched, event);
-    const bool calculator_target = widget == this || widget == calculator_split_ ||
-        widget == calculator_scroll_ || calculator_scroll_->isAncestorOf(widget) ||
+    const bool calculator_target =
+        widget == this || widget == calculator_split_ || widget == calculator_scroll_ ||
+        calculator_scroll_->isAncestorOf(widget) ||
         (lcd_dock_ && (widget == lcd_dock_ || lcd_dock_->isAncestorOf(widget)));
     auto* key = static_cast<QKeyEvent*>(event);
-    if (!calculator_target || (host_key(bindings_, *key).empty() &&
-                              !keyboard_down_.contains(key->key())))
+    if (!calculator_target ||
+        (host_key(bindings_, *key).empty() && !keyboard_down_.contains(key->key())))
         return QMainWindow::eventFilter(watched, event);
     if (event->type() == QEvent::KeyPress)
         keyPressEvent(key);
@@ -1485,9 +1497,10 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void CalculatorWindow::note(const QString& message, LogLevel level) {
     static constexpr std::array names{"DEBUG", "INFO", "WARN", "ERROR"};
-    const auto line = QStringLiteral("[Emu98] [%1] %2 %3")
-        .arg(QString::fromLatin1(names[std::size_t(level)]),
-             QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), message);
+    const auto line =
+        QStringLiteral("[Emu98] [%1] %2 %3")
+            .arg(QString::fromLatin1(names[std::size_t(level)]),
+                 QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), message);
     if (log_records_.size() >= 2000) {
         log_records_.erase(log_records_.begin(), log_records_.begin() + 200);
         log_records_.emplace_back(level, line);
@@ -1637,12 +1650,13 @@ void CalculatorWindow::preferences() {
     }
     auto* storage = page(ui("Storage"));
     auto* sizes = new QComboBox(&dialog);
-    sizes->addItems({ui("Binary units (KiB, MiB)"), ui("Decimal units (KB, MB)"), ui("Exact bytes")});
+    sizes->addItems(
+        {ui("Binary units (KiB, MiB)"), ui("Decimal units (KB, MB)"), ui("Exact bytes")});
     sizes->setCurrentIndex(storage_size_style_);
     storage->addRow(ui("Size format"), sizes);
     auto* encoding = new QComboBox(&dialog);
     encoding->addItems({ui("Automatic (UTF-8 / GB18030)"), QStringLiteral("GB18030"),
-                         QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
+                        QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
     encoding->setCurrentIndex(filename_encoding_);
     storage->addRow(ui("Filename encoding"), encoding);
     auto* recording = page(ui("Recording"));
@@ -1800,7 +1814,83 @@ void CalculatorWindow::rebuild_recent() {
     recent_menu_->addAction(ui("No recent backups"))->setEnabled(false);
 }
 
+bool CalculatorWindow::save_sd() {
+    const bool running = observation().running;
+    set_running(false);
+    const auto path =
+        QFileDialog::getSaveFileName(this, ui("Export SD image…"), {}, ui("SD image (*.img)"),
+                                     nullptr, QFileDialog::DontConfirmOverwrite);
+    bool ok = false;
+    if (!path.isEmpty()) {
+        try {
+            const auto bytes = runtime_.call([](Session& session) {
+                const auto* sd = session.machine().sd();
+                if (!sd || sd->image().empty() || sd->busy())
+                    throw Fault("SD card is unavailable or transferring");
+                return std::vector<u8>(sd->image().begin(), sd->image().end());
+            });
+            write_new(path, bytes);
+            runtime_.call([](Session& session) { session.machine().mark_sd_saved(); });
+            note(ui("Exported a new SD image."));
+            ok = true;
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, ui("Export refused"), QString::fromUtf8(error.what()));
+        }
+    }
+    set_running(running);
+    return ok;
+}
+bool CalculatorWindow::confirm_sd_discard() {
+    if (!observation().sd_modified)
+        return true;
+    const auto answer = QMessageBox::warning(
+        this, ui("Unsaved SD card"),
+        ui("The virtual SD card has changed. Export it before replacing or closing it? The "
+           "original image is never overwritten."),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save)
+        return save_sd();
+    return answer == QMessageBox::Discard;
+}
+void CalculatorWindow::change_sd(int mode) {
+    if (!observation().loaded || serial_connected() || import_future_ || storage_dialog_active_)
+        return;
+    const bool running = observation().running;
+    set_running(false);
+    try {
+        std::vector<u8> image;
+        if (mode == 0)
+            image = make_sd_image();
+        else if (mode == 1 || mode == 2) {
+            const auto path = QFileDialog::getOpenFileName(
+                this, ui("Insert SD image…"), {}, ui("SD images (*.img *.bin);;All files (*)"));
+            if (path.isEmpty()) {
+                set_running(running);
+                return;
+            }
+            image = load_bytes(path, SdController::image_size, true);
+        }
+        if (QMessageBox::question(this, ui("SD card"),
+                                  ui("Changing the SD card restarts the calculator. Save guest "
+                                     "work first. Continue?")) != QMessageBox::Yes ||
+            !confirm_sd_discard()) {
+            set_running(running);
+            return;
+        }
+        release_inputs();
+        runtime_.call([&](Session& session) { session.configure_sd(image, mode != 2); });
+        storage_panel_->invalidate();
+        note(mode == 3 ? ui("SD card ejected.") : ui("32 MiB SD card inserted."));
+        update_actions();
+        refresh();
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+    }
+    set_running(running);
+}
 bool CalculatorWindow::confirm_discard() {
+    if (!confirm_sd_discard())
+        return false;
     if (!runtime_.call([](Session& session) { return session.flash_modified(); }))
         return true;
     const auto answer = QMessageBox::warning(
@@ -2088,9 +2178,8 @@ void CalculatorWindow::import_files(std::string directory) {
         return;
     const bool running = observation().running;
     set_running(false);
-    const auto paths =
-        QFileDialog::getOpenFileNames(this, ui("Import native calculator files"), {},
-                                      ui("All files (*)"));
+    const auto paths = QFileDialog::getOpenFileNames(this, ui("Import native calculator files"), {},
+                                                     ui("All files (*)"));
     set_running(running);
     if (!paths.isEmpty())
         import_paths(paths, std::move(directory));
@@ -2124,29 +2213,41 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         list->setIconSize(QSize(60, 34));
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
-            auto* item = new QListWidgetItem(filename + QStringLiteral("  ·  ") +
-                QLocale().formattedDataSize(qint64(file.data.size())), list);
+            auto* item =
+                new QListWidgetItem(filename + QStringLiteral("  ·  ") +
+                                        QLocale().formattedDataSize(qint64(file.data.size())),
+                                    list);
             if (filename.endsWith(QStringLiteral(".g1a"), Qt::CaseInsensitive)) {
                 const auto metadata = inspect_g1a(file.data);
                 QImage bitmap(30, 17, QImage::Format_RGB32);
                 for (int y = 0; y < 17; ++y)
                     for (int x = 0; x < 30; ++x)
-                        bitmap.setPixel(x, y, metadata.icon[std::size_t(y * 4 + x / 8)] &
-                            (0x80u >> unsigned(x % 8)) ? qRgb(20, 30, 24) : qRgb(226, 234, 216));
-                item->setIcon(QIcon(QPixmap::fromImage(bitmap.scaled(60, 34, Qt::IgnoreAspectRatio,
-                                                                    Qt::FastTransformation))));
-                item->setText(item->text() + QStringLiteral("\n") + ui("Add-in: %1 · Version: %2")
-                    .arg(QString::fromStdString(metadata.name), QString::fromStdString(metadata.version)) +
-                    QStringLiteral("\n") + ui("Internal name: %1 · Built: %2")
-                    .arg(QString::fromStdString(metadata.internal_name), QString::fromStdString(metadata.date)));
+                        bitmap.setPixel(x, y,
+                                        metadata.icon[std::size_t(y * 4 + x / 8)] &
+                                                (0x80u >> unsigned(x % 8))
+                                            ? qRgb(20, 30, 24)
+                                            : qRgb(226, 234, 216));
+                item->setIcon(QIcon(QPixmap::fromImage(
+                    bitmap.scaled(60, 34, Qt::IgnoreAspectRatio, Qt::FastTransformation))));
+                item->setText(item->text() + QStringLiteral("\n") +
+                              ui("Add-in: %1 · Version: %2")
+                                  .arg(QString::fromStdString(metadata.name),
+                                       QString::fromStdString(metadata.version)) +
+                              QStringLiteral("\n") +
+                              ui("Internal name: %1 · Built: %2")
+                                  .arg(QString::fromStdString(metadata.internal_name),
+                                       QString::fromStdString(metadata.date)));
             }
         }
         layout->addWidget(list, 1);
-        auto* explanation = new QLabel(ui("Import via USB? Existing files are preserved.") +
-            QStringLiteral("\n") + ui("The calculator may switch to LINK without restarting."), &preview);
+        auto* explanation =
+            new QLabel(ui("Import via USB? Existing files are preserved.") + QStringLiteral("\n") +
+                           ui("The calculator may switch to LINK without restarting."),
+                       &preview);
         explanation->setWordWrap(true);
         layout->addWidget(explanation);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &preview);
+        auto* buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &preview);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, &preview, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &preview, &QDialog::reject);
@@ -2161,7 +2262,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                                 Session& session) { session.import_storage(files, directory); }));
         set_busy(true);
     } catch (const std::exception& e) {
-        note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())), LogLevel::warning);
+        note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())),
+             LogLevel::warning);
         QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));
         set_running(running);
     }
@@ -2270,8 +2372,10 @@ void CalculatorWindow::restore_preferences() {
     display_ = std::move(display);
     apply_lcd_palette();
     bindings_ = load_host_bindings();
-    storage_size_style_ = std::clamp(settings.value(QStringLiteral("storage/size-style"), 0).toInt(), 0, 2);
-    filename_encoding_ = std::clamp(settings.value(QStringLiteral("storage/filename-encoding"), 0).toInt(), 0, 3);
+    storage_size_style_ =
+        std::clamp(settings.value(QStringLiteral("storage/size-style"), 0).toInt(), 0, 2);
+    filename_encoding_ =
+        std::clamp(settings.value(QStringLiteral("storage/filename-encoding"), 0).toInt(), 0, 3);
     storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
     gif_fps_ = settings.value(QStringLiteral("recording/fps"), 10).toInt();
     if (gif_fps_ != 5 && gif_fps_ != 10 && gif_fps_ != 20 && gif_fps_ != 25)

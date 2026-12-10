@@ -11,6 +11,12 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QStackedWidget>
+#include <QSplitter>
+#include <QDir>
+#include <QTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
@@ -40,6 +46,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <exception>
 #include <iostream>
 #include <utility>
 
@@ -97,6 +104,46 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
+    require(builtin_skins().size() == 35, "Complete built-in appearance catalog");
+    const auto skin_captures = qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY");
+    int skin_index = 0;
+    for (const auto& preset : builtin_skins()) {
+        window.select_skin(QString::fromLatin1(preset.path));
+        QApplication::processEvents();
+        verify_keys();
+        const auto skin = load_skin(QString::fromLatin1(preset.path));
+        require(skin.name == QString::fromLatin1(preset.name), "Stable built-in skin name");
+        auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+        require(body && body->isVisible(), "Built-in housing visible");
+        std::vector<QRect> bounds;
+        for (const auto& group : skin.groups) {
+            for (const auto& entry : group.keys) {
+                require(QRect(QPoint(0, 0), skin.canvas).contains(entry.bounds) &&
+                            !entry.bounds.intersects(skin.display_bounds),
+                        "Skin logical key bounds");
+                require(std::ranges::none_of(
+                            bounds, [&](const QRect& r) { return r.intersects(entry.bounds); }),
+                        "Nonoverlapping skin hit regions");
+                bounds.push_back(entry.bounds);
+                auto* rendered_key =
+                    body->findChild<QPushButton*>(QStringLiteral("key-") + entry.key);
+                require(rendered_key && rendered_key->isVisible() &&
+                            body->rect().contains(rendered_key->geometry()),
+                        "Rendered skin key bounds");
+            }
+        }
+        if (!skin_captures.isEmpty()) {
+            const auto file =
+                QDir(skin_captures)
+                    .filePath(QStringLiteral("%1.png").arg(skin_index, 2, 10, QLatin1Char('0')));
+            require(body->grab().save(file), "Capture actual built-in skin");
+        }
+        ++skin_index;
+    }
+    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
+                window.observation().lcd == before_lcd,
+            "All appearance choices preserve guest state");
+    window.select_skin(QString::fromLatin1(sd_skin_path));
     window.select_lcd_palette(QStringLiteral("skin"));
     require(window.rendered().pixel(0, 0) == ((before_lcd[0] & 128) ? sd.lcd_on : sd.lcd_off),
             "LCD palette after skin switch");
@@ -756,6 +803,71 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         QKeyEvent mapped_up(QEvent::KeyRelease, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
         QApplication::sendEvent(&window, &mapped_up);
         window.set_host_bindings(default_host_bindings());
+        // Simulate a child viewport owning focus, where Qt normally consumes arrows.
+        auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
+        require(scroll, "Calculator viewport");
+        for (const auto& [qt_key, guest] :
+             std::array<std::pair<int, std::string_view>, 4>{{{Qt::Key_Up, "UP"},
+                                                              {Qt::Key_Down, "DOWN"},
+                                                              {Qt::Key_Left, "LEFT"},
+                                                              {Qt::Key_Right, "RIGHT"}}}) {
+            window.test_machine([](Machine& m) { m.key("", "release-all"); });
+            QKeyEvent shortcut_override(QEvent::ShortcutOverride, qt_key, Qt::NoModifier);
+            QApplication::sendEvent(scroll->viewport(), &shortcut_override);
+            require(shortcut_override.isAccepted(), "Mapped arrow reserves shortcut");
+            QKeyEvent key_down(QEvent::KeyPress, qt_key, Qt::NoModifier);
+            QApplication::sendEvent(scroll->viewport(), &key_down);
+            auto bindings = key_bindings(gii_sh4a.id);
+            const auto it = std::ranges::find(bindings, guest, &KeyBinding::name);
+            require(it != bindings.end(), "Arrow binding exists");
+            const auto code = it->code;
+            window.test_machine([&](Machine& m) {
+                const unsigned col = code >> 4;
+                const unsigned bit = 7u - (code & 15u) + (col % 2u) * 8u;
+                require(m.read(0xa44b0000 + (col / 2u) * 2u, 2) == (1u << bit),
+                        "Arrow on viewport reaches guest matrix");
+            });
+            QKeyEvent key_up(QEvent::KeyRelease, qt_key, Qt::NoModifier);
+            QApplication::sendEvent(scroll->viewport(), &key_up);
+            window.advance(3'000'000);
+        }
+        window.test_machine([](Machine& m) { m.key("", "release-all"); });
+        // Exercise the real preferences dialog and each page without mutating user settings.
+        auto* pref = window.findChild<QAction*>(QStringLiteral("preferences-action"));
+        require(pref && !pref->icon().isNull(), "Preferences toolbar action");
+        std::exception_ptr pref_error;
+        bool inspected = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            try {
+                require(dialog && dialog->objectName() == QStringLiteral("preferences-dialog"),
+                        "Unified preferences dialog");
+                auto* nav =
+                    dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
+                auto* pages = dialog->findChild<QStackedWidget*>();
+                require(nav && pages && nav->count() == 7 && pages->count() == 7,
+                        "All preferences pages");
+                const auto folder = qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
+                for (int i = 0; i < 7; ++i) {
+                    nav->setCurrentRow(i);
+                    QApplication::processEvents();
+                    require(pages->currentIndex() == i, "Preference navigation");
+                    if (!folder.isEmpty())
+                        require(dialog->grab().save(
+                                    QDir(folder).filePath(QStringLiteral("%1.png").arg(i))),
+                                "Capture preferences page");
+                }
+                inspected = true;
+            } catch (...) {
+                pref_error = std::current_exception();
+            }
+            if (dialog)
+                dialog->reject();
+        });
+        pref->trigger();
+        if (pref_error)
+            std::rethrow_exception(pref_error);
+        require(inspected, "Preferences test executed");
     } else {
         window.advance(25'000'000);
         require(sha256(window.observation().lcd) ==

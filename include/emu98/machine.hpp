@@ -37,7 +37,9 @@ class Machine final {
                                                   bool strict_mmio = false, NorProfile nor = {});
     std::unique_ptr<Machine> cold_restart(std::optional<CutOutcome> cut = std::nullopt);
     std::optional<NorStatus> nor_status() const;
-    void attach_sd(std::span<const u8> image);
+    void attach_sd(std::span<const u8> image, bool writable = false);
+    void configure_sd(std::span<const u8> image, bool writable);
+    void mark_sd_saved();
     static std::vector<u8> stage_files(std::span<const u8> image,
                                        std::span<const StorageFile> files,
                                        const NorProfile& nor = {},

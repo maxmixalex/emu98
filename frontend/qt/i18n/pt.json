@@ -324,5 +324,19 @@
   "fx-9860GII 'SH3'": "fx-9860GII 'SH3'",
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
-  "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'"
+  "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
+  "32 MiB SD card inserted.": "Cartão SD de 32 MiB inserido.",
+  "Changing the SD card restarts the calculator. Save guest work first. Continue?": "Mudar o cartão SD reinicia a calculadora. Guarde primeiro o seu trabalho. Continuar?",
+  "Create formatted SD card": "Criar cartão SD formatado",
+  "Eject SD card": "Ejetar cartão SD",
+  "Export SD image…": "Exportar imagem SD…",
+  "Exported a new SD image.": "Nova imagem SD exportada.",
+  "Insert SD image…": "Inserir imagem SD…",
+  "Insert read-only SD image…": "Inserir imagem SD só de leitura…",
+  "SD card": "Cartão SD",
+  "SD card ejected.": "Cartão SD ejetado.",
+  "SD image (*.img)": "Imagem SD (*.img)",
+  "SD images (*.img *.bin);;All files (*)": "Imagens SD (*.img *.bin);;Todos os ficheiros (*)",
+  "The virtual SD card has changed. Export it before replacing or closing it? The original image is never overwritten.": "O cartão SD virtual foi alterado. Exportá-lo antes de o substituir ou fechar? A imagem original não será sobrescrita.",
+  "Unsaved SD card": "Cartão SD não guardado"
 }

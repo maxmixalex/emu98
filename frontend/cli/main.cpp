@@ -149,6 +149,11 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a))
             throw Fault("output path required");
         output(a, m.flash_image());
+    } else if (cmd == "sd-save") {
+        if (!(in >> a) || !m.sd() || m.sd()->image().empty() || m.sd()->busy())
+            throw Fault("SD export requires a path and an idle inserted card");
+        output(a, m.sd()->image());
+        m.mark_sd_saved();
     } else if (cmd == "snapshot-save" || cmd == "snapshot-load") {
         std::string path;
         if (!std::getline(in >> std::ws, path) || path.empty())
@@ -634,7 +639,8 @@ int main(int argc, char** argv) {
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
-                         "[--nor-erase-cycles N] [--sd IMAGE|--sd-empty] [--import FILE ...] "
+                         "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-new|--sd-empty] "
+                         "[--import FILE ...] "
                          "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                          "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
@@ -646,7 +652,7 @@ int main(int argc, char** argv) {
             return argc < 2 ? 2 : 0;
         }
         std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);
-        bool sd_empty = false, agent = false;
+        bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
         std::vector<StorageFile> imports;
         u64 cycles = 0;
         bool strict = false, recovery = false, large_addin = false, bfile = false;
@@ -663,6 +669,8 @@ int main(int argc, char** argv) {
                 bfile = true;
             else if (a == "--large-addin")
                 large_addin = true;
+            else if (a == "--sd-new")
+                sd_new = true;
             else if (a == "--sd-empty")
                 sd_empty = true;
             else if (a == "--nor-timed") {
@@ -680,9 +688,12 @@ int main(int argc, char** argv) {
                     script = v;
                 else if (a == "--frame")
                     frame = v;
-                else if (a == "--sd")
+                else if (a == "--sd" || a == "--sd-rw") {
+                    if (!sd_path.empty())
+                        throw Fault("choose one SD option");
                     sd_path = v;
-                else if (a == "--import")
+                    sd_writable = a == "--sd-rw";
+                } else if (a == "--import")
                     imports.push_back(storage_file(v, 768 * 1024));
                 else if (a == "--nor-program-cycles") {
                     if (!nor)
@@ -711,14 +722,16 @@ int main(int argc, char** argv) {
                                                        limit)
                           : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
         }
-        if (sd_empty && !sd_path.empty())
+        if (int(sd_empty) + int(sd_new) + int(!sd_path.empty()) > 1)
             throw Fault("choose SD image or no card");
         auto m = recovery ? Machine::open_recovery(image, strict, nor.value_or(NorProfile{}))
                           : std::make_unique<Machine>(image, strict, nor, profile.id);
         if (sd_empty)
             m->attach_sd({});
+        else if (sd_new)
+            m->attach_sd(make_sd_image(), true);
         else if (!sd_path.empty())
-            m->attach_sd(load(sd_path, SdController::image_size));
+            m->attach_sd(load(sd_path, SdController::image_size), sd_writable);
         Session session(std::move(m), baseline);
         if (agent) {
             agent_session(session);

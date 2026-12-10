@@ -324,5 +324,19 @@
   "fx-9860GII 'SH3'": "fx-9860GII 'SH3'",
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
-  "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'"
+  "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
+  "32 MiB SD card inserted.": "32 MiB の SD カードを挿入しました。",
+  "Changing the SD card restarts the calculator. Save guest work first. Continue?": "SD カードを変更すると電卓が再起動します。先に作業を保存してください。続行しますか？",
+  "Create formatted SD card": "フォーマット済み SD カードを作成",
+  "Eject SD card": "SD カードを取り出す",
+  "Export SD image…": "SD イメージをエクスポート…",
+  "Exported a new SD image.": "新しい SD イメージをエクスポートしました。",
+  "Insert SD image…": "SD イメージを挿入…",
+  "Insert read-only SD image…": "読み取り専用 SD イメージを挿入…",
+  "SD card": "SD カード",
+  "SD card ejected.": "SD カードを取り出しました。",
+  "SD image (*.img)": "SD イメージ (*.img)",
+  "SD images (*.img *.bin);;All files (*)": "SD イメージ (*.img *.bin);;すべてのファイル (*)",
+  "The virtual SD card has changed. Export it before replacing or closing it? The original image is never overwritten.": "仮想 SD カードが変更されました。交換または終了する前にエクスポートしますか？元のイメージは上書きされません。",
+  "Unsaved SD card": "未保存の SD カード"
 }

@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <vector>
+#include <span>
 
 namespace emu98::desktop {
 struct SkinKey {
@@ -20,6 +21,12 @@ struct SkinGroup {
     int rows = 0, columns = 0;
     std::vector<SkinKey> keys;
 };
+enum class HousingStyle { gii, classic, compact, slim };
+struct BuiltinSkin {
+    const char* path;
+    const char* name;
+};
+std::span<const BuiltinSkin> builtin_skins();
 struct SkinDefinition {
     QString name, profile;
     QString stylesheet;
@@ -27,6 +34,10 @@ struct SkinDefinition {
     std::vector<SkinGroup> groups;
     bool physical = false;
     bool refined = false;
+    HousingStyle housing = HousingStyle::gii;
+    QString bottom_marking;
+    bool exam = false;
+    QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
     QRect display_bounds{26, 77, 268, 134};

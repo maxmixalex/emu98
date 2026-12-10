@@ -1,6 +1,7 @@
 #include "host_usb_rom.hpp"
 #include "emu98/usb_rom_capture.hpp"
 #include "emu98/usb.hpp"
+#include "emu98/profile.hpp"
 
 #ifdef EMU98_HOST_USB
 #include <libusb.h>
@@ -234,24 +235,27 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
         status.phase = UsbCapturePhase::checking;
         PhysicalP7 host(connection, status);
         host.enable();
-        host.prepare_rom_dumper(companion, [&](RomDumperStage stage) {
-            status.bytes = 0;
-            status.total = stage == RomDumperStage::checking ? 0 : companion.size();
-            switch (stage) {
-            case RomDumperStage::checking:
-                status.phase = UsbCapturePhase::checking;
-                break;
-            case RomDumperStage::installing:
-                status.phase = UsbCapturePhase::installing;
-                break;
-            case RomDumperStage::verifying:
-                status.phase = UsbCapturePhase::verifying;
-                break;
-            }
-        }, [&](std::size_t done, std::size_t total) {
-            status.total = total;
-            status.bytes = done;
-        });
+        host.prepare_rom_dumper(
+            companion,
+            [&](RomDumperStage stage) {
+                status.bytes = 0;
+                status.total = stage == RomDumperStage::checking ? 0 : companion.size();
+                switch (stage) {
+                case RomDumperStage::checking:
+                    status.phase = UsbCapturePhase::checking;
+                    break;
+                case RomDumperStage::installing:
+                    status.phase = UsbCapturePhase::installing;
+                    break;
+                case RomDumperStage::verifying:
+                    status.phase = UsbCapturePhase::verifying;
+                    break;
+                }
+            },
+            [&](std::size_t done, std::size_t total) {
+                status.total = total;
+                status.bytes = done;
+            });
         host.end();
         const auto port = connection.port;
         status.bus = port.bus;

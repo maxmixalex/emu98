@@ -38,6 +38,7 @@ class Session {
     std::vector<u8> read_array(u32 address, std::size_t count) const;
     bool flash_modified() const;
     void mark_flash_saved();
+    void configure_sd(std::span<const u8> image, bool writable = true);
 
     // Snapshots require the same original flash baseline and supported profile.
     // Restore is transactional; fork creates an independent running-state copy.

@@ -342,6 +342,40 @@ void peripherals() {
     std::cout << "PASS USB/SD controller snapshots, media identity, FIFO and malformed cursor\n";
 }
 
+void writable_sd() {
+    const auto image = fixture();
+    Session s(make(image, true));
+    s.machine().attach_sd(make_sd_image(), true);
+    auto w = [](Machine& m, u32 off, u16 value) { m.write(SdController::base + off, 2, value); };
+    auto& m = s.machine();
+    w(m, 0, 55);
+    w(m, 0, 41);
+    w(m, 4, 0);
+    w(m, 6, 1);
+    w(m, 0, 7);
+    w(m, 6, 0);
+    w(m, 4, 0x2000);
+    w(m, 0x26, 512);
+    w(m, 0, 24);
+    for (unsigned i = 0; i < 57; ++i)
+        w(m, 0x30, 0xbeef);
+    const auto pending = s.save_snapshot();
+    require(le32(pending, 8) == 5, "Writable card uses embedded media snapshot");
+    Session restored(make(image, true));
+    restored.load_snapshot(pending);
+    require(restored.save_snapshot() == pending, "Writable partial sector round trip");
+    for (unsigned i = 57; i < 256; ++i) {
+        w(m, 0x30, 0x1234);
+        w(restored.machine(), 0x30, 0x1234);
+    }
+    require(s.save_snapshot() == restored.save_snapshot() && m.sd()->modified() &&
+                m.sd()->image()[0x2000] == 0xbe && m.sd()->image()[0x2000 + 114] == 0x12,
+            "Writable snapshot continuation");
+    restored.machine().mark_sd_saved();
+    require(m.sd()->modified() && !restored.machine().sd()->modified(), "Fork SD independent");
+    std::cout << "PASS writable SD snapshot, partial sector and independent media\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -406,6 +440,7 @@ int main(int argc, char** argv) {
             compatibility();
             timed_nor();
             peripherals();
+            writable_sd();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

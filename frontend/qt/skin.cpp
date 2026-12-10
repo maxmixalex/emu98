@@ -252,32 +252,422 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     return parse_skin_json(bytes);
 }
 
+namespace {
+enum class Palette {
+    silver,
+    teal,
+    navy,
+    pink,
+    school,
+    white,
+    white_blue,
+    classic,
+    classic_sd,
+    slim
+};
+struct Variant {
+    BuiltinSkin info;
+    const char* model;
+    const char* marking;
+    HousingStyle housing;
+    Palette palette;
+    bool sd;
+    const char* bottom;
+};
+constexpr Variant variants[] = {
+    {{"builtin:variant/7400-sh3", "fx-7400GII 'SH3'"},
+     "fx-7400GII",
+     "GRAPHIC",
+     HousingStyle::compact,
+     Palette::teal,
+     false,
+     ""},
+    {{"builtin:variant/9750-sh3", "fx-9750GII 'SH3'"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::compact,
+     Palette::navy,
+     false,
+     ""},
+    {{"builtin:variant/9750-pink-sh3", "fx-9750GII 'SH3' (Pink)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::compact,
+     Palette::pink,
+     false,
+     ""},
+    {{"builtin:variant/9750-school-sh3", "fx-9750GII 'SH3' (School Property)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::compact,
+     Palette::school,
+     false,
+     "SCHOOL PROPERTY"},
+    {{"builtin:variant/9750-white-sh3", "fx-9750GII 'SH3' (White)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::compact,
+     Palette::white,
+     false,
+     ""},
+    {{"builtin:variant/9860", "fx-9860G"},
+     "fx-9860G",
+     "USB POWER GRAPHIC",
+     HousingStyle::classic,
+     Palette::classic,
+     false,
+     ""},
+    {{"builtin:variant/9860-au", "fx-9860G AU"},
+     "fx-9860G AU",
+     "USB POWER GRAPHIC",
+     HousingStyle::classic,
+     Palette::classic,
+     false,
+     ""},
+    {{"builtin:variant/9860-auplus-sh3", "fx-9860G AU PLUS 'SH3'"},
+     "fx-9860G AU PLUS",
+     "USB POWER GRAPHIC",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/9860-sd", "fx-9860G SD"},
+     "fx-9860G SD",
+     "USB POWER GRAPHIC",
+     HousingStyle::classic,
+     Palette::classic_sd,
+     true,
+     ""},
+    {{"builtin:variant/9860-slim", "fx-9860G Slim"},
+     "fx-9860G Slim",
+     "USB POWER GRAPHIC",
+     HousingStyle::slim,
+     Palette::slim,
+     false,
+     ""},
+    {{"builtin:variant/gii-sh3", "fx-9860GII 'SH3'"},
+     "fx-9860GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/gii-pink-sh3", "fx-9860GII 'SH3' (Pink)"},
+     "fx-9860GII",
+     "USB POWER GRAPHIC",
+     HousingStyle::gii,
+     Palette::pink,
+     false,
+     ""},
+    {{"builtin:variant/gii-sd-sh3", "fx-9860GII SD 'SH3'"},
+     "fx-9860GII SD",
+     "USB POWER GRAPHIC",
+     HousingStyle::gii,
+     Palette::silver,
+     true,
+     ""},
+    {{"builtin:variant/graph25pro-sh3", "Graph 25+Pro 'SH3'"},
+     "GRAPH 25+PRO",
+     "GRAPHIQUE",
+     HousingStyle::compact,
+     Palette::teal,
+     false,
+     ""},
+    {{"builtin:variant/graph35usb-sh3", "Graph 35+USB 'SH3'"},
+     "GRAPH 35+USB",
+     "GRAPHIQUE USB",
+     HousingStyle::compact,
+     Palette::navy,
+     false,
+     ""},
+    {{"builtin:variant/graph75-sh3", "Graph 75 'SH3'"},
+     "GRAPH 75",
+     "GRAPHIQUE USB",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/graph85", "Graph 85"},
+     "GRAPH 85",
+     "GRAPHIQUE USB",
+     HousingStyle::classic,
+     Palette::classic,
+     false,
+     ""},
+    {{"builtin:variant/graph85sd", "Graph 85SD"},
+     "GRAPH 85 SD",
+     "GRAPHIQUE USB",
+     HousingStyle::classic,
+     Palette::classic_sd,
+     true,
+     ""},
+    {{"builtin:variant/graph95-sh3", "Graph 95 'SH3'"},
+     "GRAPH 95",
+     "GRAPHIQUE USB",
+     HousingStyle::gii,
+     Palette::silver,
+     true,
+     ""},
+    {{"builtin:variant/7400-sh4", "fx-7400GII 'SH4'"},
+     "fx-7400GII",
+     "GRAPHIC 2",
+     HousingStyle::compact,
+     Palette::teal,
+     false,
+     ""},
+    {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC 2",
+     HousingStyle::compact,
+     Palette::navy,
+     false,
+     ""},
+    {{"builtin:variant/9750-pink-sh4", "fx-9750GII 'SH4' (Pink)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC 2",
+     HousingStyle::compact,
+     Palette::pink,
+     false,
+     ""},
+    {{"builtin:variant/9750-school-sh4", "fx-9750GII 'SH4' (School Property)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC 2",
+     HousingStyle::compact,
+     Palette::school,
+     false,
+     "SCHOOL PROPERTY"},
+    {{"builtin:variant/9750-white-sh4", "fx-9750GII 'SH4' (White)"},
+     "fx-9750GII",
+     "USB POWER GRAPHIC 2",
+     HousingStyle::compact,
+     Palette::white,
+     false,
+     ""},
+    {{"builtin:variant/gii-pink-sh4", "fx-9860GII 'SH4' (Pink)"},
+     "fx-9860GII",
+     "USB POWER GRAPHIC 2",
+     HousingStyle::gii,
+     Palette::pink,
+     false,
+     ""},
+    {{"builtin:variant/graph25e", "Graph 25+E"},
+     "GRAPH 25+E",
+     "MODE EXAMEN",
+     HousingStyle::compact,
+     Palette::teal,
+     false,
+     ""},
+    {{"builtin:variant/graph35e", "Graph 35+E"},
+     "GRAPH 35+E",
+     "GRAPHIQUE USB",
+     HousingStyle::compact,
+     Palette::white_blue,
+     false,
+     ""},
+    {{"builtin:variant/graph35e-exam", "Graph 35+E \"Mode Exam\""},
+     "GRAPH 35+E",
+     "MODE EXAMEN",
+     HousingStyle::compact,
+     Palette::white_blue,
+     false,
+     ""},
+    {{"builtin:variant/graph35usb-sh4", "Graph 35+USB 'SH4'"},
+     "GRAPH 35+USB",
+     "GRAPHIQUE USB 2",
+     HousingStyle::compact,
+     Palette::navy,
+     false,
+     ""},
+    {{"builtin:variant/graph75-sh4", "Graph 75 'SH4'"},
+     "GRAPH 75",
+     "GRAPHIQUE USB 2",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/graph75plus", "Graph 75+"},
+     "GRAPH 75+",
+     "GRAPHIQUE USB 2",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/graph75pluse", "Graph 75+E"},
+     "GRAPH 75+E",
+     "MODE EXAMEN",
+     HousingStyle::gii,
+     Palette::silver,
+     false,
+     ""},
+    {{"builtin:variant/graph95-sh4", "Graph 95 'SH4'"},
+     "GRAPH 95",
+     "GRAPHIQUE USB 2",
+     HousingStyle::gii,
+     Palette::silver,
+     true,
+     ""},
+};
+void recolor(SkinDefinition& s, Palette p) {
+    if (p == Palette::silver)
+        return;
+    struct Colors {
+        const char* shell;
+        const char* edge;
+        const char* panel;
+        const char* rail;
+        const char* numeric;
+        const char* function;
+    };
+    Colors c{};
+    switch (p) {
+    case Palette::teal:
+        c = {"#b9c9ca", "#425d64", "#236d77", "#357b85", "#22616b", "#17464e"};
+        break;
+    case Palette::navy:
+        c = {"#b9c1ca", "#26384b", "#243a59", "#314969", "#eef0ec", "#253c57"};
+        break;
+    case Palette::pink:
+        c = {"#d788a8", "#873c60", "#b65985", "#b53068", "#ece3e6", "#70334e"};
+        break;
+    case Palette::school:
+        c = {"#eeeee5", "#846d28", "#3b3d3e", "#e3bf35", "#34383c", "#292d30"};
+        break;
+    case Palette::white:
+        c = {"#f2f0ed", "#63547d", "#e3e1df", "#75618d", "#36333d", "#34313d"};
+        break;
+    case Palette::white_blue:
+        c = {"#e8ebec", "#365681", "#d7dbdf", "#385e92", "#343a45", "#414c5b"};
+        break;
+    case Palette::classic:
+        c = {"#344b71", "#23354e", "#263951", "#475e84", "#dedfe2", "#263954"};
+        break;
+    case Palette::classic_sd:
+        c = {"#c3c7ce", "#293953", "#293d5f", "#435b87", "#e1e3e6", "#263954"};
+        break;
+    case Palette::slim:
+        c = {"#c6cbd0", "#777f88", "#384353", "#9ca6af", "#e4e6e7", "#485362"};
+        break;
+    case Palette::silver:
+        return;
+    }
+    auto color = [](const char* v) { return QColor(QString::fromLatin1(v)); };
+    auto ink = [](const QColor& v) {
+        return v.lightness() < 135 ? QColor(245, 245, 242) : QColor(28, 30, 34);
+    };
+    s.shell = color(c.shell);
+    s.edge = color(c.edge);
+    s.panel = color(c.panel);
+    s.side_rail = color(c.rail);
+    s.panel_ink = ink(s.panel);
+    s.replay = color(c.function).lighter(125);
+    s.shift_ink = s.panel.lightness() < 135 ? QColor(255, 206, 94) : QColor(132, 83, 0);
+    s.alpha_ink = s.panel.lightness() < 135 ? QColor(250, 153, 172) : QColor(159, 27, 65);
+    s.lower_shift_ink = s.shell.lightness() < 135 ? QColor(255, 206, 94) : QColor(132, 83, 0);
+    s.lower_alpha_ink = s.shell.lightness() < 135 ? QColor(250, 153, 172) : QColor(159, 27, 65);
+    for (auto& group : s.groups)
+        for (auto& k : group.keys) {
+            if (k.role == QStringLiteral("number"))
+                k.fill = color(c.numeric);
+            else if (k.role == QStringLiteral("replay"))
+                k.fill = s.replay;
+            else if (k.role == QStringLiteral("soft"))
+                k.fill = s.panel.lighter(145);
+            else if (k.role == QStringLiteral("power"))
+                k.fill = QColor(133, 79, 72);
+            else if (k.role == QStringLiteral("execute"))
+                k.fill = color(c.numeric).darker(110);
+            else
+                k.fill = color(c.function);
+            k.ink = ink(k.fill);
+        }
+}
+void reshape(SkinDefinition& s) {
+    if (s.housing == HousingStyle::gii)
+        return;
+    if (s.housing == HousingStyle::slim) {
+        s.canvas = {570, 510};
+        s.display_bounds = {105, 38, 360, 180};
+        s.keypad_top = 264;
+        s.replay_bounds = {42, 411, 86, 86};
+        auto position = [&](const char* id, QRect bounds) {
+            for (auto& group : s.groups)
+                for (auto& k : group.keys)
+                    if (k.key == QString::fromLatin1(id)) {
+                        k.bounds = bounds;
+                        return;
+                    }
+            throw Fault("Unknown Slim key");
+        };
+        auto row = [&](int x, int y, int step, int w, std::initializer_list<const char*> names) {
+            for (const auto* id : names) {
+                position(id, {x, y, w, 25});
+                x += step;
+            }
+        };
+        row(25, 280, 65, 56, {"MENU", "F1", "F2", "F3", "F4", "F5", "F6", "EXIT"});
+        row(25, 320, 52, 46, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
+        row(25, 360, 58, 51, {"SHIFT", "SQUARE", ",", "STORE", "7", "8", "9", "DEL", "AC/ON"});
+        row(25, 400, 58, 51, {"ALPHA", "^", "OPTN", "VARS", "4", "5", "6", "*", "/"});
+        // Directional rocker is in the lower-left corner of the clamshell.
+        s.replay_bounds = {40, 439, 72, 64};
+        position("UP", {64, 439, 24, 20});
+        position("LEFT", {40, 459, 24, 24});
+        position("RIGHT", {88, 459, 24, 24});
+        position("DOWN", {64, 483, 24, 20});
+        row(257, 439, 58, 51, {"1", "2", "3", "+", "-"});
+        row(257, 479, 58, 51, {"0", ".", "EXP", "NEG", "EXE"});
+        return;
+    }
+    // Classic and entry-level models use the common key matrix in differently
+    // proportioned housings, with wider key spacing than the later GII case.
+    const bool classic = s.housing == HousingStyle::classic;
+    s.canvas = classic ? QSize(334, 668) : QSize(310, 626);
+    s.display_bounds = classic ? QRect(35, 75, 264, 132) : QRect(31, 73, 248, 124);
+    s.keypad_top = classic ? 226 : 215;
+    const auto map = [&](QRect r) {
+        const int x = qRound(double(r.x() - 44) * (classic ? 1.08 : 1.06)) + (classic ? 38 : 29);
+        const int y = qRound(double(r.y() - 258) * (classic ? 1.06 : 0.99)) + (classic ? 253 : 239);
+        return QRect(x, y, r.width() + (classic ? 2 : 1), classic ? r.height() : r.height() - 1);
+    };
+    s.replay_bounds = map(refined_replay);
+    // Map each rectangle's edges consistently; replay hit regions must not overlap.
+    auto exact_map = [&](QRect r) {
+        const auto start = map(QRect(r.x(), r.y(), 1, 1));
+        const auto end = map(QRect(r.x() + r.width(), r.y() + r.height(), 1, 1));
+        return QRect(start.x(), start.y(), end.x() - start.x(), end.y() - start.y());
+    };
+    s.replay_bounds = exact_map(refined_replay);
+    for (auto& group : s.groups)
+        for (auto& k : group.keys)
+            k.bounds = exact_map(k.bounds);
+}
+} // namespace
+std::span<const BuiltinSkin> builtin_skins() {
+    static const auto catalog = [] {
+        std::array<BuiltinSkin, std::size(variants) + 2> result{};
+        result[0] = {default_skin_path, "fx-9860GII 'SH4'"};
+        result[1] = {sd_skin_path, "fx-9860GII SD 'SH4'"};
+        for (std::size_t i = 0; i < std::size(variants); ++i)
+            result[i + 2] = variants[i].info;
+        return result;
+    }();
+    return catalog;
+}
 SkinDefinition load_skin(const QString& path) {
-    // Original vector geometry shared by the visually matching GII/Graph 75
-    // series; these are appearance-only presets, never CPU model switches.
     if (path.startsWith(QStringLiteral("builtin:variant/"))) {
-        struct Variant {
-            const char* id;
-            const char* name;
-            const char* model;
-            const char* marking;
-            bool sd;
-        };
-        constexpr Variant variants[] = {
-            {"gii-sh3", "fx-9860GII 'SH3'", "fx-9860GII", "USB POWER GRAPHIC", false},
-            {"gii-sd-sh3", "fx-9860GII SD 'SH3'", "fx-9860GII SD", "USB POWER GRAPHIC", true},
-            {"graph75-sh3", "Graph 75 'SH3'", "GRAPH 75", "GRAPHIQUE USB", false},
-            {"graph75-sh4", "Graph 75 'SH4'", "GRAPH 75", "GRAPHIQUE USB", false},
-            {"graph75plus", "Graph 75+", "GRAPH 75+", "GRAPHIQUE USB 2", false},
-            {"graph75pluse", "Graph 75+E", "GRAPH 75+E", "MODE EXAMEN", false},
-        };
-        const auto id = path.mid(16);
         for (const auto& variant : variants) {
-            if (id == QString::fromLatin1(variant.id)) {
-                auto result = load_skin(QString::fromLatin1(variant.sd ? sd_skin_path : default_skin_path));
-                result.name = QString::fromLatin1(variant.name);
+            if (path == QString::fromLatin1(variant.info.path)) {
+                auto result =
+                    load_skin(QString::fromLatin1(variant.sd ? sd_skin_path : default_skin_path));
+                result.name = QString::fromLatin1(variant.info.name);
                 result.model = QString::fromLatin1(variant.model);
                 result.display_marking = QString::fromLatin1(variant.marking);
+                result.bottom_marking = QString::fromLatin1(variant.bottom);
+                result.housing = variant.housing;
+                result.exam = result.display_marking == QStringLiteral("MODE EXAMEN") ||
+                              result.name.contains(QStringLiteral("35+E"));
+                recolor(result, variant.palette);
+                reshape(result);
                 return result;
             }
         }

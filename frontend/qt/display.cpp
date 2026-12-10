@@ -204,7 +204,10 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
                                  ui("Foreground and background must differ."));
             return;
         }
-        (fg ? found->foreground : found->background) = color;
+        if (fg)
+            found->foreground.setRgba(color.rgba());
+        else
+            found->background.setRgba(color.rgba());
         update_preview();
     };
     QObject::connect(foreground, &QPushButton::clicked, &dialog, [&] { change_color(true); });

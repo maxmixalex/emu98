@@ -400,6 +400,18 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
         return usb_->read(a - UsbController::base, n);
     const u32 b = a & ~0xfffu, o = a & 0xfff;
+    // SH7305 PQDR: board straps are visible only in GPIO input modes.
+    // The Q0-high GII default is qualified by the CASIOWIN-ZH 02.xx matrix.
+    // Preserve output latches and peripheral-function bits; no OS identity check.
+    if (a == 0xa405013a && n == 1) {
+        u32 input_mask = 0;
+        const auto control = reg(0xa405011a);
+        for (unsigned pin = 0; pin < 8; ++pin) {
+            if ((control >> (2 * pin)) & 2u)
+                input_mask |= 1u << pin;
+        }
+        return ((reg(a) & ~input_mask) | (profile.port_q_inputs & input_mask)) & 0xffu;
+    }
     if (usb_ && a == 0xa4050162 && n == 1)
         return (reg(a) & ~2u) | (usb_->attached() ? 2 : 0);
     if (gpio_keys_ && a == 0xa405016c && n == 1 && !(key_ctrl_ & 0x8000) &&
@@ -841,10 +853,20 @@ void Machine::sync_usb_irq() {
     if ((reg(0xa4140024) & 0x40) && !(reg(0xa4140044) & 0x40) && level)
         raise_irq(0x620, level);
 }
-void Machine::attach_sd(std::span<const u8> image) {
-    if (!timed_nor_ || cpu.cycles || sd_)
-        throw Fault("SDHI requires a fresh timed machine");
-    sd_ = std::make_unique<SdController>(image);
+void Machine::attach_sd(std::span<const u8> image, bool writable) {
+    if (sd_)
+        throw Fault("SDHI already enabled");
+    configure_sd(image, writable);
+}
+void Machine::configure_sd(std::span<const u8> image, bool writable) {
+    if (cpu.cycles)
+        throw Fault("SD card changes require a cold restart");
+    sd_ = std::make_unique<SdController>(image, writable);
+}
+void Machine::mark_sd_saved() {
+    if (!sd_ || sd_->busy())
+        throw Fault("SD card is unavailable or transferring");
+    sd_->mark_saved();
 }
 std::optional<NorStatus> Machine::nor_status() const {
     if (!timed_nor_)
@@ -864,8 +886,10 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         throw Fault("power cut requires timed NOR");
     auto fresh = std::unique_ptr<Machine>(
         new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
-    if (sd_)
-        fresh->attach_sd(sd_->image());
+    if (sd_) {
+        fresh->attach_sd(sd_->image(), sd_->writable());
+        fresh->sd_->modified_ = sd_->modified_;
+    }
     fresh->gpio_keys_ = gpio_keys_;
     return fresh;
 }
@@ -907,8 +931,11 @@ std::string Machine::status_json() const {
           << ",\"p7_active\":" << (usb_->active() ? "true" : "false") << '}';
     if (sd_)
         s << ",\"sd\":{\"present\":" << (sd_->image().empty() ? "false" : "true")
-          << ",\"sectors_read\":" << sd_->sectors_read() << ",\"commands\":" << sd_->trace().size()
-          << '}';
+          << ",\"sectors_read\":" << sd_->sectors_read()
+          << ",\"sectors_written\":" << sd_->sectors_written()
+          << ",\"writable\":" << (sd_->writable() ? "true" : "false")
+          << ",\"modified\":" << (sd_->modified() ? "true" : "false")
+          << ",\"commands\":" << sd_->trace().size() << '}';
     s << '}';
     return s.str();
 }

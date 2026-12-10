@@ -1,11 +1,13 @@
 #include "emu98/machine.hpp"
+
+#include <algorithm>
 namespace emu98 {
 namespace {
 void width(u32 off, unsigned n) {
     if (n != 2 || (off & 1) || off >= 0x100)
         throw Fault("SDHI requires aligned x16 register access");
 }
-std::array<u8, 16> csd() {
+std::array<u8, 16> csd(bool writable) {
     std::array<u8, 16> b{};
     auto set = [&](unsigned hi, unsigned lo, u32 value) {
         for (unsigned i = lo; i <= hi; ++i)
@@ -21,18 +23,74 @@ std::array<u8, 16> csd() {
     set(46, 46, 1);
     set(45, 39, 127);
     set(25, 22, 9);
-    set(13, 13, 1);
+    set(13, 13, writable ? 0u : 1u);
     b[15] = 1;
     return b;
 }
 } // namespace
-SdController::SdController(std::span<const u8> image) : image_(image.begin(), image.end()) {
+std::vector<u8> make_sd_image() {
+    std::vector<u8> image(SdController::image_size);
+    constexpr u32 start = 32, sectors = SdController::image_size / 512 - start;
+    constexpr unsigned fat_sectors = 64;
+    const auto put16 = [&](std::size_t offset, u16 value) {
+        image[offset] = u8(value);
+        image[offset + 1] = u8(value >> 8);
+    };
+    const auto put32 = [&](std::size_t offset, u32 value) {
+        put16(offset, u16(value));
+        put16(offset + 2, u16(value >> 16));
+    };
+    const auto signature = [&](std::size_t base) {
+        image[base + 510] = 0x55;
+        image[base + 511] = 0xaa;
+    };
+    constexpr unsigned partition = 446, boot = start * 512;
+    // Standard FAT16 partition, with 32 sectors/track, 64 heads, LBA bounds.
+    image[partition + 1] = 1;
+    image[partition + 2] = 1;
+    image[partition + 4] = 0x06;
+    image[partition + 5] = 63;
+    image[partition + 6] = 32;
+    image[partition + 7] = 31;
+    put32(partition + 8, start);
+    put32(partition + 12, sectors);
+    signature(0);
+    image[boot] = 0xeb;
+    image[boot + 1] = 0x3c;
+    image[boot + 2] = 0x90;
+    std::copy_n("MSDOS5.0", 8, image.begin() + boot + 3);
+    put16(boot + 11, 512);
+    image[boot + 13] = 4;
+    put16(boot + 14, 1);
+    image[boot + 16] = 2;
+    put16(boot + 17, 512);
+    put16(boot + 19, u16(sectors));
+    image[boot + 21] = 0xf8;
+    put16(boot + 22, fat_sectors);
+    put16(boot + 24, 32);
+    put16(boot + 26, 64);
+    put32(boot + 28, start);
+    image[boot + 36] = 0x80;
+    image[boot + 38] = 0x29;
+    put32(boot + 39, 0x45393801);
+    std::copy_n("NO NAME    ", 11, image.begin() + boot + 43);
+    std::copy_n("FAT16   ", 8, image.begin() + boot + 54);
+    signature(boot);
+    for (unsigned fat : {start + 1, start + 1 + fat_sectors}) {
+        put16(fat * 512, 0xfff8);
+        put16(fat * 512 + 2, 0xffff);
+    }
+    return image;
+}
+SdController::SdController(std::span<const u8> image, bool writable)
+    : image_(image.begin(), image.end()), writable_(writable && !image.empty()) {
     if (!image.empty() && image.size() != image_size)
         throw Fault("SDHI expects a 32 MiB SDSC image or no card");
 }
 std::span<const u8> SdController::fifo() const {
     switch (source_) {
     case TransferSource::none:
+    case TransferSource::media_write:
         return {};
     case TransferSource::scr:
         return std::span<const u8>(scr_).subspan(fifo_offset_, fifo_size_);
@@ -44,15 +102,16 @@ std::span<const u8> SdController::fifo() const {
 void SdController::clear_transfer() {
     source_ = TransferSource::none;
     fifo_offset_ = fifo_size_ = pos_ = 0;
-    info2_ &= ~0x100u;
+    info2_ &= ~0x300u;
+    write_block_.fill(0);
 }
 u32 SdController::read(u32 off, unsigned n) {
     width(off, n);
     switch (off) {
     case 0x1c:
-        return info1_ | (image_.empty() ? 0 : 0x20);
+        return info1_ | (image_.empty() ? 0 : 0x20) | (writable_ ? 0x80 : 0);
     case 0x1e:
-        return info2_ | 0x2000;
+        return info2_ | 0x2080;
     case 0x30: {
         const auto data = fifo();
         if (pos_ + 2 > data.size())
@@ -97,7 +156,8 @@ void SdController::write(u32 off, unsigned n, u32 value) {
         }
         break;
     case 0x30:
-        throw Fault("SDHI media is read-only");
+        write_fifo(v);
+        return;
     case 0xd8:
         if (v)
             throw Fault("SDHI DMA not modeled");
@@ -108,6 +168,30 @@ void SdController::write(u32 off, unsigned n, u32 value) {
     regs_[off / 2] = v;
     if (!off)
         command(v);
+}
+void SdController::write_fifo(u16 value) {
+    if (!writable_ || source_ != TransferSource::media_write || pos_ + 2 > fifo_size_)
+        throw Fault("SDHI FIFO write outside an active writable transfer");
+    auto offset = pos_ % 512;
+    write_block_[offset] = u8(value >> 8);
+    write_block_[offset + 1] = u8(value);
+    pos_ += 2;
+    // Only commit full sectors; reset/stop discards the incomplete sector.
+    if (pos_ % 512 == 0) {
+        auto dest = image_.begin() + fifo_offset_ + pos_ - 512;
+        if (!std::equal(write_block_.begin(), write_block_.end(), dest)) {
+            std::copy(write_block_.begin(), write_block_.end(), dest);
+            modified_ = true;
+        }
+        ++sectors_written_;
+        write_block_.fill(0);
+        if (pos_ == fifo_size_) {
+            clear_transfer();
+            info1_ |= 4;
+        } else {
+            info2_ |= 0x200;
+        }
+    }
 }
 void SdController::response_short(u32 v) {
     response_.fill(0);
@@ -129,7 +213,7 @@ void SdController::command(u16 word) {
         trace_.push_back({word, arg, app});
     response_.fill(0);
     info1_ &= ~5u;
-    info2_ &= ~0x17fu;
+    info2_ &= ~0x37fu;
     clear_transfer();
     if (cmd == 0) {
         selected_ = ready_ = false;
@@ -147,7 +231,7 @@ void SdController::command(u16 word) {
             info1_ |= 1;
             return;
         }
-        if (selected_ && cmd == 6) {
+        if (selected_ && (cmd == 6 || cmd == 23 || cmd == 42)) {
             response_short(0x900);
             info1_ |= 1;
             return;
@@ -182,7 +266,7 @@ void SdController::command(u16 word) {
         response_short(0x00010600);
         break;
     case 9:
-        response_long(csd());
+        response_long(csd(writable_));
         break;
     case 7:
         selected_ = arg == 0x10000;
@@ -198,25 +282,32 @@ void SdController::command(u16 word) {
         info1_ |= 4;
         break;
     case 17:
-    case 18: {
-        u32 count = cmd == 17 ? 1 : regs_[5];
+    case 18:
+    case 24:
+    case 25: {
+        const bool writing = cmd == 24 || cmd == 25;
+        if (writing && !writable_) {
+            response_short(0x04000000);
+            info2_ |= 8;
+            return;
+        }
+        u32 count = cmd == 17 || cmd == 24 ? 1 : regs_[5];
         if (!count || count > 128 || !selected_ || regs_[0x26 / 2] != 512 || arg % 512 ||
             u64(arg) + u64(count) * 512 > image_.size()) {
             response_short(0x80000000);
             info2_ |= 8;
             return;
         }
-        source_ = TransferSource::media;
+        source_ = writing ? TransferSource::media_write : TransferSource::media;
         fifo_offset_ = arg;
         fifo_size_ = count * 512;
         block_size_ = 512;
-        sectors_read_ += count;
-        info2_ |= 0x100;
+        if (!writing)
+            sectors_read_ += count;
+        info2_ |= writing ? 0x200 : 0x100;
         response_short(0x900);
         break;
     }
-    case 24:
-    case 25:
     case 32:
     case 33:
     case 38:

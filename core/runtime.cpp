@@ -75,6 +75,12 @@ void SessionRuntime::publish() {
         next.lcd = m.lcd;
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;
+        if (const auto* sd = m.sd()) {
+            next.sd_present = !sd->image().empty();
+            next.sd_writable = sd->writable();
+            next.sd_modified = sd->modified();
+            next.sd_busy = sd->busy();
+        }
         next.breakpoints = m.breakpoints();
         next.breakpoint = m.at_breakpoint();
     }

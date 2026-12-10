@@ -215,6 +215,14 @@ class CalculatorWindow final : public QMainWindow {
     void remember_path(const QString& path);
     void rebuild_recent();
     bool confirm_discard();
+    bool confirm_sd_discard();
+    bool save_sd();
+    void change_sd(int mode);
+    QAction* sd_create_action_ = nullptr;
+    QAction* sd_attach_action_ = nullptr;
+    QAction* sd_readonly_action_ = nullptr;
+    QAction* sd_export_action_ = nullptr;
+    QAction* sd_eject_action_ = nullptr;
     bool save_flash();
     void save_screen();
     void import_files(std::string directory = {});

@@ -104,6 +104,16 @@ void Session::mark_flash_saved() {
     saved_flash_digest_ = sha256(machine().flash_image());
 }
 
+void Session::configure_sd(std::span<const u8> image, bool writable) {
+    if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
+        (machine().sd() && machine().sd()->busy()))
+        throw Fault("Disconnect devices and finish SD transfers before changing the card");
+    auto next = machine().cold_restart();
+    next->configure_sd(image, writable);
+    prepare_usb(*next);
+    machine_ = std::move(next);
+}
+
 std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);
 }
@@ -142,8 +152,9 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
-    if (source.serial_attached() || source.sd() || source.nor_status() ||
-        !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
+    if (source.serial_attached() || (source.sd() && !source.sd()->image().empty()) ||
+        source.nor_status() || !source.storage_transfer_idle() ||
+        (source.usb() && source.usb()->attached()))
         throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
     if (!source.usb())
         throw Fault("Legacy state has no initialized USB controller; save your data and reopen "
@@ -169,9 +180,10 @@ detail::NativeStorageTransaction storage_reader(const Machine& source) {
 
 StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
-    if (edit == StorageEdit::optimize ? !paths.empty() :
-        (paths.empty() || paths.size() > export_file_limit ||
-         (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
+    if (edit == StorageEdit::optimize
+            ? !paths.empty()
+            : (paths.empty() || paths.size() > export_file_limit ||
+               (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
         throw Fault("Invalid storage edit count");
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
@@ -358,7 +370,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths) const {
     for (const auto& path : guest_paths) {
         const auto entry = std::ranges::find_if(entries, [&](const UsbEntry& file) {
             return !file.name.empty() &&
-                (file.directory.empty() ? file.name : file.directory + "/" + file.name) == path;
+                   (file.directory.empty() ? file.name : file.directory + "/" + file.name) == path;
         });
         if (entry == entries.end())
             throw Fault("Storage export target not found");

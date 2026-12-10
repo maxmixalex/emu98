@@ -33,6 +33,17 @@ int main() {
         expect(m.read(0xa44b0000, 2) == 1 << 10, "keyboard EXE");
         m.key("", "release-all");
         expect(m.read(0xa44b0000, 2) == 0, "keyboard release");
+        // SH7305 PQDR: external idle inputs must not alias the output latch.
+        m.write(0xa405011a, 2, 0x5555);
+        m.write(0xa405013a, 1, 0x25);
+        expect(m.read(0xa405013a, 1) == 0x25, "Port Q outputs follow latch");
+        m.write(0xa405011a, 2, 0xffff);
+        expect(m.read(0xa405013a, 1) == 0x01, "Port Q input levels");
+        m.write(0xa405011a, 2, 0x55fa);
+        m.write(0xa405013a, 1, 0x3e);
+        expect(m.read(0xa405013a, 1) == 0x31, "Port Q mixed input/output modes");
+        m.write(0xa405011a, 2, 0x5555);
+        expect(m.read(0xa405013a, 1) == 0x3e, "Port Q latch survives direction change");
         auto unlock = [&] {
             m.write(0xa0000aaa, 2, 0xaa);
             m.write(0xa0000554, 2, 0x55);

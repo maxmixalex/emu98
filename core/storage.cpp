@@ -57,8 +57,9 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     return {std::move(copy), std::move(post_boot)};
 }
 NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
-    if (!identify_rom(copy->flash_image()).known_firmware() || copy->nor_status() || copy->sd() ||
-        copy->serial_attached() || !copy->storage_transfer_idle())
+    if (!identify_rom(copy->flash_image()).known_firmware() || copy->nor_status() ||
+        (copy->sd() && !copy->sd()->image().empty()) || copy->serial_attached() ||
+        !copy->storage_transfer_idle())
         throw Fault("Native file transfer requires a supported idle calculator and no attached "
                     "devices or breakpoints");
     if (!copy->usb() || copy->usb()->attached())
