@@ -34,7 +34,7 @@ void synthetic() {
     rejects([&] { (void)m.read(0xa44b0000, 2); });
     rejects([&] { m.enable_usb(); });
     rejects([&] { m.enable_serial(); });
-    rejects([&] { m.key("1"); });
+    rejects([&] { m.key("unknown"); });
     require(!m.storage_transfer_idle(), "Unqualified SH3 storage paths refused");
     m.write(0xffffff84, 2, 0x5afe);
     m.write(0xffffff84, 2, 0x1111);
@@ -46,8 +46,7 @@ void synthetic() {
     auto fork = session.fork();
     fork.run(256);
     require(fork.machine().read(0xffffff84, 1) == 0 &&
-                (fork.machine().read(0xffffff86, 1) & 8) != 0 &&
-                m.read(0xffffff84, 1) == 0xff,
+                (fork.machine().read(0xffffff86, 1) & 8) != 0 && m.read(0xffffff84, 1) == 0xff,
             "WDT overflow and independent snapshot timing");
     m.write(0xffffff86, 2, 0xa505);
     m.run(1024);
@@ -87,7 +86,7 @@ void synthetic() {
     m.write(0xa4000088, 2, 0x2002);
     auto conversion = session.fork();
     conversion.run(fx_sh3_boot.model_ips / 10000 + 1);
-    require(conversion.machine().read(0xa4000084, 2) == 0x7140 &&
+    require(conversion.machine().read(0xa4000084, 2) == 0x9000 &&
                 (conversion.machine().read(0xa4000088, 2) & 0xa000) == 0x8000 &&
                 (m.read(0xa4000088, 2) & 0xa000) == 0x2000,
             "SH3 ADC single conversion and snapshot independence");
@@ -104,13 +103,12 @@ void synthetic() {
     m.cpu.sleeping = true;
     const auto executed = m.cpu.cycles - m.cpu.idle;
     m.run(fx_sh3_boot.model_ips / 10000 + 10);
-    require(m.cpu.sleeping && m.cpu.interrupts == 0 &&
-                m.cpu.cycles - m.cpu.idle == executed,
+    require(m.cpu.sleeping && m.cpu.interrupts == 0 && m.cpu.cycles - m.cpu.idle == executed,
             "Masked SH3 interrupt does not wake CPU");
     sh4_set_sr(m.cpu, MD);
     m.run(2);
-    require(!m.cpu.sleeping && m.cpu.interrupts == 1 &&
-                m.read(0xa4000000, 4) == 0x980 && m.cpu.pc == m.cpu.vbr + 0x602,
+    require(!m.cpu.sleeping && m.cpu.interrupts == 1 && m.read(0xa4000000, 4) == 0x980 &&
+                m.cpu.pc == m.cpu.vbr + 0x602,
             "Unmasked SH3 ADC enters native interrupt vector");
     m.write(0xa4000088, 2, 0);
     require(m.read(0xa441001c, 2) == 0, "SH3 disconnected SCIF FIFO");
@@ -119,16 +117,94 @@ void synthetic() {
     require(empty_sd.machine().read(0xa455001c, 2) == m.read(0xa455001c, 2),
             "Absent SD controller survives snapshot");
     require(m.cold_restart()->cpu.pc == fx_sh3_boot.reset_pc, "Cold reset with absent SD");
+    // Selected rows of the SH3 GPIO matrix drive active-low Port A inputs.
+    m.write(0xa4000100, 2, 0xaaaa);
+    m.write(0xa4000102, 2, 0xaaaa);
+    m.write(0xa4000118, 2, 0xaaaa);
+    m.write(0xa4000122, 1, 0);
+    m.write(0xa4000138, 1, 0);
+    rejects([&] { m.key_matrix(0, 10, true); });
+    m.key("1", "down"); // column 2, bit 6 on standard matrix
+    m.key_matrix(2, 8, true);
+    require(m.read(0xa4000120, 1) == 0xff, "Undriven rows have no key signal");
+    m.write(0xa4000102, 2, 0xaa9a); // B2 output
+    require(m.read(0xa4000120, 1) == 0xbf, "B2 selects numeric key");
+    m.write(0xa4000118, 2, 0xaaa9); // M0 output
+    require(m.read(0xa4000120, 1) == 0xbb, "Multiple selected rows combine inputs");
+    m.write(0xa4000122, 1, 4);
+    require(m.read(0xa4000120, 1) == 0xfb, "High-driven row does not pull low");
+    m.key("", "release-all");
+    require(m.read(0xa4000120, 1) == 0xff, "Released inputs return high");
+
+    // Enter a sleeping context with the same GPIO configuration used by
+    // the native SH3 OFF routine. PINT must wake through the real vector.
+    m.write(0xa4000102, 2, 0xaaa9);
+    m.write(0xa4000118, 2, 0xaaaa);
+    m.write(0xa4000122, 1, 0);
+    m.write(0xa4000012, 2, 0); // active-low pins
+    m.write(0xa4000014, 2, 0xff);
+    m.write(0xa4000018, 2, 0x5000);
+    sh4_set_sr(m.cpu, MD | BL | IMASK);
+    m.cpu.sleeping = true;
+    const auto oldpc = m.cpu.pc;
+    const auto oldirq = m.cpu.interrupts;
+    auto keyboard = session.fork();
+    auto& k = keyboard.machine();
+    k.key("AC/ON", "down");
+    keyboard.run(10);
+    require(k.cpu.sleeping && k.cpu.interrupts == oldirq &&
+                k.read(0xa4000004, 1) == 0x80 && k.read(0xa4000004, 2) == 0x8000 &&
+                k.read(0xa4000004, 4) == 0x80000000u,
+            "PINT is level-pending while masked");
+    k.write(0xa4000004, 4, 0);
+    require(k.read(0xa4000004, 1) == 0x80, "IRR long clear preserves active level");
+    sh4_set_sr(k.cpu, MD | BL);
+    keyboard.run(1);
+    require(!k.cpu.sleeping && k.cpu.interrupts == oldirq + 1 &&
+                k.read(0xa4000000, 4) == 0x700 && k.cpu.pc == k.cpu.vbr + 0x600 &&
+                k.cpu.spc == oldpc && (k.cpu.ssr & BL) != 0,
+            "SH3 sleep accepts PINT even with BL set and preserves context");
+    require(m.cpu.sleeping && m.cpu.interrupts == oldirq && m.read(0xa4000120, 1) == 0xff,
+            "PINT and GPIO state are independent across forks");
+    k.key("", "release-all");
+    keyboard.run(1);
+    require(k.read(0xa4000004, 1) == 0, "PINT clears when level is released");
+    m.write(0xa4000014, 2, 0);
+    m.key("AC/ON", "tap");
+    m.run(fx_sh3_boot.model_ips / 2);
+    require(m.cpu.sleeping && m.read(0xa4000120, 1) == 0xff && m.cpu.interrupts == oldirq,
+            "Disabled PINT and sleeping key tap release");
+
+    // Offline USB control can initialize without pretending a host exists.
+    require(m.read(0xa4480018, 1) == 0x10 && m.read(0xa4480048, 1) == 7,
+            "SH3 USB register reset state");
+    m.write(0xa4480018, 1, 0);
+    m.write(0xa4480018, 1, 0xff);
+    require(m.read(0xa4480018, 1) == 0x10 && m.read(0xa448001c, 1) == 0,
+            "USB FIFO status cannot be cleared or invent host events");
+    m.write(0xa4480024, 1, 0x73);
+    m.write(0xa4480034, 1, 0xc8);
+    m.write(0xa4480040, 1, 4);
+    auto usb_config = session.fork();
+    require(usb_config.machine().read(0xa4480034, 1) == 0xc8 &&
+                usb_config.machine().read(0xa4480040, 1) == 4 &&
+                usb_config.machine().read(0xa4480028, 1) == 0,
+            "USB configuration survives snapshot, RX FIFO remains empty");
+    rejects([&] { m.write(0xa4480000, 2, 0); });
+    rejects([&] { m.write(0xa4480100, 4, 6); });
+    rejects([&] { m.write(0xa4480020, 1, 1); });
+    rejects([&] { m.write(0xa4480034, 1, 0x10); });
     std::cout << "SH3 synthetic reset/peripheral/independent snapshot checks passed\n";
 }
-void probe(const char* path, const char* name, std::string_view digest, u32 pc, bool sleeps) {
+void probe(const char* path, const char* name, std::string_view digest, u32 pc, bool classic_usb) {
     constexpr std::size_t archive_size = 0x250000;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file) && file.tellg() == std::streamoff(archive_size), "Expected archive prefix");
     std::vector<u8> image(archive_size);
     file.seekg(0);
     require(bool(file.read(reinterpret_cast<char*>(image.data()),
-                           static_cast<std::streamsize>(image.size()))), "Read archive prefix");
+                           static_cast<std::streamsize>(image.size()))),
+            "Read archive prefix");
     require(sha256(image) == digest, "Archive identity mismatch");
     u32 sum = 0, expected = 0;
     for (std::size_t i = 0x10000; i < 0x24fff8; ++i)
@@ -147,27 +223,24 @@ void probe(const char* path, const char* name, std::string_view digest, u32 pc, 
     } catch (const Fault& fault) {
         blocked = std::string_view(fault.what()) == "unimplemented SH3 MMIO write: a4480000";
     }
-    require(m.cpu.pc == pc && m.cpu.cycles > 5'300'000 && m.cpu.exceptions == 0 &&
+    require(m.cpu.cycles > 5'300'000 && m.cpu.exceptions == 0 &&
                 m.cpu.illegal == 0 && m.lcd_writes >= 2640,
             "Original OS reaches LCD and peripheral initialization");
-    if (sleeps) {
-        require(!blocked && m.cpu.sleeping && !m.lcd_display_enabled() &&
-                    m.read(0xffffff82, 1) == 0x80 && m.cpu.interrupts >= 1,
-                "Original OS enters LCD-off standby");
-        const auto executed = (m.cpu.cycles - m.cpu.idle);
-        m.run(fx_sh3_boot.model_ips * 2);
-        require(m.cpu.sleeping && (m.cpu.cycles - m.cpu.idle) == executed && !m.lcd_display_enabled(),
-                "Original SH3 standby remains asleep for two modeled seconds");
+    if (classic_usb) {
+        require(!blocked && !m.cpu.sleeping && m.lcd_display_enabled() &&
+                    m.cpu.cycles == 20'000'000 && m.lcd_writes >= 3672 &&
+                    m.cpu.interrupts >= 5 && m.cpu.pc >= pc && m.cpu.pc <= pc + 0x16,
+                "Original SH3 cold boot passes battery and USB byte initialization");
     } else {
-        require(blocked && !m.cpu.sleeping && m.cpu.cycles < 5'400'000,
-                "Original GII reaches scoped USB initialization blocker");
+        require(blocked && m.cpu.pc == pc && !m.cpu.sleeping && m.cpu.cycles < 5'400'000,
+                "Original GII reaches scoped wide USB initialization blocker");
     }
     require(std::ranges::equal(image, m.flash_image()), "Original flash unchanged");
     std::cout << name << " reset -> OS -> LCD, pc=0x" << std::hex << m.cpu.pc << std::dec
               << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
               << " irq=" << m.cpu.interrupts
-              << (sleeps ? " native standby; no wake/input yet\n"
-                         : " USB initialization blocker; no menu yet\n");
+              << (classic_usb ? " USB RTC wait; no menu yet\n"
+                              : " USB initialization blocker; no menu yet\n");
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -175,9 +248,15 @@ int main(int argc, char** argv) {
         if (argc == 1) {
             synthetic();
         } else if (argc == 4) {
-            probe(argv[1], "fx-9860G", "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", 0x8003b4fc, true);
-            probe(argv[2], "fx-9860GII", "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", 0x80068af6, false);
-            probe(argv[3], "fx-9860G Slim", "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", 0x80049ac4, true);
+            probe(argv[1], "fx-9860G",
+                  "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", 0x80065ffc,
+                  true);
+            probe(argv[2], "fx-9860GII",
+                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", 0x80068af6,
+                  false);
+            probe(argv[3], "fx-9860G Slim",
+                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", 0x80074a3c,
+                  true);
         } else
             throw Fault("Pass zero or three local SH3 archive prefixes");
     } catch (const std::exception& e) {

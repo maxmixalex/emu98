@@ -10,7 +10,9 @@
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr u64 scan_period = 30'000'000 / 33;
+constexpr u64 scan_period(const MachineProfile& profile) {
+    return profile.model_ips / 33;
+}
 constexpr u32 mask(unsigned n) {
     return n == 4 ? 0xffffffffu : (1u << (8 * n)) - 1;
 }
@@ -274,6 +276,8 @@ int Machine::irq_priority(u32 event, bool& masked) const {
         // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
         if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
             return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
+        if (event == 0x700)
+            return int((reg(0xa4000018) >> 12) & 15u);
         if (event == 0x980)
             return int(reg(0xa400001a) & 15u);
         if (event == 0xf00)
@@ -303,9 +307,7 @@ u32 Machine::key_data(unsigned w) const {
     return keys_[w] & m;
 }
 void Machine::key_matrix(unsigned row, unsigned col, bool down) {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("SH3 keyboard is not implemented");
-    if (row >= 8 || col >= 12)
+    if (row >= 8 || col >= (profile.architecture == CpuArchitecture::sh3 ? 10u : 12u))
         throw Fault("key outside matrix");
     auto& w = keys_[col / 2];
     u16 m = u16(1u << (row + 8 * (col % 2)));
@@ -318,8 +320,6 @@ void Machine::key_matrix(unsigned row, unsigned col, bool down) {
     dirty_ = true;
 }
 void Machine::key(std::string_view name, std::string_view action) {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("SH3 keyboard is not implemented");
     std::string k(name);
     for (auto& c : k)
         c = char(std::toupper(static_cast<unsigned char>(c)));
@@ -356,8 +356,8 @@ void Machine::key(std::string_view name, std::string_view action) {
         key_matrix(7 - (code & 15), code >> 4, true);
     } else if (action == "up") {
         auto j = key_down_at_.find(code);
-        if (j != key_down_at_.end() && cpu.cycles < j->second + 3 * scan_period)
-            key_release_at_[code] = j->second + 3 * scan_period;
+        if (j != key_down_at_.end() && cpu.cycles < j->second + 3 * scan_period(profile))
+            key_release_at_[code] = j->second + 3 * scan_period(profile);
         else
             key_matrix(7 - (code & 15), code >> 4, false);
         key_down_at_.erase(code);
@@ -368,7 +368,7 @@ void Machine::key(std::string_view name, std::string_view action) {
 void Machine::scan_keys() {
     if (cpu.cycles < scan_next_)
         return;
-    scan_next_ = cpu.cycles + scan_period;
+    scan_next_ = cpu.cycles + scan_period(profile);
     bool held = false;
     for (unsigned w = 0; w < 6; ++w)
         held |= key_data(w) != 0;
@@ -401,7 +401,7 @@ void Machine::drive_keys() {
         if (cpu.cycles >= tap_release_) {
             key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, false);
             tap_active_ = 0;
-            tap_next_ = cpu.cycles + 3 * scan_period;
+            tap_next_ = cpu.cycles + 3 * scan_period(profile);
         }
         return;
     }
@@ -409,7 +409,7 @@ void Machine::drive_keys() {
         tap_active_ = tap_queue_.front();
         tap_queue_.pop_front();
         key_matrix(7 - (tap_active_ & 15), tap_active_ >> 4, true);
-        tap_release_ = cpu.cycles + 3 * scan_period;
+        tap_release_ = cpu.cycles + 3 * scan_period(profile);
     }
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
@@ -901,9 +901,9 @@ void Machine::serial_disconnect() noexcept {
     }
 }
 bool Machine::storage_transfer_idle() const noexcept {
-    return profile.architecture == CpuArchitecture::sh4a && !deep_standby() &&
-           !has_breakpoint_ && cpu.sleeping && !tap_active_ && tap_queue_.empty() &&
-           key_down_at_.empty() && key_release_at_.empty() &&
+    return profile.architecture == CpuArchitecture::sh4a && !deep_standby() && !has_breakpoint_ &&
+           cpu.sleeping && !tap_active_ && tap_queue_.empty() && key_down_at_.empty() &&
+           key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
            !erase_reads_;
 }

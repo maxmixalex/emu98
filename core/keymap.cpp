@@ -16,7 +16,7 @@ constexpr KeyBinding bindings[] = {
     {"NEG", 0x14},   {"+", 0x24},      {"-", 0x25},     {"*", 0x34},     {"/", 0x35}};
 } // namespace
 std::span<const KeyBinding> key_bindings(std::string_view profile_id) {
-    if (profile_id != gii_sh4a.id)
+    if (profile_id != gii_sh4a.id && profile_id != fx_sh3_boot.id)
         throw Fault("Unsupported keyboard profile");
     return bindings;
 }

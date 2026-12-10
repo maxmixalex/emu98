@@ -48,19 +48,22 @@ int Machine::best_irq() {
             pending_[i].level = u32(pri);
         if (!masked && standby_wake_event(pending_[i].event) &&
             (best < 0 || pending_[i].level > pending_[best].level ||
-             (pending_[i].level == pending_[best].level && pending_[i].event > pending_[best].event)))
+             (pending_[i].level == pending_[best].level &&
+              pending_[i].event > pending_[best].event)))
             best = int(i);
         ++i;
     }
     return best;
 }
 bool Machine::accept_irq() {
-    if (pending_.empty() || (cpu.sr & BL))
+    const bool sh3_sleep = profile.architecture == CpuArchitecture::sh3 && cpu.sleeping;
+    if (pending_.empty() || ((cpu.sr & BL) && !sh3_sleep))
         return false;
     int i = best_irq();
     if (i < 0 || pending_[i].level <= ((cpu.sr & IMASK) >> 4))
         return false;
     const auto p = pending_[i];
+    cpu.sleeping = false;
     pending_.erase(pending_.begin() + i);
     cpu.ssr = cpu.sr;
     cpu.spc = cpu.pc;
@@ -88,9 +91,11 @@ void Machine::step() {
         ++cpu.cycles;
         ++cpu.idle;
         finish_nor();
-        const int irq = pending_.empty() ? -1 : best_irq();
-        if (irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
-                         (!(cpu.sr & BL) && pending_[irq].level > ((cpu.sr & IMASK) >> 4))))
+        if (profile.architecture == CpuArchitecture::sh3) {
+            // SH3 accepts an enabled interrupt in SLEEP/standby even with BL set.
+            // Enter the vector before leaving sleeping state, preserving SSR and SPC.
+            accept_irq();
+        } else if (!pending_.empty() && best_irq() >= 0)
             cpu.sleeping = false;
         return;
     }
@@ -113,7 +118,10 @@ void Machine::tick() {
         if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
             adc_sw_ = false;
             const auto control = reg(0xa4000088);
-            regs_[0xa4000080 + (control & 3u) * 2u] = 0x7140;
+            // Nominal healthy-battery sample (10-bit value 0x240).
+            // The classic CDHD firmware compares against 0x200 on wake.
+            // Physical voltage calibration remains pending.
+            regs_[0xa4000080 + (control & 3u) * 2u] = 0x9000;
             regs_[0xa4000088] = (control & ~0x2000u) | 0x8000u;
         }
         auto source = [&](u32 event, bool active) {
@@ -129,6 +137,7 @@ void Machine::tick() {
         }
         source(0xf00, (t.control & 3u) == 3u);
         source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
+        update_sh3_key_irq();
         return;
     }
     tick_timers();
@@ -175,7 +184,14 @@ u64 Machine::next_event() const {
             d = std::min(d, timer_next_);
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
-        return std::min(d, next_timer_event());
+        d = std::min(d, next_timer_event());
+        if (tap_active_)
+            d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
+        else if (!tap_queue_.empty())
+            d = std::min(d, tap_next_ ? tap_next_ - 1 : 0);
+        for (auto [k, t] : key_release_at_)
+            d = std::min(d, t);
+        return d;
     }
     u64 d = std::min(scan_next_, next_timer_event());
     if (timed_nor_)
@@ -215,9 +231,9 @@ void Machine::run(u64 n) {
         }
         auto stop = std::min(end, next_event());
         const auto irq = cpu.sleeping ? best_irq() : -1;
-        const bool wake = irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
-                                      (!(cpu.sr & BL) &&
-                                       pending_[irq].level > ((cpu.sr & IMASK) >> 4)));
+        const bool wake =
+            irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
+                         pending_[irq].level > ((cpu.sr & IMASK) >> 4));
         if (cpu.sleeping && !wake) {
             cpu.idle += stop - cpu.cycles;
             cpu.cycles = stop;

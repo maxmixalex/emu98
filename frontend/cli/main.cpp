@@ -109,9 +109,8 @@ void print_profiles(std::ostream& out) {
         out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
             << ",\"architecture\":"
             << json_string(profile.architecture == CpuArchitecture::sh3 ? "SH3" : "SH4A")
-            << ",\"flash_bytes\":" << profile.flash_bytes
-            << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips
-            << '}';
+            << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
+            << ",\"model_ips\":" << profile.model_ips << '}';
     }
     out << "]}\n";
 }

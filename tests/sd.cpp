@@ -62,10 +62,10 @@ void sparse_cards() {
         };
         cmd(55, 0);
         cmd(41, 0);
-        check((r(0xe) & 0xc000) == (high ? 0 : 0x8000), "SDSC/SDHC OCR negotiation");
+        check((r(0xe) & 0xc000u) == (high ? 0u : 0x8000u), "SDSC/SDHC OCR negotiation");
         cmd(55, 0);
         cmd(41, 0x40000000);
-        check((r(0xe) & 0xc000) == (high ? 0xc000 : 0x8000), "HCS/CCS negotiation");
+        check((r(0xe) & 0xc000u) == (high ? 0xc000u : 0x8000u), "HCS/CCS negotiation");
         cmd(9, 0x10000);
         const auto csd_structure = r(0x1a) >> 6;
         if (high) {

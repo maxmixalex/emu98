@@ -426,7 +426,7 @@ void sparse_media() {
     w(4, 0);
     w(6, 1);
     w(0, 7);
-    w(4, u16(sector));
+    w(4, u16(sector & 0xffffu));
     w(6, u16(sector >> 16));
     w(0x26, 512);
     w(0, 24);

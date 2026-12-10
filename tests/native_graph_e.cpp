@@ -75,8 +75,8 @@ void exam_keys(Machine& m) {
     m.run(3'000'000);
 }
 void graph35(const char* path) {
-    const auto image = load_archive(
-        path, "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
+    const auto image =
+        load_archive(path, "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
     Session session(std::make_unique<Machine>(image, false, NorProfile{}));
     auto& m = session.machine();
     require(m.board == BoardVariant::graph35e, "Graph35 board descriptor");
@@ -161,15 +161,16 @@ void graph35(const char* path) {
                 fork.cpu.cycles - fork.cpu.idle > off_executed && m.deep_standby(),
             "AC/ON wakes OFF independently of original session");
     check_firmware(fork, image);
-    std::cout << "Graph35 OFF: no instructions during 2-second steady interval; snapshot AC/ON wake passed\n";
+    std::cout << "Graph35 OFF: no instructions during 2-second steady interval; snapshot AC/ON "
+                 "wake passed\n";
     std::cout << "Graph35 power-off qualification: standby=" << standby
               << " unsolicited-display-wake=" << unexpected_wake << " off-pulse=" << off_pulse
               << " (diagnostic only)\n";
     check_firmware(m, image);
 }
 void graph75(const char* path) {
-    const auto image = load_archive(
-        path, "19169bad3759fad03f08c4e2fea0473b068d4010fe55c0e60ea4eee6932b47ab");
+    const auto image =
+        load_archive(path, "19169bad3759fad03f08c4e2fea0473b068d4010fe55c0e60ea4eee6932b47ab");
     Machine m(image, false, NorProfile{});
     require(m.board == BoardVariant::graph75e, "Graph75 board descriptor");
     m.enable_gpio_keys();
@@ -202,7 +203,8 @@ int main(int argc, char** argv) {
         require(argc == 3, "Usage: emu98-native-graph-e-tests graph35-prefix graph75-prefix");
         graph35(argv[1]);
         graph75(argv[2]);
-        std::cout << "Graph E scoped native regression passed; full power/exam support not qualified\n";
+        std::cout
+            << "Graph E scoped native regression passed; full power/exam support not qualified\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
