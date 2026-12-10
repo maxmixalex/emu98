@@ -66,6 +66,14 @@ jobs:
                   cpu.sleeping = false;
               }
           """)
+          s = s.replace("if (!masked && (best < 0", """
+                  if (cpu.sleeping && (reg(0xa4150020) & 0x20) && pending_[i].event == 0x560) {
+                      pending_.erase(pending_.begin() + i);
+                      if (best >= int(i)) --best;
+                      continue;
+                  }
+                  if (!masked && (best < 0
+          """.rstrip())
           p.write_text(s)
           PY
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF
@@ -148,7 +156,7 @@ jobs:
                       rom = Path(td) / "archive.bin"
                       rom.write_bytes(data.ljust(0x400000, b"\xff"))
                       print(name, "board descriptor", data[0x300:0x340].hex(), flush=True)
-                      modes = [(0, "10000")]
+                      modes = [(0, "10000"), (0, "2700000")]
                       for q, mode in modes:
                           stem = "evidence/"+name+"-q"+str(q)+"-"+mode
                           with open(stem+".txt", "w") as out, open(stem+".gpio", "w") as err:
