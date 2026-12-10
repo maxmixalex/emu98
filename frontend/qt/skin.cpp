@@ -538,8 +538,8 @@ Finish finish(Palette p) {
         return {"#008dad", "#d0d2d3", "#006079", "#008fae", "#006c89", "#087993",
                 "#c5c9ce", "#c2c6cc", "#a0a7ae", "#555ba3", "#c8a04c", "#c75229"};
     case Palette::navy:
-        return {"#282b4c", "#cccdd2", "#1c203c", "#303250", "#252b4c", "#f3f2e9",
-                "#b7b9be", "#b9bdc7", "#9da6b1", "#7885bb", "#c29c48", "#c4542f"};
+        return {"#191e35", "#d2d3d5", "#15182a", "#1b1f36", "#20253c", "#f0f0eb",
+                "#b6b8be", "#bdc1c7", "#9a9da8", "#8793c3", "#c5a044", "#c65031"};
     case Palette::entry_pink:
         return {"#ce387e", "#94184f", "#8c2455", "#d24484", "#6d5b60", "#e8e5dc",
                 "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
@@ -559,13 +559,13 @@ Finish finish(Palette p) {
         return {"#f0f0eb", "#287d91", "#c3c8c8", "#f0f0eb", "#32343b", "#33363e",
                 "#a5a5aa", "#9699a0", "#737981", "#5055a3", "#c29d3c", "#c2572b"};
     case Palette::classic:
-        return {"#23475e", "#101e2d", "#121c22", "#c5c7c5", "#19394c", "#1c394b",
-                "#afb0b4", "#b0b9c4", "#9da5b0", "#315c91", "#c6a04c", "#c65554"};
+        return {"#3b365b", "#201c38", "#25243e", "#c9c9cb", "#242136", "#252238",
+                "#aeb0b6", "#b9bbc4", "#8f93a0", "#666cac", "#c6a04c", "#c65554"};
     case Palette::classic_au:
-        return {"#424c5b", "#283240", "#252b31", "#d8d8d5", "#272e38", "#29313d",
+        return {"#55565b", "#303139", "#2d3031", "#e1dfd7", "#26282e", "#272b30",
                 "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
     case Palette::classic_sd:
-        return {"#d2d4d7", "#252c4d", "#222a48", "#cdd0d4", "#29334c", "#2d3750",
+        return {"#d5d6d8", "#23233e", "#22243d", "#b7b9bf", "#2c2c47", "#302d48",
                 "#a8abb3", "#aeb4c2", "#999da7", "#52549a", "#c2a04a", "#c75d72"};
     case Palette::slim:
         return {"#c9cbd0", "#323557", "#9299a2", "#c9ccd1", "#263044", "#242e44",
@@ -708,18 +708,31 @@ void reshape(SkinDefinition& s) {
         // The shoulders bulge around the LCD and the six F keys are tall,
         // narrow caps. The bottom edge is a continuation of the front mould.
         s.canvas = {320, 662};
-        s.display_bounds = {44, 65, 232, 132};
-        s.keypad_top = 235;
-        s.replay_bounds = {206, 299, 82, 70};
-        row(40, 250, 42, 29, 34, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        row(36, 307, 42, 35, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(36, 344, 42, 35, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(36, 380, 42, 35, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(36, 415, 42, 35, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(36, 455, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
-        row(36, 498, 50, 44, 30, {"4", "5", "6", "*", "/"});
-        row(36, 541, 50, 44, 30, {"1", "2", "3", "+", "-"});
-        row(36, 584, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
+        const bool narrow_glass = s.model == QStringLiteral("fx-7400GII") ||
+                                  s.model.startsWith(QStringLiteral("GRAPH 25"));
+        s.display_bounds = s.entry_navy   ? QRect(42, 61, 236, 122)
+                           : narrow_glass ? QRect(50, 72, 220, 119)
+                                          : QRect(44, 65, 232, 132);
+        s.keypad_top = s.entry_navy ? 216 : 235;
+        // The navy photo has a shorter display cap, near-straight lower
+        // side rails, a broader heel and a closer-spaced upper keyboard.
+        const int upper = s.entry_navy ? -20 : 0;
+        const int lower = s.entry_navy ? -14 : 0;
+        s.replay_bounds = {206, 299 + upper, 82, 70};
+        // Each soft cap follows the shallow arc of the display cover seam.
+        constexpr std::array<const char*, 6> soft{"F1", "F2", "F3", "F4", "F5", "F6"};
+        constexpr std::array arc{-4, 0, 2, 2, 0, -4};
+        for (int i = 0; i < 6; ++i)
+            position(soft[std::size_t(i)],
+                     {40 + i * 42, 250 + upper + arc[std::size_t(i)], 29, 34});
+        row(36, 307 + upper, 42, 35, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(36, 344 + upper, 42, 35, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(36, 380 + upper, 42, 35, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(36, 415 + upper, 42, 35, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(36, 455 + lower, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
+        row(36, 498 + lower, 50, 44, 30, {"4", "5", "6", "*", "/"});
+        row(36, 541 + lower, 50, 44, 30, {"1", "2", "3", "+", "-"});
+        row(36, 584 + lower, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
     }
     const auto pad = s.replay_bounds;
     const int middle = pad.x() + pad.width() / 2;
@@ -952,6 +965,7 @@ SkinDefinition load_skin(const QString& path) {
                 result.housing = variant.housing;
                 result.exam = result.display_marking == QStringLiteral("MODE EXAMEN");
                 result.exam_top = path == QStringLiteral("builtin:variant/graph35e-exam");
+                result.entry_navy = variant.palette == Palette::navy;
                 recolor(result, variant.palette);
                 reshape(result);
                 printed_legends(result);

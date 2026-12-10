@@ -81,7 +81,7 @@ They share a renderer only where the physical case family is shared:
 | Case family | Examples | Geometry |
 | --- | --- | --- |
 | GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
-| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, 232 × 132 glass |
+| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, model-specific 220 × 119, 232 × 132 or 236 × 122 glass |
 | First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 656 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 262 × 147 glass |
 | Slim | fx-9860G Slim | 400 × 542 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
 
@@ -91,7 +91,8 @@ layout (below). They are not photographic reproductions or measured CAD models.
 SH3 and SH4 designations distinguish the selection names; the same front may
 be shared across revisions. The Slim-only HELP and LIGHT caps are visual, not
 additional guest inputs, and exam-lamp artwork does not indicate a real exam
-mode. No manufacturer logo, photo, font file or firmware is bundled.
+mode. Built-in faceplates reserve blank brand areas for the future Emu98 logo.
+No manufacturer logo, photo, font file or firmware is bundled.
 
 Visual references (for review; these images are not distributed):
 
@@ -163,3 +164,27 @@ Additional frontal reference photographs (not included in the distribution):
 - [Open Slim frontal reference](https://republicpowen.weebly.com/blog/casio-fx-9860g-slim)
 - [Graph 25+E front](https://www.casio-education.fr/produits/graph-25e/)
 - [Graph 35+E front](https://www.cultura.com/p-calculatrice-graphique-casio-lycee-graph-35-e-mode-examen-4971850094197.html)
+
+### Independent finish and brand refinement
+
+The navy 9750GII front now has a shorter display cap, a wider rounded heel,
+a separate outer rail and a higher, curved soft-key bank. The 7400GII and
+Graph 25 family have a narrower glass surround. The original 9860G has
+a dark purple-blue base; the AU and SD use their own charcoal and light
+gray finishes. The existing GII and Slim geometry is retained. The rendered
+Emu98 wordmark has been removed from all built-in faceplate paths (including
+the legacy vector fallback); printed model and functional legends remain.
+
+### Exam indicator
+
+Graph 25+E, 35+E and 75+E have a physical exam LED. The lens is artwork only
+at present, and stays unlit. Exam mode must be entered and exited by the
+guest firmware. Do not derive a blinking lamp from the skin name, a host
+timer, or a guessed firmware flag. A future hardware observation should
+follow the validated board output and preserve its emulated-clock timing,
+including when the guest display is off. The Roadstar 2.05 ROM was tested
+using the native power-off and exam-entry key sequence; it did not enter
+the exam dialog in the current machine configuration. A verified exam-model
+ROM/board trace is required to establish the output mapping and regress the
+full sequence. See [Graph 75+E hardware announcement](https://www.casiopeia.net/forum/viewtopic.php?f=11&t=1703)
+and [Cahute hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html).

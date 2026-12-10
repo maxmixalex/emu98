@@ -130,7 +130,7 @@ void skin_test(CalculatorWindow& window) {
     // Keep the three reference front views as separate layouts, and never
     // silently turn them into a transformed copy of the GII LCD rectangle.
     require(entry.canvas == QSize(320, 662) && classic.canvas == QSize(326, 656) &&
-                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(44, 65, 232, 132) &&
+                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(42, 61, 236, 122) &&
                 classic.display_bounds == QRect(32, 66, 262, 147) &&
                 slim.display_bounds == QRect(70, 52, 264, 140) &&
                 key_for(entry, "F1").bounds.height() > key_for(entry, "F1").bounds.width() &&
@@ -141,7 +141,11 @@ void skin_test(CalculatorWindow& window) {
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
     const auto graph_exam = load_skin(QStringLiteral("builtin:variant/graph35e-exam"));
-    require(key_for(basic, "OPTN").shift_legend.isEmpty() &&
+    require(basic.display_bounds == QRect(50, 72, 220, 119) && entry.entry_navy &&
+                !basic.entry_navy && !school.entry_navy &&
+                key_for(entry, "F1").bounds.top() < key_for(entry, "F3").bounds.top() &&
+                key_for(entry, "F1").bounds.top() < key_for(basic, "F1").bounds.top() &&
+                key_for(basic, "OPTN").shift_legend.isEmpty() &&
                 key_for(basic, "2").shift_legend.isEmpty() &&
                 school.bottom_marking == QStringLiteral("SCHOOL PROPERTY") &&
                 school.side_rail != entry.side_rail && graph.exam && !graph.exam_top &&

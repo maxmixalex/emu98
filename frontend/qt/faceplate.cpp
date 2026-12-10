@@ -442,6 +442,40 @@ QPainterPath entry_outline() {
     p.closeSubpath();
     return p;
 }
+QPainterPath navy_outline(bool front) {
+    QPainterPath p;
+    if (front) {
+        p.moveTo(43, 9);
+        p.cubicTo(94, 6, 226, 6, 277, 9);
+        p.cubicTo(292, 10, 300, 20, 302, 39);
+        p.cubicTo(309, 84, 307, 158, 302, 201);
+        p.cubicTo(296, 235, 295, 268, 297, 320);
+        p.cubicTo(298, 406, 309, 525, 305, 588);
+        p.cubicTo(303, 630, 291, 644, 266, 648);
+        p.cubicTo(205, 654, 115, 654, 54, 648);
+        p.cubicTo(29, 644, 17, 630, 15, 588);
+        p.cubicTo(11, 525, 22, 406, 23, 320);
+        p.cubicTo(25, 268, 24, 235, 18, 201);
+        p.cubicTo(13, 158, 11, 84, 18, 39);
+        p.cubicTo(20, 20, 28, 10, 43, 9);
+    } else {
+        p.moveTo(41, 3);
+        p.cubicTo(94, 0, 226, 0, 279, 3);
+        p.cubicTo(298, 4, 306, 17, 311, 39);
+        p.cubicTo(319, 84, 315, 158, 310, 201);
+        p.cubicTo(304, 235, 303, 268, 305, 320);
+        p.cubicTo(306, 406, 320, 525, 315, 588);
+        p.cubicTo(313, 634, 299, 654, 270, 658);
+        p.cubicTo(205, 662, 115, 662, 50, 658);
+        p.cubicTo(21, 654, 7, 634, 5, 588);
+        p.cubicTo(0, 525, 14, 406, 15, 320);
+        p.cubicTo(17, 268, 16, 235, 10, 201);
+        p.cubicTo(5, 158, 1, 84, 9, 39);
+        p.cubicTo(14, 17, 22, 4, 41, 3);
+    }
+    p.closeSubpath();
+    return p;
+}
 QPainterPath entry_face() {
     // The thin wraparound rail is a real separate piece. It follows the
     // edge, becoming a little wider around the bottom radius.
@@ -462,7 +496,21 @@ QPainterPath entry_face() {
     p.closeSubpath();
     return p;
 }
-QPainterPath entry_display_cap() {
+QPainterPath entry_display_cap(bool navy) {
+    if (navy) {
+        QPainterPath cap;
+        cap.moveTo(44, 13);
+        cap.cubicTo(94, 9, 226, 9, 276, 13);
+        cap.cubicTo(294, 15, 299, 28, 302, 47);
+        cap.cubicTo(308, 92, 307, 154, 299, 185);
+        cap.quadTo(294, 205, 279, 208);
+        cap.cubicTo(226, 218, 94, 218, 41, 208);
+        cap.quadTo(26, 205, 21, 185);
+        cap.cubicTo(13, 154, 12, 92, 18, 47);
+        cap.cubicTo(21, 28, 26, 15, 44, 13);
+        cap.closeSubpath();
+        return cap;
+    }
     // Raised, same-colour display cover, with the characteristic seam
     // below USB POWER GRAPHIC. No GII inset runs through the keypad.
     QPainterPath p;
@@ -623,10 +671,10 @@ QColor case_print(const QColor& color) {
 void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& frame, bool classic) {
     const auto lcd = QRectF(s.display_bounds);
     QLinearGradient slope(frame.topLeft(), frame.bottomLeft());
-    slope.setColorAt(0, s.panel.darker(155));
-    slope.setColorAt(0.25, s.panel.darker(125));
-    slope.setColorAt(0.85, s.panel);
-    slope.setColorAt(1, s.panel.lighter(132));
+    slope.setColorAt(0, s.panel.darker(168));
+    slope.setColorAt(0.19, s.panel.darker(134));
+    slope.setColorAt(0.82, s.panel);
+    slope.setColorAt(1, s.panel.lighter(128));
     p.setPen(QPen(s.hood.darker(140), 0.8));
     p.setBrush(slope);
     p.drawRoundedRect(frame, classic ? 7 : 4, classic ? 7 : 4);
@@ -638,11 +686,13 @@ void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& fram
     p.drawLine(lcd.bottomLeft() + QPointF(-2, 4), lcd.bottomRight() + QPointF(2, 4));
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
-    paint_satin(p, entry_outline(), s.side_rail, s.edge);
-    paint_satin(p, entry_face(), s.shell, s.shell.darker(136));
+    const auto outline = s.entry_navy ? navy_outline(false) : entry_outline();
+    const auto face = s.entry_navy ? navy_outline(true) : entry_face();
+    paint_satin(p, outline, s.side_rail, s.edge);
+    paint_satin(p, face, s.shell, s.shell.darker(136));
     // Slim border along the perimeter only; no separate dark keypad panel.
     p.save();
-    p.setClipPath(entry_face());
+    p.setClipPath(face);
     QLinearGradient face_light(0, 230, 0, 655);
     face_light.setColorAt(0, QColor(0, 0, 0, 15));
     face_light.setColorAt(0.1, QColor(255, 255, 255, 6));
@@ -650,18 +700,18 @@ void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
     face_light.setColorAt(1, QColor(0, 0, 0, 33));
     p.fillRect(QRectF(0, 229, 320, 433), face_light);
     p.restore();
-    paint_satin(p, entry_display_cap(), s.hood, s.hood.darker(135));
-    draw_upright_glass(p, s, QRectF(34, 53, 252, 155), false);
+    paint_satin(p, entry_display_cap(s.entry_navy), s.hood, s.hood.darker(135));
+    const auto glass = QRectF(s.display_bounds);
+    draw_upright_glass(p, s, glass.adjusted(-10, -12, 10, 11), false);
     const auto ink = case_print(s.hood);
-    text_at(p, QRectF(46, 27, 98, 19), QStringLiteral("Emu98"), ink, 18,
-            Qt::AlignLeft | Qt::AlignVCenter, true);
     text_at(p, QRectF(151, s.exam_top ? 25 : 27, 123, 18), s.model, ink, 14,
             Qt::AlignRight | Qt::AlignVCenter, true, true, true);
     if (s.exam_top)
         text_at(p, QRectF(164, 43, 110, 9), s.display_marking, ink, 8,
                 Qt::AlignRight | Qt::AlignVCenter, true);
     else
-        text_at(p, QRectF(55, 210, 210, 16), s.display_marking, ink, 11, Qt::AlignCenter, true);
+        text_at(p, QRectF(55, s.entry_navy ? 193 : 210, 210, 16), s.display_marking, ink, 11,
+                Qt::AlignCenter, true);
     // Side grip ridges are the visible edge of the rear cover. Render as
     // short, low-contrast strokes in the rail, not an extra side panel.
     p.setPen(QPen(s.side_rail.darker(124), 0.65));
@@ -685,8 +735,6 @@ void draw_classic_housing(QPainter& p, const SkinDefinition& s) {
     paint_satin(p, classic_display_cap(), s.hood, s.hood.darker(128), true);
     draw_upright_glass(p, s, QRectF(19, 48, 288, 176), true);
     const auto ink = case_print(s.hood);
-    text_at(p, QRectF(45, 20, 110, 19), QStringLiteral("Emu98"), ink, 18,
-            Qt::AlignLeft | Qt::AlignVCenter, true);
     text_at(p, QRectF(156, 20, 133, 19), s.model, ink, 14, Qt::AlignRight | Qt::AlignVCenter, true,
             true, true);
     text_at(p, QRectF(30, 226, 266, 20), s.display_marking, ink, 12, Qt::AlignCenter, true, true);
@@ -753,8 +801,6 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
     p.drawRoundedRect(QRectF(385, 30, 5, 15), 2, 2);
     draw_lcd_pocket(p, s, QRectF(60, 44, 284, 156), 7, 4);
     const auto ink = case_print(s.hood);
-    text_at(p, QRectF(43, 25, 107, 17), QStringLiteral("Emu98"), ink, 17,
-            Qt::AlignLeft | Qt::AlignVCenter, true);
     text_at(p, QRectF(167, 25, 189, 17), s.display_marking, ink, 14,
             Qt::AlignRight | Qt::AlignVCenter, false, true);
     p.setBrush(s.hood.darker(111));
@@ -904,10 +950,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
         painter.setPen(QPen(skin_.edge, 1.4));
         painter.drawPath(outline);
         // No OEM raster assets or logo: the model designation is plain text.
-        text_at(painter, QRectF(35, 17, 110, 26), QStringLiteral("Emu98"), QColor(37, 40, 43), 19,
-                Qt::AlignLeft | Qt::AlignVCenter, true);
-        text_at(painter, QRectF(162, 17, 121, 26), QStringLiteral("fx-9860GII"), QColor(37, 40, 43),
-                14, Qt::AlignRight | Qt::AlignVCenter, true, true);
+        text_at(painter, QRectF(162, 17, 121, 26), skin_.model, QColor(37, 40, 43), 14,
+                Qt::AlignRight | Qt::AlignVCenter, true, true);
         QPainterPath panel;
         panel.moveTo(31, 51);
         panel.cubicTo(19, 51, 13, 60, 14, 81);
