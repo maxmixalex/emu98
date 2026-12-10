@@ -12,7 +12,8 @@ enum class StorageEdit : u8 {
     delete_empty_directory,
     delete_files,
     rename_file,
-    rename_directory
+    rename_directory,
+    optimize
 };
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.

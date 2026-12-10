@@ -2,14 +2,15 @@
 
 #include <fstream>
 #include <iostream>
+#include <string>
 
 using namespace emu98;
 using emu98::desktop::LcdGif;
 int main(int argc, char** argv) {
     try {
-        if (argc != 2)
+        if (argc != 2 && argc != 3)
             throw Fault("Output filename required");
-        LcdGif gif;
+        LcdGif gif(argc == 3 ? unsigned(std::stoul(argv[2])) : 1u);
         std::array<u8, 1024> lcd{};
         lcd[0] = 0x81;
         lcd.back() = 0x01;

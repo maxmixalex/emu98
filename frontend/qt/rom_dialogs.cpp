@@ -19,6 +19,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <chrono>
 #include <future>
 
 namespace emu98::desktop {
@@ -65,6 +67,41 @@ QPushButton* button(QWidget* parent, const QString& text) {
     auto* result = new QPushButton(text, parent);
     result->setAutoDefault(false);
     return result;
+}
+
+void cleanup_companion(QWidget* parent, UsbCaptureStatus& status) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(ui("Remove dump program"));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(label(&dialog, ui("Exit E98Dump and reconnect the same calculator in DataTrans mode on the same USB port.")));
+    auto* busy = new QProgressBar(&dialog);
+    busy->setRange(0, 0);
+    layout->addWidget(busy);
+    auto* cancel = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(cancel);
+    status.cancelled = false;
+    try {
+        auto task = std::async(std::launch::async, [&status] { return cleanup_usb_rom(status); });
+        QTimer poll;
+        poll.setInterval(100);
+        QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
+            if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                dialog.accept();
+        });
+        QObject::connect(cancel, &QDialogButtonBox::rejected, &dialog, [&] {
+            status.cancelled = true;
+            cancel->setEnabled(false);
+        });
+        poll.start();
+        dialog.exec();
+        poll.stop();
+        status.cancelled = true;
+        (void)task.get();
+        QMessageBox::information(parent, ui("ROM saved"), ui("The dump program is no longer on the calculator."));
+    } catch (const std::exception& error) {
+        QMessageBox::warning(parent, ui("ROM saved"),
+            ui("The ROM is saved. Dump program removal was not confirmed: %1").arg(QString::fromUtf8(error.what())));
+    }
 }
 
 struct AcquiredRom {
@@ -115,6 +152,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     progress->setObjectName(QStringLiteral("rom-capture-progress"));
     progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
     progress->setValue(0);
+    progress->setFormat(QStringLiteral("%v / %m B (%p%)"));
     layout->addWidget(progress);
     layout->addStretch(1);
     auto* footer = new QHBoxLayout;
@@ -159,6 +197,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         usb_status.cancelled = false;
         usb_status.phase = UsbCapturePhase::waiting;
         usb_status.bytes = 0;
+        usb_status.total = 0;
         progress->setRange(0, 0);
         native->hide();
         status->setText(ui("Waiting for calculator…"));
@@ -178,10 +217,11 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
         using namespace std::chrono_literals;
         const auto phase = usb_status.phase.load();
-        if (phase == UsbCapturePhase::receiving) {
-            progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
-            progress->setValue(int(usb_status.bytes.load()));
-        }
+        const auto total = usb_status.total.load();
+        const auto done = usb_status.bytes.load();
+        progress->setRange(0, int(total));
+        if (total)
+            progress->setValue(int((std::min)(done, total)));
         if (!usb_status.cancelled) {
             switch (phase) {
             case UsbCapturePhase::waiting:
@@ -237,6 +277,14 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         try {
             write_new(path, captured->image);
             result = AcquiredRom{QFileInfo(path).absoluteFilePath(), std::move(captured->image)};
+            // Saving is independent of the optional cleanup transaction.
+            // A failed cleanup must never invalidate the saved backup.
+            if (!usb_status.verified_companion.empty() &&
+                QMessageBox::question(&dialog, ui("ROM saved"),
+                    ui("Remove E98DUMP.G1A from the calculator?"),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+                cleanup_companion(&dialog, usb_status);
+            }
             dialog.accept();
         } catch (const std::exception& error) {
             status->setText(QString::fromUtf8(error.what()));

@@ -10,8 +10,13 @@ enum class UsbCapturePhase : u8 { waiting, checking, installing, verifying, laun
 struct UsbCaptureStatus {
     std::atomic<bool> cancelled{false};
     std::atomic<UsbCapturePhase> phase{UsbCapturePhase::waiting};
-    std::atomic<std::size_t> bytes{0};
+    std::atomic<std::size_t> bytes{0}, total{0};
+    // Written only by the worker; read only after future.get(). Cleanup is
+    // restricted to the original port and the exact verified program bytes.
+    u8 bus = 0;
+    std::vector<u8> ports, verified_companion;
 };
 bool host_usb_available() noexcept;
 RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> companion = {});
+bool cleanup_usb_rom(UsbCaptureStatus& status);
 } // namespace emu98::desktop

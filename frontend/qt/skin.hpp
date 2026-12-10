@@ -27,7 +27,7 @@ struct SkinDefinition {
     std::vector<SkinGroup> groups;
     bool physical = false;
     bool refined = false;
-    QString model;
+    QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
     QRect display_bounds{26, 77, 268, 134};
     int keypad_top = 230;

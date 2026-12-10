@@ -1,4 +1,6 @@
 #include "native_storage.hpp"
+#include "emu98/snapshot.hpp"
+#include "emu98/g1a.hpp"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -14,11 +16,7 @@ bool valid_name(const std::string& n) {
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
             return false;
     }
-    auto ext = n.substr(dot);
-    return ext == ".G1A" || ext == ".G1L" || ext == ".G1N";
-}
-u32 be32(std::span<const u8> b, std::size_t i) {
-    return u32(b[i]) << 24 | u32(b[i + 1]) << 16 | u32(b[i + 2]) << 8 | b[i + 3];
+    return detail::valid_storage_component(std::string_view(n).substr(dot + 1), 3);
 }
 void check_storage_machine(const Machine& copy) {
     const auto nor = copy.nor_status();
@@ -76,8 +74,18 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
         // communication menu, it instead expects RECV (F2). No OS memory is patched.
         // These key actions are confined to the disposable running-state fork;
         // an unsuccessful enumeration never touches the original session.
-        copy->key(copy->lcd == screen ? "F2" : "F1");
+        const bool unchanged = copy->lcd == screen;
+        // A cursor blink or an animation can change the screen without opening
+        // the cable dialog. Retry the other native action on the exact pre-key
+        // fork, never on a guest already altered by the failed action.
+        const auto checkpoint = SnapshotCodec::save(*copy, before);
+        copy->key(unchanged ? "F2" : "F1");
         copy->run(12'000'000);
+        if (!copy->usb()->ready()) {
+            copy = SnapshotCodec::load(checkpoint, before);
+            copy->key(unchanged ? "F1" : "F2");
+            copy->run(12'000'000);
+        }
     }
     copy->usb_host().enumerate();
     check_storage_machine(*copy);
@@ -176,20 +184,13 @@ void validate_storage_import(std::span<const StorageFile> files, std::string_vie
     if (files.empty() || files.size() > 16)
         throw Fault("native import accepts 1..16 files");
     std::set<std::string> seen;
-    constexpr std::array<u8, 14> magic = {'U', 'S',  'B', 'P',  'o', 'w',  'e',
-                                          'r', 0xf3, 0,   0x10, 0,   0x10, 0};
     for (const auto& f : files) {
         auto n = uppercase_storage_name(f.name);
         if (!valid_name(n) || !seen.insert(n).second || f.data.empty() ||
             f.data.size() > (n.ends_with(".G1A") ? max_g1a_size : 128 * 1024))
             throw Fault("invalid/duplicate native storage file: " + f.name);
-        if (n.ends_with(".G1A")) {
-            if (f.data.size() < 0x310 || (be32(f.data, 0x10) ^ 0xffffffffu) != f.data.size())
-                throw Fault("invalid G1A size");
-            for (unsigned i = 0; i < magic.size(); ++i)
-                if (u8(~f.data[i]) != magic[i])
-                    throw Fault("invalid G1A signature");
-        }
+        if (n.ends_with(".G1A"))
+            (void)inspect_g1a(f.data);
     }
 }
 } // namespace detail

@@ -299,7 +299,7 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
     painter.setBrush(QColor(skin.lcd_frame));
     painter.setPen(QPen(skin.panel.darker(170), 0.9));
     painter.drawRoundedRect(QRectF(refined_lcd).adjusted(-2, -2, 2, 2), 2, 2);
-    text_at(painter, QRectF(70, 222, 180, 14), QStringLiteral("USB POWER GRAPHIC 2"),
+    text_at(painter, QRectF(70, 222, 180, 14), skin.display_marking,
             skin.panel_ink, 8, Qt::AlignCenter, false, true);
 
     const QRectF pad(refined_replay);
@@ -445,7 +445,7 @@ void Faceplate::paintEvent(QPaintEvent*) {
         painter.setBrush(QColor(skin_.lcd_frame));
         painter.setPen(QPen(skin_.panel.darker(170), 1.5));
         painter.drawRoundedRect(QRectF(face_lcd).adjusted(-5, -6, 5, 6), 4, 4);
-        text_at(painter, QRectF(30, 218, 260, 17), QStringLiteral("USB POWER GRAPHIC 2"),
+        text_at(painter, QRectF(30, 218, 260, 17), skin_.display_marking,
                 skin_.panel_ink, 10, Qt::AlignCenter, true, true);
         const QRectF pad(face_replay);
         QLinearGradient replay(pad.topLeft(), pad.bottomRight());

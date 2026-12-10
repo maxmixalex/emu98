@@ -13,12 +13,19 @@ namespace emu98::desktop {
 class LcdGif {
   public:
     static constexpr unsigned frame_limit = 3000;
-    LcdGif()
+    explicit LcdGif(unsigned scale = 1)
         : bytes_{'G', 'I', 'F', '8', '9', 'a', 128, 0,   64,  0,   0x70, 0, 0, 0x21, 0xff, 11,
-                 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',  3, 1, 0,    0,    0} {}
+                 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',  3, 1, 0,    0,    0}, scale_(scale) {
+        if (scale_ < 1 || scale_ > 4)
+            throw Fault("Invalid GIF scale");
+        bytes_[6] = u8(128u * scale_);
+        bytes_[7] = u8(128u * scale_ >> 8);
+        bytes_[8] = u8(64u * scale_);
+        bytes_[9] = u8(64u * scale_ >> 8);
+    }
 
     void append(std::span<const u8, 1024> lcd, u32 foreground, u32 background, u16 delay) {
-        if (frames_ >= frame_limit || delay == 0)
+        if (frames_ >= frame_limit || delay == 0 || bytes_.size() >= 64u * 1024u * 1024u)
             throw Fault("Invalid GIF frame count or delay");
         // Coalesce identical frames. The GCE delay is in centiseconds.
         if (frames_ && foreground == foreground_ && background == background_ &&
@@ -34,12 +41,12 @@ class LcdGif {
         }
         bytes_.insert(bytes_.end(), {0x21, 0xf9, 4, 4, u8(delay), u8(delay >> 8), 0, 0});
         delay_offset_ = bytes_.size() - 4;
-        bytes_.insert(bytes_.end(), {0x2c, 0, 0, 0, 0, 128, 0, 64, 0, 0x80});
+        bytes_.insert(bytes_.end(), {0x2c, 0, 0, 0, 0, bytes_[6], bytes_[7], bytes_[8], bytes_[9], 0x80});
         for (const auto color : {background, foreground})
             bytes_.insert(bytes_.end(), {u8(color >> 16), u8(color >> 8), u8(color)});
         bytes_.push_back(2);
         std::vector<u8> codes;
-        codes.reserve(4610);
+        codes.reserve(4610u * scale_ * scale_);
         unsigned accumulator = 0, used = 0;
         const auto emit_code = [&](unsigned code) {
             accumulator |= code << used;
@@ -50,11 +57,15 @@ class LcdGif {
                 used -= 8;
             }
         };
-        for (const auto byte : lcd) {
-            for (int bit = 7; bit >= 1; bit -= 2) {
+        for (unsigned y = 0; y < 64u * scale_; ++y) {
+            const auto pixel = [&](unsigned x) {
+                const auto source = x / scale_;
+                return (lcd[(y / scale_) * 16 + source / 8] >> (7u - source % 8u)) & 1u;
+            };
+            for (unsigned x = 0; x < 128u * scale_; x += 2) {
                 emit_code(4);
-                emit_code((byte >> bit) & 1u);
-                emit_code((byte >> (bit - 1)) & 1u);
+                emit_code(pixel(x));
+                emit_code(pixel(x + 1));
             }
         }
         emit_code(5);
@@ -86,6 +97,6 @@ class LcdGif {
     std::array<u8, 1024> previous_{};
     std::size_t delay_offset_ = 0;
     u32 foreground_ = 0, background_ = 0;
-    unsigned frames_ = 0;
+    unsigned frames_ = 0, scale_ = 1;
 };
 } // namespace emu98::desktop

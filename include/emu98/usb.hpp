@@ -75,14 +75,23 @@ class Protocol7Host {
     void mkdir(const std::string& name);
     void remove_file(const std::string& path);
     void remove_empty_directory(const std::string& name);
-    void put(const std::string& name, std::span<const std::uint8_t> data);
-    std::vector<std::uint8_t> get(const std::string& name);
+    using TransferProgress = std::function<void(std::size_t, std::size_t)>;
+    void put(const std::string& name, std::span<const std::uint8_t> data,
+             const TransferProgress& progress = {});
+    std::vector<std::uint8_t> get(const std::string& name,
+                                  const TransferProgress& progress = {});
     std::vector<UsbEntry> list();
     std::uint32_t free_bytes();
+    void optimize_storage();
     // Upload or reuse the bundled add-in, after identifying a supported 4 MiB SH4 GII.
     // Never overwrite a different existing file or enter the firmware updater.
     void prepare_rom_dumper(std::span<const std::uint8_t> addin,
-                            const std::function<void(RomDumperStage)>& observe = {});
+                            const std::function<void(RomDumperStage)>& observe = {},
+                            const TransferProgress& progress = {});
+    // Delete only the exact companion on a verified supported DataTrans device.
+    // The caller must obtain explicit consent after saving the ROM.
+    bool remove_rom_dumper(std::span<const std::uint8_t> addin);
+
 
   protected:
     virtual bool active() const = 0;
@@ -92,6 +101,7 @@ class Protocol7Host {
     std::vector<std::uint8_t> frame(unsigned poll = 10000);
     void expect(std::uint8_t kind, std::uint8_t sub = 0);
     void require_active();
+    void require_rom_dumper_device();
 };
 
 class UsbHost final : public Protocol7Host {

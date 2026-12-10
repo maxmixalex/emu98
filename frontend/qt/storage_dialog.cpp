@@ -10,6 +10,16 @@
 #include <QItemSelectionModel>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
+#include <QStringDecoder>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <iconv.h>
+#endif
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -23,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 #include <utility>
@@ -44,7 +55,8 @@ bool filter_item(QTreeWidgetItem& item, const QString& query) {
         if (filter_item(*item.child(i), query))
             child_matches = true;
     const bool matches = !item.parent() || query.isEmpty() || child_matches ||
-                         item.data(0, path_role).toString().contains(query, Qt::CaseInsensitive);
+                         item.data(0, path_role).toString().contains(query, Qt::CaseInsensitive) ||
+                         item.text(0).contains(query, Qt::CaseInsensitive);
     item.setHidden(!matches);
     if (!query.isEmpty() && child_matches)
         item.setExpanded(true);
@@ -66,13 +78,75 @@ bool filename_component(std::string_view name) {
     return dot != std::string_view::npos && component(name.substr(0, dot), 8) &&
            component(name.substr(dot + 1), 3);
 }
-bool exportable(const UsbEntry& entry) {
+QString display_size(u64 bytes, int style) {
+    const auto locale = QLocale();
+    if (style == 2)
+        return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
+    return locale.formattedDataSize(qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat
+                                                                : QLocale::DataSizeIecFormat);
+}
+QString display_name(std::string_view name, int encoding) {
+    const auto escaped = QByteArray(name.data(), qsizetype(name.size()));
+    if (encoding == 3 || !escaped.contains('%'))
+        return QString::fromLatin1(escaped);
+    const auto raw = QByteArray::fromPercentEncoding(escaped);
+    if (encoding == 0) {
+        QStringDecoder utf8(QStringDecoder::Utf8);
+        const QString decoded = utf8(raw);
+        if (!utf8.hasError())
+            return decoded;
+    }
+    // Auto uses GB18030 for legacy Chinese firmwares; users can explicitly
+    // choose Shift-JIS or escaped bytes. Never use decoded names on the wire.
+    const bool japanese = encoding == 2;
+#ifdef Q_OS_WIN
+    const UINT page = japanese ? 932u : 54936u;
+    const auto size = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, raw.constData(),
+                                          int(raw.size()), nullptr, 0);
+    if (size > 0) {
+        std::wstring wide(std::size_t(size), L'\0');
+        if (MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, raw.constData(), int(raw.size()),
+                                wide.data(), size) == size)
+            return QString::fromStdWString(wide);
+    }
+#else
+    iconv_t converter = iconv_open("UTF-8", japanese ? "SHIFT-JIS" : "GB18030");
+    if (converter != reinterpret_cast<iconv_t>(-1)) {
+        auto input = raw;
+        char* in = input.data();
+        std::size_t left = std::size_t(input.size());
+        std::array<char, 128> buffer{};
+        char* out = buffer.data();
+        std::size_t space = buffer.size();
+        const auto result = iconv(converter, &in, &left, &out, &space);
+        iconv_close(converter);
+        if (result != std::size_t(-1) && !left)
+            return QString::fromUtf8(buffer.data(), qsizetype(buffer.size() - space));
+    }
+#endif
+    return QString::fromLatin1(escaped);
+}
+// Writes still use the validated ASCII 8.3 subset.
+bool editable_file(const UsbEntry& entry) {
     const auto dot = entry.name.find('.');
     return entry.size > 0 && entry.size <= 768 * 1024 &&
            (entry.directory.empty() || component(entry.directory, 8)) &&
            filename_component(entry.name) &&
            host_component(std::string_view(entry.name).substr(0, dot)) &&
            host_component(entry.directory);
+}
+bool exportable(const UsbEntry& entry) {
+    // The protocol core validates canonical raw names and the exact catalog.
+    // Host paths retain safe escaped bytes for reversible batch exports.
+    const auto safe = [](const std::string& component_name) {
+        return component_name != "." && component_name != ".." &&
+               component_name.find_first_of("/\\:*?\"<>|") == std::string::npos &&
+               (component_name.empty() || (component_name.back() != '.' && component_name.back() != ' ')) &&
+               host_component(QByteArray(component_name.data(), qsizetype(component_name.size()))
+                                  .toUpper().toStdString().substr(0, component_name.find('.')));
+    };
+    return !entry.name.empty() && entry.size > 0 && entry.size <= 768 * 1024 &&
+           safe(entry.directory) && safe(entry.name);
 }
 void write_new_file(const QString& path, std::span<const u8> bytes) {
     QFile file(path);
@@ -106,7 +180,8 @@ std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t en
     return rows;
 }
 
-void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries) {
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
+                         int size_style, int filename_encoding) {
     auto* root = new QTreeWidgetItem(&tree, {ui("Storage memory")});
     root->setIcon(0, tree.style()->standardIcon(QStyle::SP_DriveHDIcon));
     root->setData(0, path_role, QStringLiteral("/"));
@@ -120,7 +195,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries) {
             path += QLatin1Char('/') + part;
             auto& folder = folders[path];
             if (!folder) {
-                folder = new QTreeWidgetItem(parent, {part});
+                folder = new QTreeWidgetItem(parent, {display_name(part.toStdString(), filename_encoding)});
+                folder->setToolTip(0, part);
                 folder->setIcon(0, tree.style()->standardIcon(QStyle::SP_DirIcon));
                 folder->setData(0, path_role, path);
             }
@@ -129,7 +205,9 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries) {
         if (entry.name.empty())
             continue;
         auto* item = new QTreeWidgetItem(
-            parent, {QString::fromStdString(entry.name), QString::number(entry.size)});
+            parent, {display_name(entry.name, filename_encoding), display_size(entry.size, size_style)});
+        item->setToolTip(0, QString::fromStdString(entry.name));
+        item->setToolTip(1, QString::number(entry.size) + QStringLiteral(" B"));
         item->setData(0, Qt::UserRole, qulonglong(i));
         item->setData(0, path_role, path + QLatin1Char('/') + QString::fromStdString(entry.name));
         item->setIcon(0, tree.style()->standardIcon(QStyle::SP_FileIcon));
@@ -150,7 +228,7 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
         const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
         if (ok && index < entries.size()) {
             const auto& entry = entries[std::size_t(index)];
-            if (!exportable(entry))
+            if (!editable_file(entry))
                 return std::nullopt;
             result.paths.push_back(entry.directory.empty() ? entry.name
                                                            : entry.directory + "/" + entry.name);
@@ -203,7 +281,7 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
     const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
     if (ok && index < entries.size()) {
         const auto& entry = entries[std::size_t(index)];
-        if (!exportable(entry))
+        if (!editable_file(entry))
             return std::nullopt;
         return StorageSelection{
             StorageEdit::rename_file,
@@ -253,6 +331,13 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     menu->addAction(mkdir_);
     menu->addAction(rename_);
     menu->addAction(delete_);
+    menu->addSeparator();
+    optimize_ = caption(new QAction(menu), "Optimize storage…");
+    optimize_->setObjectName(QStringLiteral("storage-optimize"));
+    menu->addAction(optimize_);
+    connect(optimize_, &QAction::triggered, this, [this] {
+        start_edit({StorageEdit::optimize, {}});
+    });
     manage_->setMenu(menu);
     bar->addWidget(manage_);
     bar->addStretch();
@@ -268,12 +353,31 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    tree_->addAction(mkdir_);
-    tree_->addAction(rename_);
-    tree_->addAction(delete_);
-    tree_->setContextMenuPolicy(Qt::ActionsContextMenu);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        if (auto* item = tree_->itemAt(pos); item && !item->isSelected()) {
+            tree_->clearSelection();
+            tree_->setCurrentItem(item);
+        }
+        QMenu context(tree_);
+        if (import_->isEnabled())
+            context.addAction(import_->text(), import_, &QPushButton::click);
+        if (export_->isEnabled())
+            context.addAction(export_->text(), export_, &QPushButton::click);
+        context.addSeparator();
+        context.addAction(mkdir_);
+        context.addAction(rename_);
+        context.addAction(delete_);
+        context.exec(tree_->viewport()->mapToGlobal(pos));
+    });
     tree_->setAlternatingRowColors(true);
     layout->addWidget(tree_, 1);
+    capacity_label_ = new QLabel(this);
+    capacity_label_->setObjectName(QStringLiteral("storage-capacity"));
+    capacity_label_->setWordWrap(true);
+    capacity_label_->setTextFormat(Qt::PlainText);
+    layout->addWidget(capacity_label_);
+    capacity_label_->hide();
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("storage-status"));
     status_->setWordWrap(true);
@@ -298,16 +402,39 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
 
 void StoragePanel::retranslate() {
     retranslate_children(this);
-    tree_->setHeaderLabels({ui("Name"), ui("Bytes")});
+    tree_->setHeaderLabels({ui("Name"), ui("Size")});
     if (tree_->topLevelItemCount())
         tree_->topLevelItem(0)->setText(0, ui("Storage memory"));
     if (!busy() && !catalog_valid_ && entries_.empty())
         status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
     else if (catalog_valid_ && !busy())
-        status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+        update_capacity();
     update_controls();
 }
 
+void StoragePanel::set_display_options(int size_style, int filename_encoding) {
+    size_style_ = std::clamp(size_style, 0, 2);
+    filename_encoding_ = std::clamp(filename_encoding, 0, 3);
+    if (catalog_valid_ && !busy()) {
+        populate();
+        update_capacity();
+    }
+}
+void StoragePanel::update_capacity() {
+    // Protocol 7 reports free bytes but not total usable bytes. The known GII
+    // storage area is nominally 1.5 MiB; file payload and allocation overhead
+    // are distinct. Never report free + logical file sizes as exact capacity.
+    constexpr u64 nominal = 1536u * 1024u;
+    u64 payload = 0;
+    for (const auto& entry : entries_)
+        if (!entry.name.empty())
+            payload += entry.size;
+    capacity_label_->setText(ui("File data: %1 | Free: %2 | Nominal capacity: %3")
+        .arg(display_size(payload, size_style_), display_size(capacity_, size_style_),
+             display_size(nominal, size_style_)));
+    capacity_label_->setToolTip(ui("File bytes exclude filesystem overhead. Free bytes are reported by the calculator."));
+    capacity_label_->show();
+}
 void StoragePanel::set_loaded(bool loaded) {
     loaded_ = loaded;
     if (!loaded_)
@@ -329,6 +456,7 @@ void StoragePanel::invalidate() {
     if (busy())
         return;
     catalog_valid_ = false;
+    capacity_label_->hide();
     entries_.clear();
     tree_->clear();
     filter_->clear();
@@ -380,6 +508,7 @@ void StoragePanel::update_controls() {
     const bool editable = available && catalog_valid_ && import_allowed_;
     manage_->setEnabled(editable);
     mkdir_->setEnabled(editable);
+    optimize_->setEnabled(editable);
     delete_->setEnabled(editable && storage_delete_selection(*tree_, entries_).has_value());
     rename_->setEnabled(editable && storage_rename_selection(*tree_, entries_).has_value());
 }
@@ -501,8 +630,11 @@ void StoragePanel::start_edit(StorageSelection selection) {
     const bool creating = selection.edit == StorageEdit::create_directory;
     const bool renaming = selection.edit == StorageEdit::rename_file ||
                           selection.edit == StorageEdit::rename_directory;
-    const auto title = creating ? ui("New folder…") : renaming ? ui("Rename…") : ui("Delete…");
-    const auto question = creating   ? ui("Create this folder?")
+    const bool optimizing = selection.edit == StorageEdit::optimize;
+    const auto title = optimizing ? ui("Optimize storage…") : creating ? ui("New folder…")
+                                   : renaming ? ui("Rename…") : ui("Delete…");
+    const auto question = optimizing ? ui("Optimize storage using the original OS? All files will be verified before committing.")
+                          : creating ? ui("Create this folder?")
                           : renaming ? ui("Rename this item (including folder contents)?")
                                      : ui("Delete these items?");
     QMessageBox confirm(QMessageBox::Question, title, question,
@@ -541,7 +673,7 @@ void StoragePanel::populate() {
         if ((*it)->isExpanded())
             expanded.insert((*it)->data(0, path_role).toString());
     tree_->clear();
-    render_storage_tree(*tree_, entries_);
+    render_storage_tree(*tree_, entries_, size_style_, filename_encoding_);
     for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
         const auto path = (*it)->data(0, path_role).toString();
         if (expanded.contains(path))
@@ -573,7 +705,8 @@ void StoragePanel::poll() {
             capacity_ = catalog.free_bytes;
             catalog_valid_ = true;
             populate();
-            status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+            status_->clear();
+            update_capacity();
         }
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*edit_task_);
@@ -584,7 +717,8 @@ void StoragePanel::poll() {
             catalog_valid_ = true;
             populate();
             on_mutated_();
-            status_->setText(ui("Free: %1 KiB").arg(capacity_ / 1024.0, 0, 'f', 1));
+            status_->clear();
+            update_capacity();
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*export_task_);
@@ -615,6 +749,7 @@ void StoragePanel::poll() {
         }
     } catch (const std::exception& e) {
         if (!catalog_valid_) {
+            capacity_label_->hide();
             entries_.clear();
             tree_->clear();
         }

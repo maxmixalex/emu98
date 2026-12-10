@@ -117,6 +117,25 @@ UsbEntry metadata(std::span<const u8> b) {
         throw Fault("unexpected Protocol 7 metadata");
     return {escaped(b.subspan(24, d)), escaped(b.subspan(24 + d, n)), parsehex(b.subspan(4, 8))};
 }
+// The catalog's escaped form is an opaque, reversible byte identity, not a host path.
+std::string read_component(std::string_view encoded, std::size_t limit) {
+    std::string raw;
+    for (std::size_t i = 0; i < encoded.size(); ++i) {
+        u8 byte = u8(encoded[i]);
+        if (byte == '%') {
+            if (i + 2 >= encoded.size())
+                throw Fault("Invalid escaped guest filename");
+            byte = u8(parsehex({reinterpret_cast<const u8*>(encoded.data() + i + 1), 2}));
+            i += 2;
+        }
+        if (byte < 32 || byte == 127 || byte == '/' || byte == '\\' || byte == ':')
+            throw Fault("Unsafe guest filename component");
+        raw.push_back(char(byte));
+    }
+    if (raw.size() > limit || raw == "." || raw == ".." || escaped(view(raw)) != encoded)
+        throw Fault("Invalid guest filename component");
+    return raw;
+}
 void type(std::span<const u8> b, u8 kind, u8 sub) {
     if (b.size() < 6 || b[0] != kind || parsehex(b.subspan(1, 2)) != sub)
         throw Fault("unexpected Protocol 7 type/subtype");
@@ -187,7 +206,8 @@ void UsbHost::send(std::span<const u8> b, unsigned delay) {
     }
 }
 std::vector<u8> UsbHost::packet(unsigned poll) {
-    for (unsigned left = 0; left < 80'000'000; left += poll) {
+    const unsigned budget = poll == 1'000'000 ? 900'000'000 : 80'000'000;
+    for (unsigned left = 0; left < budget; left += poll) {
         try {
             auto b = u_.take_in(3);
             if (!b.empty())
@@ -283,7 +303,8 @@ void Protocol7Host::remove_file(const std::string& path) {
         throw;
     }
 }
-void Protocol7Host::put(const std::string& path, std::span<const u8> data) {
+void Protocol7Host::put(const std::string& path, std::span<const u8> data,
+                        const TransferProgress& progress) {
     require_active();
     auto [dir, name] = detail::split_storage_path(path);
     if (data.empty() || data.size() > file_limit)
@@ -291,6 +312,8 @@ void Protocol7Host::put(const std::string& path, std::span<const u8> data) {
     try {
         send(storage_cmd(0x45, dir, name, u32(data.size()), 1));
         expect(6);
+        if (progress)
+            progress(0, data.size());
         unsigned count = unsigned((data.size() + 255) / 256);
         for (unsigned i = 0; i < count; ++i) {
             auto prefix = hexnum(count, 4) + hexnum(i + 1, 4);
@@ -299,17 +322,25 @@ void Protocol7Host::put(const std::string& path, std::span<const u8> data) {
             d.insert(d.end(), chunk.begin(), chunk.end());
             send(p7(2, 0x45, d));
             expect(6);
+            if (progress)
+                progress(std::min<std::size_t>((i + 1) * 256, data.size()), data.size());
         }
     } catch (...) {
         set_active(false);
         throw;
     }
 }
-std::vector<u8> Protocol7Host::get(const std::string& path) {
+std::vector<u8> Protocol7Host::get(const std::string& path, const TransferProgress& progress) {
     require_active();
-    auto [dir, name] = detail::split_storage_path(path);
+    const auto slash = path.find('/');
+    const auto dir = slash == std::string::npos ? std::string{} : path.substr(0, slash);
+    const auto name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const auto raw_dir = read_component(dir, 8);
+    const auto raw_name = read_component(name, 12);
+    if (raw_name.empty() || (slash != std::string::npos && raw_dir.empty()))
+        throw Fault("Invalid guest file path");
     try {
-        send(storage_cmd(0x44, dir, name));
+        send(storage_cmd(0x44, raw_dir, raw_name));
         expect(6);
         send(p7(3, 0));
         auto b = frame();
@@ -320,6 +351,8 @@ std::vector<u8> Protocol7Host::get(const std::string& path) {
             throw Fault("unexpected Protocol 7 file metadata");
         send(p7(6, 0));
         Bytes out;
+        if (progress)
+            progress(0, meta.size);
         u32 total = 0;
         for (u32 seq = 1;; ++seq) {
             b = frame();
@@ -336,6 +369,8 @@ std::vector<u8> Protocol7Host::get(const std::string& path) {
                 throw Fault("invalid Protocol 7 packet sequence");
             out.insert(out.end(), p.begin() + 8, p.end());
             send(p7(6, 0));
+            if (progress)
+                progress(out.size(), meta.size);
             if (seq == total)
                 break;
         }
@@ -392,16 +427,20 @@ u32 Protocol7Host::free_bytes() {
         throw;
     }
 }
-void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
-                                       const std::function<void(RomDumperStage)>& observe) {
+void Protocol7Host::optimize_storage() {
     require_active();
-    const auto report = [&](RomDumperStage stage) {
-        if (observe)
-            observe(stage);
-    };
-    report(RomDumperStage::checking);
-    const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
-    detail::validate_storage_import(files, {}, 128 * 1024);
+    try {
+        send(storage_cmd(0x51, "", ""));
+        // Native NOR compaction can take tens of model seconds.
+        if (frame(1'000'000) != p7(6, 0))
+            throw Fault("Unexpected optimization acknowledgement");
+    } catch (...) {
+        set_active(false);
+        throw;
+    }
+}
+void Protocol7Host::require_rom_dumper_device() {
+    require_active();
     // Protocol 7 device information: hardware ID at 0, flash capacity at 32.
     // Only SH4 GII device-mode IDs are accepted, never Bootcode or updater IDs.
     send(p7(1, 1));
@@ -415,23 +454,55 @@ void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
     if ((id != "Gy362007" && id != "Gy36200F" && id != "Gy363007" && id != "Gy36300F") ||
         flash != "00004096")
         throw Fault("ROM acquisition requires a supported SH4 GII calculator in DataTrans mode");
+}
+void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
+                                       const std::function<void(RomDumperStage)>& observe,
+                                       const TransferProgress& progress) {
+    require_active();
+    const auto report = [&](RomDumperStage stage) {
+        if (observe)
+            observe(stage);
+    };
+    report(RomDumperStage::checking);
+    const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
+    detail::validate_storage_import(files, {}, 128 * 1024);
+    require_rom_dumper_device();
     for (const auto& entry : list()) {
         if (!entry.directory.empty() || detail::uppercase_storage_name(entry.name) != files[0].name)
             continue;
         if (entry.name != files[0].name || entry.size != addin.size())
             throw Fault("A different E98DUMP.G1A already exists; remove it manually or use it");
         report(RomDumperStage::verifying);
-        if (!std::ranges::equal(get(entry.name), addin))
+        if (!std::ranges::equal(get(entry.name, progress), addin))
             throw Fault("A different E98DUMP.G1A already exists; remove it manually or use it");
         return;
     }
     if (addin.size() > free_bytes())
         throw Fault("Not enough calculator storage for the dump program");
     report(RomDumperStage::installing);
-    put(files[0].name, addin);
+    put(files[0].name, addin, progress);
     report(RomDumperStage::verifying);
-    if (!std::ranges::equal(get(files[0].name), addin))
+    if (!std::ranges::equal(get(files[0].name, progress), addin))
         throw Fault("Dump program transfer failed");
+}
+bool Protocol7Host::remove_rom_dumper(std::span<const u8> addin) {
+    const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
+    detail::validate_storage_import(files, {}, 128 * 1024);
+    require_rom_dumper_device();
+    for (const auto& entry : list()) {
+        if (!entry.directory.empty() || detail::uppercase_storage_name(entry.name) != files[0].name)
+            continue;
+        if (entry.name != files[0].name || entry.size != addin.size() ||
+            !std::ranges::equal(get(entry.name), addin))
+            throw Fault("Refusing to delete a different E98DUMP.G1A");
+        remove_file(entry.name);
+        for (const auto& remaining : list())
+            if (remaining.directory.empty() &&
+                detail::uppercase_storage_name(remaining.name) == files[0].name)
+                throw Fault("Dump program deletion could not be verified");
+        return true;
+    }
+    return false;
 }
 std::string UsbHost::recovery_protocol() {
     require_active();

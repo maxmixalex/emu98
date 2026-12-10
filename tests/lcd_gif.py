@@ -6,13 +6,14 @@ import tempfile
 from pathlib import Path
 
 
-def test(executable: str) -> None:
+def test(executable: str, scale: int) -> None:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "lcd.gif"
-        subprocess.run([executable, str(path)], check=True)
+        subprocess.run([executable, str(path), str(scale)], check=True)
         data = path.read_bytes()
     assert data[:6] == b"GIF89a"
-    assert data[6:10] == b"\x80\x00\x40\x00"
+    dimensions = (128 * scale).to_bytes(2, "little") + (64 * scale).to_bytes(2, "little")
+    assert data[6:10] == dimensions
     assert data[13:32] == b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
     offset = 32
     frames = []
@@ -20,7 +21,7 @@ def test(executable: str) -> None:
         assert data[offset : offset + 4] == b"\x21\xf9\x04\x04"
         delay = int.from_bytes(data[offset + 4 : offset + 6], "little")
         offset += 8
-        assert data[offset : offset + 10] == b"\x2c\x00\x00\x00\x00\x80\x00\x40\x00\x80"
+        assert data[offset : offset + 10] == b"\x2c\x00\x00\x00\x00" + dimensions + b"\x80"
         palette = data[offset + 10 : offset + 16]
         assert data[offset + 16] == 2
         offset += 17
@@ -55,14 +56,18 @@ def test(executable: str) -> None:
             previous = current
         else:
             raise AssertionError("Missing end code")
-        assert len(pixels) == 8192
+        assert len(pixels) == 8192 * scale * scale
         frames.append((delay, palette, [i for i, pixel in enumerate(pixels) if pixel]))
     assert data[offset:] == b"\x3b"
+    def scaled(positions: list[int]) -> list[int]:
+        return sorted((p // 128 * scale + dy) * 128 * scale + p % 128 * scale + dx
+                      for p in positions for dy in range(scale) for dx in range(scale))
     assert frames == [
-        (30, bytes.fromhex("fedcba123456"), [0, 7, 8191]),
-        (5, bytes.fromhex("98d2ff000000"), [1, 6, 8191]),
+        (30, bytes.fromhex("fedcba123456"), scaled([0, 7, 8191])),
+        (5, bytes.fromhex("98d2ff000000"), scaled([1, 6, 8191])),
     ]
 
 
 if __name__ == "__main__":
-    test(sys.argv[1])
+    for scale in range(1, 5):
+        test(sys.argv[1], scale)

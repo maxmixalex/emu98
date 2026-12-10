@@ -15,5 +15,6 @@ HostBindings load_host_bindings();
 void save_host_bindings(const HostBindings& bindings);
 bool valid_host_bindings(const HostBindings& bindings);
 std::string host_key(const HostBindings& bindings, const QKeyEvent& event);
-bool edit_host_bindings(QWidget* parent, HostBindings& bindings);
+QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings);
+HostBindings read_host_bindings_editor(QWidget* editor);
 } // namespace emu98::desktop

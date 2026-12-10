@@ -169,8 +169,9 @@ detail::NativeStorageTransaction storage_reader(const Machine& source) {
 
 StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
-    if (paths.empty() || paths.size() > export_file_limit ||
-        (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u)))
+    if (edit == StorageEdit::optimize ? !paths.empty() :
+        (paths.empty() || paths.size() > export_file_limit ||
+         (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
         throw Fault("Invalid storage edit count");
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
@@ -261,6 +262,26 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
             host.remove_empty_directory(paths[0]);
             expected.erase({paths[0], {}});
         }
+    } else if (edit == StorageEdit::optimize) {
+        // The native optimizer may move all files. Verify each complete file,
+        // not just the catalog, before adopting the disposable running fork.
+        std::size_t total = 0;
+        for (const auto& [path, size] : expected) {
+            if (path.second.empty())
+                continue;
+            if (!size || size > 768 * 1024 || size > export_byte_limit - total)
+                throw Fault("Cannot safely verify all storage files for optimization");
+            const auto guest = path.first.empty() ? path.second : path.first + "/" + path.second;
+            auto bytes = host.get(guest);
+            if (bytes.size() != size)
+                throw Fault("Optimization source size mismatch");
+            total += size;
+            renamed.push_back({guest, std::move(bytes)});
+        }
+        host.optimize_storage();
+        for (const auto& file : renamed)
+            if (host.get(file.name) != file.data)
+                throw Fault("Optimization readback mismatch");
     } else if (edit == StorageEdit::create_directory) {
         const auto& name = paths.front();
         if (std::ranges::any_of(expected, [&](const auto& entry) {
@@ -304,7 +325,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         throw Fault("Native storage edit catalog did not survive cold boot");
     for (const auto& file : renamed)
         if (verifier.get(file.name) != file.data)
-            throw Fault("Native rename cold readback mismatch");
+            throw Fault("Native storage edit cold readback mismatch");
     detail::close_native_storage(reader, true);
     machine_ = std::move(writer.copy);
     return catalog;
@@ -330,11 +351,20 @@ Session::export_storage_batch(std::span<const std::string> guest_paths) const {
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
     auto reader = storage_reader(machine());
+    const auto entries = reader.copy->usb_host().list();
     std::vector<StorageFile> result;
     result.reserve(guest_paths.size());
     std::size_t total = 0;
     for (const auto& path : guest_paths) {
+        const auto entry = std::ranges::find_if(entries, [&](const UsbEntry& file) {
+            return !file.name.empty() &&
+                (file.directory.empty() ? file.name : file.directory + "/" + file.name) == path;
+        });
+        if (entry == entries.end())
+            throw Fault("Storage export target not found");
         auto bytes = reader.copy->usb_host().get(path);
+        if (bytes.size() != entry->size)
+            throw Fault("Storage export size mismatch");
         if (bytes.size() > export_byte_limit - total)
             throw Fault("Storage export exceeds 4 MiB aggregate limit");
         total += bytes.size();

@@ -253,11 +253,44 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
 }
 
 SkinDefinition load_skin(const QString& path) {
+    // Original vector geometry shared by the visually matching GII/Graph 75
+    // series; these are appearance-only presets, never CPU model switches.
+    if (path.startsWith(QStringLiteral("builtin:variant/"))) {
+        struct Variant {
+            const char* id;
+            const char* name;
+            const char* model;
+            const char* marking;
+            bool sd;
+        };
+        constexpr Variant variants[] = {
+            {"gii-sh3", "fx-9860GII 'SH3'", "fx-9860GII", "USB POWER GRAPHIC", false},
+            {"gii-sd-sh3", "fx-9860GII SD 'SH3'", "fx-9860GII SD", "USB POWER GRAPHIC", true},
+            {"graph75-sh3", "Graph 75 'SH3'", "GRAPH 75", "GRAPHIQUE USB", false},
+            {"graph75-sh4", "Graph 75 'SH4'", "GRAPH 75", "GRAPHIQUE USB", false},
+            {"graph75plus", "Graph 75+", "GRAPH 75+", "GRAPHIQUE USB 2", false},
+            {"graph75pluse", "Graph 75+E", "GRAPH 75+E", "MODE EXAMEN", false},
+        };
+        const auto id = path.mid(16);
+        for (const auto& variant : variants) {
+            if (id == QString::fromLatin1(variant.id)) {
+                auto result = load_skin(QString::fromLatin1(variant.sd ? sd_skin_path : default_skin_path));
+                result.name = QString::fromLatin1(variant.name);
+                result.model = QString::fromLatin1(variant.model);
+                result.display_marking = QString::fromLatin1(variant.marking);
+                return result;
+            }
+        }
+        throw Fault("Unknown built-in appearance variant");
+    }
     QFile file(path);
     require(file.open(QIODevice::ReadOnly) && file.size() > 0 && file.size() <= max_bundle_bytes,
             "Cannot read skin file");
     const auto bytes = file.read(max_bundle_bytes + 1);
     require(file.atEnd() && bytes.size() == file.size(), "Incomplete skin read");
-    return parse_skin(bytes);
+    auto result = parse_skin(bytes);
+    if (path == QString::fromLatin1(default_skin_path) || path == QString::fromLatin1(sd_skin_path))
+        result.name += QStringLiteral(" 'SH4'");
+    return result;
 }
 } // namespace emu98::desktop

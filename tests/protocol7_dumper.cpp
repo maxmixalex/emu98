@@ -175,7 +175,18 @@ void tests() {
     free_space(fresh, u32(addin.size()));
     upload(fresh, addin);
     download(fresh, addin);
-    fresh.prepare_rom_dumper(addin, observe);
+    std::vector<std::pair<std::size_t, std::size_t>> counts;
+    fresh.prepare_rom_dumper(addin, observe, [&](std::size_t done, std::size_t total) {
+        counts.emplace_back(done, total);
+    });
+    std::vector<std::pair<std::size_t, std::size_t>> expected_counts;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        expected_counts.emplace_back(0, addin.size());
+        for (std::size_t done = 256; done < addin.size(); done += 256)
+            expected_counts.emplace_back(done, addin.size());
+        expected_counts.emplace_back(addin.size(), addin.size());
+    }
+    require(counts == expected_counts, "Acknowledged upload and readback byte progress");
     require(stages == std::vector{Stage::checking, Stage::installing, Stage::verifying},
             "Fresh installation stage order");
     finish(fresh);
@@ -226,6 +237,37 @@ void tests() {
     upload(bad_readback, addin);
     download(bad_readback, different);
     rejected(bad_readback, addin, "transfer failed");
+    ScriptedHost cleanup;
+    handshake(cleanup);
+    identify(cleanup);
+    catalog(cleanup, filename, u32(addin.size()));
+    download(cleanup, addin);
+    cleanup.exchange(storage(0x46, filename), wire(6, 0));
+    catalog(cleanup);
+    require(cleanup.remove_rom_dumper(addin), "Exact companion removed");
+    finish(cleanup);
+
+    ScriptedHost absent;
+    handshake(absent);
+    identify(absent);
+    catalog(absent);
+    require(!absent.remove_rom_dumper(addin), "Absent companion needs no deletion");
+    finish(absent);
+
+    ScriptedHost cleanup_conflict;
+    handshake(cleanup_conflict);
+    identify(cleanup_conflict);
+    catalog(cleanup_conflict, filename, u32(addin.size()));
+    download(cleanup_conflict, different);
+    bool refused = false;
+    try {
+        cleanup_conflict.remove_rom_dumper(addin);
+    } catch (const Fault&) {
+        refused = true;
+    }
+    require(refused, "Different companion must not be deleted");
+    cleanup_conflict.done();
+
     ScriptedHost corrupt;
     handshake(corrupt);
     auto broken = fields(6, 2, std::string(164, '0'));
@@ -237,7 +279,7 @@ void tests() {
 int main() {
     try {
         tests();
-        std::cout << "Protocol 7 ROM wizard: 10 scripted scenarios passed\n";
+        std::cout << "Protocol 7 ROM wizard: 13 scripted scenarios passed\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

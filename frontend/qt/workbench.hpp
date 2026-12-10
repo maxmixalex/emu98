@@ -29,6 +29,7 @@ class QPushButton;
 class QSpinBox;
 class QScrollArea;
 class QStackedWidget;
+class QSplitter;
 class QWidget;
 
 namespace emu98::desktop {
@@ -76,6 +77,7 @@ class CalculatorWindow final : public QMainWindow {
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
     bool event(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -102,12 +104,13 @@ class CalculatorWindow final : public QMainWindow {
     QListWidget* recent_list_ = nullptr;
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
-    void edit_bindings();
+    void preferences();
     void rom_wizard();
     void rom_information();
     void retranslate();
     void refresh_recent_list();
     QStackedWidget* pages_ = nullptr;
+    QSplitter* calculator_split_ = nullptr;
     QWidget* calculator_ = nullptr;
     QScrollArea* calculator_scroll_ = nullptr;
     QString skin_path_;
@@ -129,7 +132,13 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* speed_status_ = nullptr;
     RomIdentity rom_identity_;
     void update_identity();
-    void status_preferences();
+    int storage_size_style_ = 0, filename_encoding_ = 0;
+    int gif_fps_ = 10, gif_scale_ = 1;
+    u16 gif_delay_ = 10;
+    enum class LogLevel : u8 { debug, info, warning, error };
+    LogLevel log_level_ = LogLevel::info;
+    std::vector<std::pair<LogLevel, QString>> log_records_;
+    void rebuild_log();
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
@@ -200,7 +209,7 @@ class CalculatorWindow final : public QMainWindow {
     void release(const std::string& key);
     void release_inputs();
     void report_error(const QString& message);
-    void note(const QString& message);
+    void note(const QString& message, LogLevel level = LogLevel::info);
     void choose_open();
     void load_path(const QString& path, std::unique_ptr<Machine> inspected = {});
     void remember_path(const QString& path);

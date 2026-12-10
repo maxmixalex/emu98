@@ -74,7 +74,7 @@ struct Connection {
 // detach a kernel driver, reset the device, or choose a different calculator
 // during the switch from the original OS to the add-in.
 bool connect_receiver(libusb_context* context, Connection& connection, bool allow_install,
-                      const PortPath* required_port) {
+                      const PortPath* required_port, bool allow_capture = true) {
     DeviceList list;
     const auto count = libusb_get_device_list(context, &list.value);
     if (count < 0)
@@ -96,7 +96,7 @@ bool connect_receiver(libusb_context* context, Connection& connection, bool allo
                 const auto& alt = interface.altsetting[k];
                 if (alt.bInterfaceClass != 0xff || alt.bAlternateSetting != 0)
                     continue;
-                const bool capture = alt.bInterfaceSubClass == 0x77 &&
+                const bool capture = allow_capture && alt.bInterfaceSubClass == 0x77 &&
                                      alt.bInterfaceProtocol == 0 && alt.bNumEndpoints == 2;
                 const bool normal = allow_install && alt.bInterfaceSubClass == 0 &&
                                     alt.bInterfaceProtocol == 0xff && alt.bNumEndpoints == 3;
@@ -214,6 +214,8 @@ bool host_usb_available() noexcept {
 RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> companion) {
     if (status.cancelled)
         throw Fault("USB capture cancelled");
+    status.ports.clear();
+    status.verified_companion.clear();
     Context context;
     Connection connection;
     const auto wait = [&](bool allow_install, const PortPath* port) {
@@ -233,6 +235,8 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
         PhysicalP7 host(connection, status);
         host.enable();
         host.prepare_rom_dumper(companion, [&](RomDumperStage stage) {
+            status.bytes = 0;
+            status.total = stage == RomDumperStage::checking ? 0 : companion.size();
             switch (stage) {
             case RomDumperStage::checking:
                 status.phase = UsbCapturePhase::checking;
@@ -244,13 +248,23 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
                 status.phase = UsbCapturePhase::verifying;
                 break;
             }
+        }, [&](std::size_t done, std::size_t total) {
+            status.total = total;
+            status.bytes = done;
         });
         host.end();
         const auto port = connection.port;
+        status.bus = port.bus;
+        status.ports = port.ports;
+        status.verified_companion.assign(companion.begin(), companion.end());
         connection.close();
+        status.total = 0;
+        status.bytes = 0;
         status.phase = UsbCapturePhase::launch;
         wait(false, &port);
     }
+    status.bytes = 0;
+    status.total = gii_sh4a.flash_bytes + capture_overhead;
     status.phase = UsbCapturePhase::receiving;
     const auto deadline = Clock::now() + 5min;
     UsbRomStream stream;
@@ -272,11 +286,33 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
     }
     throw Fault(status.cancelled ? "USB capture cancelled" : "Calculator ROM transfer timed out");
 }
+bool cleanup_usb_rom(UsbCaptureStatus& status) {
+    if (status.ports.empty() || status.verified_companion.empty())
+        throw Fault("No verified companion to remove");
+    Context context;
+    Connection connection;
+    const PortPath port{status.bus, status.ports};
+    const auto deadline = Clock::now() + 2min;
+    while (!status.cancelled && Clock::now() < deadline) {
+        if (connect_receiver(context.value, connection, true, &port, false)) {
+            PhysicalP7 host(connection, status);
+            host.enable();
+            const auto removed = host.remove_rom_dumper(status.verified_companion);
+            host.end();
+            return removed;
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+    throw Fault(status.cancelled ? "Cleanup cancelled" : "Calculator connection timed out");
+}
 #else
 bool host_usb_available() noexcept {
     return false;
 }
 RomCapture receive_usb_rom(UsbCaptureStatus&, std::span<const u8>) {
+    throw Fault("USB reception is unavailable in this build");
+}
+bool cleanup_usb_rom(UsbCaptureStatus&) {
     throw Fault("USB reception is unavailable in this build");
 }
 #endif

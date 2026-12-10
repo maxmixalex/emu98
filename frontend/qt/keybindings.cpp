@@ -3,12 +3,10 @@
 #include "emu98/keymap.hpp"
 #include "emu98/profile.hpp"
 
-#include <QDialog>
-#include <QDialogButtonBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
@@ -121,68 +119,68 @@ std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
     return {};
 }
 
-bool edit_host_bindings(QWidget* parent, HostBindings& bindings) {
-    QDialog dialog(parent);
-    dialog.setWindowTitle(ui("Keyboard shortcuts"));
-    dialog.resize(450, 580);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* table = new QTableWidget(int(bindings.size()), 3, &dialog);
+QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
+    auto* page = new QWidget(parent);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* table = new QTableWidget(int(bindings.size()), 3, page);
+    table->setObjectName(QStringLiteral("bindings-table"));
     table->setHorizontalHeaderLabels({ui("Calculator key"), ui("Primary"), ui("Alternate")});
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table->verticalHeader()->hide();
+    table->setAlternatingRowColors(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     int row = 0;
     for (const auto& [key, values] : bindings) {
         table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(key)));
         for (int col = 1; col <= 2; ++col) {
             auto* editor = new QKeySequenceEdit(sequence(values.value(col - 1)), table);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+            editor->setMaximumSequenceLength(1);
+#endif
             table->setCellWidget(row, col, editor);
         }
         ++row;
     }
-    layout->addWidget(table);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
-                                             QDialogButtonBox::RestoreDefaults,
-                                         &dialog);
-    auto* clear = buttons->addButton(ui("Clear selected"), QDialogButtonBox::ActionRole);
-    QObject::connect(clear, &QPushButton::clicked, &dialog, [table] {
+    layout->addWidget(table, 1);
+    auto* actions = new QHBoxLayout;
+    auto* clear = new QPushButton(ui("Clear selected"), page);
+    auto* defaults_button = new QPushButton(ui("Restore defaults"), page);
+    actions->addWidget(clear);
+    actions->addStretch();
+    actions->addWidget(defaults_button);
+    layout->addLayout(actions);
+    QObject::connect(clear, &QPushButton::clicked, page, [table] {
         if (auto* editor = qobject_cast<QKeySequenceEdit*>(
                 table->cellWidget(table->currentRow(), table->currentColumn())))
             editor->clear();
     });
-    QObject::connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
-                     &dialog, [table] {
-                         const auto defaults = default_host_bindings();
-                         for (int r = 0; r < table->rowCount(); ++r) {
-                             const auto values =
-                                 defaults.at(table->item(r, 0)->text().toStdString());
-                             for (int col = 1; col <= 2; ++col)
-                                 qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
-                                     ->setKeySequence(sequence(values.value(col - 1)));
-                         }
-                     });
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        HostBindings staged;
+    QObject::connect(defaults_button, &QPushButton::clicked, page, [table] {
+        const auto defaults = default_host_bindings();
         for (int r = 0; r < table->rowCount(); ++r) {
-            auto& values = staged[table->item(r, 0)->text().toStdString()];
-            for (int col = 1; col <= 2; ++col) {
-                const auto value = portable(
-                    qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
-                if (!value.isEmpty())
-                    values.append(value);
-            }
+            const auto values = defaults.at(table->item(r, 0)->text().toStdString());
+            for (int col = 1; col <= 2; ++col)
+                qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))
+                    ->setKeySequence(sequence(values.value(col - 1)));
         }
-        if (!valid_host_bindings(staged)) {
-            QMessageBox::warning(&dialog, ui("Keyboard shortcuts"),
-                                 ui("Use unique single keys or Shift combinations. Ctrl, Alt and "
-                                    "Meta are reserved for menus."));
-            return;
-        }
-        bindings = std::move(staged);
-        dialog.accept();
     });
-    layout->addWidget(buttons);
-    return dialog.exec() == QDialog::Accepted;
+    return page;
+}
+
+HostBindings read_host_bindings_editor(QWidget* editor) {
+    auto* table = editor->findChild<QTableWidget*>(QStringLiteral("bindings-table"));
+    HostBindings staged;
+    for (int r = 0; r < table->rowCount(); ++r) {
+        auto& values = staged[table->item(r, 0)->text().toStdString()];
+        for (int col = 1; col <= 2; ++col) {
+            const auto value = portable(
+                qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
+            if (!value.isEmpty())
+                values.append(value);
+        }
+    }
+    if (!valid_host_bindings(staged))
+        throw Fault(ui("Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus.").toStdString());
+    return staged;
 }
 } // namespace emu98::desktop

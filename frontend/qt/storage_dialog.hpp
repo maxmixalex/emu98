@@ -15,7 +15,8 @@ namespace emu98::desktop {
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 // Render directory records (including empty directories) as folders, not files.
-void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries);
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
+                         int size_style = 0, int filename_encoding = 0);
 struct StorageSelection {
     StorageEdit edit;
     std::vector<std::string> paths;
@@ -39,6 +40,7 @@ class StoragePanel final : public QWidget {
     void set_available(bool available);
     void set_import_allowed(bool allowed);
     void retranslate();
+    void set_display_options(int size_style, int filename_encoding);
 
   private:
     SessionRuntime& runtime_;
@@ -47,6 +49,7 @@ class StoragePanel final : public QWidget {
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
+    QLabel* capacity_label_ = nullptr;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;
@@ -54,12 +57,15 @@ class StoragePanel final : public QWidget {
     QAction* mkdir_ = nullptr;
     QAction* delete_ = nullptr;
     QAction* rename_ = nullptr;
+    QAction* optimize_ = nullptr;
     QTimer timer_;
     std::optional<std::future<StorageCatalog>> catalog_, edit_task_;
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;
+    int size_style_ = 0, filename_encoding_ = 0;
+    void update_capacity();
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
     bool busy() const;
     void update_controls();
