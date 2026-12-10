@@ -145,6 +145,28 @@ def verify_sd(exe: Path, rom: Path) -> None:
     require(exported.stat().st_size == size, "Agent direct export")
 
 
+def verify_offline_sd(exe: Path, directory: Path) -> None:
+    raw = directory / "portable card.img"
+    vhd = directory / "windows card.vhd"
+    restored = directory / "converted card.img"
+    subprocess.run([exe, "--create-sd-image", "16", raw], check=True, timeout=30)
+    subprocess.run([exe, "--convert-sd-image", raw, vhd], check=True, timeout=30)
+    result = subprocess.run(
+        [exe, "--sd-image-info", vhd], check=True, capture_output=True, text=True, timeout=30
+    )
+    require(
+        object_record(json.loads(result.stdout))
+        == {"format": "fixed-vhd", "capacity_bytes": 16 * 1024 * 1024},
+        "Offline VHD info",
+    )
+    subprocess.run([exe, "--convert-sd-image", vhd, restored], check=True, timeout=30)
+    require(raw.read_bytes() == restored.read_bytes(), "Offline RAW/VHD/RAW byte equality")
+    refused = subprocess.run(
+        [exe, "--convert-sd-image", raw, restored], capture_output=True, timeout=30, check=False
+    )
+    require(refused.returncode != 0, "Offline conversion refuses overwrite")
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
@@ -155,6 +177,7 @@ def main() -> None:
         rom.write_bytes(image)
         verify(exe, rom)
         verify_sd(exe, rom)
+        verify_offline_sd(exe, rom.parent)
         require(rom.read_bytes() == image, "Original input preserved")
     print("Agent SDK and JSON Lines requests passed")
 

@@ -5,11 +5,19 @@ controller no longer loads the entire image or caps its nonzero contents at
 128 MiB. Supported logical capacities are powers of two from 16 MiB to 32 GiB;
 actual firmware/controller support for SDHC is still an experimental model.
 
-- `.img` / `.bin`: raw MBR-partitioned FAT16 (SDSC) or FAT32 (SDHC) media.
-  Large newly formatted raw images are sparse where supported by the host.
-- `.vhd`: fixed VHD, including creation, validated 512-byte footer, logical
-  bounds excluding the footer, and direct sector writes. Creating a fixed VHD
-  writes the full capacity to disk. Dynamic/differencing VHD and VHDX are refused.
+- **RAW `.img` is the canonical, platform-independent SD format.** Its bytes
+  are the exact guest-visible sectors, with an MBR-partitioned FAT16 (SDSC) or
+  FAT32 (SDHC) volume. `.bin`, `.raw`, `.dd` and extensionless RAW files are
+  accepted for compatibility. Large new RAW images are sparse on supported
+  host filesystems; conversion skips known zero ranges and coalesces nonzero
+  4 KiB pages. Moving a sparse image with a tool that does not preserve holes
+  can allocate its full logical capacity. On Windows, large sparse outputs
+  require filesystem support (e.g. NTFS).
+- `.vhd`: optional fixed VHD for Windows native disk mounting, with a validated
+  512-byte footer, logical bounds excluding the footer, and direct sector
+  writes. Creation reserves the full disk capacity. Dynamic/differencing VHD,
+  VHDX, QCOW2, VMDK, VDI and DMG are not supported. Foreign extensions and known
+  container signatures are rejected rather than treated as writable RAW.
 - Explicit direct read-write attachments modify the named file. The old
   `--sd-rw` and desktop **Insert SD image as a copy** remain isolated alternatives.
 - Read-only attachments protect the complete disk. Windows uses deny-read/write
@@ -33,10 +41,19 @@ actual firmware/controller support for SDHC is still an experimental model.
   sector-count gates still apply. Their compatibility with owned ROMs needs
   independent native regression.
 
-## Windows file exchange
+## Portable image exchange
 
-Create a fixed VHD through Tools > SD card > Create formatted SD card and choose
-VHD, or create from CLI:
+The default desktop save and create format is RAW IMG on every platform. No
+host filesystem driver or virtual disk library is required by Emu98 itself.
+The guest never sees VHD metadata. The user must finish guest operations and
+**eject the card from Emu98 before mounting it on the host, then unmount the
+host filesystem and detach its virtual disk before reinsertion.**
+
+### Windows
+
+Windows Disk Management attaches VHD/VHDX, not generic writable RAW SD images.
+For the simplest driver-free workflow on Windows, use an optional fixed VHD
+through Tools > SD card > Create formatted SD card, or create from CLI:
 
     emu98-cli --create-sd-image 32 calculator-sd.vhd
 
@@ -45,7 +62,51 @@ Copy files to the FAT partition. Use Disk Management > Detach VHD before
 reinserting the image in Emu98. Never initialize or reformat the disk if the
 existing partition already contains data. Windows VHD mounting itself has not
 been qualified by this checkpoint; footer and FAT layout are locally tested.
-On Linux, use a disk-image mounting tool for RAW or fixed VHD; unmount first.
+
+### Linux
+
+Use the normal loop-device stack for RAW IMG, for example on a desktop with
+UDisks (substitute the loop device actually returned by the first command):
+
+    udisksctl loop-setup --file calculator-sd.img
+    udisksctl mount --block-device /dev/loopNp1
+    # Copy files, then:
+    udisksctl unmount --block-device /dev/loopNp1
+    udisksctl loop-delete --block-device /dev/loopN
+
+### macOS
+
+Use the system disk-image tools for RAW IMG. For macOS versions with `hdiutil`:
+
+    hdiutil attach -imagekey diskimage-class=CRawDiskImage calculator-sd.img
+    # Copy files to the mounted FAT volume, then eject the returned disk:
+    diskutil eject /dev/diskN
+
+On versions with the newer `diskutil image` commands, use the equivalent image
+attach and eject workflow. Platform mounting instructions are documented usage,
+not a claim that the native mount tools have been tested on all three systems.
+
+### Lossless conversion (no ROM required)
+
+Use Tools > SD card > Convert SD image, or the standalone CLI:
+
+    emu98-cli --convert-sd-image calculator-sd.img windows-card.vhd
+    emu98-cli --sd-image-info windows-card.vhd
+    emu98-cli --convert-sd-image windows-card.vhd updated-card.img
+
+Conversion opens the source read-only and exclusively, creates a new output
+(no overwrite), then reopens and verifies the logical capacity and complete
+content identity. In a Windows exchange workflow, convert *after* detaching
+VHD so that PC changes are included, and mount `updated-card.img` in Emu98.
+The original RAW and VHD are independent files, not synchronized aliases.
+If final verification fails, the output may remain and must not be used.
+Large, dense conversions or filesystems without hole-query support can take
+considerable time. The desktop conversion currently runs synchronously.
+
+References: [QEMU raw disk format](https://www.qemu.org/docs/master/system/images.html),
+[Windows VHD management](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/manage-virtual-hard-disks),
+[UDisks CLI](https://man.archlinux.org/man/udisksctl.1),
+[macOS hdiutil](https://keith.github.io/xcode-man-pages/hdiutil.1.html).
 
 ## CLI / Agent
 

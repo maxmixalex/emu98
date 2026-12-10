@@ -113,6 +113,45 @@ std::pair<u64, u64> insert_host_file(const std::filesystem::path& path) {
     host_write(path, data, hello);
     return {root, data};
 }
+// FAT32 uses a cluster-based root directory and 32-bit FAT entries. The
+// host-side test deliberately uses independent BPB parsing, not the formatter.
+std::pair<u64, u64> insert_host_fat32_file(const std::filesystem::path& path) {
+    const auto mbr = host_read(path, 0);
+    const u32 start = le32(mbr, 454);
+    const auto boot = host_read(path, u64(start) * 512);
+    const u32 reserved = le16(boot, 14), fat_length = le32(boot, 36);
+    const u32 root_cluster = le32(boot, 44), cluster_sectors = boot[13];
+    check(mbr[450] == 0x0c && boot[510] == 0x55 && boot[511] == 0xaa &&
+              le16(boot, 17) == 0 && le16(boot, 22) == 0 && fat_length &&
+              root_cluster == 2 && cluster_sectors && boot[16] == 2,
+          "FAT32 BPB");
+    const u64 root = u64(start + reserved + 2 * fat_length) * 512;
+    const u64 data = root + u64(cluster_sectors) * 512;
+    constexpr std::array<u8, 4> eof{0xff, 0xff, 0xff, 0x0f};
+    for (unsigned i = 0; i < 2; ++i) {
+        const u64 fat_offset = u64(start + reserved + i * fat_length) * 512;
+        const auto fat = host_read(path, fat_offset);
+        check(le32(fat, 8) == 0x0fffffff && le32(fat, 12) == 0, "FAT32 free cluster");
+        host_write(path, fat_offset + 12, eof);
+    }
+    const auto free_info = host_read(path, u64(start + 1) * 512);
+    const auto free_clusters = le32(free_info, 488);
+    check(free_clusters && le32(free_info, 0) == 0x41615252, "FAT32 FSInfo");
+    const u32 free = free_clusters - 1;
+    const std::array<u8, 8> next{u8(free), u8(free >> 8), u8(free >> 16), u8(free >> 24),
+                                 4, 0, 0, 0};
+    for (u32 sector : {1u, 7u})
+        host_write(path, u64(start + sector) * 512 + 488, next);
+    std::array<u8, 32> entry{};
+    std::copy_n("HOST    TXT", 11, entry.begin());
+    entry[11] = 0x20;
+    entry[26] = 3;
+    entry[28] = 5;
+    host_write(path, root, entry);
+    constexpr std::array<u8, 5> hello{'F', 'A', 'T', '3', '2'};
+    host_write(path, data, hello);
+    return {root, data};
+}
 void round_trip(const std::filesystem::path& path) {
     constexpr u64 size = 16 * mib;
     FileSdImage::create(path, size);
@@ -174,11 +213,79 @@ void round_trip(const std::filesystem::path& path) {
     std::cout << "PASS " << (vhd ? "fixed VHD" : "RAW")
               << ": lock/eject, guest write, PC FAT16 edit, reinsertion, V9 identity, read-only\n";
 }
+void convert_media(const std::filesystem::path& dir) {
+    constexpr u64 size = 16 * mib;
+    const auto raw = dir / "original.img", vhd = dir / "host.vhd", restored = dir / "restored.img";
+    FileSdImage::create(raw, size);
+    const auto [root, data] = insert_host_file(raw);
+    const std::array<u8, 4> tail{1, 2, 3, 4};
+    host_write(raw, size - tail.size(), tail);
+    const auto identity = FileSdImage::open(raw, false)->digest();
+    FileSdImage::convert(raw, vhd);
+    FileSdImage::convert(vhd, restored);
+    auto a = FileSdImage::open(raw, false);
+    auto b = FileSdImage::open(vhd, false);
+    auto c = FileSdImage::open(restored, false);
+    check(a->format() == SdImageFormat::Raw && b->format() == SdImageFormat::FixedVhd &&
+              c->format() == SdImageFormat::Raw && a->size() == size && b->size() == size &&
+              c->size() == size,
+          "Container format and logical sizes");
+    check(a->digest() == identity && b->digest() == identity && c->digest() == identity,
+          "Verified RAW/VHD content identity");
+    // Check the actual sector bytes, not only the internal content identity.
+    std::array<u8, 512> expected{}, actual{};
+    for (u64 offset : std::array<u64, 4>{0, root, data, size - 512}) {
+        a->read(offset, expected);
+        c->read(offset, actual);
+        check(expected == actual, "Converted sectors match source");
+    }
+    check(std::filesystem::file_size(restored) == size, "RAW contains no VHD footer");
+    rejects([&] { FileSdImage::convert(raw, dir / "locked.img"); });
+    check(!std::filesystem::exists(dir / "locked.img"), "Locked conversion creates no output");
+    // A V9 external-card snapshot binds the logical media, not the wrapper.
+    Session session(std::make_unique<Machine>(fixture()));
+    session.configure_file_sd(std::move(a));
+    initialize(session.machine());
+    const auto snapshot = session.save_snapshot();
+    session.configure_sd({}, false);
+    session.configure_file_sd(std::move(b));
+    session.load_snapshot(snapshot);
+    check(guest_read(session.machine(), data)[0] == 'H', "V9 snapshot across RAW/VHD conversion");
+    session.configure_sd({}, false);
+    std::cout << "PASS offline RAW -> fixed VHD -> RAW identity and V9 snapshot compatibility\n";
+}
+void reject_containers(const std::filesystem::path& dir) {
+    constexpr u64 size = 16 * mib;
+    const auto bad = dir / "unsupported.qcow2";
+    rejects([&] { FileSdImage::create(bad, size); });
+    check(!std::filesystem::exists(bad), "Unsupported creation leaves no output");
+    const auto raw = dir / "conversion-input.img";
+    FileSdImage::create(raw, size);
+    const auto original = FileSdImage::open(raw, false)->digest();
+    rejects([&] { FileSdImage::convert(raw, bad); });
+    rejects([&] { FileSdImage::convert(raw, raw); });
+    const auto existing = dir / "existing.img";
+    FileSdImage::create(existing, size);
+    const std::array<u8, 4> marker{1, 2, 3, 4};
+    host_write(existing, 512, marker);
+    const auto unchanged = FileSdImage::open(existing, false)->digest();
+    rejects([&] { FileSdImage::convert(raw, existing); });
+    check(FileSdImage::open(raw, false)->digest() == original &&
+              FileSdImage::open(existing, false)->digest() == unchanged,
+          "Rejected conversion preserves both files");
+    // A power-of-two sized foreign container is not silently mounted as RAW.
+    constexpr std::array<u8, 4> qcow{'Q', 'F', 'I', 0xfb};
+    host_write(raw, 0, qcow);
+    rejects([&] { (void)FileSdImage::open(raw, true); });
+    check(!std::filesystem::exists(bad), "Unsupported conversion leaves no output");
+    std::cout << "PASS unsupported containers, existing destination and source alias refused\n";
+}
 void large_media(const std::filesystem::path& path) {
     constexpr u64 size = 8ull * 1024 * mib;
     FileSdImage::create(path, size);
     const auto mbr = host_read(path, 0);
     check(mbr[450] == 0x0c, "Large RAW FAT32 partition");
+    const auto [root, file_data] = insert_host_fat32_file(path);
     // The old sparse RAM backend could not admit more than 128 MiB of data.
     // Fill 129 MiB through a separate host file handle before insertion.
     const std::vector<u8> data(mib, 0x5a);
@@ -190,6 +297,13 @@ void large_media(const std::filesystem::path& path) {
     check(s.machine().sd()->capacity() == size && s.machine().sd()->high_capacity(),
           "Large SDHC capacity");
     initialize(s.machine());
+    const auto entry = guest_read(s.machine(), root);
+    check(std::equal(entry.begin(), entry.begin() + 11, "HOST    TXT"),
+          "Host FAT32 directory visible");
+    const auto file = guest_read(s.machine(), file_data);
+    check(std::equal(file.begin(), file.begin() + 5, "FAT32"), "Host FAT32 file visible");
+    command(s.machine(), 24, u32(file_data / 512));
+    fifo_write(s.machine(), 0x4142, 256);
     check(guest_read(s.machine(), size / 2 + 128 * mib)[0] == 0x5a,
           "Host data beyond prior resident limit");
     command(s.machine(), 24, u32(size / 512 - 1));
@@ -199,7 +313,8 @@ void large_media(const std::filesystem::path& path) {
     check(!s.machine().sd()->busy(), "End-of-media write rejected");
     s.configure_sd({}, false);
     check(host_read(path, size - 512)[0] == 0xde, "High LBA persisted on disk");
-    std::cout << "PASS 8 GiB RAW, 129 MiB populated, high LBA and capacity bounds\n";
+    check(host_read(path, file_data)[0] == 'A', "Guest FAT32 data visible to host after eject");
+    std::cout << "PASS 8 GiB RAW, FAT32 exchange, 129 MiB populated and high LBA\n";
 }
 void maximum_media(const std::filesystem::path& path) {
     constexpr u64 size = 32ull * 1024 * mib;
@@ -222,6 +337,8 @@ int main() {
         TempDir temp;
         round_trip(temp.path / "round trip.img");
         round_trip(temp.path / "round trip.vhd");
+        convert_media(temp.path);
+        reject_containers(temp.path);
         large_media(temp.path / "large.img");
         maximum_media(temp.path / "max.img");
         // Invalid/truncated virtual-disk containers must never be attached as raw media.

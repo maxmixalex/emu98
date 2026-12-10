@@ -356,5 +356,8 @@
   "Insert SD image as a copy…": "SDイメージのコピーを挿入…",
   "Fixed VHD (*.vhd)": "固定サイズ VHD (*.vhd)",
   "SD images (*.img *.bin *.vhd);;All files (*)": "SDイメージ (*.img *.bin *.vhd);;すべてのファイル (*)",
-  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "書き込みはこのイメージに直接保存されます。挿入する前にPCからアンマウントし、PCでマウントする前にEmu98から取り出してください。固定サイズVHDは全容量分のディスク領域を確保します。"
+  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "書き込みはこのイメージに直接保存されます。挿入する前にPCからアンマウントし、PCでマウントする前にEmu98から取り出してください。固定サイズVHDは全容量分のディスク領域を確保します。",
+  "Convert SD image…": "SD イメージを変換…",
+  "A fixed VHD reserves its full capacity on disk. Continue?": "固定 VHD は容量全体のディスク領域を使用します。続行しますか？",
+  "SD image converted and verified.": "SD イメージの変換と検証が完了しました。"
 }

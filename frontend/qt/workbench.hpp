@@ -225,6 +225,7 @@ class CalculatorWindow final : public QMainWindow {
     bool confirm_discard();
     bool confirm_sd_discard();
     bool save_sd();
+    void convert_sd_image();
     void change_sd(int mode);
     QAction* sd_create_action_ = nullptr;
     QAction* sd_attach_action_ = nullptr;

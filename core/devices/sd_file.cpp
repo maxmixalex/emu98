@@ -48,6 +48,16 @@ std::string extension(const std::filesystem::path& path) {
     });
     return ext;
 }
+// RAW is the portable on-disk standard. Other extensions are not a request
+// to silently create a RAW file masquerading as an unsupported container.
+SdImageFormat requested_format(const std::filesystem::path& path) {
+    const auto ext = extension(path);
+    if (ext == ".vhd")
+        return SdImageFormat::FixedVhd;
+    if (ext.empty() || ext == ".img" || ext == ".bin" || ext == ".raw" || ext == ".dd")
+        return SdImageFormat::Raw;
+    throw Fault("Unsupported SD image format; use RAW IMG or fixed VHD");
+}
 void seek(std::FILE* file, u64 offset) {
 #ifdef _WIN32
     const auto result = _fseeki64(file, std::int64_t(offset), SEEK_SET);
@@ -219,6 +229,28 @@ File create_exclusive(const std::filesystem::path& path) {
         throw Fault("Cannot create SD image (existing files are never overwritten)");
     return File(raw);
 }
+// False means either allocated data or no supported hole-query interface.
+// All actual I/O uses explicit seeks and the attached stream is unbuffered.
+bool zero_range(std::FILE* file, u64 offset, u64 length) {
+#ifdef _WIN32
+    FILE_ALLOCATED_RANGE_BUFFER query{}, allocated{};
+    query.FileOffset.QuadPart = std::int64_t(offset);
+    query.Length.QuadPart = std::int64_t(length);
+    DWORD received = 0;
+    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(file)));
+    return DeviceIoControl(handle, FSCTL_QUERY_ALLOCATED_RANGES, &query, DWORD(sizeof(query)),
+                           &allocated, DWORD(sizeof(allocated)), &received, nullptr) != 0 &&
+           received == 0;
+#elif defined(SEEK_DATA)
+    const auto next = lseek(fileno(file), off_t(offset), SEEK_DATA);
+    return (next < 0 && errno == ENXIO) || (next >= 0 && u64(next) >= offset + length);
+#else
+    (void)file;
+    (void)offset;
+    (void)length;
+    return false;
+#endif
+}
 void make_sparse(std::FILE* file) {
 #ifdef _WIN32
     DWORD result = 0;
@@ -229,12 +261,12 @@ void make_sparse(std::FILE* file) {
     (void)file;
 #endif
 }
-template <class Reader>
-void write_image(const std::filesystem::path& path, u64 size, Reader reader) {
-    const auto ext = extension(path);
-    if (ext == ".vhdx")
-        throw Fault("VHDX is not supported; use RAW IMG or fixed VHD");
-    const bool fixed_vhd = ext == ".vhd";
+// A freshly created RAW image may be sparse; fixed VHD is intentionally
+// fully allocated for compatibility with host virtual disk drivers.
+// The callback writes only logical sectors, before the optional VHD footer.
+template <class Writer>
+void create_image(const std::filesystem::path& path, u64 size, Writer writer) {
+    const bool fixed_vhd = requested_format(path) == SdImageFormat::FixedVhd;
     auto file = create_exclusive(path);
     try {
         if (!fixed_vhd) {
@@ -243,12 +275,7 @@ void write_image(const std::filesystem::path& path, u64 size, Reader reader) {
             const std::array<u8, 1> zero{};
             write_exact(file.get(), size - 1, zero);
         }
-        std::vector<u8> chunk(std::size_t(chunk_size), 0);
-        for (u64 offset = 0; offset < size; offset += chunk_size) {
-            reader(offset, chunk);
-            if (fixed_vhd || std::ranges::any_of(chunk, [](u8 byte) { return byte != 0; }))
-                write_exact(file.get(), offset, chunk);
-        }
+        writer(file.get(), fixed_vhd);
         if (fixed_vhd) {
             const auto footer = make_footer(size);
             write_exact(file.get(), size, footer);
@@ -263,6 +290,45 @@ void write_image(const std::filesystem::path& path, u64 size, Reader reader) {
         throw;
     }
 }
+template <class Reader, class Hole>
+void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hole hole) {
+    create_image(path, size, [&](std::FILE* file, bool fixed_vhd) {
+        std::vector<u8> chunk(std::size_t(chunk_size), 0);
+        for (u64 offset = 0; offset < size; offset += chunk_size) {
+            if (hole(offset, chunk_size)) {
+                if (fixed_vhd) {
+                    std::ranges::fill(chunk, u8{0});
+                    write_exact(file, offset, chunk);
+                }
+                continue;
+            }
+            reader(offset, chunk);
+            if (fixed_vhd) {
+                write_exact(file, offset, chunk);
+                continue;
+            }
+            // Preserve sparse allocation within populated 1 MiB chunks as
+            // well. Coalesce adjacent nonzero 4 KiB pages into one write.
+            const std::span<const u8> bytes(chunk);
+            constexpr auto page_size = SparseSdImage::page_size;
+            const auto populated = [&](std::size_t index) {
+                return std::ranges::any_of(bytes.subspan(index, page_size),
+                                           [](u8 byte) { return byte != 0; });
+            };
+            for (std::size_t index = 0; index < bytes.size();) {
+                if (!populated(index)) {
+                    index += page_size;
+                    continue;
+                }
+                const auto start = index;
+                do {
+                    index += page_size;
+                } while (index < bytes.size() && populated(index));
+                write_exact(file, offset + start, bytes.subspan(start, index - start));
+            }
+        }
+    });
+}
 } // namespace
 
 struct FileSdImage::Impl {
@@ -270,6 +336,7 @@ struct FileSdImage::Impl {
     u64 capacity = 0;
     FileStamp stamp{};
     bool writable = false;
+    SdImageFormat format = SdImageFormat::Raw;
     void verify() const {
         if (file_stamp(file.get()) != stamp)
             throw Fault("External SD image changed while attached; eject and reinsert it");
@@ -285,26 +352,30 @@ std::shared_ptr<FileSdImage> FileSdImage::open(const std::filesystem::path& path
     impl->file = open_locked(path, writable);
     impl->stamp = file_stamp(impl->file.get());
     const auto size = impl->stamp.size;
-    const auto ext = extension(path);
-    if (ext == ".vhdx")
-        throw Fault("VHDX is not supported; use RAW IMG or fixed VHD");
+    const auto requested = requested_format(path);
     if (size < 512 || size > SparseSdImage::max_capacity + 512)
         throw Fault("Unsupported SD image capacity");
     Footer footer{}, first{};
     read_exact(impl->file.get(), 0, first);
     read_exact(impl->file.get(), size - 512, footer);
     const auto has_cookie = [](const Footer& data, std::string_view cookie) {
-        return std::equal(cookie.begin(), cookie.end(), data.begin());
+        return std::equal(cookie.begin(), cookie.end(), data.begin(),
+                          [](char a, u8 b) { return u8(a) == b; });
     };
-    if (ext == ".vhd" || has_cookie(footer, "conectix")) {
+    if (requested == SdImageFormat::FixedVhd || has_cookie(footer, "conectix")) {
         if (!has_cookie(footer, "conectix") || get_be(footer, 12, 4) != 0x00010000 ||
             get_be(footer, 16, 8) != std::numeric_limits<u64>::max() ||
             get_be(footer, 60, 4) != 2 || get_be(footer, 64, 4) != checksum(footer) ||
             footer[84] != 0 || get_be(footer, 48, 8) != size - 512)
             throw Fault("Invalid or unsupported VHD (only unmodified fixed-size VHD supported)");
         impl->capacity = size - 512;
+        impl->format = SdImageFormat::FixedVhd;
     } else {
-        if (has_cookie(first, "vhdxfile") || has_cookie(first, "conectix"))
+        // Reject recognizable containers even if renamed with a RAW extension.
+        // Only these signatures are probed; arbitrary RAW data remains opaque.
+        if (has_cookie(first, "vhdxfile") || has_cookie(first, "conectix") ||
+            has_cookie(first, "KDMV") || has_cookie(first, "QFI\xfb") ||
+            has_cookie(footer, "koly") || get_be(first, 64, 4) == 0x7f10dabe)
             throw Fault("Unsupported virtual disk container");
         impl->capacity = size;
     }
@@ -318,26 +389,51 @@ std::shared_ptr<FileSdImage> FileSdImage::open(const std::filesystem::path& path
 void FileSdImage::create(const std::filesystem::path& path, u64 capacity) {
     if (!supported(capacity))
         throw Fault("Unsupported SD capacity");
+    const auto format = requested_format(path);
+    const auto no_hole = [](u64, u64) { return false; };
     if (SparseSdImage::supported_size(capacity)) {
         const auto media = SparseSdImage::formatted(capacity);
-        if (extension(path) == ".vhd" || extension(path) == ".vhdx")
-            write_image(path, capacity, [&](u64 offset, std::span<u8> out) { media.read(offset, out); });
-        else {
-            media.save_raw(path);
-            open(path, true)->flush();
+        if (format == SdImageFormat::Raw) {
+            // Only initialized FAT/MBR pages need writes. Keep exclusive creation
+            // and syncing on the same handle, rather than reopening a raw file.
+            create_image(path, capacity, [&](std::FILE* file, bool) {
+                for (const auto& [index, page] : media.pages())
+                    write_exact(file, u64(index) * SparseSdImage::page_size, *page);
+            });
+        } else {
+            write_image(path, capacity,
+                        [&](u64 offset, std::span<u8> out) { media.read(offset, out); }, no_hole);
         }
     } else {
         const auto media = make_sd_image(std::size_t(capacity));
-        write_image(path, capacity, [&](u64 offset, std::span<u8> out) {
-            std::copy_n(media.begin() + std::size_t(offset), out.size(), out.begin());
-        });
+        write_image(path, capacity,
+                    [&](u64 offset, std::span<u8> out) {
+                        std::copy_n(media.begin() + std::size_t(offset), out.size(), out.begin());
+                    },
+                    no_hole);
     }
 }
+void FileSdImage::convert(const std::filesystem::path& source,
+                          const std::filesystem::path& destination) {
+    auto input = open(source, false);
+    const auto identity = input->digest();
+    input->export_image(destination);
+    // Keep the source locked until the output has been independently reopened
+    // and its guest-visible content verified. Never overwrite either input.
+    auto output = open(destination, false);
+    if (input->digest() != identity || output->size() != input->size() ||
+        output->format() != requested_format(destination) || output->digest() != identity)
+        throw Fault("SD image conversion verification failed; do not use the output");
+}
+
 u64 FileSdImage::size() const noexcept {
     return impl_->capacity;
 }
 bool FileSdImage::writable() const noexcept {
     return impl_->writable;
+}
+SdImageFormat FileSdImage::format() const noexcept {
+    return impl_->format;
 }
 void FileSdImage::read(u64 offset, std::span<u8> out) const {
     if (offset > size() || out.size() > size() - offset)
@@ -370,13 +466,7 @@ std::string FileSdImage::digest() const {
         auto& hash = impl_->hashes[i];
         if (hash.empty()) {
             const u64 offset = u64(i) * chunk_size;
-            bool hole = false;
-#if !defined(_WIN32) && defined(SEEK_DATA)
-            // A completely sparse chunk is known to read as zeros. The stream
-            // is unbuffered and every actual I/O performs an explicit seek.
-            const auto next = lseek(fileno(impl_->file.get()), off_t(offset), SEEK_DATA);
-            hole = (next < 0 && errno == ENXIO) || (next >= 0 && u64(next) >= offset + chunk_size);
-#endif
+            const bool hole = zero_range(impl_->file.get(), offset, chunk_size);
             if (hole) {
                 hash = zero_hash;
             } else {
@@ -392,6 +482,12 @@ std::string FileSdImage::digest() const {
 }
 void FileSdImage::export_image(const std::filesystem::path& path) const {
     flush();
-    write_image(path, size(), [&](u64 offset, std::span<u8> out) { read(offset, out); });
+    impl_->verify();
+    write_image(path, size(), [&](u64 offset, std::span<u8> out) { read(offset, out); },
+                [&](u64 offset, u64 length) {
+                    impl_->verify();
+                    return zero_range(impl_->file.get(), offset, length);
+                });
+    impl_->verify();
 }
 } // namespace emu98

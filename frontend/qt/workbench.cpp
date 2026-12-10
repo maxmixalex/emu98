@@ -790,6 +790,9 @@ void CalculatorWindow::build_actions() {
     sd_copy_action_ = action(card, "Insert SD image as a copy…", [this] { change_sd(4); });
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
     sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(3); });
+    card->addSeparator();
+    action(card, "Convert SD image…", [this] { convert_sd_image(); })
+        ->setObjectName(QStringLiteral("sd-convert"));
     sd_create_action_->setObjectName(QStringLiteral("sd-create"));
     sd_attach_action_->setObjectName(QStringLiteral("sd-attach"));
     sd_export_action_->setObjectName(QStringLiteral("sd-export"));
@@ -1902,14 +1905,51 @@ void CalculatorWindow::rebuild_recent() {
     recent_menu_->addAction(ui("No recent backups"))->setEnabled(false);
 }
 
+// Conversion is a host-only operation. It does not need a ROM, and locking
+// the source prevents copying a live writable attachment behind its back.
+void CalculatorWindow::convert_sd_image() {
+    const auto source = QFileDialog::getOpenFileName(
+        this, ui("Convert SD image…"), {}, ui("SD images (*.img *.bin *.vhd);;All files (*)"));
+    if (source.isEmpty())
+        return;
+    QString filter = ui("SD image (*.img)");
+    const auto initial = QFileInfo(source).absolutePath() + QStringLiteral("/") +
+                         QFileInfo(source).completeBaseName() + QStringLiteral("-converted.img");
+    auto destination = QFileDialog::getSaveFileName(
+        this, ui("Convert SD image…"), initial,
+        ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"), &filter,
+        QFileDialog::DontConfirmOverwrite);
+    if (destination.isEmpty())
+        return;
+    if (QFileInfo(destination).suffix().isEmpty())
+        destination += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
+                                                         : QStringLiteral(".img");
+    if (QFileInfo(destination).suffix().compare(QStringLiteral("vhd"), Qt::CaseInsensitive) == 0 &&
+        QMessageBox::question(this, ui("SD card"),
+                              ui("A fixed VHD reserves its full capacity on disk. Continue?")) !=
+            QMessageBox::Yes)
+        return;
+    try {
+        const WaitCursor busy;
+        FileSdImage::convert(std::filesystem::path(source.toStdU16String()),
+                             std::filesystem::path(destination.toStdU16String()));
+        note(ui("SD image converted and verified."));
+        QMessageBox::information(this, ui("SD card"), ui("SD image converted and verified."));
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+    }
+}
+
 bool CalculatorWindow::save_sd() {
     const bool running = observation().running;
     set_running(false);
-    const auto path =
-        QFileDialog::getSaveFileName(this, ui("Export SD image…"), {}, ui("SD image (*.img)"),
-                                     nullptr, QFileDialog::DontConfirmOverwrite);
+    auto path = QFileDialog::getSaveFileName(this, ui("Export SD image…"), {},
+                                             ui("SD image (*.img)"), nullptr,
+                                             QFileDialog::DontConfirmOverwrite);
     bool ok = false;
     if (!path.isEmpty()) {
+        if (QFileInfo(path).suffix().isEmpty())
+            path += QStringLiteral(".img");
         try {
             runtime_.call([&](Session& session) {
                 const auto* sd = session.machine().sd();

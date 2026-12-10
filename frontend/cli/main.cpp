@@ -616,6 +616,17 @@ int main(int argc, char** argv) {
             FileSdImage::create(argv[3], mib * 1024 * 1024);
             return 0;
         }
+        if (argc == 4 && std::string_view(argv[1]) == "--convert-sd-image") {
+            FileSdImage::convert(argv[2], argv[3]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--sd-image-info") {
+            const auto image = FileSdImage::open(argv[2], false);
+            std::cout << "{\"format\":\""
+                      << (image->format() == SdImageFormat::Raw ? "raw" : "fixed-vhd")
+                      << "\",\"capacity_bytes\":" << image->size() << "}\n";
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--unpack-rom") {
             const auto size = std::filesystem::file_size(argv[2]);
             if (size != gii_sh4a.flash_bytes && size != gii_sh4a.flash_bytes + capture_overhead)
@@ -671,7 +682,8 @@ int main(int argc, char** argv) {
                          "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                          "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
-                         "SD creation: --create-sd-image MIB OUTPUT.img|OUTPUT.vhd\n"
+                         "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
+                         "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
                          "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                          "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                          "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"

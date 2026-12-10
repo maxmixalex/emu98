@@ -356,5 +356,8 @@
   "Insert SD image as a copy…": "Insertar una copia de la imagen SD…",
   "Fixed VHD (*.vhd)": "VHD fijo (*.vhd)",
   "SD images (*.img *.bin *.vhd);;All files (*)": "Imágenes SD (*.img *.bin *.vhd);;Todos los archivos (*)",
-  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "Las escrituras se guardan directamente en esta imagen. Desmóntela del PC antes de insertarla; expúlsela de Emu98 antes de montarla en el PC. Un VHD fijo reserva toda su capacidad en disco."
+  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "Las escrituras se guardan directamente en esta imagen. Desmóntela del PC antes de insertarla; expúlsela de Emu98 antes de montarla en el PC. Un VHD fijo reserva toda su capacidad en disco.",
+  "Convert SD image…": "Convertir imagen SD…",
+  "A fixed VHD reserves its full capacity on disk. Continue?": "Un VHD fijo ocupa toda su capacidad en disco. ¿Continuar?",
+  "SD image converted and verified.": "Imagen SD convertida y verificada."
 }

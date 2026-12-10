@@ -356,5 +356,8 @@
   "Insert SD image as a copy…": "插入 SD 卡镜像副本…",
   "Fixed VHD (*.vhd)": "固定大小 VHD (*.vhd)",
   "SD images (*.img *.bin *.vhd);;All files (*)": "SD 卡镜像 (*.img *.bin *.vhd);;所有文件 (*)",
-  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "计算器的写入会直接保存到此镜像。插入前请在电脑上卸载镜像；在电脑上挂载前请从 Emu98 弹出。固定大小 VHD 会占用其完整容量的磁盘空间。"
+  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "计算器的写入会直接保存到此镜像。插入前请在电脑上卸载镜像；在电脑上挂载前请从 Emu98 弹出。固定大小 VHD 会占用其完整容量的磁盘空间。",
+  "Convert SD image…": "转换 SD 卡镜像…",
+  "A fixed VHD reserves its full capacity on disk. Continue?": "固定 VHD 会占用全部磁盘容量。是否继续？",
+  "SD image converted and verified.": "SD 卡镜像已转换并校验。"
 }
