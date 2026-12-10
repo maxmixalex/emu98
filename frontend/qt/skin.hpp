@@ -6,6 +6,7 @@
 #include <QSize>
 #include <QString>
 
+#include <cstdint>
 #include <vector>
 #include <span>
 
@@ -21,7 +22,7 @@ struct SkinGroup {
     int rows = 0, columns = 0;
     std::vector<SkinKey> keys;
 };
-enum class HousingStyle { gii, classic, compact, slim };
+enum class HousingStyle : std::uint8_t { gii, classic, compact, slim };
 struct BuiltinSkin {
     const char* path;
     const char* name;

@@ -253,7 +253,7 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
 }
 
 namespace {
-enum class Palette {
+enum class Palette : std::uint8_t {
     silver,
     teal,
     navy,

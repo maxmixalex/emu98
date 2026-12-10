@@ -111,6 +111,8 @@ QString display_name(std::string_view name, int encoding) {
     }
 #else
     iconv_t converter = iconv_open("UTF-8", japanese ? "SHIFT-JIS" : "GB18030");
+    // POSIX specifies (iconv_t)-1 as the iconv_open failure sentinel.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
     if (converter != reinterpret_cast<iconv_t>(-1)) {
         auto input = raw;
         char* in = input.data();

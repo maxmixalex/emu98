@@ -2213,10 +2213,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         list->setIconSize(QSize(60, 34));
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
-            auto* item =
-                new QListWidgetItem(filename + QStringLiteral("  ·  ") +
-                                        QLocale().formattedDataSize(qint64(file.data.size())),
-                                    list);
+            auto item = std::make_unique<QListWidgetItem>(
+                filename + QStringLiteral("  ·  ") +
+                QLocale().formattedDataSize(qint64(file.data.size())));
             if (filename.endsWith(QStringLiteral(".g1a"), Qt::CaseInsensitive)) {
                 const auto metadata = inspect_g1a(file.data);
                 QImage bitmap(30, 17, QImage::Format_RGB32);
@@ -2238,6 +2237,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                                   .arg(QString::fromStdString(metadata.internal_name),
                                        QString::fromStdString(metadata.date)));
             }
+            list->addItem(item.release()); // Qt takes ownership.
         }
         layout->addWidget(list, 1);
         auto* explanation =
