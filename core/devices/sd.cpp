@@ -7,7 +7,7 @@ void width(u32 off, unsigned n) {
     if (n != 2 || (off & 1) || off >= 0x100)
         throw Fault("SDHI requires aligned x16 register access");
 }
-std::array<u8, 16> csd(bool writable) {
+std::array<u8, 16> csd(std::size_t size, bool writable) {
     std::array<u8, 16> b{};
     auto set = [&](unsigned hi, unsigned lo, u32 value) {
         for (unsigned i = lo; i <= hi; ++i)
@@ -18,7 +18,7 @@ std::array<u8, 16> csd(bool writable) {
     set(103, 96, 0x32);
     set(95, 84, 0x5b5);
     set(83, 80, 9);
-    set(73, 62, 1023);
+    set(73, 62, u32(size / (32 * 1024) - 1));
     set(49, 47, 4);
     set(46, 46, 1);
     set(45, 39, 127);
@@ -28,10 +28,20 @@ std::array<u8, 16> csd(bool writable) {
     return b;
 }
 } // namespace
-std::vector<u8> make_sd_image() {
-    std::vector<u8> image(SdController::image_size);
-    constexpr u32 start = 32, sectors = SdController::image_size / 512 - start;
-    constexpr unsigned fat_sectors = 64;
+std::vector<u8> make_sd_image(std::size_t size) {
+    if (!SdController::supported_size(size))
+        throw Fault("Unsupported SDSC image capacity");
+    std::vector<u8> image(size);
+    constexpr u32 start = 32;
+    const u32 sectors = u32(size / 512) - start;
+    constexpr unsigned cluster_sectors = 4;
+    // FAT16 requires at least 4085 and fewer than 65525 data clusters.
+    // 128 MiB: use 8-sector clusters to leave ample room below the limit.
+    const unsigned cluster = size == SdController::max_image_size ? 8 : cluster_sectors;
+    const unsigned fat_sectors = (sectors / cluster + 2 + 255) / 256;
+    const u32 clusters = (sectors - 1 - 2 * fat_sectors - 32) / cluster;
+    if (clusters < 4085 || clusters >= 65525 || fat_sectors * 256 < clusters + 2)
+        throw Fault("Invalid FAT16 geometry");
     const auto put16 = [&](std::size_t offset, u16 value) {
         image[offset] = u8(value);
         image[offset + 1] = u8(value >> 8);
@@ -49,9 +59,11 @@ std::vector<u8> make_sd_image() {
     image[partition + 1] = 1;
     image[partition + 2] = 1;
     image[partition + 4] = 0x06;
-    image[partition + 5] = 63;
-    image[partition + 6] = 32;
-    image[partition + 7] = 31;
+    const u32 last = start + sectors - 1;
+    const u32 cylinder = last / (32 * 64);
+    image[partition + 5] = u8((last / 32) % 64);
+    image[partition + 6] = u8((last % 32 + 1) | ((cylinder >> 2) & 0xc0));
+    image[partition + 7] = u8(cylinder);
     put32(partition + 8, start);
     put32(partition + 12, sectors);
     signature(0);
@@ -60,13 +72,16 @@ std::vector<u8> make_sd_image() {
     image[boot + 2] = 0x90;
     std::copy_n("MSDOS5.0", 8, image.begin() + boot + 3);
     put16(boot + 11, 512);
-    image[boot + 13] = 4;
+    image[boot + 13] = u8(cluster);
     put16(boot + 14, 1);
     image[boot + 16] = 2;
     put16(boot + 17, 512);
-    put16(boot + 19, u16(sectors));
+    if (sectors <= 0xffffu)
+        put16(boot + 19, u16(sectors));
+    else
+        put32(boot + 32, sectors);
     image[boot + 21] = 0xf8;
-    put16(boot + 22, fat_sectors);
+    put16(boot + 22, u16(fat_sectors));
     put16(boot + 24, 32);
     put16(boot + 26, 64);
     put32(boot + 28, start);
@@ -84,8 +99,8 @@ std::vector<u8> make_sd_image() {
 }
 SdController::SdController(std::span<const u8> image, bool writable)
     : image_(image.begin(), image.end()), writable_(writable && !image.empty()) {
-    if (!image.empty() && image.size() != image_size)
-        throw Fault("SDHI expects a 32 MiB SDSC image or no card");
+    if (!image.empty() && !supported_size(image.size()))
+        throw Fault("SDHI expects a 16, 32, 64 or 128 MiB SDSC image or no card");
 }
 std::span<const u8> SdController::fifo() const {
     switch (source_) {
@@ -266,7 +281,7 @@ void SdController::command(u16 word) {
         response_short(0x00010600);
         break;
     case 9:
-        response_long(csd(writable_));
+        response_long(csd(image_.size(), writable_));
         break;
     case 7:
         selected_ = arg == 0x10000;

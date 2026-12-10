@@ -714,6 +714,13 @@ void reshape(SkinDefinition& s) {
                            : narrow_glass ? QRect(50, 72, 220, 119)
                                           : QRect(44, 65, 232, 132);
         s.keypad_top = s.entry_navy ? 216 : 235;
+        const bool french_exam = s.model == QStringLiteral("GRAPH 35+E");
+        if (french_exam) {
+            // 244 x 502 frontal reference: active glass approximately
+            // 173 x 98, with the top variant's small exam marking above it.
+            s.display_bounds = {46, 66, 228, 129};
+            s.keypad_top = 230;
+        }
         // The navy photo has a shorter display cap, near-straight lower
         // side rails, a broader heel and a closer-spaced upper keyboard.
         const int upper = s.entry_navy ? -20 : 0;
@@ -733,6 +740,14 @@ void reshape(SkinDefinition& s) {
         row(36, 498 + lower, 50, 44, 30, {"4", "5", "6", "*", "/"});
         row(36, 541 + lower, 50, 44, 30, {"1", "2", "3", "+", "-"});
         row(36, 584 + lower, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
+        if (french_exam) {
+            // The five lower columns are slightly wider than the old
+            // entry template; the scientific keys are comparatively low.
+            row(35, 454, 50, 45, 29, {"7", "8", "9", "DEL", "AC/ON"});
+            row(35, 497, 50, 45, 29, {"4", "5", "6", "*", "/"});
+            row(35, 540, 50, 45, 29, {"1", "2", "3", "+", "-"});
+            row(35, 583, 50, 45, 29, {"0", ".", "EXP", "NEG", "EXE"});
+        }
     }
     const auto pad = s.replay_bounds;
     const int middle = pad.x() + pad.width() / 2;
@@ -912,6 +927,10 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
             return {variant_path("9860-auplus-sh3"), evidence};
         return choose(old ? "builtin:variant/gii-sh3" : default_skin_path, evidence);
     }
+    if (identity.board == BoardVariant::graph35e)
+        return {variant_path("graph35e"), SkinMatchEvidence::firmware_family};
+    if (identity.board == BoardVariant::graph75e)
+        return {variant_path("graph75pluse"), SkinMatchEvidence::firmware_family};
     // Shared bootcodes and cross-flashed ROMs are ambiguous. An explicit
     // retail model in the filename is a hint, not a device assertion.
     if (const auto named = filename_skin(source); !named.isEmpty())

@@ -83,9 +83,12 @@ class Machine final {
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
     const MachineProfile profile;
+    const BoardVariant board;
     CpuState cpu;
     std::array<u8, 1024> lcd{};
     u64 lcd_writes = 0, lcd_generation = 0;
+    // Visible envelope of the native exam LED clock pulse (0 = off).
+    u8 exam_led_level() const noexcept;
     // All state is per-instance; callers serialize access on a single machine.
     void run(u64 cycles);
     void step();
@@ -136,6 +139,7 @@ class Machine final {
     std::optional<u32> boot_outside_;
     void sync_usb_irq();
     void sync_serial_irq();
+    u64 exam_led_until_ = 0;
     std::map<u32, u32> regs_;
     std::map<u32, u64> unknown_;
     bool strict_, dirty_ = true;

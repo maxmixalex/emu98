@@ -19,6 +19,7 @@ class Faceplate final : public QWidget {
     ~Faceplate() override;
     void attach_lcd(QWidget* lcd);
     void set_keypad_only(bool enabled);
+    void set_exam_led(unsigned level);
     QSize sizeHint() const override;
 
   protected:
@@ -29,6 +30,7 @@ class Faceplate final : public QWidget {
     SkinDefinition skin_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;
+    unsigned exam_led_level_ = 0;
     int font_id_ = -1;
     std::vector<std::pair<QPushButton*, QRect>> buttons_;
     QRectF drawing_area() const;

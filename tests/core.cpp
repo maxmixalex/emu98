@@ -44,6 +44,36 @@ int main() {
         expect(m.read(0xa405013a, 1) == 0x31, "Port Q mixed input/output modes");
         m.write(0xa405011a, 2, 0x5555);
         expect(m.read(0xa405013a, 1) == 0x3e, "Port Q latch survives direction change");
+        // Board descriptors are independent of mutable storage and appearance.
+        {
+            auto french = rom;
+            std::copy_n("CASIOABS", 8, french.begin() + 0x338);
+            std::copy_n("801B", 4, french.begin() + 0x300);
+            french[0x304] = 0;
+            french[0x305] = 0x55;
+            french[0x337] = 2;
+            Machine graph(french, true);
+            expect(graph.board == BoardVariant::graph35e, "Graph35 board descriptor");
+            graph.write(0xa405011a, 2, 0xffff);
+            expect(graph.read(0xa405013a, 1) == 0, "Graph35 Q0-low strap");
+            graph.write(0xa405011a, 2, 0x5555);
+            graph.write(0xa405013a, 1, 1);
+            expect(graph.read(0xa405013a, 1) == 1, "Graph35 GPIO output latch");
+            graph.write(0xa44c0000, 2, 0xc003);
+            graph.write(0xa44c0020, 1, 1);
+            expect(graph.exam_led_level() == 1 && graph.read(0xa44c0000, 2) == 0xc003,
+                   "Graph35 clock triggers minimum LED");
+            graph.cpu.cycles += graph.profile.model_ips / 10;
+            expect(graph.exam_led_level() == 0, "LED envelope expires in guest cycles");
+            graph.write(0xa44c0020, 1, 0);
+            graph.write(0xa44c0000, 2, 0xc001);
+            graph.write(0xa44c0020, 1, 1);
+            expect(graph.exam_led_level() == 2, "LED clock retrigger");
+            graph.write(0xa44c0020, 1, 0);
+            expect(!graph.exam_led_level(), "Disable clears LED");
+            french[0x338] = 0;
+            expect(identify_board(french) == BoardVariant::generic_gii, "Invalid board marker");
+        }
         auto unlock = [&] {
             m.write(0xa0000aaa, 2, 0xaa);
             m.write(0xa0000554, 2, 0x55);

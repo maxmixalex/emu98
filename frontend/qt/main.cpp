@@ -1283,7 +1283,8 @@ int main(int argc, char** argv) {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
-                          args.contains(QStringLiteral("--validate-skin"));
+                          args.contains(QStringLiteral("--validate-skin")) ||
+                          args.contains(QStringLiteral("--self-test-exam-led"));
         const auto language = test ? QStringLiteral("en") : preferred_language();
         if (!set_ui_language(language, false))
             throw Fault("Unable to load UI catalog");
@@ -1316,6 +1317,75 @@ int main(int argc, char** argv) {
             app.processEvents();
             auto* dock = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
             require(dock && dock->isVisible(), "Packaged skin split LCD missing");
+            window.close();
+            return 0;
+        }
+        if (args.size() == 4 && args[1] == "--self-test-exam-led") {
+            auto machine = open_image(args[2]);
+            require(machine->board == BoardVariant::graph35e,
+                    "Expected Graph35+E archive composition");
+            CalculatorWindow window(std::move(machine), {}, true);
+            window.show();
+            app.processEvents();
+            window.test_machine([](Machine& m) { m.enable_gpio_keys(); });
+            window.advance(60'000'000);
+            require(window.current_skin_path() == QStringLiteral("builtin:variant/graph35e"),
+                    "Native exam board automatically selects skin");
+            const auto tap = [&](const char* key) {
+                window.test_machine([&](Machine& m) { m.key(key); });
+                window.advance(8'000'000);
+            };
+            tap("SHIFT");
+            const auto standby = window.test_machine([](Machine& m) {
+                m.key_matrix(0, 0, true);
+                m.run(100'000);
+                m.key_matrix(0, 0, false);
+                for (unsigned i = 0; i < 10'000; ++i) {
+                    m.run(1000);
+                    if (m.cpu.sleeping && (m.read(0xa4150020, 4) & 0x20))
+                        return true;
+                }
+                return false;
+            });
+            require(standby, "Native standby reached");
+            window.test_machine([](Machine& m) {
+                m.key("COS", "down");
+                m.key("7", "down");
+                m.key("AC/ON", "down");
+                m.run(12'000'000);
+                m.key("", "release-all");
+                m.run(3'000'000);
+            });
+            tap("F1");
+            tap("F2");
+            tap("EXIT");
+            auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+            require(face, "Exam faceplate present");
+            const auto capture = [&](const QString& name) {
+                window.refresh();
+                app.processEvents();
+                require(face->grab().save(QDir(args[3]).filePath(name)),
+                        "Capture actual LED frame");
+            };
+            unsigned pulses = 0;
+            unsigned last = 0;
+            for (unsigned i = 0; i < 900; ++i) {
+                window.test_machine([](Machine& m) { m.run(300'000); });
+                const auto level = unsigned(window.observation().exam_led_level);
+                if (level != last) {
+                    if (level) {
+                        ++pulses;
+                        capture(QStringLiteral("exam-led-on-%1.png").arg(pulses));
+                    } else {
+                        capture(QStringLiteral("exam-led-off-%1.png").arg(pulses));
+                    }
+                    last = level;
+                }
+            }
+            require(pulses >= 4 && window.observation().cpu.exceptions == 0 &&
+                        window.observation().cpu.illegal == 0,
+                    "Native LED pulse and CPU regression");
+            std::cout << "PASS Qt native exam lamp: " << pulses << " pulses\n";
             window.close();
             return 0;
         }
@@ -1352,7 +1422,8 @@ int main(int argc, char** argv) {
         std::cerr << e.what() << '\n';
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
-            !app.arguments().contains("--validate-skin"))
+            !app.arguments().contains("--validate-skin") &&
+            !app.arguments().contains("--self-test-exam-led"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));
         return 1;
     }

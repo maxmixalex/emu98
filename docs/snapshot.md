@@ -57,7 +57,10 @@ CLI `--import` retains the original pre-import baseline identity.
 `E98STATE` is an explicitly encoded little-endian format. V1 and v2 remain
 readable; v2 appends the bounded additional instruction-breakpoint sequence. V3
 appends virtual USB/SD controller state. V4 appends non-reset SCIF guest state;
-a machine with reset SCIF and no USB/SD still writes v2. The 80-byte
+V5 embeds a writable 32 MiB SD image, V6 extends embedded SDSC sizes, and V7
+adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. A
+machine with reset SCIF, no USB/SD, and no active LED history still writes v2.
+The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
 bounded machine profile id and baseline digest, optional timed NOR profile,
@@ -65,7 +68,7 @@ sorted distinct changed flash pages, and explicit machine fields. Arrays have
 model-defined lengths, and variable collections have size limits. The checksum
 is an integrity check, not authentication. No native struct memory, pointers,
 host paths, or host resource handles are serialized. Total input is bounded to
-16 MiB. Unknown versions, wrong ROM, truncated or trailing bytes, duplicate or
+144 MiB. Unknown versions, wrong ROM, truncated or trailing bytes, duplicate or
 out-of-range pages, invalid booleans, and invalid controller states are rejected.
 Restore constructs a separate machine and replaces the live instance only after
 validation succeeds. The format remains experimental until the 0.2 release.
@@ -97,14 +100,14 @@ local packet/transfer stack. No real USB connection is represented.
 
 The SD extension records the controller registers, command trace, ACMD latch,
 selection/readiness, response and transfer cursor (SCR or media offset). The
-32 MiB read-only card image itself is not embedded. For a present card, restore
+16, 32, 64 or 128 MiB read-only card image itself is not embedded. For a present card, restore
 requires the identical image by SHA-256. For CLI restoration start with
 `--nor-timed --sd IMAGE` using the original card image. A no-card controller
 and a USB-only state can be restored without external media. Restoring an older
 state without controllers removes the current attachments; reopen with the
 matching SD image to restore a card-bearing state again. The C++ codec also
-accepts the media explicitly as its third load argument. Existing GUI does not
-yet expose SD attachment configuration.
+accepts the media explicitly as its third load argument. The desktop SD menu creates a formatted FAT16 image, attaches a working copy,
+and explicitly exports it; the original card image is never overwritten.
 
 Snapshots are only accepted at complete instruction boundaries. The desktop
 uses an owner thread; synchronous state operations pause execution. The native

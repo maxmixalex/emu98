@@ -1,16 +1,22 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <cstddef>
 #include <span>
 #include <vector>
 namespace emu98 {
 class SnapshotCodec;
 // A new MBR-partitioned, empty FAT16 card of the supported SDSC geometry.
-std::vector<std::uint8_t> make_sd_image();
-// Polled, in-process 32 MiB SDSC model. Host files are never written implicitly.
+std::vector<std::uint8_t> make_sd_image(std::size_t size = 32u * 1024 * 1024);
+// Polled, in-process 16/32/64/128 MiB SDSC model. Host files are never written implicitly.
 class SdController {
   public:
     static constexpr std::uint32_t base = 0xa4cf0000, image_size = 32u * 1024 * 1024;
+    static constexpr std::size_t max_image_size = 128u * 1024 * 1024;
+    static constexpr bool supported_size(std::size_t size) noexcept {
+        return size == 16u * 1024 * 1024 || size == image_size || size == 64u * 1024 * 1024 ||
+               size == max_image_size;
+    }
     struct Command {
         std::uint16_t word;
         std::uint32_t arg;

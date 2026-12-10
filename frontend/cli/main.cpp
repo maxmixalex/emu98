@@ -24,6 +24,12 @@ std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_
         throw Fault("ROM read failed");
     return v;
 }
+std::vector<u8> load_sd(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f || f.tellg() < 0 || !SdController::supported_size(std::size_t(f.tellg())))
+        throw Fault("Unsupported SDSC image capacity");
+    return load(path, std::size_t(f.tellg()));
+}
 StorageFile storage_file(const std::string& path, std::size_t max_size = 128 * 1024) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f || f.tellg() <= 0 || f.tellg() > std::streamoff(max_size))
@@ -731,7 +737,7 @@ int main(int argc, char** argv) {
         else if (sd_new)
             m->attach_sd(make_sd_image(), true);
         else if (!sd_path.empty())
-            m->attach_sd(load(sd_path, SdController::image_size), sd_writable);
+            m->attach_sd(load_sd(sd_path), sd_writable);
         Session session(std::move(m), baseline);
         if (agent) {
             agent_session(session);

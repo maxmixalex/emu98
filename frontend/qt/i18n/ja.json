@@ -325,7 +325,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "32 MiB SD card inserted.": "32 MiB の SD カードを挿入しました。",
   "Changing the SD card restarts the calculator. Save guest work first. Continue?": "SD カードを変更すると電卓が再起動します。先に作業を保存してください。続行しますか？",
   "Create formatted SD card": "フォーマット済み SD カードを作成",
   "Eject SD card": "SD カードを取り出す",
@@ -350,5 +349,7 @@
   "Hardware identifier": "ハードウェア識別子",
   "Suggested skin": "推奨スキン",
   "DataTrans family (estimated)": "DataTrans 機器シリーズ（推定）",
-  "DataTrans family": "DataTrans 機器シリーズ"
+  "DataTrans family": "DataTrans 機器シリーズ",
+  "Capacity": "容量",
+  "SD card inserted (%1).": "SD カードを挿入しました (%1)。"
 }

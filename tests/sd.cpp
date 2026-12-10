@@ -75,6 +75,29 @@ int main() {
                   formatted[511] == 0xaa && formatted[32 * 512 + 510] == 0x55 &&
                   formatted[32 * 512 + 511] == 0xaa,
               "FAT16 MBR and boot signatures");
+        for (const auto mib : {16u, 32u, 64u, 128u}) {
+            const auto size = std::size_t(mib) * 1024 * 1024;
+            const auto disk = make_sd_image(size);
+            const auto le16 = [&](std::size_t offset) {
+                return u32(disk[offset]) | (u32(disk[offset + 1]) << 8);
+            };
+            const auto le32 = [&](std::size_t offset) {
+                return le16(offset) | (le16(offset + 2) << 16);
+            };
+            constexpr std::size_t boot = 32 * 512;
+            const auto sectors = le16(boot + 19) ? le16(boot + 19) : le32(boot + 32);
+            const auto clusters = (sectors - 1 - 2 * le16(boot + 22) - 32) / disk[boot + 13];
+            check(disk.size() == size && sectors + 32 == size / 512 && le32(458) == sectors &&
+                      clusters >= 4085 && clusters < 65525 && le16(boot + 22) * 256 >= clusters + 2,
+                  "Variable FAT16 partition geometry");
+            SdController card(disk);
+            card.write(0, 2, 9);
+            const auto csd_hi = card.read(0x14, 2);
+            const auto csd_lo = card.read(0x12, 2);
+            const auto c_size = ((csd_hi & 3u) << 10) | (csd_lo >> 6);
+            check((c_size + 1) * 32768u == size, "CSD capacity matches image");
+        }
+        fails([] { (void)make_sd_image(1024); });
         Machine rw(rom, false, NorProfile{});
         rw.attach_sd(formatted, true);
         auto ww = [&](u32 a, u16 v) { rw.write(SdController::base + a, 2, v); };

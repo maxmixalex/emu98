@@ -99,6 +99,20 @@ bool matches_reference_os(std::span<const u8> image) {
     return image.size() == gii_sh4a.flash_bytes &&
            sha256(image.subspan(gii_sh4a.boot_bytes, os_bytes)) == os_digest;
 }
+BoardVariant identify_board(std::span<const u8> image) noexcept {
+    if (image.size() != gii_sh4a.flash_bytes || board_region(image) != RomRegion::france)
+        return BoardVariant::generic_gii;
+    const std::string_view code(reinterpret_cast<const char*>(image.data() + 0x300), 4);
+    // 801A/801B (Graph 35+E) and 802A (Graph 75+E) were observed in
+    // checksum-valid historical 02.xx archive boot descriptors.
+    const bool prefix =
+        image[0x304] == 0 && image[0x305] == 0x55 && image[0x306] == 0xff && image[0x307] == 0xff;
+    if (prefix && (code == "801A" || code == "801B") && image[0x337] == 2)
+        return BoardVariant::graph35e;
+    if (prefix && code == "802A" && image[0x337] == 1)
+        return BoardVariant::graph75e;
+    return BoardVariant::generic_gii;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
     for (const auto& profile : profiles) {
         if (!matches_profile(image, profile))
@@ -115,6 +129,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
         result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, os_bytes));
         result.boot_date = boot_date(image);
         result.region = board_region(image);
+        result.board = identify_board(image);
         if (result.reference_os)
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)

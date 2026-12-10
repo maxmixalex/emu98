@@ -376,6 +376,34 @@ void writable_sd() {
     std::cout << "PASS writable SD snapshot, partial sector and independent media\n";
 }
 
+void sized_media_and_led() {
+    auto image = fixture();
+    std::copy_n("CASIOABS", 8, image.begin() + 0x338);
+    std::copy_n("801A", 4, image.begin() + 0x300);
+    image[0x304] = 0;
+    image[0x305] = 0x55;
+    image[0x337] = 2;
+    Session s(make(image));
+    s.machine().attach_sd(make_sd_image(16 * 1024 * 1024), true);
+    const auto state = s.save_snapshot();
+    require(le32(state, 8) == 6, "Sized writable card uses v6 snapshot");
+    auto restored = SnapshotCodec::load(state, image);
+    require(restored->sd()->image().size() == 16 * 1024 * 1024 && restored->sd()->writable(),
+            "Sized writable SD round trip");
+    s.machine().write(0xa44c0000, 2, 0xc003);
+    s.machine().write(0xa44c0020, 1, 1);
+    s.run(1);
+    const auto active = s.save_snapshot();
+    require(le32(active, 8) == 7, "LED timing uses v7 snapshot");
+    auto fork = s.fork();
+    require(fork.machine().exam_led_level() == 1 && fork.save_snapshot() == active,
+            "LED phase survives snapshot fork");
+    fork.machine().cpu.cycles += fork.machine().profile.model_ips / 10;
+    require(!fork.machine().exam_led_level() && s.machine().exam_led_level() == 1,
+            "Fork has independent LED phase");
+    std::cout << "PASS sized SD and LED pulse snapshot\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -441,6 +469,7 @@ int main(int argc, char** argv) {
             timed_nor();
             peripherals();
             writable_sd();
+            sized_media_and_led();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

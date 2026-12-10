@@ -152,14 +152,15 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
-    if (source.serial_attached() || (source.sd() && !source.sd()->image().empty()) ||
-        source.nor_status() || !source.storage_transfer_idle() ||
-        (source.usb() && source.usb()->attached()))
+    if (source.serial_attached() || (source.sd() && source.sd()->busy()) || source.nor_status() ||
+        !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
         throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
     if (!source.usb())
         throw Fault("Legacy state has no initialized USB controller; save your data and reopen "
                     "the ROM before writing");
-    return SnapshotCodec::load(save_snapshot(), baseline_);
+    const auto* card = source.sd();
+    return SnapshotCodec::load(save_snapshot(), baseline_,
+                               card ? card->image() : std::span<const u8>{});
 }
 
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {

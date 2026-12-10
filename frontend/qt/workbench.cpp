@@ -385,6 +385,7 @@ void CalculatorWindow::select_skin(const QString& path) {
     if (skin.physical) {
         outer->setContentsMargins(0, 0, 0, 0);
         auto* body = new Faceplate(skin, replacement);
+        body->set_exam_led(observed.exam_led_level);
         screen = new Screen(skin, body);
         body->attach_lcd(screen);
         for (const auto& group : skin.groups) {
@@ -1306,6 +1307,9 @@ void CalculatorWindow::refresh() {
     run_action_->setIcon(
         style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     screen_->present(observed.lcd);
+    if (auto* face = dynamic_cast<Faceplate*>(
+            calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))))
+        face->set_exam_led(observed.exam_led_level);
     if (dock_screen_ && split_display_)
         dock_screen_->present(observed.lcd);
     const QString run_state = observed.breakpoint ? ui("Breakpoint")
@@ -1940,16 +1944,30 @@ void CalculatorWindow::change_sd(int mode) {
     set_running(false);
     try {
         std::vector<u8> image;
-        if (mode == 0)
-            image = make_sd_image();
-        else if (mode == 1 || mode == 2) {
+        if (mode == 0) {
+            bool ok = false;
+            const QStringList sizes{QStringLiteral("16 MiB"), QStringLiteral("32 MiB"),
+                                    QStringLiteral("64 MiB"), QStringLiteral("128 MiB")};
+            const auto selected = QInputDialog::getItem(this, ui("Create formatted SD card"),
+                                                        ui("Capacity"), sizes, 1, false, &ok);
+            if (!ok) {
+                set_running(running);
+                return;
+            }
+            const int index = int(sizes.indexOf(selected));
+            if (index < 0 || index > 3)
+                throw Fault("Invalid card capacity");
+            image = make_sd_image(std::size_t(16u * 1024 * 1024) << unsigned(index));
+        } else if (mode == 1 || mode == 2) {
             const auto path = QFileDialog::getOpenFileName(
                 this, ui("Insert SD image…"), {}, ui("SD images (*.img *.bin);;All files (*)"));
             if (path.isEmpty()) {
                 set_running(running);
                 return;
             }
-            image = load_bytes(path, SdController::image_size, true);
+            image = load_bytes(path, qint64(SdController::max_image_size));
+            if (!SdController::supported_size(image.size()))
+                throw Fault("Unsupported SDSC image capacity");
         }
         if (QMessageBox::question(this, ui("SD card"),
                                   ui("Changing the SD card restarts the calculator. Save guest "
@@ -1961,7 +1979,10 @@ void CalculatorWindow::change_sd(int mode) {
         release_inputs();
         runtime_.call([&](Session& session) { session.configure_sd(image, mode != 2); });
         storage_panel_->invalidate();
-        note(mode == 3 ? ui("SD card ejected.") : ui("32 MiB SD card inserted."));
+        note(mode == 3 ? ui("SD card ejected.")
+                       : ui("SD card inserted (%1).")
+                             .arg(QLocale().formattedDataSize(qint64(image.size()), 0,
+                                                              QLocale::DataSizeIecFormat)));
         update_actions();
         refresh();
     } catch (const std::exception& error) {

@@ -43,7 +43,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     : Machine(rom, strict, std::move(nor), false, profile_id) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, std::string_view profile_id)
-    : profile(find_profile(profile_id)), memory_(rom, profile), strict_(strict) {
+    : profile(find_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
+      strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile");
     if (nor)
@@ -400,8 +401,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
         return usb_->read(a - UsbController::base, n);
     const u32 b = a & ~0xfffu, o = a & 0xfff;
+    if (board != BoardVariant::generic_gii &&
+        ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
+        return reg(a);
     // SH7305 PQDR: board straps are visible only in GPIO input modes.
-    // The Q0-high GII default is qualified by the CASIOWIN-ZH 02.xx matrix.
+    // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
     // Preserve output latches and peripheral-function bits; no OS identity check.
     if (a == 0xa405013a && n == 1) {
         u32 input_mask = 0;
@@ -410,7 +414,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             if ((control >> (2 * pin)) & 2u)
                 input_mask |= 1u << pin;
         }
-        return ((reg(a) & ~input_mask) | (profile.port_q_inputs & input_mask)) & 0xffu;
+        const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
+        return ((reg(a) & ~input_mask) | (levels & input_mask)) & 0xffu;
     }
     if (usb_ && a == 0xa4050162 && n == 1)
         return (reg(a) & ~2u) | (usb_->attached() ? 2 : 0);
@@ -527,9 +532,40 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         throw Fault("unknown MMIO read: " + hex(raw));
     return 0;
 }
+u8 Machine::exam_led_level() const noexcept {
+    if (board == BoardVariant::generic_gii || cpu.cycles >= exam_led_until_ ||
+        !(reg(0xa44c0020) & 1u))
+        return 0;
+    switch (reg(0xa44c0000)) {
+    case 0xc003:
+        return 1;
+    case 0xc001:
+        return 2;
+    default:
+        return 0;
+    }
+}
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     const auto a = mmio_alias(raw), b = a & ~0xfffu, o = a & 0xfff;
     dirty_ = true;
+    // The Graph E firmware drives the Cmod external clock, not a GPIO latch.
+    // Preserve its register values and trigger times. The visible 100-ms
+    // envelope is an approximation pending electrical measurements.
+    if (board != BoardVariant::generic_gii && a == 0xa44c0000 && n == 2) {
+        regs_[a] = v;
+        if (v == 0)
+            exam_led_until_ = 0;
+        return;
+    }
+    if (board != BoardVariant::generic_gii && a == 0xa44c0020 && n == 1) {
+        const bool rising = (v & 1u) && !(reg(a) & 1u);
+        regs_[a] = v;
+        if (!(v & 1u))
+            exam_led_until_ = 0;
+        else if (rising)
+            exam_led_until_ = cpu.cycles + profile.model_ips / 10;
+        return;
+    }
     if (serial_ && a >= Scif::base && a < Scif::base + 0x100) {
         serial_->write(a - Scif::base, n, v, cpu.cycles);
         sync_serial_irq();
@@ -900,6 +936,7 @@ std::string Machine::status_json() const {
       << ",\"interrupts\":" << cpu.interrupts << ",\"exceptions\":" << cpu.exceptions
       << ",\"illegal\":" << cpu.illegal << ",\"lcd_writes\":" << lcd_writes
       << ",\"lcd_generation\":" << lcd_generation
+      << ",\"exam_led_level\":" << unsigned(exam_led_level())
       << ",\"sleeping\":" << (cpu.sleeping ? "true" : "false")
       << ",\"breakpoint\":" << (at_breakpoint() ? "true" : "false") << ",\"registers\":[";
     for (unsigned i = 0; i < 16; ++i) {

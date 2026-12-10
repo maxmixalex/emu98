@@ -33,6 +33,9 @@ struct NativeStorageTransaction {
     std::unique_ptr<Machine> copy;
     std::vector<u8> post_boot;
     bool live = false;
+    std::string sd_digest;
+    bool sd_writable = false, sd_modified = false;
+    u64 sd_writes = 0;
 };
 NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor = {});
 NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy);

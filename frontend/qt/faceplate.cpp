@@ -680,14 +680,34 @@ void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& fram
     p.drawRoundedRect(frame, classic ? 7 : 4, classic ? 7 : 4);
     const auto gasket = lcd.adjusted(-3, -3, 3, 3);
     p.setPen(QPen(s.panel.darker(190), 0.7));
-    p.setBrush(s.panel.darker(170));
+    const bool pale_bezel = !classic && s.panel.lightness() > 160;
+    p.setBrush(pale_bezel ? s.panel.darker(124) : s.panel.darker(170));
     p.drawRoundedRect(gasket, 2, 2);
     p.setPen(QPen(s.panel.lighter(146), 0.8));
     p.drawLine(lcd.bottomLeft() + QPointF(-2, 4), lcd.bottomRight() + QPointF(2, 4));
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
     const auto outline = s.entry_navy ? navy_outline(false) : entry_outline();
-    const auto face = s.entry_navy ? navy_outline(true) : entry_face();
+    auto face = s.entry_navy ? navy_outline(true) : entry_face();
+    if (s.model == QStringLiteral("GRAPH 35+E")) {
+        // The white French shell has a continuous, narrow teal surround
+        // and a shallower lower moulding than the dark 9750 shell.
+        face = QPainterPath();
+        face.moveTo(36, 10);
+        face.cubicTo(85, 5, 235, 5, 284, 10);
+        face.cubicTo(301, 11, 309, 27, 311, 61);
+        face.cubicTo(316, 115, 307, 184, 300, 225);
+        face.cubicTo(295, 268, 296, 341, 295, 407);
+        face.cubicTo(294, 487, 295, 587, 288, 628);
+        face.quadTo(284, 651, 251, 654);
+        face.quadTo(160, 659, 69, 654);
+        face.quadTo(36, 651, 32, 628);
+        face.cubicTo(25, 587, 26, 487, 25, 407);
+        face.cubicTo(24, 341, 25, 268, 20, 225);
+        face.cubicTo(13, 184, 4, 115, 9, 61);
+        face.cubicTo(11, 27, 19, 11, 36, 10);
+        face.closeSubpath();
+    }
     paint_satin(p, outline, s.side_rail, s.edge);
     paint_satin(p, face, s.shell, s.shell.darker(136));
     // Slim border along the perimeter only; no separate dark keypad panel.
@@ -917,6 +937,13 @@ void Faceplate::resizeEvent(QResizeEvent* event) {
     position_children();
 }
 
+void Faceplate::set_exam_led(unsigned level) {
+    if (exam_led_level_ == level)
+        return;
+    exam_led_level_ = level;
+    if (skin_.exam)
+        update();
+}
 void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -994,11 +1021,19 @@ void Faceplate::paintEvent(QPaintEvent*) {
                 skin_.bottom_marking, QColor(162, 42, 42), 10, Qt::AlignCenter, true);
     }
     if (skin_.exam) {
-        // The original exam lamp is on the top edge. Its lens is drawn
-        // unlit; a skin must not invent a hardware or exam-mode status.
+        // Read-only presentation of the core's cycle-timed lamp envelope.
+        const QRectF lens(skin_.canvas.width() - 61, 3, 15, 4);
+        if (exam_led_level_) {
+            QColor halo(255, 40, 28, 55 + int(exam_led_level_) * 35);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(halo);
+            painter.drawRoundedRect(lens.adjusted(-2, -1, 2, 1), 3, 3);
+        }
         painter.setPen(QPen(skin_.edge, 0.5));
-        painter.setBrush(QColor(146, 151, 151));
-        painter.drawRoundedRect(QRectF(skin_.canvas.width() - 48, 5, 12, 4), 1.5, 1.5);
+        painter.setBrush(exam_led_level_ ? QColor(180 + int(exam_led_level_) * 25,
+                                                  20 + int(exam_led_level_) * 12, 16)
+                                         : QColor(146, 151, 151));
+        painter.drawRoundedRect(lens, 1.5, 1.5);
     }
     for (const auto& group : skin_.groups) {
         for (const auto& key : group.keys) {

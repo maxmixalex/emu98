@@ -41,11 +41,14 @@ bool matches_reference_os(std::span<const std::uint8_t> image);
 // Model hints are descriptive only: shared or upgraded firmware may not
 // identify the physical product. They never participate in core admission.
 enum class RomRegion : std::uint8_t { unknown, international, france, australia, singapore };
+enum class BoardVariant : std::uint8_t { generic_gii, graph35e, graph75e };
+BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id, os_version;
     std::string boot_hardware_id, os_hardware_id, boot_date;
     RomRegion region = RomRegion::unknown;
+    BoardVariant board = BoardVariant::generic_gii;
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference fingerprint, not every identified OS.
     bool reference_bootcode = false, reference_os = false;

@@ -54,20 +54,24 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     copy->key("F1");
     copy->run(12'000'000);
     copy->usb_host().enumerate();
-    return {std::move(copy), std::move(post_boot)};
+    return {std::move(copy), std::move(post_boot), false, {}, false, false, 0};
 }
 NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
     if (!identify_rom(copy->flash_image()).known_firmware() || copy->nor_status() ||
-        (copy->sd() && !copy->sd()->image().empty()) || copy->serial_attached() ||
+        (copy->sd() && copy->sd()->busy()) || copy->serial_attached() ||
         !copy->storage_transfer_idle())
-        throw Fault("Native file transfer requires a supported idle calculator and no attached "
-                    "devices or breakpoints");
+        throw Fault("Native file transfer requires a supported idle calculator, idle SD, and no "
+                    "attached serial device or breakpoints");
     if (!copy->usb() || copy->usb()->attached())
         throw Fault("Native file transfer requires an initialized, disconnected USB controller; "
                     "reopen a legacy state before writing");
     const auto flash = copy->flash_image();
     std::vector<u8> before(flash.begin(), flash.end());
     const auto screen = copy->lcd;
+    const auto* card = copy->sd();
+    const auto card_digest = card ? sha256(card->image()) : std::string{};
+    const bool card_writable = card && card->writable(), card_modified = card && card->modified();
+    const u64 card_writes = card ? card->sectors_written() : 0;
     copy->usb_connect(true);
     copy->run(20'000'000);
     if (!copy->usb()->ready()) {
@@ -83,7 +87,9 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
         copy->key(unchanged ? "F2" : "F1");
         copy->run(12'000'000);
         if (!copy->usb()->ready()) {
-            copy = SnapshotCodec::load(checkpoint, before);
+            const auto* retry_card = copy->sd();
+            copy = SnapshotCodec::load(checkpoint, before,
+                                       retry_card ? retry_card->image() : std::span<const u8>{});
             copy->key(unchanged ? "F1" : "F2");
             copy->run(12'000'000);
         }
@@ -92,7 +98,8 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
     check_storage_machine(*copy);
     if (!std::equal(before.begin(), before.end(), copy->flash_image().begin()))
         throw Fault("Opening native file transfer modified flash unexpectedly");
-    return {std::move(copy), std::move(before), true};
+    return {std::move(copy), std::move(before), true,       card_digest,
+            card_writable,   card_modified,     card_writes};
 }
 void close_native_storage(NativeStorageTransaction& transaction, bool read_only) {
     auto& copy = *transaction.copy;
@@ -108,6 +115,15 @@ void close_native_storage(NativeStorageTransaction& transaction, bool read_only)
             throw Fault("Native file transfer did not return to a disconnected idle state");
     }
     check_storage_machine(copy);
+    if (transaction.live) {
+        const auto* card = copy.sd();
+        if (card ? (card->busy() || sha256(card->image()) != transaction.sd_digest ||
+                    card->writable() != transaction.sd_writable ||
+                    card->modified() != transaction.sd_modified ||
+                    card->sectors_written() != transaction.sd_writes)
+                 : !transaction.sd_digest.empty())
+            throw Fault("Native internal storage operation changed the SD card");
+    }
     const auto flash = copy.flash_image();
     const auto end = transaction.post_boot.begin() + (read_only ? flash.size() : 0x250000);
     if (!std::equal(transaction.post_boot.begin(), end, flash.begin()))

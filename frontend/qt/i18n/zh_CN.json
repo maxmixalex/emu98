@@ -325,7 +325,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "32 MiB SD card inserted.": "已插入 32 MiB SD 卡。",
   "Changing the SD card restarts the calculator. Save guest work first. Continue?": "更换 SD 卡将重启计算器。请先保存计算器内的工作。是否继续？",
   "Create formatted SD card": "创建已格式化的 SD 卡",
   "Eject SD card": "弹出 SD 卡",
@@ -350,5 +349,7 @@
   "Hardware identifier": "硬件标识",
   "Suggested skin": "推荐皮肤",
   "DataTrans family (estimated)": "DataTrans 设备系列（推测）",
-  "DataTrans family": "DataTrans 设备系列"
+  "DataTrans family": "DataTrans 设备系列",
+  "Capacity": "容量",
+  "SD card inserted (%1).": "已插入 SD 卡（%1）。"
 }

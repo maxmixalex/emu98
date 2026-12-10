@@ -73,6 +73,7 @@ void SessionRuntime::publish() {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
         next.lcd = m.lcd;
+        next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;
         if (const auto* sd = m.sd()) {

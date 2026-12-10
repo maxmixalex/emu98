@@ -8,7 +8,7 @@ namespace emu98 {
 namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
-              writable_sd_version = 5;
+              writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -259,7 +259,7 @@ void SnapshotCodec::validate_devices(const Machine& m) {
     }
     if (m.sd_) {
         const auto& s = *m.sd_;
-        require(!s.writable_ || s.image_.size() == SdController::image_size,
+        require(!s.writable_ || SdController::supported_size(s.image_.size()),
                 "Invalid writable SD image");
         require(s.writable_ || (!s.modified_ && !s.sectors_written_), "Invalid read-only SD state");
         require(s.trace_.size() <= 1024 && (s.block_size_ == 8 || s.block_size_ == 512),
@@ -391,6 +391,9 @@ void SnapshotCodec::validate(const Machine& m) {
     for (const auto& [key, time] : m.key_release_at_)
         require(valid_key(key) && time < std::numeric_limits<u64>::max() / 2,
                 "Invalid snapshot release event");
+    require(!m.exam_led_until_ || (m.board != BoardVariant::generic_gii &&
+                                   m.exam_led_until_ <= m.cpu.cycles + m.profile.model_ips / 10),
+            "Invalid exam LED pulse deadline");
     if (!m.timed_nor_)
         return;
     const auto& n = *m.timed_nor_;
@@ -435,7 +438,15 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     sequence(payload, m.extra_breakpoints_, 255);
     const bool serial = m.serial_->has_guest_state();
     const bool writable_sd = m.sd_ && m.sd_->writable();
+    const bool sized_sd = writable_sd && m.sd_->image().size() != SdController::image_size;
     const bool peripherals = m.usb_ || m.sd_ || serial;
+    const u32 base_schema =
+        writable_sd
+            ? (sized_sd ? sized_sd_version : writable_sd_version)
+            : (serial ? serial_version : (peripherals ? peripheral_version : legacy_version));
+    const bool led_extension = m.exam_led_until_ != 0;
+    if (led_extension)
+        payload(base_schema);
     if (peripherals) {
         payload(bool(m.usb_));
         if (m.usb_)
@@ -445,6 +456,8 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
             const auto image = m.sd_->image();
             payload(!image.empty());
             if (writable_sd) {
+                if (sized_sd)
+                    payload(u32(image.size()));
                 payload.bytes(image);
                 payload(m.sd_->modified_, m.sd_->sectors_written_);
                 array(payload, m.sd_->write_block_);
@@ -458,13 +471,12 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload(serial);
     if (serial)
         transfer_scif(payload, *m.serial_);
+    if (led_extension)
+        payload(m.exam_led_until_);
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(writable_sd
-               ? writable_sd_version
-               : (serial ? serial_version : (peripherals ? peripheral_version : legacy_version)),
-           u32(payload.data.size()));
+    header(led_extension ? exam_led_version : base_schema, u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
     header.data.reserve(header_size + payload.data.size());
@@ -482,7 +494,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= writable_sd_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= exam_led_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
@@ -505,6 +517,12 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     transfer(a, *m);
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);
+    const bool led_extension = schema == exam_led_version;
+    if (led_extension) {
+        a(schema);
+        require(schema >= legacy_version && schema <= sized_sd_version,
+                "Invalid exam LED snapshot base schema");
+    }
     if (schema >= peripheral_version) {
         bool usb{}, sd{};
         a(usb);
@@ -516,14 +534,18 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         if (sd) {
             bool present{};
             a(present);
-            if (schema == writable_sd_version) {
+            if (schema >= writable_sd_version) {
                 require(present, "Writable SD snapshot has no card");
-                m->sd_ = std::make_unique<SdController>(a.take(SdController::image_size), true);
+                u32 media_size = SdController::image_size;
+                if (schema == sized_sd_version)
+                    a(media_size);
+                require(SdController::supported_size(media_size), "Invalid SD snapshot size");
+                m->sd_ = std::make_unique<SdController>(a.take(media_size), true);
                 a(m->sd_->modified_, m->sd_->sectors_written_);
                 array(a, m->sd_->write_block_);
             } else {
                 if (present) {
-                    require(sd_image.size() == SdController::image_size &&
+                    require(SdController::supported_size(sd_image.size()) &&
                                 a.text(digest_size) == sha256(sd_image),
                             "Snapshot requires the exact read-only SD image");
                 }
@@ -534,12 +556,14 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         require(usb || sd || schema == serial_version, "Empty peripheral snapshot extension");
     }
     bool serial = schema == serial_version;
-    if (schema == writable_sd_version) {
+    if (schema >= writable_sd_version) {
         require(m->sd_ && m->sd_->writable(), "Missing writable SD snapshot state");
         a(serial);
     }
     if (serial)
         transfer_scif(a, *m->serial_);
+    if (led_extension)
+        a(m->exam_led_until_);
     require(a.empty(), "Trailing snapshot payload data");
     validate(*m);
     return m;

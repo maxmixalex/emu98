@@ -325,7 +325,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "32 MiB SD card inserted.": "Cartão SD de 32 MiB inserido.",
   "Changing the SD card restarts the calculator. Save guest work first. Continue?": "Mudar o cartão SD reinicia a calculadora. Guarde primeiro o seu trabalho. Continuar?",
   "Create formatted SD card": "Criar cartão SD formatado",
   "Eject SD card": "Ejetar cartão SD",
@@ -350,5 +349,7 @@
   "Hardware identifier": "Identificador de hardware",
   "Suggested skin": "Aparência sugerida",
   "DataTrans family (estimated)": "Família DataTrans (estimada)",
-  "DataTrans family": "Família DataTrans"
+  "DataTrans family": "Família DataTrans",
+  "Capacity": "Capacidade",
+  "SD card inserted (%1).": "Cartão SD inserido (%1)."
 }
