@@ -22,7 +22,7 @@ jobs:
           from pathlib import Path
           p = Path("core/machine.cpp")
           s = p.read_text()
-          s = "#include <cstdio>\n" + s
+          s = "#include <cstdio>\n#include <cstdlib>\n#include <set>\n#include <tuple>\n" + s
           anchor = "void Machine::write_mmio(u32 raw, unsigned n, u32 v) {"
           assert s.count(anchor) == 1
           s = s.replace(anchor, anchor + """
@@ -31,6 +31,20 @@ jobs:
                   reg(raw) != v)
                   std::fprintf(stderr, "GPIO %llu %08x %08x %u %08x\\n",
                                static_cast<unsigned long long>(cpu.cycles), cpu.pc, raw, n, v);
+          """)
+          anchor = "return ((reg(a) & ~input_mask) | (profile.port_q_inputs & input_mask)) & 0xffu;"
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, """
+              static const unsigned external = std::getenv("EMU98_PROBE_Q") ?
+                  unsigned(std::strtoul(std::getenv("EMU98_PROBE_Q"), nullptr, 0)) :
+                  profile.port_q_inputs;
+              const u32 result = ((reg(a) & ~input_mask) | (external & input_mask)) & 255;
+              static std::set<std::tuple<u32,u32,u32>> seen;
+              if (seen.emplace(cpu.pc, control, result).second)
+                  std::fprintf(stderr, "PQREAD %llu %08x %04x %02x %02x\\n",
+                               static_cast<unsigned long long>(cpu.cycles), cpu.pc, control,
+                               input_mask, result);
+              return result;
           """)
           p.write_text(s)
           PY
@@ -44,11 +58,12 @@ jobs:
           #include <iterator>
           using namespace emu98;
           int main(int argc, char **argv) {
-              if (argc != 3) return 2;
+              if (argc != 4) return 2;
               std::ifstream f(argv[1], std::ios::binary);
               std::vector<u8> rom((std::istreambuf_iterator<char>(f)), {});
               Machine m(rom);
               m.enable_gpio_keys();
+              m.enable_usb();
               auto frame = [&](const char *name) {
                   std::cout << "FRAME " << name << ' ' << m.status_json() << std::endl;
                   std::ofstream p(std::string(argv[2]) + "-" + name + ".pbm", std::ios::binary);
@@ -57,6 +72,10 @@ jobs:
               };
               auto tap = [&](const char *k) { m.key(k); m.run(8'000'000); };
               m.run(60'000'000); frame("boot");
+              if (std::string(argv[3]) == "boot") return 0;
+              // The archive contains a prefix with an erased synthetic storage
+              // tail. Initialize only this disposable guest if prompted.
+              if (std::string(argv[3]) == "init") { tap("F6"); frame("init"); m.run(60'000'000); frame("init-wait"); }
               tap("EXIT"); frame("menu");
               tap("SHIFT"); tap("AC/ON"); frame("off");
               m.key("COS", "down"); m.key("7", "down"); m.key("AC/ON", "down");
@@ -79,9 +98,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from urllib.request import urlopen, Request
-          import hashlib, struct, subprocess, tempfile
+          import hashlib, os, struct, subprocess, tempfile
           root = "https://bible.planet-casio.com/common/casio/os_boot_setup/"
-          for path in ("g35e/os/2.10.bin", "g35e/os/2.05.bin", "g75e/os/2.05.bin"):
+          for path in ("g35e/os/2.10.bin", "g75e/os/2.05.bin"):
               name = path.replace("/os/", "-").removesuffix(".bin")
               try:
                   with urlopen(Request(root + path, headers={"User-Agent": "Emu98/LED-research"}), timeout=25) as r:
@@ -93,9 +112,13 @@ jobs:
                   with tempfile.TemporaryDirectory() as td:
                       rom = Path(td) / "archive.bin"
                       rom.write_bytes(data.ljust(0x400000, b"\xff"))
-                      with open("evidence/"+name+".txt", "w") as out, open("evidence/"+name+".gpio", "w") as err:
-                          p = subprocess.run(["/tmp/led-probe", str(rom), "evidence/"+name], stdout=out, stderr=err, timeout=150)
-                      print(name, "probe exit", p.returncode, flush=True)
+                      print(name, "board descriptor", data[0x300:0x340].hex(), flush=True)
+                      modes = [(q, "boot") for q in range(16)] if name.startswith("g35") else [(1, "init")]
+                      for q, mode in modes:
+                          stem = "evidence/"+name+"-q"+str(q)+"-"+mode
+                          with open(stem+".txt", "w") as out, open(stem+".gpio", "w") as err:
+                              p = subprocess.run(["/tmp/led-probe", str(rom), stem, mode], stdout=out, stderr=err, timeout=150, env={**os.environ,"EMU98_PROBE_Q":str(q)})
+                          print(name, q, mode, "probe exit", p.returncode, flush=True)
               except Exception as e:
                   print(name, type(e).__name__, str(e), flush=True)
           PY
