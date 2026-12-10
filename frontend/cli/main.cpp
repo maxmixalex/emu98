@@ -150,7 +150,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     else if (cmd == "frame" || cmd == "shot") {
         if (!(in >> a))
             throw Fault("output path required");
-        output(a, m.lcd, cmd == "shot");
+        output(a, m.visible_lcd(), cmd == "shot");
     } else if (cmd == "flash-save") {
         if (!(in >> a))
             throw Fault("output path required");
@@ -821,7 +821,7 @@ int main(int argc, char** argv) {
             if (const auto* sd = session.machine().sd())
                 sd->flush_media();
             if (!frame.empty())
-                output(frame, session.machine().lcd);
+                output(frame, session.machine().visible_lcd());
             std::cout << session.machine().status_json() << '\n';
             std::cerr << "elapsed_ms="
                       << std::chrono::duration_cast<std::chrono::milliseconds>(

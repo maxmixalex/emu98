@@ -54,3 +54,43 @@ deletion with writable and read-only 16 MiB cards on the owned regression ROM.
 No private filenames or files are distributed. General SDHC/SDXC, SD DMA,
 large capacity backing stores and additional native firmware admission remain
 out of scope for this checkpoint.
+
+## Native Graph E follow-up (2026-12-10)
+
+The LCD controller R0 DP bit now gates the visible display, without clearing
+its retained RAM or changing the examination LED. The original Graph35 ROM
+writes R0=0x0e on power-off and R0=0x0f on wake. The R0 latch uses the existing
+snapshot register map, so V9 and older layouts remain readable; snapshots
+without a captured R0 keep the historical enabled default until a guest write.
+The Qt runtime, CLI and Agent capture visible output rather than raw LCD RAM.
+No assertion is made about the unmodeled R0 bits or electrical reset timing.
+
+Reproduce the bounded native regression with the two local 0x270000-byte 2.05
+archive prefixes referenced above, without distributing the firmware:
+
+    cmake -S . -B build -DEMU98_QT=OFF -DEMU98_TEST_GRAPH35E=/path/to/g35e-205.bin -DEMU98_TEST_GRAPH75E=/path/to/g75e-205.bin
+    cmake --build build --target emu98-native-graph-e-tests
+    ctest --test-dir build -R '^native-graph-e$' -V
+
+The fixture verifies the exact archive SHA-256 and the stock additive OS
+checksum, pads only a disposable in-memory image, and checks LCD frame hashes,
+CPU fault counts and preservation of all flash through offset 0x250000 (exclusive).
+Graph35 boots directly, evaluates 2+3=5, and enters its original examination
+mode. Four native LED rises occur at model cycles 218843000, 279443000,
+339743000 and 400043000. An exact snapshot fork during the first pulse
+retains its level and independently advances to the expired state.
+Graph75 starts with an optimization-interrupted prompt. The regression accepts
+initialization only for the exact archive and verified prompt, then follows
+its factory diagnostics and EXIT to the main menu. RUN-MAT evaluates 2+3=5.
+The input archive is opened read-only and never overwritten.
+
+**Unqualified behavior:** the Graph35 examination power-off sequence reaches
+standby but subsequently wakes its display without a key press. A local MMIO
+trace observed the current synthetic ADC interrupt (event 0x560) wake deep
+standby at cycle 453554411. The test reports the power-off result separately;
+it must not be interpreted as a pass for off-state LED retention. Graph75's
+exam wake sequence still enters CY802A factory diagnostics, not examination
+mode. Do not replace the native power or examination sequence with front-end
+animation, guessed board straps, or firmware patches. Graph25, whole-machine
+SH3, electrical LED timing, SDHC in the original OS, and physical calculator
+tests are still unqualified by this checkpoint.

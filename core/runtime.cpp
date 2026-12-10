@@ -72,7 +72,7 @@ void SessionRuntime::publish() {
     if (next.loaded) {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
-        next.lcd = m.lcd;
+        next.lcd = m.visible_lcd();
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;

@@ -29,6 +29,25 @@ int main() {
         m.write(0xb4010000, 1, 0xa5);
         m.write(0xb4010000, 1, 0x5a);
         expect(m.lcd[67] == 0xa5 && m.lcd[68] == 0x5a, "LCD addressing");
+        expect(m.lcd_display_enabled() && m.visible_lcd() == m.lcd, "Legacy LCD output default");
+        const auto generation = m.lcd_generation;
+        m.write(0xb4000000, 1, 0);
+        m.write(0xb4010000, 1, 0x0e);
+        expect(!m.lcd_display_enabled() && m.lcd_generation == generation + 1 &&
+                   std::ranges::all_of(m.visible_lcd(), [](u8 value) { return value == 0; }) &&
+                   m.lcd[67] == 0xa5,
+               "LCD DP disables output without clearing controller RAM");
+        m.write(0xb4000000, 1, 4);
+        m.write(0xb4010000, 1, 0xc4);
+        m.write(0xb4010000, 1, 3);
+        m.write(0xb4000000, 1, 7);
+        m.write(0xb4010000, 1, 0x33);
+        expect(m.visible_lcd()[67] == 0 && m.lcd[67] == 0x33, "LCD RAM writable while off");
+        m.write(0xb4000000, 1, 0);
+        m.write(0xb4010000, 1, 0x0f);
+        expect(m.lcd_display_enabled() && m.visible_lcd()[67] == 0x33 &&
+                   m.lcd_generation == generation + 3,
+               "LCD DP reenables retained output");
         m.key("EXE", "down");
         expect(m.read(0xa44b0000, 2) == 1 << 10, "keyboard EXE");
         m.key("", "release-all");

@@ -63,6 +63,10 @@ unrecognized words raw rather than guessing. Virtual USB/SD snapshots use the sa
 codec; external SD media must match and restores are only supported between host calls.
 File staging cold boots the new copy, discarding volatile RAM on success.
 
+`machine.status` reports `lcd_display_enabled` (the guest LCD R0 DP bit).
+`display.capture`, CLI `frame`/`shot` and `--frame` capture visible output,
+which is blank with DP cleared even if controller RAM retains pixels.
+
 ## Python SDK
 
 ```python

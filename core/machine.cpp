@@ -532,6 +532,15 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         throw Fault("unknown MMIO read: " + hex(raw));
     return 0;
 }
+bool Machine::lcd_display_enabled() const noexcept {
+    // Older states did not capture R0; retain the legacy visible default until
+    // the guest writes its display-control register.
+    return (reg(0xb4010000, 0x0f) & 1u) != 0;
+}
+const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
+    static constexpr std::array<u8, 1024> blank{};
+    return lcd_display_enabled() ? lcd : blank;
+}
 u8 Machine::exam_led_level() const noexcept {
     if (board == BoardVariant::generic_gii || cpu.cycles >= exam_led_until_ ||
         !(reg(0xa44c0020) & 1u))
@@ -603,6 +612,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 continue;
             }
             switch (lcd_reg_) {
+            case 0: {
+                const bool was_enabled = lcd_display_enabled();
+                regs_[0xb4010000] = ch & 0x0fu;
+                if (was_enabled != lcd_display_enabled())
+                    ++lcd_generation;
+                break;
+            }
             case 1:
                 lcd_counter_ = ch & 3;
                 break;
@@ -958,6 +974,7 @@ std::string Machine::status_json() const {
       << ",\"interrupts\":" << cpu.interrupts << ",\"exceptions\":" << cpu.exceptions
       << ",\"illegal\":" << cpu.illegal << ",\"lcd_writes\":" << lcd_writes
       << ",\"lcd_generation\":" << lcd_generation
+      << ",\"lcd_display_enabled\":" << (lcd_display_enabled() ? "true" : "false")
       << ",\"exam_led_level\":" << unsigned(exam_led_level())
       << ",\"sleeping\":" << (cpu.sleeping ? "true" : "false")
       << ",\"breakpoint\":" << (at_breakpoint() ? "true" : "false") << ",\"registers\":[";

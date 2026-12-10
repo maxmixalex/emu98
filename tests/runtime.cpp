@@ -207,6 +207,18 @@ int main() {
         std::this_thread::sleep_for(25ms);
         require(runtime.observation().cpu.cycles == cycles, "Pause is a barrier");
         require(independent.observation().cpu.cycles == 0, "Independent runtime");
+        runtime.call([](Session& s) {
+            auto& m = s.machine();
+            m.write(0xb4000000, 1, 7);
+            m.write(0xb4010000, 1, 0x81);
+            m.write(0xb4000000, 1, 0);
+            m.write(0xb4010000, 1, 0x0e);
+        });
+        require(runtime.observation().lcd[0] == 0 &&
+                    runtime.call([](Session& s) { return s.machine().lcd[0]; }) == 0x81,
+                "Runtime publishes visible display, not disabled controller RAM");
+        runtime.call([](Session& s) { s.machine().write(0xb4010000, 1, 0x0f); });
+        require(runtime.observation().lcd[0] == 0x81, "Runtime republishes retained pixels");
         const auto state = runtime.call([](Session& s) { return s.save_snapshot(); });
         runtime.call([](Session& s) { s.run(100); });
         runtime.call([&](Session& s) { s.load_snapshot(state); });

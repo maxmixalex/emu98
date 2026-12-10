@@ -85,6 +85,10 @@ void compatibility() {
     m.write(0xb4010000, 1, 0);
     m.write(0xb4000000, 1, 7);
     m.write(0xb4010000, 1, 0x81);
+    m.write(0xb4000000, 1, 0);
+    m.write(0xb4010000, 1, 0x0e);
+    require(!m.lcd_display_enabled() && m.lcd[0] == 0x81 && m.visible_lcd()[0] == 0,
+            "LCD disabled with retained controller RAM");
     require(session.flash_modified(), "Dirty virtual flash");
     const auto status = m.status_json();
     const auto saved = session.save_snapshot();
@@ -96,6 +100,9 @@ void compatibility() {
     require(restored.save_snapshot() == saved && restored.flash_modified(), "Canonical restore");
     require(restored.machine().breakpoints() == std::vector<u32>({0xa0000004, 0xa0000008}),
             "Multiple breakpoints round trip");
+    require(!restored.machine().lcd_display_enabled() && restored.machine().lcd[0] == 0x81 &&
+                restored.machine().visible_lcd()[0] == 0,
+            "LCD display control survives snapshot");
     // V1 had precisely the same payload without the trailing extra-breakpoint sequence.
     auto legacy = saved;
     legacy.resize(legacy.size() - 8);

@@ -88,7 +88,10 @@ class Machine final {
     const MachineProfile profile;
     const BoardVariant board;
     CpuState cpu;
+    // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
+    bool lcd_display_enabled() const noexcept;
+    const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
     u8 exam_led_level() const noexcept;
