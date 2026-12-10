@@ -404,6 +404,63 @@ void sized_media_and_led() {
     std::cout << "PASS sized SD and LED pulse snapshot\n";
 }
 
+void sparse_media() {
+    auto image = fixture();
+    constexpr u64 size = 32ull * 1024 * 1024 * 1024;
+    constexpr u32 sector = u32(size / 512 - 1);
+    auto media = SparseSdImage::formatted(size);
+    Session s(make(image));
+    auto& m = s.machine();
+    m.attach_sparse_sd(media, true);
+    auto w = [&](u32 offset, u16 v) { m.write(SdController::base + offset, 2, v); };
+    w(0, 55);
+    w(6, 0x4000);
+    w(0, 41);
+    w(4, 0);
+    w(6, 1);
+    w(0, 7);
+    w(4, u16(sector));
+    w(6, u16(sector >> 16));
+    w(0x26, 512);
+    w(0, 24);
+    for (unsigned i = 0; i < 57; ++i)
+        w(0x30, 0x1234);
+    const auto state = s.save_snapshot();
+    require(le32(state, 8) == 8 && state.size() < 10 * 1024 * 1024,
+            "Sparse snapshot size and schema");
+    auto fork = s.fork();
+    require(fork.save_snapshot() == state && fork.machine().sd()->busy(),
+            "Sparse partial sector restored");
+    for (unsigned i = 57; i < 256; ++i) {
+        w(0x30, 0xabcd);
+        fork.machine().write(SdController::base + 0x30, 2, 0xabcd);
+    }
+    require(s.save_snapshot() == fork.save_snapshot() && m.sd()->sectors_written() == 1,
+            "Sparse partial sector deterministic continuation");
+    std::array<u8, 512> data{};
+    m.sd()->read_media(size - 512, data);
+    require(data[0] == 0x12 && data[113] == 0x34 && data[114] == 0xab && data[511] == 0xcd,
+            "High LBA persisted exactly");
+    auto restarted = m.cold_restart();
+    require(restarted->sd()->modified() && restarted->sd()->capacity() == size &&
+                restarted->sd()->media_digest() == m.sd()->media_digest(),
+            "Sparse card persists across cold restart");
+    Session read_only(make(image));
+    read_only.machine().attach_sparse_sd(media);
+    const auto readonly_state = read_only.save_snapshot();
+    auto restored = SnapshotCodec::load_with_card(readonly_state, image, read_only.machine().sd());
+    require(!restored->sd()->writable() && restored->sd()->capacity() == size,
+            "External sparse read-only media identity");
+    bool rejected = false;
+    try {
+        (void)SnapshotCodec::load_with_card(readonly_state, image, m.sd());
+    } catch (const Fault&) {
+        rejected = true;
+    }
+    require(rejected, "Read-only sparse identity mismatch rejected");
+    std::cout << "PASS sparse SD snapshot, high LBA, restart and read-only binding\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -470,6 +527,7 @@ int main(int argc, char** argv) {
             peripherals();
             writable_sd();
             sized_media_and_led();
+            sparse_media();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

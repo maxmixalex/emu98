@@ -102,10 +102,14 @@ class Calculator:
         timed_nor: bool = False,
         sd_image: str | Path | None = None,
         sd_empty: bool = False,
+        sd_file: str | Path | None = None,
+        sd_file_writable: bool = False,
         timeout: float = 30.0,
     ) -> None:
-        if sd_image is not None and sd_empty:
-            raise AgentError("Choose an SD image or an empty SD slot")
+        if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
+            raise AgentError("Choose one SD image or an empty SD slot")
+        if sd_file_writable and sd_file is None:
+            raise AgentError("Writable direct access requires an SD file")
         if (sd_image is not None or sd_empty) and not timed_nor:
             raise AgentError("SD requires timed NOR mode")
         self._directory = tempfile.TemporaryDirectory(prefix="emu98-agent-")
@@ -126,6 +130,8 @@ class Calculator:
                 command.extend(["--sd", path_arg(sd_image)])
             elif sd_empty:
                 command.append("--sd-empty")
+            elif sd_file is not None:
+                command.extend(["--sd-file" if sd_file_writable else "--sd-file-ro", path_arg(sd_file)])
             self._process = subprocess.Popen[str](
                 command,
                 cwd=self._work,
@@ -308,6 +314,19 @@ class Calculator:
         if method in ("snapshot.save", "snapshot.load"):
             fields({"path"})
             return self._request(f"snapshot-{method.split('.')[-1]} {path_arg(params['path'])}")
+        if method == "sd.insert":
+            fields({"path"}, {"writable"})
+            writable = params.get("writable", False)
+            if not isinstance(writable, bool):
+                raise AgentError("Expected boolean writable flag")
+            command = "sd-insert" if writable else "sd-insert-ro"
+            return self._request(f"{command} {quoted(path_arg(params['path']))}")
+        if method in ("sd.eject", "sd.flush"):
+            fields(set())
+            return self._request("sd-eject" if method == "sd.eject" else "sd-flush")
+        if method == "sd.export":
+            fields({"path"})
+            return self._request(f"sd-save {quoted(path_arg(params['path']))}")
         if method == "storage.list":
             fields(set())
             return self._request("storage-list")
@@ -344,6 +363,10 @@ METHODS = [
     "debug.breakpoint.clear",
     "snapshot.save",
     "snapshot.load",
+    "sd.insert",
+    "sd.eject",
+    "sd.flush",
+    "sd.export",
     "storage.import",
     "storage.list",
     "storage.export",

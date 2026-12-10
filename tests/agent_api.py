@@ -123,6 +123,26 @@ def verify_sd(exe: Path, rom: Path) -> None:
             raise RuntimeError("Wrong SD image accepted")
         require(calc.status() == before, "Wrong card leaves session intact")
     require(image.stat().st_size == size and wrong.stat().st_size == size, "Media size preserved")
+    direct = rom.parent / "direct SD.e98state"
+    exported = rom.parent / "direct export.img"
+    with Calculator(rom, executable=exe, sd_file=image, sd_file_writable=True) as calc:
+        calc.save_state(direct)
+        require(object_record(calc.status()["sd"])["file_backed"] is True, "Direct SD active")
+        calc.call("sd.flush", {})
+        calc.call("sd.export", {"path": str(exported)})
+        calc.call("sd.eject", {})
+        require(object_record(calc.status()["sd"])["present"] is False, "Agent ejected SD")
+        with image.open("r+b") as media:
+            media.write(b"external edit")
+        calc.call("sd.insert", {"path": str(image), "writable": True})
+        try:
+            calc.load_state(direct)
+        except AgentError:
+            pass
+        else:
+            raise RuntimeError("Stale external SD snapshot accepted")
+        calc.call("sd.eject", {})
+    require(exported.stat().st_size == size, "Agent direct export")
 
 
 def main() -> None:

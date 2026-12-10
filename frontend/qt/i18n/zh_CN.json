@@ -351,5 +351,10 @@
   "DataTrans family (estimated)": "DataTrans 设备系列（推测）",
   "DataTrans family": "DataTrans 设备系列",
   "Capacity": "容量",
-  "SD card inserted (%1).": "已插入 SD 卡（%1）。"
+  "SD card inserted (%1).": "已插入 SD 卡（%1）。",
+  "Insert writable SD image (direct)…": "插入可写 SD 卡镜像（直接读写）…",
+  "Insert SD image as a copy…": "插入 SD 卡镜像副本…",
+  "Fixed VHD (*.vhd)": "固定大小 VHD (*.vhd)",
+  "SD images (*.img *.bin *.vhd);;All files (*)": "SD 卡镜像 (*.img *.bin *.vhd);;所有文件 (*)",
+  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "计算器的写入会直接保存到此镜像。插入前请在电脑上卸载镜像；在电脑上挂载前请从 Emu98 弹出。固定大小 VHD 会占用其完整容量的磁盘空间。"
 }

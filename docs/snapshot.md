@@ -58,7 +58,7 @@ CLI `--import` retains the original pre-import baseline identity.
 readable; v2 appends the bounded additional instruction-breakpoint sequence. V3
 appends virtual USB/SD controller state. V4 appends non-reset SCIF guest state;
 V5 embeds a writable 32 MiB SD image, V6 extends embedded SDSC sizes, and V7
-adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. A
+adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. V8 adds sparse SD media (logical capacity, content identity or sorted embedded nonzero pages, and a 64-bit transfer cursor), preserving the exam LED state. A
 machine with reset SCIF, no USB/SD, and no active LED history still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
@@ -99,14 +99,17 @@ host is synchronous: save only between host calls, not inside a host call's
 local packet/transfer stack. No real USB connection is represented.
 
 The SD extension records the controller registers, command trace, ACMD latch,
-selection/readiness, response and transfer cursor (SCR or media offset). The
-16, 32, 64 or 128 MiB read-only card image itself is not embedded. For a present card, restore
-requires the identical image by SHA-256. For CLI restoration start with
+selection/readiness, response and transfer cursor (SCR or media offset). Read-only
+card media is not embedded. Restore requires the identical image by content
+identity (raw SHA-256 for legacy dense media; a canonical hash of logical capacity
+and sorted nonzero page hashes for sparse media). Writable sparse cards embed
+nonzero pages and can restore an in-flight sector write; the 128 MiB nonzero-page
+limit keeps the total snapshot bounded. For CLI restoration start with
 `--nor-timed --sd IMAGE` using the original card image. A no-card controller
 and a USB-only state can be restored without external media. Restoring an older
 state without controllers removes the current attachments; reopen with the
 matching SD image to restore a card-bearing state again. The C++ codec also
-accepts the media explicitly as its third load argument. The desktop SD menu creates a formatted FAT16 image, attaches a working copy,
+accepts the media explicitly as its third load argument. The desktop SD menu creates a formatted FAT16 or FAT32 image, attaches a working copy,
 and explicitly exports it; the original card image is never overwritten.
 
 Snapshots are only accepted at complete instruction boundaries. The desktop
@@ -122,3 +125,10 @@ opt-in private-ROM test verifies the original menu, queued keyboard events,
 RUN-MAT result, native Protocol 7 import without reset and exact rewind to pre-import flash.
 New known-firmware sessions initialize USB from reset. Older snapshots without
 that controller remain loadable but cannot start native write transactions.
+
+### V9 external SD file states
+
+V9 binds an external raw or fixed VHD disk by logical capacity, access mode and
+content identity; disk contents and host paths are never embedded. Restores
+require the exact attached image and cannot roll back external disk writes.
+See [Persistent SD disk images](file-backed-sd.md).

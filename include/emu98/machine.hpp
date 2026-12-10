@@ -39,6 +39,9 @@ class Machine final {
     std::optional<NorStatus> nor_status() const;
     void attach_sd(std::span<const u8> image, bool writable = false);
     void configure_sd(std::span<const u8> image, bool writable);
+    void attach_sparse_sd(SparseSdImage image, bool writable = false);
+    void configure_sparse_sd(SparseSdImage image, bool writable);
+    void configure_file_sd(std::shared_ptr<FileSdImage> image);
     void mark_sd_saved();
     static std::vector<u8> stage_files(std::span<const u8> image,
                                        std::span<const StorageFile> files,
@@ -126,6 +129,7 @@ class Machine final {
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
     friend class SnapshotCodec;
+    friend class Session;
     friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);

@@ -69,7 +69,7 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
     std::vector<u8> before(flash.begin(), flash.end());
     const auto screen = copy->lcd;
     const auto* card = copy->sd();
-    const auto card_digest = card ? sha256(card->image()) : std::string{};
+    const auto card_digest = card ? card->media_digest() : std::string{};
     const bool card_writable = card && card->writable(), card_modified = card && card->modified();
     const u64 card_writes = card ? card->sectors_written() : 0;
     copy->usb_connect(true);
@@ -88,8 +88,7 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
         copy->run(12'000'000);
         if (!copy->usb()->ready()) {
             const auto* retry_card = copy->sd();
-            copy = SnapshotCodec::load(checkpoint, before,
-                                       retry_card ? retry_card->image() : std::span<const u8>{});
+            copy = SnapshotCodec::load_with_card(checkpoint, before, retry_card);
             copy->key(unchanged ? "F1" : "F2");
             copy->run(12'000'000);
         }
@@ -117,7 +116,7 @@ void close_native_storage(NativeStorageTransaction& transaction, bool read_only)
     check_storage_machine(copy);
     if (transaction.live) {
         const auto* card = copy.sd();
-        if (card ? (card->busy() || sha256(card->image()) != transaction.sd_digest ||
+        if (card ? (card->busy() || card->media_digest() != transaction.sd_digest ||
                     card->writable() != transaction.sd_writable ||
                     card->modified() != transaction.sd_modified ||
                     card->sectors_written() != transaction.sd_writes)

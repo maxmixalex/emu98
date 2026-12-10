@@ -351,5 +351,10 @@
   "DataTrans family (estimated)": "Famille DataTrans (estimée)",
   "DataTrans family": "Famille DataTrans",
   "Capacity": "Capacité",
-  "SD card inserted (%1).": "Carte SD insérée (%1)."
+  "SD card inserted (%1).": "Carte SD insérée (%1).",
+  "Insert writable SD image (direct)…": "Insérer une image SD en écriture directe…",
+  "Insert SD image as a copy…": "Insérer une copie de l’image SD…",
+  "Fixed VHD (*.vhd)": "VHD fixe (*.vhd)",
+  "SD images (*.img *.bin *.vhd);;All files (*)": "Images SD (*.img *.bin *.vhd);;Tous les fichiers (*)",
+  "Guest writes are saved directly to this image. Detach it from the PC before inserting it; eject it from Emu98 before mounting it on the PC. A fixed VHD reserves its full capacity on disk.": "Les écritures sont enregistrées directement dans cette image. Démontez-la du PC avant de l’insérer ; éjectez-la d’Emu98 avant de la monter sur le PC. Un VHD fixe réserve toute sa capacité sur le disque."
 }

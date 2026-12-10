@@ -39,6 +39,8 @@ class Session {
     bool flash_modified() const;
     void mark_flash_saved();
     void configure_sd(std::span<const u8> image, bool writable = true);
+    void configure_sparse_sd(SparseSdImage image, bool writable = true);
+    void configure_file_sd(std::shared_ptr<FileSdImage> image);
 
     // Snapshots require the same original flash baseline and supported profile.
     // Restore is transactional; fork creates an independent running-state copy.

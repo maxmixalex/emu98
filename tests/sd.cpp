@@ -14,6 +14,97 @@ template <class F> void fails(F f) {
     }
     throw Fault("expected failure");
 }
+void sparse_cards() {
+    constexpr u64 mib = 1024 * 1024, gib = 1024 * mib;
+    for (u64 size = 256 * mib; size <= 32 * gib; size *= 2) {
+        auto media = SparseSdImage::formatted(size);
+        std::array<u8, 512> mbr{}, boot{}, fat1{}, fat2{}, info{}, backup{};
+        media.read(0, mbr);
+        const auto le16 = [](const auto& data, unsigned off) {
+            return u32(data[off]) | (u32(data[off + 1]) << 8);
+        };
+        const auto le32 = [&](const auto& data, unsigned off) {
+            return le16(data, off) | (le16(data, off + 2) << 16);
+        };
+        const auto start = le32(mbr, 454);
+        const auto sectors = le32(mbr, 458);
+        media.read(u64(start) * 512, boot);
+        const bool high = size > 2 * gib;
+        const auto reserved = le16(boot, 14);
+        const auto fat = high ? le32(boot, 36) : le16(boot, 22);
+        const auto clusters = (sectors - reserved - 2 * fat - (high ? 0 : 32)) / boot[13];
+        check(mbr[510] == 0x55 && mbr[511] == 0xaa && boot[510] == 0x55 &&
+                  boot[511] == 0xaa && sectors + start == size / 512 &&
+                  le32(boot, 32) == sectors && boot[16] == 2 &&
+                  fat * (high ? 128u : 256u) >= clusters + 2 &&
+                  media.pages().size() <= 6,
+              "Sparse partition geometry and resident size");
+        media.read(u64(start + reserved) * 512, fat1);
+        media.read(u64(start + reserved + fat) * 512, fat2);
+        check(fat1 == fat2, "FAT replicas");
+        if (high) {
+            media.read(u64(start + 1) * 512, info);
+            media.read(u64(start + 6) * 512, backup);
+            check(mbr[450] == 0x0c && clusters >= 65525 && le32(boot, 44) == 2 &&
+                      le32(fat1, 8) == 0x0fffffff && le32(info, 488) == clusters - 1 &&
+                      le32(info, 0) == 0x41615252 && le32(info, 484) == 0x61417272 &&
+                      le32(info, 508) == 0xaa550000 && boot == backup,
+                  "FAT32 root, FSInfo and backup");
+        } else {
+            check(clusters >= 4085 && clusters < 65525 && le16(fat1, 0) == 0xfff8,
+                  "Large SDSC FAT16 geometry");
+        }
+        SdController card(media, true);
+        const auto w = [&](u32 offset, u16 value) { card.write(offset, 2, value); };
+        const auto r = [&](u32 offset) { return card.read(offset, 2); };
+        const auto cmd = [&](u16 command, u32 arg) {
+            w(4, u16(arg));
+            w(6, u16(arg >> 16));
+            w(0, command);
+        };
+        cmd(55, 0);
+        cmd(41, 0);
+        check((r(0xe) & 0xc000) == (high ? 0 : 0x8000), "SDSC/SDHC OCR negotiation");
+        cmd(55, 0);
+        cmd(41, 0x40000000);
+        check((r(0xe) & 0xc000) == (high ? 0xc000 : 0x8000), "HCS/CCS negotiation");
+        cmd(9, 0x10000);
+        const auto csd_structure = r(0x1a) >> 6;
+        if (high) {
+            const u32 c_size = ((r(0x12) & 0x3fffu) << 8) | (r(0x10) >> 8);
+            check(csd_structure == 1 && (u64(c_size) + 1) * 512 * 1024 == size,
+                  "SDHC CSD v2 capacity");
+        } else {
+            const u32 c_size = ((r(0x14) & 3u) << 10) | (r(0x12) >> 6);
+            const u32 read_len = (r(0x14) >> 8) & 0x0fu;
+            const u32 mult = (r(0x10) >> 7) & 7u;
+            check(csd_structure == 0 && (u64(c_size) + 1) * (u64{1} << (read_len + mult + 2)) == size,
+                  "Large SDSC CSD v1 capacity");
+        }
+        cmd(7, 0x10000);
+        w(0x26, 512);
+        const auto last = high ? u32(size / 512 - 1) : u32(size - 512);
+        cmd(24, last);
+        for (unsigned i = 0; i < 256; ++i)
+            w(0x30, u16(i ^ 0x55aa));
+        check(card.sectors_written() == 1 && card.modified(), "Last sector write");
+        cmd(17, last);
+        for (unsigned i = 0; i < 256; ++i)
+            check(r(0x30) == (i ^ 0x55aa), "Last sector round trip");
+        cmd(17, high ? last + 1 : last + 512);
+        check(r(0x1e) & 8, "Read beyond media refused");
+        std::array<u8, 512> zero{};
+        media.read(size - 512, zero);
+        check(std::ranges::all_of(zero, [](u8 v) { return v == 0; }), "COW original unchanged");
+        const auto* changed = card.sparse_image();
+        check(changed && changed->digest() != media.digest(), "Changed sparse identity");
+        auto clone = *changed;
+        check(clone.write(size - 512, zero) && clone.digest() == media.digest(),
+              "Clearing last nonzero page restores canonical identity");
+    }
+    fails([] { (void)SparseSdImage::formatted(3 * gib); });
+    std::cout << "PASS sparse SDSC/SDHC geometry, negotiation, last-sector addressing, COW\n";
+}
 int main() {
     try {
         std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
@@ -136,6 +227,7 @@ int main() {
               "Writable card persists across restart");
         rw_fresh->mark_sd_saved();
         check(!rw_fresh->sd()->modified(), "Export clears dirty state");
+        sparse_cards();
         std::cout
             << "SDHI read-only, writable, FAT16, multiblock and interrupted write tests passed\n";
         return 0;

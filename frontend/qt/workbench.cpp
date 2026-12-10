@@ -65,6 +65,7 @@
 #include <array>
 #include <limits>
 #include <future>
+#include <filesystem>
 #include <utility>
 
 namespace emu98::desktop {
@@ -784,8 +785,9 @@ void CalculatorWindow::build_actions() {
 
     auto* card = submenu(tools, "SD card");
     sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
-    sd_attach_action_ = action(card, "Insert SD image…", [this] { change_sd(1); });
+    sd_attach_action_ = action(card, "Insert writable SD image (direct)…", [this] { change_sd(1); });
     sd_readonly_action_ = action(card, "Insert read-only SD image…", [this] { change_sd(2); });
+    sd_copy_action_ = action(card, "Insert SD image as a copy…", [this] { change_sd(4); });
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
     sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(3); });
     sd_create_action_->setObjectName(QStringLiteral("sd-create"));
@@ -1028,13 +1030,14 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
-    for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_})
+    for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);
     for (auto* action : {sd_export_action_, sd_eject_action_})
         action->setEnabled(card_available && observed.sd_present);
     for (auto* action :
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !linked);
+    state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
     serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
@@ -1908,14 +1911,19 @@ bool CalculatorWindow::save_sd() {
     bool ok = false;
     if (!path.isEmpty()) {
         try {
-            const auto bytes = runtime_.call([](Session& session) {
+            runtime_.call([&](Session& session) {
                 const auto* sd = session.machine().sd();
-                if (!sd || sd->image().empty() || sd->busy())
+                if (!sd || !sd->present() || sd->busy())
                     throw Fault("SD card is unavailable or transferring");
-                return std::vector<u8>(sd->image().begin(), sd->image().end());
+                if (sd->file_backed()) {
+                    sd->export_file_image(std::filesystem::path(path.toStdU16String()));
+                } else if (const auto* sparse = sd->sparse_image()) {
+                    sparse->save_raw(std::filesystem::path(path.toStdU16String()));
+                } else {
+                    write_new(path, sd->image());
+                }
+                session.machine().mark_sd_saved();
             });
-            write_new(path, bytes);
-            runtime_.call([](Session& session) { session.machine().mark_sd_saved(); });
             note(ui("Exported a new SD image."));
             ok = true;
         } catch (const std::exception& error) {
@@ -1926,6 +1934,18 @@ bool CalculatorWindow::save_sd() {
     return ok;
 }
 bool CalculatorWindow::confirm_sd_discard() {
+    if (observation().sd_file_backed) {
+        try {
+            runtime_.call([](Session& session) {
+                if (const auto* sd = session.machine().sd())
+                    sd->flush_media();
+            });
+            return true;
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+            return false;
+        }
+    }
     if (!observation().sd_modified)
         return true;
     const auto answer = QMessageBox::warning(
@@ -1944,10 +1964,17 @@ void CalculatorWindow::change_sd(int mode) {
     set_running(false);
     try {
         std::vector<u8> image;
+        std::optional<SparseSdImage> sparse;
+        std::filesystem::path backing_path;
+        u64 capacity = 0;
         if (mode == 0) {
             bool ok = false;
             const QStringList sizes{QStringLiteral("16 MiB"), QStringLiteral("32 MiB"),
-                                    QStringLiteral("64 MiB"), QStringLiteral("128 MiB")};
+                                    QStringLiteral("64 MiB"), QStringLiteral("128 MiB"),
+                                    QStringLiteral("256 MiB"), QStringLiteral("512 MiB"),
+                                    QStringLiteral("1 GiB"), QStringLiteral("2 GiB"),
+                                    QStringLiteral("4 GiB (SDHC)"), QStringLiteral("8 GiB (SDHC)"),
+                                    QStringLiteral("16 GiB (SDHC)"), QStringLiteral("32 GiB (SDHC)")};
             const auto selected = QInputDialog::getItem(this, ui("Create formatted SD card"),
                                                         ui("Capacity"), sizes, 1, false, &ok);
             if (!ok) {
@@ -1955,33 +1982,75 @@ void CalculatorWindow::change_sd(int mode) {
                 return;
             }
             const int index = int(sizes.indexOf(selected));
-            if (index < 0 || index > 3)
+            if (index < 0 || index > 11)
                 throw Fault("Invalid card capacity");
-            image = make_sd_image(std::size_t(16u * 1024 * 1024) << unsigned(index));
-        } else if (mode == 1 || mode == 2) {
-            const auto path = QFileDialog::getOpenFileName(
-                this, ui("Insert SD image…"), {}, ui("SD images (*.img *.bin);;All files (*)"));
+            capacity = u64{16} * 1024 * 1024 << unsigned(index);
+            QString filter = ui("SD image (*.img)");
+            const auto path = QFileDialog::getSaveFileName(
+                this, ui("Create formatted SD card"), {},
+                ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"),
+                &filter, QFileDialog::DontConfirmOverwrite);
             if (path.isEmpty()) {
                 set_running(running);
                 return;
             }
-            image = load_bytes(path, qint64(SdController::max_image_size));
-            if (!SdController::supported_size(image.size()))
-                throw Fault("Unsupported SDSC image capacity");
+            auto filename = path;
+            if (QFileInfo(filename).suffix().isEmpty())
+                filename += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
+                                                                : QStringLiteral(".img");
+            backing_path = std::filesystem::path(filename.toStdU16String());
+        } else if (mode == 1 || mode == 2 || mode == 4) {
+            const auto path = QFileDialog::getOpenFileName(
+                this, ui("Insert SD image…"), {},
+                mode == 4 ? ui("SD images (*.img *.bin);;All files (*)")
+                          : ui("SD images (*.img *.bin *.vhd);;All files (*)"));
+            if (path.isEmpty()) {
+                set_running(running);
+                return;
+            }
+            if (mode == 4) {
+                const auto size = QFileInfo(path).size();
+                if (size > 0 && SparseSdImage::supported_size(u64(size))) {
+                    sparse.emplace(SparseSdImage::load_raw(std::filesystem::path(path.toStdU16String())));
+                } else {
+                    image = load_bytes(path, qint64(SdController::max_image_size));
+                    if (!SdController::supported_size(image.size()))
+                        throw Fault("Unsupported SD image capacity");
+                }
+            } else {
+                backing_path = std::filesystem::path(path.toStdU16String());
+            }
         }
-        if (QMessageBox::question(this, ui("SD card"),
-                                  ui("Changing the SD card restarts the calculator. Save guest "
-                                     "work first. Continue?")) != QMessageBox::Yes ||
+        QString message = ui("Changing the SD card restarts the calculator. Save guest "
+                             "work first. Continue?");
+        if (mode == 0 || mode == 1)
+            message += QStringLiteral("\n\n") +
+                       ui("Guest writes are saved directly to this image. Detach it from the PC "
+                          "before inserting it; eject it from Emu98 before mounting it on the PC. "
+                          "A fixed VHD reserves its full capacity on disk.");
+        if (QMessageBox::question(this, ui("SD card"), message) != QMessageBox::Yes ||
             !confirm_sd_discard()) {
             set_running(running);
             return;
         }
+        const WaitCursor busy;
         release_inputs();
-        runtime_.call([&](Session& session) { session.configure_sd(image, mode != 2); });
+        if (mode == 0)
+            FileSdImage::create(backing_path, capacity);
+        auto file = backing_path.empty() ? nullptr : FileSdImage::open(backing_path, mode != 2);
+        const auto size = file ? file->size() : sparse ? sparse->size() : u64(image.size());
+        runtime_.call([&](Session& session) {
+            if (file)
+                session.configure_file_sd(std::move(file));
+            else if (sparse)
+                session.configure_sparse_sd(std::move(*sparse), true);
+            else
+                session.configure_sd(image, mode == 4);
+        });
         storage_panel_->invalidate();
         note(mode == 3 ? ui("SD card ejected.")
                        : ui("SD card inserted (%1).")
-                             .arg(QLocale().formattedDataSize(qint64(image.size()), 0,
+                             .arg(QLocale().formattedDataSize(qint64(size), 0,
                                                               QLocale::DataSizeIecFormat)));
         update_actions();
         refresh();

@@ -156,10 +156,30 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             throw Fault("output path required");
         output(a, m.flash_image());
     } else if (cmd == "sd-save") {
-        if (!(in >> a) || !m.sd() || m.sd()->image().empty() || m.sd()->busy())
+        if (!(in >> std::quoted(a)) || !m.sd() || !m.sd()->present() || m.sd()->busy())
             throw Fault("SD export requires a path and an idle inserted card");
-        output(a, m.sd()->image());
+        if (m.sd()->file_backed())
+            m.sd()->export_file_image(a);
+        else if (const auto* sparse = m.sd()->sparse_image())
+            sparse->save_raw(a);
+        else
+            output(a, m.sd()->image());
         m.mark_sd_saved();
+    } else if (cmd == "sd-flush") {
+        if (!m.sd() || !m.sd()->file_backed())
+            throw Fault("SD flush requires a directly attached image; export copies with sd-save");
+        m.mark_sd_saved();
+    } else if (cmd == "sd-eject") {
+        if (m.sd() && !m.sd()->file_backed() && m.sd()->modified())
+            throw Fault("Export the modified SD copy before ejecting it");
+        session.configure_sd({}, false);
+    } else if (cmd == "sd-insert" || cmd == "sd-insert-ro") {
+        std::string path;
+        if (!(in >> std::quoted(path)) || path.empty() || (in >> a))
+            throw Fault("SD insertion requires one (optionally quoted) image path");
+        if (m.sd() && !m.sd()->file_backed() && m.sd()->modified())
+            throw Fault("Export the modified SD copy before replacing it");
+        session.configure_file_sd(FileSdImage::open(path, cmd == "sd-insert"));
     } else if (cmd == "snapshot-save" || cmd == "snapshot-load") {
         std::string path;
         if (!std::getline(in >> std::ws, path) || path.empty())
@@ -515,20 +535,14 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 28> commands{"status",        "profile",
-                                                        "snapshot-base", "wait",
-                                                        "step-cycle",    "tap",
-                                                        "down",          "up",
-                                                        "release-all",   "peek",
-                                                        "memory-read",   "disassemble",
-                                                        "break",         "break-add",
-                                                        "break-remove",  "break-list",
-                                                        "clear-break",   "frame",
-                                                        "shot",          "flash-save",
-                                                        "snapshot-save", "snapshot-load",
-                                                        "cold-restart",  "storage-import",
-                                                        "storage-list",  "storage-export",
-                                                        "capabilities",  "quit"};
+    constexpr std::array<std::string_view, 33> commands{
+        "status",        "profile",        "snapshot-base", "wait",           "step-cycle",
+        "tap",           "down",           "up",            "release-all",    "peek",
+        "memory-read",   "disassemble",    "break",         "break-add",      "break-remove",
+        "break-list",    "clear-break",    "frame",         "shot",           "flash-save",
+        "snapshot-save", "snapshot-load",  "sd-insert",     "sd-insert-ro",   "sd-eject",
+        "sd-flush",      "sd-save",        "cold-restart",  "storage-import", "storage-list",
+        "storage-export", "capabilities", "quit"};
     constexpr std::array<std::string_view, 8> observational{
         "status",      "profile",     "snapshot-base", "peek",
         "memory-read", "disassemble", "break-list",    "storage-list"};
@@ -595,6 +609,13 @@ int main(int argc, char** argv) {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
         }
+        if (argc == 4 && std::string_view(argv[1]) == "--create-sd-image") {
+            const auto mib = num(argv[2]);
+            if (!mib || mib > 32768)
+                throw Fault("Unsupported SD capacity");
+            FileSdImage::create(argv[3], mib * 1024 * 1024);
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--unpack-rom") {
             const auto size = std::filesystem::file_size(argv[2]);
             if (size != gii_sh4a.flash_bytes && size != gii_sh4a.flash_bytes + capture_overhead)
@@ -645,11 +666,13 @@ int main(int argc, char** argv) {
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
             std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
                          "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
-                         "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-new|--sd-empty] "
+                         "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
                          "[--import FILE ...] "
                          "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                          "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                          "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
+                         "SD creation: --create-sd-image MIB OUTPUT.img|OUTPUT.vhd\n"
+                         "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                          "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                          "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
                          "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
@@ -659,8 +682,9 @@ int main(int argc, char** argv) {
         }
         std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);
         bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
+        bool sd_file = false;
         std::vector<StorageFile> imports;
-        u64 cycles = 0;
+        u64 cycles = 0, sd_create_mib = 0;
         bool strict = false, recovery = false, large_addin = false, bfile = false;
         std::optional<NorProfile> nor;
         for (int i = 2; i < argc; ++i) {
@@ -694,11 +718,17 @@ int main(int argc, char** argv) {
                     script = v;
                 else if (a == "--frame")
                     frame = v;
-                else if (a == "--sd" || a == "--sd-rw") {
+                else if (a == "--sd-create-mib") {
+                    sd_create_mib = num(v);
+                    if (!sd_create_mib || sd_create_mib > 32768)
+                        throw Fault("Unsupported SD capacity");
+                } else if (a == "--sd" || a == "--sd-rw" || a == "--sd-file" ||
+                           a == "--sd-file-ro") {
                     if (!sd_path.empty())
                         throw Fault("choose one SD option");
                     sd_path = v;
-                    sd_writable = a == "--sd-rw";
+                    sd_writable = a == "--sd-rw" || a == "--sd-file";
+                    sd_file = a == "--sd-file" || a == "--sd-file-ro";
                 } else if (a == "--import")
                     imports.push_back(storage_file(v, 768 * 1024));
                 else if (a == "--nor-program-cycles") {
@@ -728,7 +758,7 @@ int main(int argc, char** argv) {
                                                        limit)
                           : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
         }
-        if (int(sd_empty) + int(sd_new) + int(!sd_path.empty()) > 1)
+        if (int(sd_empty) + int(sd_new) + int(sd_create_mib != 0) + int(!sd_path.empty()) > 1)
             throw Fault("choose SD image or no card");
         auto m = recovery ? Machine::open_recovery(image, strict, nor.value_or(NorProfile{}))
                           : std::make_unique<Machine>(image, strict, nor, profile.id);
@@ -736,11 +766,26 @@ int main(int argc, char** argv) {
             m->attach_sd({});
         else if (sd_new)
             m->attach_sd(make_sd_image(), true);
-        else if (!sd_path.empty())
-            m->attach_sd(load_sd(sd_path), sd_writable);
+        else if (sd_create_mib) {
+            const u64 size = sd_create_mib * 1024 * 1024;
+            if (SparseSdImage::supported_size(size))
+                m->attach_sparse_sd(SparseSdImage::formatted(size), true);
+            else
+                m->attach_sd(make_sd_image(std::size_t(size)), true);
+        } else if (sd_file) {
+            m->configure_file_sd(FileSdImage::open(sd_path, sd_writable));
+        } else if (!sd_path.empty()) {
+            const auto size = std::filesystem::file_size(sd_path);
+            if (SparseSdImage::supported_size(size))
+                m->attach_sparse_sd(SparseSdImage::load_raw(sd_path), sd_writable);
+            else
+                m->attach_sd(load_sd(sd_path), sd_writable);
+        }
         Session session(std::move(m), baseline);
         if (agent) {
             agent_session(session);
+            if (const auto* sd = session.machine().sd())
+                sd->flush_media();
             return 0;
         }
         try {
@@ -761,6 +806,8 @@ int main(int argc, char** argv) {
                     std::cout.flush();
                 }
             }
+            if (const auto* sd = session.machine().sd())
+                sd->flush_media();
             if (!frame.empty())
                 output(frame, session.machine().lcd);
             std::cout << session.machine().status_json() << '\n';

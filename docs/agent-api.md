@@ -12,8 +12,9 @@ On Windows, use the portable package's `python` directory as `PYTHONPATH` and
 `emu98-cli.exe` as `--exe`. Or install the optional SDK with `python -m pip install .`
 and invoke `emu98-agent`. The process starts one virtual calculator with its own
 baseline. The optional `--model` selects a canonical machine profile. No ROM is included.
-With `--nor-timed`, pass `--sd IMAGE` (16/32/64/128 MiB read-only SDSC card) or `--sd-empty`.
+With `--nor-timed`, pass `--sd IMAGE` (16 MiB–32 GiB, power-of-two capacities; larger cards use bounded sparse media) or `--sd-empty`.
 The corresponding SDK options are `timed_nor=True, sd_image=...` or `sd_empty=True`.
+Direct images use `--sd-file IMAGE` / `--sd-file-ro IMAGE`, or SDK `sd_file=...` with `sd_file_writable=True` for explicit persistent writes (default read-only).
 
 Each line is a JSON object with `id` (integer or string), `method` and optional `params`.
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
@@ -46,6 +47,9 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.breakpoint.add`, `.remove` | aligned numeric `address` |
 | `debug.breakpoint.list`, `.clear` | list or clear all breakpoints |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
+| `sd.insert` | `path`, optional `writable` (default false); direct disk image, cold restart |
+| `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
+| `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |

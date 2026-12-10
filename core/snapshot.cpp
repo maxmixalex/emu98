@@ -8,7 +8,8 @@ namespace emu98 {
 namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
-              writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7;
+              writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
+              sparse_sd_version = 8, file_sd_version = 9;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -238,11 +239,20 @@ void SnapshotCodec::transfer_usb(Archive& a, Controller& u) {
 }
 
 template <class Archive, class Controller>
-void SnapshotCodec::transfer_sd(Archive& a, Controller& s) {
+void SnapshotCodec::transfer_sd(Archive& a, Controller& s, bool wide) {
     array(a, s.regs_);
     array(a, s.response_);
-    a(s.source_, s.fifo_offset_, s.fifo_size_, s.pos_, s.block_size_, s.info1_, s.info2_, s.app_,
-      s.ready_, s.selected_, s.sectors_read_);
+    a(s.source_);
+    if (wide) {
+        a(s.fifo_offset_);
+    } else {
+        u32 offset = u32(s.fifo_offset_);
+        a(offset);
+        if constexpr (Archive::reading)
+            s.fifo_offset_ = offset;
+    }
+    a(s.fifo_size_, s.pos_, s.block_size_, s.info1_, s.info2_, s.app_, s.ready_, s.selected_,
+      s.sectors_read_);
     sequence(a, s.trace_, 1024, [](auto& ar, auto& cmd) { ar(cmd.word, cmd.arg, cmd.app); });
 }
 
@@ -259,7 +269,7 @@ void SnapshotCodec::validate_devices(const Machine& m) {
     }
     if (m.sd_) {
         const auto& s = *m.sd_;
-        require(!s.writable_ || SdController::supported_size(s.image_.size()),
+        require(!s.writable_ || s.file_ || s.sparse_ || SdController::supported_size(s.image_.size()),
                 "Invalid writable SD image");
         require(s.writable_ || (!s.modified_ && !s.sectors_written_), "Invalid read-only SD state");
         require(s.trace_.size() <= 1024 && (s.block_size_ == 8 || s.block_size_ == 512),
@@ -270,7 +280,7 @@ void SnapshotCodec::validate_devices(const Machine& m) {
                     "Invalid empty SD transfer");
             break;
         case SdController::TransferSource::scr:
-            require(!s.image_.empty() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 &&
+            require(s.present() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 &&
                         s.block_size_ == 8 && s.pos_ < 8 && (s.pos_ & 1u) == 0,
                     "Invalid SD SCR transfer");
             break;
@@ -280,7 +290,7 @@ void SnapshotCodec::validate_devices(const Machine& m) {
         case SdController::TransferSource::media:
             require(s.block_size_ == 512 && s.fifo_offset_ % 512 == 0 && s.fifo_size_ != 0 &&
                         s.fifo_size_ % 512 == 0 && s.fifo_size_ <= 128 * 512 &&
-                        u64(s.fifo_offset_) + s.fifo_size_ <= s.image_.size() &&
+                        s.fifo_offset_ <= s.capacity() && s.fifo_size_ <= s.capacity() - s.fifo_offset_ &&
                         s.pos_ < s.fifo_size_ && (s.pos_ & 1u) == 0,
                     "Invalid SD media transfer");
             break;
@@ -438,45 +448,88 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     sequence(payload, m.extra_breakpoints_, 255);
     const bool serial = m.serial_->has_guest_state();
     const bool writable_sd = m.sd_ && m.sd_->writable();
-    const bool sized_sd = writable_sd && m.sd_->image().size() != SdController::image_size;
+    const bool sparse = m.sd_ && m.sd_->sparse_image();
+    const bool file = m.sd_ && m.sd_->file_backed();
+    const bool sized_sd = writable_sd && m.sd_->capacity() != SdController::image_size;
     const bool peripherals = m.usb_ || m.sd_ || serial;
     const u32 base_schema =
         writable_sd
             ? (sized_sd ? sized_sd_version : writable_sd_version)
             : (serial ? serial_version : (peripherals ? peripheral_version : legacy_version));
     const bool led_extension = m.exam_led_until_ != 0;
-    if (led_extension)
-        payload(base_schema);
-    if (peripherals) {
+    if (file) {
         payload(bool(m.usb_));
         if (m.usb_)
             transfer_usb(payload, *m.usb_);
-        payload(bool(m.sd_));
-        if (m.sd_) {
-            const auto image = m.sd_->image();
-            payload(!image.empty());
-            if (writable_sd) {
-                if (sized_sd)
-                    payload(u32(image.size()));
-                payload.bytes(image);
-                payload(m.sd_->modified_, m.sd_->sectors_written_);
-                array(payload, m.sd_->write_block_);
-            } else if (!image.empty()) {
-                payload.text(sha256(image), digest_size);
-            }
-            transfer_sd(payload, *m.sd_);
+        payload(m.sd_->capacity(), writable_sd);
+        payload.text(m.sd_->media_digest(), digest_size);
+        if (writable_sd) {
+            payload(m.sd_->modified_, m.sd_->sectors_written_);
+            array(payload, m.sd_->write_block_);
         }
-    }
-    if (writable_sd)
+        transfer_sd(payload, *m.sd_, true);
         payload(serial);
-    if (serial)
-        transfer_scif(payload, *m.serial_);
-    if (led_extension)
+        if (serial)
+            transfer_scif(payload, *m.serial_);
         payload(m.exam_led_until_);
+    } else if (sparse) {
+        payload(bool(m.usb_));
+        if (m.usb_)
+            transfer_usb(payload, *m.usb_);
+        const auto& media = *m.sd_->sparse_image();
+        payload(media.size(), writable_sd);
+        if (writable_sd) {
+            payload.count(media.pages().size(), u32(SparseSdImage::max_pages));
+            for (const auto& [index, page] : media.pages()) {
+                payload(index);
+                payload.bytes(*page);
+            }
+            payload(m.sd_->modified_, m.sd_->sectors_written_);
+            array(payload, m.sd_->write_block_);
+        } else {
+            payload.text(media.digest(), digest_size);
+        }
+        transfer_sd(payload, *m.sd_, true);
+        payload(serial);
+        if (serial)
+            transfer_scif(payload, *m.serial_);
+        payload(m.exam_led_until_);
+    } else {
+        if (led_extension)
+            payload(base_schema);
+        if (peripherals) {
+            payload(bool(m.usb_));
+            if (m.usb_)
+                transfer_usb(payload, *m.usb_);
+            payload(bool(m.sd_));
+            if (m.sd_) {
+                const auto image = m.sd_->image();
+                payload(!image.empty());
+                if (writable_sd) {
+                    if (sized_sd)
+                        payload(u32(image.size()));
+                    payload.bytes(image);
+                    payload(m.sd_->modified_, m.sd_->sectors_written_);
+                    array(payload, m.sd_->write_block_);
+                } else if (!image.empty()) {
+                    payload.text(sha256(image), digest_size);
+                }
+                transfer_sd(payload, *m.sd_);
+            }
+        }
+        if (writable_sd)
+            payload(serial);
+        if (serial)
+            transfer_scif(payload, *m.serial_);
+        if (led_extension)
+            payload(m.exam_led_until_);
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(led_extension ? exam_led_version : base_schema, u32(payload.data.size()));
+    header(file ? file_sd_version : sparse ? sparse_sd_version :
+                 led_extension ? exam_led_version : base_schema,
+           u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
     header.data.reserve(header_size + payload.data.size());
@@ -486,7 +539,9 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
 
 std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                                              std::span<const u8> baseline,
-                                             std::span<const u8> sd_image) {
+                                             std::span<const u8> sd_image,
+                                             const SparseSdImage* sparse_image,
+                                             const SdController* external_card) {
     require(bytes.size() >= header_size && bytes.size() <= max_bytes, "Invalid snapshot size");
     Reader header(bytes);
     const auto signature = header.take(magic.size());
@@ -494,7 +549,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= exam_led_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= file_sd_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
@@ -517,6 +572,78 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     transfer(a, *m);
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);
+    if (schema == file_sd_version) {
+        bool usb{}, writable{}, serial{};
+        u64 capacity{};
+        a(usb);
+        if (usb) {
+            m->usb_ = std::make_unique<UsbController>();
+            transfer_usb(a, *m->usb_);
+        }
+        a(capacity, writable);
+        require(external_card && external_card->file_ &&
+                    external_card->capacity() == capacity && external_card->writable() == writable &&
+                    a.text(digest_size) == external_card->media_digest(),
+                "Snapshot requires the exact attached external SD image and access mode");
+        m->sd_ = std::make_unique<SdController>(external_card->file_);
+        m->sd_->file_write_blocked_ = external_card->file_write_blocked_;
+        if (writable) {
+            a(m->sd_->modified_, m->sd_->sectors_written_);
+            array(a, m->sd_->write_block_);
+        }
+        transfer_sd(a, *m->sd_, true);
+        a(serial);
+        if (serial)
+            transfer_scif(a, *m->serial_);
+        a(m->exam_led_until_);
+        require(a.empty(), "Trailing external SD snapshot data");
+        validate(*m);
+        return m;
+    }
+    if (schema == sparse_sd_version) {
+        bool usb{}, writable{}, serial{};
+        u64 capacity{};
+        a(usb);
+        if (usb) {
+            m->usb_ = std::make_unique<UsbController>();
+            transfer_usb(a, *m->usb_);
+        }
+        a(capacity, writable);
+        require(SparseSdImage::supported_size(capacity), "Invalid sparse SD capacity");
+        if (writable) {
+            SparseSdImage media(capacity);
+            const auto count = a.count(u32(SparseSdImage::max_pages));
+            u32 previous = 0;
+            for (u32 i = 0; i < count; ++i) {
+                u32 index{};
+                a(index);
+                const auto page = a.take(SparseSdImage::page_size);
+                require((i == 0 || index > previous) &&
+                            u64(index) * SparseSdImage::page_size < capacity &&
+                            std::ranges::any_of(page, [](u8 v) { return v != 0; }),
+                        "Invalid sparse SD page");
+                require(media.write(u64(index) * SparseSdImage::page_size, page),
+                        "Sparse SD page limit exceeded");
+                previous = index;
+            }
+            m->sd_ = std::make_unique<SdController>(std::move(media), true);
+            a(m->sd_->modified_, m->sd_->sectors_written_);
+            array(a, m->sd_->write_block_);
+        } else {
+            require(sparse_image && sparse_image->size() == capacity &&
+                        a.text(digest_size) == sparse_image->digest(),
+                    "Snapshot requires the exact read-only sparse SD image");
+            m->sd_ = std::make_unique<SdController>(*sparse_image);
+        }
+        transfer_sd(a, *m->sd_, true);
+        a(serial);
+        if (serial)
+            transfer_scif(a, *m->serial_);
+        a(m->exam_led_until_);
+        require(a.empty(), "Trailing sparse snapshot payload data");
+        validate(*m);
+        return m;
+    }
     const bool led_extension = schema == exam_led_version;
     if (led_extension) {
         a(schema);
@@ -567,5 +694,13 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     require(a.empty(), "Trailing snapshot payload data");
     validate(*m);
     return m;
+}
+std::unique_ptr<Machine> SnapshotCodec::load_with_card(std::span<const u8> bytes,
+                                                        std::span<const u8> baseline,
+                                                        const SdController* card) {
+    const auto* sparse = card ? card->sparse_image() : nullptr;
+    return load(bytes, baseline,
+                card && !sparse && !card->file_backed() ? card->image() : std::span<const u8>{},
+                sparse, card);
 }
 } // namespace emu98

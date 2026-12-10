@@ -899,6 +899,21 @@ void Machine::configure_sd(std::span<const u8> image, bool writable) {
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(image, writable);
 }
+void Machine::attach_sparse_sd(SparseSdImage image, bool writable) {
+    if (sd_)
+        throw Fault("SDHI already enabled");
+    configure_sparse_sd(std::move(image), writable);
+}
+void Machine::configure_sparse_sd(SparseSdImage image, bool writable) {
+    if (cpu.cycles)
+        throw Fault("SD card changes require a cold restart");
+    sd_ = std::make_unique<SdController>(std::move(image), writable);
+}
+void Machine::configure_file_sd(std::shared_ptr<FileSdImage> image) {
+    if (cpu.cycles)
+        throw Fault("SD card changes require a cold restart");
+    sd_ = std::make_unique<SdController>(std::move(image));
+}
 void Machine::mark_sd_saved() {
     if (!sd_ || sd_->busy())
         throw Fault("SD card is unavailable or transferring");
@@ -923,7 +938,14 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     auto fresh = std::unique_ptr<Machine>(
         new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
     if (sd_) {
-        fresh->attach_sd(sd_->image(), sd_->writable());
+        sd_->flush_media();
+        if (sd_->file_) {
+            fresh->configure_file_sd(sd_->file_);
+            fresh->sd_->file_write_blocked_ = sd_->file_write_blocked_;
+        } else if (const auto* sparse = sd_->sparse_image())
+            fresh->attach_sparse_sd(*sparse, sd_->writable());
+        else
+            fresh->attach_sd(sd_->image(), sd_->writable());
         fresh->sd_->modified_ = sd_->modified_;
     }
     fresh->gpio_keys_ = gpio_keys_;
@@ -967,7 +989,10 @@ std::string Machine::status_json() const {
           << ",\"ready\":" << (usb_->ready() ? "true" : "false")
           << ",\"p7_active\":" << (usb_->active() ? "true" : "false") << '}';
     if (sd_)
-        s << ",\"sd\":{\"present\":" << (sd_->image().empty() ? "false" : "true")
+        s << ",\"sd\":{\"present\":" << (sd_->present() ? "true" : "false")
+          << ",\"capacity\":" << sd_->capacity()
+          << ",\"high_capacity\":" << (sd_->high_capacity() ? "true" : "false")
+          << ",\"file_backed\":" << (sd_->file_backed() ? "true" : "false")
           << ",\"sectors_read\":" << sd_->sectors_read()
           << ",\"sectors_written\":" << sd_->sectors_written()
           << ",\"writable\":" << (sd_->writable() ? "true" : "false")

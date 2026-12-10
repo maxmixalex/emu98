@@ -7,7 +7,7 @@ void width(u32 off, unsigned n) {
     if (n != 2 || (off & 1) || off >= 0x100)
         throw Fault("SDHI requires aligned x16 register access");
 }
-std::array<u8, 16> csd(std::size_t size, bool writable) {
+std::array<u8, 16> csd(u64 size, bool writable) {
     std::array<u8, 16> b{};
     auto set = [&](unsigned hi, unsigned lo, u32 value) {
         for (unsigned i = lo; i <= hi; ++i)
@@ -17,12 +17,27 @@ std::array<u8, 16> csd(std::size_t size, bool writable) {
     set(119, 112, 0x0e);
     set(103, 96, 0x32);
     set(95, 84, 0x5b5);
-    set(83, 80, 9);
-    set(73, 62, u32(size / (32 * 1024) - 1));
-    set(49, 47, 4);
+    unsigned block = 9, mult = 4;
+    if (size > 2ull * 1024 * 1024 * 1024) {
+        set(127, 126, 1); // CSD version 2 (SDHC)
+        set(83, 80, 9);
+        set(69, 48, u32(size / (512 * 1024) - 1));
+    } else {
+        while (size / (u64{1} << (block + mult + 2)) > 4096) {
+            if (mult < 7)
+                ++mult;
+            else
+                ++block;
+        }
+        set(83, 80, block);
+        set(79, 79, block > 9 ? 1u : 0u);
+        set(73, 62, u32(size / (u64{1} << (block + mult + 2)) - 1));
+        set(49, 47, mult);
+    }
     set(46, 46, 1);
     set(45, 39, 127);
-    set(25, 22, 9);
+    set(25, 22, block);
+    set(21, 21, block > 9 ? 1u : 0u);
     set(13, 13, writable ? 0u : 1u);
     b[15] = 1;
     return b;
@@ -102,38 +117,75 @@ SdController::SdController(std::span<const u8> image, bool writable)
     if (!image.empty() && !supported_size(image.size()))
         throw Fault("SDHI expects a 16, 32, 64 or 128 MiB SDSC image or no card");
 }
-std::span<const u8> SdController::fifo() const {
-    switch (source_) {
-    case TransferSource::none:
-    case TransferSource::media_write:
-        return {};
-    case TransferSource::scr:
-        return std::span<const u8>(scr_).subspan(fifo_offset_, fifo_size_);
-    case TransferSource::media:
-        return std::span<const u8>(image_).subspan(fifo_offset_, fifo_size_);
+SdController::SdController(SparseSdImage image, bool writable)
+    : sparse_(std::move(image)), writable_(writable) {}
+SdController::SdController(std::shared_ptr<FileSdImage> image)
+    : file_(std::move(image)), writable_(file_ && file_->writable()) {
+    if (!file_)
+        throw Fault("Missing file-backed SD image");
+}
+std::string SdController::media_digest() const {
+    return file_ ? file_->digest() : sparse_ ? sparse_->digest() : sha256(image_);
+}
+void SdController::flush_media() const {
+    if (file_)
+        file_->flush();
+}
+void SdController::export_file_image(const std::filesystem::path& path) const {
+    if (!file_ || busy())
+        throw Fault("Export requires an idle file-backed SD card");
+    file_->export_image(path);
+}
+void SdController::read_media(u64 offset, std::span<u8> out) const {
+    if (file_) {
+        file_->read(offset, out);
+        return;
     }
-    throw Fault("Invalid SD transfer source");
+    if (sparse_) {
+        sparse_->read(offset, out);
+        return;
+    }
+    if (offset > image_.size() || out.size() > image_.size() - offset)
+        throw Fault("SD media read outside capacity");
+    std::copy_n(image_.begin() + std::size_t(offset), out.size(), out.begin());
 }
 void SdController::clear_transfer() {
     source_ = TransferSource::none;
-    fifo_offset_ = fifo_size_ = pos_ = 0;
+    fifo_offset_ = 0;
+    fifo_size_ = pos_ = 0;
     info2_ &= ~0x300u;
     write_block_.fill(0);
+    cached_sector_.reset();
 }
 u32 SdController::read(u32 off, unsigned n) {
     width(off, n);
     switch (off) {
     case 0x1c:
-        return info1_ | (image_.empty() ? 0 : 0x20) | (writable_ ? 0x80 : 0);
+        return info1_ | (present() ? 0x20 : 0) | (writable_ ? 0x80 : 0);
     case 0x1e:
         return info2_ | 0x2080;
     case 0x30: {
-        const auto data = fifo();
-        if (pos_ + 2 > data.size())
+        if ((source_ != TransferSource::scr && source_ != TransferSource::media) ||
+            pos_ + 2 > fifo_size_)
             throw Fault("SDHI FIFO underflow");
-        u16 value = u16(u16(data[pos_]) << 8 | data[pos_ + 1]);
+        std::array<u8, 2> data{};
+        if (source_ == TransferSource::scr)
+            std::copy_n(scr_.begin() + pos_, 2, data.begin());
+        else if (file_) {
+            // The hardware FIFO exposes halfwords, but the backing file is
+            // read once per sector, not once per guest MMIO access.
+            const u64 offset = fifo_offset_ + pos_;
+            const u64 sector = offset & ~u64{511};
+            if (cached_sector_ != sector) {
+                file_->read(sector, read_sector_);
+                cached_sector_ = sector;
+            }
+            std::copy_n(read_sector_.begin() + std::size_t(offset - sector), 2, data.begin());
+        } else
+            read_media(fifo_offset_ + pos_, data);
+        const u16 value = u16(u16(data[0]) << 8 | data[1]);
         pos_ += 2;
-        if (pos_ == data.size()) {
+        if (pos_ == fifo_size_) {
             clear_transfer();
             info1_ |= 4;
         } else if (pos_ % block_size_ == 0)
@@ -193,9 +245,24 @@ void SdController::write_fifo(u16 value) {
     pos_ += 2;
     // Only commit full sectors; reset/stop discards the incomplete sector.
     if (pos_ % 512 == 0) {
-        auto dest = image_.begin() + fifo_offset_ + pos_ - 512;
-        if (!std::equal(write_block_.begin(), write_block_.end(), dest)) {
-            std::copy(write_block_.begin(), write_block_.end(), dest);
+        const u64 offset = fifo_offset_ + pos_ - 512;
+        std::array<u8, 512> previous{};
+        read_media(offset, previous);
+        if (write_block_ != previous) {
+            if (file_) {
+                if (file_write_blocked_)
+                    throw Fault("External SD write refused in disposable transaction");
+                file_->write(offset, write_block_);
+            } else if (sparse_) {
+                if (!sparse_->write(offset, write_block_)) {
+                    clear_transfer();
+                    info2_ |= 8;
+                    return;
+                }
+            } else {
+                std::copy(write_block_.begin(), write_block_.end(),
+                          image_.begin() + std::size_t(offset));
+            }
             modified_ = true;
         }
         ++sectors_written_;
@@ -235,14 +302,16 @@ void SdController::command(u16 word) {
         info1_ |= 1;
         return;
     }
-    if (image_.empty()) {
+    if (!present()) {
         info2_ |= 0x40;
         return;
     }
     if (app) {
         if (cmd == 41) {
-            ready_ = true;
-            response_short(0x80ff8000);
+            // SDHC is ready only when the host advertises high-capacity support.
+            ready_ = !high_capacity() || (arg & 0x40000000u);
+            response_short(0x00ff8000u | (ready_ ? 0x80000000u : 0u) |
+                           (ready_ && high_capacity() ? 0x40000000u : 0u));
             info1_ |= 1;
             return;
         }
@@ -281,10 +350,10 @@ void SdController::command(u16 word) {
         response_short(0x00010600);
         break;
     case 9:
-        response_long(csd(image_.size(), writable_));
+        response_long(csd(capacity(), writable_));
         break;
     case 7:
-        selected_ = arg == 0x10000;
+        selected_ = arg == 0x10000 && (!high_capacity() || ready_);
         [[fallthrough]];
     case 13:
         response_short(selected_ ? 0x900 : 0x700);
@@ -301,20 +370,23 @@ void SdController::command(u16 word) {
     case 24:
     case 25: {
         const bool writing = cmd == 24 || cmd == 25;
+        if (writing && file_write_blocked_)
+            throw Fault("External SD write refused in disposable transaction");
         if (writing && !writable_) {
             response_short(0x04000000);
             info2_ |= 8;
             return;
         }
         u32 count = cmd == 17 || cmd == 24 ? 1 : regs_[5];
-        if (!count || count > 128 || !selected_ || regs_[0x26 / 2] != 512 || arg % 512 ||
-            u64(arg) + u64(count) * 512 > image_.size()) {
+        const u64 offset = high_capacity() ? u64(arg) * 512 : arg;
+        if (!count || count > 128 || !selected_ || regs_[0x26 / 2] != 512 || offset % 512 ||
+            offset + u64(count) * 512 > capacity()) {
             response_short(0x80000000);
             info2_ |= 8;
             return;
         }
         source_ = writing ? TransferSource::media_write : TransferSource::media;
-        fifo_offset_ = arg;
+        fifo_offset_ = offset;
         fifo_size_ = count * 512;
         block_size_ = 512;
         if (!writing)

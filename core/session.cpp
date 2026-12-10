@@ -46,6 +46,8 @@ const Machine& Session::machine() const {
 void Session::replace(std::unique_ptr<Machine> machine) {
     if (!machine)
         throw Fault("Cannot open an empty machine");
+    if (machine_ && machine_->sd())
+        machine_->sd()->flush_media();
     prepare_usb(*machine);
     const auto image = machine->flash_image();
     std::vector<u8> baseline(image.begin(), image.end());
@@ -114,6 +116,24 @@ void Session::configure_sd(std::span<const u8> image, bool writable) {
     machine_ = std::move(next);
 }
 
+void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
+    if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
+        (machine().sd() && machine().sd()->busy()))
+        throw Fault("Disconnect devices and finish SD transfers before changing the card");
+    auto next = machine().cold_restart();
+    next->configure_sparse_sd(std::move(image), writable);
+    prepare_usb(*next);
+    machine_ = std::move(next);
+}
+void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
+    if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
+        (machine().sd() && machine().sd()->busy()))
+        throw Fault("Disconnect devices and finish SD transfers before changing the card");
+    auto next = machine().cold_restart();
+    next->configure_file_sd(std::move(image));
+    prepare_usb(*next);
+    machine_ = std::move(next);
+}
 std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);
 }
@@ -123,16 +143,20 @@ void Session::load_snapshot(std::span<const u8> bytes) {
     if (machine().serial_attached())
         throw Fault("Disconnect the serial transport before restoring a state");
     const auto* sd = machine().sd();
-    auto restored = SnapshotCodec::load(bytes, baseline_, sd ? sd->image() : std::span<const u8>{});
+    if (sd)
+        sd->flush_media();
+    auto restored = SnapshotCodec::load_with_card(bytes, baseline_, sd);
     machine_ = std::move(restored);
 }
 
 Session Session::fork() const {
+    if (machine().sd() && machine().sd()->file_backed())
+        throw Fault("Eject the external SD image before creating an independent session fork");
     auto state = save_snapshot();
     const auto* sd = machine().sd();
     Session branch;
     branch.machine_ =
-        SnapshotCodec::load(state, baseline_, sd ? sd->image() : std::span<const u8>{});
+        SnapshotCodec::load_with_card(state, baseline_, sd);
     branch.baseline_ = baseline_;
     branch.saved_flash_digest_ = sha256(baseline_);
     return branch;
@@ -159,14 +183,18 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
         throw Fault("Legacy state has no initialized USB controller; save your data and reopen "
                     "the ROM before writing");
     const auto* card = source.sd();
-    return SnapshotCodec::load(save_snapshot(), baseline_,
-                               card ? card->image() : std::span<const u8>{});
+    auto fork = SnapshotCodec::load_with_card(save_snapshot(), baseline_, card);
+    if (fork->sd_ && fork->sd_->file_backed())
+        fork->sd_->file_write_blocked_ = true;
+    return fork;
 }
 
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {
     detail::validate_storage_import(files, directory, 128 * 1024);
     auto writer = detail::open_live_storage(storage_write_fork());
     detail::import_native_storage(writer, files, directory);
+    if (writer.copy->sd_)
+        writer.copy->sd_->file_write_blocked_ = false;
     machine_ = std::move(writer.copy);
 }
 namespace {
@@ -340,6 +368,8 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         if (verifier.get(file.name) != file.data)
             throw Fault("Native storage edit cold readback mismatch");
     detail::close_native_storage(reader, true);
+    if (writer.copy->sd_)
+        writer.copy->sd_->file_write_blocked_ = false;
     machine_ = std::move(writer.copy);
     return catalog;
 }

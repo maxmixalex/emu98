@@ -229,6 +229,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* sd_create_action_ = nullptr;
     QAction* sd_attach_action_ = nullptr;
     QAction* sd_readonly_action_ = nullptr;
+    QAction* sd_copy_action_ = nullptr;
     QAction* sd_export_action_ = nullptr;
     QAction* sd_eject_action_ = nullptr;
     bool save_flash();

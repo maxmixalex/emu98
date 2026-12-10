@@ -60,6 +60,8 @@ def main() -> None:
     sd = parser.add_mutually_exclusive_group()
     sd.add_argument("--sd")
     sd.add_argument("--sd-empty", action="store_true")
+    sd.add_argument("--sd-file")
+    sd.add_argument("--sd-file-ro")
     args = parser.parse_args()
     try:
         with Calculator(
@@ -69,6 +71,8 @@ def main() -> None:
             timed_nor=args.nor_timed,
             sd_image=args.sd,
             sd_empty=args.sd_empty,
+            sd_file=args.sd_file or args.sd_file_ro,
+            sd_file_writable=args.sd_file is not None,
         ) as calc:
             serve(calc, sys.stdin, sys.stdout)
     except (AgentError, OSError) as exc:
