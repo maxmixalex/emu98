@@ -75,7 +75,7 @@ jobs:
               if (std::string(argv[3]) == "boot") return 0;
               // The archive contains a prefix with an erased synthetic storage
               // tail. Initialize only this disposable guest if prompted.
-              if (std::string(argv[3]) == "init") { tap("F6"); frame("init"); m.run(60'000'000); frame("init-wait"); }
+              if (std::string(argv[3]) == "init") { tap("F6"); frame("init"); m.run(60'000'000); frame("init-wait"); tap("MENU"); frame("init-menu"); }
               tap("EXIT"); frame("menu");
               tap("SHIFT"); tap("AC/ON"); frame("off");
               m.key("COS", "down"); m.key("7", "down"); m.key("AC/ON", "down");
@@ -83,7 +83,7 @@ jobs:
               m.key("", "release-all"); m.run(3'000'000);
               tap("F1"); frame("confirm1"); tap("F2"); frame("confirm2");
               tap("EXIT"); frame("exam");
-              for (int i = 0; i < 6; ++i) { m.run(15'000'000); frame(("wait"+std::to_string(i)).c_str()); }
+              for (int i = 0; i < 12; ++i) { m.run(15'000'000); frame(("wait"+std::to_string(i)).c_str()); }
               tap("SHIFT"); tap("AC/ON"); frame("exam-off");
               m.run(90'000'000); frame("exam-off-wait");
               std::cout << "flash changed " << !std::ranges::equal(rom, m.flash_image()) << '\n';
@@ -100,7 +100,7 @@ jobs:
           from urllib.request import urlopen, Request
           import hashlib, os, struct, subprocess, tempfile
           root = "https://bible.planet-casio.com/common/casio/os_boot_setup/"
-          for path in ("g35e/os/2.10.bin", "g75e/os/2.05.bin"):
+          for path in ("g35e/os/2.10.bin", "g35e/os/2.05.bin", "g75e/os/2.05.bin"):
               name = path.replace("/os/", "-").removesuffix(".bin")
               try:
                   with urlopen(Request(root + path, headers={"User-Agent": "Emu98/LED-research"}), timeout=25) as r:
@@ -113,7 +113,7 @@ jobs:
                       rom = Path(td) / "archive.bin"
                       rom.write_bytes(data.ljust(0x400000, b"\xff"))
                       print(name, "board descriptor", data[0x300:0x340].hex(), flush=True)
-                      modes = [(q, "boot") for q in range(16)] if name.startswith("g35") else [(1, "init")]
+                      modes = [(0, "exam")] if name.startswith("g35") else [(1, "init")]
                       for q, mode in modes:
                           stem = "evidence/"+name+"-q"+str(q)+"-"+mode
                           with open(stem+".txt", "w") as out, open(stem+".gpio", "w") as err:
