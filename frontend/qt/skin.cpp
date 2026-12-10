@@ -535,13 +535,13 @@ struct Finish {
 Finish finish(Palette p) {
     switch (p) {
     case Palette::teal:
-        return {"#058bab", "#d4d6d7", "#05647c", "#058bab", "#096d88", "#087992",
+        return {"#008dad", "#d0d2d3", "#006079", "#008fae", "#006c89", "#087993",
                 "#c5c9ce", "#c2c6cc", "#a0a7ae", "#555ba3", "#c8a04c", "#c75229"};
     case Palette::navy:
-        return {"#222d4e", "#c5c6cc", "#172138", "#222d4e", "#22304e", "#f1f0e9",
+        return {"#282b4c", "#cccdd2", "#1c203c", "#303250", "#252b4c", "#f3f2e9",
                 "#b7b9be", "#b9bdc7", "#9da6b1", "#7885bb", "#c29c48", "#c4542f"};
     case Palette::entry_pink:
-        return {"#cb4388", "#9b275f", "#95305d", "#cb4388", "#704453", "#f3e9e6",
+        return {"#ce387e", "#94184f", "#8c2455", "#d24484", "#6d5b60", "#e8e5dc",
                 "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
     case Palette::gii_pink:
         return {"#be5576", "#8b3b59", "#28262d", "#be5576", "#343239", "#f0eae1",
@@ -559,7 +559,7 @@ Finish finish(Palette p) {
         return {"#f0f0eb", "#287d91", "#c3c8c8", "#f0f0eb", "#32343b", "#33363e",
                 "#a5a5aa", "#9699a0", "#737981", "#5055a3", "#c29d3c", "#c2572b"};
     case Palette::classic:
-        return {"#24445b", "#15232f", "#16252d", "#d8d8d5", "#183246", "#1e394e",
+        return {"#23475e", "#101e2d", "#121c22", "#c5c7c5", "#19394c", "#1c394b",
                 "#afb0b4", "#b0b9c4", "#9da5b0", "#315c91", "#c6a04c", "#c65554"};
     case Palette::classic_au:
         return {"#424c5b", "#283240", "#252b31", "#d8d8d5", "#272e38", "#29313d",
@@ -661,60 +661,65 @@ void reshape(SkinDefinition& s) {
             x += step;
         }
     };
+    // Measurements of the complete front view, independent of the GII grid.
+    // The source proportions are from the visible moulding edges (not the
+    // enclosing white margin or the slide-on protective cover).
     if (s.housing == HousingStyle::slim) {
-        // 122-mm-wide clamshell, viewed with both halves in the same plane.
-        // There is a full hinge, a separate raised LCD lid and a wider base.
-        s.canvas = {400, 548};
-        s.display_bounds = {68, 57, 264, 132};
-        s.keypad_top = 289;
-        s.replay_bounds = {21, 455, 109, 72};
-        position("MENU", {17, 314, 38, 22});
-        row(65, 314, 44, 38, 22, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        position("EXIT", {343, 314, 39, 22});
-        row(17, 347, 36, 32, 22, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
-        row(17, 379, 40, 35, 26, {"SHIFT", "SQUARE", ",", "STORE"});
-        row(184, 377, 40, 38, 29, {"7", "8", "9", "DEL", "AC/ON"});
-        row(17, 414, 40, 35, 25, {"ALPHA", "^", "OPTN", "VARS"});
-        row(184, 414, 40, 38, 29, {"4", "5", "6", "*", "/"});
-        row(184, 451, 40, 38, 29, {"1", "2", "3", "+", "-"});
-        row(184, 488, 40, 38, 29, {"0", ".", "EXP", "NEG", "EXE"});
-        position("UP", {55, 455, 41, 21});
-        position("LEFT", {21, 477, 33, 27});
-        position("RIGHT", {97, 477, 33, 27});
-        position("DOWN", {55, 505, 41, 22});
+        // Frontal open clamshell: 374 x 507 reference pixels. The display
+        // glass, hinge and keyboard tray have separate proportions.
+        s.canvas = {400, 542};
+        s.display_bounds = {70, 52, 264, 140};
+        s.keypad_top = 294;
+        s.replay_bounds = {20, 450, 104, 67};
+        position("MENU", {18, 321, 36, 21});
+        row(72, 321, 43, 38, 21, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        position("EXIT", {344, 321, 36, 21});
+        row(18, 353, 36, 32, 21, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
+        row(18, 383, 37, 32, 23, {"SHIFT", "SQUARE", ",", "STORE"});
+        row(170, 382, 43, 40, 29, {"7", "8", "9", "DEL", "AC/ON"});
+        row(18, 414, 37, 32, 23, {"ALPHA", "^", "OPTN", "VARS"});
+        row(170, 419, 43, 40, 29, {"4", "5", "6", "*", "/"});
+        row(170, 456, 43, 40, 29, {"1", "2", "3", "+", "-"});
+        row(170, 493, 43, 40, 29, {"0", ".", "EXP", "NEG", "EXE"});
+        position("UP", {47, 450, 50, 21});
+        position("LEFT", {20, 471, 27, 25});
+        position("RIGHT", {97, 471, 27, 25});
+        position("DOWN", {47, 496, 50, 21});
         return;
     }
-    const bool classic = s.housing == HousingStyle::classic;
-    if (classic) {
-        s.canvas = {326, 662};
-        s.display_bounds = {29, 65, 268, 134};
-        s.keypad_top = 250;
-        s.replay_bounds = {210, 300, 80, 71};
-        row(35, 275, 42, 38, 21, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        row(34, 313, 42, 38, 21, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(34, 348, 42, 38, 21, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(34, 384, 42, 38, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(34, 422, 42, 38, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(35, 461, 50, 46, 30, {"7", "8", "9", "DEL", "AC/ON"});
-        row(35, 503, 50, 46, 30, {"4", "5", "6", "*", "/"});
-        row(35, 545, 50, 46, 30, {"1", "2", "3", "+", "-"});
-        row(35, 587, 50, 46, 30, {"0", ".", "EXP", "NEG", "EXE"});
+    if (s.housing == HousingStyle::classic) {
+        // Original 2005 fx-9860G: top cap spans almost the entire width;
+        // the horizontal function row begins just below the cap's lip.
+        s.canvas = {326, 656};
+        s.display_bounds = {32, 66, 262, 147};
+        s.keypad_top = 259;
+        s.replay_bounds = {208, 306, 82, 67};
+        row(42, 272, 40, 35, 22, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(41, 311, 40, 35, 22, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(41, 347, 40, 35, 22, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(41, 383, 40, 35, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(41, 418, 40, 35, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(41, 456, 49, 44, 32, {"7", "8", "9", "DEL", "AC/ON"});
+        row(41, 498, 49, 44, 32, {"4", "5", "6", "*", "/"});
+        row(41, 540, 49, 44, 32, {"1", "2", "3", "+", "-"});
+        row(41, 582, 49, 44, 32, {"0", ".", "EXP", "NEG", "EXE"});
     } else {
-        s.canvas = {320, 660};
-        s.display_bounds = {43, 66, 234, 117};
+        // fx-9750GII / fx-7400GII frontal case (235 x 486 source pixels).
+        // The shoulders bulge around the LCD and the six F keys are tall,
+        // narrow caps. The bottom edge is a continuation of the front mould.
+        s.canvas = {320, 662};
+        s.display_bounds = {44, 65, 232, 132};
         s.keypad_top = 235;
-        s.replay_bounds = {205, 300, 79, 69};
-        // Measured centres from the entry-level front view. The first four
-        // scientific buttons end well before the standalone replay pad.
-        row(39, 248, 42, 30, 34, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        row(34, 308, 42, 36, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(34, 344, 42, 36, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(34, 379, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(34, 415, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(34, 456, 50, 45, 30, {"7", "8", "9", "DEL", "AC/ON"});
-        row(34, 498, 50, 45, 30, {"4", "5", "6", "*", "/"});
-        row(34, 540, 50, 45, 30, {"1", "2", "3", "+", "-"});
-        row(34, 582, 50, 45, 30, {"0", ".", "EXP", "NEG", "EXE"});
+        s.replay_bounds = {206, 299, 82, 70};
+        row(40, 250, 42, 29, 34, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(36, 307, 42, 35, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(36, 344, 42, 35, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(36, 380, 42, 35, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(36, 415, 42, 35, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(36, 455, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
+        row(36, 498, 50, 44, 30, {"4", "5", "6", "*", "/"});
+        row(36, 541, 50, 44, 30, {"1", "2", "3", "+", "-"});
+        row(36, 584, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
     }
     const auto pad = s.replay_bounds;
     const int middle = pad.x() + pad.width() / 2;

@@ -81,9 +81,9 @@ They share a renderer only where the physical case family is shared:
 | Case family | Examples | Geometry |
 | --- | --- | --- |
 | GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
-| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 660 independently traced case, near-parallel lower rails, thin perimeter trim, 234 × 117 LCD |
-| First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 662 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 268 × 134 LCD |
-| Slim | fx-9860G Slim | 400 × 548 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
+| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, 232 × 132 glass |
+| First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 656 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 262 × 147 glass |
+| Slim | fx-9860G Slim | 400 × 542 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
 
 The front proportions, colours, legends and key locations are original vector
 reconstructions informed by frontal photographs and the published hardware key
@@ -140,3 +140,26 @@ A stale custom package falls back to the inferred built-in appearance.
 Reference: [Cahute Protocol 7 hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html),
 [Casiopeia BIOS specializer research](https://www.casiopeia.net/forum/viewtopic.php?p=13948).
 These are compatibility hints, not unique product identification.
+
+### Reference-traced casing revision
+
+The entry and classic designs are independent full-front outlines, with
+separate outer rails, parting lines, display glass and measured key banks.
+Reference frontal proportions are approximately 235 × 486 pixels for the
+9750GII and 251 × 502 for the original 9860G; the open Slim reference is
+approximately 374 × 507. These are estimates from product images, not CAD
+or caliper measurements. The entry family has a coloured one-piece keypad
+face with narrow side grip ridges, not a GII-style dark keypad insert. The
+classic silver upper moulding ends at sloped shoulders above a dark
+wraparound base. The Slim has a full-width hinge and oval four-part rocker.
+The taller measured glass is filled with the chosen LCD background; the
+128 × 64 guest raster retains its 2:1 aspect ratio. Existing GII geometry,
+ROM matching and accessible key identities are unchanged.
+
+Additional frontal reference photographs (not included in the distribution):
+
+- [CASIO fx-9750GII](https://www.casio.com/intl/scientific-calculators/product.FX-9750GII/)
+- [CASIO Australia classic fx-9860G photo](https://www.shopcasio.shriro.com.au/pages/casio-calculators-brand-history)
+- [Open Slim frontal reference](https://republicpowen.weebly.com/blog/casio-fx-9860g-slim)
+- [Graph 25+E front](https://www.casio-education.fr/produits/graph-25e/)
+- [Graph 35+E front](https://www.cultura.com/p-calculatrice-graphique-casio-lycee-graph-35-e-mode-examen-4971850094197.html)

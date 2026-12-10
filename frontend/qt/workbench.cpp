@@ -194,7 +194,11 @@ class Screen final : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
-        painter.fillRect(rect(), QColor(lcd_frame_));
+        // Built-in older housings describe the whole visible glass, which
+        // can be taller than the active 128:64 bitmap. Fill that margin
+        // with the selected liquid-crystal background, not black plastic.
+        const bool glass_margin = physical_ && height() > (width() + 1) / 2 + 1;
+        painter.fillRect(rect(), QColor(glass_margin ? lcd_off_ : lcd_frame_));
         const int scale = std::max(1, std::min(width() / 128, height() / 64));
         const QSize size = physical_ ? QSize(128, 64).scaled(this->size(), Qt::KeepAspectRatio)
                                      : QSize(128 * scale, 64 * scale);

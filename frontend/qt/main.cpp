@@ -126,6 +126,17 @@ void skin_test(CalculatorWindow& window) {
                 key_for(slim, "MENU").bounds.top() == key_for(slim, "EXIT").bounds.top() &&
                 key_for(slim, "DOWN").bounds.top() > key_for(slim, "ALPHA").bounds.top(),
             "Independent reference-derived housing geometries");
+    // The glass and the active raster have independent physical sizes.
+    // Keep the three reference front views as separate layouts, and never
+    // silently turn them into a transformed copy of the GII LCD rectangle.
+    require(entry.canvas == QSize(320, 662) && classic.canvas == QSize(326, 656) &&
+                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(44, 65, 232, 132) &&
+                classic.display_bounds == QRect(32, 66, 262, 147) &&
+                slim.display_bounds == QRect(70, 52, 264, 140) &&
+                key_for(entry, "F1").bounds.height() > key_for(entry, "F1").bounds.width() &&
+                key_for(classic, "F1").bounds.width() > key_for(classic, "F1").bounds.height() &&
+                key_for(slim, "7").bounds.x() > key_for(slim, "VARS").bounds.right(),
+            "Reference glass, mould and key proportions");
     const auto basic = load_skin(QStringLiteral("builtin:variant/7400-sh4"));
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
@@ -391,7 +402,7 @@ void auto_skin_test() {
                 "Clear per-ROM override");
     }
     auto different = rom;
-    different.back() = 0x5a;
+    different.at(gii_sh4a.flash_bytes - 1) = 0x5a;
     require(acquired_rom_family(sha256(different)).empty(),
             "Capture evidence cannot leak to another ROM");
     {
