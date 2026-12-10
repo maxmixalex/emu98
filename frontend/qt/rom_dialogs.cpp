@@ -73,7 +73,8 @@ void cleanup_companion(QWidget* parent, UsbCaptureStatus& status) {
     QDialog dialog(parent);
     dialog.setWindowTitle(ui("Remove dump program"));
     auto* layout = new QVBoxLayout(&dialog);
-    layout->addWidget(label(&dialog, ui("Exit E98Dump and reconnect the same calculator in DataTrans mode on the same USB port.")));
+    layout->addWidget(label(&dialog, ui("Exit E98Dump and reconnect the same calculator in "
+                                        "DataTrans mode on the same USB port.")));
     auto* busy = new QProgressBar(&dialog);
     busy->setRange(0, 0);
     layout->addWidget(busy);
@@ -97,10 +98,12 @@ void cleanup_companion(QWidget* parent, UsbCaptureStatus& status) {
         poll.stop();
         status.cancelled = true;
         (void)task.get();
-        QMessageBox::information(parent, ui("ROM saved"), ui("The dump program is no longer on the calculator."));
+        QMessageBox::information(parent, ui("ROM saved"),
+                                 ui("The dump program is no longer on the calculator."));
     } catch (const std::exception& error) {
         QMessageBox::warning(parent, ui("ROM saved"),
-            ui("The ROM is saved. Dump program removal was not confirmed: %1").arg(QString::fromUtf8(error.what())));
+                             ui("The ROM is saved. Dump program removal was not confirmed: %1")
+                                 .arg(QString::fromUtf8(error.what())));
     }
 }
 
@@ -280,8 +283,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             // Saving is independent of the optional cleanup transaction.
             // A failed cleanup must never invalidate the saved backup.
             if (!usb_status.verified_companion.empty() &&
-                QMessageBox::question(&dialog, ui("ROM saved"),
-                    ui("Remove E98DUMP.G1A from the calculator?"),
+                QMessageBox::question(
+                    &dialog, ui("ROM saved"), ui("Remove E98DUMP.G1A from the calculator?"),
                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
                 cleanup_companion(&dialog, usb_status);
             }

@@ -78,8 +78,7 @@ class Protocol7Host {
     using TransferProgress = std::function<void(std::size_t, std::size_t)>;
     void put(const std::string& name, std::span<const std::uint8_t> data,
              const TransferProgress& progress = {});
-    std::vector<std::uint8_t> get(const std::string& name,
-                                  const TransferProgress& progress = {});
+    std::vector<std::uint8_t> get(const std::string& name, const TransferProgress& progress = {});
     std::vector<UsbEntry> list();
     std::uint32_t free_bytes();
     void optimize_storage();
@@ -91,7 +90,6 @@ class Protocol7Host {
     // Delete only the exact companion on a verified supported DataTrans device.
     // The caller must obtain explicit consent after saving the ROM.
     bool remove_rom_dumper(std::span<const std::uint8_t> addin);
-
 
   protected:
     virtual bool active() const = 0;

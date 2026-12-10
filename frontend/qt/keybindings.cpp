@@ -173,14 +173,16 @@ HostBindings read_host_bindings_editor(QWidget* editor) {
     for (int r = 0; r < table->rowCount(); ++r) {
         auto& values = staged[table->item(r, 0)->text().toStdString()];
         for (int col = 1; col <= 2; ++col) {
-            const auto value = portable(
-                qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
+            const auto value =
+                portable(qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, col))->keySequence());
             if (!value.isEmpty())
                 values.append(value);
         }
     }
     if (!valid_host_bindings(staged))
-        throw Fault(ui("Use unique single keys or Shift combinations. Ctrl, Alt and Meta are reserved for menus.").toStdString());
+        throw Fault(ui("Use unique single keys or Shift combinations. Ctrl, Alt and Meta are "
+                       "reserved for menus.")
+                        .toStdString());
     return staged;
 }
 } // namespace emu98::desktop

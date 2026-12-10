@@ -15,8 +15,8 @@ namespace emu98::desktop {
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 // Render directory records (including empty directories) as folders, not files.
-void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
-                         int size_style = 0, int filename_encoding = 0);
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style = 0,
+                         int filename_encoding = 0);
 struct StorageSelection {
     StorageEdit edit;
     std::vector<std::string> paths;

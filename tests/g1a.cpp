@@ -10,8 +10,8 @@ using namespace emu98;
 int main(int argc, char** argv) {
     try {
         std::vector<u8> fixture(0x400);
-        const std::array<u8, 14> magic{'U', 'S', 'B', 'P', 'o', 'w', 'e',
-                                       'r', 0xf3, 0, 0x10, 0, 0x10, 0};
+        const std::array<u8, 14> magic{'U', 'S',  'B', 'P',  'o', 'w',  'e',
+                                       'r', 0xf3, 0,   0x10, 0,   0x10, 0};
         for (std::size_t i = 0; i < magic.size(); ++i)
             fixture[i] = u8(~magic[i]);
         const u32 len = u32(fixture.size()) ^ 0xffffffffu;

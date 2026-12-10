@@ -13,15 +13,16 @@ struct G1aMetadata {
 
 // The first 0x20 bytes are inverted; the metadata and 30x17 icon are not.
 inline G1aMetadata inspect_g1a(std::span<const u8> bytes) {
-    constexpr std::array<u8, 14> magic{'U', 'S', 'B', 'P', 'o', 'w', 'e',
-                                       'r', 0xf3, 0, 0x10, 0, 0x10, 0};
+    constexpr std::array<u8, 14> magic{'U', 'S',  'B', 'P',  'o', 'w',  'e',
+                                       'r', 0xf3, 0,   0x10, 0,   0x10, 0};
     if (bytes.size() < 0x310 || bytes.size() > 768u * 1024u)
         throw Fault("invalid G1A size");
     for (std::size_t i = 0; i < magic.size(); ++i)
         if (u8(~bytes[i]) != magic[i])
             throw Fault("invalid G1A signature");
-    const u32 size = (u32(bytes[0x10]) << 24 | u32(bytes[0x11]) << 16 |
-                      u32(bytes[0x12]) << 8 | bytes[0x13]) ^ 0xffffffffu;
+    const u32 size =
+        (u32(bytes[0x10]) << 24 | u32(bytes[0x11]) << 16 | u32(bytes[0x12]) << 8 | bytes[0x13]) ^
+        0xffffffffu;
     if (size != bytes.size())
         throw Fault("invalid G1A length");
     const auto field = [&](std::size_t offset, std::size_t count) {

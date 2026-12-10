@@ -59,9 +59,15 @@ def test(executable: str, scale: int) -> None:
         assert len(pixels) == 8192 * scale * scale
         frames.append((delay, palette, [i for i, pixel in enumerate(pixels) if pixel]))
     assert data[offset:] == b"\x3b"
+
     def scaled(positions: list[int]) -> list[int]:
-        return sorted((p // 128 * scale + dy) * 128 * scale + p % 128 * scale + dx
-                      for p in positions for dy in range(scale) for dx in range(scale))
+        return sorted(
+            (p // 128 * scale + dy) * 128 * scale + p % 128 * scale + dx
+            for p in positions
+            for dy in range(scale)
+            for dx in range(scale)
+        )
+
     assert frames == [
         (30, bytes.fromhex("fedcba123456"), scaled([0, 7, 8191])),
         (5, bytes.fromhex("98d2ff000000"), scaled([1, 6, 8191])),

@@ -15,7 +15,8 @@ class LcdGif {
     static constexpr unsigned frame_limit = 3000;
     explicit LcdGif(unsigned scale = 1)
         : bytes_{'G', 'I', 'F', '8', '9', 'a', 128, 0,   64,  0,   0x70, 0, 0, 0x21, 0xff, 11,
-                 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',  3, 1, 0,    0,    0}, scale_(scale) {
+                 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',  3, 1, 0,    0,    0},
+          scale_(scale) {
         if (scale_ < 1 || scale_ > 4)
             throw Fault("Invalid GIF scale");
         bytes_[6] = u8(128u * scale_);
@@ -41,7 +42,8 @@ class LcdGif {
         }
         bytes_.insert(bytes_.end(), {0x21, 0xf9, 4, 4, u8(delay), u8(delay >> 8), 0, 0});
         delay_offset_ = bytes_.size() - 4;
-        bytes_.insert(bytes_.end(), {0x2c, 0, 0, 0, 0, bytes_[6], bytes_[7], bytes_[8], bytes_[9], 0x80});
+        bytes_.insert(bytes_.end(),
+                      {0x2c, 0, 0, 0, 0, bytes_[6], bytes_[7], bytes_[8], bytes_[9], 0x80});
         for (const auto color : {background, foreground})
             bytes_.insert(bytes_.end(), {u8(color >> 16), u8(color >> 8), u8(color)});
         bytes_.push_back(2);

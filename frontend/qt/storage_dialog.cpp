@@ -82,8 +82,8 @@ QString display_size(u64 bytes, int style) {
     const auto locale = QLocale();
     if (style == 2)
         return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
-    return locale.formattedDataSize(qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat
-                                                                : QLocale::DataSizeIecFormat);
+    return locale.formattedDataSize(
+        qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
 }
 QString display_name(std::string_view name, int encoding) {
     const auto escaped = QByteArray(name.data(), qsizetype(name.size()));
@@ -141,9 +141,12 @@ bool exportable(const UsbEntry& entry) {
     const auto safe = [](const std::string& component_name) {
         return component_name != "." && component_name != ".." &&
                component_name.find_first_of("/\\:*?\"<>|") == std::string::npos &&
-               (component_name.empty() || (component_name.back() != '.' && component_name.back() != ' ')) &&
+               (component_name.empty() ||
+                (component_name.back() != '.' && component_name.back() != ' ')) &&
                host_component(QByteArray(component_name.data(), qsizetype(component_name.size()))
-                                  .toUpper().toStdString().substr(0, component_name.find('.')));
+                                  .toUpper()
+                                  .toStdString()
+                                  .substr(0, component_name.find('.')));
     };
     return !entry.name.empty() && entry.size > 0 && entry.size <= 768 * 1024 &&
            safe(entry.directory) && safe(entry.name);
@@ -180,8 +183,8 @@ std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t en
     return rows;
 }
 
-void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
-                         int size_style, int filename_encoding) {
+void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style,
+                         int filename_encoding) {
     auto* root = new QTreeWidgetItem(&tree, {ui("Storage memory")});
     root->setIcon(0, tree.style()->standardIcon(QStyle::SP_DriveHDIcon));
     root->setData(0, path_role, QStringLiteral("/"));
@@ -195,7 +198,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
             path += QLatin1Char('/') + part;
             auto& folder = folders[path];
             if (!folder) {
-                folder = new QTreeWidgetItem(parent, {display_name(part.toStdString(), filename_encoding)});
+                folder = new QTreeWidgetItem(parent,
+                                             {display_name(part.toStdString(), filename_encoding)});
                 folder->setToolTip(0, part);
                 folder->setIcon(0, tree.style()->standardIcon(QStyle::SP_DirIcon));
                 folder->setData(0, path_role, path);
@@ -204,8 +208,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries,
         }
         if (entry.name.empty())
             continue;
-        auto* item = new QTreeWidgetItem(
-            parent, {display_name(entry.name, filename_encoding), display_size(entry.size, size_style)});
+        auto* item = new QTreeWidgetItem(parent, {display_name(entry.name, filename_encoding),
+                                                  display_size(entry.size, size_style)});
         item->setToolTip(0, QString::fromStdString(entry.name));
         item->setToolTip(1, QString::number(entry.size) + QStringLiteral(" B"));
         item->setData(0, Qt::UserRole, qulonglong(i));
@@ -335,9 +339,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on
     optimize_ = caption(new QAction(menu), "Optimize storage…");
     optimize_->setObjectName(QStringLiteral("storage-optimize"));
     menu->addAction(optimize_);
-    connect(optimize_, &QAction::triggered, this, [this] {
-        start_edit({StorageEdit::optimize, {}});
-    });
+    connect(optimize_, &QAction::triggered, this,
+            [this] { start_edit({StorageEdit::optimize, {}}); });
     manage_->setMenu(menu);
     bar->addWidget(manage_);
     bar->addStretch();
@@ -430,9 +433,11 @@ void StoragePanel::update_capacity() {
         if (!entry.name.empty())
             payload += entry.size;
     capacity_label_->setText(ui("File data: %1 | Free: %2 | Nominal capacity: %3")
-        .arg(display_size(payload, size_style_), display_size(capacity_, size_style_),
-             display_size(nominal, size_style_)));
-    capacity_label_->setToolTip(ui("File bytes exclude filesystem overhead. Free bytes are reported by the calculator."));
+                                 .arg(display_size(payload, size_style_),
+                                      display_size(capacity_, size_style_),
+                                      display_size(nominal, size_style_)));
+    capacity_label_->setToolTip(
+        ui("File bytes exclude filesystem overhead. Free bytes are reported by the calculator."));
     capacity_label_->show();
 }
 void StoragePanel::set_loaded(bool loaded) {
@@ -631,9 +636,12 @@ void StoragePanel::start_edit(StorageSelection selection) {
     const bool renaming = selection.edit == StorageEdit::rename_file ||
                           selection.edit == StorageEdit::rename_directory;
     const bool optimizing = selection.edit == StorageEdit::optimize;
-    const auto title = optimizing ? ui("Optimize storage…") : creating ? ui("New folder…")
-                                   : renaming ? ui("Rename…") : ui("Delete…");
-    const auto question = optimizing ? ui("Optimize storage using the original OS? All files will be verified before committing.")
+    const auto title = optimizing ? ui("Optimize storage…")
+                       : creating ? ui("New folder…")
+                       : renaming ? ui("Rename…")
+                                  : ui("Delete…");
+    const auto question = optimizing ? ui("Optimize storage using the original OS? All files will "
+                                          "be verified before committing.")
                           : creating ? ui("Create this folder?")
                           : renaming ? ui("Rename this item (including folder contents)?")
                                      : ui("Delete these items?");

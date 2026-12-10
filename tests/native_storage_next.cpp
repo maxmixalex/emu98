@@ -31,7 +31,8 @@ int main(int argc, char** argv) {
                 (entry.name.find('%') == std::string::npos &&
                  entry.directory.find('%') == std::string::npos))
                 continue;
-            const auto path = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+            const auto path =
+                entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
             if (session.export_storage(path).size() != entry.size)
                 throw Fault("Encoded filename readback size mismatch");
             ++exported;
@@ -48,7 +49,8 @@ int main(int argc, char** argv) {
         session.edit_storage(StorageEdit::delete_files, names);
         const auto before = session.storage_catalog().free_bytes;
         const auto after = session.edit_storage(StorageEdit::optimize, {}).free_bytes;
-        std::cout << "Native optimize verified: free before " << before << ", after " << after << '\n';
+        std::cout << "Native optimize verified: free before " << before << ", after " << after
+                  << '\n';
         if (read_rom(argv[1]) != rom)
             throw Fault("Original ROM changed");
         return 0;

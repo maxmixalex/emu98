@@ -817,9 +817,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(shortcut_override.isAccepted(), "Mapped arrow reserves shortcut");
             QKeyEvent key_down(QEvent::KeyPress, qt_key, Qt::NoModifier);
             QApplication::sendEvent(scroll->viewport(), &key_down);
-            auto bindings = key_bindings(gii_sh4a.id);
-            const auto it = std::ranges::find(bindings, guest, &KeyBinding::name);
-            require(it != bindings.end(), "Arrow binding exists");
+            auto arrow_bindings = key_bindings(gii_sh4a.id);
+            const auto it = std::ranges::find(arrow_bindings, guest, &KeyBinding::name);
+            require(it != arrow_bindings.end(), "Arrow binding exists");
             const auto code = it->code;
             window.test_machine([&](Machine& m) {
                 const unsigned col = code >> 4;
