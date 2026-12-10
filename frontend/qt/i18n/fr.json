@@ -338,5 +338,17 @@
   "SD image (*.img)": "Image SD (*.img)",
   "SD images (*.img *.bin);;All files (*)": "Images SD (*.img *.bin);;Tous les fichiers (*)",
   "The virtual SD card has changed. Export it before replacing or closing it? The original image is never overwritten.": "La carte SD virtuelle a été modifiée. L’exporter avant le remplacement ou la fermeture ? L’image originale ne sera pas écrasée.",
-  "Unsaved SD card": "Carte SD non enregistrée"
+  "Unsaved SD card": "Carte SD non enregistrée",
+  "Automatic (match ROM)": "Automatique (selon la ROM)",
+  "Automatically match skin to ROM": "Adapter automatiquement le thème à la ROM",
+  "Skin matched: %1 (%2).": "Thème choisi : %1 (%2).",
+  "Remembered for this ROM": "Mémorisé pour cette ROM",
+  "Device family (estimated)": "Famille de matériel (estimée)",
+  "Firmware family (estimated)": "Famille de firmware (estimée)",
+  "Filename hint (unverified)": "Indice du nom de fichier (non vérifié)",
+  "Unknown model; default skin": "Modèle inconnu ; thème par défaut",
+  "Hardware identifier": "Identifiant matériel",
+  "Suggested skin": "Thème suggéré",
+  "DataTrans family (estimated)": "Famille DataTrans (estimée)",
+  "DataTrans family": "Famille DataTrans"
 }

@@ -81,8 +81,8 @@ They share a renderer only where the physical case family is shared:
 | Case family | Examples | Geometry |
 | --- | --- | --- |
 | GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
-| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 668 curved body, independent display cap and recessed keypad, 244 × 122 LCD |
-| First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 674 silver cap, separate keypad moulding, oval function keys, 266 × 133 LCD |
+| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 660 independently traced case, near-parallel lower rails, thin perimeter trim, 234 × 117 LCD |
+| First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 662 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 268 × 134 LCD |
 | Slim | fx-9860G Slim | 400 × 548 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
 
 The front proportions, colours, legends and key locations are original vector
@@ -108,3 +108,35 @@ split LCD/keypad switching and preservation of guest state. Set
 actual faceplates. `--self-test` uses a synthetic LCD; when running
 `--self-test-rom` with the documented local test ROM the same optional capture
 records the real booted menu. Public CI does not require or distribute that ROM.
+
+## Automatic appearance matching
+
+By default, opening a ROM (including the startup ROM, recent list and acquisition
+wizard) selects an appearance. The ROM information dialog exposes the hardware
+family identifier and suggested appearance with an evidence label. When the
+ROM wizard installs or reuses its companion through DataTrans, the already
+validated, non-unique device family ID is stored locally against the completed
+raw backup digest. It takes precedence over ambiguous firmware records, and
+is never written into the ROM or stored as a device serial number. The core
+scans boot and OS regions for structured native information records (8-byte
+Gy identifier, reserved zero bytes and processor vendor string), not arbitrary
+user-storage strings. Recognized BIOS region bytes and a validated boot date
+provide additional approximate hints. Conflicting records in one region are
+ignored. Device-mode identifiers give a family estimate; shared bootcode IDs
+and upgraded OSes do not establish the original retail product. An explicit
+model/variant in a filename is used only as an unverified fallback when the
+structured device-mode identifier is absent; unknown models use the standard
+GII appearance. Color, SD slot, exact hardware revision, and physical CPU may
+not be recoverable from a full ROM alone. Appearance matching does not alter
+firmware admission or the selected virtual hardware profile.
+
+Use View > Skin > Automatic (match ROM) to forget the current ROM's manual
+choice and recompute. A manual choice (including custom packages) is remembered
+locally by the complete backup digest, so reopening or renaming the same ROM
+retains its appearance without applying it to unrelated ROMs. Turn off automatic
+matching in Preferences > General to keep the globally chosen skin instead.
+A stale custom package falls back to the inferred built-in appearance.
+
+Reference: [Cahute Protocol 7 hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html),
+[Casiopeia BIOS specializer research](https://www.casiopeia.net/forum/viewtopic.php?p=13948).
+These are compatibility hints, not unique product identification.

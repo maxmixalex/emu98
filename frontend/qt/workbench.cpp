@@ -274,6 +274,8 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     resize(420, 760);
     if (!test_mode_)
         restore_preferences();
+    if (automatic_skin_ && observation().loaded)
+        apply_rom_skin();
     set_running(false);
     timer_.start(16);
     update_actions();
@@ -537,13 +539,68 @@ void CalculatorWindow::manage_palettes() {
         save_display_preferences(display_, true);
 }
 
+void CalculatorWindow::select_manual_skin(const QString& path) {
+    select_skin(path);
+    // A manually chosen appearance belongs to this backup, not to every ROM.
+    if (!test_mode_ && !rom_identity_.sha256.empty()) {
+        QSettings settings;
+        settings.setValue(
+            QStringLiteral("skins/rom/") + QString::fromStdString(rom_identity_.sha256), path);
+    }
+}
+void CalculatorWindow::apply_rom_skin(bool remember) {
+    if (!observation().loaded)
+        return;
+    const auto match =
+        match_rom_skin(rom_identity_, source_,
+                       test_mode_ ? std::string{} : acquired_rom_family(rom_identity_.sha256));
+    QString selected = match.path;
+    bool remembered = false;
+    if (remember && !test_mode_) {
+        const QSettings settings;
+        const auto saved =
+            settings
+                .value(QStringLiteral("skins/rom/") + QString::fromStdString(rom_identity_.sha256))
+                .toString();
+        if (!saved.isEmpty()) {
+            selected = saved;
+            remembered = true;
+        }
+    }
+    try {
+        if (selected != skin_path_)
+            select_skin(selected);
+    } catch (const std::exception& error) {
+        note(ui("Skin ignored: %1").arg(QString::fromUtf8(error.what())), LogLevel::warning);
+        selected = match.path;
+        remembered = false;
+        if (selected != skin_path_)
+            select_skin(selected);
+    }
+    note(ui("Skin matched: %1 (%2).")
+             .arg(load_skin(selected).name,
+                  remembered ? ui("Remembered for this ROM") : skin_match_reason(match.evidence)));
+}
+void CalculatorWindow::use_automatic_skin() {
+    if (import_future_ || storage_dialog_active_)
+        throw Fault(ui("Storage operation in progress").toStdString());
+    apply_rom_skin(false);
+    automatic_skin_ = true;
+    if (!test_mode_) {
+        QSettings settings;
+        settings.setValue(QStringLiteral("window/auto-skin"), true);
+        if (!rom_identity_.sha256.empty())
+            settings.remove(QStringLiteral("skins/rom/") +
+                            QString::fromStdString(rom_identity_.sha256));
+    }
+}
 void CalculatorWindow::choose_skin() {
     const auto path =
         QFileDialog::getOpenFileName(this, ui("Open skin"), {}, ui("Emu98 skin (*.e98skin)"));
     if (path.isEmpty())
         return;
     try {
-        select_skin(path);
+        select_manual_skin(path);
     } catch (const std::exception& error) {
         QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
     }
@@ -671,10 +728,19 @@ void CalculatorWindow::build_actions() {
     backlight_action_->setCheckable(true);
     hint(backlight_action_, "Toggle blue backlight (SHIFT, then OPTN)");
     auto* skins = submenu(view, "Skin");
+    auto_skin_action_ = action(skins, "Automatic (match ROM)", [this] {
+        try {
+            use_automatic_skin();
+        } catch (const std::exception& error) {
+            QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
+        }
+    });
+    auto_skin_action_->setObjectName(QStringLiteral("automatic-skin"));
+    skins->addSeparator();
     const auto add_skin = [&](const char* label, const char* path) {
         action(skins, label, [this, path] {
             try {
-                select_skin(QString::fromLatin1(path));
+                select_manual_skin(QString::fromLatin1(path));
             } catch (const std::exception& error) {
                 QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
             }
@@ -1000,6 +1066,7 @@ void CalculatorWindow::update_actions() {
 
     storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
+    auto_skin_action_->setEnabled(loaded && !import_future_ && !storage_dialog_active_);
     lcd_dock_->setVisible(split_display_ && loaded);
     if (!loaded) {
         pc_status_->clear();
@@ -1604,6 +1671,10 @@ void CalculatorWindow::preferences() {
     auto* reopen = new QCheckBox(ui("Reopen last ROM on startup"), &dialog);
     reopen->setChecked(settings.value(QStringLiteral("startup/reopen"), true).toBool());
     general->addRow(reopen);
+    auto* auto_skin = new QCheckBox(ui("Automatically match skin to ROM"), &dialog);
+    auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
+    auto_skin->setChecked(automatic_skin_);
+    general->addRow(auto_skin);
 
     nav->addItem(ui("Keyboard shortcuts"));
     auto* keyboard = host_bindings_editor(stack, bindings_);
@@ -1697,6 +1768,10 @@ void CalculatorWindow::preferences() {
             gif_scale_ = scale->value();
             log_level_ = LogLevel(severity->currentIndex());
             rebuild_log();
+            const bool changed_auto = automatic_skin_ != auto_skin->isChecked();
+            automatic_skin_ = auto_skin->isChecked();
+            if (automatic_skin_ && changed_auto)
+                apply_rom_skin();
             if (!test_mode_) {
                 save_host_bindings(bindings_);
                 save_display_preferences(display_, true);
@@ -1760,6 +1835,8 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         });
         source_ = QFileInfo(path).absoluteFilePath();
         update_identity();
+        if (automatic_skin_)
+            apply_rom_skin();
         storage_panel_->invalidate();
         memory_->clear();
         breakpoint_address_->clear();
@@ -2350,6 +2427,7 @@ void CalculatorWindow::new_window(bool duplicate) {
 
 void CalculatorWindow::restore_preferences() {
     const QSettings settings;
+    automatic_skin_ = settings.value(QStringLiteral("window/auto-skin"), true).toBool();
     const auto saved_skin = settings.value(QStringLiteral("window/skin")).toString();
     // Upgrade the former default grid once; preserve explicitly chosen custom skins.
     const bool legacy_default = saved_skin == QString::fromLatin1(graphite_skin_path) ||
@@ -2403,6 +2481,7 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
     save_display_preferences(display_, false);
     settings.setValue(QStringLiteral("window/skin"), skin_path_);
+    settings.setValue(QStringLiteral("window/auto-skin"), automatic_skin_);
     settings.setValue(QStringLiteral("window/skin-revision"), 3);
     settings.setValue(QStringLiteral("window/split-lcd"), split_display_);
     if (observation().loaded && QFileInfo(source_).isFile())

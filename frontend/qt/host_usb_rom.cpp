@@ -216,6 +216,7 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
     if (status.cancelled)
         throw Fault("USB capture cancelled");
     status.ports.clear();
+    status.device_family.clear();
     status.verified_companion.clear();
     Context context;
     Connection connection;
@@ -235,7 +236,7 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
         status.phase = UsbCapturePhase::checking;
         PhysicalP7 host(connection, status);
         host.enable();
-        host.prepare_rom_dumper(
+        status.device_family = host.prepare_rom_dumper(
             companion,
             [&](RomDumperStage stage) {
                 status.bytes = 0;

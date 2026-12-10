@@ -1,4 +1,5 @@
 #include "rom_dialogs.hpp"
+#include "skin.hpp"
 #include "host_usb_rom.hpp"
 #include "localization.hpp"
 #include "emu98/rom_capture.hpp"
@@ -279,6 +280,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             return;
         try {
             write_new(path, captured->image);
+            if (!test_mode && !usb_status.device_family.empty())
+                remember_acquired_rom_family(sha256(captured->image), usb_status.device_family);
             result = AcquiredRom{QFileInfo(path).absoluteFilePath(), std::move(captured->image)};
             // Saving is independent of the optional cleanup transaction.
             // A failed cleanup must never invalidate the saved backup.
@@ -392,6 +395,17 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("ROM file"), QFileInfo(path).fileName(), "rom-filename");
     field(ui("Machine profile"), ui("fx-9860GII family"), "rom-profile");
     field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
+    const auto id =
+        identity.os_hardware_id.empty() ? identity.boot_hardware_id : identity.os_hardware_id;
+    field(ui("Hardware identifier"), id.empty() ? ui("Unknown") : QString::fromStdString(id),
+          "rom-hardware-id");
+    const auto acquired = acquired_rom_family(identity.sha256);
+    if (!acquired.empty())
+        field(ui("DataTrans family"), QString::fromStdString(acquired), "rom-acquired-family");
+    const auto match = match_rom_skin(identity, path, acquired);
+    field(ui("Suggested skin"),
+          load_skin(match.path).name + QStringLiteral(" — ") + skin_match_reason(match.evidence),
+          "rom-suggested-skin");
     field(ui("Firmware"),
           identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");

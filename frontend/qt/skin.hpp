@@ -1,4 +1,5 @@
 #pragma once
+#include "emu98/profile.hpp"
 #include <QByteArray>
 #include <QColor>
 #include <QRect>
@@ -28,6 +29,24 @@ struct BuiltinSkin {
     const char* name;
 };
 std::span<const BuiltinSkin> builtin_skins();
+enum class SkinMatchEvidence : std::uint8_t {
+    acquired_family,
+    device_family,
+    firmware_family,
+    filename,
+    fallback
+};
+struct SkinMatch {
+    QString path;
+    SkinMatchEvidence evidence = SkinMatchEvidence::fallback;
+};
+// Recommends a visual appearance, never a machine profile or CPU type.
+SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
+                         std::string_view acquired_family = {});
+// Only persist the four allowlisted non-unique DataTrans family identifiers.
+void remember_acquired_rom_family(std::string_view digest, std::string_view family);
+std::string acquired_rom_family(std::string_view digest);
+QString skin_match_reason(SkinMatchEvidence evidence);
 struct SkinDefinition {
     QString name, profile;
     QString stylesheet;

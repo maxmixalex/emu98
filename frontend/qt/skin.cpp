@@ -1,13 +1,18 @@
 #include "skin.hpp"
+#include "localization.hpp"
 #include "skin_bundle.hpp"
 #include "emu98/keymap.hpp"
 
 #include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -554,8 +559,8 @@ Finish finish(Palette p) {
         return {"#f0f0eb", "#287d91", "#c3c8c8", "#f0f0eb", "#32343b", "#33363e",
                 "#a5a5aa", "#9699a0", "#737981", "#5055a3", "#c29d3c", "#c2572b"};
     case Palette::classic:
-        return {"#46435d", "#222233", "#272536", "#d8d8d5", "#292938", "#302f40",
-                "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
+        return {"#24445b", "#15232f", "#16252d", "#d8d8d5", "#183246", "#1e394e",
+                "#afb0b4", "#b0b9c4", "#9da5b0", "#315c91", "#c6a04c", "#c65554"};
     case Palette::classic_au:
         return {"#424c5b", "#283240", "#252b31", "#d8d8d5", "#272e38", "#29313d",
                 "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
@@ -681,33 +686,35 @@ void reshape(SkinDefinition& s) {
     }
     const bool classic = s.housing == HousingStyle::classic;
     if (classic) {
-        s.canvas = {326, 674};
-        s.display_bounds = {30, 68, 266, 133};
-        s.keypad_top = 236;
-        s.replay_bounds = {211, 301, 79, 75};
-        row(36, 264, 43, 36, 23, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        row(36, 310, 43, 37, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(36, 345, 43, 37, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(35, 387, 43, 37, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(35, 425, 43, 37, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(35, 465, 51, 47, 32, {"7", "8", "9", "DEL", "AC/ON"});
-        row(35, 508, 51, 47, 32, {"4", "5", "6", "*", "/"});
-        row(35, 551, 51, 47, 32, {"1", "2", "3", "+", "-"});
-        row(35, 594, 51, 47, 32, {"0", ".", "EXP", "NEG", "EXE"});
+        s.canvas = {326, 662};
+        s.display_bounds = {29, 65, 268, 134};
+        s.keypad_top = 250;
+        s.replay_bounds = {210, 300, 80, 71};
+        row(35, 275, 42, 38, 21, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(34, 313, 42, 38, 21, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(34, 348, 42, 38, 21, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(34, 384, 42, 38, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(34, 422, 42, 38, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(35, 461, 50, 46, 30, {"7", "8", "9", "DEL", "AC/ON"});
+        row(35, 503, 50, 46, 30, {"4", "5", "6", "*", "/"});
+        row(35, 545, 50, 46, 30, {"1", "2", "3", "+", "-"});
+        row(35, 587, 50, 46, 30, {"0", ".", "EXP", "NEG", "EXE"});
     } else {
-        s.canvas = {320, 668};
-        s.display_bounds = {38, 77, 244, 122};
-        s.keypad_top = 238;
-        s.replay_bounds = {207, 306, 80, 72};
-        row(37, 254, 42, 32, 35, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        row(35, 315, 42, 36, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(35, 350, 42, 36, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(35, 389, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(35, 425, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(35, 466, 50, 45, 31, {"7", "8", "9", "DEL", "AC/ON"});
-        row(35, 509, 50, 45, 31, {"4", "5", "6", "*", "/"});
-        row(35, 552, 50, 45, 31, {"1", "2", "3", "+", "-"});
-        row(35, 595, 50, 45, 31, {"0", ".", "EXP", "NEG", "EXE"});
+        s.canvas = {320, 660};
+        s.display_bounds = {43, 66, 234, 117};
+        s.keypad_top = 235;
+        s.replay_bounds = {205, 300, 79, 69};
+        // Measured centres from the entry-level front view. The first four
+        // scientific buttons end well before the standalone replay pad.
+        row(39, 248, 42, 30, 34, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(34, 308, 42, 36, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(34, 344, 42, 36, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(34, 379, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(34, 415, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(34, 456, 50, 45, 30, {"7", "8", "9", "DEL", "AC/ON"});
+        row(34, 498, 50, 45, 30, {"4", "5", "6", "*", "/"});
+        row(34, 540, 50, 45, 30, {"1", "2", "3", "+", "-"});
+        row(34, 582, 50, 45, 30, {"0", ".", "EXP", "NEG", "EXE"});
     }
     const auto pad = s.replay_bounds;
     const int middle = pad.x() + pad.width() / 2;
@@ -759,6 +766,173 @@ std::span<const BuiltinSkin> builtin_skins() {
         return result;
     }();
     return catalog;
+}
+namespace {
+QString variant_path(const char* name) {
+    return QStringLiteral("builtin:variant/") + QString::fromLatin1(name);
+}
+QString canonical_model(QString name) {
+    name = name.toLower();
+    name.remove(QRegularExpression(QStringLiteral("[^a-z0-9+]+")));
+    return name;
+}
+QString filename_skin(const QString& source) {
+    // Filename hints are useful for full dumps whose boot/OS IDs are shared.
+    // Compare longest names first (e.g. Graph 75+E before Graph 75+), with
+    // explicit cosmetics and CPU suffixes only if the filename contains them.
+    const auto name = canonical_model(QFileInfo(source).completeBaseName());
+    struct Alias {
+        const char* model;
+        const char* sh4;
+        const char* sh3;
+    };
+    static constexpr Alias aliases[] = {
+        {"fx9860giisd", sd_skin_path, "builtin:variant/gii-sd-sh3"},
+        {"fx9860gauplus", "builtin:variant/9860-auplus-sh3", "builtin:variant/9860-auplus-sh3"},
+        {"fx9860gslim", "builtin:variant/9860-slim", "builtin:variant/9860-slim"},
+        {"fx9860gsd", "builtin:variant/9860-sd", "builtin:variant/9860-sd"},
+        {"fx9860gau", "builtin:variant/9860-au", "builtin:variant/9860-au"},
+        {"graph35+e", "builtin:variant/graph35e", "builtin:variant/graph35e"},
+        {"graph35+usb", "builtin:variant/graph35usb-sh4", "builtin:variant/graph35usb-sh3"},
+        {"graph25+pro", "builtin:variant/graph25pro-sh3", "builtin:variant/graph25pro-sh3"},
+        {"graph25+e", "builtin:variant/graph25e", "builtin:variant/graph25e"},
+        {"graph75+e", "builtin:variant/graph75pluse", "builtin:variant/graph75pluse"},
+        {"graph75+", "builtin:variant/graph75plus", "builtin:variant/graph75plus"},
+        {"graph85sd", "builtin:variant/graph85sd", "builtin:variant/graph85sd"},
+        {"graph95", "builtin:variant/graph95-sh4", "builtin:variant/graph95-sh3"},
+        {"graph85", "builtin:variant/graph85", "builtin:variant/graph85"},
+        {"graph75", "builtin:variant/graph75-sh4", "builtin:variant/graph75-sh3"},
+        {"fx7400gii", "builtin:variant/7400-sh4", "builtin:variant/7400-sh3"},
+        {"fx9750gii", "builtin:variant/9750-sh4", "builtin:variant/9750-sh3"},
+        {"fx9860gii", default_skin_path, "builtin:variant/gii-sh3"},
+        {"fx9860g", "builtin:variant/9860", "builtin:variant/9860"},
+    };
+    const bool sh3 = name.contains(QStringLiteral("sh3"));
+    for (const auto& alias : aliases) {
+        if (!name.contains(QString::fromLatin1(alias.model)))
+            continue;
+        if (std::string_view(alias.model) == "fx9750gii") {
+            QString special = QStringLiteral("builtin:variant/9750-");
+            if (name.contains(QStringLiteral("schoolproperty")))
+                special += QStringLiteral("school-");
+            else if (name.contains(QStringLiteral("pink")))
+                special += QStringLiteral("pink-");
+            else if (name.contains(QStringLiteral("white")))
+                special += QStringLiteral("white-");
+            else
+                return QString::fromLatin1(sh3 ? alias.sh3 : alias.sh4);
+            return special + (sh3 ? QStringLiteral("sh3") : QStringLiteral("sh4"));
+        }
+        if (std::string_view(alias.model) == "fx9860gii" && name.contains(QStringLiteral("pink")))
+            return variant_path(sh3 ? "gii-pink-sh3" : "gii-pink-sh4");
+        if (std::string_view(alias.model) == "graph35+e" &&
+            (name.contains(QStringLiteral("modeexam")) ||
+             name.contains(QStringLiteral("modeexamen"))))
+            return variant_path("graph35e-exam");
+        return QString::fromLatin1(sh3 ? alias.sh3 : alias.sh4);
+    }
+    return {};
+}
+} // namespace
+namespace {
+bool acquired_family_valid(std::string_view id) {
+    return id == "Gy362007" || id == "Gy36200F" || id == "Gy363007" || id == "Gy36300F";
+}
+bool digest_valid(std::string_view digest) {
+    return digest.size() == 64 && std::ranges::all_of(digest, [](char c) {
+               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+           });
+}
+QString family_settings_key(std::string_view digest) {
+    return QStringLiteral("skins/acquired/") +
+           QString::fromLatin1(digest.data(), qsizetype(digest.size()));
+}
+} // namespace
+void remember_acquired_rom_family(std::string_view digest, std::string_view family) {
+    if (digest_valid(digest) && acquired_family_valid(family)) {
+        QSettings settings;
+        settings.setValue(family_settings_key(digest),
+                          QString::fromLatin1(family.data(), qsizetype(family.size())));
+    }
+}
+std::string acquired_rom_family(std::string_view digest) {
+    if (!digest_valid(digest))
+        return {};
+    const QSettings settings;
+    auto family = settings.value(family_settings_key(digest)).toString().toStdString();
+    return acquired_family_valid(family) ? family : std::string{};
+}
+SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
+                         std::string_view acquired_family) {
+    const bool acquired = acquired_family_valid(acquired_family);
+    const std::string_view os =
+        acquired ? acquired_family : std::string_view(identity.os_hardware_id);
+    const auto evidence =
+        acquired ? SkinMatchEvidence::acquired_family : SkinMatchEvidence::device_family;
+    const bool french = identity.region == RomRegion::france;
+    const bool australian = identity.region == RomRegion::australia;
+    const auto choose = [](const char* path, SkinMatchEvidence basis) {
+        return SkinMatch{QString::fromLatin1(path), basis};
+    };
+    // Device-mode records, when present in immutable firmware, take precedence
+    // over filename guesses. These still identify a family, not colour or SD.
+    if (os == "Gy362006" || os == "Gy362007" || os == "Gy36200F") {
+        if (os == "Gy36200F")
+            return {variant_path("graph35e"), evidence};
+        const bool old = os.ends_with("006");
+        return {variant_path(french ? (old ? "graph35usb-sh3" : "graph35usb-sh4")
+                                    : (old ? "9750-sh3" : "9750-sh4")),
+                evidence};
+    }
+    if (os == "Gy363006" || os == "Gy363007" || os == "Gy36300F") {
+        if (os == "Gy36300F")
+            return {variant_path("graph75pluse"), evidence};
+        const bool old = os.ends_with("006");
+        if (french)
+            return {variant_path(old ? "graph75-sh3" : "graph75-sh4"), evidence};
+        if (australian && old)
+            return {variant_path("9860-auplus-sh3"), evidence};
+        return choose(old ? "builtin:variant/gii-sh3" : default_skin_path, evidence);
+    }
+    // Shared bootcodes and cross-flashed ROMs are ambiguous. An explicit
+    // retail model in the filename is a hint, not a device assertion.
+    if (const auto named = filename_skin(source); !named.isEmpty())
+        return {named, SkinMatchEvidence::filename};
+    const std::string_view family = os.empty() ? std::string_view(identity.boot_hardware_id) : os;
+    if (family.starts_with("Gy490"))
+        return {variant_path(french ? "graph25pro-sh3" : "7400-sh4"),
+                SkinMatchEvidence::firmware_family};
+    if (family.starts_with("Gy362"))
+        return {variant_path(french ? "graph35usb-sh4" : "9750-sh4"),
+                SkinMatchEvidence::firmware_family};
+    if (family.starts_with("Gy363")) {
+        // Boot dates before 2009 provide a conservative first-generation hint.
+        const bool classic =
+            !identity.boot_date.empty() && identity.boot_date.substr(0, 4) < "2009";
+        if (classic)
+            return {variant_path(french       ? "graph85"
+                                 : australian ? "9860-au"
+                                              : "9860"),
+                    SkinMatchEvidence::firmware_family};
+        if (french)
+            return {variant_path("graph75-sh4"), SkinMatchEvidence::firmware_family};
+        return choose(default_skin_path, SkinMatchEvidence::firmware_family);
+    }
+    return choose(default_skin_path, SkinMatchEvidence::fallback);
+}
+QString skin_match_reason(SkinMatchEvidence evidence) {
+    switch (evidence) {
+    case SkinMatchEvidence::acquired_family:
+        return ui("DataTrans family (estimated)");
+    case SkinMatchEvidence::device_family:
+        return ui("Device family (estimated)");
+    case SkinMatchEvidence::firmware_family:
+        return ui("Firmware family (estimated)");
+    case SkinMatchEvidence::filename:
+        return ui("Filename hint (unverified)");
+    default:
+        return ui("Unknown model; default skin");
+    }
 }
 SkinDefinition load_skin(const QString& path) {
     if (path.startsWith(QStringLiteral("builtin:variant/"))) {

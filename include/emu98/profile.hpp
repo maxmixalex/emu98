@@ -38,9 +38,14 @@ bool matches_profile(std::span<const std::uint8_t> image, const MachineProfile& 
 // These checks identify known firmware regions independently of mutable storage.
 bool matches_reference_bootcode(std::span<const std::uint8_t> image);
 bool matches_reference_os(std::span<const std::uint8_t> image);
+// Model hints are descriptive only: shared or upgraded firmware may not
+// identify the physical product. They never participate in core admission.
+enum class RomRegion : std::uint8_t { unknown, international, france, australia, singapore };
 struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id, os_version;
+    std::string boot_hardware_id, os_hardware_id, boot_date;
+    RomRegion region = RomRegion::unknown;
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference fingerprint, not every identified OS.
     bool reference_bootcode = false, reference_os = false;

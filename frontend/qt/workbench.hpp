@@ -66,6 +66,10 @@ class CalculatorWindow final : public QMainWindow {
     void set_running(bool running);
     void developer_layout();
     void select_skin(const QString& path);
+    void use_automatic_skin();
+    QString current_skin_path() const {
+        return skin_path_;
+    }
     void select_lcd_palette(const QString& id);
     void set_split_display(bool enabled);
     void set_host_bindings(HostBindings bindings);
@@ -114,6 +118,10 @@ class CalculatorWindow final : public QMainWindow {
     QWidget* calculator_ = nullptr;
     QScrollArea* calculator_scroll_ = nullptr;
     QString skin_path_;
+    bool automatic_skin_ = true;
+    QAction* auto_skin_action_ = nullptr;
+    void select_manual_skin(const QString& path);
+    void apply_rom_skin(bool remember = true);
     DisplayPreferences display_;
     bool shift_pending_ = false;
     QAction* backlight_action_ = nullptr;

@@ -70,11 +70,25 @@ QPainterPath key_shape(const QRectF& area, bool soft, bool refined, HousingStyle
         if (soft)
             path.addEllipse(area);
         else
-            path.addRoundedRect(area, area.height() * 0.36, area.height() * 0.36);
+            path.addRoundedRect(area, area.height() * 0.31, area.height() * 0.31);
         return path;
     }
-    if (housing == HousingStyle::compact && !soft) {
-        path.addRoundedRect(area, area.height() * 0.32, area.height() * 0.32);
+    if (housing == HousingStyle::compact) {
+        if (!soft) {
+            path.addRoundedRect(area, area.height() * 0.30, area.height() * 0.30);
+        } else {
+            const qreal x = area.x(), y = area.y(), w = area.width(), h = area.height();
+            // Entry-range soft keys have a shallow rounded trapezoid, rather
+            // than the long teardrop used by the GII function bank.
+            path.moveTo(x + w * 0.14, y);
+            path.quadTo(x + w * 0.5, y - h * 0.035, x + w * 0.86, y);
+            path.quadTo(x + w, y + h * 0.02, x + w * 0.95, y + h * 0.30);
+            path.cubicTo(x + w * 0.93, y + h * 0.78, x + w * 0.76, y + h, x + w * 0.51, y + h);
+            path.cubicTo(x + w * 0.23, y + h, x + w * 0.06, y + h * 0.78, x + w * 0.05,
+                         y + h * 0.30);
+            path.quadTo(x, y + h * 0.02, x + w * 0.14, y);
+            path.closeSubpath();
+        }
         return path;
     }
     if (!soft) {
@@ -387,104 +401,116 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
 // The entry-level range has its own full-height coloured face and thin
 // wraparound moulding. The lid of the display pocket is a separate part of
 // the same colour, not the dark upper keypad insert of the GII.
+// The 7400/9750 case: nearly vertical lower rails, a short shoulder below
+// the display, thin wraparound trim and a very broad bottom corner radius.
+// The reference silhouettes were sampled separately from the official front
+// views. Coordinates are in the 320 x 660 entry canvas, not GII coordinates.
 QPainterPath entry_outline(bool inset) {
     QPainterPath path;
-    if (!inset) {
-        path.moveTo(38, 5);
-        path.cubicTo(92, 0, 228, 0, 282, 5);
-        path.cubicTo(304, 8, 315, 23, 317, 51);
-        path.cubicTo(325, 112, 315, 182, 307, 237);
-        path.cubicTo(300, 291, 297, 341, 298, 386);
-        path.lineTo(297, 622);
-        path.cubicTo(297, 650, 283, 660, 259, 662);
-        path.cubicTo(193, 668, 127, 668, 61, 662);
-        path.cubicTo(37, 660, 23, 650, 23, 622);
-        path.lineTo(22, 386);
-        path.cubicTo(23, 341, 20, 291, 13, 237);
-        path.cubicTo(5, 182, -5, 112, 3, 51);
-        path.cubicTo(5, 23, 16, 8, 38, 5);
-    } else {
-        path.moveTo(39, 12);
-        path.cubicTo(97, 7, 223, 7, 281, 12);
-        path.cubicTo(297, 14, 307, 30, 309, 53);
-        path.cubicTo(316, 114, 306, 184, 299, 237);
-        path.cubicTo(290, 293, 290, 343, 291, 390);
-        path.lineTo(289, 619);
-        path.cubicTo(289, 641, 278, 650, 255, 653);
-        path.cubicTo(192, 659, 128, 659, 65, 653);
-        path.cubicTo(42, 650, 31, 641, 31, 619);
-        path.lineTo(29, 390);
-        path.cubicTo(30, 343, 30, 293, 21, 237);
-        path.cubicTo(14, 184, 4, 114, 11, 53);
-        path.cubicTo(13, 30, 23, 14, 39, 12);
-    }
+    path.moveTo(29, 5);
+    path.cubicTo(79, 1, 241, 1, 291, 5);
+    path.cubicTo(308, 7, 313, 16, 315, 39);
+    path.cubicTo(321, 84, 319, 133, 314, 177);
+    path.cubicTo(312, 198, 308, 215, 304, 240);
+    path.cubicTo(300, 271, 300, 321, 300, 367);
+    path.lineTo(299, 600);
+    path.cubicTo(299, 630, 292, 646, 267, 651);
+    path.cubicTo(232, 659, 88, 659, 53, 651);
+    path.cubicTo(28, 646, 21, 630, 21, 600);
+    path.lineTo(20, 367);
+    path.cubicTo(20, 321, 20, 271, 16, 240);
+    path.cubicTo(12, 215, 8, 198, 6, 177);
+    path.cubicTo(1, 133, -1, 84, 5, 39);
+    path.cubicTo(7, 16, 12, 7, 29, 5);
     path.closeSubpath();
+    if (inset) {
+        QTransform transform;
+        transform.translate(5, 5);
+        transform.scale(310.0 / 320.0, 648.0 / 660.0);
+        return transform.map(path);
+    }
     return path;
 }
 QPainterPath entry_display_cap() {
     QPainterPath path;
-    path.moveTo(42, 19);
-    path.cubicTo(90, 14, 230, 14, 278, 19);
-    path.cubicTo(294, 21, 302, 33, 303, 60);
-    path.cubicTo(308, 112, 299, 181, 293, 216);
-    path.quadTo(291, 232, 270, 235);
-    path.quadTo(160, 248, 50, 235);
-    path.quadTo(29, 232, 27, 216);
-    path.cubicTo(21, 181, 12, 112, 17, 60);
-    path.cubicTo(18, 33, 26, 21, 42, 19);
+    path.moveTo(32, 12);
+    path.cubicTo(88, 7, 232, 7, 288, 12);
+    path.quadTo(305, 13, 307, 42);
+    path.cubicTo(311, 89, 307, 151, 301, 194);
+    path.quadTo(299, 221, 282, 225);
+    path.cubicTo(220, 235, 100, 235, 38, 225);
+    path.quadTo(21, 221, 19, 194);
+    path.cubicTo(13, 151, 9, 89, 13, 42);
+    path.quadTo(15, 13, 32, 12);
     path.closeSubpath();
     return path;
 }
-// Original 9860G and 9860G SD have a broader nearly rectangular top cap
-// and a narrower lower shell. The shoulder falls below the LCD rather than
-// enclosing the function rows.
+// First-generation 9860: independently sampled 326 x 662 silhouette.
+// A rectangular silver lid sits over a dark base, with a short step at the
+// lid/base junction. The base tapers gently all the way to a broad curved
+// bottom bumper; there is no GII-style waist or full-height inset cap.
 QPainterPath classic_outline() {
     QPainterPath path;
-    path.moveTo(38, 5);
-    path.cubicTo(89, -1, 237, -1, 288, 5);
-    path.cubicTo(312, 8, 323, 17, 324, 44);
-    path.cubicTo(329, 104, 321, 176, 314, 221);
-    path.quadTo(309, 246, 303, 261);
-    path.cubicTo(297, 311, 301, 356, 300, 410);
-    path.lineTo(299, 631);
-    path.cubicTo(298, 655, 291, 662, 270, 666);
-    path.quadTo(163, 681, 56, 666);
-    path.cubicTo(35, 662, 28, 655, 27, 631);
-    path.lineTo(26, 410);
-    path.cubicTo(25, 356, 29, 311, 23, 261);
-    path.quadTo(17, 246, 12, 221);
-    path.cubicTo(5, 176, -3, 104, 2, 44);
-    path.cubicTo(3, 17, 14, 8, 38, 5);
+    path.moveTo(24, 4);
+    path.cubicTo(77, 0, 249, 0, 302, 4);
+    path.quadTo(323, 4, 324, 30);
+    path.cubicTo(328, 83, 324, 159, 320, 214);
+    path.cubicTo(318, 237, 316, 251, 315, 270);
+    path.cubicTo(311, 348, 310, 467, 309, 609);
+    path.quadTo(308, 640, 282, 647);
+    path.cubicTo(227, 664, 99, 664, 44, 647);
+    path.quadTo(18, 640, 17, 609);
+    path.cubicTo(16, 467, 15, 348, 11, 270);
+    path.cubicTo(10, 251, 8, 237, 6, 214);
+    path.cubicTo(2, 159, -2, 83, 2, 30);
+    path.quadTo(3, 4, 24, 4);
     path.closeSubpath();
     return path;
 }
 QPainterPath classic_display_cap() {
     QPainterPath path;
-    path.moveTo(37, 9);
-    path.quadTo(163, 0, 289, 9);
-    path.cubicTo(311, 11, 319, 21, 319, 45);
-    path.cubicTo(323, 101, 317, 168, 310, 210);
-    path.quadTo(308, 229, 302, 239);
-    path.quadTo(163, 246, 24, 239);
-    path.quadTo(18, 229, 16, 210);
-    path.cubicTo(9, 168, 3, 101, 7, 45);
-    path.cubicTo(7, 21, 15, 11, 37, 9);
+    path.moveTo(25, 7);
+    path.cubicTo(87, 3, 239, 3, 301, 7);
+    path.quadTo(319, 8, 320, 32);
+    path.cubicTo(323, 88, 319, 169, 315, 212);
+    path.quadTo(314, 229, 306, 239);
+    path.lineTo(306, 248);
+    path.quadTo(163, 257, 20, 248);
+    path.lineTo(20, 239);
+    path.quadTo(12, 229, 11, 212);
+    path.cubicTo(7, 169, 3, 88, 6, 32);
+    path.quadTo(7, 8, 25, 7);
     path.closeSubpath();
     return path;
 }
 QPainterPath classic_keywell() {
     QPainterPath path;
-    path.moveTo(23, 226);
-    path.quadTo(163, 235, 303, 226);
-    path.cubicTo(294, 279, 294, 328, 291, 382);
-    path.lineTo(291, 627);
-    path.quadTo(289, 650, 264, 654);
-    path.quadTo(163, 665, 62, 654);
-    path.quadTo(37, 650, 35, 627);
-    path.lineTo(35, 382);
-    path.cubicTo(32, 328, 32, 279, 23, 226);
+    path.moveTo(21, 238);
+    path.quadTo(163, 246, 305, 238);
+    path.cubicTo(306, 322, 303, 458, 300, 604);
+    path.quadTo(299, 621, 277, 626);
+    path.cubicTo(219, 638, 107, 638, 49, 626);
+    path.quadTo(27, 621, 26, 604);
+    path.cubicTo(23, 458, 20, 322, 21, 238);
     path.closeSubpath();
     return path;
+}
+// These housings use the restrained moulded-plastic highlights of the real
+// cases; avoid the exaggerated chrome rails shared by the earlier renderer.
+void paint_satin(QPainter& p, const QPainterPath& path, const QColor& color, const QColor& edge,
+                 bool silver = false) {
+    const auto bounds = path.boundingRect();
+    QLinearGradient surface(bounds.topLeft(), bounds.topRight());
+    surface.setColorAt(0, color.darker(119));
+    surface.setColorAt(0.055, color.lighter(silver ? 116 : 109));
+    surface.setColorAt(0.22, color.lighter(103));
+    surface.setColorAt(0.50, color);
+    surface.setColorAt(0.88, color.lighter(103));
+    surface.setColorAt(0.97, color.darker(106));
+    surface.setColorAt(1, color.darker(126));
+    p.setPen(QPen(edge, 0.85));
+    p.setBrush(surface);
+    p.drawPath(path);
 }
 void paint_moulding(QPainter& p, const QPainterPath& shape, const QColor& base, const QColor& edge,
                     bool metallic = false) {
@@ -559,51 +585,49 @@ QColor case_print(const QColor& color) {
     return color.lightness() < 135 ? QColor(240, 240, 235) : QColor(39, 42, 47);
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
-    paint_moulding(p, entry_outline(false), s.side_rail, s.edge);
-    paint_moulding(p, entry_outline(true), s.shell, s.shell.darker(145));
-    // Frontal hardware drawings show a single shallow recessed keypad panel
-    // beneath the display cap, even on the light coloured editions.
+    paint_satin(p, entry_outline(false), s.side_rail, s.edge);
+    paint_satin(p, entry_outline(true), s.shell, s.shell.darker(125));
+    // Single broad, gently curved keypad insert; the seam begins at the
+    // base of the screen cap and follows the almost straight side rails.
     QPainterPath well;
-    well.moveTo(37, 241);
-    well.quadTo(160, 251, 283, 241);
-    well.quadTo(288, 242, 289, 267);
-    well.lineTo(285, 615);
-    well.quadTo(284, 641, 262, 644);
-    well.quadTo(160, 653, 58, 644);
-    well.quadTo(36, 641, 35, 615);
-    well.lineTo(31, 267);
-    well.quadTo(32, 242, 37, 241);
+    well.moveTo(24, 226);
+    well.quadTo(160, 242, 296, 226);
+    well.cubicTo(293, 292, 293, 341, 293, 395);
+    well.lineTo(291, 612);
+    well.quadTo(290, 633, 267, 640);
+    well.quadTo(160, 650, 53, 640);
+    well.quadTo(30, 633, 29, 612);
+    well.lineTo(27, 395);
+    well.cubicTo(27, 341, 27, 292, 24, 226);
     well.closeSubpath();
-    p.setPen(QPen(s.shell.darker(130), 0.75));
-    p.setBrush(s.shell.darker(102));
-    p.drawPath(well);
-    paint_moulding(p, entry_display_cap(), s.hood, s.hood.darker(123));
-    draw_lcd_pocket(p, s, QRectF(25, 60, 270, 151), 6, 4);
+    paint_satin(p, well, s.shell.darker(106), s.shell.darker(122));
+    paint_satin(p, entry_display_cap(), s.hood, s.hood.darker(126));
+    draw_lcd_pocket(p, s, QRectF(34, 53, 252, 155), 5, 4);
     const auto ink = case_print(s.hood);
     // No manufacturer wordmark or raster product photograph is redistributed.
     // Keep the normal brand/name layout with an original Emu98 inscription.
-    text_at(p, QRectF(34, 30, 104, 19), QStringLiteral("Emu98"), ink, 16,
+    text_at(p, QRectF(35, 23, 104, 18), QStringLiteral("Emu98"), ink, 16,
             Qt::AlignLeft | Qt::AlignVCenter, true);
-    text_at(p, QRectF(140, s.exam_top ? 24 : 30, 143, 18), s.model, ink, 13,
+    text_at(p, QRectF(140, s.exam_top ? 19 : 24, 143, 17), s.model, ink, 13,
             Qt::AlignRight | Qt::AlignVCenter, true, true, true);
     if (s.exam_top)
-        text_at(p, QRectF(163, 42, 120, 10), s.display_marking, ink, 8,
+        text_at(p, QRectF(163, 38, 120, 10), s.display_marking, ink, 8,
                 Qt::AlignRight | Qt::AlignVCenter, true);
     else
-        text_at(p, QRectF(55, 216, 210, 15), s.display_marking, ink, 11, Qt::AlignCenter, true);
+        text_at(p, QRectF(55, 211, 210, 15), s.display_marking, ink, 11, Qt::AlignCenter, true);
     draw_round_replay(p, s);
 }
 void draw_classic_housing(QPainter& p, const SkinDefinition& s) {
-    paint_moulding(p, classic_outline(), s.side_rail, s.edge);
-    paint_moulding(p, classic_keywell(), s.shell, s.shell.darker(141), true);
-    paint_moulding(p, classic_display_cap(), s.hood, s.edge, true);
-    draw_lcd_pocket(p, s, QRectF(16, 49, 294, 165), 6, 3);
+    paint_satin(p, classic_outline(), s.side_rail, s.edge);
+    paint_satin(p, classic_keywell(), s.shell, s.shell.darker(123));
+    paint_satin(p, classic_display_cap(), s.hood, s.hood.darker(135), true);
+    draw_lcd_pocket(p, s, QRectF(17, 48, 292, 175), 5, 4);
     const auto ink = case_print(s.hood);
-    text_at(p, QRectF(28, 21, 110, 20), QStringLiteral("Emu98"), ink, 16,
+    text_at(p, QRectF(42, 18, 110, 18), QStringLiteral("Emu98"), ink, 16,
             Qt::AlignLeft | Qt::AlignVCenter, true);
-    text_at(p, QRectF(147, 21, 151, 20), s.model, ink, 14, Qt::AlignRight | Qt::AlignVCenter, true,
+    text_at(p, QRectF(153, 18, 139, 18), s.model, ink, 14, Qt::AlignRight | Qt::AlignVCenter, true,
             true, true);
-    text_at(p, QRectF(30, 219, 266, 18), s.display_marking, ink, 12, Qt::AlignCenter, true, true);
+    text_at(p, QRectF(30, 226, 266, 19), s.display_marking, ink, 12, Qt::AlignCenter, true, true);
     draw_round_replay(p, s);
 }
 void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {

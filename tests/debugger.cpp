@@ -35,6 +35,27 @@ int main() {
                     identity.os_sha256 ==
                         sha256(std::span<const u8>(rom).subspan(0x10000, 0x240000)),
                 "Synthetic image is candidate, not verified reference");
+        require(identity.boot_hardware_id.empty() && identity.os_hardware_id.empty() &&
+                    identity.region == RomRegion::unknown && identity.boot_date.empty(),
+                "Unrecognized ROM has no invented retail identity");
+        auto model_rom = rom;
+        const auto put = [&](std::size_t offset, std::string_view bytes) {
+            std::ranges::copy(bytes, model_rom.begin() + std::ptrdiff_t(offset));
+        };
+        put(0x8200, std::string_view("Gy363000\0\0\0\0RENESAS SH735501", 28));
+        put(0x18000, std::string_view("Gy362007\0\0\0\0RENESAS SH735501", 28));
+        put(0xffb0, "2011.0525.1010");
+        put(0x338, "CASIOABS");
+        model_rom[0x305] = 0x55;
+        put(0x300000, std::string_view("Gy363006\0\0\0\0RENESAS SH735501", 28));
+        auto metadata = identify_rom(model_rom);
+        require(metadata.boot_hardware_id == "Gy363000" && metadata.os_hardware_id == "Gy362007" &&
+                    metadata.boot_date == "2011.0525.1010" &&
+                    metadata.region == RomRegion::france && !metadata.known_firmware(),
+                "Structured model records, immutable region, and no admission changes");
+        put(0x18100, std::string_view("Gy363007\0\0\0\0RENESAS SH735501", 28));
+        metadata = identify_rom(model_rom);
+        require(metadata.os_hardware_id.empty(), "Conflicting firmware identities remain unknown");
         require(!matches_reference_bootcode(rom) && !matches_reference_os(rom),
                 "Candidate does not enable known-firmware paths");
         rejects([&] { (void)identify_rom(std::span<const u8>(rom).first(4)); });

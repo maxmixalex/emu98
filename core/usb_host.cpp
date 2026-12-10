@@ -439,7 +439,7 @@ void Protocol7Host::optimize_storage() {
         throw;
     }
 }
-void Protocol7Host::require_rom_dumper_device() {
+std::string Protocol7Host::require_rom_dumper_device() {
     require_active();
     // Protocol 7 device information: hardware ID at 0, flash capacity at 32.
     // Only SH4 GII device-mode IDs are accepted, never Bootcode or updater IDs.
@@ -454,10 +454,11 @@ void Protocol7Host::require_rom_dumper_device() {
     if ((id != "Gy362007" && id != "Gy36200F" && id != "Gy363007" && id != "Gy36300F") ||
         flash != "00004096")
         throw Fault("ROM acquisition requires a supported SH4 GII calculator in DataTrans mode");
+    return id;
 }
-void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
-                                       const std::function<void(RomDumperStage)>& observe,
-                                       const TransferProgress& progress) {
+std::string Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
+                                              const std::function<void(RomDumperStage)>& observe,
+                                              const TransferProgress& progress) {
     require_active();
     const auto report = [&](RomDumperStage stage) {
         if (observe)
@@ -466,7 +467,7 @@ void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
     report(RomDumperStage::checking);
     const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
     detail::validate_storage_import(files, {}, 128 * 1024);
-    require_rom_dumper_device();
+    const auto hardware_id = require_rom_dumper_device();
     for (const auto& entry : list()) {
         if (!entry.directory.empty() || detail::uppercase_storage_name(entry.name) != files[0].name)
             continue;
@@ -475,7 +476,7 @@ void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
         report(RomDumperStage::verifying);
         if (!std::ranges::equal(get(entry.name, progress), addin))
             throw Fault("A different E98DUMP.G1A already exists; remove it manually or use it");
-        return;
+        return hardware_id;
     }
     if (addin.size() > free_bytes())
         throw Fault("Not enough calculator storage for the dump program");
@@ -484,11 +485,12 @@ void Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,
     report(RomDumperStage::verifying);
     if (!std::ranges::equal(get(files[0].name, progress), addin))
         throw Fault("Dump program transfer failed");
+    return hardware_id;
 }
 bool Protocol7Host::remove_rom_dumper(std::span<const u8> addin) {
     const std::array<StorageFile, 1> files{{{"E98DUMP.G1A", {addin.begin(), addin.end()}}}};
     detail::validate_storage_import(files, {}, 128 * 1024);
-    require_rom_dumper_device();
+    (void)require_rom_dumper_device();
     for (const auto& entry : list()) {
         if (!entry.directory.empty() || detail::uppercase_storage_name(entry.name) != files[0].name)
             continue;

@@ -13,6 +13,7 @@ struct UsbCaptureStatus {
     std::atomic<std::size_t> bytes{0}, total{0};
     // Written only by the worker; read only after future.get(). Cleanup is
     // restricted to the original port and the exact verified program bytes.
+    std::string device_family; // Non-unique DataTrans hardware identifier.
     u8 bus = 0;
     std::vector<u8> ports, verified_companion;
 };

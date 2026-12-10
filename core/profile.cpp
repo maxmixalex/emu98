@@ -15,6 +15,63 @@ constexpr std::string_view os_digest =
 constexpr std::string_view legacy_os_digest =
     "36455f06a633bcc5eb87ffcc6c25971e811e05b0ae7a92f1b5bac8b53efaacee";
 constexpr std::size_t os_bytes = 0x240000;
+// Native information records contain an 8-byte Gy identifier, four zero
+// bytes, then the vendor/processor string. A standalone string inside an
+// application or a user's storage is not model metadata. Ambiguous records
+// in the same region are deliberately discarded.
+std::string hardware_id(std::span<const u8> bytes) {
+    const std::string_view region(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    std::string result;
+    constexpr std::string_view marker("\0\0\0\0RENESAS SH", 14);
+    for (auto at = region.find("Gy"); at != std::string_view::npos;
+         at = region.find("Gy", at + 2)) {
+        if (region.size() - at < 8 + marker.size() ||
+            region.substr(at + 8, marker.size()) != marker)
+            continue;
+        const auto id = region.substr(at, 8);
+        if (!id.starts_with("Gy362") && !id.starts_with("Gy363") && !id.starts_with("Gy490"))
+            continue;
+        if (id.substr(5) != "000" && id.substr(5) != "006" && id.substr(5) != "007" &&
+            id.substr(5) != "00F")
+            continue;
+        if (!result.empty() && result != id)
+            return {};
+        result = id;
+    }
+    return result;
+}
+std::string boot_date(std::span<const u8> image) {
+    constexpr std::size_t offset = 0xffb0, length = 14;
+    if (image.size() < offset + length)
+        return {};
+    const std::string_view date(reinterpret_cast<const char*>(image.data() + offset), length);
+    for (std::size_t i = 0; i < date.size(); ++i) {
+        const bool dot = i == 4 || i == 9;
+        if (dot ? date[i] != '.' : date[i] < '0' || date[i] > '9')
+            return {};
+    }
+    if (!date.starts_with("20"))
+        return {};
+    return std::string(date);
+}
+RomRegion board_region(std::span<const u8> image) {
+    constexpr std::string_view marker = "CASIOABS";
+    if (image.size() < 0x338 + marker.size() ||
+        std::string_view(reinterpret_cast<const char*>(image.data() + 0x338), marker.size()) !=
+            marker)
+        return RomRegion::unknown;
+    // The native 2.xx GlibGetOSVersionInfo BIOS descriptor uses these
+    // region straps. The region is not itself an exact model identifier.
+    if (image[0x303] == 'E')
+        return RomRegion::australia;
+    if (image[0x305] == 0x55)
+        return RomRegion::france;
+    if (image[0x305] == 0x99)
+        return RomRegion::singapore;
+    if (image[0x305] == 0xaa)
+        return RomRegion::international;
+    return RomRegion::unknown;
+}
 } // namespace
 
 std::span<const MachineProfile> machine_profiles() noexcept {
@@ -54,6 +111,10 @@ RomIdentity identify_rom(std::span<const u8> image) {
         result.exact_reference = result.sha256 == reference_digest;
         result.reference_bootcode = result.boot_sha256 == boot_digest;
         result.reference_os = result.os_sha256 == os_digest;
+        result.boot_hardware_id = hardware_id(image.first(profile.boot_bytes));
+        result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, os_bytes));
+        result.boot_date = boot_date(image);
+        result.region = board_region(image);
         if (result.reference_os)
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)

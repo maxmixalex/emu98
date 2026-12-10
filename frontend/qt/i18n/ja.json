@@ -338,5 +338,17 @@
   "SD image (*.img)": "SD イメージ (*.img)",
   "SD images (*.img *.bin);;All files (*)": "SD イメージ (*.img *.bin);;すべてのファイル (*)",
   "The virtual SD card has changed. Export it before replacing or closing it? The original image is never overwritten.": "仮想 SD カードが変更されました。交換または終了する前にエクスポートしますか？元のイメージは上書きされません。",
-  "Unsaved SD card": "未保存の SD カード"
+  "Unsaved SD card": "未保存の SD カード",
+  "Automatic (match ROM)": "自動（ROM に合わせる）",
+  "Automatically match skin to ROM": "ROM に合わせてスキンを自動選択",
+  "Skin matched: %1 (%2).": "スキンを選択：%1（%2）。",
+  "Remembered for this ROM": "この ROM の保存済み選択",
+  "Device family (estimated)": "機器シリーズ（推定）",
+  "Firmware family (estimated)": "ファームウェアシリーズ（推定）",
+  "Filename hint (unverified)": "ファイル名のヒント（未検証）",
+  "Unknown model; default skin": "機種不明：既定のスキン",
+  "Hardware identifier": "ハードウェア識別子",
+  "Suggested skin": "推奨スキン",
+  "DataTrans family (estimated)": "DataTrans 機器シリーズ（推定）",
+  "DataTrans family": "DataTrans 機器シリーズ"
 }

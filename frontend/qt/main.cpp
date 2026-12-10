@@ -150,16 +150,17 @@ void skin_test(CalculatorWindow& window) {
         require(body && body->isVisible(), "Built-in housing visible");
         std::vector<QRect> bounds;
         for (const auto& group : skin.groups) {
-            for (const auto& entry : group.keys) {
-                require(QRect(QPoint(0, 0), skin.canvas).contains(entry.bounds) &&
-                            !entry.bounds.intersects(skin.display_bounds),
+            for (const auto& physical_key : group.keys) {
+                require(QRect(QPoint(0, 0), skin.canvas).contains(physical_key.bounds) &&
+                            !physical_key.bounds.intersects(skin.display_bounds),
                         "Skin logical key bounds");
-                require(std::ranges::none_of(
-                            bounds, [&](const QRect& r) { return r.intersects(entry.bounds); }),
-                        "Nonoverlapping skin hit regions");
-                bounds.push_back(entry.bounds);
+                require(
+                    std::ranges::none_of(
+                        bounds, [&](const QRect& r) { return r.intersects(physical_key.bounds); }),
+                    "Nonoverlapping skin hit regions");
+                bounds.push_back(physical_key.bounds);
                 auto* rendered_key =
-                    body->findChild<QPushButton*>(QStringLiteral("key-") + entry.key);
+                    body->findChild<QPushButton*>(QStringLiteral("key-") + physical_key.key);
                 require(rendered_key && rendered_key->isVisible() &&
                             body->rect().contains(rendered_key->geometry()),
                         "Rendered skin key bounds");
@@ -304,6 +305,102 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "Skin switch preserves guest execution state");
+}
+void auto_skin_test() {
+    RomIdentity identity;
+    const auto match = [&](const QString& filename) { return match_rom_skin(identity, filename); };
+    require(match(QStringLiteral("unknown.bin")).evidence == SkinMatchEvidence::fallback,
+            "Unknown ROM has explicit fallback");
+    identity.os_hardware_id = "Gy362007";
+    require(match(QStringLiteral("fx-9860GII.bin")).path ==
+                    QStringLiteral("builtin:variant/9750-sh4") &&
+                match({}).evidence == SkinMatchEvidence::device_family,
+            "Structured device family overrides a contradictory filename");
+    require(
+        match_rom_skin(identity, {}, "Gy363007").path == QString::fromLatin1(default_skin_path) &&
+            match_rom_skin(identity, {}, "Gy363007").evidence == SkinMatchEvidence::acquired_family,
+        "Acquisition metadata takes precedence over shared or cross-flashed OS");
+    identity.region = RomRegion::france;
+    require(match({}).path == QStringLiteral("builtin:variant/graph35usb-sh4"),
+            "Regional variant from BIOS descriptor");
+    identity.os_hardware_id = "Gy36300F";
+    require(match({}).path == QStringLiteral("builtin:variant/graph75pluse"), "Exam model family");
+    identity = {};
+    identity.boot_hardware_id = "Gy363000";
+    identity.boot_date = "2011.0525.1010";
+    require(match({}).path == QString::fromLatin1(default_skin_path) &&
+                match({}).evidence == SkinMatchEvidence::firmware_family,
+            "Shared bootcode remains approximate");
+    require(match(QStringLiteral("fx-9750GII SH3 (School Property).bin")).path ==
+                    QStringLiteral("builtin:variant/9750-school-sh3") &&
+                match(QStringLiteral("fx-9860G SD.bin")).path ==
+                    QStringLiteral("builtin:variant/9860-sd") &&
+                match(QStringLiteral("Graph 35+E Mode Exam.bin")).path ==
+                    QStringLiteral("builtin:variant/graph35e-exam"),
+            "Explicit filename hints distinguish physical variants");
+    identity.boot_date = "2005.0623.1652";
+    require(match({}).path == QStringLiteral("builtin:variant/9860"), "First generation estimate");
+    // Exercise real startup + menu action with a synthetic structured ROM.
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    std::copy_n("Gy362007\0\0\0\0RENESAS SH735501", 28, rom.begin() + 0x18000);
+    CalculatorWindow window(std::make_unique<Machine>(rom), QStringLiteral("candidate.bin"), true);
+    require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-sh4"),
+            "Startup applies automatic appearance");
+    window.select_skin(QString::fromLatin1(default_skin_path));
+    auto* action = window.findChild<QAction*>(QStringLiteral("automatic-skin"));
+    require(action && action->isEnabled(), "Automatic selection action available");
+    const auto before = window.observation().lcd;
+    action->trigger();
+    require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-sh4") &&
+                window.observation().lcd == before,
+            "Return to automatic appearance without changing guest LCD");
+    window.close();
+    // Check the same settings and menu actions used by real windows. The
+    // isolated store is deleted at exit and contains no private ROM data.
+    const QTemporaryDir settings_dir;
+    require(settings_dir.isValid(), "Isolated per-ROM preferences");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_dir.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settings_dir.path());
+    QSettings settings;
+    settings.clear();
+    const auto digest = sha256(rom);
+    remember_acquired_rom_family(digest, "Gy363007");
+    require(acquired_rom_family(digest) == "Gy363007", "Capture family bound to exact ROM");
+    remember_acquired_rom_family(digest, "Gy362000");
+    require(acquired_rom_family(digest) == "Gy363007", "Reject invalid capture identifiers");
+    const auto white = QStringLiteral("builtin:variant/9750-white-sh4");
+    {
+        CalculatorWindow real(std::make_unique<Machine>(rom), QStringLiteral("first.bin"));
+        require(real.current_skin_path() == QString::fromLatin1(default_skin_path),
+                "Captured model used at startup");
+        QAction* manual = nullptr;
+        for (auto* candidate : real.findChildren<QAction*>())
+            if (candidate->text() == QStringLiteral("fx-9750GII 'SH4' (White)"))
+                manual = candidate;
+        require(manual, "Manual appearance menu action exists");
+        manual->trigger();
+        require(real.current_skin_path() == white, "Manual appearance override");
+    }
+    {
+        CalculatorWindow renamed(std::make_unique<Machine>(rom), QStringLiteral("renamed.bin"));
+        require(renamed.current_skin_path() == white, "Same ROM retains manually chosen finish");
+        renamed.use_automatic_skin();
+        require(renamed.current_skin_path() == QString::fromLatin1(default_skin_path),
+                "Clear per-ROM override");
+    }
+    auto different = rom;
+    different.back() = 0x5a;
+    require(acquired_rom_family(sha256(different)).empty(),
+            "Capture evidence cannot leak to another ROM");
+    {
+        CalculatorWindow other(std::make_unique<Machine>(different),
+                               QStringLiteral("different.bin"));
+        require(other.current_skin_path() == QStringLiteral("builtin:variant/9750-sh4"),
+                "Independent ROM still matches automatically");
+    }
+    settings.clear();
 }
 void preference_test() {
     const QTemporaryDir settings_dir;
@@ -611,6 +708,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
         preference_test();
+        auto_skin_test();
         language_test(app);
         serial_window_test(app);
         rom_wizard_test();
@@ -920,6 +1018,27 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(sha256(window.observation().lcd) ==
                     "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
                 "GUI native menu mismatch");
+        require(window.current_skin_path() == QString::fromLatin1(default_skin_path),
+                "Reference ROM matches the expected GII family");
+        bool matched = false;
+        auto* info = window.findChild<QAction*>(QStringLiteral("rom-information"));
+        require(info && info->isEnabled(), "Native ROM information action");
+        QTimer::singleShot(0, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                const auto* id = dialog->findChild<QLabel*>(QStringLiteral("rom-hardware-id"));
+                const auto* suggested =
+                    dialog->findChild<QLabel*>(QStringLiteral("rom-suggested-skin"));
+                matched = id && id->text() == QStringLiteral("Gy363000") && suggested &&
+                          suggested->text().contains(QStringLiteral("fx-9860GII")) &&
+                          suggested->text().contains(ui("Firmware family (estimated)"));
+                const auto capture = qEnvironmentVariable("EMU98_QT_TEST_NATIVE_ROM_INFO_CAPTURE");
+                if (!capture.isEmpty())
+                    matched = dialog->grab().save(capture) && matched;
+                dialog->reject();
+            }
+        });
+        info->trigger();
+        require(matched, "Reference ROM exposes approximate family match");
         // Opt-in local captures using the actual owner's booted LCD. No ROM
         // content or these images are required by public synthetic CI.
         if (!qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY").isEmpty())

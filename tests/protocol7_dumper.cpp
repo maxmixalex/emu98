@@ -176,9 +176,11 @@ void tests() {
     upload(fresh, addin);
     download(fresh, addin);
     std::vector<std::pair<std::size_t, std::size_t>> counts;
-    fresh.prepare_rom_dumper(addin, observe, [&](std::size_t done, std::size_t total) {
-        counts.emplace_back(done, total);
-    });
+    const auto family =
+        fresh.prepare_rom_dumper(addin, observe, [&](std::size_t done, std::size_t total) {
+            counts.emplace_back(done, total);
+        });
+    require(family == "Gy362007", "Validated DataTrans family returned after upload");
     std::vector<std::pair<std::size_t, std::size_t>> expected_counts;
     for (unsigned pass = 0; pass < 2; ++pass) {
         expected_counts.emplace_back(0, addin.size());
@@ -197,7 +199,8 @@ void tests() {
     catalog(reuse, filename, u32(addin.size()));
     download(reuse, addin);
     stages.clear();
-    reuse.prepare_rom_dumper(addin, observe);
+    require(reuse.prepare_rom_dumper(addin, observe) == "Gy36300F",
+            "Validated DataTrans family returned on reuse");
     require(stages == std::vector{Stage::checking, Stage::verifying}, "Reuse avoids a write");
     finish(reuse);
 

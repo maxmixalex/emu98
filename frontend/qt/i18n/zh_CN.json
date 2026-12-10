@@ -338,5 +338,17 @@
   "SD image (*.img)": "SD 卡镜像 (*.img)",
   "SD images (*.img *.bin);;All files (*)": "SD 卡镜像 (*.img *.bin);;所有文件 (*)",
   "The virtual SD card has changed. Export it before replacing or closing it? The original image is never overwritten.": "虚拟 SD 卡已修改。是否在替换或关闭之前导出？不会覆盖原始镜像。",
-  "Unsaved SD card": "SD 卡尚未保存"
+  "Unsaved SD card": "SD 卡尚未保存",
+  "Automatic (match ROM)": "自动匹配 ROM",
+  "Automatically match skin to ROM": "根据 ROM 自动匹配皮肤",
+  "Skin matched: %1 (%2).": "已匹配皮肤：%1（%2）。",
+  "Remembered for this ROM": "此 ROM 的已记忆选择",
+  "Device family (estimated)": "设备系列（推测）",
+  "Firmware family (estimated)": "固件系列（推测）",
+  "Filename hint (unverified)": "文件名提示（未经验证）",
+  "Unknown model; default skin": "型号未知；使用默认皮肤",
+  "Hardware identifier": "硬件标识",
+  "Suggested skin": "推荐皮肤",
+  "DataTrans family (estimated)": "DataTrans 设备系列（推测）",
+  "DataTrans family": "DataTrans 设备系列"
 }
