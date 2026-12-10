@@ -46,7 +46,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     : profile(find_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
       strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
-        throw Fault("Expected a full flash image matching the selected machine profile");
+        throw Fault("Expected a full flash image matching the selected machine profile "
+                    "(SH3 boot research requires --model fx-sh3-boot-experimental)");
     if (nor)
         timed_nor_.emplace(std::move(*nor));
     serial_ = std::make_unique<Scif>(profile.model_ips);
@@ -55,6 +56,11 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     ipr_[5] = 0xd000;
     ipr_[10] = 0x8000;
     regs_[0xa4150000] = 0x0f011112;
+    if (profile.architecture == CpuArchitecture::sh3) {
+        ipr_.fill(0);
+        rtc2_ = 9;
+        adc_mode_ = true; // no legacy SH7305 synthetic ADC interrupt on SH3
+    }
 }
 std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool strict,
                                                 NorProfile nor) {
@@ -124,6 +130,8 @@ u32 Machine::translate(u32 a, bool write) {
     return mmu_.translate(a, write, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
 }
 void Machine::load_tlb() {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("SH3 LDTLB is not implemented");
     mmu_.load_entry(reg(0xff000010), reg(0xff000000), reg(0xff000004), reg(0xff000034));
 }
 u32 Machine::peek(u32 a, unsigned n) const {
@@ -261,6 +269,17 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
     }
 }
 int Machine::irq_priority(u32 event, bool& masked) const {
+    if (profile.architecture == CpuArchitecture::sh3) {
+        masked = false;
+        // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
+        if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
+            return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
+        if (event == 0x980)
+            return int(reg(0xa400001a) & 15u);
+        if (event == 0xf00)
+            return int(reg(0xa4080000) & 15u);
+        return 0;
+    }
     for (auto x : irqmap)
         if (x.event == event) {
             masked = (imr_[x.maskidx] & x.bit) != 0;
@@ -284,6 +303,8 @@ u32 Machine::key_data(unsigned w) const {
     return keys_[w] & m;
 }
 void Machine::key_matrix(unsigned row, unsigned col, bool down) {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("SH3 keyboard is not implemented");
     if (row >= 8 || col >= 12)
         throw Fault("key outside matrix");
     auto& w = keys_[col / 2];
@@ -297,6 +318,8 @@ void Machine::key_matrix(unsigned row, unsigned col, bool down) {
     dirty_ = true;
 }
 void Machine::key(std::string_view name, std::string_view action) {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("SH3 keyboard is not implemented");
     std::string k(name);
     for (auto& c : k)
         c = char(std::toupper(static_cast<unsigned char>(c)));
@@ -390,7 +413,17 @@ void Machine::drive_keys() {
     }
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
-    const auto a = mmio_alias(raw);
+    auto a = mmio_alias(raw);
+    if (profile.architecture == CpuArchitecture::sh3) {
+        if (a >= 0xfffffec0 && a <= 0xfffffede)
+            a = 0xa413fec0 + (a - 0xfffffec0);
+        else if (auto result = read_sh3_boot_mmio(a, n))
+            return *result;
+        else if (a < 0xb4000000 || a >= 0xb4020000) {
+            ++unknown_[raw];
+            throw Fault("unimplemented SH3 MMIO read: " + hex(raw));
+        }
+    }
     if (serial_ && a >= Scif::base && a < Scif::base + 0x100) {
         const auto value = serial_->read(a - Scif::base, n, cpu.cycles);
         sync_serial_irq();
@@ -555,8 +588,19 @@ u8 Machine::exam_led_level() const noexcept {
     }
 }
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
-    const auto a = mmio_alias(raw), b = a & ~0xfffu, o = a & 0xfff;
+    auto a = mmio_alias(raw);
     dirty_ = true;
+    if (profile.architecture == CpuArchitecture::sh3) {
+        if (a >= 0xfffffec0 && a <= 0xfffffede)
+            a = 0xa413fec0 + (a - 0xfffffec0);
+        else if (write_sh3_boot_mmio(a, n, v))
+            return;
+        else if (a < 0xb4000000 || a >= 0xb4020000) {
+            ++unknown_[raw];
+            throw Fault("unimplemented SH3 MMIO write: " + hex(raw));
+        }
+    }
+    const auto b = a & ~0xfffu, o = a & 0xfff;
     // The Graph E firmware drives the Cmod external clock, not a GPIO latch.
     // Preserve its register values and trigger times. The visible 100-ms
     // envelope is an approximation pending electrical measurements.
@@ -816,6 +860,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::enable_serial() {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     // Compatibility entry point: attach a host byte endpoint, not the controller.
     serial_->connect();
     dirty_ = true;
@@ -855,12 +901,15 @@ void Machine::serial_disconnect() noexcept {
     }
 }
 bool Machine::storage_transfer_idle() const noexcept {
-    return !has_breakpoint_ && cpu.sleeping && !tap_active_ && tap_queue_.empty() &&
+    return profile.architecture == CpuArchitecture::sh4a && !deep_standby() &&
+           !has_breakpoint_ && cpu.sleeping && !tap_active_ && tap_queue_.empty() &&
            key_down_at_.empty() && key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
            !erase_reads_;
 }
 void Machine::enable_usb() {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (!usb_)
         usb_ = std::make_unique<UsbController>();
     dirty_ = true;
@@ -911,6 +960,8 @@ void Machine::attach_sd(std::span<const u8> image, bool writable) {
     configure_sd(image, writable);
 }
 void Machine::configure_sd(std::span<const u8> image, bool writable) {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(image, writable);
@@ -921,11 +972,15 @@ void Machine::attach_sparse_sd(SparseSdImage image, bool writable) {
     configure_sparse_sd(std::move(image), writable);
 }
 void Machine::configure_sparse_sd(SparseSdImage image, bool writable) {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(std::move(image), writable);
 }
 void Machine::configure_file_sd(std::shared_ptr<FileSdImage> image) {
+    if (profile.architecture == CpuArchitecture::sh3)
+        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(std::move(image));
@@ -953,7 +1008,7 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         throw Fault("power cut requires timed NOR");
     auto fresh = std::unique_ptr<Machine>(
         new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
-    if (sd_) {
+    if (sd_ && (profile.architecture == CpuArchitecture::sh4a || sd_->present())) {
         sd_->flush_media();
         if (sd_->file_) {
             fresh->configure_file_sd(sd_->file_);
@@ -977,6 +1032,7 @@ std::string Machine::status_json() const {
       << ",\"lcd_display_enabled\":" << (lcd_display_enabled() ? "true" : "false")
       << ",\"exam_led_level\":" << unsigned(exam_led_level())
       << ",\"sleeping\":" << (cpu.sleeping ? "true" : "false")
+      << ",\"deep_standby\":" << (deep_standby() ? "true" : "false")
       << ",\"breakpoint\":" << (at_breakpoint() ? "true" : "false") << ",\"registers\":[";
     for (unsigned i = 0; i < 16; ++i) {
         if (i)

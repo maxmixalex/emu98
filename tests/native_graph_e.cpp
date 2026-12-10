@@ -61,7 +61,7 @@ void request_off(Machine& m) {
 bool wait_standby(Machine& m, unsigned steps) {
     for (unsigned i = 0; i < steps; ++i) {
         m.run(1'000);
-        if (m.cpu.sleeping && (m.read(0xa4150020, 4) & 0x20))
+        if (m.deep_standby())
             return true;
     }
     return false;
@@ -87,6 +87,15 @@ void graph35(const char* path) {
     calculation(m, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
     request_off(m);
     require(wait_standby(m, 10'000) && !m.lcd_display_enabled(), "Normal standby and LCD off");
+    const auto normal_executed = m.cpu.cycles - m.cpu.idle;
+    m.run(2 * m.profile.model_ips);
+    require(m.deep_standby() && !m.lcd_display_enabled() &&
+                m.cpu.cycles - m.cpu.idle == normal_executed,
+            "Normal OFF remains asleep for two seconds");
+    tap(m, "1");
+    require(m.deep_standby() && !m.lcd_display_enabled() &&
+                m.cpu.cycles - m.cpu.idle == normal_executed,
+            "Ordinary key does not wake OFF");
     exam_keys(m);
     screen(m, "Graph35 examination confirmation",
            "be01de7b1dd5c944e743e8143f601fc85818cc4562f4e1d476eb9be1d3473f60");
@@ -127,13 +136,32 @@ void graph35(const char* path) {
     bool standby = false, unexpected_wake = false, off_pulse = false;
     for (unsigned i = 0; i < 80'000; ++i) {
         m.run(1'000);
-        if (m.cpu.sleeping && (m.read(0xa4150020, 4) & 0x20))
+        if (m.deep_standby())
             standby = true;
         if (standby && m.lcd_display_enabled())
             unexpected_wake = true;
         if (standby && !m.lcd_display_enabled() && m.exam_led_level() != 0)
             off_pulse = true;
     }
+    require(standby && !unexpected_wake && m.deep_standby() && !m.lcd_display_enabled(),
+            "Examination OFF enters and remains in standby");
+    const auto off_executed = m.cpu.cycles - m.cpu.idle;
+    auto off_fork = session.fork();
+    require(off_fork.machine().deep_standby() && !off_fork.machine().lcd_display_enabled(),
+            "OFF state survives snapshot fork");
+    m.run(2 * m.profile.model_ips);
+    require(m.deep_standby() && m.cpu.cycles - m.cpu.idle == off_executed,
+            "Examination OFF has no spurious CPU execution");
+    auto& fork = off_fork.machine();
+    fork.key("AC/ON", "down");
+    fork.run(100'000);
+    fork.key("AC/ON", "up");
+    fork.run(20'000'000);
+    require(!fork.deep_standby() && fork.lcd_display_enabled() &&
+                fork.cpu.cycles - fork.cpu.idle > off_executed && m.deep_standby(),
+            "AC/ON wakes OFF independently of original session");
+    check_firmware(fork, image);
+    std::cout << "Graph35 OFF: no instructions during 2-second steady interval; snapshot AC/ON wake passed\n";
     std::cout << "Graph35 power-off qualification: standby=" << standby
               << " unsolicited-display-wake=" << unexpected_wake << " off-pulse=" << off_pulse
               << " (diagnostic only)\n";

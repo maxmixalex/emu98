@@ -84,13 +84,19 @@ initialization only for the exact archive and verified prompt, then follows
 its factory diagnostics and EXIT to the main menu. RUN-MAT evaluates 2+3=5.
 The input archive is opened read-only and never overwritten.
 
-**Unqualified behavior:** the Graph35 examination power-off sequence reaches
-standby but subsequently wakes its display without a key press. A local MMIO
-trace observed the current synthetic ADC interrupt (event 0x560) wake deep
-standby at cycle 453554411. The test reports the power-off result separately;
-it must not be interpreted as a pass for off-state LED retention. Graph75's
-exam wake sequence still enters CY802A factory diagnostics, not examination
-mode. Do not replace the native power or examination sequence with front-end
-animation, guessed board straps, or firmware patches. Graph25, whole-machine
-SH3, electrical LED timing, SDHC in the original OS, and physical calculator
-tests are still unqualified by this checkpoint.
+**OFF follow-up (2026-12-10):** the earlier unsolicited display wake was
+traced to the synthetic ADC event 0x560. The scheduler distinguishes the
+native GII OFF standby register setting (0x20) from ordinary idle (0x80),
+blocks ADC wake in deep standby, and retains modeled RTC and AC/ON wake.
+Native Graph35 normal OFF and examination OFF now remain asleep with no
+executed guest instructions over two modeled seconds; ordinary keys do not
+wake normal OFF, and an exact snapshot fork wakes independently on AC/ON.
+Graph35 examination mode produces four on-state pulses in the revised
+sequence (286843000, 347143000, 407743000, 468043000 model cycles).
+
+**Unqualified behavior:** no off-state examination LED pulse was observed.
+Graph75's exam wake sequence still enters CY802A factory diagnostics, not
+examination mode. Do not replace native power or examination behavior with
+front-end animation, guessed board straps, or firmware patches. Graph25,
+whole-machine SH3, electrical LED timing, SDHC in the original OS, and
+physical calculator tests remain unqualified by this checkpoint.

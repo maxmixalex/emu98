@@ -38,15 +38,23 @@ class SdController {
             throw std::logic_error("Card requires the media interface");
         return image_;
     }
-    const SparseSdImage* sparse_image() const noexcept { return sparse_ ? &*sparse_ : nullptr; }
-    bool file_backed() const noexcept { return bool(file_); }
+    const SparseSdImage* sparse_image() const noexcept {
+        return sparse_ ? &*sparse_ : nullptr;
+    }
+    bool file_backed() const noexcept {
+        return bool(file_);
+    }
     std::uint64_t capacity() const noexcept {
         return file_ ? file_->size() : sparse_ ? sparse_->size() : image_.size();
     }
     void flush_media() const;
     void export_file_image(const std::filesystem::path& path) const;
-    bool present() const noexcept { return capacity() != 0; }
-    bool high_capacity() const noexcept { return capacity() > 2ull * 1024 * 1024 * 1024; }
+    bool present() const noexcept {
+        return capacity() != 0;
+    }
+    bool high_capacity() const noexcept {
+        return capacity() > 2ull * 1024 * 1024 * 1024;
+    }
     std::string media_digest() const;
     void read_media(std::uint64_t offset, std::span<std::uint8_t> out) const;
     std::uint64_t sectors_read() const {

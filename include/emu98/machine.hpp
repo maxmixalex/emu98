@@ -91,6 +91,8 @@ class Machine final {
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
     bool lcd_display_enabled() const noexcept;
+    // Native OFF path, distinct from ordinary interruptible CPU idle.
+    bool deep_standby() const noexcept;
     const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
@@ -210,6 +212,9 @@ class Machine final {
     std::vector<FlashWord> buffer_;
     u32 read_mmio(u32, unsigned);
     void write_mmio(u32, unsigned, u32);
+    void update_sh3_wdt();
+    std::optional<u32> read_sh3_boot_mmio(u32, unsigned);
+    bool write_sh3_boot_mmio(u32, unsigned, u32);
     void flash_write(u32, unsigned, u32);
     void flash_program(u32, unsigned, u32);
     u32 flash_read(u32, unsigned, bool fetch = false);
@@ -220,6 +225,7 @@ class Machine final {
     bool accept_irq();
     int irq_priority(u32, bool&) const;
     int best_irq();
+    bool standby_wake_event(u32 event) const noexcept;
     void request_irq(u32, u32);
     void tick();
     u64 next_event() const;

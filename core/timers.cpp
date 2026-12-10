@@ -36,6 +36,8 @@ bool Machine::Timer::advance(u64 now, u64 div, u32 flag) {
 u64 Machine::timer_divisor(const Timer& t, bool ext) const {
     if (ext)
         return std::max<u64>(1, profile.model_ips / 32768);
+    if (profile.architecture == CpuArchitecture::sh3)
+        return u64{4} << (2 * (t.control & 3u));
     const auto rate = std::max<u64>(1, 7'372'800u >> (2 * (t.control & 7)));
     return std::max<u64>(1, profile.model_ips / rate);
 }

@@ -33,11 +33,9 @@ void sparse_cards() {
         const auto reserved = le16(boot, 14);
         const auto fat = high ? le32(boot, 36) : le16(boot, 22);
         const auto clusters = (sectors - reserved - 2 * fat - (high ? 0 : 32)) / boot[13];
-        check(mbr[510] == 0x55 && mbr[511] == 0xaa && boot[510] == 0x55 &&
-                  boot[511] == 0xaa && sectors + start == size / 512 &&
-                  le32(boot, 32) == sectors && boot[16] == 2 &&
-                  fat * (high ? 128u : 256u) >= clusters + 2 &&
-                  media.pages().size() <= 6,
+        check(mbr[510] == 0x55 && mbr[511] == 0xaa && boot[510] == 0x55 && boot[511] == 0xaa &&
+                  sectors + start == size / 512 && le32(boot, 32) == sectors && boot[16] == 2 &&
+                  fat * (high ? 128u : 256u) >= clusters + 2 && media.pages().size() <= 6,
               "Sparse partition geometry and resident size");
         media.read(u64(start + reserved) * 512, fat1);
         media.read(u64(start + reserved + fat) * 512, fat2);
@@ -78,7 +76,8 @@ void sparse_cards() {
             const u32 c_size = ((r(0x14) & 3u) << 10) | (r(0x12) >> 6);
             const u32 read_len = (r(0x14) >> 8) & 0x0fu;
             const u32 mult = (r(0x10) >> 7) & 7u;
-            check(csd_structure == 0 && (u64(c_size) + 1) * (u64{1} << (read_len + mult + 2)) == size,
+            check(csd_structure == 0 &&
+                      (u64(c_size) + 1) * (u64{1} << (read_len + mult + 2)) == size,
                   "Large SDSC CSD v1 capacity");
         }
         cmd(7, 0x10000);

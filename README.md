@@ -38,7 +38,9 @@ See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, indep
 `emu98-cli --profiles` enumerates available hardware profiles. `emu98-cli --identify ROM`
 reports the candidate profile, SHA-256 and whether the image exactly matches the historical
 verified reference. `--model ID` selects the canonical profile; unsupported IDs are rejected.
-Only the experimental SH7305 profile is implemented today, not SH3 or GIII compatibility.
+SH7305 is the only profile with qualified native main-menu execution. An explicit
+[SH3 reset/boot research profile](docs/sh3-boot-research.md) is available in the CLI;
+it cannot run the complete OS yet. GIII remains unsupported.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple

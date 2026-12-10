@@ -124,9 +124,11 @@ void SparseSdImage::save_raw(const std::filesystem::path& path) const {
     // Avoid allocating 32 GiB of physical disk space on Windows/NTFS.
     DWORD result = 0;
     const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(file)));
-    bool ok = DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &result,
-                              nullptr) != 0;
-    const auto seek = [&](u64 position) { return _fseeki64(file, std::int64_t(position), SEEK_SET) == 0; };
+    bool ok =
+        DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &result, nullptr) != 0;
+    const auto seek = [&](u64 position) {
+        return _fseeki64(file, std::int64_t(position), SEEK_SET) == 0;
+    };
 #else
     bool ok = true;
     const auto seek = [&](u64 position) { return fseeko(file, off_t(position), SEEK_SET) == 0; };
@@ -153,16 +155,19 @@ SparseSdImage SparseSdImage::formatted(u64 size) {
     const u32 sectors = u32(size / 512) - start;
     const bool high = size > 2 * gib;
     // Use FAT16 for SDSC and FAT32 for SDHC. All capacities are powers of two.
-    const u32 cluster = high ? (size <= 8 * gib ? 8 : size <= 16 * gib ? 16 : 32)
-                             : (size <= 256 * mib ? 8 : size <= 512 * mib ? 16 :
-                                size <= gib ? 32 : 64);
+    const u32 cluster = high ? (size <= 8 * gib    ? 8
+                                : size <= 16 * gib ? 16
+                                                   : 32)
+                             : (size <= 256 * mib   ? 8
+                                : size <= 512 * mib ? 16
+                                : size <= gib       ? 32
+                                                    : 64);
     const u32 reserved = high ? 32 : 1, root_sectors = high ? 0 : 32;
     const u32 entries_per_sector = high ? 128 : 256;
     const u32 fat = (sectors / cluster + 2 + entries_per_sector - 1) / entries_per_sector;
     const u32 clusters = (sectors - reserved - 2 * fat - root_sectors) / cluster;
     if (fat * entries_per_sector < clusters + 2 ||
-        (high ? clusters < 65525 || clusters >= 0x0ffffff5u :
-                clusters < 4085 || clusters >= 65525))
+        (high ? clusters < 65525 || clusters >= 0x0ffffff5u : clusters < 4085 || clusters >= 65525))
         throw Fault("Invalid sparse SD filesystem geometry");
     auto sector = [&](u32 index, const std::array<u8, 512>& bytes) {
         if (!image.write(u64(index) * 512, bytes))

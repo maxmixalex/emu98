@@ -7,13 +7,14 @@
 #include <vector>
 
 namespace emu98 {
-// Physical array mapping for the current SH7305 profile. No CPU, MMIO, Qt,
+// Physical array mapping by machine profile. No CPU, MMIO, Qt,
 // filesystem or wall-clock dependency. Machine owns translation and device routing.
 class MemoryBus {
   public:
     MemoryBus(std::span<const u8> image, const MachineProfile& profile)
         : flash_(copy_flash(image, profile)), ram_(profile.ram_bytes), ilram_(profile.ilram_bytes),
-          ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes), ram_base_(profile.ram_base) {}
+          ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes), ram_base_(profile.ram_base),
+          architecture_(profile.architecture) {}
 
     std::span<const u8> flash_image() const noexcept {
         return flash_;
@@ -80,6 +81,7 @@ class MemoryBus {
 
     std::vector<u8> flash_, ram_, ilram_, ocram_, xyram_;
     u32 ram_base_;
+    CpuArchitecture architecture_;
 
     static bool inside(u32 address, u32 base, std::size_t size, unsigned width) noexcept {
         return address >= base && u64(address - base) + width <= size;
@@ -94,6 +96,16 @@ class MemoryBus {
                 throw Fault("array access crosses a mapped region");
             return bytes.subspan(offset, width);
         };
+        if (self.architecture_ == CpuArchitecture::sh3) {
+            if (address < 0xe0000000) {
+                const auto offset = physical(address);
+                if (inside(offset, 0x05600000, self.ilram_.size(), width))
+                    return slice(self.ilram_, offset - 0x05600000);
+                if (inside(offset, self.ram_base_, self.ram_.size(), width))
+                    return slice(self.ram_, offset - self.ram_base_);
+            }
+            return {};
+        }
         if (address >= 0xe0000000) {
             if (inside(address, 0xfd800000, 0x10000, width))
                 return slice(self.ilram_, (address - 0xfd800000) & 0x3fff);

@@ -53,7 +53,8 @@ void host_write(const std::filesystem::path& path, u64 offset, std::span<const u
     std::fstream output(path, std::ios::binary | std::ios::in | std::ios::out);
     output.seekp(std::streamoff(offset));
     check(bool(output.write(reinterpret_cast<const char*>(bytes.data()),
-                            std::streamsize(bytes.size()))), "Host write");
+                            std::streamsize(bytes.size()))),
+          "Host write");
     output.flush();
     check(bool(output), "Host flush");
 }
@@ -121,9 +122,9 @@ std::pair<u64, u64> insert_host_fat32_file(const std::filesystem::path& path) {
     const auto boot = host_read(path, u64(start) * 512);
     const u32 reserved = le16(boot, 14), fat_length = le32(boot, 36);
     const u32 root_cluster = le32(boot, 44), cluster_sectors = boot[13];
-    check(mbr[450] == 0x0c && boot[510] == 0x55 && boot[511] == 0xaa &&
-              le16(boot, 17) == 0 && le16(boot, 22) == 0 && fat_length &&
-              root_cluster == 2 && cluster_sectors && boot[16] == 2,
+    check(mbr[450] == 0x0c && boot[510] == 0x55 && boot[511] == 0xaa && le16(boot, 17) == 0 &&
+              le16(boot, 22) == 0 && fat_length && root_cluster == 2 && cluster_sectors &&
+              boot[16] == 2,
           "FAT32 BPB");
     const u64 root = u64(start + reserved + 2 * fat_length) * 512;
     const u64 data = root + u64(cluster_sectors) * 512;
@@ -138,8 +139,8 @@ std::pair<u64, u64> insert_host_fat32_file(const std::filesystem::path& path) {
     const auto free_clusters = le32(free_info, 488);
     check(free_clusters && le32(free_info, 0) == 0x41615252, "FAT32 FSInfo");
     const u32 free = free_clusters - 1;
-    const std::array<u8, 8> next{u8(free), u8(free >> 8), u8(free >> 16), u8(free >> 24),
-                                 4, 0, 0, 0};
+    const std::array<u8, 8> next{u8(free), u8(free >> 8), u8(free >> 16), u8(free >> 24), 4, 0, 0,
+                                 0};
     for (u32 sector : {1u, 7u})
         host_write(path, u64(start + sector) * 512 + 488, next);
     std::array<u8, 32> entry{};
@@ -182,7 +183,8 @@ void round_trip(const std::filesystem::path& path) {
     check(bytes[0] == 0x12 && bytes[99] == 0x34 && bytes[100] == 0xab && bytes[511] == 0xcd,
           "Direct sector read after restored write");
     rejects([&] { s.load_snapshot(before); });
-    check(s.machine().sd()->file_backed() && !s.machine().sd()->busy(), "Rejected restore atomicity");
+    check(s.machine().sd()->file_backed() && !s.machine().sd()->busy(),
+          "Rejected restore atomicity");
     const auto current = s.save_snapshot();
     s.restart();
     check(s.machine().sd()->file_backed(), "Direct media survives reset");
@@ -197,7 +199,8 @@ void round_trip(const std::filesystem::path& path) {
     rejects([&] { s.load_snapshot(current); });
     initialize(s.machine());
     const auto entry = guest_read(s.machine(), root);
-    check(std::equal(entry.begin(), entry.begin() + 11, "HELLO   TXT"), "Host directory entry visible");
+    check(std::equal(entry.begin(), entry.begin() + 11, "HELLO   TXT"),
+          "Host directory entry visible");
     const auto file = guest_read(s.machine(), data);
     check(std::equal(file.begin(), file.begin() + 5, "Hello"), "Host file data visible");
     command(s.machine(), 24, u32(data));

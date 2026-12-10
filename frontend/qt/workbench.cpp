@@ -785,14 +785,16 @@ void CalculatorWindow::build_actions() {
 
     auto* card = submenu(tools, "SD card");
     sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
-    sd_attach_action_ = action(card, "Insert writable SD image (direct)…", [this] { change_sd(1); });
+    sd_attach_action_ =
+        action(card, "Insert writable SD image (direct)…", [this] { change_sd(1); });
     sd_readonly_action_ = action(card, "Insert read-only SD image…", [this] { change_sd(2); });
     sd_copy_action_ = action(card, "Insert SD image as a copy…", [this] { change_sd(4); });
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
     sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(3); });
     card->addSeparator();
-    action(card, "Convert SD image…", [this] { convert_sd_image(); })
-        ->setObjectName(QStringLiteral("sd-convert"));
+    action(card, "Convert SD image…", [this] {
+        convert_sd_image();
+    })->setObjectName(QStringLiteral("sd-convert"));
     sd_create_action_->setObjectName(QStringLiteral("sd-create"));
     sd_attach_action_->setObjectName(QStringLiteral("sd-attach"));
     sd_export_action_->setObjectName(QStringLiteral("sd-export"));
@@ -1033,7 +1035,8 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
-    for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
+    for (auto* action :
+         {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);
     for (auto* action : {sd_export_action_, sd_eject_action_})
         action->setEnabled(card_available && observed.sd_present);
@@ -1915,15 +1918,15 @@ void CalculatorWindow::convert_sd_image() {
     QString filter = ui("SD image (*.img)");
     const auto initial = QFileInfo(source).absolutePath() + QStringLiteral("/") +
                          QFileInfo(source).completeBaseName() + QStringLiteral("-converted.img");
-    auto destination = QFileDialog::getSaveFileName(
-        this, ui("Convert SD image…"), initial,
-        ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"), &filter,
-        QFileDialog::DontConfirmOverwrite);
+    auto destination = QFileDialog::getSaveFileName(this, ui("Convert SD image…"), initial,
+                                                    ui("SD image (*.img)") + QStringLiteral(";;") +
+                                                        ui("Fixed VHD (*.vhd)"),
+                                                    &filter, QFileDialog::DontConfirmOverwrite);
     if (destination.isEmpty())
         return;
     if (QFileInfo(destination).suffix().isEmpty())
-        destination += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
-                                                         : QStringLiteral(".img");
+        destination +=
+            filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd") : QStringLiteral(".img");
     if (QFileInfo(destination).suffix().compare(QStringLiteral("vhd"), Qt::CaseInsensitive) == 0 &&
         QMessageBox::question(this, ui("SD card"),
                               ui("A fixed VHD reserves its full capacity on disk. Continue?")) !=
@@ -1943,9 +1946,9 @@ void CalculatorWindow::convert_sd_image() {
 bool CalculatorWindow::save_sd() {
     const bool running = observation().running;
     set_running(false);
-    auto path = QFileDialog::getSaveFileName(this, ui("Export SD image…"), {},
-                                             ui("SD image (*.img)"), nullptr,
-                                             QFileDialog::DontConfirmOverwrite);
+    auto path =
+        QFileDialog::getSaveFileName(this, ui("Export SD image…"), {}, ui("SD image (*.img)"),
+                                     nullptr, QFileDialog::DontConfirmOverwrite);
     bool ok = false;
     if (!path.isEmpty()) {
         if (QFileInfo(path).suffix().isEmpty())
@@ -2009,12 +2012,13 @@ void CalculatorWindow::change_sd(int mode) {
         u64 capacity = 0;
         if (mode == 0) {
             bool ok = false;
-            const QStringList sizes{QStringLiteral("16 MiB"), QStringLiteral("32 MiB"),
-                                    QStringLiteral("64 MiB"), QStringLiteral("128 MiB"),
-                                    QStringLiteral("256 MiB"), QStringLiteral("512 MiB"),
-                                    QStringLiteral("1 GiB"), QStringLiteral("2 GiB"),
-                                    QStringLiteral("4 GiB (SDHC)"), QStringLiteral("8 GiB (SDHC)"),
-                                    QStringLiteral("16 GiB (SDHC)"), QStringLiteral("32 GiB (SDHC)")};
+            const QStringList sizes{
+                QStringLiteral("16 MiB"),        QStringLiteral("32 MiB"),
+                QStringLiteral("64 MiB"),        QStringLiteral("128 MiB"),
+                QStringLiteral("256 MiB"),       QStringLiteral("512 MiB"),
+                QStringLiteral("1 GiB"),         QStringLiteral("2 GiB"),
+                QStringLiteral("4 GiB (SDHC)"),  QStringLiteral("8 GiB (SDHC)"),
+                QStringLiteral("16 GiB (SDHC)"), QStringLiteral("32 GiB (SDHC)")};
             const auto selected = QInputDialog::getItem(this, ui("Create formatted SD card"),
                                                         ui("Capacity"), sizes, 1, false, &ok);
             if (!ok) {
@@ -2028,8 +2032,8 @@ void CalculatorWindow::change_sd(int mode) {
             QString filter = ui("SD image (*.img)");
             const auto path = QFileDialog::getSaveFileName(
                 this, ui("Create formatted SD card"), {},
-                ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"),
-                &filter, QFileDialog::DontConfirmOverwrite);
+                ui("SD image (*.img)") + QStringLiteral(";;") + ui("Fixed VHD (*.vhd)"), &filter,
+                QFileDialog::DontConfirmOverwrite);
             if (path.isEmpty()) {
                 set_running(running);
                 return;
@@ -2037,7 +2041,7 @@ void CalculatorWindow::change_sd(int mode) {
             auto filename = path;
             if (QFileInfo(filename).suffix().isEmpty())
                 filename += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
-                                                                : QStringLiteral(".img");
+                                                              : QStringLiteral(".img");
             backing_path = std::filesystem::path(filename.toStdU16String());
         } else if (mode == 1 || mode == 2 || mode == 4) {
             const auto path = QFileDialog::getOpenFileName(
@@ -2051,7 +2055,8 @@ void CalculatorWindow::change_sd(int mode) {
             if (mode == 4) {
                 const auto size = QFileInfo(path).size();
                 if (size > 0 && SparseSdImage::supported_size(u64(size))) {
-                    sparse.emplace(SparseSdImage::load_raw(std::filesystem::path(path.toStdU16String())));
+                    sparse.emplace(
+                        SparseSdImage::load_raw(std::filesystem::path(path.toStdU16String())));
                 } else {
                     image = load_bytes(path, qint64(SdController::max_image_size));
                     if (!SdController::supported_size(image.size()))

@@ -93,6 +93,21 @@ int main() {
             french[0x338] = 0;
             expect(identify_board(french) == BoardVariant::generic_gii, "Invalid board marker");
         }
+        {
+            Machine standby(rom);
+            standby.cpu.pc = 0x88001000;
+            standby.write(standby.cpu.pc, 2, 0x001b); // SLEEP
+            standby.write(0xa4150020, 4, 0x20);
+            standby.run(2);
+            expect(standby.deep_standby(), "Native OFF distinguished from ordinary sleep");
+            const auto executed = standby.cpu.cycles - standby.cpu.idle;
+            standby.raise_irq(0x560, 8);
+            standby.run(100'000);
+            expect(standby.deep_standby() && standby.cpu.cycles - standby.cpu.idle == executed,
+                   "ADC does not wake deep standby");
+            standby.write(0xa4150020, 4, 0x80);
+            expect(!standby.deep_standby(), "Ordinary sleep is not OFF");
+        }
         auto unlock = [&] {
             m.write(0xa0000aaa, 2, 0xaa);
             m.write(0xa0000554, 2, 0x55);

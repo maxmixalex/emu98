@@ -131,7 +131,9 @@ class Calculator:
             elif sd_empty:
                 command.append("--sd-empty")
             elif sd_file is not None:
-                command.extend(["--sd-file" if sd_file_writable else "--sd-file-ro", path_arg(sd_file)])
+                command.extend(
+                    ["--sd-file" if sd_file_writable else "--sd-file-ro", path_arg(sd_file)]
+                )
             self._process = subprocess.Popen[str](
                 command,
                 cwd=self._work,

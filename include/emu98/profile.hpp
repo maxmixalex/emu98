@@ -6,7 +6,7 @@
 
 namespace emu98 {
 // Stable identities are independent of filenames, product labels and OS versions.
-enum class CpuArchitecture : std::uint8_t { sh4a };
+enum class CpuArchitecture : std::uint8_t { sh4a, sh3 };
 struct MachineProfile {
     std::string_view id;
     std::uint32_t flash_bytes, ram_base, ram_bytes, sector_bytes, reset_pc;
@@ -32,6 +32,23 @@ inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x200000,
                                          0x210000,
                                          1};
+// Explicit boot-research model; it is not a qualified desktop machine.
+inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
+                                            0x400000,
+                                            0x08000000,
+                                            0x80000,
+                                            0x10000,
+                                            0xa0000000,
+                                            14'745'600,
+                                            CpuArchitecture::sh3,
+                                            "SH7337/SH7355",
+                                            0x10000,
+                                            0x10000,
+                                            0x4000,
+                                            0,
+                                            0,
+                                            0};
+bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
 bool matches_profile(std::span<const std::uint8_t> image, const MachineProfile& profile);

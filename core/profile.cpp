@@ -5,7 +5,7 @@
 
 namespace emu98 {
 namespace {
-constexpr std::array profiles{gii_sh4a};
+constexpr std::array profiles{gii_sh4a, fx_sh3_boot};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -83,13 +83,30 @@ const MachineProfile& find_profile(std::string_view id) {
         throw Fault("Unsupported machine profile: " + std::string(id));
     return *it;
 }
+bool has_sh3_boot_layout(std::span<const u8> image) noexcept {
+    // Reset code in both known SH3 generations contains the SH3 standby,
+    // cache control and RTC register literals, unlike the SH7305 reset code.
+    // Restrict to boot instructions/literal pool; OS protocol IDs are shared.
+    if (image.size() < 0x200)
+        return false;
+    const auto prefix = image.first(0x200);
+    const auto has = [&](std::array<u8, 4> bytes) {
+        for (std::size_t offset = 0; offset + bytes.size() <= prefix.size(); offset += 4)
+            if (std::ranges::equal(prefix.subspan(offset, bytes.size()), bytes))
+                return true;
+        return false;
+    };
+    return has({0xff, 0xff, 0xff, 0x82}) && has({0xff, 0xff, 0xff, 0xec}) &&
+           has({0xff, 0xff, 0xfe, 0xc0});
+}
 bool matches_profile(std::span<const u8> image, const MachineProfile& profile) {
     constexpr std::string_view signature = "CASIOWIN";
     if (image.size() != profile.flash_bytes ||
         u64(profile.signature_offset) + signature.size() > image.size())
         return false;
     return std::string_view(reinterpret_cast<const char*>(image.data() + profile.signature_offset),
-                            signature.size()) == signature;
+                            signature.size()) == signature &&
+           (has_sh3_boot_layout(image) == (profile.architecture == CpuArchitecture::sh3));
 }
 bool matches_reference_bootcode(std::span<const u8> image) {
     return image.size() == gii_sh4a.flash_bytes &&

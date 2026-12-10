@@ -20,8 +20,12 @@ class SparseSdImage {
     using Pages = std::map<std::uint32_t, std::shared_ptr<const Page>>;
     static bool supported_size(std::uint64_t bytes) noexcept;
     explicit SparseSdImage(std::uint64_t size);
-    std::uint64_t size() const noexcept { return size_; }
-    const Pages& pages() const noexcept { return pages_; }
+    std::uint64_t size() const noexcept {
+        return size_;
+    }
+    const Pages& pages() const noexcept {
+        return pages_;
+    }
     // Pages are immutable once shared. A write replaces only the affected page.
     void read(std::uint64_t offset, std::span<std::uint8_t> out) const;
     // A sector or page write never partially commits when the resident limit is reached.
@@ -32,6 +36,7 @@ class SparseSdImage {
     // with holes for zero pages where supported by the host filesystem.
     static SparseSdImage load_raw(const std::filesystem::path& path);
     void save_raw(const std::filesystem::path& path) const;
+
   private:
     std::uint64_t size_;
     Pages pages_;

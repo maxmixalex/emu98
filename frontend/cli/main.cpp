@@ -107,7 +107,9 @@ void print_profiles(std::ostream& out) {
             out << ',';
         first = false;
         out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
-            << ",\"architecture\":\"SH4A\",\"flash_bytes\":" << profile.flash_bytes
+            << ",\"architecture\":"
+            << json_string(profile.architecture == CpuArchitecture::sh3 ? "SH3" : "SH4A")
+            << ",\"flash_bytes\":" << profile.flash_bytes
             << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips
             << '}';
     }
@@ -535,14 +537,39 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 33> commands{
-        "status",        "profile",        "snapshot-base", "wait",           "step-cycle",
-        "tap",           "down",           "up",            "release-all",    "peek",
-        "memory-read",   "disassemble",    "break",         "break-add",      "break-remove",
-        "break-list",    "clear-break",    "frame",         "shot",           "flash-save",
-        "snapshot-save", "snapshot-load",  "sd-insert",     "sd-insert-ro",   "sd-eject",
-        "sd-flush",      "sd-save",        "cold-restart",  "storage-import", "storage-list",
-        "storage-export", "capabilities", "quit"};
+    constexpr std::array<std::string_view, 33> commands{"status",
+                                                        "profile",
+                                                        "snapshot-base",
+                                                        "wait",
+                                                        "step-cycle",
+                                                        "tap",
+                                                        "down",
+                                                        "up",
+                                                        "release-all",
+                                                        "peek",
+                                                        "memory-read",
+                                                        "disassemble",
+                                                        "break",
+                                                        "break-add",
+                                                        "break-remove",
+                                                        "break-list",
+                                                        "clear-break",
+                                                        "frame",
+                                                        "shot",
+                                                        "flash-save",
+                                                        "snapshot-save",
+                                                        "snapshot-load",
+                                                        "sd-insert",
+                                                        "sd-insert-ro",
+                                                        "sd-eject",
+                                                        "sd-flush",
+                                                        "sd-save",
+                                                        "cold-restart",
+                                                        "storage-import",
+                                                        "storage-list",
+                                                        "storage-export",
+                                                        "capabilities",
+                                                        "quit"};
     constexpr std::array<std::string_view, 8> observational{
         "status",      "profile",     "snapshot-base", "peek",
         "memory-read", "disassemble", "break-list",    "storage-list"};
@@ -675,21 +702,23 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc < 2 || std::string_view(argv[1]) == "--help") {
-            std::cerr << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
-                         "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
-                         "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
-                         "[--import FILE ...] "
-                         "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
-                         "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                         "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
-                         "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
-                         "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
-                         "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
-                         "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
-                         "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
-                         "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
-                         "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
-                         "serial-tx | serial-status\n";
+            std::cerr
+                << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
+                   "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
+                   "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro "
+                   "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
+                   "[--import FILE ...] "
+                   "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
+                   "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                   "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
+                   "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
+                   "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
+                   "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
+                   "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
+                   "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
+                   "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
+                   "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
         }
         std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);

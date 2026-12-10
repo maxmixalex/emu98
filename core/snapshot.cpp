@@ -257,6 +257,9 @@ void SnapshotCodec::transfer_sd(Archive& a, Controller& s, bool wide) {
 }
 
 void SnapshotCodec::validate_devices(const Machine& m) {
+    if (m.profile.architecture == CpuArchitecture::sh3)
+        require(!m.usb_ && (!m.sd_ || !m.sd_->present()),
+                "SH3 research snapshot has unsupported attached peripherals");
     if (m.usb_) {
         const auto& u = *m.usb_;
         require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&
@@ -269,7 +272,8 @@ void SnapshotCodec::validate_devices(const Machine& m) {
     }
     if (m.sd_) {
         const auto& s = *m.sd_;
-        require(!s.writable_ || s.file_ || s.sparse_ || SdController::supported_size(s.image_.size()),
+        require(!s.writable_ || s.file_ || s.sparse_ ||
+                    SdController::supported_size(s.image_.size()),
                 "Invalid writable SD image");
         require(s.writable_ || (!s.modified_ && !s.sectors_written_), "Invalid read-only SD state");
         require(s.trace_.size() <= 1024 && (s.block_size_ == 8 || s.block_size_ == 512),
@@ -280,8 +284,8 @@ void SnapshotCodec::validate_devices(const Machine& m) {
                     "Invalid empty SD transfer");
             break;
         case SdController::TransferSource::scr:
-            require(s.present() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 &&
-                        s.block_size_ == 8 && s.pos_ < 8 && (s.pos_ & 1u) == 0,
+            require(s.present() && s.fifo_offset_ == 0 && s.fifo_size_ == 8 && s.block_size_ == 8 &&
+                        s.pos_ < 8 && (s.pos_ & 1u) == 0,
                     "Invalid SD SCR transfer");
             break;
         case SdController::TransferSource::media_write:
@@ -290,8 +294,9 @@ void SnapshotCodec::validate_devices(const Machine& m) {
         case SdController::TransferSource::media:
             require(s.block_size_ == 512 && s.fifo_offset_ % 512 == 0 && s.fifo_size_ != 0 &&
                         s.fifo_size_ % 512 == 0 && s.fifo_size_ <= 128 * 512 &&
-                        s.fifo_offset_ <= s.capacity() && s.fifo_size_ <= s.capacity() - s.fifo_offset_ &&
-                        s.pos_ < s.fifo_size_ && (s.pos_ & 1u) == 0,
+                        s.fifo_offset_ <= s.capacity() &&
+                        s.fifo_size_ <= s.capacity() - s.fifo_offset_ && s.pos_ < s.fifo_size_ &&
+                        (s.pos_ & 1u) == 0,
                     "Invalid SD media transfer");
             break;
         default:
@@ -527,8 +532,10 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(file ? file_sd_version : sparse ? sparse_sd_version :
-                 led_extension ? exam_led_version : base_schema,
+    header(file            ? file_sd_version
+           : sparse        ? sparse_sd_version
+           : led_extension ? exam_led_version
+                           : base_schema,
            u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
@@ -581,8 +588,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             transfer_usb(a, *m->usb_);
         }
         a(capacity, writable);
-        require(external_card && external_card->file_ &&
-                    external_card->capacity() == capacity && external_card->writable() == writable &&
+        require(external_card && external_card->file_ && external_card->capacity() == capacity &&
+                    external_card->writable() == writable &&
                     a.text(digest_size) == external_card->media_digest(),
                 "Snapshot requires the exact attached external SD image and access mode");
         m->sd_ = std::make_unique<SdController>(external_card->file_);
@@ -696,8 +703,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     return m;
 }
 std::unique_ptr<Machine> SnapshotCodec::load_with_card(std::span<const u8> bytes,
-                                                        std::span<const u8> baseline,
-                                                        const SdController* card) {
+                                                       std::span<const u8> baseline,
+                                                       const SdController* card) {
     const auto* sparse = card ? card->sparse_image() : nullptr;
     return load(bytes, baseline,
                 card && !sparse && !card->file_backed() ? card->image() : std::span<const u8>{},

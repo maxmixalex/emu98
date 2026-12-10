@@ -38,14 +38,14 @@ struct CloseFile {
 };
 using File = std::unique_ptr<std::FILE, CloseFile>;
 bool supported(u64 size) {
-    return (size <= SdController::max_image_size && SdController::supported_size(std::size_t(size))) ||
+    return (size <= SdController::max_image_size &&
+            SdController::supported_size(std::size_t(size))) ||
            SparseSdImage::supported_size(size);
 }
 std::string extension(const std::filesystem::path& path) {
     auto ext = path.extension().string();
-    std::ranges::transform(ext, ext.begin(), [](char c) {
-        return c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : c;
-    });
+    std::ranges::transform(ext, ext.begin(),
+                           [](char c) { return c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : c; });
     return ext;
 }
 // RAW is the portable on-disk standard. Other extensions are not a request
@@ -74,20 +74,20 @@ struct FileStamp {
 };
 FileStamp file_stamp(std::FILE* file) {
 #ifdef _WIN32
-    struct _stat64 info{};
+    struct _stat64 info {};
     if (_fstat64(_fileno(file), &info) || (info.st_mode & _S_IFMT) != _S_IFREG || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
     return {u64(info.st_size), info.st_mtime, 0, info.st_ctime, 0};
 #else
-    struct stat info{};
+    struct stat info {};
     if (fstat(fileno(file), &info) || !S_ISREG(info.st_mode) || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
 #ifdef __APPLE__
     return {u64(info.st_size), info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec,
             info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec};
 #else
-    return {u64(info.st_size), info.st_mtim.tv_sec, info.st_mtim.tv_nsec,
-            info.st_ctim.tv_sec, info.st_ctim.tv_nsec};
+    return {u64(info.st_size), info.st_mtim.tv_sec, info.st_mtim.tv_nsec, info.st_ctim.tv_sec,
+            info.st_ctim.tv_nsec};
 #endif
 #endif
 }
@@ -185,7 +185,7 @@ File open_locked(const std::filesystem::path& path, bool writable) {
     // Nonblocking open avoids getting stuck on a named pipe. Reject devices.
     const int fd = ::open(path.c_str(), (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NONBLOCK);
     if (fd >= 0) {
-        struct stat info{};
+        struct stat info {};
         if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && flock(fd, LOCK_EX | LOCK_NB) == 0)
             raw = fdopen(fd, writable ? "r+b" : "rb");
         if (!raw)
@@ -204,8 +204,8 @@ File create_exclusive(const std::filesystem::path& path) {
 #ifdef _WIN32
     // Exclusive creation, including a deny-write handle during initialization.
     int fd = -1;
-    if (_wsopen_s(&fd, path.c_str(), _O_BINARY | _O_CREAT | _O_EXCL | _O_WRONLY,
-                  _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0) {
+    if (_wsopen_s(&fd, path.c_str(), _O_BINARY | _O_CREAT | _O_EXCL | _O_WRONLY, _SH_DENYRW,
+                  _S_IREAD | _S_IWRITE) == 0) {
         raw = _fdopen(fd, "wb");
         if (!raw) {
             _close(fd);
@@ -401,16 +401,18 @@ void FileSdImage::create(const std::filesystem::path& path, u64 capacity) {
                     write_exact(file, u64(index) * SparseSdImage::page_size, *page);
             });
         } else {
-            write_image(path, capacity,
-                        [&](u64 offset, std::span<u8> out) { media.read(offset, out); }, no_hole);
+            write_image(
+                path, capacity, [&](u64 offset, std::span<u8> out) { media.read(offset, out); },
+                no_hole);
         }
     } else {
         const auto media = make_sd_image(std::size_t(capacity));
-        write_image(path, capacity,
-                    [&](u64 offset, std::span<u8> out) {
-                        std::copy_n(media.begin() + std::size_t(offset), out.size(), out.begin());
-                    },
-                    no_hole);
+        write_image(
+            path, capacity,
+            [&](u64 offset, std::span<u8> out) {
+                std::copy_n(media.begin() + std::size_t(offset), out.size(), out.begin());
+            },
+            no_hole);
     }
 }
 void FileSdImage::convert(const std::filesystem::path& source,
@@ -471,8 +473,9 @@ std::string FileSdImage::digest() const {
                 hash = zero_hash;
             } else {
                 read(offset, chunk);
-                hash = std::ranges::all_of(chunk, [](u8 byte) { return byte == 0; }) ? zero_hash
-                                                                                   : sha256(chunk);
+                hash = std::ranges::all_of(chunk, [](u8 byte) { return byte == 0; })
+                           ? zero_hash
+                           : sha256(chunk);
             }
         }
         manifest += hash;
@@ -483,11 +486,12 @@ std::string FileSdImage::digest() const {
 void FileSdImage::export_image(const std::filesystem::path& path) const {
     flush();
     impl_->verify();
-    write_image(path, size(), [&](u64 offset, std::span<u8> out) { read(offset, out); },
-                [&](u64 offset, u64 length) {
-                    impl_->verify();
-                    return zero_range(impl_->file.get(), offset, length);
-                });
+    write_image(
+        path, size(), [&](u64 offset, std::span<u8> out) { read(offset, out); },
+        [&](u64 offset, u64 length) {
+            impl_->verify();
+            return zero_range(impl_->file.get(), offset, length);
+        });
     impl_->verify();
 }
 } // namespace emu98

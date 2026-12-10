@@ -20,6 +20,19 @@ void Machine::raise_irq(u32 event, u32 level) {
             return;
     pending_.push_back({event, level});
 }
+bool Machine::deep_standby() const noexcept {
+    // The original GII OFF routine writes 0x20 before SLEEP. 0x80 is
+    // also used by its normal interruptible idle path; do not conflate them.
+    return profile.architecture == CpuArchitecture::sh4a && cpu.sleeping &&
+           (reg(0xa4150020) & 0x20u);
+}
+bool Machine::standby_wake_event(u32 event) const noexcept {
+    if (!deep_standby())
+        return true;
+    // The keyboard power key and RTC are the modeled always-on sources.
+    // Other pending module IRQs must not resume the saved OFF context.
+    return event == 0xaa0 || (event == 0xbe0 && (keys_[0] & 1u));
+}
 int Machine::best_irq() {
     int best = -1;
     for (unsigned i = 0; i < pending_.size();) {
@@ -31,9 +44,11 @@ int Machine::best_irq() {
                 --best;
             continue;
         }
-        if (!masked && (best < 0 || pending_[i].level > pending_[best].level ||
-                        (pending_[i].level == pending_[best].level &&
-                         pending_[i].event > pending_[best].event)))
+        if (profile.architecture == CpuArchitecture::sh3)
+            pending_[i].level = u32(pri);
+        if (!masked && standby_wake_event(pending_[i].event) &&
+            (best < 0 || pending_[i].level > pending_[best].level ||
+             (pending_[i].level == pending_[best].level && pending_[i].event > pending_[best].event)))
             best = int(i);
         ++i;
     }
@@ -51,9 +66,13 @@ bool Machine::accept_irq() {
     cpu.spc = cpu.pc;
     cpu.sgr = cpu.r[15];
     cpu.reservation = false;
-    write(0xff000028, 4, p.event);
+    if (profile.architecture == CpuArchitecture::sh3) {
+        regs_[0xa4000000] = p.event;
+        regs_[0xffffffd8] = p.event < 0x600 ? p.event : 0x200u + (15u - p.level) * 0x20u;
+    } else
+        write(0xff000028, 4, p.event);
     u32 sr = cpu.sr | MD | RB | BL;
-    if (reg(0xff2f0000) & 8)
+    if (profile.architecture == CpuArchitecture::sh4a && (reg(0xff2f0000) & 8))
         sr = (sr & ~IMASK) | (p.level << 4);
     set_sr(sr);
     cpu.pc = cpu.vbr + 0x600;
@@ -69,7 +88,9 @@ void Machine::step() {
         ++cpu.cycles;
         ++cpu.idle;
         finish_nor();
-        if (!pending_.empty() && best_irq() >= 0)
+        const int irq = pending_.empty() ? -1 : best_irq();
+        if (irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
+                         (!(cpu.sr & BL) && pending_[irq].level > ((cpu.sr & IMASK) >> 4))))
             cpu.sleeping = false;
         return;
     }
@@ -85,6 +106,31 @@ u64 Machine::rtc_period() const {
 void Machine::tick() {
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);
+    if (profile.architecture == CpuArchitecture::sh3) {
+        update_sh3_wdt();
+        auto& t = etmu_[0];
+        t.advance(cpu.cycles, timer_divisor(t, true), 2);
+        if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
+            adc_sw_ = false;
+            const auto control = reg(0xa4000088);
+            regs_[0xa4000080 + (control & 3u) * 2u] = 0x7140;
+            regs_[0xa4000088] = (control & ~0x2000u) | 0x8000u;
+        }
+        auto source = [&](u32 event, bool active) {
+            if (active)
+                request_irq(event, 0);
+            else
+                std::erase_if(pending_, [&](const auto& p) { return p.event == event; });
+        };
+        for (unsigned i = 0; i < tmu_.size(); ++i) {
+            auto& timer = tmu_[i];
+            timer.advance(cpu.cycles, timer_divisor(timer, false), 0x100);
+            source(0x400 + i * 0x20, (timer.control & 0x120u) == 0x120u);
+        }
+        source(0xf00, (t.control & 3u) == 3u);
+        source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
+        return;
+    }
     tick_timers();
     scan_keys();
     if (usb_)
@@ -93,13 +139,15 @@ void Machine::tick() {
         serial_->advance(cpu.cycles);
         sync_serial_irq();
     }
-    if (cpu.sleeping && (reg(0xa4150020) & 0x20) && (key_flags_ & 8))
+    if (deep_standby() && (key_flags_ & 8) && (keys_[0] & 1u))
         cpu.sleeping = false;
     if (rtc_period() && cpu.cycles >= rtc_next_) {
         rtc_next_ += rtc_period();
         rtc2_ |= 0x80;
         request_irq(0xaa0, 9);
     }
+    if (deep_standby())
+        return;
     if (!adc_mode_) {
         if (cpu.cycles >= timer_next_) {
             timer_next_ = cpu.cycles + 30000;
@@ -121,6 +169,14 @@ void Machine::tick() {
     }
 }
 u64 Machine::next_event() const {
+    if (profile.architecture == CpuArchitecture::sh3) {
+        u64 d = timed_nor_ ? timed_nor_->deadline() : never;
+        if (reg(0xffffff86) & 0x80u)
+            d = std::min(d, timer_next_);
+        if (adc_sw_)
+            d = std::min(d, adc_sw_done_);
+        return std::min(d, next_timer_event());
+    }
     u64 d = std::min(scan_next_, next_timer_event());
     if (timed_nor_)
         d = std::min(d, timed_nor_->deadline());
@@ -128,12 +184,14 @@ u64 Machine::next_event() const {
         d = std::min(d, serial_->deadline());
     if (rtc_period())
         d = std::min(d, rtc_next_);
-    if (!adc_mode_)
-        d = std::min(d, timer_next_);
-    if (adc_sw_)
-        d = std::min(d, adc_sw_done_);
-    if (adc_armed_ && cpu.sleeping)
-        d = std::min(d, cpu.cycles + (adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0));
+    if (!deep_standby()) {
+        if (!adc_mode_)
+            d = std::min(d, timer_next_);
+        if (adc_sw_)
+            d = std::min(d, adc_sw_done_);
+        if (adc_armed_ && cpu.sleeping)
+            d = std::min(d, cpu.cycles + (adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0));
+    }
     if (tap_active_)
         d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
     else if (!tap_queue_.empty())
@@ -156,7 +214,11 @@ void Machine::run(u64 n) {
             continue;
         }
         auto stop = std::min(end, next_event());
-        if (cpu.sleeping && pending_.empty()) {
+        const auto irq = cpu.sleeping ? best_irq() : -1;
+        const bool wake = irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
+                                      (!(cpu.sr & BL) &&
+                                       pending_[irq].level > ((cpu.sr & IMASK) >> 4)));
+        if (cpu.sleeping && !wake) {
             cpu.idle += stop - cpu.cycles;
             cpu.cycles = stop;
             continue;
