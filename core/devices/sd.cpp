@@ -239,9 +239,9 @@ void SdController::write(u32 off, unsigned n, u32 value) {
 void SdController::write_fifo(u16 value) {
     if (!writable_ || source_ != TransferSource::media_write || pos_ + 2 > fifo_size_)
         throw Fault("SDHI FIFO write outside an active writable transfer");
-    auto offset = pos_ % 512;
-    write_block_[offset] = u8(value >> 8);
-    write_block_[offset + 1] = u8(value);
+    const auto block_offset = pos_ % 512;
+    write_block_[block_offset] = u8(value >> 8);
+    write_block_[block_offset + 1] = u8(value);
     pos_ += 2;
     // Only commit full sectors; reset/stop discards the incomplete sector.
     if (pos_ % 512 == 0) {
