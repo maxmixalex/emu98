@@ -71,3 +71,40 @@ The SD variant is appearance only, not native SD hardware support. Fonts supplie
 by the host are selected with Arimo/Liberation Sans/Arial and
 Tinos/Liberation Serif/Times New Roman fallbacks, unless an image package specifies
 its own label font.
+
+## Built-in model appearances
+
+The 35 menu entries are appearances, not 35 independently implemented hardware
+profiles. All retain the common 50-key GII input map and unchanged guest LCD.
+They share a renderer only where the physical case family is shared:
+
+| Case family | Examples | Geometry |
+| --- | --- | --- |
+| GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
+| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 668 curved body, independent display cap and recessed keypad, 244 × 122 LCD |
+| First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 674 silver cap, separate keypad moulding, oval function keys, 266 × 133 LCD |
+| Slim | fx-9860G Slim | 400 × 548 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
+
+The front proportions, colours, legends and key locations are original vector
+reconstructions informed by frontal photographs and the published hardware key
+layout (below). They are not photographic reproductions or measured CAD models.
+SH3 and SH4 designations distinguish the selection names; the same front may
+be shared across revisions. The Slim-only HELP and LIGHT caps are visual, not
+additional guest inputs, and exam-lamp artwork does not indicate a real exam
+mode. No manufacturer logo, photo, font file or firmware is bundled.
+
+Visual references (for review; these images are not distributed):
+
+- [CASIO hardware guide, key layout, p. E-5](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-en/f/fx-9860GII_Hard_EN.pdf)
+- [CASIO Education fx-9750GII](https://education.casio.co.uk/calculator/fx-9750gii/)
+- [CASIO fx-9860G support product image](https://www.casio.com/jp/scientific-calculators/support.FX-9860G/)
+- [CASIO fx-9860G Slim product photograph](https://www.casio-intl.com/asia/en/calc/products/fx-9860GSlim/)
+- [Graph 35 series appearance references](https://www.planet-casio.com/Fr/infos/series-g35%2B)
+
+The Qt self-test checks distinct housing/LCD/key geometries, selected printed
+legends, every physical identity, logical non-overlap, widget containment,
+split LCD/keypad switching and preservation of guest state. Set
+`EMU98_QT_TEST_SKIN_DIRECTORY` to an existing directory to capture all 35
+actual faceplates. `--self-test` uses a synthetic LCD; when running
+`--self-test-rom` with the documented local test ROM the same optional capture
+records the real booted menu. Public CI does not require or distribute that ROM.

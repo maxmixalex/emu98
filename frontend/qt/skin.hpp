@@ -38,6 +38,7 @@ struct SkinDefinition {
     HousingStyle housing = HousingStyle::gii;
     QString bottom_marking;
     bool exam = false;
+    bool exam_top = false;
     QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
@@ -48,6 +49,7 @@ struct SkinDefinition {
     bool image_labels = false;
     QColor shell, edge, panel, panel_ink, replay, shift_ink, alpha_ink;
     QColor lower_shift_ink, lower_alpha_ink, side_rail;
+    QColor hood; // Separate display cap on the first-generation 9860G family.
 };
 // Logical coordinates of the independently drawn GII housing.
 inline constexpr int face_width = 320, face_height = 656;

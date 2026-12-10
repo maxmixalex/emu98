@@ -105,6 +105,39 @@ void skin_test(CalculatorWindow& window) {
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
     require(builtin_skins().size() == 35, "Complete built-in appearance catalog");
+    const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
+        for (const auto& group : skin.groups)
+            for (const auto& key : group.keys)
+                if (key.key == QString::fromLatin1(id))
+                    return key;
+        throw Fault("Skin physical identity missing");
+    };
+    const auto entry = load_skin(QStringLiteral("builtin:variant/9750-sh4"));
+    const auto classic = load_skin(QStringLiteral("builtin:variant/9860"));
+    const auto slim = load_skin(QStringLiteral("builtin:variant/9860-slim"));
+    require(entry.housing == HousingStyle::compact && classic.housing == HousingStyle::classic &&
+                slim.housing == HousingStyle::slim &&
+                entry.display_bounds != classic.display_bounds &&
+                entry.display_bounds != standard.display_bounds &&
+                key_for(entry, "F1").bounds != key_for(standard, "F1").bounds &&
+                key_for(classic, "F1").bounds != key_for(entry, "F1").bounds &&
+                classic.hood != classic.shell && slim.canvas.width() > classic.canvas.width() &&
+                key_for(slim, "MENU").bounds.left() < key_for(slim, "F1").bounds.left() &&
+                key_for(slim, "MENU").bounds.top() == key_for(slim, "EXIT").bounds.top() &&
+                key_for(slim, "DOWN").bounds.top() > key_for(slim, "ALPHA").bounds.top(),
+            "Independent reference-derived housing geometries");
+    const auto basic = load_skin(QStringLiteral("builtin:variant/7400-sh4"));
+    const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
+    const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
+    const auto graph_exam = load_skin(QStringLiteral("builtin:variant/graph35e-exam"));
+    require(key_for(basic, "OPTN").shift_legend.isEmpty() &&
+                key_for(basic, "2").shift_legend.isEmpty() &&
+                school.bottom_marking == QStringLiteral("SCHOOL PROPERTY") &&
+                school.side_rail != entry.side_rail && graph.exam && !graph.exam_top &&
+                graph_exam.exam && graph_exam.exam_top &&
+                key_for(graph, "FRAC").label == QStringLiteral("□/□") &&
+                key_for(graph, "SIN").shift_legend == QStringLiteral("Asn"),
+            "Model-specific printed legends and finishes");
     const auto skin_captures = qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY");
     int skin_index = 0;
     for (const auto& preset : builtin_skins()) {
@@ -138,6 +171,20 @@ void skin_test(CalculatorWindow& window) {
                     .filePath(QStringLiteral("%1.png").arg(skin_index, 2, 10, QLatin1Char('0')));
             require(body->grab().save(file), "Capture actual built-in skin");
         }
+        window.set_split_display(true);
+        QApplication::processEvents();
+        auto* split_lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+        require(split_lcd && split_lcd->isVisible(), "LCD visible when housing is split");
+        for (const auto& group : skin.groups) {
+            for (const auto& entry_key : group.keys) {
+                const auto* button =
+                    body->findChild<QPushButton*>(QStringLiteral("key-") + entry_key.key);
+                require(button && button->isVisible() && body->rect().contains(button->geometry()),
+                        "All keys remain inside separated keypad");
+            }
+        }
+        window.set_split_display(false);
+        QApplication::processEvents();
         ++skin_index;
     }
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
@@ -873,6 +920,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(sha256(window.observation().lcd) ==
                     "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
                 "GUI native menu mismatch");
+        // Opt-in local captures using the actual owner's booted LCD. No ROM
+        // content or these images are required by public synthetic CI.
+        if (!qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY").isEmpty())
+            skin_test(window);
         for (const auto* key : {"EXE", "2", "+", "3", "EXE"}) {
             auto* button =
                 window.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));

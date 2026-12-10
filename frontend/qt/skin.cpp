@@ -257,11 +257,14 @@ enum class Palette : std::uint8_t {
     silver,
     teal,
     navy,
-    pink,
+    entry_pink,
+    gii_pink,
     school,
     white,
-    white_blue,
+    graph_white,
+    exam_white,
     classic,
+    classic_au,
     classic_sd,
     slim
 };
@@ -277,7 +280,7 @@ struct Variant {
 constexpr Variant variants[] = {
     {{"builtin:variant/7400-sh3", "fx-7400GII 'SH3'"},
      "fx-7400GII",
-     "GRAPHIC",
+     "POWER GRAPHIC",
      HousingStyle::compact,
      Palette::teal,
      false,
@@ -293,7 +296,7 @@ constexpr Variant variants[] = {
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
-     Palette::pink,
+     Palette::entry_pink,
      false,
      ""},
     {{"builtin:variant/9750-school-sh3", "fx-9750GII 'SH3' (School Property)"},
@@ -321,7 +324,7 @@ constexpr Variant variants[] = {
      "fx-9860G AU",
      "USB POWER GRAPHIC",
      HousingStyle::classic,
-     Palette::classic,
+     Palette::classic_au,
      false,
      ""},
     {{"builtin:variant/9860-auplus-sh3", "fx-9860G AU PLUS 'SH3'"},
@@ -340,7 +343,7 @@ constexpr Variant variants[] = {
      ""},
     {{"builtin:variant/9860-slim", "fx-9860G Slim"},
      "fx-9860G Slim",
-     "USB POWER GRAPHIC",
+     "Graphing Calculator",
      HousingStyle::slim,
      Palette::slim,
      false,
@@ -356,7 +359,7 @@ constexpr Variant variants[] = {
      "fx-9860GII",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
-     Palette::pink,
+     Palette::gii_pink,
      false,
      ""},
     {{"builtin:variant/gii-sd-sh3", "fx-9860GII SD 'SH3'"},
@@ -374,10 +377,10 @@ constexpr Variant variants[] = {
      false,
      ""},
     {{"builtin:variant/graph35usb-sh3", "Graph 35+USB 'SH3'"},
-     "GRAPH 35+USB",
+     "GRAPH 35+",
      "GRAPHIQUE USB",
      HousingStyle::compact,
-     Palette::navy,
+     Palette::graph_white,
      false,
      ""},
     {{"builtin:variant/graph75-sh3", "Graph 75 'SH3'"},
@@ -410,35 +413,35 @@ constexpr Variant variants[] = {
      ""},
     {{"builtin:variant/7400-sh4", "fx-7400GII 'SH4'"},
      "fx-7400GII",
-     "GRAPHIC 2",
+     "POWER GRAPHIC",
      HousingStyle::compact,
      Palette::teal,
      false,
      ""},
     {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'"},
      "fx-9750GII",
-     "USB POWER GRAPHIC 2",
+     "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::navy,
      false,
      ""},
     {{"builtin:variant/9750-pink-sh4", "fx-9750GII 'SH4' (Pink)"},
      "fx-9750GII",
-     "USB POWER GRAPHIC 2",
+     "USB POWER GRAPHIC",
      HousingStyle::compact,
-     Palette::pink,
+     Palette::entry_pink,
      false,
      ""},
     {{"builtin:variant/9750-school-sh4", "fx-9750GII 'SH4' (School Property)"},
      "fx-9750GII",
-     "USB POWER GRAPHIC 2",
+     "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::school,
      false,
      "SCHOOL PROPERTY"},
     {{"builtin:variant/9750-white-sh4", "fx-9750GII 'SH4' (White)"},
      "fx-9750GII",
-     "USB POWER GRAPHIC 2",
+     "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::white,
      false,
@@ -447,7 +450,7 @@ constexpr Variant variants[] = {
      "fx-9860GII",
      "USB POWER GRAPHIC 2",
      HousingStyle::gii,
-     Palette::pink,
+     Palette::gii_pink,
      false,
      ""},
     {{"builtin:variant/graph25e", "Graph 25+E"},
@@ -459,23 +462,23 @@ constexpr Variant variants[] = {
      ""},
     {{"builtin:variant/graph35e", "Graph 35+E"},
      "GRAPH 35+E",
-     "GRAPHIQUE USB",
+     "MODE EXAMEN",
      HousingStyle::compact,
-     Palette::white_blue,
+     Palette::exam_white,
      false,
      ""},
     {{"builtin:variant/graph35e-exam", "Graph 35+E \"Mode Exam\""},
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
-     Palette::white_blue,
+     Palette::exam_white,
      false,
      ""},
     {{"builtin:variant/graph35usb-sh4", "Graph 35+USB 'SH4'"},
-     "GRAPH 35+USB",
-     "GRAPHIQUE USB 2",
+     "GRAPH 35+",
+     "GRAPHIQUE USB",
      HousingStyle::compact,
-     Palette::navy,
+     Palette::graph_white,
      false,
      ""},
     {{"builtin:variant/graph75-sh4", "Graph 75 'SH4'"},
@@ -507,139 +510,243 @@ constexpr Variant variants[] = {
      true,
      ""},
 };
-void recolor(SkinDefinition& s, Palette p) {
-    if (p == Palette::silver)
-        return;
-    struct Colors {
-        const char* shell;
-        const char* edge;
-        const char* panel;
-        const char* rail;
-        const char* numeric;
-        const char* function;
-    };
-    Colors c{};
+
+// The face, bezel, rails and keycap finishes are independent. In particular,
+// the entry-level range does not have a GII-style dark upper keyboard insert.
+struct Finish {
+    const char* face;
+    const char* rail;
+    const char* bezel;
+    const char* hood;
+    const char* function;
+    const char* number;
+    const char* soft;
+    const char* rocker;
+    const char* power;
+    const char* execute;
+    const char* shift;
+    const char* alpha;
+};
+Finish finish(Palette p) {
     switch (p) {
     case Palette::teal:
-        c = {"#b9c9ca", "#425d64", "#236d77", "#357b85", "#22616b", "#17464e"};
-        break;
+        return {"#058bab", "#d4d6d7", "#05647c", "#058bab", "#096d88", "#087992",
+                "#c5c9ce", "#c2c6cc", "#a0a7ae", "#555ba3", "#c8a04c", "#c75229"};
     case Palette::navy:
-        c = {"#b9c1ca", "#26384b", "#243a59", "#314969", "#eef0ec", "#253c57"};
-        break;
-    case Palette::pink:
-        c = {"#d788a8", "#873c60", "#b65985", "#b53068", "#ece3e6", "#70334e"};
-        break;
+        return {"#222d4e", "#c5c6cc", "#172138", "#222d4e", "#22304e", "#f1f0e9",
+                "#b7b9be", "#b9bdc7", "#9da6b1", "#7885bb", "#c29c48", "#c4542f"};
+    case Palette::entry_pink:
+        return {"#cb4388", "#9b275f", "#95305d", "#cb4388", "#704453", "#f3e9e6",
+                "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
+    case Palette::gii_pink:
+        return {"#be5576", "#8b3b59", "#28262d", "#be5576", "#343239", "#f0eae1",
+                "#4c4b50", "#525257", "#b2b1ad", "#77a1be", "#423b3b", "#45383e"};
     case Palette::school:
-        c = {"#eeeee5", "#846d28", "#3b3d3e", "#e3bf35", "#34383c", "#292d30"};
-        break;
+        return {"#f2f0e9", "#e5b52b", "#c7c8c5", "#f2f0e9", "#30323a", "#353841",
+                "#a9a9ad", "#969aa1", "#777e8d", "#536bb0", "#c5a13b", "#c75831"};
     case Palette::white:
-        c = {"#f2f0ed", "#63547d", "#e3e1df", "#75618d", "#36333d", "#34313d"};
-        break;
-    case Palette::white_blue:
-        c = {"#e8ebec", "#365681", "#d7dbdf", "#385e92", "#343a45", "#414c5b"};
-        break;
+        return {"#eeedeb", "#514365", "#bcbdbb", "#eeedeb", "#303039", "#303039",
+                "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
+    case Palette::graph_white:
+        return {"#eee9df", "#14849b", "#c5c2b9", "#eee9df", "#2b3039", "#292d35",
+                "#a9a8a6", "#96989c", "#74777d", "#4969a4", "#c59c43", "#c8542c"};
+    case Palette::exam_white:
+        return {"#f0f0eb", "#287d91", "#c3c8c8", "#f0f0eb", "#32343b", "#33363e",
+                "#a5a5aa", "#9699a0", "#737981", "#5055a3", "#c29d3c", "#c2572b"};
     case Palette::classic:
-        c = {"#344b71", "#23354e", "#263951", "#475e84", "#dedfe2", "#263954"};
-        break;
+        return {"#46435d", "#222233", "#272536", "#d8d8d5", "#292938", "#302f40",
+                "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
+    case Palette::classic_au:
+        return {"#424c5b", "#283240", "#252b31", "#d8d8d5", "#272e38", "#29313d",
+                "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
     case Palette::classic_sd:
-        c = {"#c3c7ce", "#293953", "#293d5f", "#435b87", "#e1e3e6", "#263954"};
-        break;
+        return {"#d2d4d7", "#252c4d", "#222a48", "#cdd0d4", "#29334c", "#2d3750",
+                "#a8abb3", "#aeb4c2", "#999da7", "#52549a", "#c2a04a", "#c75d72"};
     case Palette::slim:
-        c = {"#c6cbd0", "#777f88", "#384353", "#9ca6af", "#e4e6e7", "#485362"};
-        break;
+        return {"#c9cbd0", "#323557", "#9299a2", "#c9ccd1", "#263044", "#242e44",
+                "#9fa4ad", "#a4a8ae", "#7f8795", "#535ba0", "#c4a24e", "#c35c65"};
     case Palette::silver:
-        return;
+        break;
     }
-    auto color = [](const char* v) { return QColor(QString::fromLatin1(v)); };
-    auto ink = [](const QColor& v) {
-        return v.lightness() < 135 ? QColor(245, 245, 242) : QColor(28, 30, 34);
-    };
-    s.shell = color(c.shell);
-    s.edge = color(c.edge);
-    s.panel = color(c.panel);
-    s.side_rail = color(c.rail);
-    s.panel_ink = ink(s.panel);
-    s.replay = color(c.function).lighter(125);
-    s.shift_ink = s.panel.lightness() < 135 ? QColor(255, 206, 94) : QColor(132, 83, 0);
-    s.alpha_ink = s.panel.lightness() < 135 ? QColor(250, 153, 172) : QColor(159, 27, 65);
-    s.lower_shift_ink = s.shell.lightness() < 135 ? QColor(255, 206, 94) : QColor(132, 83, 0);
-    s.lower_alpha_ink = s.shell.lightness() < 135 ? QColor(250, 153, 172) : QColor(159, 27, 65);
-    for (auto& group : s.groups)
-        for (auto& k : group.keys) {
-            if (k.role == QStringLiteral("number"))
-                k.fill = color(c.numeric);
-            else if (k.role == QStringLiteral("replay"))
-                k.fill = s.replay;
-            else if (k.role == QStringLiteral("soft"))
-                k.fill = s.panel.lighter(145);
-            else if (k.role == QStringLiteral("power"))
-                k.fill = QColor(133, 79, 72);
-            else if (k.role == QStringLiteral("execute"))
-                k.fill = color(c.numeric).darker(110);
-            else
-                k.fill = color(c.function);
-            k.ink = ink(k.fill);
-        }
+    throw Fault("Unknown faceplate finish");
 }
+QColor color(const char* value) {
+    return QColor(QString::fromLatin1(value));
+}
+QColor contrasting_ink(const QColor& v) {
+    return v.lightness() < 150 ? QColor(245, 245, 240) : QColor(32, 34, 38);
+}
+void recolor(SkinDefinition& s, Palette palette) {
+    if (palette == Palette::silver)
+        return;
+    const auto f = finish(palette);
+    s.shell = color(f.face);
+    s.edge = color(f.rail).darker(140);
+    s.panel = color(f.bezel);
+    s.hood = color(f.hood);
+    s.side_rail = color(f.rail);
+    s.panel_ink = contrasting_ink(s.panel);
+    s.replay = color(f.rocker);
+    const auto legend_inks = [](const QColor& background) {
+        if (background.lightness() < 135)
+            return std::pair{QColor(231, 192, 108), QColor(238, 139, 150)};
+        return std::pair{QColor(140, 102, 29), QColor(165, 64, 79)};
+    };
+    const auto upper = legend_inks(s.housing == HousingStyle::gii ? s.panel : s.shell);
+    const auto lower = legend_inks(s.shell);
+    s.shift_ink = upper.first;
+    s.alpha_ink = upper.second;
+    s.lower_shift_ink = lower.first;
+    s.lower_alpha_ink = lower.second;
+    s.lcd_frame = s.panel.darker(145).rgb();
+    for (auto& group : s.groups) {
+        for (auto& k : group.keys) {
+            const auto role = k.role;
+            const char* cap = f.function;
+            if (role == QStringLiteral("number"))
+                cap = f.number;
+            else if (role == QStringLiteral("soft"))
+                cap = f.soft;
+            else if (role == QStringLiteral("replay"))
+                cap = f.rocker;
+            else if (role == QStringLiteral("shift"))
+                cap = f.shift;
+            else if (role == QStringLiteral("alpha"))
+                cap = f.alpha;
+            else if (role == QStringLiteral("power") || k.key == QStringLiteral("MENU"))
+                cap = f.power;
+            else if (role == QStringLiteral("execute"))
+                cap = f.execute;
+            k.fill = color(cap);
+            k.ink = contrasting_ink(k.fill);
+            if (role == QStringLiteral("soft") || role == QStringLiteral("power") ||
+                role == QStringLiteral("execute") || role == QStringLiteral("shift") ||
+                role == QStringLiteral("alpha") || k.key == QStringLiteral("MENU"))
+                k.ink = QColor(250, 249, 246);
+            if (role == QStringLiteral("replay"))
+                k.ink = s.replay.lightness() < 135 ? QColor(210, 209, 205) : s.replay.darker(175);
+            if (palette == Palette::gii_pink && role == QStringLiteral("shift"))
+                k.ink = QColor(224, 182, 91);
+            if (palette == Palette::gii_pink && role == QStringLiteral("alpha"))
+                k.ink = QColor(230, 139, 151);
+        }
+    }
+}
+// Coordinate tables derived from frontal views of the three distinct case
+// families. Do not rescale the GII key matrix: the physical row heights,
+// key spacing, LCD pocket and rocker placement differ between housings.
 void reshape(SkinDefinition& s) {
     if (s.housing == HousingStyle::gii)
         return;
-    if (s.housing == HousingStyle::slim) {
-        s.canvas = {570, 510};
-        s.display_bounds = {105, 38, 360, 180};
-        s.keypad_top = 264;
-        s.replay_bounds = {42, 411, 86, 86};
-        auto position = [&](const char* id, QRect bounds) {
-            for (auto& group : s.groups)
-                for (auto& k : group.keys)
-                    if (k.key == QString::fromLatin1(id)) {
-                        k.bounds = bounds;
-                        return;
-                    }
-            throw Fault("Unknown Slim key");
-        };
-        auto row = [&](int x, int y, int step, int w, std::initializer_list<const char*> names) {
-            for (const auto* id : names) {
-                position(id, {x, y, w, 25});
-                x += step;
+    const auto position = [&](const char* id, QRect bounds) {
+        for (auto& group : s.groups) {
+            for (auto& k : group.keys) {
+                if (k.key == QString::fromLatin1(id)) {
+                    k.bounds = bounds;
+                    return;
+                }
             }
-        };
-        row(25, 280, 65, 56, {"MENU", "F1", "F2", "F3", "F4", "F5", "F6", "EXIT"});
-        row(25, 320, 52, 46, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
-        row(25, 360, 58, 51, {"SHIFT", "SQUARE", ",", "STORE", "7", "8", "9", "DEL", "AC/ON"});
-        row(25, 400, 58, 51, {"ALPHA", "^", "OPTN", "VARS", "4", "5", "6", "*", "/"});
-        // Directional rocker is in the lower-left corner of the clamshell.
-        s.replay_bounds = {40, 439, 72, 64};
-        position("UP", {64, 439, 24, 20});
-        position("LEFT", {40, 459, 24, 24});
-        position("RIGHT", {88, 459, 24, 24});
-        position("DOWN", {64, 483, 24, 20});
-        row(257, 439, 58, 51, {"1", "2", "3", "+", "-"});
-        row(257, 479, 58, 51, {"0", ".", "EXP", "NEG", "EXE"});
+        }
+        throw Fault("Unknown faceplate key");
+    };
+    const auto row = [&](int x, int y, int step, int w, int h,
+                         std::initializer_list<const char*> names) {
+        for (const auto* id : names) {
+            position(id, {x, y, w, h});
+            x += step;
+        }
+    };
+    if (s.housing == HousingStyle::slim) {
+        // 122-mm-wide clamshell, viewed with both halves in the same plane.
+        // There is a full hinge, a separate raised LCD lid and a wider base.
+        s.canvas = {400, 548};
+        s.display_bounds = {68, 57, 264, 132};
+        s.keypad_top = 289;
+        s.replay_bounds = {21, 455, 109, 72};
+        position("MENU", {17, 314, 38, 22});
+        row(65, 314, 44, 38, 22, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        position("EXIT", {343, 314, 39, 22});
+        row(17, 347, 36, 32, 22, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
+        row(17, 379, 40, 35, 26, {"SHIFT", "SQUARE", ",", "STORE"});
+        row(184, 377, 40, 38, 29, {"7", "8", "9", "DEL", "AC/ON"});
+        row(17, 414, 40, 35, 25, {"ALPHA", "^", "OPTN", "VARS"});
+        row(184, 414, 40, 38, 29, {"4", "5", "6", "*", "/"});
+        row(184, 451, 40, 38, 29, {"1", "2", "3", "+", "-"});
+        row(184, 488, 40, 38, 29, {"0", ".", "EXP", "NEG", "EXE"});
+        position("UP", {55, 455, 41, 21});
+        position("LEFT", {21, 477, 33, 27});
+        position("RIGHT", {97, 477, 33, 27});
+        position("DOWN", {55, 505, 41, 22});
         return;
     }
-    // Classic and entry-level models use the common key matrix in differently
-    // proportioned housings, with wider key spacing than the later GII case.
     const bool classic = s.housing == HousingStyle::classic;
-    s.canvas = classic ? QSize(334, 668) : QSize(310, 626);
-    s.display_bounds = classic ? QRect(35, 75, 264, 132) : QRect(31, 73, 248, 124);
-    s.keypad_top = classic ? 226 : 215;
-    const auto map = [&](QRect r) {
-        const int x = qRound(double(r.x() - 44) * (classic ? 1.08 : 1.06)) + (classic ? 38 : 29);
-        const int y = qRound(double(r.y() - 258) * (classic ? 1.06 : 0.99)) + (classic ? 253 : 239);
-        return QRect(x, y, r.width() + (classic ? 2 : 1), classic ? r.height() : r.height() - 1);
-    };
-    s.replay_bounds = map(refined_replay);
-    // Map each rectangle's edges consistently; replay hit regions must not overlap.
-    auto exact_map = [&](QRect r) {
-        const auto start = map(QRect(r.x(), r.y(), 1, 1));
-        const auto end = map(QRect(r.x() + r.width(), r.y() + r.height(), 1, 1));
-        return QRect(start.x(), start.y(), end.x() - start.x(), end.y() - start.y());
-    };
-    s.replay_bounds = exact_map(refined_replay);
-    for (auto& group : s.groups)
-        for (auto& k : group.keys)
-            k.bounds = exact_map(k.bounds);
+    if (classic) {
+        s.canvas = {326, 674};
+        s.display_bounds = {30, 68, 266, 133};
+        s.keypad_top = 236;
+        s.replay_bounds = {211, 301, 79, 75};
+        row(36, 264, 43, 36, 23, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(36, 310, 43, 37, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(36, 345, 43, 37, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(35, 387, 43, 37, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(35, 425, 43, 37, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(35, 465, 51, 47, 32, {"7", "8", "9", "DEL", "AC/ON"});
+        row(35, 508, 51, 47, 32, {"4", "5", "6", "*", "/"});
+        row(35, 551, 51, 47, 32, {"1", "2", "3", "+", "-"});
+        row(35, 594, 51, 47, 32, {"0", ".", "EXP", "NEG", "EXE"});
+    } else {
+        s.canvas = {320, 668};
+        s.display_bounds = {38, 77, 244, 122};
+        s.keypad_top = 238;
+        s.replay_bounds = {207, 306, 80, 72};
+        row(37, 254, 42, 32, 35, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        row(35, 315, 42, 36, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(35, 350, 42, 36, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(35, 389, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(35, 425, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(35, 466, 50, 45, 31, {"7", "8", "9", "DEL", "AC/ON"});
+        row(35, 509, 50, 45, 31, {"4", "5", "6", "*", "/"});
+        row(35, 552, 50, 45, 31, {"1", "2", "3", "+", "-"});
+        row(35, 595, 50, 45, 31, {"0", ".", "EXP", "NEG", "EXE"});
+    }
+    const auto pad = s.replay_bounds;
+    const int middle = pad.x() + pad.width() / 2;
+    position("UP", {middle - 16, pad.y() + 1, 32, 24});
+    position("LEFT", {pad.x(), pad.y() + 25, middle - 16 - pad.x(), pad.height() - 50});
+    position("RIGHT", {middle + 16, pad.y() + 25, pad.right() - middle - 15, pad.height() - 50});
+    position("DOWN", {middle - 16, pad.bottom() - 23, 32, 24});
+}
+void printed_legends(SkinDefinition& s) {
+    const bool french = s.model.startsWith(QStringLiteral("GRAPH"));
+    const bool entry = s.housing == HousingStyle::compact;
+    const bool entry_basic =
+        s.model == QStringLiteral("fx-7400GII") || s.model.startsWith(QStringLiteral("GRAPH 25"));
+    const bool french_35 = s.model.startsWith(QStringLiteral("GRAPH 35"));
+    for (auto& group : s.groups) {
+        for (auto& k : group.keys) {
+            if (k.key == QStringLiteral("OPTN") && s.housing != HousingStyle::gii)
+                k.shift_legend.clear();
+            if (k.key == QStringLiteral("EXP") && french)
+                k.label = QStringLiteral("×10ˣ");
+            // The 7400/25+ entry models do not have the Mat secondary function.
+            if (entry_basic && k.key == QStringLiteral("2"))
+                k.shift_legend.clear();
+            // French 35+ fascia uses a stacked fraction pictogram and the
+            // French abbreviations Asn/Acs/Atn instead of sin^-1 etc.
+            if (french_35 && k.key == QStringLiteral("FRAC"))
+                k.label = QStringLiteral("□/□");
+            if (french && entry) {
+                if (k.key == QStringLiteral("SIN"))
+                    k.shift_legend = QStringLiteral("Asn");
+                else if (k.key == QStringLiteral("COS"))
+                    k.shift_legend = QStringLiteral("Acs");
+                else if (k.key == QStringLiteral("TAN"))
+                    k.shift_legend = QStringLiteral("Atn");
+            } else if (s.housing != HousingStyle::gii && k.key == QStringLiteral("DEL")) {
+                k.alpha_legend.clear();
+            }
+        }
+    }
 }
 } // namespace
 std::span<const BuiltinSkin> builtin_skins() {
@@ -664,10 +771,11 @@ SkinDefinition load_skin(const QString& path) {
                 result.display_marking = QString::fromLatin1(variant.marking);
                 result.bottom_marking = QString::fromLatin1(variant.bottom);
                 result.housing = variant.housing;
-                result.exam = result.display_marking == QStringLiteral("MODE EXAMEN") ||
-                              result.name.contains(QStringLiteral("35+E"));
+                result.exam = result.display_marking == QStringLiteral("MODE EXAMEN");
+                result.exam_top = path == QStringLiteral("builtin:variant/graph35e-exam");
                 recolor(result, variant.palette);
                 reshape(result);
+                printed_legends(result);
                 return result;
             }
         }
