@@ -1,0 +1,30 @@
+name: Offline Qt SDK
+on:
+  push:
+    branches: [codex/qt-sdk-bootstrap]
+    paths: ['.github/workflows/offline-qt-sdk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download signed Debian 13 package dependencies
+        shell: bash
+        run: |
+          mkdir -p "$PWD/debs"
+          docker run --rm -v "$PWD/debs:/out" debian:trixie sh -ec '
+            apt-get update
+            apt-get -y --no-install-recommends --download-only install qt6-base-dev libusb-1.0-0-dev clang-format
+            cp /var/cache/apt/archives/*.deb /out/
+            cd /out; sha256sum *.deb > SHA256SUMS
+          '
+          du -sh debs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian13-qt-dev-offline
+          path: debs/
+          compression-level: 0
+          if-no-files-found: error
