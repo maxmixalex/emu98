@@ -1,0 +1,106 @@
+name: Exam LED research
+on:
+  push:
+    branches: [research/exam-led-02xx]
+    paths: ['.github/workflows/exam-led-research.yml', 'tools/exam-led-probe.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build instrumented emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("core/machine.cpp")
+          s = p.read_text()
+          s = "#include <cstdio>\n" + s
+          anchor = "void Machine::write_mmio(u32 raw, unsigned n, u32 v) {"
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, anchor + """
+              if (raw >= 0xa4050000 && raw < 0xa4050300 &&
+                  raw != 0xa4050136 && raw != 0xa4050138 && raw != 0xa40501c6 &&
+                  reg(raw) != v)
+                  std::fprintf(stderr, "GPIO %llu %08x %08x %u %08x\\n",
+                               static_cast<unsigned long long>(cpu.cycles), cpu.pc, raw, n, v);
+          """)
+          p.write_text(s)
+          PY
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF
+          cmake --build build --target emu98_core --parallel 2
+          cat > /tmp/led-probe.cpp <<'CPP'
+          #include "emu98/machine.hpp"
+          #include <algorithm>
+          #include <fstream>
+          #include <iostream>
+          #include <iterator>
+          using namespace emu98;
+          int main(int argc, char **argv) {
+              if (argc != 3) return 2;
+              std::ifstream f(argv[1], std::ios::binary);
+              std::vector<u8> rom((std::istreambuf_iterator<char>(f)), {});
+              Machine m(rom);
+              m.enable_gpio_keys();
+              auto frame = [&](const char *name) {
+                  std::cout << "FRAME " << name << ' ' << m.status_json() << std::endl;
+                  std::ofstream p(std::string(argv[2]) + "-" + name + ".pbm", std::ios::binary);
+                  p << "P4\n128 64\n";
+                  p.write(reinterpret_cast<const char*>(m.lcd.data()), 1024);
+              };
+              auto tap = [&](const char *k) { m.key(k); m.run(8'000'000); };
+              m.run(60'000'000); frame("boot");
+              tap("EXIT"); frame("menu");
+              tap("SHIFT"); tap("AC/ON"); frame("off");
+              m.key("COS", "down"); m.key("7", "down"); m.key("AC/ON", "down");
+              m.run(12'000'000); frame("entry");
+              m.key("", "release-all"); m.run(3'000'000);
+              tap("F1"); frame("confirm1"); tap("F2"); frame("confirm2");
+              tap("EXIT"); frame("exam");
+              for (int i = 0; i < 6; ++i) { m.run(15'000'000); frame(("wait"+std::to_string(i)).c_str()); }
+              tap("SHIFT"); tap("AC/ON"); frame("exam-off");
+              m.run(90'000'000); frame("exam-off-wait");
+              std::cout << "flash changed " << !std::ranges::equal(rom, m.flash_image()) << '\n';
+          }
+          CPP
+          c++ -std=c++20 -O2 -Iinclude /tmp/led-probe.cpp build/libemu98_core.a -o /tmp/led-probe
+      - name: Read public archive and trace native input sequence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen, Request
+          import hashlib, struct, subprocess, tempfile
+          root = "https://bible.planet-casio.com/common/casio/os_boot_setup/"
+          for path in ("g35e/os/2.10.bin", "g35e/os/2.05.bin", "g75e/os/2.05.bin"):
+              name = path.replace("/os/", "-").removesuffix(".bin")
+              try:
+                  with urlopen(Request(root + path, headers={"User-Agent": "Emu98/LED-research"}), timeout=25) as r:
+                      data = r.read(0x400001)
+                  assert 0x250000 <= len(data) <= 0x400000
+                  assert data[0x10000:0x10008] == b"CASIOWIN"
+                  assert sum(data[0x10000:0x24fff8]) & 0xffffffff == int.from_bytes(data[0x24fff8:0x24fffc], "big")
+                  print(name, len(data), hashlib.sha256(data).hexdigest(), "archive checksum OK", flush=True)
+                  with tempfile.TemporaryDirectory() as td:
+                      rom = Path(td) / "archive.bin"
+                      rom.write_bytes(data.ljust(0x400000, b"\xff"))
+                      with open("evidence/"+name+".txt", "w") as out, open("evidence/"+name+".gpio", "w") as err:
+                          p = subprocess.run(["/tmp/led-probe", str(rom), "evidence/"+name], stdout=out, stderr=err, timeout=150)
+                      print(name, "probe exit", p.returncode, flush=True)
+              except Exception as e:
+                  print(name, type(e).__name__, str(e), flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-exam-trace
+          path: evidence/
+          if-no-files-found: error
