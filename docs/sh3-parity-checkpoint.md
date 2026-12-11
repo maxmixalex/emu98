@@ -209,6 +209,19 @@ This is a packet-level model. USB DMA requests, arbitrary control OUT data stage
 wire-level timing and physical ROM acquisition are not qualified by virtual
 file transfers.
 
+## Native ROM acquisition companion
+
+The 00.06.0000 freestanding G1A uses CASIOWIN Comm_Open/Read/Send/Close,
+so it shares the original USB driver rather than implementing two calculator
+controllers in the add-in. The same 4 MiB capture and CRC32 framing is used
+on SH7337, SH7355 and SH7305. Each logical frame is acknowledged, with the
+last ACK gated on successful CRC and structural validation. The desktop
+recognizes the new companion response through the standard DataTrans
+interface and retains compatibility with legacy FF-Bulk. The installation
+check uses the reported fx-9860 family and capacity, not CPU/firmware IDs.
+No physical ROM capture, driver compatibility or cancellation is yet qualified.
+See the companion README for the opt-in full guest execution test.
+
 ## Remaining feature-parity gates
 
 - USB DMA and additional control transfers, and ROM Dumper/LINK on physical SH3

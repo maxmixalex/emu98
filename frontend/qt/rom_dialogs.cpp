@@ -120,8 +120,12 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     auto* layout = new QVBoxLayout(&dialog);
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
-    const auto companion =
-        QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
+    const auto companion_dir =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/");
+    const auto native_companion = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
+    const auto companion = QFileInfo(native_companion).isFile()
+                               ? native_companion
+                               : companion_dir + QStringLiteral("E98DUMP.G1A");
     const bool bundled = QFileInfo(companion).isFile();
     dumper->setVisible(bundled);
     layout->addWidget(dumper, 0, Qt::AlignLeft);
@@ -241,7 +245,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
                 status->setText(ui("Verifying dump program…"));
                 break;
             case UsbCapturePhase::launch:
-                status->setText(ui("Open E98Dump from the calculator menu."));
+                status->setText(ui("Open E98Dump from the calculator menu. Press EXE if prompted."));
                 break;
             case UsbCapturePhase::receiving:
                 status->setText(ui("Receiving ROM over USB…"));

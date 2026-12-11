@@ -3,7 +3,7 @@
 #include "emu98/bfile.hpp"
 #include "emu98/machine.hpp"
 #include "emu98/session.hpp"
-#include "../tools/rom-dumper/capture_stream.h"
+#include "../tools/rom-dumper/native_wire.h"
 
 #include <fstream>
 
@@ -110,6 +110,44 @@ void usb_receiver_test(std::span<const u8> capture, std::span<const u8> rom) {
     UsbRomStream wrong_size;
     refuse([&] { wrong_size.append(packet); });
 }
+void native_receiver_test(std::span<const u8> capture, std::span<const u8> rom) {
+    std::array<u8, E98_NATIVE_HEADER_SIZE> header{};
+    e98_native_header(header.data());
+    std::vector<u8> wire(header.begin(), header.end());
+    wire.insert(wire.end(), capture.begin(), capture.end());
+    const auto check = [&](std::vector<u8> data, bool success, std::size_t expected_acks) {
+        std::size_t cursor = 7, acks = 0, progress = 0;
+        const auto run = [&] {
+            return receive_native_rom(std::span(data).first(cursor), [&](std::size_t limit) {
+                const auto end = (std::min)(data.size(), cursor + (std::min)(limit, std::size_t(37)));
+                const std::vector<u8> part(data.begin() + cursor, data.begin() + end);
+                cursor = end;
+                return part;
+            }, [&] { ++acks; }, [&](std::size_t received) { progress = received; });
+        };
+        if (success) {
+            const auto decoded = run();
+            require(decoded.checksummed && std::ranges::equal(decoded.image, rom) &&
+                        progress == E98_CAPTURE_SIZE, "Native fragmented capture mismatch");
+        } else
+            refuse(run);
+        require(acks == expected_acks, "Native receiver acknowledged an invalid or missing frame");
+    };
+    constexpr auto all_acks = E98_FLASH_SIZE / E98_CHUNK_SIZE + 3;
+    check(wire, true, all_acks);
+    auto damaged = wire;
+    damaged.back() ^= 1;
+    check(damaged, false, all_acks - 1);
+    damaged = wire;
+    damaged.pop_back();
+    check(damaged, false, all_acks - 1);
+    damaged = wire;
+    damaged[E98_NATIVE_HEADER_SIZE] ^= 1;
+    check(damaged, false, 1);
+    damaged = wire;
+    damaged[8] ^= 1;
+    check(damaged, false, 0);
+}
 void synthetic() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -157,6 +195,7 @@ void synthetic() {
     require(decoded.checksummed && decoded.image == rom,
             "Checksummed capture recovers exact image");
     usb_receiver_test(captured, rom);
+    native_receiver_test(captured, rom);
     captured[16 + 0x300000] ^= 1;
     refuse([&] { decode_rom_capture(captured); });
     captured[16 + 0x300000] ^= 1;

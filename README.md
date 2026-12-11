@@ -104,7 +104,7 @@ shot result.pbm
 
 ## Virtual storage and I/O
 
-For physical ROM acquisition, see the [experimental ROM dump companion](tools/rom-dumper/README.md). The ROM setup opens an existing raw or framed backup directly or guides native USB acquisition. Desktop CI packages the experimental companion and the wizard can save a copy for installation. Physical acquisition is not hardware-validated. The CLI also supports `--unpack-rom CAPTURE OUTPUT` (no overwrite).
+For physical ROM acquisition, see the [experimental ROM dump companion](tools/rom-dumper/README.md). The ROM setup opens an existing raw or framed backup directly or guides native USB acquisition. Desktop CI builds the native CASIOWIN companion for SH3/SH4A and the legacy gint FF-Bulk companion; the wizard prefers the native build and can save a copy for installation. Physical acquisition is not hardware-validated. The CLI also supports `--unpack-rom CAPTURE OUTPUT` (no overwrite).
 
 For research on verified firmware only, `--bfile-inspect ROM` resolves the syscall table from the native dispatcher, and `ROM --import-bfile --import FILE` explicitly selects the offline Bfile backend. The desktop and default CLI still use USB Protocol 7. Dynamic resolution does not establish ABI compatibility with arbitrary firmware; execution is gated by known firmware, and Bfile writes are checked via an independent native USB cold-boot readback.
 

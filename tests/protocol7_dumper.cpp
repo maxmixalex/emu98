@@ -210,11 +210,11 @@ void tests() {
     ScriptedHost unsupported;
     handshake(unsupported);
     identify(unsupported, "Gy350000");
-    rejected(unsupported, addin, "requires a supported SH4 GII");
+    rejected(unsupported, addin, "requires a supported 4 MiB calculator");
     ScriptedHost wrong_size;
     handshake(wrong_size);
     identify(wrong_size, "Gy362007", "00002048");
-    rejected(wrong_size, addin, "requires a supported SH4 GII");
+    rejected(wrong_size, addin, "requires a supported 4 MiB calculator");
     ScriptedHost conflict;
     handshake(conflict);
     identify(conflict);

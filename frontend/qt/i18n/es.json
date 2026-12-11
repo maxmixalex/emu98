@@ -279,7 +279,7 @@
   "Checking calculator…": "Comprobando la calculadora…",
   "Verifying dump program…": "Verificando el programa de volcado…",
   "Installing dump program…": "Instalando el programa de volcado…",
-  "Open E98Dump from the calculator menu.": "Abre E98Dump en el menú de la calculadora.",
+  "Open E98Dump from the calculator menu. Press EXE if prompted.": "Abre E98Dump en el menú de la calculadora. Pulsa EXE si se indica.",
   "Add-in: %1 · Version: %2": "Complemento: %1 · Versión: %2",
   "All files (*)": "Todos los archivos (*)",
   "Automatic (UTF-8 / GB18030)": "Automático (UTF-8 / GB18030)",

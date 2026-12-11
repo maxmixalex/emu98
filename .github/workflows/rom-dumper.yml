@@ -30,7 +30,7 @@ jobs:
           docker pull "$image"
           digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
           mkdir -p "$RUNNER_TEMP/emu98-dumper" "$RUNNER_TEMP/emu98-dumper-out"
-          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h,mini_font.h,mini_glyph.S,menu.png} "$RUNNER_TEMP/emu98-dumper/"
+          cp tools/rom-dumper/{CMakeLists.txt,main.c,capture_stream.h,mini_font.h,mini_glyph.S,menu.png,build_native.sh,native.c,native_entry.S,native.ld,native_wire.h,pack_native.py} "$RUNNER_TEMP/emu98-dumper/"
           printf 'Commit: %s\nToolchain image: %s\nStatus: cross-build only; no physical validation\n' "$GITHUB_SHA" "$digest" > "$RUNNER_TEMP/emu98-dumper-out/BUILD.txt"
           printf 'EMU98_DUMPER_IMAGE=%s\n' "$digest" >> "$GITHUB_ENV"
       - name: Compile in isolated SDK container
@@ -44,12 +44,14 @@ jobs:
               command -v fxsdk
               sh-elf-gcc --version
               fxsdk build-fx
+              sh build_native.sh
+              cp build-native/ELF-header.txt NATIVE-ELF-header.txt
               sh-elf-readelf -h build-fx/emu98-rom-dump
               sh-elf-size build-fx/emu98-rom-dump
               sh-elf-readelf -h build-fx/emu98-rom-dump > ELF-header.txt
               sh-elf-size build-fx/emu98-rom-dump > ELF-size.txt
             '
-          cp "$RUNNER_TEMP/emu98-dumper/"{E98DUMP.G1A,ELF-header.txt,ELF-size.txt} "$RUNNER_TEMP/emu98-dumper-out/"
+          cp "$RUNNER_TEMP/emu98-dumper/"{E98DUMP.G1A,E98DUMP-NATIVE.G1A,ELF-header.txt,ELF-size.txt,NATIVE-ELF-header.txt} "$RUNNER_TEMP/emu98-dumper-out/"
       - name: Check G1A structure and package evidence
         shell: bash
         run: |
@@ -68,9 +70,17 @@ jobs:
           assert data[0x4c:0x90] == expected_icon, 'G1A menu icon mismatch'
           assert data[0x30:0x3a] == b'00.05.0001'
           print(f'G1A header, length and menu icon OK: {len(data)} bytes')
+          native = Path('E98DUMP-NATIVE.G1A').read_bytes()
+          assert 0x310 <= len(native) <= 128 * 1024
+          assert bytes(b ^ 255 for b in native[:len(magic)]) == magic
+          assert (int.from_bytes(native[0x10:0x14], 'big') ^ 0xffffffff) == len(native)
+          assert native[0x4c:0x90] == expected_icon
+          assert native[0x30:0x3a] == b'00.06.0000'
+          print(f'Native G1A header and menu icon OK: {len(native)} bytes')
           PY
           grep -Ei 'Machine:.*(SuperH|SH)' ELF-header.txt
-          sha256sum E98DUMP.G1A BUILD.txt ELF-header.txt ELF-size.txt > SHA256SUMS.txt
+          grep -Ei 'Flags:.*sh3' NATIVE-ELF-header.txt
+          sha256sum E98DUMP.G1A E98DUMP-NATIVE.G1A BUILD.txt ELF-header.txt ELF-size.txt NATIVE-ELF-header.txt > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Emu98-ROM-dumper-experimental

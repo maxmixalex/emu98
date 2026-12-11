@@ -1,7 +1,9 @@
 #include "emu98/usb_rom_capture.hpp"
 #include "emu98/profile.hpp"
+#include "../tools/rom-dumper/native_wire.h"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 namespace emu98 {
@@ -45,5 +47,44 @@ RomCapture UsbRomStream::finish() const {
     if (!capture.checksummed)
         throw Fault("USB ROM capture must contain a transport checksum");
     return capture;
+}
+RomCapture receive_native_rom(std::span<const u8> initial, const NativeRomRead& read,
+                              const NativeRomAck& ack, const NativeRomProgress& progress) {
+    UsbRomStream stream;
+    auto receive = [&](std::size_t length, std::span<const u8> prefix = {}) {
+        if (prefix.size() > length)
+            throw Fault("Unexpected native ROM frame length");
+        std::vector<u8> data(prefix.begin(), prefix.end());
+        while (data.size() < length) {
+            const auto part = read(length - data.size());
+            if (part.empty() || part.size() > length - data.size())
+                throw Fault("Invalid native ROM frame length");
+            data.insert(data.end(), part.begin(), part.end());
+        }
+        stream.append(data);
+        return data;
+    };
+    const auto outer = receive(fxlink_header_bytes, initial);
+    if (little(outer, 8) != E98_CHUNK_SIZE)
+        throw Fault("Invalid native ROM frame size");
+    ack();
+    const auto inner = receive(16);
+    constexpr std::array<u8, 16> expected{'E', '9', '8', 'R', 'O', 'M', '1', 0,
+                                         0x80, 0, 0, 0, 0, 0x40, 0, 0};
+    if (!std::ranges::equal(inner, expected))
+        throw Fault("Invalid native ROM capture header");
+    ack();
+    for (std::size_t offset = 0; offset < E98_FLASH_SIZE; offset += E98_CHUNK_SIZE) {
+        receive(E98_CHUNK_SIZE);
+        if (progress)
+            progress(stream.received());
+        ack();
+    }
+    receive(4);
+    auto result = stream.finish();
+    if (progress)
+        progress(stream.received());
+    ack();
+    return result;
 }
 } // namespace emu98

@@ -9,6 +9,7 @@
 #include <vector>
 namespace emu98 {
 class Machine;
+struct RomCapture;
 class SnapshotCodec;
 struct UsbNak : std::exception {
     const char* what() const noexcept override {
@@ -99,7 +100,7 @@ class Protocol7Host {
     std::vector<UsbEntry> list();
     std::uint32_t free_bytes();
     void optimize_storage();
-    // Upload or reuse the bundled add-in, after identifying a supported 4 MiB SH4 GII.
+    // Upload or reuse the bundled add-in, after identifying a supported 4 MiB fx-9860 family device.
     // Never overwrite a different existing file or enter the firmware updater.
     // Returns the non-unique, validated device family ID (not a serial number).
     std::string prepare_rom_dumper(std::span<const std::uint8_t> addin,
@@ -123,7 +124,8 @@ class Protocol7Host {
 class UsbHost final : public Protocol7Host {
   public:
     UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
-    void enumerate();
+    void enumerate(bool start_protocol = true);
+    RomCapture capture_rom_native(const std::function<void(std::size_t)>& progress = {});
     // Read-only Bootcode information exchange. Returns protocol version only;
     // device identifiers and user fields are deliberately not exported.
     std::string recovery_protocol();

@@ -2,6 +2,7 @@
 #include "emu98/usb_rom_capture.hpp"
 #include "emu98/usb.hpp"
 #include "emu98/profile.hpp"
+#include "../../tools/rom-dumper/native_wire.h"
 
 #ifdef EMU98_HOST_USB
 #include <libusb.h>
@@ -157,16 +158,51 @@ class PhysicalP7 final : public Protocol7Host {
     PhysicalP7(Connection& connection, const UsbCaptureStatus& status)
         : connection_(connection), status_(status) {}
     void enable() {
-        check(libusb_control_transfer(connection_.handle, 0x41, 1, 0, 0, nullptr, 0, 1000),
-              "Enable calculator data transfer");
+        enable_interface();
         start();
+    }
+    // Both modes use the original CASIOWIN USB interface. The ordinary P7
+    // initial check is read-only; only the companion returns the ROM header.
+    std::vector<u8> probe() {
+        enable_interface();
+        send(e98_native_probe, 0);
+        auto reply = receive_packet(E98_NATIVE_HEADER_SIZE);
+        if (reply.front() != E98_NATIVE_ACK)
+            return reply;
+        while (reply.size() < E98_NATIVE_PROBE_SIZE) {
+            const auto part = receive_packet(E98_NATIVE_PROBE_SIZE - reply.size());
+            reply.insert(reply.end(), part.begin(), part.end());
+        }
+        auto expected = std::to_array(e98_native_probe);
+        expected[0] = E98_NATIVE_ACK;
+        if (!std::ranges::equal(reply, expected))
+            throw Fault("Unexpected calculator transfer handshake");
+        set_active(true);
+        return {};
+    }
+    RomCapture receive_native(std::span<const u8> initial, UsbCaptureStatus& status) {
+        deadline_ = Clock::now() + 30min;
+        status.total = E98_CAPTURE_SIZE;
+        status.bytes = 0;
+        status.phase = UsbCapturePhase::receiving;
+        return receive_native_rom(initial,
+            [&](std::size_t remaining) { return receive_packet(remaining); },
+            [&] {
+                constexpr std::array<u8, 1> ack{E98_NATIVE_ACK};
+                send(ack, 0);
+            }, [&](std::size_t bytes) { status.bytes = bytes; });
     }
 
   private:
     Connection& connection_;
     const UsbCaptureStatus& status_;
     bool active_ = false;
-    const Clock::time_point deadline_ = Clock::now() + 3min;
+    Clock::time_point deadline_ = Clock::now() + 3min;
+    void enable_interface() {
+        check_transfer();
+        check(libusb_control_transfer(connection_.handle, 0x41, 1, 0, 0, nullptr, 0, 1000),
+              "Enable calculator data transfer");
+    }
     void check_transfer() const {
         if (status_.cancelled)
             throw Fault("USB capture cancelled");
@@ -191,15 +227,21 @@ class PhysicalP7 final : public Protocol7Host {
             throw Fault("Incomplete calculator file transfer");
     }
     std::vector<u8> packet(unsigned) override {
+        return receive_packet(2048);
+    }
+    std::vector<u8> receive_packet(std::size_t limit) {
         std::array<u8, 2048> buffer{};
+        const auto length = (std::min)(limit, buffer.size());
+        if (!length)
+            throw Fault("Invalid USB receive length");
         const auto deadline = (std::min)(deadline_, Clock::now() + 10s);
         while (!status_.cancelled && Clock::now() < deadline) {
             int count = 0;
             const int result = libusb_bulk_transfer(connection_.handle, connection_.in,
-                                                    buffer.data(), int(buffer.size()), &count, 200);
+                                                    buffer.data(), int(length), &count, 200);
             if (result != LIBUSB_ERROR_TIMEOUT)
                 check(result, "Receive calculator file data");
-            if (count < 0 || std::size_t(count) > buffer.size())
+            if (count < 0 || std::size_t(count) > length)
                 throw Fault("Invalid USB transfer length");
             if (count)
                 return {buffer.begin(), buffer.begin() + count};
@@ -231,42 +273,71 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
             throw Fault(status.cancelled ? "USB capture cancelled"
                                          : "Calculator connection timed out");
     };
-    wait(!companion.empty(), nullptr);
+    wait(true, nullptr);
     if (connection.kind == InterfaceKind::data_trans) {
         status.phase = UsbCapturePhase::checking;
         PhysicalP7 host(connection, status);
-        host.enable();
-        status.device_family = host.prepare_rom_dumper(
-            companion,
-            [&](RomDumperStage stage) {
-                status.bytes = 0;
-                status.total = stage == RomDumperStage::checking ? 0 : companion.size();
-                switch (stage) {
-                case RomDumperStage::checking:
-                    status.phase = UsbCapturePhase::checking;
-                    break;
-                case RomDumperStage::installing:
-                    status.phase = UsbCapturePhase::installing;
-                    break;
-                case RomDumperStage::verifying:
-                    status.phase = UsbCapturePhase::verifying;
-                    break;
-                }
-            },
-            [&](std::size_t done, std::size_t total) {
-                status.total = total;
-                status.bytes = done;
-            });
+        const auto initial = host.probe();
+        if (!initial.empty())
+            return host.receive_native(initial, status);
+        if (!companion.empty()) {
+            status.device_family = host.prepare_rom_dumper(
+                companion,
+                [&](RomDumperStage stage) {
+                    status.bytes = 0;
+                    status.total = stage == RomDumperStage::checking ? 0 : companion.size();
+                    switch (stage) {
+                    case RomDumperStage::checking:
+                        status.phase = UsbCapturePhase::checking;
+                        break;
+                    case RomDumperStage::installing:
+                        status.phase = UsbCapturePhase::installing;
+                        break;
+                    case RomDumperStage::verifying:
+                        status.phase = UsbCapturePhase::verifying;
+                        break;
+                    }
+                },
+                [&](std::size_t done, std::size_t total) {
+                    status.total = total;
+                    status.bytes = done;
+                });
+            status.verified_companion.assign(companion.begin(), companion.end());
+        }
         host.end();
         const auto port = connection.port;
         status.bus = port.bus;
         status.ports = port.ports;
-        status.verified_companion.assign(companion.begin(), companion.end());
         connection.close();
         status.total = 0;
         status.bytes = 0;
         status.phase = UsbCapturePhase::launch;
-        wait(false, &port);
+        const auto deadline = Clock::now() + 5min;
+        while (!status.cancelled && Clock::now() < deadline) {
+            if (connect_receiver(context.value, connection, true, &port)) {
+                if (connection.kind == InterfaceKind::capture)
+                    break; // Legacy FF-Bulk companion.
+                PhysicalP7 candidate(connection, status);
+                std::vector<u8> reply;
+                bool native = false;
+                try {
+                    reply = candidate.probe();
+                    native = !reply.empty();
+                    if (!native)
+                        candidate.end(); // Still in ordinary DataTrans mode.
+                } catch (const Fault&) {
+                    // The calculator can disconnect/re-enumerate while launching.
+                    if (status.cancelled)
+                        throw;
+                }
+                if (native)
+                    return candidate.receive_native(reply, status);
+                connection.close();
+            }
+            std::this_thread::sleep_for(250ms);
+        }
+        if (!connection.handle || status.cancelled)
+            throw Fault(status.cancelled ? "USB capture cancelled" : "Dump program connection timed out");
     }
     status.bytes = 0;
     status.total = gii_sh4a.flash_bytes + capture_overhead;

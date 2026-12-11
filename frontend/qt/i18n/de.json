@@ -279,7 +279,7 @@
   "Checking calculator…": "Rechner wird geprüft…",
   "Verifying dump program…": "Dump-Programm wird überprüft…",
   "Installing dump program…": "Dump-Programm wird installiert…",
-  "Open E98Dump from the calculator menu.": "E98Dump im Rechnermenü öffnen.",
+  "Open E98Dump from the calculator menu. Press EXE if prompted.": "E98Dump im Rechnermenü öffnen. Bei Aufforderung EXE drücken.",
   "Add-in: %1 · Version: %2": "Add-in: %1 · Version: %2",
   "All files (*)": "Alle Dateien (*)",
   "Automatic (UTF-8 / GB18030)": "Automatisch (UTF-8 / GB18030)",

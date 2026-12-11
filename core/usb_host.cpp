@@ -1,4 +1,6 @@
 #include "native_storage.hpp"
+#include "emu98/usb_rom_capture.hpp"
+#include "../tools/rom-dumper/native_wire.h"
 #include <algorithm>
 #include <iomanip>
 #include <set>
@@ -191,7 +193,7 @@ void UsbHost::control_write(u8 bm, u8 req, u16 value) {
         run(1'000'000);
     }
 }
-void UsbHost::enumerate() {
+void UsbHost::enumerate(bool start_protocol) {
     if (u_.active_)
         throw Fault("Protocol 7 already active");
     u_.reset_bus();
@@ -236,7 +238,18 @@ void UsbHost::enumerate() {
          (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)))
         throw Fault("unexpected native USB endpoint mapping");
     control_write(0x41, 1, 0);
-    start();
+    if (start_protocol)
+        start();
+}
+RomCapture UsbHost::capture_rom_native(const std::function<void(std::size_t)>& progress) {
+    if (active())
+        throw Fault("End the Protocol 7 session before starting native ROM capture");
+    send(e98_native_probe, 0);
+    return receive_native_rom({}, [&](std::size_t) { return packet(1000); },
+                              [&] {
+                                  constexpr std::array<u8, 1> ack{E98_NATIVE_ACK};
+                                  send(ack, 0);
+                              }, progress);
 }
 void UsbHost::send(std::span<const u8> b, unsigned delay) {
     while (!b.empty()) {
@@ -495,7 +508,8 @@ void Protocol7Host::optimize_storage() {
 std::string Protocol7Host::require_rom_dumper_device() {
     require_active();
     // Protocol 7 device information: hardware ID at 0, flash capacity at 32.
-    // Only SH4 GII device-mode IDs are accepted, never Bootcode or updater IDs.
+    // Check the reported family and physical capacity, not CPU or OS fingerprints.
+    // Ordinary catalog/read/free-space commands must also work before any install.
     send(p7(1, 1));
     auto reply = frame();
     type(reply, 6, 2);
@@ -504,9 +518,12 @@ std::string Protocol7Host::require_rom_dumper_device() {
         throw Fault("Unsupported calculator information");
     const auto id = text(std::span(info).first(8));
     const auto flash = text(std::span(info).subspan(32, 8));
-    if ((id != "Gy362007" && id != "Gy36200F" && id != "Gy363007" && id != "Gy36300F") ||
-        flash != "00004096")
-        throw Fault("ROM acquisition requires a supported SH4 GII calculator in DataTrans mode");
+    const bool family = (id.starts_with("Gy362") || id.starts_with("Gy363")) &&
+                        std::ranges::all_of(std::string_view(id).substr(5), [](char c) {
+                            return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+                        });
+    if (!family || flash != "00004096")
+        throw Fault("ROM acquisition requires a supported 4 MiB calculator in DataTrans mode");
     return id;
 }
 std::string Protocol7Host::prepare_rom_dumper(std::span<const u8> addin,

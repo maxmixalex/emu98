@@ -279,7 +279,7 @@
   "Checking calculator…": "正在检查计算器…",
   "Verifying dump program…": "正在校验导出程序…",
   "Installing dump program…": "正在安装导出程序…",
-  "Open E98Dump from the calculator menu.": "请从计算器主菜单打开 E98Dump。",
+  "Open E98Dump from the calculator menu. Press EXE if prompted.": "请从计算器主菜单打开 E98Dump。若程序提示，请按 EXE。",
   "Add-in: %1 · Version: %2": "插件：%1 · 版本：%2",
   "All files (*)": "所有文件 (*)",
   "Automatic (UTF-8 / GB18030)": "自动（UTF-8 / GB18030）",
