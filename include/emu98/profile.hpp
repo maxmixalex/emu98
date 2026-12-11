@@ -43,7 +43,7 @@ inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0xa0000000,
                                             14'745'600,
                                             CpuArchitecture::sh3,
-                                            "SH7337/SH7355",
+                                            "SH7337",
                                             0x10000,
                                             0x10000,
                                             0x4000,
@@ -51,6 +51,13 @@ inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0,
                                             0,
                                             0x8c};
+inline constexpr MachineProfile fx_sh3_gii_boot = [] {
+    auto profile = fx_sh3_boot;
+    profile.id = "fx-sh3-gii-experimental";
+    profile.soc = "SH7355";
+    profile.port_e_inputs = 0x0c;
+    return profile;
+}();
 inline constexpr MachineProfile fx_sh3_slim_boot = [] {
     auto profile = fx_sh3_boot;
     profile.id = "fx-sh3-slim-experimental";

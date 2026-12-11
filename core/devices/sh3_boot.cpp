@@ -55,6 +55,42 @@ bool sh3_usb_control(u32 address, unsigned width) {
                           address == 0xa4480040 || address == 0xa4480044 || address == 0xa4480048 ||
                           address == 0xa4480060);
 }
+// SH7355 uses a different word-oriented USB register bank, seen in the
+// original 2.00 driver. Keep the disconnected model separate from SH7337.
+// The common offsets match the later Renesas pipe controller; the extended
+// PHY/configuration registers are inferred from the native initialization.
+std::optional<u32> gii_usb_mask(u32 address, unsigned width) {
+    if (address == 0xa4480100 && width == 4)
+        return 0x3eu;
+    if (width != 2)
+        return std::nullopt;
+    switch (address) {
+    case 0xa4480000: // SYSCFG: peripheral only
+        return 0x0491u;
+    case 0xa4480002: // BUSWAIT
+        return 0x000fu;
+    case 0xa4480010:
+    case 0xa4480012:
+        return 0x1000u;
+    case 0xa4480020: // CFIFOSEL
+        return 0x0400u;
+    case 0xa448005c: // DCPCFG
+        return 0x0010u;
+    case 0xa448005e: // DCPMAXP
+        return 0x007fu;
+    case 0xa4480030: // INTENB0
+    case 0xa4480032: // INTENB1
+        return 0xffffu;
+    case 0xa448003c: // SOFCFG
+        return 0x0020u;
+    case 0xa44800c0: // extended configuration, exact known bits
+        return 0x5c00u;
+    case 0xa44800c2:
+        return 0x0081u;
+    default:
+        return std::nullopt;
+    }
+}
 bool boot_latch(u32 address, unsigned width) {
     switch (address) {
     case 0xa44c0000: // external clock configuration
@@ -194,6 +230,16 @@ void Machine::update_sh3_key_irq() {
     }
 }
 std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
+    if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
+        if (gii_usb_mask(address, width))
+            return reg(address);
+        if (width == 2 && address == 0xa4480022)
+            return 0x2000u; // Empty, available CFIFO
+        if (width == 2 && (address == 0xa4480004 || address == 0xa4480040 ||
+                           address == 0xa4480060))
+            return 0; // detached line / no USB bus events
+        return std::nullopt;
+    }
     if ((width == 2 && address == 0xa44c0010) ||
         (width == 4 && (address == 0xa44c0014 || address == 0xa44c0018 ||
                         address == 0xa44c001c)))
@@ -245,6 +291,25 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
     return std::nullopt;
 }
 bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
+    if (width == 2 && address == 0xa4000114) {
+        regs_[address] = value & (profile.id == fx_sh3_gii_boot.id ? 0x0fffu : 0x00ffu);
+        return true;
+    }
+    if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
+        if (auto mask = gii_usb_mask(address, width)) {
+            if (value & ~*mask)
+                throw Fault("unsupported SH7355 offline USB configuration");
+            regs_[address] = value;
+            return true;
+        }
+        if (width == 2 && address == 0xa4480040)
+            return true; // no bus events to acknowledge
+        if (width == 2 && address == 0xa4480060 && !(value & ~0x100u))
+            return true; // DCP NAK, optional SQCLR
+        if (width == 2 && address == 0xa4480022 && value == 0x4000)
+            return true; // clear the already empty FIFO
+        return false;
+    }
     if (width == 4 && (address == 0xa44c0014 || address == 0xa44c0018)) {
         regs_[address] = value;
         return true;

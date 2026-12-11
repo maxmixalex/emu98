@@ -212,6 +212,42 @@ void synthetic() {
                 slim_fork.machine().read(0xa4000120, 1) == 0xbf,
             "Slim profile and held key survive snapshot");
 
+    // SH7355 USB and board identification are independent of the classic byte bank.
+    auto gii_rom = rom;
+    std::copy_n("Gy362000\0\0\0\0RENESAS SH735501", 28, gii_rom.begin() + 0x8200);
+    require(identify_rom(gii_rom).profile_id == fx_sh3_gii_boot.id, "SH7355 boot candidate");
+    std::copy_n("Gy362000\0\0\0\0RENESAS SH733701", 28, gii_rom.begin() + 0x8300);
+    require(identify_rom(gii_rom).profile_id == fx_sh3_boot.id, "Ambiguous processor hint");
+    Session gii(std::make_unique<Machine>(rom, true, std::nullopt, fx_sh3_gii_boot.id));
+    auto& g = gii.machine();
+    g.write(0xa4000108, 2, 0xaaaa);
+    require(g.read(0xa4000128, 1) == 0x0c, "SH7355 board straps");
+    g.write(0xa4000114, 2, 0xffff);
+    m.write(0xa4000114, 2, 0xffff);
+    require(g.read(0xa4000114, 2) == 0xfff && m.read(0xa4000114, 2) == 0xff,
+            "SH7355 and SH7337 port L writable masks");
+    g.write(0xa4480000, 2, 0x401);
+    g.write(0xa4480100, 4, 0x28);
+    g.write(0xa4480022, 2, 0x4000);
+    g.write(0xa4480060, 2, 0x100);
+    g.write(0xa4480040, 2, 0);
+    require(g.read(0xa4480022, 2) == 0x2000 && g.read(0xa4480040, 2) == 0 &&
+                g.read(0xa4480004, 2) == 0 && g.read(0xa4480060, 2) == 0,
+            "SH7355 offline USB status");
+    auto gii_fork = gii.fork();
+    gii_fork.machine().write(0xa4480100, 4, 4);
+    require(gii_fork.machine().profile.id == fx_sh3_gii_boot.id &&
+                gii_fork.machine().read(0xa4480000, 2) == 0x401 &&
+                gii_fork.machine().read(0xa4480100, 4) == 4 && g.read(0xa4480100, 4) == 0x28,
+            "SH7355 USB register snapshot isolation");
+    rejects([&] { g.write(0xa4480000, 2, 0x40); }); // host mode
+    rejects([&] { g.write(0xa4480100, 4, 1); });
+    rejects([&] { g.write(0xa4480000, 1, 0); });
+    rejects([&] { g.write(0xa4480060, 2, 1); }); // active endpoint
+    rejects([&] { g.write(0xa4480014, 2, 0x1234); }); // FIFO data
+    rejects([&] { g.write(0xa4480022, 2, 0x8000); });
+    require(g.read(0xa4480000, 2) == 0x401, "Rejected USB mode preserves register");
+
     // BCD operates on eight decimal digits and latches the carry/borrow.
     m.write(0xa44c0014, 4, 0x99999999);
     m.write(0xa44c0018, 4, 1);
@@ -264,7 +300,7 @@ void synthetic() {
     std::cout << "SH3 synthetic reset/peripheral/independent snapshot checks passed\n";
 }
 void probe(const char* path, const char* name, std::string_view digest,
-           const MachineProfile& profile, bool classic_usb) {
+           const MachineProfile& profile) {
     constexpr std::size_t archive_size = 0x250000;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file) && file.tellg() == std::streamoff(archive_size), "Expected archive prefix");
@@ -281,58 +317,86 @@ void probe(const char* path, const char* name, std::string_view digest,
         expected = (expected << 8) | image[i];
     require(sum == expected, "Original OS checksum");
     image.resize(fx_sh3_boot.flash_bytes, 0xff);
-    require(identify_rom(image).profile_id == fx_sh3_boot.id, "Original SH3 reset layout");
+    const bool gii = profile.id == fx_sh3_gii_boot.id;
+    require(identify_rom(image).profile_id == (gii ? fx_sh3_gii_boot.id : fx_sh3_boot.id),
+            "Original SH3 reset layout and processor candidate");
     rejects([&] { Machine wrong(image); });
-    Machine m(image, true, std::nullopt, profile.id);
+    Session session(std::make_unique<Machine>(image, true, std::nullopt, profile.id));
+    auto& m = session.machine();
     require(m.cpu.pc == fx_sh3_boot.reset_pc, "Original reset entry");
-    if (classic_usb) {
-        m.run(25'000'000);
-        require(sha256(m.visible_lcd()) ==
-                    "923ff0a6c2da55fbae27d1b5d7f4f78c293a0d1dd950b676e888f68e6dea46b0",
-                "Original storage initialization dialog");
-        // The archive lacks user storage. Initialize only this disposable instance.
-        // All operations below are native key events; no guest PC or code patches.
-        auto press = [&](std::string_view key) {
-            m.key(key);
-            m.run(15'000'000);
-        };
-        press("F6");
-        press("EXE");
-        require(sha256(m.visible_lcd()) ==
-                    "6357177f8bee8b990533d745780e7e3c25a7427670b6d0a3f8a6658a7ba7157e",
-                "Original storage-cleared dialog");
-        press("MENU");
-        require(sha256(m.visible_lcd()) ==
-                    "e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665",
-                "Original MAIN MENU LCD");
-        for (auto key : {"EXE", "2", "+", "3", "EXE"})
-            press(key);
-        require(sha256(m.visible_lcd()) ==
-                    "a13de1945f85423a67fe8cf9e9a53de2380ebacdd0044629740d3040222d4aac",
-                "Original RUN-MAT displays 2+3=5");
-        require(m.cpu.cycles == 145'000'000 && m.lcd_display_enabled() &&
-                    m.unknown_mmio().empty(),
-                "Original SH3 calculation completed without unknown MMIO");
-    } else {
-        bool blocked = false;
-        try {
-            m.run(20'000'000);
-        } catch (const Fault& fault) {
-            blocked = std::string_view(fault.what()) == "unimplemented SH3 MMIO write: a4480000";
-        }
-        require(blocked && m.cpu.pc == 0x80068af6 && !m.cpu.sleeping &&
-                    m.cpu.cycles < 5'400'000,
-                "Original GII reaches scoped wide USB initialization blocker");
-    }
-    require(m.cpu.cycles > 5'300'000 && m.cpu.exceptions == 0 && m.cpu.illegal == 0 &&
-                m.lcd_writes >= 2640,
-            "Original OS executes without CPU exceptions or illegal instructions");
+    m.run(25'000'000);
+    require(sha256(m.visible_lcd()) ==
+                "923ff0a6c2da55fbae27d1b5d7f4f78c293a0d1dd950b676e888f68e6dea46b0",
+            "Original storage initialization dialog");
+    // Initialize only the disposable archive instance. All actions are native key events.
+    auto press = [&](std::string_view key) {
+        m.key(key);
+        m.run(15'000'000);
+    };
+    press("F6");
+    press("EXE");
+    require(sha256(m.visible_lcd()) ==
+                "6357177f8bee8b990533d745780e7e3c25a7427670b6d0a3f8a6658a7ba7157e",
+            "Original storage-cleared dialog");
+    press("MENU");
+    require(sha256(m.visible_lcd()) ==
+                "e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665",
+            "Original MAIN MENU LCD");
+    for (auto key : {"EXE", "2", "+", "3", "EXE"})
+        press(key);
+    require(sha256(m.visible_lcd()) ==
+                (gii ? "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422"
+                     : "a13de1945f85423a67fe8cf9e9a53de2380ebacdd0044629740d3040222d4aac"),
+            "Original RUN-MAT displays 2+3=5");
+    for (auto key : {"6", "*", "7", "EXE"})
+        press(key);
+    require(sha256(m.visible_lcd()) ==
+                (gii ? "f5f6698e39382779253c6ea5f03f4a539c9a697fdc7c4119609fc74b2c45a5fa"
+                     : "1f0f5d1585d53079b2b77d6932a5b58a24767a914eedc8a4b683b51733f6e34b"),
+            "Original RUN-MAT displays 6*7=42");
+    for (auto key : {"8", "/", "2", "EXE"})
+        press(key);
+    require(sha256(m.visible_lcd()) ==
+                (gii ? "a44b97429194a0087aa3f9f3379b213c13b780b6c5720f9d7e9a9336e4bde0ef"
+                     : "fb1df14044d17bbee78f1651ece38f1e8a56a7a6fed9a807ce3cbe8e3a818fe9"),
+            "Original RUN-MAT displays 8/2=4");
+    press("SHIFT");
+    press("AC/ON");
+    require(!m.lcd_display_enabled() && m.cpu.sleeping &&
+                sha256(m.visible_lcd()) ==
+                    "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+            "Original OFF blanks LCD and enters sleep");
+    auto off = session.fork();
+    const auto before = off.machine().cpu.cycles - off.machine().cpu.idle;
+    off.run(profile.model_ips * 2);
+    require(!off.machine().lcd_display_enabled() && off.machine().cpu.sleeping &&
+                off.machine().cpu.cycles - off.machine().cpu.idle == before,
+            "OFF snapshot remains asleep without executing guest instructions");
+    std::cout << name << " OFF executed delta="
+              << off.machine().cpu.cycles - off.machine().cpu.idle - before << '\n';
+    off.machine().key("2");
+    off.run(profile.model_ips);
+    require(!off.machine().lcd_display_enabled() && off.machine().cpu.sleeping &&
+                m.cpu.cycles == 295'000'000,
+            "Ordinary key does not resume OFF; fork independent");
+    off.machine().key("AC/ON");
+    off.run(15'000'000);
+    require(off.machine().lcd_display_enabled() && !m.lcd_display_enabled() &&
+                off.machine().unknown_mmio().empty() && off.machine().cpu.exceptions == 0 &&
+                off.machine().cpu.illegal == 0 && std::ranges::equal(image, off.machine().flash_image()),
+            "Original AC/ON resumes independent OFF snapshot");
+    press("AC/ON");
+    require(m.cpu.cycles == 310'000'000 && m.lcd_display_enabled() &&
+                sha256(m.visible_lcd()) ==
+                    (gii ? "cf74700ea74c676ab504dc10271b580217e7863322e61fd2d358bc1ed69fc029"
+                         : "fb1df14044d17bbee78f1651ece38f1e8a56a7a6fed9a807ce3cbe8e3a818fe9"),
+            "Original AC/ON resumes RUN-MAT with calculation history");
+    require(m.cpu.exceptions == 0 && m.cpu.illegal == 0 && m.unknown_mmio().empty(),
+            "Original native session without CPU errors or unknown MMIO");
     require(std::ranges::equal(image, m.flash_image()), "Original flash unchanged");
-    std::cout << name << " reset -> OS -> LCD, pc=0x" << std::hex << m.cpu.pc << std::dec
-              << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
-              << " irq=" << m.cpu.interrupts
-              << (classic_usb ? " MAIN MENU / RUN-MAT 2+3=5 verified\n"
-                              : " USB initialization blocker; no menu yet\n");
+    std::cout << name << " reset -> MAIN MENU -> RUN-MAT -> OFF/ON, pc=0x" << std::hex
+              << m.cpu.pc << std::dec << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
+              << " irq=" << m.cpu.interrupts << " verified 5, 42, 4 and retained history\n";
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -341,11 +405,11 @@ int main(int argc, char** argv) {
             synthetic();
         } else if (argc == 4) {
             probe(argv[1], "fx-9860G",
-                  "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", fx_sh3_boot, true);
+                  "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", fx_sh3_boot);
             probe(argv[2], "fx-9860GII",
-                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", fx_sh3_boot, false);
+                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", fx_sh3_gii_boot);
             probe(argv[3], "fx-9860G Slim",
-                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", fx_sh3_slim_boot, true);
+                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", fx_sh3_slim_boot);
         } else
             throw Fault("Pass zero or three local SH3 archive prefixes");
     } catch (const std::exception& e) {

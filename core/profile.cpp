@@ -5,7 +5,7 @@
 
 namespace emu98 {
 namespace {
-constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_slim_boot};
+constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -144,6 +144,17 @@ RomIdentity identify_rom(std::span<const u8> image) {
         result.reference_os = result.os_sha256 == os_digest;
         result.boot_hardware_id = hardware_id(image.first(profile.boot_bytes));
         result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, os_bytes));
+        if (profile.architecture == CpuArchitecture::sh3 && !result.boot_hardware_id.empty()) {
+            // Processor hints are meaningful only after the SH3 reset-layout check.
+            // SH4A images can contain the same legacy processor string.
+            const std::string_view boot(reinterpret_cast<const char*>(image.data()),
+                                        profile.boot_bytes);
+            std::string record = result.boot_hardware_id;
+            record.append("\0\0\0\0RENESAS SH", 14);
+            if (boot.find(record + "735501") != std::string_view::npos &&
+                boot.find(record + "733701") == std::string_view::npos)
+                result.profile_id = fx_sh3_gii_boot.id;
+        }
         result.boot_date = boot_date(image);
         result.region = board_region(image);
         result.board = identify_board(image);

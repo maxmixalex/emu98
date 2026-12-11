@@ -25,8 +25,9 @@ int main() {
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
         std::copy(code.begin(), code.end(), rom.begin());
-        require(machine_profiles().size() == 3 && find_profile(gii_sh4a.id).soc == "SH7305" &&
-                    find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80,
+        require(machine_profiles().size() == 4 && find_profile(gii_sh4a.id).soc == "SH7305" &&
+                    find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80 &&
+                    find_profile(fx_sh3_gii_boot.id).soc == "SH7355",
                 "Canonical profile registry");
         const auto identity = identify_rom(rom);
         require(identity.profile_id == gii_sh4a.id && !identity.exact_reference &&
@@ -51,7 +52,7 @@ int main() {
         put(0x300000, std::string_view("Gy363006\0\0\0\0RENESAS SH735501", 28));
         auto metadata = identify_rom(model_rom);
         require(metadata.boot_hardware_id == "Gy363000" && metadata.os_hardware_id == "Gy362007" &&
-                    metadata.boot_date == "2011.0525.1010" &&
+                    metadata.boot_date == "2011.0525.1010" && metadata.profile_id == gii_sh4a.id &&
                     metadata.region == RomRegion::france && !metadata.known_firmware(),
                 "Structured model records, immutable region, and no admission changes");
         put(0x18100, std::string_view("Gy363007\0\0\0\0RENESAS SH735501", 28));

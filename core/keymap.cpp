@@ -53,7 +53,8 @@ u8 physical_key_code(std::string_view profile_id, u8 code) {
 std::span<const KeyBinding> key_bindings(std::string_view profile_id) {
     if (profile_id == fx_sh3_slim_boot.id)
         return slim_bindings;
-    if (profile_id != gii_sh4a.id && profile_id != fx_sh3_boot.id)
+    if (profile_id != gii_sh4a.id && profile_id != fx_sh3_boot.id &&
+        profile_id != fx_sh3_gii_boot.id)
         throw Fault("Unsupported keyboard profile");
     return bindings;
 }

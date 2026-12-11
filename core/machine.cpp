@@ -49,7 +49,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
       strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
-                    "(SH3 boot research requires --model fx-sh3-boot-experimental)");
+                    "(use --profiles to list experimental SH3 models)");
     if (nor)
         timed_nor_.emplace(std::move(*nor));
     serial_ = std::make_unique<Scif>(profile.model_ips);

@@ -1,12 +1,14 @@
 # Experimental SH3 reset and boot research
 
 This is an explicitly selected, incomplete machine model, not full SH3 support.
-Use `--model fx-sh3-boot-experimental` for the classic board (also the
-existing SH7355 research entry), or `--model fx-sh3-slim-experimental` for Slim.
+Use `--model fx-sh3-boot-experimental` for the SH7337 classic board,
+`--model fx-sh3-gii-experimental` for SH7355 GII, or
+`--model fx-sh3-slim-experimental` for Slim.
 The desktop still admits the qualified SH7305 machine only. SH3 firmware
 cannot silently run as SH4A. The ROM layout detector identifies an SH3
-candidate, not the exact board: classic and Slim share boot identifiers.
-Select the Slim profile explicitly; do not infer the board from a filename.
+candidate and uses an unambiguous SH735501 boot record as a GII hint.
+Classic and Slim share boot identifiers: select Slim explicitly. Never infer
+the physical board or compatibility from a filename or legacy CPU string alone.
 
 The model shares the integer SuperH executor, but selects a different reset
 memory map (including internal RAM at 0xa5600000), RTC register mapping,
@@ -26,6 +28,8 @@ invalid tags only. The following OS-stage peripherals are now modeled:
 - SH7337 USB byte-register initialization in the disconnected state. Empty
   FIFO status is read-only, configuration survives snapshots, and unsupported
   endpoint activity/active FIFO-empty IRQs and wide accesses remain faults.
+- Separate SH7355 word-oriented disconnected USB configuration, including
+  the original PHY clock/reset sequence and control-endpoint idle state.
 
 Register locations and interrupt fields were cross-checked against public
 SH7337/SH7355 reverse-engineering notes and gint's SH3 interrupt mappings:
@@ -43,7 +47,7 @@ Clock ratios, ADC voltage, conversion duration, reset defaults and interrupt
 wake rules are provisional. The SD/SCIF/USB implementations admit only absent/disconnected states, not
 actual data transfers. The keyboard model uses ideal pulled-up inputs and profile-specific named-key
 layouts; electrical ghosting and full standby clock gating are not qualified. Active SH3 MMU,
-watchdog reset/interrupt, SH7355 wide USB accesses, attached USB/serial/SD and
+watchdog reset/interrupt, attached USB/serial/SD and
 storage transfers remain unsupported. No unknown-register
 catch-all, guest PC jump, bootcode modification or forced display is used.
 
@@ -160,3 +164,49 @@ claiming complete compatibility. Desktop admission, full application
 coverage, native storage persistence, link/USB/SD and full standby/calendar
 qualification remain pending. The earlier OS-stage checkpoints above are
 historical, not the current native test assertions.
+
+
+## SH7355 native boot and three-board power-cycle regression (2026-12-11)
+
+The GII 2.00 driver configures a word-oriented USB bank at 0xa4480000,
+including a 32-bit PHY register at 0xa4480100. The classic/Slim USB byte
+bank is not interchangeable with it. The SH7355 implementation admits only
+observed configuration bits and idle status: detached line, empty CFIFO,
+control endpoint NAK and no bus events. No attachment, endpoint transfer,
+FIFO data or host mode is implemented; unknown accesses fail in strict MMIO.
+The extended register semantics are provisional, derived from original
+firmware traces rather than a complete SH7355 manual. Port L control
+readback also now distinguishes the 0x00ff and 0x0fff writable masks.
+
+The original GII boot check at 0x8003cd0e requires PE7 low, unlike the
+classic SH7337 board. Model its independent input strap (0x0c), leaving
+output pins under software control. Do not modify Bootcode, OS or checksums,
+force the LCD, or bypass OSUpdate. Existing SH7337 profile IDs retain their
+behavior; GII has its own profile ID, which survives snapshots. A validated,
+unambiguous SH735501 boot record is a GII *candidate* hint only after SH3 reset
+layout detection. SH4A firmware can contain the same legacy string.
+
+All three exact 2.00 archive prefixes now run the same native regression:
+25M initial cycles, then 15M after each key event. The original initialization
+and MAIN MENU LCD hashes remain the same; RUN-MAT now checks `2+3=5`,
+`6*7=42`, `8/2=4`, then SHIFT AC/ON (OFF) and AC/ON. GII's cursor timing
+produces distinct deterministic LCD hashes. Verify the entire 4 MiB flash
+stays byte-identical, with strict MMIO and no CPU exceptions/illegal opcodes.
+A snapshot fork at OFF remains asleep and executes zero guest instructions
+over two nominal seconds. A digit cannot resume the OFF context; AC/ON
+wakes the fork independently. The original context also resumes with the
+calculation history retained.
+
+| Model | Cycles | LCD writes | IRQs | Native result |
+|---|---:|---:|---:|---|
+| fx-9860G | 310,000,000 | 52,516 | 134 | MAIN MENU / 5, 42, 4 / OFF-ON |
+| fx-9860GII SH3 | 310,000,000 | 55,778 | 174 | MAIN MENU / 5, 42, 4 / OFF-ON |
+| fx-9860G Slim | 310,000,000 | 52,516 | 134 | MAIN MENU / 5, 42, 4 / OFF-ON |
+
+The previous SH7355 USB blocker is superseded for this tested archive and
+configuration only. Synthetic tests additionally cover the independent
+register bank, access-width rejection, masks, detached status, host-mode
+and FIFO rejection, model detection conflicts, and snapshot isolation.
+Full USB and SD data paths, persistent storage, other OS builds, additional
+applications/Add-ins, cycle-accurate clocks and Qt desktop admission remain
+unqualified. The source archive contains no original firmware binaries.
