@@ -149,6 +149,32 @@ void SdController::read_media(u64 offset, std::span<u8> out) const {
         throw Fault("SD media read outside capacity");
     std::copy_n(image_.begin() + std::size_t(offset), out.size(), out.begin());
 }
+void SdController::apply_media_changes(const SdSectorChanges& changes) {
+    if (!present() || !writable_ || busy() || file_write_blocked_)
+        throw Fault("SD editing requires an idle, writable card");
+    if (changes.empty())
+        return;
+    for (const auto& [lba, sector] : changes) {
+        (void)sector;
+        if (lba >= capacity() / 512)
+            throw Fault("SD edit outside media capacity");
+    }
+    if (file_) {
+        file_->apply_sector_changes(changes);
+    } else if (sparse_) {
+        auto staged = *sparse_;
+        for (const auto& [lba, sector] : changes)
+            if (!staged.write(lba * 512, sector))
+                throw Fault("SD copy-backed media exhausted its resident storage");
+        sparse_ = std::move(staged);
+    } else {
+        // Bounds and resources have been checked before this non-throwing copy.
+        for (const auto& [lba, sector] : changes)
+            std::copy(sector.begin(), sector.end(), image_.begin() + std::size_t(lba * 512));
+    }
+    modified_ = true;
+    cached_sector_.reset();
+}
 void SdController::clear_transfer() {
     source_ = TransferSource::none;
     fifo_offset_ = 0;

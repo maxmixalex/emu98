@@ -58,6 +58,8 @@ class SdController {
     }
     std::string media_digest() const;
     void read_media(std::uint64_t offset, std::span<std::uint8_t> out) const;
+    // Host-side filesystem edits on an idle, writable controller.
+    void apply_media_changes(const SdSectorChanges& changes);
     std::uint64_t sectors_read() const {
         return sectors_read_;
     }

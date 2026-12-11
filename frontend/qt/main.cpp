@@ -37,6 +37,8 @@
 #include <QDockWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QInputDialog>
+#include <QElapsedTimer>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -872,14 +874,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
         const auto export_to_path = [&] {
-            QTimer::singleShot(0, [&] {
+            QTimer picker_timer;
+            QObject::connect(&picker_timer, &QTimer::timeout, &events, [&] {
                 if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
                     picker->selectFile(output);
                     static_cast<QDialog*>(picker)->accept();
                 } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
                     dialog->reject();
             });
+            picker_timer.start(5);
             export_button->click();
+            picker_timer.stop();
             QTimer finish;
             QObject::connect(&finish, &QTimer::timeout, &events, [&] {
                 if (refresh->isEnabled())
@@ -904,6 +909,135 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "SD export never overwrites existing destination");
         exported.close();
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
+        // A second, writable card tests the real SD edit actions independently
+        // from the read-only fixture and the unavailable synthetic internal filesystem.
+        {
+            std::vector<u8> edit_rom(gii_sh4a.flash_bytes, 0xff);
+            std::copy_n("CASIOWIN", 8, edit_rom.begin() + 0x10000);
+            edit_rom[0] = 0xaf;
+            edit_rom[1] = 0xfe;
+            edit_rom[2] = 0;
+            edit_rom[3] = 9;
+            auto editable_machine = std::make_unique<Machine>(edit_rom);
+            editable_machine->configure_sd(make_sd_image(16u * 1024 * 1024), true);
+            CalculatorWindow editable_window(std::move(editable_machine), {}, true);
+            editable_window.show();
+            editable_window.set_running(false);
+            const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+            auto* edit_dock =
+                editable_window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
+            auto* edit_tree = edit_dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+            auto* edit_refresh =
+                edit_dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+            auto* edit_import =
+                edit_dock->findChild<QPushButton*>(QStringLiteral("storage-import"));
+            auto* edit_rename = edit_dock->findChild<QAction*>(QStringLiteral("storage-rename"));
+            auto* edit_delete = edit_dock->findChild<QAction*>(QStringLiteral("storage-delete"));
+            auto wait_edit = [&] {
+                QEventLoop loop;
+                QTimer watch;
+                QObject::connect(&watch, &QTimer::timeout, &loop, [&] {
+                    if (edit_refresh->isEnabled())
+                        loop.quit();
+                });
+                watch.start(10);
+                QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+                if (!edit_refresh->isEnabled())
+                    loop.exec();
+                require(edit_refresh->isEnabled(), "Writable SD operation completed");
+            };
+            editable_window.findChild<QAction*>(QStringLiteral("storage-action"))->trigger();
+            wait_edit();
+            auto root_sd = [&]() {
+                for (int i = 0; i < edit_tree->topLevelItemCount(); ++i)
+                    if (edit_tree->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("@sd"))
+                        return edit_tree->topLevelItem(i);
+                return static_cast<QTreeWidgetItem*>(nullptr);
+            };
+            auto* sd_root = root_sd();
+            require(sd_root && sd_root->childCount() == 0, "Empty writable SD root");
+            sd_root->setSelected(true);
+            require(edit_import->isEnabled() && !edit_delete->isEnabled(),
+                    "Writable SD root actions");
+            const auto input_path = sd_output.filePath(QStringLiteral("EDIT.TXT"));
+            QFile input_file(input_path);
+            require(input_file.open(QIODevice::WriteOnly) && input_file.write("EDIT", 4) == 4,
+                    "Writable SD source fixture");
+            input_file.close();
+            QTimer dialogs;
+            QElapsedTimer dialog_deadline;
+            bool dialog_timeout = false;
+            dialogs.setInterval(15);
+            QObject::connect(&dialogs, &QTimer::timeout, &editable_window, [&] {
+                auto* active = QApplication::activeModalWidget();
+                if (dialog_deadline.elapsed() > 5000) {
+                    dialog_timeout = true;
+                    if (auto* dialog = qobject_cast<QDialog*>(active))
+                        dialog->reject();
+                    return;
+                }
+                if (auto* picker = qobject_cast<QFileDialog*>(active)) {
+                    // ExistingFiles uses asynchronous directory enumeration. Enter
+                    // the full filename rather than repeatedly resetting selection.
+                    if (auto* edit =
+                            picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) {
+                        if (edit->text() != input_path)
+                            edit->setText(input_path);
+                        static_cast<QDialog*>(picker)->accept();
+                    }
+                } else if (auto* prompt =
+                               qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                    prompt->setTextValue(QStringLiteral("Renamed file.txt"));
+                    prompt->accept();
+                } else if (auto* message =
+                               qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    if (auto* yes = message->button(QMessageBox::Yes))
+                        yes->click();
+                    else
+                        message->reject();
+                }
+            });
+            const auto run_dialog_action = [&](auto action) {
+                dialog_timeout = false;
+                dialog_deadline.restart();
+                dialogs.start();
+                action();
+                dialogs.stop();
+                require(!dialog_timeout, "SD edit modal did not accept the fixture");
+                wait_edit();
+            };
+            run_dialog_action([&] { edit_import->click(); });
+            sd_root = root_sd();
+            require(sd_root && sd_root->childCount() == 1 &&
+                        sd_root->child(0)->text(0) == QStringLiteral("EDIT.TXT"),
+                    "Qt writable SD import");
+            edit_tree->clearSelection();
+            sd_root->child(0)->setSelected(true);
+            require(edit_rename->isEnabled() && edit_delete->isEnabled(),
+                    "Writable SD rename/delete actions");
+            run_dialog_action([&] { edit_rename->trigger(); });
+            sd_root = root_sd();
+            require(sd_root && sd_root->childCount() == 1 &&
+                        sd_root->child(0)->text(0) == QStringLiteral("Renamed file.txt"),
+                    "Qt writable SD rename");
+            editable_window.test_machine([](Machine& m) {
+                const std::array<std::u16string, 1> guest{u"Renamed file.txt"};
+                std::vector<u8> bytes;
+                stream_sd_file(*m.sd(), guest, 4, [&](std::span<const u8> chunk) {
+                    bytes.insert(bytes.end(), chunk.begin(), chunk.end());
+                });
+                require(bytes == std::vector<u8>({'E', 'D', 'I', 'T'}), "Qt renamed SD payload");
+            });
+            edit_tree->clearSelection();
+            sd_root->child(0)->setSelected(true);
+            run_dialog_action([&] { edit_delete->trigger(); });
+            sd_root = root_sd();
+            require(sd_root && sd_root->childCount() == 0, "Qt writable SD delete");
+            QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+            editable_window.close();
+        }
         tree->clearSelection();
         // Exercise local filtering with fixture items, not a forged guest catalog.
         auto* root = new QTreeWidgetItem(tree, {QStringLiteral("Storage")});

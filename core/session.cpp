@@ -135,6 +135,20 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     prepare_usb(*next);
     machine_ = std::move(next);
 }
+void Session::edit_sd(std::span<const SdEditRequest> requests,
+                      const std::function<bool()>& cancelled) {
+    const auto& current = machine();
+    if (!current.sd() || !current.sd()->present() || !current.sd()->writable() ||
+        current.sd()->busy() || current.serial_attached() ||
+        (current.usb() && current.usb()->attached()))
+        throw Fault("SD editing requires idle writable media and disconnected links");
+    if (requests.empty())
+        return;
+    auto next = machine().cold_restart();
+    prepare_usb(*next);
+    edit_sd_files(*next->sd_, requests, cancelled);
+    machine_ = std::move(next);
+}
 std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);
 }

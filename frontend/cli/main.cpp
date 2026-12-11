@@ -42,6 +42,66 @@ StorageFile storage_file(const std::string& path, std::size_t max_size = 128 * 1
         throw Fault("import read failed");
     return entry;
 }
+// Guest FAT paths use forward-slash-separated UTF-8 components, not host paths.
+std::vector<std::u16string> sd_path(std::string_view input) {
+    if (input.starts_with('/'))
+        input.remove_prefix(1);
+    std::vector<std::u16string> result;
+    while (!input.empty()) {
+        const auto split = input.find('/');
+        const auto part = input.substr(0, split);
+        if (part.empty())
+            throw Fault("Invalid empty SD path component");
+        result.push_back(
+            std::filesystem::path(std::u8string(part.begin(), part.end())).u16string());
+        if (split == std::string_view::npos)
+            break;
+        input.remove_prefix(split + 1);
+        if (input.empty())
+            throw Fault("Invalid trailing SD path separator");
+    }
+    if (result.empty())
+        throw Fault("SD file path required");
+    return result;
+}
+void offline_sd_edit(int argc, char** argv) {
+    if (argc < 5)
+        throw Fault("usage: --sd-edit IMAGE import HOST GUEST | mkdir GUEST | rename GUEST NAME | "
+                    "delete GUEST");
+    const std::string_view op = argv[3];
+    SdEditRequest request{};
+    if (op == "import" && argc == 6) {
+        request.edit = SdEdit::import_file;
+        request.path = sd_path(argv[5]);
+        std::ifstream input(argv[4], std::ios::binary | std::ios::ate);
+        if (!input || input.tellg() < 0 || u64(input.tellg()) > std::numeric_limits<u32>::max())
+            throw Fault("SD source file unavailable or larger than FAT maximum file size");
+        request.bytes.resize(std::size_t(input.tellg()));
+        input.seekg(0);
+        if (!input.read(reinterpret_cast<char*>(request.bytes.data()),
+                        std::streamsize(request.bytes.size())) ||
+            input.peek() != std::char_traits<char>::eof())
+            throw Fault("SD source file read failed or changed");
+    } else if (op == "mkdir" && argc == 5) {
+        request.edit = SdEdit::create_directory;
+        request.path = sd_path(argv[4]);
+    } else if (op == "delete" && argc == 5) {
+        request.edit = SdEdit::remove;
+        request.path = sd_path(argv[4]);
+    } else if (op == "rename" && argc == 6) {
+        request.edit = SdEdit::rename;
+        request.path = sd_path(argv[4]);
+        auto name = sd_path(argv[5]);
+        if (name.size() != 1 || std::string_view(argv[5]).starts_with('/'))
+            throw Fault("Rename expects a single new filename");
+        request.new_name = std::move(name.front());
+    } else {
+        throw Fault("Invalid offline SD edit arguments");
+    }
+    SdController card(FileSdImage::open(argv[2], true));
+    edit_sd_files(card, std::span(&request, 1));
+    std::cout << "{\"ok\":true}\n";
+}
 // Exclusive creation is enforced by the file-open mode, not a racy exists check.
 void output(const std::string& path, std::span<const u8> data, bool pbm = false) {
     std::FILE* file = nullptr;
@@ -693,6 +753,10 @@ int main(int argc, char** argv) {
             std::cout << "}}\n";
             return 0;
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "--sd-edit") {
+            offline_sd_edit(argc, argv);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
             return 0;
@@ -728,6 +792,8 @@ int main(int argc, char** argv) {
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
+                   "Offline SD files: --sd-edit IMAGE import HOST GUEST | mkdir GUEST | rename "
+                   "GUEST NAME | delete GUEST\n"
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"

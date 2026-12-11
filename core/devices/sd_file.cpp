@@ -6,6 +6,7 @@
 #include <string_view>
 #include <cstdio>
 #include <limits>
+#include <exception>
 #include <random>
 #include <vector>
 #include <sys/stat.h>
@@ -74,12 +75,12 @@ struct FileStamp {
 };
 FileStamp file_stamp(std::FILE* file) {
 #ifdef _WIN32
-    struct _stat64 info {};
+    struct _stat64 info{};
     if (_fstat64(_fileno(file), &info) || (info.st_mode & _S_IFMT) != _S_IFREG || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
     return {u64(info.st_size), info.st_mtime, 0, info.st_ctime, 0};
 #else
-    struct stat info {};
+    struct stat info{};
     if (fstat(fileno(file), &info) || !S_ISREG(info.st_mode) || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
 #ifdef __APPLE__
@@ -185,7 +186,7 @@ File open_locked(const std::filesystem::path& path, bool writable) {
     // Nonblocking open avoids getting stuck on a named pipe. Reject devices.
     const int fd = ::open(path.c_str(), (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NONBLOCK);
     if (fd >= 0) {
-        struct stat info {};
+        struct stat info{};
         if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && flock(fd, LOCK_EX | LOCK_NB) == 0)
             raw = fdopen(fd, writable ? "r+b" : "rb");
         if (!raw)
@@ -452,6 +453,62 @@ void FileSdImage::write(u64 offset, std::span<const u8> bytes) {
     impl_->hashes[std::size_t(offset / chunk_size)].clear();
     write_exact(impl_->file.get(), offset, bytes);
     impl_->stamp = file_stamp(impl_->file.get());
+}
+void FileSdImage::apply_sector_changes(const SdSectorChanges& changes) {
+    if (!writable())
+        throw Fault("SD image is read-only");
+    impl_->verify();
+    SdSectorChanges before;
+    for (const auto& [lba, sector] : changes) {
+        if (lba >= size() / 512)
+            throw Fault("SD edit outside media capacity");
+        SdSector old{};
+        read(lba * 512, old);
+        if (old != sector)
+            before.emplace(lba, old);
+    }
+    if (before.empty())
+        return;
+    auto* file = impl_->file.get();
+    // The exclusive handle stays open; invalidate hashes before the first write.
+    for (const auto& [lba, sector] : before) {
+        (void)sector;
+        impl_->hashes[std::size_t(lba * 512 / chunk_size)].clear();
+    }
+    auto last = before.begin();
+    try {
+        for (auto it = before.begin(); it != before.end(); ++it) {
+            last = std::next(it); // include a potentially partial failing sector
+            write_exact(file, it->first * 512, changes.at(it->first));
+        }
+        sync_file(file);
+        for (const auto& [lba, sector] : before) {
+            (void)sector;
+            SdSector verify{};
+            read_exact(file, lba * 512, verify);
+            if (verify != changes.at(lba))
+                throw Fault("SD edit readback failed");
+        }
+        impl_->stamp = file_stamp(file);
+    } catch (...) {
+        const auto original = std::current_exception();
+        try {
+            std::clearerr(file);
+            for (auto it = before.begin(); it != last; ++it)
+                write_exact(file, it->first * 512, it->second);
+            sync_file(file);
+            for (auto it = before.begin(); it != last; ++it) {
+                SdSector verify{};
+                read_exact(file, it->first * 512, verify);
+                if (verify != it->second)
+                    throw Fault("SD rollback readback failed");
+            }
+            impl_->stamp = file_stamp(file);
+        } catch (...) {
+            throw Fault("SD image rollback failed; detach the image and check its filesystem");
+        }
+        std::rethrow_exception(original);
+    }
 }
 void FileSdImage::flush() const {
     if (writable())

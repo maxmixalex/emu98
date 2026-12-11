@@ -448,6 +448,96 @@ void large_media(const std::filesystem::path& path) {
     check(host_read(path, file_data)[0] == 'A', "Guest FAT32 data visible to host after eject");
     std::cout << "PASS 8 GiB RAW, FAT32 exchange, 129 MiB populated and high LBA\n";
 }
+void edit_files(SdController& card) {
+    const auto original = card.media_digest();
+    std::vector<u8> bytes(8193);
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] = u8(i * 17 + i / 13);
+    const std::vector<SdEditRequest> create{
+        {SdEdit::create_directory, {u"Study notes"}, {}, {}, {}},
+        {SdEdit::import_file, {u"Study notes", u"数学 数据.bin"}, {}, bytes, {}},
+        {SdEdit::import_file, {u"EMPTY.TXT"}, {}, {}, {}},
+        {SdEdit::import_file, {u"UNCHANGED.BIN"}, {}, {42, 17}, {}},
+    };
+    rejects([&] { edit_sd_files(card, create, [] { return true; }); });
+    check(card.media_digest() == original, "Cancelled SD edit unchanged");
+    unsigned checks = 0;
+    rejects([&] { edit_sd_files(card, create, [&] { return ++checks >= 10; }); });
+    check(checks == 10 && card.media_digest() == original,
+          "Mid-stage SD cancellation preserves original media");
+    edit_sd_files(card, create);
+    check(extract(card, {u"Study notes", u"数学 数据.bin"}, u32(bytes.size())) == bytes,
+          "SD long-name nested import");
+    check(extract(card, {u"EMPTY.TXT"}, 0).empty(), "SD empty import");
+    const auto populated = card.media_digest();
+    const std::vector<SdEditRequest> failed{
+        {SdEdit::remove, {u"EMPTY.TXT"}, {}, {}, 0},
+        {SdEdit::import_file, {u"unchanged.bin"}, {}, {1}, {}},
+    };
+    rejects([&] { edit_sd_files(card, failed); });
+    check(card.media_digest() == populated, "Failed batch has no partial delete");
+    const std::array<SdEditRequest, 1> nonempty{{{SdEdit::remove, {u"Study notes"}, {}, {}, {}}}};
+    rejects([&] { edit_sd_files(card, nonempty); });
+    check(card.media_digest() == populated, "Nonempty directory protected");
+    const std::vector<SdEditRequest> rename{
+        {SdEdit::rename,
+         {u"Study notes", u"数学 数据.bin"},
+         u"Renamed long filename.bin",
+         {},
+         u32(bytes.size())},
+        {SdEdit::rename, {u"Study notes"}, u"Renamed folder", {}, {}},
+        {SdEdit::remove, {u"EMPTY.TXT"}, {}, {}, 0},
+    };
+    edit_sd_files(card, rename);
+    check(extract(card, {u"Renamed folder", u"Renamed long filename.bin"}, u32(bytes.size())) ==
+              bytes,
+          "Rename preserved file and directory payload");
+    const std::vector<SdEditRequest> remove{
+        {SdEdit::remove,
+         {u"Renamed folder", u"Renamed long filename.bin"},
+         {},
+         {},
+         u32(bytes.size())},
+        {SdEdit::remove, {u"Renamed folder"}, {}, {}, {}},
+    };
+    edit_sd_files(card, remove);
+    const auto catalog = read_sd_catalog(card);
+    check(catalog.size() == 1 && catalog.front().name == u"UNCHANGED.BIN" &&
+              extract(card, {u"UNCHANGED.BIN"}, 2) == std::vector<u8>({42, 17}),
+          "Delete preserves unrelated file");
+    check(card.modified(), "Host editing marks card dirty");
+    std::cout
+        << "PASS FAT import/rename/delete/mkdir, Unicode LFN, atomic batch and cancellation\n";
+}
+void file_edits(const std::filesystem::path& path, u64 size) {
+    FileSdImage::create(path, size);
+    {
+        SdController card(FileSdImage::open(path, true));
+        edit_files(card);
+    }
+    SdController card(FileSdImage::open(path, false));
+    check(extract(card, {u"UNCHANGED.BIN"}, 2) == std::vector<u8>({42, 17}),
+          "SD cold reopen persistence");
+    const std::array<SdEditRequest, 1> request{{{SdEdit::remove, {u"UNCHANGED.BIN"}, {}, {}, 2}}};
+    rejects([&] { edit_sd_files(card, request); });
+    check(extract(card, {u"UNCHANGED.BIN"}, 2) == std::vector<u8>({42, 17}),
+          "Read-only SD edit refused");
+}
+void session_sd_edit() {
+    auto rom = fixture();
+    Session session(std::make_unique<Machine>(rom));
+    session.configure_sd(make_sd_image(), true);
+    const auto flash = sha256(session.machine().flash_image());
+    const auto before = session.save_snapshot();
+    const std::array<SdEditRequest, 1> request{
+        {{SdEdit::import_file, {u"HELLO.TXT"}, {}, {1, 2, 3}, {}}}};
+    rejects([&] { session.edit_sd(request, [] { return true; }); });
+    check(session.save_snapshot() == before, "Cancelled session SD edit preserves full snapshot");
+    session.edit_sd(request);
+    check(session.machine().cpu.cycles == 0 && sha256(session.machine().flash_image()) == flash &&
+              extract(*session.machine().sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
+          "SD editing cold controller and preserves internal flash");
+}
 void maximum_media(const std::filesystem::path& path) {
     constexpr u64 size = 32ull * 1024 * mib;
     FileSdImage::create(path, size);
@@ -471,6 +561,15 @@ int main() {
         round_trip(temp.path / "round trip.vhd");
         catalog_edges(temp.path / "catalog.img");
         fragmented_export(temp.path / "fragmented.img");
+        auto image = make_sd_image();
+        SdController memory(image, true);
+        edit_files(memory);
+        SdController sparse(SparseSdImage::formatted(256 * mib), true);
+        edit_files(sparse);
+        file_edits(temp.path / "edit.img", 32 * mib);
+        file_edits(temp.path / "edit.vhd", 32 * mib);
+        file_edits(temp.path / "edit32.img", 4ull * 1024 * mib);
+        session_sd_edit();
         convert_media(temp.path);
         reject_containers(temp.path);
         large_media(temp.path / "large.img");

@@ -1,11 +1,16 @@
 #pragma once
 #include <cstdint>
+#include <array>
+#include <map>
 #include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
 
 namespace emu98 {
+using SdSector = std::array<std::uint8_t, 512>;
+// Keys are guest logical sector numbers, never container offsets.
+using SdSectorChanges = std::map<std::uint64_t, SdSector>;
 enum class SdImageFormat : std::uint8_t { Raw, FixedVhd };
 
 // A directly attached, exclusively opened disk image. Guest sectors never
@@ -25,6 +30,8 @@ class FileSdImage final {
     SdImageFormat format() const noexcept;
     void read(std::uint64_t offset, std::span<std::uint8_t> out) const;
     void write(std::uint64_t offset, std::span<const std::uint8_t> bytes);
+    // All staged sectors are verified, and restored on a recoverable I/O failure.
+    void apply_sector_changes(const SdSectorChanges& changes);
     void flush() const;
     // Complete logical media identity, excluding any container footer.
     std::string digest() const;

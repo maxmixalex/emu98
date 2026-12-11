@@ -131,10 +131,9 @@ structure on the session owner thread. It handles primary MBR FAT partitions
 and unpartitioned 512-byte-sector FAT volumes, subdirectories, valid long-name
 entries and zero-length files. RAW, fixed VHD, dense and sparse media share the
 same read-only sector interface. A failed internal Flash catalog does not hide
-an otherwise readable SD catalog. The list reflects the last refresh; SD file
-mutation and individual file export are not implemented. Use the existing
-image export/eject controls or the original calculator Memory Manager for
-those operations. Directory cycles, out-of-range clusters and excessive
+an otherwise readable SD catalog. The list reflects the last refresh; file
+export and writable-media editing are described below. Directory cycles,
+out-of-range clusters and excessive
 browser work are reported without altering the card. OEM short names outside
 ASCII are shown byte-wise unless a valid long-name entry is available.
 
@@ -147,5 +146,37 @@ filenames, nested directories and fragmented chains are supported. Export is
 read-only regardless of the attachment mode; the destination is staged beside
 the requested path and is not published on cancellation or a malformed chain.
 Existing host files are not replaced. SD export does not depend on successful
-internal Flash enumeration or guest filesystem syscalls. SD import, rename and
-delete are not implemented by this reader.
+internal Flash enumeration or guest filesystem syscalls.
+
+## Edit files on writable SD cards
+
+Select the SD volume or a folder as the import destination (selecting a file
+chooses its parent). Import accepts multiple host files; Manage also provides
+New folder, Rename and Delete. Renaming directories preserves their contents;
+deleting directories requires them to be empty. Existing filenames are not
+silently overwritten. Read-only attachments remain read-only. The editor
+supports FAT16/FAT32, VFAT long names, short aliases and directory expansion.
+
+Unlike internal Flash editing, a successful SD edit cold-restarts the calculator
+so cached guest FAT data cannot overwrite host changes. Save unsaved calculator
+work and exit any file operations before confirming. Edits stage changed sectors,
+check allocation chains and mirrored FAT entries, and honor cancellation before
+commit. A failed batch does not publish partial edits. File-backed RAW/VHD writes
+are flushed and read back; recoverable host I/O errors trigger sector rollback.
+There is no crash-persistent journal: a process/host power loss during commit or
+an unrecoverable disk failure can require filesystem recovery. Large imports
+currently require memory proportional to the imported payload and changed sectors,
+not the full card capacity. Export remains streamed and read-only.
+
+The same editor is available without a ROM for detached images:
+
+```sh
+emu98-cli --sd-edit card.img mkdir DATA
+emu98-cli --sd-edit card.img import file.g1m DATA/FILE.G1M
+emu98-cli --sd-edit card.img rename DATA/FILE.G1M FILE2.G1M
+emu98-cli --sd-edit card.img delete DATA/FILE2.G1M
+```
+
+Paths use forward-slash-separated FAT names. The image must not be attached to
+another emulator or mounted by the host. This does not change the native OS's
+supported card types or capacities.

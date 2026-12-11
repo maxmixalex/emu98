@@ -1,6 +1,7 @@
 #pragma once
 #include "emu98/machine.hpp"
 #include "emu98/snapshot.hpp"
+#include "emu98/sd_catalog.hpp"
 #include <functional>
 
 namespace emu98 {
@@ -43,6 +44,10 @@ class Session {
     void configure_sd(std::span<const u8> image, bool writable = true);
     void configure_sparse_sd(SparseSdImage image, bool writable = true);
     void configure_file_sd(std::shared_ptr<FileSdImage> image);
+
+    // Cold restart prevents the guest from using stale FAT cache entries.
+    void edit_sd(std::span<const SdEditRequest> requests,
+                 const std::function<bool()>& cancelled = {});
 
     // Snapshots require the same original flash baseline and supported profile.
     // Restore is transactional; fork creates an independent running-state copy.

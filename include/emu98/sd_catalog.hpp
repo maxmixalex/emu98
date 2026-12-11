@@ -2,6 +2,7 @@
 #include "emu98/sd.hpp"
 #include <string>
 #include <functional>
+#include <optional>
 
 namespace emu98 {
 struct SdDirectoryEntry {
@@ -20,4 +21,15 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     std::uint32_t expected_size,
                     const std::function<void(std::span<const std::uint8_t>)>& sink,
                     const std::function<bool()>& cancelled = {});
+enum class SdEdit { import_file, remove, rename, create_directory };
+struct SdEditRequest {
+    SdEdit edit;
+    std::vector<std::u16string> path;
+    std::u16string new_name;
+    std::vector<std::uint8_t> bytes;
+    std::optional<std::uint32_t> expected_size;
+};
+// Stage filesystem edits on a quiescent card; Session restarts its controller/OS.
+void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,
+                   const std::function<bool()>& cancelled = {});
 } // namespace emu98

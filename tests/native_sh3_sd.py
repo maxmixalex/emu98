@@ -104,7 +104,15 @@ def test(executable: Path, rom: Path, metadata_variant: bool = False) -> None:
                 capture_output=True,
                 timeout=30,
             )
-        Fat16(folder / "source.img").install(name, payload)
+        (folder / "E98SD.G1L").write_bytes(payload)
+        subprocess.run(
+            [str(executable), "--sd-edit", "source.img", "import", "E98SD.G1L", "E98SD.G1L"],
+            cwd=folder,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        assert Fat16(folder / "source.img").read(name) == payload
         source_digest = hashlib.sha256((folder / "source.img").read_bytes()).digest()
 
         def run(args: list[str], script: list[str]) -> list[dict[str, Any]]:

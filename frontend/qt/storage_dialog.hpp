@@ -3,6 +3,7 @@
 #include "emu98/sd_catalog.hpp"
 #include <QTimer>
 #include <QWidget>
+#include <QStringList>
 
 #include <functional>
 #include <atomic>
@@ -96,6 +97,16 @@ class StoragePanel final : public QWidget {
         u32 size;
     };
     std::optional<SdSelection> sd_selection() const;
+    struct SdItemSelection {
+        std::vector<std::u16string> path;
+        std::optional<u32> size;
+    };
+    std::optional<SdItemSelection> sd_item_selection() const;
+    std::optional<std::vector<std::u16string>> sd_destination() const;
+    bool sd_editable() const;
+    void import_sd(std::vector<std::u16string> directory);
+    void start_sd_edit(std::vector<SdEditRequest> requests, const QStringList& sources = {});
+    std::optional<std::future<Inspection>> sd_edit_task_;
     void export_sd(SdSelection selection);
     QString output_;
     std::vector<UsbEntry> entries_;

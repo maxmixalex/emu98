@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <set>
+#include <limits>
 
 namespace emu98 {
 namespace {
@@ -122,7 +123,10 @@ class Browser {
             (fat32_ ? fat16 || roots : !fat16 || !roots) ||
             fat_size_ * (fat32_ ? 128 : 256) < clusters_ + 2)
             throw Fault("Unsupported or invalid FAT geometry");
-        fat_start_ = start_ + reserved;
+        first_fat_ = start_ + reserved;
+        fat_count_ = fats;
+        boot_ = boot;
+        fat_start_ = first_fat_;
         if (fat32_ && (le16(boot, 40) & 0x80)) {
             const auto active = le16(boot, 40) & 0xf;
             if (u64(active) >= fats)
@@ -186,13 +190,15 @@ class Browser {
         check_cancelled();
     }
 
-  private:
+  protected:
     const SdController& card_;
     std::function<bool()> cancelled_;
     void check_cancelled() const {
         if (cancelled_ && cancelled_())
             throw Fault("SD export cancelled");
     }
+    Sector boot_{};
+    u64 first_fat_ = 0, fat_count_ = 0;
     u64 start_ = 0, spc_ = 0, fat_start_ = 0, fat_size_ = 0, clusters_ = 0;
     u64 root_start_ = 0, root_size_ = 0, root_entries_ = 0, data_start_ = 0;
     u32 root_cluster_ = 0;
@@ -285,6 +291,551 @@ class Browser {
         return result;
     }
 };
+// Edit an overlay of complete sectors; no guest-visible partial FAT changes.
+class Editor : public Browser {
+    using Slot = u64;
+    using Entry = std::array<u8, 32>;
+    struct Record {
+        std::u16string name;
+        Entry raw;
+        std::vector<Slot> slots;
+        u32 cluster;
+        bool folder;
+    };
+    SdSectorChanges changes_;
+    mutable std::optional<std::pair<u64, Sector>> cache_;
+    std::set<u32> owned_;
+    u32 hint_ = 2;
+    u64 inspected_ = 0;
+    static void put16(std::span<u8> b, std::size_t p, u32 v) {
+        b[p] = u8(v);
+        b[p + 1] = u8(v >> 8);
+    }
+    static void put32(std::span<u8> b, std::size_t p, u32 v) {
+        put16(b, p, v);
+        put16(b, p + 2, v >> 16);
+    }
+    Sector sector(u64 lba) const {
+        if (const auto it = changes_.find(lba); it != changes_.end())
+            return it->second;
+        if (!cache_ || cache_->first != lba)
+            cache_ = std::pair(lba, read(lba));
+        return cache_->second;
+    }
+    Sector& modify(u64 lba) {
+        if (auto it = changes_.find(lba); it != changes_.end())
+            return it->second;
+        return changes_.emplace(lba, read(lba)).first->second;
+    }
+    void cancellation() const {
+        if (cancelled_ && cancelled_())
+            throw Fault("SD edit cancelled");
+    }
+    u32 fat(u32 cluster, u64 table) const {
+        const u64 off = u64(cluster) * (fat32_ ? 4 : 2);
+        const auto b = sector(table + off / 512);
+        const auto pos = std::size_t(off % 512);
+        return fat32_ ? le32(b, pos) & 0x0fffffff : le16(b, pos);
+    }
+    u32 end() const {
+        return fat32_ ? 0x0fffffffu : 0xffffu;
+    }
+    u32 following(u32 c) const {
+        const auto v = fat(c, fat_start_);
+        if (v >= (fat32_ ? 0x0ffffff8u : 0xfff8u))
+            return 0;
+        check_cluster(v);
+        return v;
+    }
+    void set_fat(u32 c, u32 value) {
+        check_cluster(c);
+        const bool mirrored = !(fat32_ && (le16(boot_, 40) & 0x80));
+        const u32 original = fat(c, fat_start_);
+        if (mirrored)
+            for (u64 i = 0; i < fat_count_; ++i)
+                if (fat(c, first_fat_ + i * fat_size_) != original)
+                    throw Fault("FAT copies disagree at an edited cluster");
+        const u64 off = u64(c) * (fat32_ ? 4 : 2);
+        const auto pos = std::size_t(off % 512);
+        for (u64 i = 0; i < (mirrored ? fat_count_ : 1); ++i) {
+            const auto table = mirrored ? first_fat_ + i * fat_size_ : fat_start_;
+            auto& b = modify(table + off / 512);
+            if (fat32_)
+                put32(b, pos, (le32(b, pos) & 0xf0000000u) | value);
+            else
+                put16(b, pos, value);
+        }
+    }
+    u64 cluster_sector(u32 c) const {
+        check_cluster(c);
+        return data_start_ + u64(c - 2) * spc_;
+    }
+    u32 allocate() {
+        const auto limit = u32(std::min<u64>(clusters_ + 2, fat32_ ? 0x0ffffff0u : 0xfff0u));
+        if (hint_ >= limit)
+            hint_ = 2;
+        const auto initial = hint_;
+        do {
+            cancellation();
+            const auto c = hint_++;
+            if (hint_ >= limit)
+                hint_ = 2;
+            if (!owned_.contains(c) && fat(c, fat_start_) == 0) {
+                set_fat(c, end());
+                owned_.insert(c);
+                return c;
+            }
+        } while (hint_ != initial);
+        throw Fault("SD card has no free clusters");
+    }
+    std::vector<u32> chain(u32 first) const {
+        std::vector<u32> result;
+        std::set<u32> seen;
+        for (auto c = first; c; c = following(c)) {
+            cancellation();
+            check_cluster(c);
+            if (!seen.insert(c).second)
+                throw Fault("Cyclic FAT chain");
+            result.push_back(c);
+        }
+        return result;
+    }
+    std::vector<Slot> slots(u32 directory) const {
+        std::vector<Slot> result;
+        const auto append = [&](u64 first, u64 count) {
+            if (count > 131072u * 16u - result.size())
+                throw Fault("SD directory exceeds browser read budget");
+            for (u64 i = 0; i < count; ++i)
+                result.push_back(first * 512 + i * 32);
+        };
+        if (!fat32_ && directory == 0)
+            append(root_start_, root_entries_);
+        else
+            for (auto c : chain(directory))
+                append(cluster_sector(c), spc_ * 16);
+        return result;
+    }
+    Entry entry(Slot offset) const {
+        const auto b = sector(offset / 512);
+        Entry result{};
+        std::copy_n(b.begin() + std::ptrdiff_t(offset % 512), 32, result.begin());
+        return result;
+    }
+    void put_entry(Slot offset, const Entry& raw) {
+        auto& b = modify(offset / 512);
+        std::copy(raw.begin(), raw.end(), b.begin() + std::ptrdiff_t(offset % 512));
+    }
+    static u8 checksum(const Entry& raw) {
+        u8 sum = 0;
+        for (unsigned i = 0; i < 11; ++i)
+            sum = u8((sum >> 1) + ((sum & 1) << 7) + raw[i]);
+        return sum;
+    }
+    std::vector<Record> records(u32 directory) const {
+        std::vector<Record> result;
+        LongName lfn;
+        std::vector<Slot> long_slots;
+        for (auto offset : slots(directory)) {
+            cancellation();
+            const auto raw = entry(offset);
+            if (!raw[0])
+                break;
+            if (raw[0] == 0xe5) {
+                lfn.clear();
+                long_slots.clear();
+                continue;
+            }
+            if (raw[11] == 0x0f) {
+                if (raw[0] & 0x40)
+                    long_slots.clear();
+                lfn.append(raw);
+                if (lfn.valid)
+                    long_slots.push_back(offset);
+                else
+                    long_slots.clear();
+                continue;
+            }
+            const auto name = lfn.name(raw);
+            if (!lfn.valid || lfn.remaining || lfn.checksum != checksum(raw))
+                long_slots.clear();
+            long_slots.push_back(offset);
+            if (!(raw[11] & 8) && !name.empty() && name != u"." && name != u"..") {
+                const auto c = le16(raw, 26) | (fat32_ ? (le16(raw, 20) & 0xfff) << 16 : 0);
+                result.push_back({name, raw, long_slots, c, bool(raw[11] & 16)});
+            }
+            lfn.clear();
+            long_slots.clear();
+        }
+        return result;
+    }
+    void claim(u32 first, bool folder, u32 size, unsigned depth) {
+        if (depth > 64)
+            throw Fault("Invalid SD directory nesting");
+        auto allocation = chain(first);
+        if ((!folder && allocation.size() != (u64(size) + spc_ * 512 - 1) / (spc_ * 512)) ||
+            (folder && !first && fat32_))
+            throw Fault("Invalid FAT allocation length");
+        for (auto c : allocation)
+            if (!owned_.insert(c).second)
+                throw Fault("Cross-linked FAT allocation");
+        if (!folder)
+            return;
+        for (const auto& r : records(first)) {
+            if (++inspected_ > 65536)
+                throw Fault("SD filesystem exceeds directory inspection budget");
+            if (r.folder && !r.cluster)
+                throw Fault("Invalid FAT directory cluster");
+            claim(r.cluster, r.folder, le32(r.raw, 28), depth + 1);
+        }
+    }
+    // Unicode simple single-code-unit uppercase mappings (Unicode 15.1.0).
+    // This avoids locale-dependent comparisons and detects non-ASCII VFAT collisions.
+    static char16_t folded(char16_t c) {
+        struct Range {
+            u16 first, last;
+            unsigned step;
+            int delta;
+        };
+        static constexpr Range ranges[]{
+            {0x0061, 0x007a, 1, -32},    {0x00b5, 0x00b5, 1, 743},   {0x00e0, 0x00f6, 1, -32},
+            {0x00f8, 0x00fe, 1, -32},    {0x00ff, 0x00ff, 1, 121},   {0x0101, 0x012f, 2, -1},
+            {0x0131, 0x0131, 1, -232},   {0x0133, 0x0137, 2, -1},    {0x013a, 0x0148, 2, -1},
+            {0x014b, 0x0177, 2, -1},     {0x017a, 0x017e, 2, -1},    {0x017f, 0x017f, 1, -300},
+            {0x0180, 0x0180, 1, 195},    {0x0183, 0x0185, 2, -1},    {0x0188, 0x0188, 1, -1},
+            {0x018c, 0x018c, 1, -1},     {0x0192, 0x0192, 1, -1},    {0x0195, 0x0195, 1, 97},
+            {0x0199, 0x0199, 1, -1},     {0x019a, 0x019a, 1, 163},   {0x019e, 0x019e, 1, 130},
+            {0x01a1, 0x01a5, 2, -1},     {0x01a8, 0x01a8, 1, -1},    {0x01ad, 0x01ad, 1, -1},
+            {0x01b0, 0x01b0, 1, -1},     {0x01b4, 0x01b6, 2, -1},    {0x01b9, 0x01b9, 1, -1},
+            {0x01bd, 0x01bd, 1, -1},     {0x01bf, 0x01bf, 1, 56},    {0x01c5, 0x01c5, 1, -1},
+            {0x01c6, 0x01c6, 1, -2},     {0x01c8, 0x01c8, 1, -1},    {0x01c9, 0x01c9, 1, -2},
+            {0x01cb, 0x01cb, 1, -1},     {0x01cc, 0x01cc, 1, -2},    {0x01ce, 0x01dc, 2, -1},
+            {0x01dd, 0x01dd, 1, -79},    {0x01df, 0x01ef, 2, -1},    {0x01f2, 0x01f2, 1, -1},
+            {0x01f3, 0x01f3, 1, -2},     {0x01f5, 0x01f5, 1, -1},    {0x01f9, 0x021f, 2, -1},
+            {0x0223, 0x0233, 2, -1},     {0x023c, 0x023c, 1, -1},    {0x023f, 0x0240, 1, 10815},
+            {0x0242, 0x0242, 1, -1},     {0x0247, 0x024f, 2, -1},    {0x0250, 0x0250, 1, 10783},
+            {0x0251, 0x0251, 1, 10780},  {0x0252, 0x0252, 1, 10782}, {0x0253, 0x0253, 1, -210},
+            {0x0254, 0x0254, 1, -206},   {0x0256, 0x0257, 1, -205},  {0x0259, 0x0259, 1, -202},
+            {0x025b, 0x025b, 1, -203},   {0x025c, 0x025c, 1, 42319}, {0x0260, 0x0260, 1, -205},
+            {0x0261, 0x0261, 1, 42315},  {0x0263, 0x0263, 1, -207},  {0x0265, 0x0265, 1, 42280},
+            {0x0266, 0x0266, 1, 42308},  {0x0268, 0x0268, 1, -209},  {0x0269, 0x0269, 1, -211},
+            {0x026a, 0x026a, 1, 42308},  {0x026b, 0x026b, 1, 10743}, {0x026c, 0x026c, 1, 42305},
+            {0x026f, 0x026f, 1, -211},   {0x0271, 0x0271, 1, 10749}, {0x0272, 0x0272, 1, -213},
+            {0x0275, 0x0275, 1, -214},   {0x027d, 0x027d, 1, 10727}, {0x0280, 0x0280, 1, -218},
+            {0x0282, 0x0282, 1, 42307},  {0x0283, 0x0283, 1, -218},  {0x0287, 0x0287, 1, 42282},
+            {0x0288, 0x0288, 1, -218},   {0x0289, 0x0289, 1, -69},   {0x028a, 0x028b, 1, -217},
+            {0x028c, 0x028c, 1, -71},    {0x0292, 0x0292, 1, -219},  {0x029d, 0x029d, 1, 42261},
+            {0x029e, 0x029e, 1, 42258},  {0x0345, 0x0345, 1, 84},    {0x0371, 0x0373, 2, -1},
+            {0x0377, 0x0377, 1, -1},     {0x037b, 0x037d, 1, 130},   {0x03ac, 0x03ac, 1, -38},
+            {0x03ad, 0x03af, 1, -37},    {0x03b1, 0x03c1, 1, -32},   {0x03c2, 0x03c2, 1, -31},
+            {0x03c3, 0x03cb, 1, -32},    {0x03cc, 0x03cc, 1, -64},   {0x03cd, 0x03ce, 1, -63},
+            {0x03d0, 0x03d0, 1, -62},    {0x03d1, 0x03d1, 1, -57},   {0x03d5, 0x03d5, 1, -47},
+            {0x03d6, 0x03d6, 1, -54},    {0x03d7, 0x03d7, 1, -8},    {0x03d9, 0x03ef, 2, -1},
+            {0x03f0, 0x03f0, 1, -86},    {0x03f1, 0x03f1, 1, -80},   {0x03f2, 0x03f2, 1, 7},
+            {0x03f3, 0x03f3, 1, -116},   {0x03f5, 0x03f5, 1, -96},   {0x03f8, 0x03f8, 1, -1},
+            {0x03fb, 0x03fb, 1, -1},     {0x0430, 0x044f, 1, -32},   {0x0450, 0x045f, 1, -80},
+            {0x0461, 0x0481, 2, -1},     {0x048b, 0x04bf, 2, -1},    {0x04c2, 0x04ce, 2, -1},
+            {0x04cf, 0x04cf, 1, -15},    {0x04d1, 0x052f, 2, -1},    {0x0561, 0x0586, 1, -48},
+            {0x10d0, 0x10fa, 1, 3008},   {0x10fd, 0x10ff, 1, 3008},  {0x13f8, 0x13fd, 1, -8},
+            {0x1c80, 0x1c80, 1, -6254},  {0x1c81, 0x1c81, 1, -6253}, {0x1c82, 0x1c82, 1, -6244},
+            {0x1c83, 0x1c84, 1, -6242},  {0x1c85, 0x1c85, 1, -6243}, {0x1c86, 0x1c86, 1, -6236},
+            {0x1c87, 0x1c87, 1, -6181},  {0x1c88, 0x1c88, 1, 35266}, {0x1d79, 0x1d79, 1, 35332},
+            {0x1d7d, 0x1d7d, 1, 3814},   {0x1d8e, 0x1d8e, 1, 35384}, {0x1e01, 0x1e95, 2, -1},
+            {0x1e9b, 0x1e9b, 1, -59},    {0x1ea1, 0x1eff, 2, -1},    {0x1f00, 0x1f07, 1, 8},
+            {0x1f10, 0x1f15, 1, 8},      {0x1f20, 0x1f27, 1, 8},     {0x1f30, 0x1f37, 1, 8},
+            {0x1f40, 0x1f45, 1, 8},      {0x1f51, 0x1f57, 2, 8},     {0x1f60, 0x1f67, 1, 8},
+            {0x1f70, 0x1f71, 1, 74},     {0x1f72, 0x1f75, 1, 86},    {0x1f76, 0x1f77, 1, 100},
+            {0x1f78, 0x1f79, 1, 128},    {0x1f7a, 0x1f7b, 1, 112},   {0x1f7c, 0x1f7d, 1, 126},
+            {0x1fb0, 0x1fb1, 1, 8},      {0x1fbe, 0x1fbe, 1, -7205}, {0x1fd0, 0x1fd1, 1, 8},
+            {0x1fe0, 0x1fe1, 1, 8},      {0x1fe5, 0x1fe5, 1, 7},     {0x214e, 0x214e, 1, -28},
+            {0x2170, 0x217f, 1, -16},    {0x2184, 0x2184, 1, -1},    {0x24d0, 0x24e9, 1, -26},
+            {0x2c30, 0x2c5f, 1, -48},    {0x2c61, 0x2c61, 1, -1},    {0x2c65, 0x2c65, 1, -10795},
+            {0x2c66, 0x2c66, 1, -10792}, {0x2c68, 0x2c6c, 2, -1},    {0x2c73, 0x2c73, 1, -1},
+            {0x2c76, 0x2c76, 1, -1},     {0x2c81, 0x2ce3, 2, -1},    {0x2cec, 0x2cee, 2, -1},
+            {0x2cf3, 0x2cf3, 1, -1},     {0x2d00, 0x2d25, 1, -7264}, {0x2d27, 0x2d27, 1, -7264},
+            {0x2d2d, 0x2d2d, 1, -7264},  {0xa641, 0xa66d, 2, -1},    {0xa681, 0xa69b, 2, -1},
+            {0xa723, 0xa72f, 2, -1},     {0xa733, 0xa76f, 2, -1},    {0xa77a, 0xa77c, 2, -1},
+            {0xa77f, 0xa787, 2, -1},     {0xa78c, 0xa78c, 1, -1},    {0xa791, 0xa793, 2, -1},
+            {0xa794, 0xa794, 1, 48},     {0xa797, 0xa7a9, 2, -1},    {0xa7b5, 0xa7c3, 2, -1},
+            {0xa7c8, 0xa7ca, 2, -1},     {0xa7d1, 0xa7d1, 1, -1},    {0xa7d7, 0xa7d9, 2, -1},
+            {0xa7f6, 0xa7f6, 1, -1},     {0xab53, 0xab53, 1, -928},  {0xab70, 0xabbf, 1, -38864},
+            {0xff41, 0xff5a, 1, -32},
+        };
+        for (const auto& range : ranges) {
+            if (c < range.first)
+                break;
+            if (c <= range.last && (c - range.first) % range.step == 0)
+                return char16_t(int(c) + range.delta);
+        }
+        return c;
+    }
+    static bool equal_name(std::u16string_view a, std::u16string_view b) {
+        return a.size() == b.size() && std::ranges::equal(a, b, {}, folded, folded);
+    }
+    static void validate_name(std::u16string_view name) {
+        if (name.empty() || name.size() > 255 || name == u"." || name == u".." ||
+            name.back() == u' ' || name.back() == u'.')
+            throw Fault("Invalid FAT filename");
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            const auto c = name[i];
+            if (c < 32 || c == 0xffff ||
+                std::u16string_view(u"\"*/:<>?\\|").find(c) != std::u16string_view::npos)
+                throw Fault("Invalid FAT filename");
+            if (c >= 0xd800 && c <= 0xdbff) {
+                if (++i >= name.size() || name[i] < 0xdc00 || name[i] > 0xdfff)
+                    throw Fault("Invalid FAT UTF-16 filename");
+            } else if (c >= 0xdc00 && c <= 0xdfff)
+                throw Fault("Invalid FAT UTF-16 filename");
+        }
+    }
+    Record find(u32 directory, std::u16string_view name) const {
+        std::optional<Record> result;
+        for (auto& r : records(directory))
+            if (r.name == name) {
+                if (result)
+                    throw Fault("Ambiguous SD directory entry");
+                result = std::move(r);
+            }
+        if (!result)
+            throw Fault("SD entry changed; refresh storage");
+        return std::move(*result);
+    }
+    u32 parent(std::span<const std::u16string> path) const {
+        u32 directory = root_cluster_;
+        for (const auto& name : path) {
+            const auto r = find(directory, name);
+            if (!r.folder)
+                throw Fault("SD path is not a directory");
+            directory = r.cluster;
+        }
+        return directory;
+    }
+    static bool short_char(char16_t c) {
+        return (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') ||
+               std::u16string_view(u"$%'-_@~`!(){}^#&").find(c) != std::u16string_view::npos;
+    }
+    Entry named_entry(u32 directory, std::u16string_view name, Entry raw) const {
+        validate_name(name);
+        const auto existing = records(directory);
+        for (const auto& r : existing)
+            if (equal_name(r.name, name) || equal_name(LongName{}.name(r.raw), name))
+                throw Fault("SD filename already exists");
+        const auto dot = name.rfind(u'.');
+        const auto base = name.substr(0, dot);
+        const auto ext =
+            dot == std::u16string_view::npos ? std::u16string_view{} : name.substr(dot + 1);
+        const auto unused = [&](std::u16string_view b, std::u16string_view e) {
+            std::fill_n(raw.begin(), 11, u8(' '));
+            std::transform(b.begin(), b.end(), raw.begin(), [](char16_t c) { return u8(c); });
+            std::transform(e.begin(), e.end(), raw.begin() + 8, [](char16_t c) { return u8(c); });
+            raw[12] = 0;
+            const auto alias = LongName{}.name(raw);
+            return std::ranges::none_of(existing, [&](const Record& r) {
+                return std::equal(raw.begin(), raw.begin() + 11, r.raw.begin()) ||
+                       equal_name(r.name, alias);
+            });
+        };
+        if (!base.empty() && base.size() <= 8 && ext.size() <= 3 &&
+            std::ranges::all_of(base, short_char) && std::ranges::all_of(ext, short_char) &&
+            unused(base, ext))
+            return raw;
+        std::u16string stem, suffix;
+        for (auto c : base) {
+            c = folded(c);
+            if (short_char(c))
+                stem += c;
+        }
+        if (stem.empty())
+            stem = u"FILE";
+        for (auto c : ext) {
+            c = folded(c);
+            if (short_char(c) && suffix.size() < 3)
+                suffix += c;
+        }
+        for (unsigned n = 1; n < 10000000; ++n) {
+            cancellation();
+            const auto digits = std::to_string(n);
+            auto alias = stem.substr(0, 7 - digits.size());
+            alias += u'~';
+            for (char c : digits)
+                alias += char16_t(c);
+            if (unused(alias, suffix))
+                return raw;
+        }
+        throw Fault("FAT short filename namespace exhausted");
+    }
+    static std::vector<Entry> encoded(std::u16string_view name, const Entry& raw) {
+        std::vector<Entry> result;
+        if (LongName{}.name(raw) != name) {
+            const auto count = (name.size() + 12) / 13;
+            constexpr std::array<unsigned, 13> offsets{1,  3,  5,  7,  9,  14, 16,
+                                                       18, 20, 22, 24, 28, 30};
+            for (auto part = count; part; --part) {
+                Entry lfn{};
+                lfn[0] = u8(part | (part == count ? 0x40 : 0));
+                lfn[11] = 0x0f;
+                lfn[13] = checksum(raw);
+                for (std::size_t i = 0; i < offsets.size(); ++i) {
+                    const auto pos = (part - 1) * 13 + i;
+                    put16(lfn, offsets[i],
+                          pos < name.size()    ? name[pos]
+                          : pos == name.size() ? 0
+                                               : 0xffff);
+                }
+                result.push_back(lfn);
+            }
+        }
+        result.push_back(raw);
+        return result;
+    }
+    void insert(u32 directory, std::span<const Entry> values) {
+        for (;;) {
+            auto offsets = slots(directory);
+            std::size_t run = 0;
+            bool ended = false;
+            for (std::size_t i = 0; i < offsets.size(); ++i) {
+                const auto raw = entry(offsets[i]);
+                ended = ended || raw[0] == 0;
+                run = ended || raw[0] == 0xe5 ? run + 1 : 0;
+                if (run == values.size()) {
+                    const auto begin = i + 1 - run;
+                    for (std::size_t j = 0; j < run; ++j)
+                        put_entry(offsets[begin + j], values[j]);
+                    if (ended && i + 1 < offsets.size())
+                        put_entry(offsets[i + 1], Entry{});
+                    return;
+                }
+            }
+            if (!fat32_ && !directory)
+                throw Fault("FAT16 root directory is full");
+            const auto tail = chain(directory).back();
+            const auto added = allocate();
+            set_fat(tail, added);
+            for (u64 i = 0; i < spc_; ++i)
+                modify(cluster_sector(added) + i).fill(0);
+        }
+    }
+    void erase_slots(const Record& r) {
+        for (auto offset : r.slots)
+            modify(offset / 512)[std::size_t(offset % 512)] = 0xe5;
+    }
+    void set_first(Entry& raw, u32 c) const {
+        put16(raw, 26, c);
+        put16(raw, 20, fat32_ ? c >> 16 : 0);
+    }
+    void invalidate_fsinfo() {
+        if (!fat32_)
+            return;
+        const u64 info = le16(boot_, 48), backup = le16(boot_, 50), reserved = le16(boot_, 14);
+        if (!info || info >= reserved)
+            return;
+        for (u64 offset : {info, backup ? backup + info : info}) {
+            if (offset >= reserved)
+                continue;
+            const auto b = sector(start_ + offset);
+            if (le32(b, 0) == 0x41615252 && le32(b, 484) == 0x61417272 &&
+                le32(b, 508) == 0xaa550000) {
+                auto& target = modify(start_ + offset);
+                put32(target, 488, 0xffffffffu);
+                put32(target, 492, 0xffffffffu);
+            }
+        }
+    }
+    void edit(const SdEditRequest& request) {
+        cancellation();
+        if (request.path.empty())
+            throw Fault("Cannot edit the SD volume root");
+        const auto dir = parent(std::span(request.path).first(request.path.size() - 1));
+        const auto& name = request.path.back();
+        if (request.edit == SdEdit::remove || request.edit == SdEdit::rename) {
+            const auto r = find(dir, name);
+            if (request.expected_size && (r.folder || le32(r.raw, 28) != *request.expected_size))
+                throw Fault("SD entry changed; refresh storage");
+            if (r.raw[11] & 1)
+                throw Fault("SD entry is read-only");
+            if (request.edit == SdEdit::remove) {
+                if (r.folder && !records(r.cluster).empty())
+                    throw Fault("Delete directory contents first");
+                erase_slots(r);
+                for (auto c : chain(r.cluster)) {
+                    set_fat(c, 0);
+                    owned_.erase(c);
+                    hint_ = std::min(hint_, c);
+                }
+            } else {
+                if (name == request.new_name)
+                    return;
+                erase_slots(r);
+                const auto raw = named_entry(dir, request.new_name, r.raw);
+                insert(dir, encoded(request.new_name, raw));
+            }
+            return;
+        }
+        const bool folder = request.edit == SdEdit::create_directory;
+        if (!folder && request.edit != SdEdit::import_file)
+            throw Fault("Unsupported SD edit");
+        if (request.bytes.size() > std::numeric_limits<u32>::max() ||
+            (folder && !request.bytes.empty()))
+            throw Fault("Invalid FAT file size");
+        Entry raw{};
+        raw[11] = folder ? 16 : 32;
+        for (auto date : {16u, 18u, 24u})
+            put16(raw, date, 0x21);
+        raw = named_entry(dir, name, raw);
+        u32 first = 0, last = 0;
+        std::size_t offset = 0;
+        while (offset < request.bytes.size() || (folder && !first)) {
+            const auto c = allocate();
+            if (last)
+                set_fat(last, c);
+            else
+                first = c;
+            last = c;
+            for (u64 i = 0; i < spc_; ++i) {
+                cancellation();
+                auto& b = modify(cluster_sector(c) + i);
+                b.fill(0);
+                const auto n = std::min<std::size_t>(512, request.bytes.size() - offset);
+                if (n) {
+                    std::copy_n(request.bytes.begin() + std::ptrdiff_t(offset), n, b.begin());
+                    offset += n;
+                }
+            }
+        }
+        set_first(raw, first);
+        put32(raw, 28, u32(request.bytes.size()));
+        if (folder) {
+            Entry dot{}, dotdot{};
+            std::fill_n(dot.begin(), 11, u8(' '));
+            dot[0] = '.';
+            dot[11] = 16;
+            set_first(dot, first);
+            dotdot = dot;
+            dotdot[1] = '.';
+            set_first(dotdot, dir == root_cluster_ ? 0 : dir);
+            const auto at = cluster_sector(first) * 512;
+            put_entry(at, dot);
+            put_entry(at + 32, dotdot);
+        }
+        insert(dir, encoded(name, raw));
+    }
+
+  public:
+    Editor(const SdController& card, const std::function<bool()>& cancelled)
+        : Browser(card, cancelled) {}
+    void apply(SdController& card, std::span<const SdEditRequest> requests) {
+        if (!card.writable())
+            throw Fault("SD card is read-only");
+        claim(root_cluster_, true, 0, 0);
+        for (const auto& request : requests)
+            edit(request);
+        owned_.clear();
+        inspected_ = 0;
+        claim(root_cluster_, true, 0, 0);
+        invalidate_fsinfo();
+        cancellation();
+        card.apply_media_changes(changes_);
+    }
+};
 } // namespace
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card) {
     return Browser(card).run();
@@ -293,5 +844,10 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     u32 expected_size, const std::function<void(std::span<const u8>)>& sink,
                     const std::function<bool()>& cancelled) {
     Browser(card, cancelled).stream(path, expected_size, sink);
+}
+void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,
+                   const std::function<bool()>& cancelled) {
+    if (!requests.empty())
+        Editor(card, cancelled).apply(card, requests);
 }
 } // namespace emu98
