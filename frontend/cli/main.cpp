@@ -384,12 +384,13 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
                          const std::string& script, bool timed = true) {
     const auto endpoint = [timed](const std::string& path) {
         const auto image = load(path);
-        return Session(Machine::open_image(
-            image, has_sh3_boot_layout(image),
-            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+        return Session(
+            Machine::open_image(image, has_sh3_boot_layout(image),
+                                timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     };
     SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
     auto cable = std::make_unique<SerialRuntimeLink>(left, right);
+    std::optional<SerialPairClock> unplugged_clock;
     std::ifstream file;
     std::istream* input = &std::cin;
     if (script != "-") {
@@ -413,10 +414,15 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
             std::string extra;
             if (in >> extra)
                 throw Fault("Serial pair cable command takes no arguments");
-            if (side == "connect" && !cable)
+            if (side == "connect" && !cable) {
                 cable = std::make_unique<SerialRuntimeLink>(left, right);
-            else if (side == "disconnect")
+                unplugged_clock.reset();
+            } else if (side == "disconnect" && cable) {
                 cable.reset();
+                const auto l = left.observation(), r = right.observation();
+                unplugged_clock.emplace(l.profile.model_ips, r.profile.model_ips, l.cpu.cycles,
+                                        r.cpu.cycles);
+            }
         } else if (side == "wait") {
             std::string count, extra;
             if (!(in >> count) || (in >> extra))
@@ -428,8 +434,14 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
             if (cable) {
                 stats = cable->advance(cycles);
             } else {
-                left.call([cycles](Session& session) { session.run(cycles); });
-                right.call([cycles](Session& session) { session.run(cycles); });
+                const auto target = unplugged_clock->advance(cycles);
+                const auto advance_to = [](Session& session, u64 cycle) {
+                    const auto now = session.machine().cpu.cycles;
+                    if (now < cycle)
+                        session.run(cycle - now);
+                };
+                left.call([&](Session& session) { advance_to(session, target.left); });
+                right.call([&](Session& session) { advance_to(session, target.right); });
             }
             std::cout << "{\"left_to_right\":" << stats.left_to_right
                       << ",\"right_to_left\":" << stats.right_to_left
@@ -452,9 +464,9 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
 void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
     using namespace std::chrono_literals;
     const auto image = load(rom);
-    Session session(Machine::open_image(
-        image, has_sh3_boot_layout(image),
-        timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+    Session session(
+        Machine::open_image(image, has_sh3_boot_layout(image),
+                            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     std::unique_ptr<HostSerialLink> link;
     std::ifstream file;
     std::istream* input = &std::cin;
@@ -806,9 +818,10 @@ int main(int argc, char** argv) {
                 const auto staged = staging.machine().flash_image();
                 image.assign(staged.begin(), staged.end());
             } else {
-                image = bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
-                                                           limit)
-                              : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
+                image =
+                    bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
+                                                       limit)
+                          : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
             }
         }
         if (int(sd_empty) + int(sd_new) + int(sd_create_mib != 0) + int(!sd_path.empty()) > 1)

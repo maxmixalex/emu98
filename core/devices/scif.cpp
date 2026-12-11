@@ -44,8 +44,7 @@ bool Scif::tx_irq() const noexcept {
     return (control_ & 0x80) && (status_ & tdfe);
 }
 bool Scif::error_irq() const noexcept {
-    return sh3_ ? ((control_ & 0x440u) && (status_ & 0x200u))
-                : ((control_ & 0x48) && line_status_);
+    return sh3_ ? ((control_ & 0x440u) && (status_ & 0x200u)) : ((control_ & 0x48) && line_status_);
 }
 bool Scif::irq() const noexcept {
     return rx_irq() || tx_irq() || error_irq();

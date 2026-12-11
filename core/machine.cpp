@@ -808,9 +808,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         }
         if (a == 0xa413fede) {
             auto prev = rtc_period();
-            rtc2_ = profile.architecture == CpuArchitecture::sh3
-                        ? (v & 0x7fu) | (rtc2_ & v & 0x80u)
-                        : v & 255;
+            rtc2_ = profile.architecture == CpuArchitecture::sh3 ? (v & 0x7fu) | (rtc2_ & v & 0x80u)
+                                                                 : v & 255;
             auto p = rtc_period();
             if (p && (p != prev || !rtc_next_))
                 rtc_next_ = (cpu.cycles / p + 1) * p;
@@ -976,10 +975,11 @@ bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
         has_breakpoint_ || !cpu.sleeping || !lcd_display_enabled() || tap_active_ ||
         !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
-        std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) ||
-        serial_attached() || (sd_ && (sd_->present() || sd_->busy())) || usb_ ||
+        std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) || serial_attached() ||
+        (sd_ && (sd_->present() || sd_->busy())) || usb_ ||
         (cpu.exceptions && cpu.last_exception != 0x40u && cpu.last_exception != 0x60u &&
-         cpu.last_exception != 0x80u) || cpu.illegal || !unknown_.empty())
+         cpu.last_exception != 0x80u) ||
+        cpu.illegal || !unknown_.empty())
         return false;
     const auto state = timed_nor_->status(cpu.cycles);
     if (!timed_nor_->array_idle() || state.rejected)

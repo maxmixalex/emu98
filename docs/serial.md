@@ -59,8 +59,11 @@ Both inputs must be owned full compatible flash images. Both machines use timed
 NOR by default (use `--nor-compat` after the replay filename for the desktop
 compatibility NOR model) and start with a virtual cable connected. Each is independent, even when the same
 input path is supplied. The inputs are never written. `connect` and `disconnect`
-change the wire at any instruction boundary. `wait N` advances both machines by
-up to 50 million model cycles per command, whether connected or not. Prefix keys, `status`,
+change the wire at any instruction boundary. `wait N` advances both machines by the same modeled elapsed time, whether
+connected or not. Its unit is the faster endpoint's model cycles (up to 50
+million per command); equal-clock pairs preserve their original cycle unit.
+Mixed SH3/SH4A pairs use 30 MHz reference cycles and retain fractional cycle
+remainders across advances within a connection or disconnection epoch. Prefix keys, `status`,
 `serial-status`, `frame`, `shot`, `flash-save`, `storage-list` and `storage-export`
 with `left` or `right`. A single-side `wait`, raw injection, snapshots, debugger,
 and other unsupported commands are refused. Output paths must not already exist.
@@ -68,7 +71,7 @@ Save virtual flash only when guest writes have completed. The four counters
 returned by each wait distinguish bytes queued at the peer and bytes dropped
 because its receiver is disabled or in loopback. Receiver queue overflow is an
 explicit fault. The counters do not certify physical framing or absence of RX
-FIFO overruns. The 1024-cycle scheduling quantum and separate transmit/receive
+FIFO overruns. The 1024-reference-cycle scheduling quantum and separate transmit/receive
 frame delays are an approximation, not an electrical or bit-level simulation.
 
 In the native regression, both original LINK apps enter 3Pin mode while unplugged.
@@ -108,6 +111,15 @@ endpoint's autonomous scheduler can start until the cable is removed.
 Queued owner commands take precedence over paced pair slices, including on hosts
 where an execution slice overruns its wall-clock budget. The paired worker
 waits without holding execution locks, preserving command and pause responsiveness.
+The peer picker accepts mixed SH3 and SH4A windows. The scheduler keeps independent
+absolute cycle targets for 14.7456 MHz and 30 MHz boards; neither architecture is
+overclocked to match the other. Synthetic tests cover both directions and 4,001
+single-cycle advances. An opt-in native mixed regression sends an 8,193-byte file
+from SH3 to a stock SH4A 2.02 archive and back through original LINK applications,
+then performs independent cold SH3 Bfile export and checks protected flash.
+Configure `EMU98_TEST_MIXED_SH4A_ARCHIVE` with the local archive and
+`EMU98_TEST_SH3_MATRIX` with local SH3 prefixes. No ROM is distributed. The SH4A
+archive is not strict-MMIO-qualified; physical framing is not modeled.
 
 ## Physical COM/TTY transport (experimental CLI)
 

@@ -367,10 +367,10 @@ void SnapshotCodec::validate(const Machine& m) {
                (deadline >= m.cpu.cycles && deadline - m.cpu.cycles <= 4'000'000'000ull);
     };
     require(!(s.mode_ & ~0x7bu) && !(s.control_ & ~s.valid_control()) &&
-                !(s.status_ & ~s.valid_status()) && !(s.read_flags_ & ~s.valid_status()) && !(s.fifo_control_ & ~0x7f7u) &&
-                !(s.line_status_ & ~1u) && s.rx_.size() <= s.capacity() &&
-                s.tx_.size() <= s.capacity() && deadline_valid(s.tx_deadline_) &&
-                deadline_valid(s.idle_deadline_) &&
+                !(s.status_ & ~s.valid_status()) && !(s.read_flags_ & ~s.valid_status()) &&
+                !(s.fifo_control_ & ~0x7f7u) && !(s.line_status_ & ~1u) &&
+                s.rx_.size() <= s.capacity() && s.tx_.size() <= s.capacity() &&
+                deadline_valid(s.tx_deadline_) && deadline_valid(s.idle_deadline_) &&
                 (s.tx_deadline_ != Scif::never) == (s.transmitting() && !s.tx_.empty()) &&
                 (s.idle_deadline_ == Scif::never || (s.receiving() && !s.rx_.empty())),
             "Invalid snapshot SCIF state");
@@ -432,8 +432,8 @@ void SnapshotCodec::validate(const Machine& m) {
         const auto& op = *n.op_;
         require((n.phase_ == TimedNor::Phase::idle ||
                  (n.phase_ == TimedNor::Phase::bypass && !op.erase)) &&
-                    n.mode_ == TimedNor::Mode::array &&
-                    op.size != 0 && u64(op.address) + op.size <= m.memory_.flash_.size() &&
+                    n.mode_ == TimedNor::Mode::array && op.size != 0 &&
+                    u64(op.address) + op.size <= m.memory_.flash_.size() &&
                     op.end >= m.cpu.cycles &&
                     op.end - m.cpu.cycles <=
                         (op.erase ? n.profile_.erase_cycles : n.profile_.program_cycles),

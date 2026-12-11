@@ -165,10 +165,11 @@ SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right
         throw Fault("Pause both unlinked runtimes before connecting");
     const auto& a = left_.session_.machine();
     const auto& b = right_.session_.machine();
-    if (a.serial_attached() || b.serial_attached() || a.profile.model_ips != b.profile.model_ips ||
-        a.breakpoint_address() || b.breakpoint_address())
-        throw Fault("Virtual cable requires unplugged peers with equal clocks and no breakpoints");
-    ips_ = a.profile.model_ips;
+    if (a.serial_attached() || b.serial_attached() || a.breakpoint_address() ||
+        b.breakpoint_address())
+        throw Fault("Virtual cable requires unplugged peers with no breakpoints");
+    pair_clock_.emplace(a.profile.model_ips, b.profile.model_ips, a.cpu.cycles, b.cpu.cycles);
+    ips_ = pair_clock_->reference_ips();
     worker_ = std::thread([this] { loop(); });
     left_.session_.machine().enable_serial();
     right_.session_.machine().enable_serial();
@@ -223,7 +224,8 @@ void SerialRuntimeLink::pause() {
 SerialPairStats SerialRuntimeLink::run_pair(u64 cycles) {
     const std::scoped_lock execution(left_.execution_mutex_, right_.execution_mutex_);
     try {
-        auto stats = run_serial_pair(left_.session_.machine(), right_.session_.machine(), cycles);
+        auto stats = run_serial_pair(left_.session_.machine(), right_.session_.machine(), cycles,
+                                     *pair_clock_);
         left_.publish();
         right_.publish();
         return stats;

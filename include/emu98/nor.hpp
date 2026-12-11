@@ -47,8 +47,16 @@ class TimedNor {
   private:
     friend class SnapshotCodec;
     enum class Phase : std::uint8_t {
-        idle, unlock1, unlock2, program, erase1, erase2, erase3,
-        bypass, bypass_program, bypass_exit
+        idle,
+        unlock1,
+        unlock2,
+        program,
+        erase1,
+        erase2,
+        erase3,
+        bypass,
+        bypass_program,
+        bypass_exit
     };
     enum class Mode : std::uint8_t { array, cfi, autoselect };
     struct Region {

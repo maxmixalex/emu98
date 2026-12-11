@@ -120,7 +120,8 @@ void verify(const char* filename) {
     session.edit_storage(StorageEdit::create_directory, std::array<std::string, 1>{"TEST"});
     session.import_storage(files, "TEST");
     rejected_unchanged(session, [&] {
-        session.edit_storage(StorageEdit::delete_empty_directory, std::array<std::string, 1>{"TEST"});
+        session.edit_storage(StorageEdit::delete_empty_directory,
+                             std::array<std::string, 1>{"TEST"});
     });
     session.edit_storage(StorageEdit::rename_file,
                          std::array<std::string, 2>{"TEST/NATIVE.TXT", "TEST/REN.TXT"});
@@ -137,8 +138,8 @@ void verify(const char* filename) {
     require(session.export_storage("NATIVE.TXT") == data &&
                 session.export_storage("RENAMED/REN.TXT") == data,
             "Native optimization changed surviving files");
-    std::cout << "Native optimization free bytes: " << fragmented << " -> "
-              << optimized.free_bytes << '\n';
+    std::cout << "Native optimization free bytes: " << fragmented << " -> " << optimized.free_bytes
+              << '\n';
     auto saved = session.save_snapshot();
     auto fork = session.fork();
     fork.restart();
@@ -156,17 +157,18 @@ void verify(const char* filename) {
     const auto& machine = session.machine();
     require(std::equal(image.begin(), image.begin() + 0x270000, machine.flash_image().begin()),
             "Boot/OS or supplementary firmware bytes changed");
-    require(machine.cpu.exceptions == 0 && machine.cpu.illegal == 0 && machine.unknown_mmio().empty(),
+    require(machine.cpu.exceptions == 0 && machine.cpu.illegal == 0 &&
+                machine.unknown_mmio().empty(),
             "Native transaction encountered unsupported execution");
     session.edit_storage(StorageEdit::delete_files,
                          std::array<std::string, 2>{"NATIVE.TXT", "RENAMED/REN.TXT"});
     session.edit_storage(StorageEdit::delete_empty_directory,
                          std::array<std::string, 1>{"RENAMED"});
     verify_addin(session);
-    std::cout << identity.profile_id << ' ' << identity.os_version
-              << " storage CRUD/rollback/cold boot/snapshot, G1A, GRAPH and TABLE passed, initial free="
-              << empty.free_bytes
-              << '\n';
+    std::cout
+        << identity.profile_id << ' ' << identity.os_version
+        << " storage CRUD/rollback/cold boot/snapshot, G1A, GRAPH and TABLE passed, initial free="
+        << empty.free_bytes << '\n';
 }
 } // namespace
 int main(int argc, char** argv) {

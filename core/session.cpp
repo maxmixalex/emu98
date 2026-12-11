@@ -178,7 +178,8 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     // attached transports before creating the transaction fork.
     if (source.profile.architecture == CpuArchitecture::sh3) {
         if (!source.sh3_storage_idle())
-            throw Fault("Native SH3 write requires a qualified, idle calculator and detached media");
+            throw Fault(
+                "Native SH3 write requires a qualified, idle calculator and detached media");
         return SnapshotCodec::load_with_card(save_snapshot(), baseline_, nullptr);
     }
     if (source.serial_attached() || (source.sd() && source.sd()->busy()) || source.nor_status() ||
@@ -199,7 +200,8 @@ using FileContents = std::map<std::string, std::vector<u8>>;
 std::string guest_path(const UsbEntry& entry) {
     return entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
 }
-std::map<std::pair<std::string, std::string>, u32> storage_index(const std::vector<UsbEntry>& entries) {
+std::map<std::pair<std::string, std::string>, u32>
+storage_index(const std::vector<UsbEntry>& entries) {
     std::map<std::pair<std::string, std::string>, u32> index;
     for (const auto& entry : entries)
         if (!index.emplace(std::pair{entry.directory, entry.name}, entry.size).second)
@@ -250,7 +252,10 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
             throw Fault("SH3 import destination not found");
         for (const auto& file : files) {
             const auto name = detail::uppercase_storage_name(file.name);
-            const auto path = dir.empty() ? name : dir + "/" + name;
+            auto path = dir;
+            if (!path.empty())
+                path += '/';
+            path += name;
             if (!expected.emplace(path, file.data).second || file.data.size() > host.free_bytes())
                 throw Fault("SH3 destination exists or not enough free space");
             host.put(path, file.data);
@@ -445,7 +450,8 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         // files have already been checked by the generic native copy routine.
         for (auto it = expected_bytes.begin(); it != expected_bytes.end();) {
             const auto slash = it->first.find('/');
-            const auto dir = slash == std::string::npos ? std::string{} : it->first.substr(0, slash);
+            const auto dir =
+                slash == std::string::npos ? std::string{} : it->first.substr(0, slash);
             const auto name = slash == std::string::npos ? it->first : it->first.substr(slash + 1);
             if (!expected.contains({dir, name}))
                 it = expected_bytes.erase(it);

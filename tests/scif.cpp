@@ -111,8 +111,7 @@ void sh3_machine_test() {
     m.serial_inject(incoming);
     m.set_sr(MD);
     m.run(period + 4);
-    require(m.cpu.interrupts == 1 && m.read(0xa4000000, 4) == 0x920,
-            "SH3 SCIF2 native RXI vector");
+    require(m.cpu.interrupts == 1 && m.read(0xa4000000, 4) == 0x920, "SH3 SCIF2 native RXI vector");
     const auto state = SnapshotCodec::save(m, rom);
     auto restored = SnapshotCodec::load(state, rom);
     require(!restored->serial_attached() && restored->read(Scif::base + 0x24, 1) == 0x39 &&

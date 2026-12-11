@@ -172,8 +172,7 @@ bool boot_latch(u32 address, unsigned width) {
 // Cache tags are invalidated by the reset sweep. No data cache is modeled.
 // The SH3 TLB arrays are handled independently below.
 bool reset_tag_array(u32 address, unsigned width) {
-    return width == 4 && !(address & 3u) &&
-           address >= 0xf0000000 && address < 0xf1000000;
+    return width == 4 && !(address & 3u) && address >= 0xf0000000 && address < 0xf1000000;
 }
 } // namespace
 // SH7705 manual chapter 3: four ways, 32 sets, 1/4 KiB pages. The
@@ -218,7 +217,9 @@ u32 Machine::sh3_translate(u32 address, bool write) {
         data = entry;
         mask = page_mask;
     }
-    const auto select_way = [&](unsigned way) { regs_[0xffffffe0] = (control & ~0x30u) | (way << 4); };
+    const auto select_way = [&](unsigned way) {
+        regs_[0xffffffe0] = (control & ~0x30u) | (way << 4);
+    };
     if (match == 4) {
         select_way(invalid < 4 ? invalid : (((control >> 4) + 1u) & 3u));
         throw MmuFault{address, write ? 0x60u : 0x40u, 0x400};
@@ -299,14 +300,12 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
             return reg(address);
         if (width == 2 && address == 0xa4480022)
             return 0x2000u; // Empty, available CFIFO
-        if (width == 2 && (address == 0xa4480004 || address == 0xa4480040 ||
-                           address == 0xa4480060))
+        if (width == 2 && (address == 0xa4480004 || address == 0xa4480040 || address == 0xa4480060))
             return 0; // detached line / no USB bus events
         return std::nullopt;
     }
     if ((width == 2 && address == 0xa44c0010) ||
-        (width == 4 && (address == 0xa44c0014 || address == 0xa44c0018 ||
-                        address == 0xa44c001c)))
+        (width == 4 && (address == 0xa44c0014 || address == 0xa44c0018 || address == 0xa44c001c)))
         return reg(address);
     if (width == 1 && address == 0xa4000120)
         return sh3_port_a();

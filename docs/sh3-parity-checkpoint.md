@@ -69,9 +69,15 @@ native device-info response and session close. Two original LINK applications
 then exchange an 8193-byte G1L file, with zero dropped bytes, exact source and
 cold receiver readback, immutable boot/OS and zero CPU/MMIO faults. No host
 protocol responder participates in the pair transfer. The Qt virtual cable
-picker permits equal-clock SH3 peers, and the CLI factories select verified
-stock SH3 profiles. Mixed SH3/SH4A clock rates, physical serial cables, complete
-SCIF electrical behavior, and the actual Qt builds remain unqualified.
+picker permits both same-clock and mixed-clock peers, and the CLI factories
+select verified stock SH3 profiles. A common elapsed-time scheduler advances
+each CPU at its own modeled rate with persistent fractional cycle accounting.
+The eight SH3 archives each complete an 8193-byte native LINK round trip via
+a local SH4A 2.02 archive, with 115200-baud negotiation, zero wire drops,
+no CPU exceptions or illegal instructions, immutable boot/OS, and exact
+SH3 cold export. The SH4A sample still reports existing unmodeled MMIO.
+Physical serial cables, complete SCIF electrical behavior and Qt interaction
+remain unqualified.
 
 ## Qualified stock matrix and reproduction
 
@@ -95,7 +101,9 @@ Configure `EMU98_TEST_SH3_MATRIX` with the semicolon-separated local archive
 paths. `native-sh3-storage-N` tests exercise file/dir CRUD, rollback, exact
 cold readback, native optimization, save/restore, GRAPH/TABLE LCD checks and
 original Add-in entry/return. `native-sh3-serial-N` covers native LINK and
-resource-file class readback. The existing `native-sh3-boot` test accepts the three 2.00
+resource-file class readback. Set `EMU98_TEST_MIXED_SH4A_ARCHIVE` to the
+local 2.02 SH4A archive identified in `docs/serial.md` to also register eight
+`native-mixed-serial-N` tests. The existing `native-sh3-boot` test accepts the three 2.00
 archives via `EMU98_TEST_SH3_CLASSIC`, `EMU98_TEST_SH3_GII` and
 `EMU98_TEST_SH3_SLIM` and checks native arithmetic and power cycles.
 
@@ -107,21 +115,23 @@ ctest --test-dir build --output-on-failure
 
 The common CLI/Qt image factory selects the tested board automatically.
 Qt source changes add stock profile detection, corresponding skin hints and
-storage access. They still require actual Qt builds and GUI regression.
-The SD commands remain disabled in the SH3 GUI; optimization and equal-clock
-virtual serial are admitted for qualification.
+storage access. Baseline 3031ac6 passed Windows and Linux Qt CI builds;
+the new mixed-clock changes still require cross-platform build and GUI
+regression. The SD commands remain disabled in the SH3 GUI; optimization
+and virtual serial are admitted for qualification.
 
 ## Remaining feature-parity gates
 
 - Connected SH7337/SH7355 USB controller, real Protocol 7 sessions, LINK and
   ROM Dumper on physical SH3 calculators.
-- Native SD transfers for SD-equipped SH3 boards, mixed-clock and physical
-  serial validation, full SCIF behavior.
+- Native SD transfers for SD-equipped SH3 boards, physical serial validation
+  and full SCIF behavior.
 - Storage transactions outside qualified original idle/screens, including
   translated resource layouts.
 - Broader original app/third-party Add-in regressions, non-stock firmware,
   other hardware variants and verified clock/cache behavior.
-- Qt build, keyboard/skin/ROM loading and storage UI tests on all supported
-  platforms; Windows/macOS CI and native static analysis must be green.
+- Updated Qt builds, keyboard/skin/ROM loading, storage and virtual cable UI
+  tests on all supported platforms; cross-platform CI and static analysis
+  must be green.
 
 Do not publish a feature-parity release until these gates are closed.

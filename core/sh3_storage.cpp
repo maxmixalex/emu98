@@ -120,8 +120,8 @@ void Sh3Storage::path(const std::string& guest) {
 std::vector<UsbEntry> Sh3Storage::scan(const std::string& directory) {
     path(directory.empty() ? "*" : decode(directory) + "\\*");
     machine_.write(scratch_ + argument, 4, 0xffffffff);
-    auto result = call(0x43b, {scratch_, scratch_ + argument, scratch_ + name_buffer,
-                               scratch_ + info});
+    auto result =
+        call(0x43b, {scratch_, scratch_ + argument, scratch_ + name_buffer, scratch_ + info});
     const auto handle = machine_.read(scratch_ + argument, 4);
     const bool found = result == 0;
     std::vector<UsbEntry> entries;

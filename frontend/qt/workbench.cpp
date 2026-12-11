@@ -1039,7 +1039,8 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
-    const bool card_available = loaded && !sh3 && !linked && !import_future_ && !storage_dialog_active_;
+    const bool card_available =
+        loaded && !sh3 && !linked && !import_future_ && !storage_dialog_active_;
     for (auto* action :
          {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);
@@ -1110,8 +1111,7 @@ RuntimeObservation CalculatorWindow::observation() const {
 void CalculatorWindow::choose_serial_peer() {
     const auto eligible = [this](CalculatorWindow* peer) {
         return peer && peer != this && peer->isVisible() && !peer->serial_connected() &&
-               !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded &&
-               peer->observation().profile.model_ips == observation().profile.model_ips;
+               !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded;
     };
     const auto identity = [](const CalculatorWindow& peer) {
         return QStringLiteral("%1 [%2]").arg(peer.windowTitle()).arg(peer.serial_window_id_);

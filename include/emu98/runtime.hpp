@@ -9,6 +9,7 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -139,6 +140,7 @@ class SerialRuntimeLink {
     SessionRuntime& left_;
     SessionRuntime& right_;
     u64 ips_ = 0;
+    std::optional<SerialPairClock> pair_clock_;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SerialLinkObservation observation_;

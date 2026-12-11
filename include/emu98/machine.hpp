@@ -59,8 +59,7 @@ class Machine final {
     void enable_usb();
     bool storage_transfer_idle() const noexcept;
     bool sh3_storage_idle() const;
-    static std::unique_ptr<Machine> open_image(std::span<const u8> image,
-                                               bool strict_mmio = false,
+    static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
                                                std::string_view profile_id = {});
     void enable_serial(); // Legacy name: attach the external byte transport.

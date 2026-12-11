@@ -37,7 +37,7 @@ def test(executable: Path, rom: Path, size: int) -> None:
             initial.extend((f"tap {key}", "wait 15000000"))
         initialized = run(
             ["archive.bin", "--strict-mmio", "--replay", "-"],
-            initial + ["flash-save clean.bin"],
+            [*initial, "flash-save clean.bin"],
         )[-1]
         assert initialized["illegal"] == initialized["exceptions"] == 0
         assert not initialized["unknown_mmio"]
@@ -57,7 +57,9 @@ def test(executable: Path, rom: Path, size: int) -> None:
             ["resources.bin", "--strict-mmio", "--replay", "-"],
             [f"storage-export {name} check-{name}" for name in files],
         )
-        assert all((folder / f"check-{name}").read_bytes() == b"resource test data" for name in files)
+        assert all(
+            (folder / f"check-{name}").read_bytes() == b"resource test data" for name in files
+        )
         # Test native receiver's protocol and clock negotiation independently.
         script = ["wait 25000000", "serial-enable"]
         for key in ("MENU", "E", "F4", "F2", "F2"):
@@ -136,7 +138,9 @@ def test(executable: Path, rom: Path, size: int) -> None:
             and not records[-1][side]["unknown_mmio"]
             for side in ("left", "right")
         )
-        print(f"SH3 native LINK: {rom.name}; {size} bytes identical, wire {sent}/{replies}; zero drops")
+        print(
+            f"SH3 native LINK: {rom.name}; {size} bytes identical, wire {sent}/{replies}; zero drops"
+        )
     assert hashlib.sha256(rom.read_bytes()).digest() == hashlib.sha256(prefix).digest()
 
 

@@ -70,15 +70,13 @@ void synthetic() {
         t.write(0xfffffff4, 4, 0x08004174);
         t.write(0xffffffe0, 4, 0x20);
         t.run(1);
-        require(t.read(0xf2004200, 4) == 0x00300111 &&
-                    t.read(0xf3004200, 4) == 0x08004174,
+        require(t.read(0xf2004200, 4) == 0x00300111 && t.read(0xf3004200, 4) == 0x08004174,
                 "SH3 LDTLB selects set and way");
         t.write(0xffffffe0, 4, 1);
         require(t.read(0x00304000, 4) == 0x12345678, "SH3 translated read");
         auto copy = translated.fork();
         copy.machine().write(0x00304004, 4, 0xabcdef01);
-        require(copy.machine().peek(0xa8004004, 4) == 0xabcdef01 &&
-                    t.peek(0xa8004004, 4) == 0,
+        require(copy.machine().peek(0xa8004004, 4) == 0xabcdef01 && t.peek(0xa8004004, 4) == 0,
                 "SH3 TLB state and translated writes fork independently");
         copy.machine().write(0xffffffe0, 4, 5);
         bool miss = false;
@@ -278,7 +276,7 @@ void synthetic() {
     rejects([&] { g.write(0xa4480000, 2, 0x40); }); // host mode
     rejects([&] { g.write(0xa4480100, 4, 1); });
     rejects([&] { g.write(0xa4480000, 1, 0); });
-    rejects([&] { g.write(0xa4480060, 2, 1); }); // active endpoint
+    rejects([&] { g.write(0xa4480060, 2, 1); });      // active endpoint
     rejects([&] { g.write(0xa4480014, 2, 0x1234); }); // FIFO data
     rejects([&] { g.write(0xa4480022, 2, 0x8000); });
     require(g.read(0xa4480000, 2) == 0x401, "Rejected USB mode preserves register");
@@ -287,14 +285,12 @@ void synthetic() {
     m.write(0xa44c0014, 4, 0x99999999);
     m.write(0xa44c0018, 4, 1);
     m.write(0xa44c0010, 2, 1);
-    require(m.read(0xa44c001c, 4) == 0 && m.read(0xa44c0010, 2) == 0x1000,
-            "BCD addition carry");
+    require(m.read(0xa44c001c, 4) == 0 && m.read(0xa44c0010, 2) == 0x1000, "BCD addition carry");
     auto decimal = session.fork();
     decimal.machine().write(0xa44c0014, 4, 0x12);
     decimal.machine().write(0xa44c0018, 4, 0x34);
     decimal.machine().write(0xa44c0010, 2, 3);
-    require(decimal.machine().read(0xa44c001c, 4) == 0x47 &&
-                m.read(0xa44c0010, 2) == 0x1000,
+    require(decimal.machine().read(0xa44c001c, 4) == 0x47 && m.read(0xa44c0010, 2) == 0x1000,
             "BCD carry chaining and snapshot independence");
     m.write(0xa44c0014, 4, 0);
     m.write(0xa44c0010, 2, 0);
@@ -322,13 +318,11 @@ void synthetic() {
     sh4_set_sr(rtc.cpu, MD | IMASK);
     rtc.cpu.sleeping = true;
     rtc.run(fx_sh3_boot.model_ips / 256 + 2);
-    require(rtc.cpu.sleeping && rtc.cpu.interrupts == 0 &&
-                rtc.read(0xfffffede, 1) == 0x99,
+    require(rtc.cpu.sleeping && rtc.cpu.interrupts == 0 && rtc.read(0xfffffede, 1) == 0x99,
             "RTC periodic flag latches while masked");
     sh4_set_sr(rtc.cpu, MD);
     rtc.run(1);
-    require(!rtc.cpu.sleeping && rtc.cpu.interrupts == 1 &&
-                rtc.read(0xa4000000, 4) == 0x4a0,
+    require(!rtc.cpu.sleeping && rtc.cpu.interrupts == 1 && rtc.read(0xa4000000, 4) == 0x4a0,
             "RTC periodic interrupt wakes SH3 via original vector");
     rtc.write(0xfffffede, 1, 0x19);
     require(rtc.read(0xfffffede, 1) == 0x19, "RTC periodic flag clears");
@@ -439,7 +433,8 @@ void probe(const char* path, const char* name, std::string_view digest,
         // Native OFF saves main-memory backup in sector 0x250000. This is not
         // immutable firmware and must not be mistaken for storage corruption.
         return std::equal(initialized.begin(), initialized.begin() + 0x250000, after.begin()) &&
-               std::equal(initialized.begin() + 0x260000, initialized.end(), after.begin() + 0x260000);
+               std::equal(initialized.begin() + 0x260000, initialized.end(),
+                          after.begin() + 0x260000);
     };
     require(off.machine().lcd_display_enabled() && !m.lcd_display_enabled() &&
                 off.machine().unknown_mmio().empty() && off.machine().cpu.exceptions == 0 &&
@@ -453,9 +448,10 @@ void probe(const char* path, const char* name, std::string_view digest,
             "Original AC/ON resumes RUN-MAT with calculation history");
     require(m.cpu.exceptions == 0 && m.cpu.illegal == 0 && m.unknown_mmio().empty(),
             "Original native session without CPU errors or unknown MMIO");
-    require(preserves_firmware_and_storage(m), "OFF/ON preserves firmware and storage outside main-memory backup");
-    std::cout << name << " reset -> MAIN MENU -> RUN-MAT -> OFF/ON, pc=0x" << std::hex
-              << m.cpu.pc << std::dec << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
+    require(preserves_firmware_and_storage(m),
+            "OFF/ON preserves firmware and storage outside main-memory backup");
+    std::cout << name << " reset -> MAIN MENU -> RUN-MAT -> OFF/ON, pc=0x" << std::hex << m.cpu.pc
+              << std::dec << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
               << " irq=" << m.cpu.interrupts << " verified 5, 42, 4 and retained history\n";
 }
 } // namespace
@@ -467,9 +463,11 @@ int main(int argc, char** argv) {
             probe(argv[1], "fx-9860G",
                   "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", fx_sh3_boot);
             probe(argv[2], "fx-9860GII",
-                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", fx_sh3_gii_boot);
+                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc",
+                  fx_sh3_gii_boot);
             probe(argv[3], "fx-9860G Slim",
-                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", fx_sh3_slim_boot);
+                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074",
+                  fx_sh3_slim_boot);
         } else
             throw Fault("Pass zero or three local SH3 archive prefixes");
     } catch (const std::exception& e) {
