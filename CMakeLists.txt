@@ -67,6 +67,18 @@ if(EMU98_QT)
         OBJECT_DEPENDS "${EMU98_ICON_DIR}/emu98.ico")
       target_sources(emu98-qt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/emu98.rc")
     endif()
+    # CI supplies the exact source commit; local Git checkouts provide a fallback.
+    set(EMU98_BUILD_COMMIT "$ENV{GITHUB_SHA}" CACHE STRING "Source commit for About dialog")
+    if(NOT EMU98_BUILD_COMMIT)
+      execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE EMU98_BUILD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(NOT EMU98_BUILD_COMMIT)
+      set(EMU98_BUILD_COMMIT "unknown")
+    endif()
+    string(TIMESTAMP EMU98_BUILD_DATE "%Y-%m-%d %H:%M UTC" UTC)
+    target_compile_definitions(emu98-qt PRIVATE EMU98_BUILD_COMMIT="${EMU98_BUILD_COMMIT}"
+      EMU98_BUILD_DATE="${EMU98_BUILD_DATE}")
     set_target_properties(emu98-qt PROPERTIES AUTORCC ON)
     target_link_libraries(emu98-qt PRIVATE emu98_core Qt6::Widgets)
     if(NOT WIN32)

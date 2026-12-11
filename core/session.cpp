@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "native_storage.hpp"
+#include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
 
 #include <algorithm>
@@ -327,17 +328,23 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
         using Path = std::pair<std::string, std::string>;
         std::vector<std::pair<Path, Path>> moves;
         if (edit == StorageEdit::rename_file) {
-            const auto from = detail::split_storage_path(paths[0]);
-            const auto to = detail::split_storage_path(paths[1]);
-            if (from.first != to.first || !expected.contains(from) || occupied(to.first, to.second))
+            const auto from_path = catalog_file_path(paths[0]);
+            const auto to_path = catalog_file_path(paths[1]);
+            if (!from_path || !to_path)
+                throw Fault("Invalid guest rename path");
+            const auto& from = *from_path;
+            const auto& to = *to_path;
+            // New names keep the creation policy, existing names are opaque catalog bytes.
+            (void)detail::split_storage_path(to.second);
+            if (from.first != to.first || !expected.contains(from) ||
+                occupied(detail::uppercase_storage_name(to.first), to.second))
                 throw Fault("Rename requires an existing file and an unused name in its directory");
             moves.emplace_back(from, to);
         } else {
             const auto& from = paths[0];
             const auto& to = paths[1];
-            if (!detail::valid_storage_component(from, 8) ||
-                !detail::valid_storage_component(to, 8) || !expected.contains({from, {}}) ||
-                occupied(to, {}) || occupied({}, to))
+            if (!decode_storage_component(from, 8) || !detail::valid_storage_component(to, 8) ||
+                !expected.contains({from, {}}) || occupied(to, {}) || occupied({}, to))
                 throw Fault("Rename requires an existing root folder and an unused folder name");
             for (const auto& entry : expected) {
                 const auto& directory = entry.first.first;
@@ -359,8 +366,8 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
         for (const auto& [from, to] : moves) {
             const auto old_path = guest_path(from);
             const auto new_path = guest_path(to);
-            (void)detail::split_storage_path(old_path);
-            (void)detail::split_storage_path(new_path);
+            if (!catalog_file_path(old_path) || !catalog_file_path(new_path))
+                throw Fault("Invalid guest rename path");
             const auto size = expected.at(from);
             if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
                 throw Fault("Unsupported file size in rename");
@@ -447,7 +454,13 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
     return {std::move(expected), std::move(renamed)};
 }
 } // namespace
-StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
+StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths,
+                                     const std::function<bool()>& cancelled) {
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+    };
+    check_cancelled();
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
     if (edit == StorageEdit::optimize
             ? !paths.empty()
@@ -460,6 +473,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);
+        host.set_cancel_check(cancelled);
         auto expected_bytes = sh3_file_contents(host);
         const auto [expected, renamed] = edit_native(host, edit, paths);
         // All unchanged source files must retain their original bytes. Renamed
@@ -479,6 +493,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         StorageCatalog result{host.list(), host.free_bytes()};
         host.close();
         verify_sh3_write(*writer, machine(), expected_bytes, result.entries);
+        check_cancelled();
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
         machine_ = std::move(writer);
@@ -486,11 +501,13 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     }
     auto writer = detail::open_live_storage(storage_write_fork());
     auto host = writer.copy->usb_host();
+    host.set_cancel_check(cancelled);
     auto [expected, renamed] = edit_native(host, edit, paths);
     detail::close_native_storage(writer, false);
     const auto staged = writer.copy->flash_image();
     auto reader = detail::open_native_storage(staged);
     auto verifier = reader.copy->usb_host();
+    verifier.set_cancel_check(cancelled);
     StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
     if (storage_index(catalog.entries) != expected)
         throw Fault("Native storage edit catalog did not survive cold boot");
@@ -498,6 +515,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         if (verifier.get(file.name) != file.data)
             throw Fault("Native storage edit cold readback mismatch");
     detail::close_native_storage(reader, true);
+    check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
     machine_ = std::move(writer.copy);

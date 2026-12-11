@@ -814,7 +814,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             auto* status = panel->findChild<QLabel*>(QStringLiteral("storage-status"));
             auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
             if (refresh && refresh->isEnabled() && status && tree) {
-                catalog_refused = tree->topLevelItemCount() == 0 &&
+                catalog_refused = tree->topLevelItemCount() == 1 &&
+                                  tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() ==
+                                      QStringLiteral("@sd") &&
+                                  tree->topLevelItem(0)->childCount() == 0 &&
                                   status->text().contains(QStringLiteral("validated"));
                 events.quit();
             }
@@ -947,6 +950,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         app.processEvents();
         auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
         require(lcd && lcd->isVisible(), "Separate LCD dock");
+        lcd->setFloating(true);
+        app.processEvents();
+        require(lcd->isFloating() && lcd->isVisible(), "LCD can float independently");
+        lcd->setFloating(false);
+        window.addDockWidget(Qt::LeftDockWidgetArea, lcd);
+        app.processEvents();
+        require(window.dockWidgetArea(lcd) == Qt::LeftDockWidgetArea && lcd->isVisible(),
+                "LCD can be rearranged");
         const auto* exe = window.findChild<QPushButton*>(QStringLiteral("key-EXE"));
         require(exe && exe->isVisible(), "Separate keypad stays interactive");
         const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
@@ -1015,10 +1026,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 7 && pages->count() == 7,
+                require(nav && pages && nav->count() == 8 && pages->count() == 8,
                         "All preferences pages");
                 const auto folder = qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
-                for (int i = 0; i < 7; ++i) {
+                for (int i = 0; i < nav->count(); ++i) {
                     nav->setCurrentRow(i);
                     QApplication::processEvents();
                     require(pages->currentIndex() == i, "Preference navigation");

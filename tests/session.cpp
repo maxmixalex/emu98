@@ -59,6 +59,7 @@ int main() {
         const auto flash = sha256(m.flash_image());
         const std::array<StorageFile, 1> invalid{{{"TEST.G1L", {1, 2, 3}}}};
         rejects([&] { first.import_storage(invalid); });
+        rejects([&] { first.edit_storage(StorageEdit::optimize, {}, [] { return true; }); });
         rejects([&] { first.replace(nullptr); });
         require(first.machine().status_json() == state &&
                     sha256(first.machine().flash_image()) == flash,

@@ -139,7 +139,13 @@ void linked_runtimes(const std::vector<u8>& rom) {
                         0x42u,
                 "Linked runtime receives both bytes");
         const auto before = left.observation().cpu.cycles;
+        cable.set_auto_acceleration(true);
+        left.call([](Session& s) { s.machine().write(Scif::base + 0xc, 1, 0x55); });
         cable.start();
+        wait_for([&] { return cable.observation().accelerated; });
+        cable.set_auto_acceleration(false);
+        require(!cable.observation().accelerated,
+                "Disabling transfer acceleration restores pacing");
         wait_for([&] { return left.observation().cpu.cycles > before + 10'000; });
         // Both owner queues must make progress even when the shared scheduler
         // continually reacquires execution locks on a slow host.
@@ -200,6 +206,13 @@ int main() {
         require(!stopped.running && stopped.cpu.r[0] == 5 && stopped.cpu.cycles == 2,
                 "Owner thread breakpoint stop");
         runtime.call([](Session& s) { s.machine().clear_breakpoint(); });
+        runtime.call([](Session& s) { s.machine().cpu.pc = 0xa0000000; });
+        runtime.run_to(0xa0000004);
+        wait_for([&] { return !runtime.observation().running; });
+        require(runtime.observation().cpu.pc == 0xa0000004 &&
+                    runtime.observation().breakpoints.empty(),
+                "Run-to target is not a persistent breakpoint");
+        runtime.call([](Session& s) { s.machine().cpu.pc = 0xa0000004; });
         runtime.start(400);
         wait_for([&] { return runtime.observation().cpu.cycles > 10'000; });
         runtime.pause();

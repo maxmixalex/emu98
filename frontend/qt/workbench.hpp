@@ -95,6 +95,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* serial_disconnect_action_ = nullptr;
     QLabel* serial_status_ = nullptr;
     unsigned serial_window_id_ = 0;
+    bool auto_accelerate_link_ = false;
     void choose_serial_peer();
     void update_serial_status();
     void detach_serial(bool update_self);
@@ -123,13 +124,14 @@ class CalculatorWindow final : public QMainWindow {
     void select_manual_skin(const QString& path);
     void apply_rom_skin(bool remember = true);
     DisplayPreferences display_;
-    bool shift_pending_ = false;
+    bool shift_pending_ = false, last_lcd_powered_ = false;
     QAction* backlight_action_ = nullptr;
     QMenu* display_menu_ = nullptr;
     void apply_lcd_palette();
     void rebuild_display_menu();
     void manage_palettes();
     void toggle_backlight();
+    void refresh_backlight();
     QLabel* model_status_ = nullptr;
     QLabel* profile_status_ = nullptr;
     QLabel* rom_status_ = nullptr;
@@ -195,7 +197,7 @@ class CalculatorWindow final : public QMainWindow {
     bool resume_after_storage_ = false;
     QDockWidget* storage_dock_ = nullptr;
     StoragePanel* storage_panel_ = nullptr;
-    void storage_busy(bool busy);
+    void storage_busy(bool busy, const QString& message = {});
     std::optional<std::future<void>> import_future_;
     bool resume_after_import_ = false;
     void finish_import();
@@ -209,6 +211,9 @@ class CalculatorWindow final : public QMainWindow {
     void build_actions();
     void build_docks();
     void update_actions();
+    void update_skin_checks();
+    void apply_status_order(const QStringList& order);
+    QStringList status_order_;
     void update_registers();
     void update_breakpoints();
     void update_disassembly();
@@ -244,6 +249,10 @@ class CalculatorWindow final : public QMainWindow {
     void configure_breakpoint();
     void restart();
     void step_once();
+    void debug_run_to(u32 target);
+    void debug_step_over();
+    void debug_step_out();
+    void debug_edit_register();
     void new_window(bool duplicate);
     void restore_preferences();
     void store_preferences();

@@ -1,6 +1,7 @@
 #pragma once
 #include "emu98/machine.hpp"
 #include "emu98/snapshot.hpp"
+#include <functional>
 
 namespace emu98 {
 struct StorageCatalog {
@@ -56,7 +57,8 @@ class Session {
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
-    StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths);
+    StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
+                                const std::function<bool()>& cancelled = {});
     // Read-only native storage access on a disposable virtual copy.
     StorageCatalog storage_catalog() const;
     std::vector<u8> export_storage(const std::string& guest_path) const;

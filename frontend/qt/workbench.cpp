@@ -21,6 +21,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -56,6 +57,7 @@
 #include <QStyle>
 #include <QStatusBar>
 #include <QTextDocument>
+#include <QTextBlock>
 #include <QToolBar>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -470,12 +472,12 @@ void CalculatorWindow::set_split_display(bool enabled) {
             physical->set_keypad_only(enabled);
     }
     screen_->setVisible(!enabled);
+    const bool was_visible = lcd_dock_->isVisible();
+    if (!enabled && lcd_dock_->isFloating())
+        lcd_dock_->setFloating(false);
     lcd_dock_->setVisible(enabled && observation().loaded);
-    if (enabled) {
-        dock_screen_->setMinimumSize(256, 128);
-        const int height = calculator_split_->height();
-        calculator_split_->setSizes({std::max(160, height / 3), std::max(340, height * 2 / 3)});
-    }
+    if (enabled && !was_visible && !lcd_dock_->isFloating())
+        resizeDocks({lcd_dock_}, {std::max(160, height() / 3)}, Qt::Vertical);
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
@@ -491,11 +493,36 @@ void CalculatorWindow::set_host_bindings(HostBindings bindings) {
 }
 
 void CalculatorWindow::apply_lcd_palette() {
-    screen_->set_palette(display_.current());
+    auto palette = display_.current();
+    const auto observed = observation();
+    const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
+    if (!powered && palette.backlit) {
+        auto unlit = display_;
+        (void)unlit.select(display_.unlit);
+        palette = unlit.current();
+        palette.backlit = false;
+    }
+    screen_->set_palette(palette);
     if (dock_screen_)
-        dock_screen_->set_palette(display_.current());
-    if (backlight_action_)
-        backlight_action_->setChecked(display_.selected == QStringLiteral("blue"));
+        dock_screen_->set_palette(palette);
+    if (backlight_action_) {
+        backlight_action_->setEnabled(powered);
+        backlight_action_->setChecked(powered && display_.current().backlit);
+    }
+    last_lcd_powered_ = powered;
+}
+
+void CalculatorWindow::refresh_backlight() {
+    const auto observed = observation();
+    const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
+    if (powered != last_lcd_powered_) {
+        if (!powered) {
+            shift_pending_ = false;
+            if (display_.current().backlit)
+                (void)display_.select(display_.unlit);
+        }
+        apply_lcd_palette();
+    }
 }
 
 void CalculatorWindow::select_lcd_palette(const QString& id) {
@@ -507,6 +534,11 @@ void CalculatorWindow::select_lcd_palette(const QString& id) {
 }
 
 void CalculatorWindow::toggle_backlight() {
+    const auto observed = observation();
+    if (!observed.loaded || !observed.lcd_enabled || observed.deep_standby) {
+        apply_lcd_palette();
+        return;
+    }
     display_.toggle_backlight();
     apply_lcd_palette();
     if (!test_mode_)
@@ -604,6 +636,35 @@ void CalculatorWindow::use_automatic_skin() {
                             QString::fromStdString(rom_identity_.sha256));
     }
 }
+void CalculatorWindow::update_skin_checks() {
+    if (auto_skin_action_)
+        auto_skin_action_->setChecked(automatic_skin_);
+    if (auto* menu = findChild<QMenu*>(QStringLiteral("skin-menu"))) {
+        for (auto* item : menu->findChildren<QAction*>())
+            if (item->isCheckable() && item->data().isValid())
+                item->setChecked(item->data().toString() == skin_path_);
+    }
+}
+
+void CalculatorWindow::apply_status_order(const QStringList& order) {
+    QStringList actual;
+    auto all = order;
+    for (const auto& name : status_order_)
+        if (!all.contains(name))
+            all.push_back(name);
+    for (const auto& name : all) {
+        auto* label = findChild<QLabel*>(name);
+        if (!label || !status_order_.contains(name) || actual.contains(name))
+            continue;
+        const bool visible = !label->isHidden();
+        statusBar()->removeWidget(label);
+        statusBar()->addPermanentWidget(label);
+        label->setVisible(visible);
+        actual.push_back(name);
+    }
+    status_order_ = actual;
+}
+
 void CalculatorWindow::choose_skin() {
     const auto path =
         QFileDialog::getOpenFileName(this, ui("Open skin"), {}, ui("Emu98 skin (*.e98skin)"));
@@ -652,9 +713,6 @@ void CalculatorWindow::build_actions() {
         icon(action(file, "Export &flash…", [this] { save_flash(); }), QStyle::SP_DialogSaveButton);
     save_action_->setShortcut(QKeySequence::SaveAs);
     file->addSeparator();
-    icon(action(file, "&Close window", [this] { close(); }), QStyle::SP_DialogCloseButton)
-        ->setShortcut(QKeySequence::Close);
-
     auto* preferences_action = action(file, "Preferences…", [this] { preferences(); });
     QPixmap gear(24, 24);
     gear.fill(Qt::transparent);
@@ -676,6 +734,9 @@ void CalculatorWindow::build_actions() {
     preferences_action->setObjectName(QStringLiteral("preferences-action"));
     preferences_action->setShortcut(QKeySequence::Preferences);
     toolbar->addAction(preferences_action);
+    file->addSeparator();
+    icon(action(file, "&Close window", [this] { close(); }), QStyle::SP_DialogCloseButton)
+        ->setShortcut(QKeySequence::Close);
 
     auto* emulation = menu("&Emulation");
     run_action_ = action(emulation, "Run", [this] { set_running(!observation().running); });
@@ -738,6 +799,7 @@ void CalculatorWindow::build_actions() {
     backlight_action_->setCheckable(true);
     hint(backlight_action_, "Toggle blue backlight (SHIFT, then OPTN)");
     auto* skins = submenu(view, "Skin");
+    skins->setObjectName(QStringLiteral("skin-menu"));
     auto_skin_action_ = action(skins, "Automatic (match ROM)", [this] {
         try {
             use_automatic_skin();
@@ -746,18 +808,41 @@ void CalculatorWindow::build_actions() {
         }
     });
     auto_skin_action_->setObjectName(QStringLiteral("automatic-skin"));
+    auto_skin_action_->setCheckable(true);
     skins->addSeparator();
-    const auto add_skin = [&](const char* label, const char* path) {
-        action(skins, label, [this, path] {
+    auto* sh3_skins = skins->addMenu(QStringLiteral("SH3"));
+    auto* sh4_skins = skins->addMenu(QStringLiteral("SH4A"));
+    const auto add_skin = [&](QMenu* group, const char* label, const char* path) {
+        auto* item = action(group, label, [this, path] {
             try {
                 select_manual_skin(QString::fromLatin1(path));
+                update_skin_checks();
             } catch (const std::exception& error) {
                 QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
             }
         });
+        item->setCheckable(true);
+        item->setData(QString::fromLatin1(path));
     };
-    for (const auto& preset : builtin_skins())
-        add_skin(preset.name, preset.path);
+    const auto presets = builtin_skins();
+    for (const bool first_generation : {true, false}) {
+        for (const auto& preset : presets) {
+            const auto path = QString::fromLatin1(preset.path);
+            const bool classic = path.endsWith(QStringLiteral("/9860")) ||
+                                 path.endsWith(QStringLiteral("/9860-au")) ||
+                                 path.endsWith(QStringLiteral("/9860-sd")) ||
+                                 path.endsWith(QStringLiteral("/9860-slim")) ||
+                                 path.endsWith(QStringLiteral("/graph85")) ||
+                                 path.endsWith(QStringLiteral("/graph85sd"));
+            if (classic != first_generation)
+                continue;
+            const bool sh3 = classic || path.contains(QStringLiteral("-sh3"));
+            add_skin(sh3 ? sh3_skins : sh4_skins, preset.name, preset.path);
+        }
+        if (first_generation)
+            sh3_skins->addSeparator();
+    }
+    connect(skins, &QMenu::aboutToShow, this, [this] { update_skin_checks(); });
     skins->addSeparator();
     action(skins, "Open skin…", [this] { choose_skin(); });
     view->addSeparator();
@@ -779,15 +864,16 @@ void CalculatorWindow::build_actions() {
     gif_action_ =
         icon(action(tools, "Record LCD GIF…", [this] { toggle_gif(); }), QStyle::SP_MediaPlay);
     gif_action_->setObjectName(QStringLiteral("record-gif"));
-    tools->addSeparator();
+    auto* storage = menu("&Storage and connectivity");
+    storage->setObjectName(QStringLiteral("storage-menu"));
     storage_action_ =
-        icon(action(tools, "Storage", [this] { browse_storage(); }), QStyle::SP_DirIcon);
+        icon(action(storage, "Storage", [this] { browse_storage(); }), QStyle::SP_DirIcon);
     storage_action_->setObjectName(QStringLiteral("storage-action"));
-    import_action_ = icon(action(tools, "&Import files…", [this] { import_files(); }),
+    import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
                           QStyle::SP_DialogOpenButton);
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
 
-    auto* card = submenu(tools, "SD card");
+    auto* card = submenu(storage, "SD card");
     sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
     sd_attach_action_ =
         action(card, "Insert writable SD image (direct)…", [this] { change_sd(1); });
@@ -804,7 +890,7 @@ void CalculatorWindow::build_actions() {
     sd_export_action_->setObjectName(QStringLiteral("sd-export"));
     sd_eject_action_->setObjectName(QStringLiteral("sd-eject"));
 
-    auto* serial = submenu(tools, "3Pin serial link");
+    auto* serial = submenu(storage, "3Pin serial link");
     serial_connect_action_ =
         action(serial, "Connect virtual cable…", [this] { choose_serial_peer(); });
     serial_connect_action_->setObjectName(QStringLiteral("serial-connect"));
@@ -821,6 +907,7 @@ void CalculatorWindow::build_actions() {
         label->setObjectName(QString::fromLatin1(name));
         label->setTextFormat(Qt::PlainText);
         statusBar()->addPermanentWidget(label);
+        status_order_.push_back(label->objectName());
         return label;
     };
     model_status_ = status("status-cpu");
@@ -845,6 +932,10 @@ void CalculatorWindow::build_docks() {
     auto* reg_layout = new QVBoxLayout(reg_page);
     registers_ = readout(reg_page, QStringLiteral("registers-view"));
     reg_layout->addWidget(registers_, 1);
+    auto* edit_reg = caption(new QPushButton(reg_page), "Edit register…");
+    edit_reg->setObjectName(QStringLiteral("debug-edit-register"));
+    reg_layout->addWidget(edit_reg);
+    connect(edit_reg, &QPushButton::clicked, this, [this] { debug_edit_register(); });
     auto* break_row = new QHBoxLayout;
     breakpoint_address_ = new QLineEdit(reg_page);
     breakpoint_address_->setObjectName(QStringLiteral("breakpoint-address"));
@@ -925,6 +1016,8 @@ void CalculatorWindow::build_docks() {
     log_dock_->setObjectName(QStringLiteral("log-dock"));
     log_ = readout(log_dock_, QStringLiteral("session-log"));
     log_->document()->setMaximumBlockCount(250);
+    log_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    log_->setMinimumWidth(0);
     log_dock_->setWidget(log_);
     addDockWidget(Qt::RightDockWidgetArea, log_dock_);
     tabifyDockWidget(memory_dock_, log_dock_);
@@ -951,6 +1044,53 @@ void CalculatorWindow::build_docks() {
     disassembly_ = readout(code_page, QStringLiteral("disassembly-view"));
     hint(disassembly_, "> current PC, * breakpoint; unknown opcodes are .word");
     code_layout->addWidget(disassembly_, 1);
+    auto* debug_row = new QHBoxLayout;
+    auto* over = caption(new QPushButton(code_page), "Step over");
+    auto* out = caption(new QPushButton(code_page), "Step out");
+    auto* run_cursor = caption(new QPushButton(code_page), "Run to cursor");
+    auto* toggle = caption(new QPushButton(code_page), "Toggle breakpoint");
+    over->setObjectName(QStringLiteral("debug-step-over"));
+    out->setObjectName(QStringLiteral("debug-step-out"));
+    run_cursor->setObjectName(QStringLiteral("debug-run-to"));
+    toggle->setObjectName(QStringLiteral("debug-toggle-breakpoint"));
+    for (auto* button : {over, out, run_cursor, toggle})
+        debug_row->addWidget(button);
+    code_layout->addLayout(debug_row);
+    connect(over, &QPushButton::clicked, this, [this] { debug_step_over(); });
+    connect(out, &QPushButton::clicked, this, [this] { debug_step_out(); });
+    const auto cursor_address = [this] {
+        const auto line = disassembly_->textCursor().block().text();
+        if (line.size() < 13 || line.at(2) != QLatin1Char(' '))
+            throw Fault("Select an instruction in disassembly");
+        return parse_address(line.mid(3, 8));
+    };
+    connect(run_cursor, &QPushButton::clicked, this, [this, cursor_address] {
+        try {
+            debug_run_to(cursor_address());
+        } catch (const std::exception& e) {
+            report_error(QString::fromUtf8(e.what()));
+        }
+    });
+    connect(toggle, &QPushButton::clicked, this, [this, cursor_address] {
+        if (serial_connected() || storage_dialog_active_ || import_future_)
+            return;
+        try {
+            const auto address = cursor_address();
+            if (address & 1u)
+                throw Fault("SuperH instruction breakpoints must be halfword-aligned");
+            runtime_.call([address](Session& session) {
+                auto& m = session.machine();
+                const auto stops = m.breakpoints();
+                if (std::ranges::find(stops, address) != stops.end())
+                    m.remove_breakpoint(address);
+                else
+                    m.add_breakpoint(address);
+            });
+            refresh();
+        } catch (const std::exception& e) {
+            report_error(QString::fromUtf8(e.what()));
+        }
+    });
     const auto jump = [this] {
         follow_pc_->setChecked(false);
         update_disassembly();
@@ -965,17 +1105,17 @@ void CalculatorWindow::build_docks() {
         if (visible)
             update_disassembly();
     });
-    lcd_dock_ = caption(new QDockWidget(calculator_split_), "LCD");
-    lcd_dock_->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    lcd_dock_ = caption(new QDockWidget(this), "LCD");
+    lcd_dock_->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
+                           QDockWidget::DockWidgetFloatable);
+    lcd_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
     dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
     dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);
     lcd_dock_->setWidget(dock_screen_);
-    calculator_split_->insertWidget(0, lcd_dock_);
-    calculator_split_->setStretchFactor(0, 1);
-    calculator_split_->setStretchFactor(1, 2);
+    addDockWidget(Qt::TopDockWidgetArea, lcd_dock_);
     lcd_dock_->hide();
     connect(lcd_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         if (!visible && isVisible() && lcd_dock_->isHidden() && split_display_ &&
@@ -986,13 +1126,15 @@ void CalculatorWindow::build_docks() {
     storage_dock_ = caption(new QDockWidget(this), "Storage");
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
     storage_panel_ = new StoragePanel(
-        runtime_, [this](bool busy) { storage_busy(busy); },
+        runtime_, [this](bool busy, const QString& message) { storage_busy(busy, message); },
         [this](std::string directory) { import_files(std::move(directory)); },
         [this] {
             memory_->clear();
             note(ui("Storage updated."));
         },
         storage_dock_);
+    storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
+                                   sd_copy_action_, sd_export_action_, sd_eject_action_);
     storage_dock_->setWidget(storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
@@ -1023,7 +1165,9 @@ void CalculatorWindow::developer_layout() {
     disassembly_dock_->show();
     disassembly_dock_->raise();
     resize(std::max(width(), 1120), std::max(height(), 840));
-    resizeDocks({registers_dock_}, {610}, Qt::Horizontal);
+    const int debug_width =
+        std::max(400, registers_->fontMetrics().horizontalAdvance(QLatin1Char('0')) * 38);
+    resizeDocks({registers_dock_}, {debug_width}, Qt::Horizontal);
     resizeDocks({registers_dock_, memory_dock_}, {350, 400}, Qt::Vertical);
     update_registers();
 }
@@ -1058,6 +1202,8 @@ void CalculatorWindow::update_actions() {
     storage_panel_->set_optimization_allowed(true);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
+    refresh_backlight();
+    update_skin_checks();
     update_gif_action();
     speed_->setEnabled(loaded && !linked);
     registers_dock_->widget()->setEnabled(loaded && !linked);
@@ -1167,6 +1313,7 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     peer.serial_link_ = std::move(cable);
     serial_peer_ = &peer;
     peer.serial_peer_ = this;
+    serial_link_->set_auto_acceleration(auto_accelerate_link_ || peer.auto_accelerate_link_);
     if (running && peer_running)
         serial_link_->start();
     reported_fault_.clear();
@@ -1255,10 +1402,6 @@ void CalculatorWindow::set_running(bool running) {
         return;
     }
     const auto observed = observation();
-    if (running && observed.loaded && observed.breakpoint) {
-        statusBar()->showMessage(ui("At breakpoint"));
-        return;
-    }
     if (running && observed.loaded) {
         try {
             runtime_.start(speed_->currentData().toUInt());
@@ -1323,6 +1466,7 @@ void CalculatorWindow::refresh() {
     run_action_->setIcon(
         style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     screen_->present(observed.lcd);
+    refresh_backlight();
     if (auto* face = dynamic_cast<Faceplate*>(
             calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))))
         face->set_exam_led(observed.exam_led_level);
@@ -1479,6 +1623,98 @@ void CalculatorWindow::step_once() {
     }
 }
 
+void CalculatorWindow::debug_run_to(u32 target) {
+    if (serial_connected() || storage_dialog_active_ || import_future_ || !observation().loaded)
+        return;
+    try {
+        release_inputs();
+        runtime_.run_to(target, speed_->currentData().toUInt());
+        reported_fault_.clear();
+        refresh();
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::debug_step_over() {
+    if (serial_connected() || storage_dialog_active_ || import_future_ || !observation().loaded)
+        return;
+    set_running(false);
+    try {
+        const auto next = runtime_.call([](Session& session) -> std::optional<u32> {
+            const auto& m = session.machine();
+            const auto op = m.peek(m.cpu.pc, 2);
+            // BSR, BSRF Rn and JSR @Rn all return to PC+4 after their delay slot.
+            if ((op & 0xf000u) == 0xb000u || (op & 0xf0ffu) == 0x0003u || (op & 0xf0ffu) == 0x400bu)
+                return m.cpu.pc + 4u;
+            return std::nullopt;
+        });
+        if (next)
+            debug_run_to(*next);
+        else
+            step_once();
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
+void CalculatorWindow::debug_step_out() {
+    if (serial_connected() || storage_dialog_active_ || import_future_ || !observation().loaded)
+        return;
+    set_running(false);
+    // SuperH has no hardware call stack; PR is the current return address.
+    debug_run_to(observation().cpu.pr);
+}
+
+void CalculatorWindow::debug_edit_register() {
+    if (serial_connected() || storage_dialog_active_ || import_future_ || !observation().loaded)
+        return;
+    set_running(false);
+    const auto cpu = observation().cpu;
+    QStringList names;
+    for (int i = 0; i < 16; ++i)
+        names << QStringLiteral("R%1").arg(i);
+    const std::array special{std::pair{"PC", &CpuState::pc},    std::pair{"PR", &CpuState::pr},
+                             std::pair{"SR", &CpuState::sr},    std::pair{"GBR", &CpuState::gbr},
+                             std::pair{"VBR", &CpuState::vbr},  std::pair{"MACH", &CpuState::mach},
+                             std::pair{"MACL", &CpuState::macl}};
+    for (const auto& [name, member] : special) {
+        (void)member;
+        names << QString::fromLatin1(name);
+    }
+    bool ok = false;
+    const auto reg =
+        QInputDialog::getItem(this, ui("Edit register…"), ui("Register"), names, 0, false, &ok);
+    if (!ok)
+        return;
+    const auto index = names.indexOf(reg);
+    if (index < 0)
+        return;
+    const auto current =
+        index < 16 ? cpu.r[std::size_t(index)] : cpu.*special[std::size_t(index - 16)].second;
+    const auto value = QInputDialog::getText(this, ui("Edit register…"), reg, QLineEdit::Normal,
+                                             hex32(current), &ok);
+    if (!ok)
+        return;
+    try {
+        const auto number = parse_address(value);
+        if (reg == QStringLiteral("PC") && (number & 1u))
+            throw Fault("SuperH instruction breakpoints must be halfword-aligned");
+        runtime_.call([index, special, number](Session& session) {
+            auto& m = session.machine();
+            if (index < 16)
+                m.cpu.r[std::size_t(index)] = number;
+            else if (special[std::size_t(index - 16)].second == &CpuState::sr)
+                m.set_sr(number);
+            else
+                m.cpu.*special[std::size_t(index - 16)].second = number;
+        });
+        refresh();
+    } catch (const std::exception& e) {
+        report_error(QString::fromUtf8(e.what()));
+    }
+}
+
 void CalculatorWindow::press(const std::string& key) {
     if (!observation().loaded || import_future_)
         return;
@@ -1589,7 +1825,7 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
 void CalculatorWindow::note(const QString& message, LogLevel level) {
     static constexpr std::array names{"DEBUG", "INFO", "WARN", "ERROR"};
     const auto line =
-        QStringLiteral("[Emu98] [%1] %2 %3")
+        QStringLiteral("[%1] %2 %3")
             .arg(QString::fromLatin1(names[std::size_t(level)]),
                  QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), message);
     if (log_records_.size() >= 2000) {
@@ -1736,13 +1972,54 @@ void CalculatorWindow::preferences() {
                             std::pair{pc_status_, QStringLiteral("PC")},
                             std::pair{cycles_status_, ui("Cycles")},
                             std::pair{speed_status_, ui("Speed")}};
-    std::vector<QCheckBox*> status_choices;
-    for (const auto& [label, title] : fields) {
-        auto* check = new QCheckBox(title, &dialog);
-        check->setChecked(!label->isHidden());
-        status_choices.push_back(check);
-        status->addRow(check);
+    const auto original_order = status_order_;
+    std::map<QString, bool> original_visibility;
+    auto* status_list = new QListWidget(&dialog);
+    status_list->setObjectName(QStringLiteral("status-order"));
+    status_list->setDragDropMode(QAbstractItemView::InternalMove);
+    status_list->setDefaultDropAction(Qt::MoveAction);
+    for (const auto& name : original_order) {
+        auto found = std::ranges::find_if(
+            fields, [&](const auto& field) { return field.first->objectName() == name; });
+        if (found == fields.end())
+            continue;
+        auto* item = new QListWidgetItem(found->second, status_list);
+        item->setData(Qt::UserRole, name);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled);
+        original_visibility[name] = !found->first->isHidden();
+        item->setCheckState(original_visibility[name] ? Qt::Checked : Qt::Unchecked);
     }
+    auto* status_help =
+        new QLabel(ui("Drag to reorder. Check items to show them in the status bar."), &dialog);
+    status_help->setWordWrap(true);
+    status->addRow(status_help);
+    status->addRow(status_list);
+    auto* preview_bar = new QLabel(&dialog);
+    preview_bar->setFrameShape(QFrame::StyledPanel);
+    preview_bar->setWordWrap(true);
+    status->addRow(ui("Preview"), preview_bar);
+    const auto preview_status = [&] {
+        QStringList order, labels;
+        for (int i = 0; i < status_list->count(); ++i) {
+            const auto* item = status_list->item(i);
+            const auto name = item->data(Qt::UserRole).toString();
+            order.push_back(name);
+            if (auto* field = findChild<QLabel*>(name))
+                field->setVisible(item->checkState() == Qt::Checked);
+            if (item->checkState() == Qt::Checked)
+                labels.push_back(item->text());
+        }
+        apply_status_order(order);
+        preview_bar->setText(labels.join(QStringLiteral("    ")));
+    };
+    connect(status_list, &QListWidget::itemChanged, &dialog,
+            [&](QListWidgetItem*) { preview_status(); });
+    connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog, preview_status);
+    preview_status();
+    auto* connection = page(ui("&Storage and connectivity").remove(QLatin1Char('&')));
+    auto* auto_acceleration = new QCheckBox(ui("Accelerate virtual link transfers"), &dialog);
+    auto_acceleration->setChecked(auto_accelerate_link_);
+    connection->addRow(auto_acceleration);
     auto* storage = page(ui("Storage"));
     auto* sizes = new QComboBox(&dialog);
     sizes->addItems(
@@ -1783,8 +2060,11 @@ void CalculatorWindow::preferences() {
             display_ = staged_display;
             apply_lcd_palette();
             set_split_display(split->isChecked());
-            for (std::size_t i = 0; i < fields.size(); ++i)
-                fields[i].first->setVisible(status_choices[i]->isChecked());
+            preview_status();
+            auto_accelerate_link_ = auto_acceleration->isChecked();
+            if (serial_link_)
+                serial_link_->set_auto_acceleration(
+                    auto_accelerate_link_ || (serial_peer_ && serial_peer_->auto_accelerate_link_));
             storage_size_style_ = sizes->currentIndex();
             filename_encoding_ = encoding->currentIndex();
             storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
@@ -1814,7 +2094,12 @@ void CalculatorWindow::preferences() {
             QMessageBox::warning(&dialog, ui("Preferences…"), QString::fromUtf8(error.what()));
         }
     });
-    dialog.exec();
+    if (dialog.exec() != QDialog::Accepted) {
+        apply_status_order(original_order);
+        for (const auto& [name, visible] : original_visibility)
+            if (auto* label = findChild<QLabel*>(name))
+                label->setVisible(visible);
+    }
     if (calculator_)
         calculator_->setFocus(Qt::OtherFocusReason);
 }
@@ -2383,12 +2668,13 @@ void CalculatorWindow::browse_storage() {
     storage_panel_->reload();
 }
 
-void CalculatorWindow::storage_busy(bool busy) {
+void CalculatorWindow::storage_busy(bool busy, const QString& message) {
     if (busy) {
         resume_after_storage_ = observation().running;
         set_running(false);
         storage_dialog_active_ = true;
         set_busy(true);
+        statusBar()->showMessage(message);
     } else {
         storage_dialog_active_ = false;
         set_busy(false);
@@ -2433,12 +2719,31 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         heading->setTextFormat(Qt::PlainText);
         layout->addWidget(heading);
         auto* list = new QListWidget(&preview);
-        list->setIconSize(QSize(60, 34));
+        list->setSelectionMode(QAbstractItemView::NoSelection);
+        list->setSpacing(5);
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
-            auto item = std::make_unique<QListWidgetItem>(
-                filename + QStringLiteral("  ·  ") +
-                QLocale().formattedDataSize(qint64(file.data.size())));
+            auto* item = new QListWidgetItem(list);
+            auto* row = new QWidget(list);
+            auto* line = new QHBoxLayout(row);
+            line->setContentsMargins(8, 8, 8, 8);
+            auto* artwork = new QLabel(row);
+            artwork->setFixedSize(66, 42);
+            artwork->setAlignment(Qt::AlignCenter);
+            artwork->setPixmap(style()->standardIcon(QStyle::SP_FileIcon).pixmap(32, 32));
+            line->addWidget(artwork);
+            auto* info = new QVBoxLayout;
+            auto* title_row = new QHBoxLayout;
+            auto* name = new QLabel(filename, row);
+            name->setTextFormat(Qt::PlainText);
+            name->setWordWrap(true);
+            auto font = name->font();
+            font.setBold(true);
+            name->setFont(font);
+            title_row->addWidget(name, 1);
+            title_row->addWidget(
+                new QLabel(QLocale().formattedDataSize(qint64(file.data.size())), row));
+            info->addLayout(title_row);
             if (filename.endsWith(QStringLiteral(".g1a"), Qt::CaseInsensitive)) {
                 const auto metadata = inspect_g1a(file.data);
                 QImage bitmap(30, 17, QImage::Format_RGB32);
@@ -2449,18 +2754,26 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                                                 (0x80u >> unsigned(x % 8))
                                             ? qRgb(20, 30, 24)
                                             : qRgb(226, 234, 216));
-                item->setIcon(QIcon(QPixmap::fromImage(
-                    bitmap.scaled(60, 34, Qt::IgnoreAspectRatio, Qt::FastTransformation))));
-                item->setText(item->text() + QStringLiteral("\n") +
-                              ui("Add-in: %1 · Version: %2")
-                                  .arg(QString::fromStdString(metadata.name),
-                                       QString::fromStdString(metadata.version)) +
-                              QStringLiteral("\n") +
-                              ui("Internal name: %1 · Built: %2")
-                                  .arg(QString::fromStdString(metadata.internal_name),
-                                       QString::fromStdString(metadata.date)));
+                artwork->setPixmap(QPixmap::fromImage(
+                    bitmap.scaled(60, 34, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
+                auto* details = new QFormLayout;
+                details->setContentsMargins(0, 0, 0, 0);
+                details->setVerticalSpacing(2);
+                const auto field = [&](const QString& label, const std::string& data) {
+                    auto* value = new QLabel(QString::fromStdString(data), row);
+                    value->setTextFormat(Qt::PlainText);
+                    value->setWordWrap(true);
+                    details->addRow(label, value);
+                };
+                field(ui("Add-in name"), metadata.name);
+                field(ui("Version"), metadata.version);
+                field(ui("Internal name"), metadata.internal_name);
+                field(ui("Build date"), metadata.date);
+                info->addLayout(details);
             }
-            list->addItem(item.release()); // Qt takes ownership.
+            line->addLayout(info, 1);
+            item->setSizeHint(row->sizeHint());
+            list->setItemWidget(item, row);
         }
         layout->addWidget(list, 1);
         auto* explanation =
@@ -2501,10 +2814,12 @@ void CalculatorWindow::set_busy(bool busy) {
         dock->setEnabled(!busy);
     if (storage_panel_)
         storage_panel_->set_available(!busy || storage_dialog_active_);
-    if (busy)
+    if (busy && import_future_)
         statusBar()->showMessage(ui("Importing…"));
-    else
+    else if (!busy) {
+        statusBar()->clearMessage();
         update_actions();
+    }
 }
 
 void CalculatorWindow::finish_import() {
@@ -2597,6 +2912,8 @@ void CalculatorWindow::restore_preferences() {
     display_ = std::move(display);
     apply_lcd_palette();
     bindings_ = load_host_bindings();
+    auto_accelerate_link_ =
+        settings.value(QStringLiteral("serial/auto-accelerate"), false).toBool();
     storage_size_style_ =
         std::clamp(settings.value(QStringLiteral("storage/size-style"), 0).toInt(), 0, 2);
     filename_encoding_ =
@@ -2609,6 +2926,8 @@ void CalculatorWindow::restore_preferences() {
     log_level_ = LogLevel(std::clamp(settings.value(QStringLiteral("log/level"), 1).toInt(), 0, 3));
     rebuild_log();
     set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool());
+    apply_status_order(
+        settings.value(QStringLiteral("status/order"), status_order_).toStringList());
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
                         cycles_status_, speed_status_}) {
         const bool default_visible =
@@ -2626,11 +2945,13 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("window/layout"), saveState(1));
     settings.setValue(QStringLiteral("window/speed"), speed_->currentData());
+    settings.setValue(QStringLiteral("serial/auto-accelerate"), auto_accelerate_link_);
     save_display_preferences(display_, false);
     settings.setValue(QStringLiteral("window/skin"), skin_path_);
     settings.setValue(QStringLiteral("window/auto-skin"), automatic_skin_);
     settings.setValue(QStringLiteral("window/skin-revision"), 3);
     settings.setValue(QStringLiteral("window/split-lcd"), split_display_);
+    settings.setValue(QStringLiteral("status/order"), status_order_);
     if (observation().loaded && QFileInfo(source_).isFile())
         settings.setValue(QStringLiteral("startup/last-rom"),
                           QFileInfo(source_).absoluteFilePath());

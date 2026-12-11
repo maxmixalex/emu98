@@ -19,9 +19,13 @@ class Sh3Storage {
     void remove_file(const std::string& path);
     void remove_empty_directory(const std::string& path);
     void optimize_storage();
+    void set_cancel_check(std::function<bool()> check) {
+        cancel_ = std::move(check);
+    }
 
   private:
     Machine& machine_;
+    std::function<bool()> cancel_;
     u32 scratch_ = 0;
     void allocate();
     u32 call(u32 id, std::initializer_list<u32> args);

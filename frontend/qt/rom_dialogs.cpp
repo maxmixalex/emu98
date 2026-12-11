@@ -11,6 +11,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QLocale>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -349,6 +352,14 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
     dialog.setObjectName(QStringLiteral("rom-wizard-dialog"));
     dialog.setWindowTitle(ui("ROM setup"));
     auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(20, 20, 20, 16);
+    layout->setSpacing(12);
+    auto* heading = label(&dialog, ui("ROM setup"));
+    auto title_font = heading->font();
+    title_font.setPointSize(title_font.pointSize() + 5);
+    title_font.setBold(true);
+    heading->setFont(title_font);
+    layout->addWidget(heading);
     layout->addWidget(label(&dialog, ui("Open a ROM backup or create one from your calculator.")));
     auto* open = new QPushButton(ui("Open ROM…"), &dialog);
     open->setObjectName(QStringLiteral("rom-wizard-open"));
@@ -356,8 +367,20 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
     auto* acquire = new QPushButton(ui("Acquire ROM…"), &dialog);
     acquire->setObjectName(QStringLiteral("rom-wizard-acquire"));
     acquire->setIcon(dialog.style()->standardIcon(QStyle::SP_DriveHDIcon));
-    layout->addWidget(open);
-    layout->addWidget(acquire);
+    const auto choice = [&](QPushButton* action, const QString& description) {
+        auto* frame = new QFrame(&dialog);
+        frame->setFrameShape(QFrame::StyledPanel);
+        auto* card = new QVBoxLayout(frame);
+        card->setContentsMargins(14, 12, 14, 12);
+        action->setMinimumHeight(34);
+        action->setIconSize(QSize(24, 24));
+        action->setStyleSheet(QStringLiteral("text-align: left; padding: 4px 8px;"));
+        card->addWidget(action);
+        card->addWidget(label(frame, description));
+        layout->addWidget(frame);
+    };
+    choice(open, ui("Use an existing Flash backup on this computer."));
+    choice(acquire, ui("Connect a supported calculator over USB and save a ROM backup."));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     open->setDefault(true);
@@ -380,7 +403,7 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
         }
     });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    dialog.resize(380, dialog.sizeHint().height());
+    dialog.resize(480, dialog.sizeHint().height());
     if (dialog.exec() == QDialog::Accepted)
         return selected;
     return std::nullopt;
@@ -391,7 +414,31 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     dialog.setObjectName(QStringLiteral("rom-information-dialog"));
     dialog.setWindowTitle(ui("ROM information…"));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* form = new QFormLayout;
+    layout->setContentsMargins(20, 20, 20, 16);
+    layout->setSpacing(14);
+    auto* heading = new QHBoxLayout;
+    auto* artwork = new QLabel(&dialog);
+    artwork->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-64.png")));
+    heading->addWidget(artwork);
+    auto* title_box = new QVBoxLayout;
+    auto* title = label(&dialog, QFileInfo(path).fileName());
+    auto font = title->font();
+    font.setBold(true);
+    font.setPointSize(font.pointSize() + 3);
+    title->setFont(font);
+    title_box->addWidget(title);
+    const auto& profile = find_profile(identity.profile_id);
+    title_box->addWidget(label(&dialog, from_view(profile.soc) + QStringLiteral(" / ") +
+                                            (profile.architecture == CpuArchitecture::sh3
+                                                 ? QStringLiteral("SH3")
+                                                 : QStringLiteral("SH4A"))));
+    heading->addLayout(title_box, 1);
+    layout->addLayout(heading);
+    auto* hardware = new QGroupBox(ui("Hardware"), &dialog);
+    auto* firmware = new QGroupBox(ui("Firmware"), &dialog);
+    auto* form = new QFormLayout(hardware);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setVerticalSpacing(8);
     const auto field = [&](const QString& title, const QString& text, const char* name) {
         auto* value = label(&dialog, text);
         value->setObjectName(QString::fromLatin1(name));
@@ -412,14 +459,26 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("Suggested skin"),
           load_skin(match.path).name + QStringLiteral(" — ") + skin_match_reason(match.evidence),
           "rom-suggested-skin");
+    field(ui("Flash capacity"), QLocale().formattedDataSize(profile.flash_bytes), "rom-flash-size");
+    field(ui("RAM capacity"), QLocale().formattedDataSize(profile.ram_bytes), "rom-ram-size");
+    field(ui("Model clock"),
+          QStringLiteral("%1 MHz").arg(double(profile.model_ips) / 1e6, 0, 'f', 4), "rom-clock");
+    layout->addWidget(hardware);
+    form = new QFormLayout(firmware);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setVerticalSpacing(8);
     field(ui("Firmware"),
           identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");
-    layout->addLayout(form);
+    field(ui("Bootcode date"),
+          identity.boot_date.empty() ? ui("Unknown") : from_view(identity.boot_date),
+          "rom-boot-date");
+    field(ui("Source path"), path, "rom-source-path");
+    layout->addWidget(firmware);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
-    dialog.resize(380, dialog.sizeHint().height());
+    dialog.resize(540, dialog.sizeHint().height());
     dialog.exec();
 }
 
@@ -430,13 +489,17 @@ void show_about(QWidget* parent) {
     dialog.setTextFormat(Qt::RichText);
     dialog.setTextInteractionFlags(Qt::TextBrowserInteraction);
     dialog.setText(
-        QStringLiteral("<h3>Emu98 %1</h3><p>%2</p><p>%3</p>"
+        QStringLiteral("<h3>Emu98 %1</h3><p>Copyright © 2026 zyf722</p>"
+                       "<p>%2: <code>%3</code><br>%4: %5</p>"
                        "<p><a href='https://github.com/maxmixalex/emu98'>GitHub</a><br>"
-                       "<a href='https://github.com/maxmixalex/emu98/blob/main/LICENSE'>%4</a></p>")
+                       "<a href='https://www.gnu.org/licenses/gpl-3.0.html'>GPLv3</a></p>"
+                       "<p><small>%6</small></p>")
             .arg(QCoreApplication::applicationVersion().toHtmlEscaped(),
-                 ui("Graphing calculator emulator").toHtmlEscaped(),
-                 QStringLiteral("Copyright © 2026 Emu98 contributors"),
-                 ui("MIT License").toHtmlEscaped()));
+                 ui("Build commit").toHtmlEscaped(),
+                 QString::fromLatin1(EMU98_BUILD_COMMIT).left(12).toHtmlEscaped(),
+                 ui("Build date").toHtmlEscaped(),
+                 QString::fromLatin1(EMU98_BUILD_DATE).toHtmlEscaped(),
+                 ui("Emu98 is not affiliated with or endorsed by CASIO.").toHtmlEscaped()));
     dialog.setIconPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
     dialog.setStandardButtons(QMessageBox::Ok);
     dialog.exec();

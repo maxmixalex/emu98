@@ -4,12 +4,15 @@
 #include <QWidget>
 
 #include <functional>
+#include <atomic>
 
 class QAction;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QProgressBar;
 class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace emu98::desktop {
 // Collect visible file rows selected directly or through their parent folder.
@@ -31,7 +34,8 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
                                                          std::span<const UsbEntry> entries);
 class StoragePanel final : public QWidget {
   public:
-    explicit StoragePanel(SessionRuntime& runtime, std::function<void(bool)> on_busy,
+    explicit StoragePanel(SessionRuntime& runtime,
+                          std::function<void(bool, const QString&)> on_busy,
                           std::function<void(std::string)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
     void reload();
@@ -42,15 +46,26 @@ class StoragePanel final : public QWidget {
     void set_optimization_allowed(bool allowed);
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
+    void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* copy,
+                        QAction* export_image, QAction* eject);
+    void refresh_media();
 
   private:
     SessionRuntime& runtime_;
-    std::function<void(bool)> on_busy_;
+    std::function<void(bool, const QString&)> on_busy_;
     std::function<void()> on_mutated_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
+    QWidget* capacity_panel_ = nullptr;
     QLabel* capacity_label_ = nullptr;
+    QLabel* payload_label_ = nullptr;
+    QLabel* nominal_label_ = nullptr;
+    QProgressBar* capacity_bar_ = nullptr;
+    QTreeWidgetItem* sd_item_ = nullptr;
+    std::vector<QAction*> sd_actions_;
+    QPushButton* cancel_ = nullptr;
+    std::shared_ptr<std::atomic_bool> cancel_flag_;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;

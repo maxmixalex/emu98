@@ -1,4 +1,5 @@
 #include "native_storage.hpp"
+#include "emu98/storage_path.hpp"
 #include "emu98/usb_rom_capture.hpp"
 #include "../tools/rom-dumper/native_wire.h"
 #include <algorithm>
@@ -144,6 +145,8 @@ void type(std::span<const u8> b, u8 kind, u8 sub) {
 }
 } // namespace
 void UsbHost::run(u64 cycles) {
+    if (cancel_ && cancel_())
+        throw Fault("Storage operation cancelled");
     m_.run(cycles);
     if (m_.at_breakpoint() || m_.cpu.illegal)
         throw Fault("guest stopped or illegal opcode during USB transfer");
@@ -346,7 +349,8 @@ void Protocol7Host::mkdir(const std::string& dir) {
 }
 void Protocol7Host::remove_empty_directory(const std::string& dir) {
     require_active();
-    if (!detail::valid_storage_component(dir, 8))
+    const auto raw = decode_storage_component(dir, 8);
+    if (!raw)
         throw Fault("invalid guest directory");
     try {
         const auto entries = list();
@@ -354,7 +358,7 @@ void Protocol7Host::remove_empty_directory(const std::string& dir) {
                 return entry.directory == dir && !entry.name.empty();
             }))
             throw Fault("Refusing to delete a nonempty directory");
-        send(storage_cmd(0x41, dir, ""));
+        send(storage_cmd(0x41, *raw, ""));
         expect(6);
     } catch (...) {
         set_active(false);
@@ -363,9 +367,12 @@ void Protocol7Host::remove_empty_directory(const std::string& dir) {
 }
 void Protocol7Host::remove_file(const std::string& path) {
     require_active();
-    auto [dir, name] = detail::split_storage_path(path);
+    const auto parts = catalog_file_path(path);
+    if (!parts)
+        throw Fault("Invalid guest file path");
+    const auto& [dir, name] = *parts;
     try {
-        send(storage_cmd(0x46, dir, name));
+        send(storage_cmd(0x46, read_component(dir, 8), read_component(name, 12)));
         expect(6);
     } catch (...) {
         set_active(false);
@@ -375,11 +382,15 @@ void Protocol7Host::remove_file(const std::string& path) {
 void Protocol7Host::put(const std::string& path, std::span<const u8> data,
                         const TransferProgress& progress) {
     require_active();
-    auto [dir, name] = detail::split_storage_path(path);
+    const auto parts = catalog_file_path(path);
+    if (!parts)
+        throw Fault("Invalid guest file path");
+    const auto& [dir, name] = *parts;
     if (data.empty() || data.size() > file_limit)
         throw Fault("invalid Protocol 7 file size");
     try {
-        send(storage_cmd(0x45, dir, name, u32(data.size()), 1));
+        send(storage_cmd(0x45, read_component(dir, 8), read_component(name, 12), u32(data.size()),
+                         1));
         expect(6);
         if (progress)
             progress(0, data.size());

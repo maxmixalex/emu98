@@ -23,7 +23,8 @@ struct RuntimeObservation {
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;
-    bool sd_file_backed = false;
+    bool sd_file_backed = false, lcd_enabled = false, deep_standby = false;
+    u64 sd_capacity = 0;
     u8 exam_led_level = 0;
     double model_rate = 0;
     std::string fault;
@@ -41,6 +42,8 @@ class SessionRuntime {
 
     RuntimeObservation observation() const;
     void start(unsigned percent = 100);
+    // Stops at target or any existing breakpoint. The target is not persisted.
+    void run_to(u32 address, unsigned percent = 100);
     void pause();
     void set_speed(unsigned percent);
 
@@ -114,7 +117,7 @@ class SessionRuntime {
 };
 struct SerialLinkObservation {
     SerialPairStats stats;
-    bool running = false;
+    bool running = false, accelerated = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;
     double model_rate = 0;
     std::string fault;
@@ -132,6 +135,7 @@ class SerialRuntimeLink {
     SerialRuntimeLink& operator=(const SerialRuntimeLink&) = delete;
     void start();
     void pause();
+    void set_auto_acceleration(bool enabled);
     SerialPairStats advance(u64 cycles);
     SerialLinkObservation observation() const;
 
@@ -144,8 +148,8 @@ class SerialRuntimeLink {
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     SerialLinkObservation observation_;
-    bool closing_ = false, executing_ = false;
-    Clock::time_point last_{};
+    bool closing_ = false, executing_ = false, auto_acceleration_ = false;
+    Clock::time_point last_{}, last_transfer_{};
     std::thread worker_;
     SerialPairStats run_pair(u64 cycles);
     void accumulate(const SerialPairStats& stats);

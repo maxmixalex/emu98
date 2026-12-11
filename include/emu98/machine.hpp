@@ -131,14 +131,16 @@ class Machine final {
         return strict_;
     }
     bool at_breakpoint() const {
-        return has_breakpoint_ &&
-               (cpu.pc == breakpoint_ ||
-                std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc));
+        return (debug_stop_ && cpu.pc == *debug_stop_) ||
+               (has_breakpoint_ &&
+                (cpu.pc == breakpoint_ ||
+                 std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc)));
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
     friend class SnapshotCodec;
     friend class Session;
+    friend class SessionRuntime;
     friend class Sh3Storage;
     friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
@@ -161,6 +163,7 @@ class Machine final {
     u32 breakpoint_ = 0;
     bool has_breakpoint_ = false;
     std::vector<u32> extra_breakpoints_;
+    std::optional<u32> debug_stop_;
     std::vector<Interrupt> pending_;
     Sh4Mmu mmu_;
     std::array<u16, 6> keys_{};

@@ -1,5 +1,6 @@
 #include "sh3_storage.hpp"
 #include "native_storage.hpp"
+#include "emu98/storage_path.hpp"
 #include "emu98/bfile.hpp"
 
 #include <algorithm>
@@ -90,6 +91,8 @@ void Sh3Storage::allocate() {
         throw Fault("Native SH3 allocation failed");
 }
 u32 Sh3Storage::call(u32 id, std::initializer_list<u32> args) {
+    if (cancel_ && cancel_())
+        throw Fault("Storage operation cancelled");
     const auto result = machine_.call_storage_os(dispatcher, id, args);
     if (!machine_.unknown_mmio().empty() || machine_.nor_status()->busy ||
         machine_.nor_status()->rejected)
@@ -213,7 +216,8 @@ std::vector<u8> Sh3Storage::get(const std::string& guest) {
     return data;
 }
 void Sh3Storage::put(const std::string& guest, std::span<const u8> data) {
-    (void)detail::split_storage_path(guest);
+    if (!catalog_file_path(guest))
+        throw Fault("Invalid guest file path");
     if (data.empty() || data.size() > 768 * 1024)
         throw Fault("Invalid native SH3 import size");
     path(native_path(guest));
@@ -293,6 +297,8 @@ void Sh3Storage::optimize_storage() {
     // Bounded polling at safe instruction boundaries, without injecting input
     // into a running Flash erase/program operation.
     for (unsigned attempt = 0; attempt < 60; ++attempt) {
+        if (cancel_ && cancel_())
+            throw Fault("Storage operation cancelled");
         machine_.run(5'000'000);
         if (sha256(machine_.visible_lcd()) == complete && machine_.sh3_storage_idle()) {
             done = true;

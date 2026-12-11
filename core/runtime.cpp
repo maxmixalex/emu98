@@ -51,8 +51,39 @@ void SessionRuntime::start(unsigned percent) {
     });
 }
 
+void SessionRuntime::run_to(u32 address, unsigned percent) {
+    validate_speed(percent);
+    if (address & 1u)
+        throw Fault("SuperH instruction breakpoints must be halfword-aligned");
+    call([this, address, percent](Session& session) {
+        if (serial_linked_)
+            throw Fault("Use the virtual cable to run linked sessions");
+        auto& m = session.machine();
+        running_ = false;
+        m.debug_stop_.reset();
+        if (m.cpu.pc == address) {
+            rate_ = 0;
+            return;
+        }
+        // Resume past an existing breakpoint without modifying the user's list.
+        if (m.at_breakpoint())
+            session.step_cycle();
+        if (m.cpu.pc == address || m.at_breakpoint()) {
+            rate_ = 0;
+            return;
+        }
+        m.debug_stop_ = address;
+        speed_ = percent;
+        fault_.clear();
+        running_ = true;
+        reset_clock();
+    });
+}
+
 void SessionRuntime::pause() {
-    call([this](Session&) {
+    call([this](Session& session) {
+        if (session.loaded())
+            session.machine().debug_stop_.reset();
         running_ = false;
         rate_ = 0;
     });
@@ -73,11 +104,14 @@ void SessionRuntime::publish() {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
         next.lcd = m.visible_lcd();
+        next.lcd_enabled = m.lcd_display_enabled();
+        next.deep_standby = m.deep_standby();
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;
         if (const auto* sd = m.sd()) {
             next.sd_present = sd->present();
+            next.sd_capacity = sd->capacity();
             next.sd_writable = sd->writable();
             next.sd_modified = sd->modified();
             next.sd_busy = sd->busy();
@@ -90,6 +124,9 @@ void SessionRuntime::publish() {
         running_ = false;
         rate_ = 0;
     }
+    // A run-to target expires on any stop, including a fault or manual pause.
+    if (next.loaded && !running_)
+        session_.machine().debug_stop_.reset();
     next.running = running_;
     next.model_rate = rate_;
     next.fault = fault_;
@@ -207,6 +244,8 @@ void SerialRuntimeLink::start() {
         return;
     observation_.fault.clear();
     observation_.running = true;
+    last_transfer_ = {};
+    observation_.accelerated = false;
     last_ = Clock::now();
     wake_.notify_all();
 }
@@ -217,8 +256,19 @@ void SerialRuntimeLink::pause() {
     std::unique_lock lock(mutex_);
     observation_.running = false;
     observation_.model_rate = 0;
+    observation_.accelerated = false;
+    last_transfer_ = {};
     wake_.notify_all();
     wake_.wait(lock, [this] { return !executing_; });
+}
+
+void SerialRuntimeLink::set_auto_acceleration(bool enabled) {
+    const std::lock_guard lock(mutex_);
+    auto_acceleration_ = enabled;
+    if (!enabled) {
+        last_transfer_ = {};
+        observation_.accelerated = false;
+    }
 }
 
 SerialPairStats SerialRuntimeLink::run_pair(u64 cycles) {
@@ -294,7 +344,10 @@ void SerialRuntimeLink::loop() {
         const auto elapsed = std::clamp<std::int64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(now - last_).count(), 1, 50'000);
         last_ = now;
-        const auto budget = std::min<u64>(250'000, ips_ * u64(elapsed) / 1'000'000);
+        observation_.accelerated = auto_acceleration_ && last_transfer_ != Clock::time_point{} &&
+                                   now - last_transfer_ < 750ms;
+        const auto multiplier = observation_.accelerated ? 4u : 1u;
+        const auto budget = std::min<u64>(250'000, ips_ * multiplier * u64(elapsed) / 1'000'000);
         executing_ = true;
         lock.unlock();
         SerialPairStats stats;
@@ -308,15 +361,21 @@ void SerialRuntimeLink::loop() {
         }
         lock.lock();
         accumulate(stats);
+        if (auto_acceleration_ && observation_.running &&
+            (stats.left_to_right || stats.right_to_left)) {
+            last_transfer_ = Clock::now();
+            observation_.accelerated = true;
+        }
         sample_cycles += budget;
         if (!fault.empty()) {
             observation_.fault = std::move(fault);
             observation_.running = false;
         }
         const auto duration = std::chrono::duration<double>(now - sampled).count();
-        if (!observation_.running)
+        if (!observation_.running) {
             observation_.model_rate = 0;
-        else if (duration >= 0.5) {
+            observation_.accelerated = false;
+        } else if (duration >= 0.5) {
             observation_.model_rate = double(sample_cycles) / (duration * double(ips_));
             sampled = now;
             sample_cycles = 0;

@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <utility>
 namespace emu98 {
 class Machine;
 struct RomCapture;
@@ -125,6 +126,9 @@ class UsbHost final : public Protocol7Host {
   public:
     UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
     void enumerate(bool start_protocol = true);
+    void set_cancel_check(std::function<bool()> check) {
+        cancel_ = std::move(check);
+    }
     RomCapture capture_rom_native(const std::function<void(std::size_t)>& progress = {});
     // Read-only Bootcode information exchange. Returns protocol version only;
     // device identifiers and user fields are deliberately not exported.
@@ -133,6 +137,7 @@ class UsbHost final : public Protocol7Host {
   private:
     Machine& m_;
     UsbController& u_;
+    std::function<bool()> cancel_;
     bool active() const override {
         return u_.active_;
     }

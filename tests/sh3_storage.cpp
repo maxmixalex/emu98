@@ -133,6 +133,11 @@ void verify(const char* filename) {
     session.import_storage(discarded);
     session.edit_storage(StorageEdit::delete_files, std::array<std::string, 1>{"DELETE.TXT"});
     const auto fragmented = session.storage_catalog().free_bytes;
+    unsigned cancellation_checks = 0;
+    rejected_unchanged(session, [&] {
+        session.edit_storage(StorageEdit::optimize, {}, [&] { return ++cancellation_checks >= 4; });
+    });
+    require(cancellation_checks >= 4, "Native storage cancellation not polled");
     const auto optimized = session.edit_storage(StorageEdit::optimize, {});
     require(optimized.free_bytes >= fragmented, "Native optimization reduced free space");
     require(session.export_storage("NATIVE.TXT") == data &&
