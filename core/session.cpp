@@ -236,12 +236,12 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
     const auto* before = source.sd();
     const auto* after = writer.sd();
     if (bool(before) != bool(after) ||
-        (before && (before->capacity() != after->capacity() ||
-                    before->writable() != after->writable() ||
-                    before->file_backed() != after->file_backed() ||
-                    before->modified() != after->modified() ||
-                    before->sectors_written() != after->sectors_written() ||
-                    before->media_digest() != after->media_digest())))
+        (before &&
+         (before->capacity() != after->capacity() || before->writable() != after->writable() ||
+          before->file_backed() != after->file_backed() ||
+          before->modified() != after->modified() ||
+          before->sectors_written() != after->sectors_written() ||
+          before->media_digest() != after->media_digest())))
         throw Fault("Native SH3 internal storage transaction changed SD media");
     auto reader = open_sh3_storage_reader(writer);
     const auto booted = sha256(reader->flash_image());

@@ -37,9 +37,8 @@ bool UsbController::irq() const {
     return (summary() & regs_[0x30 / 2] & 0xff00) != 0;
 }
 bool UsbController::irq_secondary() const {
-    return byte_controller_ &&
-           ((byte_flags0() & regs_[0x34 / 2] & regs_[0x44 / 2]) ||
-            (byte_flags1() & regs_[0x38 / 2] & regs_[0x48 / 2] & 7u));
+    return byte_controller_ && ((byte_flags0() & regs_[0x34 / 2] & regs_[0x44 / 2]) ||
+                                (byte_flags1() & regs_[0x38 / 2] & regs_[0x48 / 2] & 7u));
 }
 void UsbController::connect(bool on) {
     if (attached_ == on)
@@ -365,7 +364,9 @@ void UsbController::setup(u8 bm, u8 req, u16 value, u16 index, u16 length) {
         }
         pipes_[0] = {};
         pipes_[5] = {};
-        pipes_[5].rx = {bm, req, u8(value), u8(value >> 8), u8(index), u8(index >> 8),
+        pipes_[5].rx = {bm,         req,
+                        u8(value),  u8(value >> 8),
+                        u8(index),  u8(index >> 8),
                         u8(length), u8(length >> 8)};
         regs_[0x30 / 2] &= ~1u;
         regs_[0x18 / 2] = u16((regs_[0x18 / 2] & ~7u) | 8u);
@@ -428,8 +429,7 @@ void UsbController::control_read_status() {
         regs_[0x18 / 2] |= 4;
         return;
     }
-    if (stage_ != 1 || !control_bytes_ || (pipes_[0].ctr & 3) != 1 ||
-        pipes_[0].valid)
+    if (stage_ != 1 || !control_bytes_ || (pipes_[0].ctr & 3) != 1 || pipes_[0].valid)
         throw Fault("USB control read status not ready");
     stage_ = 2;
     flags_ |= ctrt;

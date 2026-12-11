@@ -630,8 +630,12 @@ void rom_wizard_test() {
             bool clean = true;
             for (const auto* item : capture->findChildren<QLabel*>())
                 clean &= !item->text().contains("CRC32") && !item->text().contains("fxlink");
-            const auto companion = QCoreApplication::applicationDirPath() +
-                                   QStringLiteral("/tools/rom-dumper/E98DUMP.G1A");
+            const auto companion_dir =
+                QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/");
+            const auto native_path = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
+            const auto legacy_path = companion_dir + QStringLiteral("E98DUMP.G1A");
+            // The native companion has priority; legacy-only distributions remain supported.
+            const auto companion = QFileInfo(native_path).isFile() ? native_path : legacy_path;
             const bool bundled = QFileInfo(companion).isFile();
             acquisition_checked = native && native->isEnabled() == host_usb_available() && save &&
                                   !save->isVisible() && progress && progress->value() == 0 &&

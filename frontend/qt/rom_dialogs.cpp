@@ -245,7 +245,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
                 status->setText(ui("Verifying dump program…"));
                 break;
             case UsbCapturePhase::launch:
-                status->setText(ui("Open E98Dump from the calculator menu. Press EXE if prompted."));
+                status->setText(
+                    ui("Open E98Dump from the calculator menu. Press EXE if prompted."));
                 break;
             case UsbCapturePhase::receiving:
                 status->setText(ui("Receiving ROM over USB…"));

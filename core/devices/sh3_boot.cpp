@@ -301,7 +301,8 @@ void Machine::sync_sh3_dma_irq() {
         if ((control & 6u) == 6u)
             request_irq(event, 0);
         else
-            std::erase_if(pending_, [event](const auto& pending) { return pending.event == event; });
+            std::erase_if(pending_,
+                          [event](const auto& pending) { return pending.event == event; });
     }
 }
 void Machine::service_sh3_sd_dma() {
@@ -347,10 +348,11 @@ void Machine::service_sh3_sd_dma() {
         // the FIFO. Address errors must not partially consume a device block.
         const u64 distance = units ? u64(units - 1) * 2 : 0;
         const u64 first = ram_address;
-        const u64 last = mode == 1u ? first + distance
-                                   : mode == 2u && first >= distance ? first - distance : first;
-        const bool overflow = (mode == 1u && last > 0xffffffffu) ||
-                              (mode == 2u && first < distance);
+        const u64 last = mode == 1u                        ? first + distance
+                         : mode == 2u && first >= distance ? first - distance
+                                                           : first;
+        const bool overflow =
+            (mode == 1u && last > 0xffffffffu) || (mode == 2u && first < distance);
         const auto lower = u32(std::min(first, last)), upper = u32(std::max(first, last));
         const auto region = [&](u32 address) {
             if (address >= 0xe0000000u)
@@ -359,8 +361,7 @@ void Machine::service_sh3_sd_dma() {
             if (physical >= profile.ram_base &&
                 u64(physical) + 2 <= u64(profile.ram_base) + profile.ram_bytes)
                 return 1;
-            if (physical >= 0x05600000u &&
-                u64(physical) + 2 <= 0x05600000ull + profile.ilram_bytes)
+            if (physical >= 0x05600000u && u64(physical) + 2 <= 0x05600000ull + profile.ilram_bytes)
                 return 2;
             return 0;
         };
@@ -405,8 +406,8 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
     if (dma_register(address, width))
         return reg(address);
     if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
-        if (usb_ && address < 0xa4480100 && address != 0xa4480010 &&
-            address != 0xa4480012 && address != 0xa44800c0)
+        if (usb_ && address < 0xa4480100 && address != 0xa4480010 && address != 0xa4480012 &&
+            address != 0xa44800c0)
             return usb_->read(address - 0xa4480000, width);
         if (gii_usb_mask(address, width))
             return reg(address);
@@ -493,8 +494,8 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         return true;
     }
     if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
-        if (usb_ && address < 0xa4480100 && address != 0xa4480010 &&
-            address != 0xa4480012 && address != 0xa44800c0) {
+        if (usb_ && address < 0xa4480100 && address != 0xa4480010 && address != 0xa4480012 &&
+            address != 0xa44800c0) {
             if (address == 0xa4480000 && (value & 0x40u))
                 throw Fault("USB host mode is not implemented");
             usb_->write(address - 0xa4480000, width, value);

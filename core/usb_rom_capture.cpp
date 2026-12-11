@@ -69,8 +69,8 @@ RomCapture receive_native_rom(std::span<const u8> initial, const NativeRomRead& 
         throw Fault("Invalid native ROM frame size");
     ack();
     const auto inner = receive(16);
-    constexpr std::array<u8, 16> expected{'E', '9', '8', 'R', 'O', 'M', '1', 0,
-                                         0x80, 0, 0, 0, 0, 0x40, 0, 0};
+    constexpr std::array<u8, 16> expected{'E',  '9', '8', 'R', 'O', 'M',  '1', 0,
+                                          0x80, 0,   0,   0,   0,   0x40, 0,   0};
     if (!std::ranges::equal(inner, expected))
         throw Fault("Invalid native ROM capture header");
     ack();

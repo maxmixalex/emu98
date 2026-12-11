@@ -185,12 +185,13 @@ class PhysicalP7 final : public Protocol7Host {
         status.total = E98_CAPTURE_SIZE;
         status.bytes = 0;
         status.phase = UsbCapturePhase::receiving;
-        return receive_native_rom(initial,
-            [&](std::size_t remaining) { return receive_packet(remaining); },
+        return receive_native_rom(
+            initial, [&](std::size_t remaining) { return receive_packet(remaining); },
             [&] {
                 constexpr std::array<u8, 1> ack{E98_NATIVE_ACK};
                 send(ack, 0);
-            }, [&](std::size_t bytes) { status.bytes = bytes; });
+            },
+            [&](std::size_t bytes) { status.bytes = bytes; });
     }
 
   private:
@@ -337,7 +338,8 @@ RomCapture receive_usb_rom(UsbCaptureStatus& status, std::span<const u8> compani
             std::this_thread::sleep_for(250ms);
         }
         if (!connection.handle || status.cancelled)
-            throw Fault(status.cancelled ? "USB capture cancelled" : "Dump program connection timed out");
+            throw Fault(status.cancelled ? "USB capture cancelled"
+                                         : "Dump program connection timed out");
     }
     status.bytes = 0;
     status.total = gii_sh4a.flash_bytes + capture_overhead;

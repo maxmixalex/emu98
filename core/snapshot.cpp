@@ -604,8 +604,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         u64 capacity{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
-                                                      m->profile.id != fx_sh3_gii_boot.id);
+            m->usb_ =
+                std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(capacity, writable);
@@ -633,8 +634,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         u64 capacity{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
-                                                      m->profile.id != fx_sh3_gii_boot.id);
+            m->usb_ =
+                std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(capacity, writable);
@@ -683,8 +685,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         bool usb{}, sd{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
-                                                      m->profile.id != fx_sh3_gii_boot.id);
+            m->usb_ =
+                std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(sd);

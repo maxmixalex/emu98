@@ -55,9 +55,8 @@ void sd_dma(std::span<const u8> rom) {
     // A snapshot may contain an armed DMA and an active FIFO simultaneously.
     auto fork = session.fork();
     fork.machine().write(sd + 0xd8, 2, 2);
-    require(fork.machine().read(dma + 8, 4) == 0 &&
-                (fork.machine().read(dma + 12, 4) & 2u) && fork.machine().sd()->busy() &&
-                m.peek(ram, 2) == 0,
+    require(fork.machine().read(dma + 8, 4) == 0 && (fork.machine().read(dma + 12, 4) & 2u) &&
+                fork.machine().sd()->busy() && m.peek(ram, 2) == 0,
             "Partial SD DMA completes independently after snapshot restore");
     sdw(0xd8, 2);
     require(m.read(dma + 8, 4) == 0 && (m.read(dma + 12, 4) & 2u) && m.sd()->busy(),
@@ -72,8 +71,7 @@ void sd_dma(std::span<const u8> rom) {
     sdw(4, 512);
     sdw(0, 24);
     program(2, internal, fifo, 256, 0x1809, 0xc1);
-    require(!m.sd()->busy() && m.sd()->sectors_written() == 1 &&
-                m.read(dma + 40, 4) == 0,
+    require(!m.sd()->busy() && m.sd()->sectors_written() == 1 && m.read(dma + 40, 4) == 0,
             "TX DMA writes one complete sector from on-chip RAM");
     sdw(0, 17);
     program(3, fifo, ram, 256, 0x4809, 0xc2);

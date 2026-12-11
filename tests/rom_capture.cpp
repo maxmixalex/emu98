@@ -118,17 +118,22 @@ void native_receiver_test(std::span<const u8> capture, std::span<const u8> rom) 
     const auto check = [&](std::vector<u8> data, bool success, std::size_t expected_acks) {
         std::size_t cursor = 7, acks = 0, progress = 0;
         const auto run = [&] {
-            return receive_native_rom(std::span(data).first(cursor), [&](std::size_t limit) {
-                const auto end = (std::min)(data.size(), cursor + (std::min)(limit, std::size_t(37)));
-                const std::vector<u8> part(data.begin() + cursor, data.begin() + end);
-                cursor = end;
-                return part;
-            }, [&] { ++acks; }, [&](std::size_t received) { progress = received; });
+            return receive_native_rom(
+                std::span(data).first(cursor),
+                [&](std::size_t limit) {
+                    const auto end =
+                        (std::min)(data.size(), cursor + (std::min)(limit, std::size_t(37)));
+                    const std::vector<u8> part(data.begin() + cursor, data.begin() + end);
+                    cursor = end;
+                    return part;
+                },
+                [&] { ++acks; }, [&](std::size_t received) { progress = received; });
         };
         if (success) {
             const auto decoded = run();
             require(decoded.checksummed && std::ranges::equal(decoded.image, rom) &&
-                        progress == E98_CAPTURE_SIZE, "Native fragmented capture mismatch");
+                        progress == E98_CAPTURE_SIZE,
+                    "Native fragmented capture mismatch");
         } else
             refuse(run);
         require(acks == expected_acks, "Native receiver acknowledged an invalid or missing frame");

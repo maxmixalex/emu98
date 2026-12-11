@@ -991,10 +991,9 @@ bool Machine::sh3_storage_idle() const {
     // absolute PC. This sequence masks interrupts, tests the standby flag,
     // executes SLEEP and begins the original wake-up sequence. It is shared
     // by the observed SH3 OS revisions, including resource-modified images.
-    constexpr std::array<u8, 26> idle_code{0xe0, 0x80, 0x40, 0x1e, 0xe0, 0x02, 0xcf,
-                                           0x80, 0xc4, 0x02, 0x60, 0x0c, 0x20, 0x48,
-                                           0x89, 0x00, 0x00, 0x1b, 0xe3, 0x80, 0x43,
-                                           0x1e, 0xe0, 0x02, 0xcd, 0x7f};
+    constexpr std::array<u8, 26> idle_code{0xe0, 0x80, 0x40, 0x1e, 0xe0, 0x02, 0xcf, 0x80, 0xc4,
+                                           0x02, 0x60, 0x0c, 0x20, 0x48, 0x89, 0x00, 0x00, 0x1b,
+                                           0xe3, 0x80, 0x43, 0x1e, 0xe0, 0x02, 0xcd, 0x7f};
     if ((cpu.pc & 1u) || cpu.pc < 0x80010000u + 18u || cpu.pc > 0x80250000u - 8u)
         return false;
     const auto offset = cpu.pc - 0x80000000u - 18u;
@@ -1002,12 +1001,14 @@ bool Machine::sh3_storage_idle() const {
 }
 void Machine::enable_usb() {
     if (!usb_) {
-        const bool byte = profile.architecture == CpuArchitecture::sh3 && profile.id != fx_sh3_gii_boot.id;
+        const bool byte =
+            profile.architecture == CpuArchitecture::sh3 && profile.id != fx_sh3_gii_boot.id;
         usb_ = std::make_unique<UsbController>(byte);
         if (byte) {
             for (const auto off : {0x30u, 0x34u, 0x38u, 0x40u, 0x44u, 0x48u, 0x60u})
-                usb_->write(off, 1, reg(0xa4480000 + off, off == 0x48 ? 7u : 0u) &
-                                        (off == 0x40 ? ~3u : 0xffu));
+                usb_->write(off, 1,
+                            reg(0xa4480000 + off, off == 0x48 ? 7u : 0u) &
+                                (off == 0x40 ? ~3u : 0xffu));
         }
         if (profile.id == fx_sh3_gii_boot.id) {
             // Reconstitute the detached reset latches from older snapshots.

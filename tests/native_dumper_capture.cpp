@@ -27,7 +27,8 @@ std::vector<u8> load(const char* path, std::size_t maximum) {
 void test(const char* path, const char* companion) {
     const auto prefix = load(path, gii_sh4a.flash_bytes);
     require(prefix.size() == 0x250000 || prefix.size() == 0x270000 ||
-                prefix.size() == gii_sh4a.flash_bytes, "Expected local ROM archive or full image");
+                prefix.size() == gii_sh4a.flash_bytes,
+            "Expected local ROM archive or full image");
     auto rom = prefix;
     rom.resize(gii_sh4a.flash_bytes, 0xff);
     const auto addin = load(companion, 128 * 1024);
@@ -79,8 +80,8 @@ void test(const char* path, const char* companion) {
         tap("EXIT"); // Dismiss the stock USB mode selection dialog.
     tap("EXE");
     const std::vector<u8> before(m.flash_image().begin(), m.flash_image().end());
-    require(std::ranges::equal(std::span(rom).first(0x250000),
-                               std::span(before).first(0x250000)), "Bootcode and OS unchanged");
+    require(std::ranges::equal(std::span(rom).first(0x250000), std::span(before).first(0x250000)),
+            "Bootcode and OS unchanged");
     auto host = m.usb_host();
     host.enumerate(false);
     std::cout << "Companion USB enumerated\n" << std::flush;
@@ -89,9 +90,11 @@ void test(const char* path, const char* companion) {
             std::cout << "Received " << received - 16 << " flash bytes\n" << std::flush;
     });
     require(capture.checksummed && capture.image == before &&
-                std::ranges::equal(m.flash_image(), before), "Exact read-only ROM capture");
+                std::ranges::equal(m.flash_image(), before),
+            "Exact read-only ROM capture");
     session.run(5'000'000); // Let the original close syscall finish after the last ACK.
-    require(m.cpu.illegal == 0 && (!sh3 || m.unknown_mmio().empty()), "Unsupported instruction/MMIO");
+    require(m.cpu.illegal == 0 && (!sh3 || m.unknown_mmio().empty()),
+            "Unsupported instruction/MMIO");
     require(load(path, gii_sh4a.flash_bytes) == prefix, "Original archive unchanged");
     std::cout << family << ' ' << identify_rom(rom).os_version
               << ": native installation, real G1A and exact 4 MiB USB capture PASS\n";

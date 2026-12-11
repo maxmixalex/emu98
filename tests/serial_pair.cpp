@@ -69,7 +69,7 @@ void mixed_clocks(bool reverse) {
     std::copy_n("CASIOWIN", 8, sh4rom.begin() + gii_sh4a.signature_offset);
     auto sh3rom = sh4rom;
     constexpr std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
-                                         0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+                                          0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
     std::copy(literals.begin(), literals.end(), sh3rom.begin() + 0x100);
     Machine sh4(sh4rom), sh3(sh3rom, true, std::nullopt, fx_sh3_boot.id);
     configure(sh4);
@@ -94,8 +94,7 @@ void mixed_clocks(bool reverse) {
     require(sent.left_to_right == 1 && sent.right_to_left == 1 && !sent.left_dropped &&
                 !sent.right_dropped,
             "Mixed pair bidirectional delivery");
-    require(sh4.read(Scif::base + 0x14, 1) == 0x93 &&
-                sh3.read(Scif::base + 0x24, 1) == 0x17,
+    require(sh4.read(Scif::base + 0x14, 1) == 0x93 && sh3.read(Scif::base + 0x24, 1) == 0x17,
             "Mixed pair data identity");
     const auto before = sh4.cpu.cycles;
     refused([&] { (void)run_serial_pair(left, right, 50'000'001, clock); });

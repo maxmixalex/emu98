@@ -100,9 +100,9 @@ class Protocol7Host {
     std::vector<UsbEntry> list();
     std::uint32_t free_bytes();
     void optimize_storage();
-    // Upload or reuse the bundled add-in, after identifying a supported 4 MiB fx-9860 family device.
-    // Never overwrite a different existing file or enter the firmware updater.
-    // Returns the non-unique, validated device family ID (not a serial number).
+    // Upload or reuse the bundled add-in, after identifying a supported 4 MiB fx-9860 family
+    // device. Never overwrite a different existing file or enter the firmware updater. Returns the
+    // non-unique, validated device family ID (not a serial number).
     std::string prepare_rom_dumper(std::span<const std::uint8_t> addin,
                                    const std::function<void(RomDumperStage)>& observe = {},
                                    const TransferProgress& progress = {});

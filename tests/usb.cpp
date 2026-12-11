@@ -133,8 +133,7 @@ int main() {
         fail([&] { r(0x68); });
         w(0x64, 0);
         u.setup(0, 5, 7, 0, 0);
-        check(r(0x50) == 7 && (r(0x40) & 0x38) == 0x20 &&
-                  !(r(0x40) & 0x0800),
+        check(r(0x50) == 7 && (r(0x40) & 0x38) == 0x20 && !(r(0x40) & 0x0800),
               "hardware set address without a control interrupt");
         u.setup(0, 9, 1, 0, 0);
         w(0x60, 5);

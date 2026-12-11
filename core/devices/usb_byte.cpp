@@ -38,8 +38,7 @@ u32 UsbController::byte_read(u32 off, unsigned width) {
     case 0x28:
         return pipes_[0].buf;
     case 0x2c:
-        return (pipes_[0].valid ? 1u : 0u) |
-               (pipes_[3].valid || pipes_[6].valid ? 0x10u : 0u) |
+        return (pipes_[0].valid ? 1u : 0u) | (pipes_[3].valid || pipes_[6].valid ? 0x10u : 0u) |
                (pipes_[8].valid ? 0x20u : 0u);
     case 0x3c:
         return pipes_[4].buf;
