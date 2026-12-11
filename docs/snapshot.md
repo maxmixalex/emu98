@@ -125,8 +125,11 @@ forks, malformed inputs (including valid rechecksummed malformed payloads),
 mid-program and mid-erase restore, and persistent/fresh-process CLI use. An
 opt-in private-ROM test verifies the original menu, queued keyboard events,
 RUN-MAT result, native Protocol 7 import without reset and exact rewind to pre-import flash.
-SH7355 sessions with a matching ROM structure and known-firmware SH7305 sessions initialize USB from reset. Older snapshots without
-that controller remain loadable but cannot start native write transactions.
+Structurally identified or explicitly selected SH3 sessions initialize their
+board's USB controller from reset, as do known-firmware SH7305 sessions. The
+SH7337 fixed-endpoint controller uses the same serialized USB representation;
+its layout is derived from the restored board profile. Older snapshots without
+that controller remain loadable and can initialize it explicitly.
 
 ### V9 external SD file states
 

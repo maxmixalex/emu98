@@ -26,16 +26,38 @@ std::uint16_t UsbController::summary() const {
                ((regs_[0x4a / 2] & regs_[0x3a / 2]) ? bemp : 0));
 }
 bool UsbController::ready() const {
+    if (byte_controller_)
+        return attached_ && !(regs_[0x60 / 2] & 1);
     return attached_ && (regs_[0] & 0x411) == 0x411;
 }
 bool UsbController::irq() const {
+    if (byte_controller_)
+        return (byte_flags0() & regs_[0x34 / 2] & ~regs_[0x44 / 2]) ||
+               (byte_flags1() & regs_[0x38 / 2] & ~regs_[0x48 / 2] & 7u);
     return (summary() & regs_[0x30 / 2] & 0xff00) != 0;
+}
+bool UsbController::irq_secondary() const {
+    return byte_controller_ &&
+           ((byte_flags0() & regs_[0x34 / 2] & regs_[0x44 / 2]) ||
+            (byte_flags1() & regs_[0x38 / 2] & regs_[0x48 / 2] & 7u));
 }
 void UsbController::connect(bool on) {
     if (attached_ == on)
         return;
     attached_ = on;
     active_ = false;
+    if (byte_controller_) {
+        regs_[0x1c / 2] |= 1;
+        if (!on) {
+            pipes_ = {};
+            state_ = stage_ = speed_ = config_ = 0;
+            control_bytes_ = 0;
+            control_complete_ = false;
+            regs_[0x18 / 2] = 0;
+            regs_[0x30 / 2] = 0;
+        }
+        return;
+    }
     flags_ |= vbint;
     if (!on) {
         state_ = stage_ = speed_ = config_ = 0;
@@ -50,6 +72,16 @@ void UsbController::connect(bool on) {
     }
 }
 void UsbController::power_off() {
+    if (byte_controller_) {
+        regs_[0x60 / 2] = 1;
+        pipes_ = {};
+        active_ = false;
+        state_ = stage_ = speed_ = config_ = 0;
+        control_bytes_ = 0;
+        control_complete_ = false;
+        regs_[0x18 / 2] = 0;
+        return;
+    }
     // Module power-off drops the pull-up but does not remove the cable.
     regs_[0] &= 0xffefu;
     active_ = false;
@@ -65,6 +97,18 @@ void UsbController::power_off() {
 void UsbController::reset_bus() {
     if (!ready())
         throw Fault("USB device is not attached and enabled");
+    if (byte_controller_) {
+        active_ = false;
+        state_ = 0x10;
+        stage_ = config_ = 0;
+        speed_ = 2;
+        control_bytes_ = 0;
+        control_complete_ = false;
+        pipes_ = {};
+        regs_[0x18 / 2] = 0x80;
+        regs_[0x30 / 2] = 0;
+        return;
+    }
     active_ = false;
     flags_ = dvst;
     state_ = 0x10;
@@ -121,6 +165,8 @@ void UsbController::fifo_write(u32 sel, unsigned n, u32 v) {
         p.valid = true;
 }
 u32 UsbController::read(u32 off, unsigned n) {
+    if (byte_controller_)
+        return byte_read(off, n);
     if (auto sel = fifo_select(off))
         return fifo_read(sel, n);
     if (n != 2 || (off & 1) || off >= 0x100)
@@ -199,6 +245,10 @@ void UsbController::ctr(Pipe& p, u16 v, bool dcp) {
     }
 }
 void UsbController::write(u32 off, unsigned n, u32 v) {
+    if (byte_controller_) {
+        byte_write(off, n, v);
+        return;
+    }
     if (auto sel = fifo_select(off)) {
         fifo_write(sel, n, v);
         return;
@@ -302,6 +352,28 @@ void UsbController::setup(u8 bm, u8 req, u16 value, u16 index, u16 length) {
         throw Fault("USB device not reset");
     if (stage_)
         throw Fault("previous USB control stage incomplete");
+    if (byte_controller_) {
+        // SET_ADDRESS and SET_CONFIGURATION are automatically processed by the UDC.
+        if (!bm && !index && !length && req == 5 && value <= 127) {
+            state_ = value ? 0x20 : 0x10;
+            return;
+        }
+        if (!bm && !index && !length && req == 9 && value <= 1) {
+            config_ = value;
+            state_ = value ? 0x30 : 0x20;
+            return;
+        }
+        pipes_[0] = {};
+        pipes_[5] = {};
+        pipes_[5].rx = {bm, req, u8(value), u8(value >> 8), u8(index), u8(index >> 8),
+                        u8(length), u8(length >> 8)};
+        regs_[0x30 / 2] &= ~1u;
+        regs_[0x18 / 2] = u16((regs_[0x18 / 2] & ~7u) | 8u);
+        stage_ = length ? (bm & 0x80 ? 1 : 3) : 5;
+        control_bytes_ = 0;
+        control_complete_ = false;
+        return;
+    }
     regs_[0x54 / 2] = u16(req << 8 | bm);
     regs_[0x56 / 2] = value;
     regs_[0x58 / 2] = index;
@@ -323,6 +395,8 @@ void UsbController::setup(u8 bm, u8 req, u16 value, u16 index, u16 length) {
     flags_ |= ctrt | valid;
 }
 std::vector<u8> UsbController::take_in(unsigned pipe) {
+    if (byte_controller_)
+        return byte_take_in(pipe);
     if (!ready() || pipe >= pipes_.size())
         throw Fault("invalid USB IN token");
     auto& p = pipes_[pipe];
@@ -347,6 +421,13 @@ std::vector<u8> UsbController::take_in(unsigned pipe) {
     return result;
 }
 void UsbController::control_read_status() {
+    if (byte_controller_) {
+        if (stage_ != 1 || !control_complete_ || pipes_[0].valid)
+            throw Fault("byte USB control read status not ready");
+        stage_ = 2;
+        regs_[0x18 / 2] |= 4;
+        return;
+    }
     if (stage_ != 1 || !control_bytes_ || (pipes_[0].ctr & 3) != 1 ||
         pipes_[0].valid)
         throw Fault("USB control read status not ready");
@@ -354,12 +435,30 @@ void UsbController::control_read_status() {
     flags_ |= ctrt;
 }
 void UsbController::finish_read_status() {
+    if (byte_controller_) {
+        // The hardware ACKs the zero-byte OUT; firmware may mask EP0oTS.
+        if (stage_ != 2)
+            throw Fault("byte USB control status handler incomplete");
+        stage_ = 0;
+        control_complete_ = false;
+        return;
+    }
     if (stage_ != 2 || !control_complete_ || (flags_ & ctrt))
         throw Fault("USB control status handler incomplete");
     stage_ = 0;
     control_complete_ = false;
 }
 void UsbController::control_write_status() {
+    if (byte_controller_) {
+        // Automatically handled requests have already completed their status.
+        if (!stage_)
+            return;
+        if (stage_ != 5 || !byte_take_in(0).empty())
+            throw Fault("byte USB control write status not armed");
+        stage_ = 0;
+        control_complete_ = false;
+        return;
+    }
     if (stage_ != 5 || !control_complete_ || (pipes_[0].ctr & 3) != 1)
         throw Fault("USB control write status not armed");
     auto req = regs_[0x54 / 2] >> 8, bm = regs_[0x54 / 2] & 255;
@@ -378,6 +477,10 @@ void UsbController::control_write_status() {
     control_complete_ = false;
 }
 void UsbController::bulk_out(u8 endpoint, std::span<const u8> data) {
+    if (byte_controller_) {
+        byte_bulk_out(endpoint, data);
+        return;
+    }
     if (!ready() || state_ != 0x30)
         throw Fault("USB not configured");
     for (unsigned i = 1; i < pipes_.size(); ++i) {

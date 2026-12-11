@@ -1001,10 +1001,14 @@ bool Machine::sh3_storage_idle() const {
     return std::ranges::equal(flash_image().subspan(offset, idle_code.size()), idle_code);
 }
 void Machine::enable_usb() {
-    if (profile.architecture == CpuArchitecture::sh3 && profile.id != fx_sh3_gii_boot.id)
-        throw Fault("SH7337 byte-oriented USB transfers are not implemented");
     if (!usb_) {
-        usb_ = std::make_unique<UsbController>();
+        const bool byte = profile.architecture == CpuArchitecture::sh3 && profile.id != fx_sh3_gii_boot.id;
+        usb_ = std::make_unique<UsbController>(byte);
+        if (byte) {
+            for (const auto off : {0x30u, 0x34u, 0x38u, 0x40u, 0x44u, 0x48u, 0x60u})
+                usb_->write(off, 1, reg(0xa4480000 + off, off == 0x48 ? 7u : 0u) &
+                                        (off == 0x40 ? ~3u : 0xffu));
+        }
         if (profile.id == fx_sh3_gii_boot.id) {
             // Reconstitute the detached reset latches from older snapshots.
             for (const auto off : {0u, 2u, 0x20u, 0x30u, 0x32u, 0x3cu, 0x5cu, 0x5eu, 0xc2u})
@@ -1041,8 +1045,13 @@ void Machine::sync_usb_irq() {
         request_irq(0xa20, 0);
     else
         clear(0xa20);
-    if (profile.architecture == CpuArchitecture::sh3)
+    if (profile.architecture == CpuArchitecture::sh3) {
+        if (usb_->irq_secondary())
+            request_irq(0xa40, 0);
+        else
+            clear(0xa40);
         return;
+    }
     auto sense = (reg(0xa414001c) >> 12) & 3;
     if (!sense) {
         if (usb_->attached())

@@ -185,14 +185,34 @@ real guest LINK key presses (MENU, E, F4, F1, F2), not patched firmware.
 Use `-DEMU98_TEST_SH3_USB_MATRIX='path-to-gii-2.00;path-to-gii-2.01;path-to-gii-2.04;path-to-gii-2.08'`
 for opt-in native regressions. ROMs are not distributed.
 
-SH7337 classic/Slim uses a different byte-oriented controller; its connected
-FIFO, interrupt and control-transfer behavior is still unimplemented. Physical
-ROM acquisition and real USB timing are not qualified by virtual transfers.
+## SH7337 native USB checkpoint
+
+Classic, AU and Slim use the fixed-endpoint byte-register USB function module
+at `0xa4480000`, distinct from SH7355. The model follows the SH7705 hardware
+manual's USB chapter: 8-byte EP0 and EP3, double-buffered 64-byte EP1 OUT and
+EP2 IN, FIFO ownership, packet commit/release, W0C event flags, endpoint stall,
+and configurable USI0/USI1 routing. SET_ADDRESS and SET_CONFIGURATION use the
+controller's automatic request handling; firmware supplies descriptor packets.
+The host assembles the EP0 packets and performs the status phase even when the
+firmware masks the status IRQ. Protocol 7 uses the same host as SH7355/SH7305.
+
+Classic 2.00, classic 2.01, AU 2.01 and Slim 2.00 join the four GII SH3
+archives in `EMU98_TEST_SH3_USB_MATRIX`. Each completes original LINK
+enumeration, 8193-byte upload/download, attached snapshot restore, disconnect,
+and independent cold Bfile readback under strict MMIO. No firmware digest is
+required to instantiate either SH3 USB controller. Older detached snapshots
+can reconstitute the controller's configuration latches. Synthetic tests cover
+both bank directions, packet order, empty packets, NAK, stall, event clearing,
+interrupt routing and multi-packet control IN.
+
+This is a packet-level model. USB DMA requests, arbitrary control OUT data stages,
+wire-level timing and physical ROM acquisition are not qualified by virtual
+file transfers.
 
 ## Remaining feature-parity gates
 
-- Connected SH7337 byte-oriented USB, and ROM Dumper/LINK on physical SH3
-  calculators (virtual SH7355 Protocol 7 is verified).
+- USB DMA and additional control transfers, and ROM Dumper/LINK on physical SH3
+  calculators (virtual SH7337 and SH7355 Protocol 7 are verified).
 - Additional native SD board/OS combinations and SDHC, physical serial
   validation and full SCIF behavior.
 - Storage transaction support for genuinely different idle/ABI routines and

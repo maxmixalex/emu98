@@ -22,6 +22,10 @@ struct UsbEntry {
 // In-process USB function controller. This does not touch any host USB bus.
 class UsbController {
   public:
+    explicit UsbController(bool byte_controller = false) : byte_controller_(byte_controller) {
+        if (byte_controller_)
+            regs_[0x48 / 2] = 7;
+    }
     static constexpr std::uint32_t base = 0xa4d80000;
     std::uint32_t read(std::uint32_t offset, unsigned width);
     void write(std::uint32_t offset, unsigned width, std::uint32_t value);
@@ -32,6 +36,10 @@ class UsbController {
     }
     bool ready() const;
     bool irq() const;
+    bool irq_secondary() const;
+    bool byte_controller() const noexcept {
+        return byte_controller_;
+    }
     bool active() const {
         return active_;
     }
@@ -52,6 +60,15 @@ class UsbController {
         std::vector<std::uint8_t> tx, rx;
         bool valid = false;
     };
+    // The byte controller reuses the serialized endpoint buffers, but its
+    // register layout and packet state are independent of the pipe controller.
+    bool byte_controller_ = false;
+    std::uint32_t byte_read(std::uint32_t offset, unsigned width);
+    void byte_write(std::uint32_t offset, unsigned width, std::uint32_t value);
+    std::uint16_t byte_flags0() const;
+    std::uint16_t byte_flags1() const;
+    std::vector<std::uint8_t> byte_take_in(unsigned pipe);
+    void byte_bulk_out(std::uint8_t endpoint, std::span<const std::uint8_t> data);
     std::array<Pipe, 10> pipes_{};
     std::array<std::uint16_t, 128> regs_{};
     bool attached_ = false, active_ = false, control_complete_ = false;

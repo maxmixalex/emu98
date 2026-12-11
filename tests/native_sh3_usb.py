@@ -1,4 +1,4 @@
-"""Exercise the native SH7355 USB function driver and Protocol 7 file exchange."""
+"""Exercise the native SH3 USB function driver and Protocol 7 file exchange."""
 
 import hashlib
 import json
@@ -36,7 +36,7 @@ def test(executable: Path, rom: Path, variant: bool = False) -> None:
                 timeout=180,
                 check=False,
             )
-            assert result.returncode == 0, f"Native SH7355 USB failed: {result.stderr}"
+            assert result.returncode == 0, f"Native SH3 USB failed: {result.stderr}"
             records = [json.loads(line) for line in result.stdout.splitlines()]
             state = records[-1]
             assert state["illegal"] == state["exceptions"] == 0 and not state["unknown_mmio"]
@@ -85,7 +85,7 @@ def test(executable: Path, rom: Path, variant: bool = False) -> None:
         assert (folder / "cold.g1l").read_bytes() == payload
         assert hashlib.sha256(rom.read_bytes()).digest() == hashlib.sha256(original).digest()
         print(
-            f"{rom.name}: SH7355 USB Protocol 7 roundtrip, attached snapshot, cold Bfile readback PASS"
+            f"{rom.name}: SH3 USB Protocol 7 roundtrip, attached snapshot, cold Bfile readback PASS"
         )
 
 

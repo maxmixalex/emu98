@@ -22,8 +22,83 @@ template <class F> void nak(F f) {
     }
     throw Fault("expected NAK");
 }
+void test_byte_usb() {
+    UsbController u(true);
+    auto w = [&](u32 a, u32 v) { u.write(a, 1, v); };
+    auto r = [&](u32 a) { return u.read(a, 1); };
+    check(r(0x18) == 0x10 && r(0x48) == 7, "byte USB reset flags");
+    w(0x38, 1);
+    u.connect(true);
+    check(!u.irq() && u.irq_secondary() && r(0x1c) == 9, "VBUS routed to USI1");
+    w(0x1c, 0xfe);
+    check(!u.irq_secondary() && r(0x1c) == 8, "VBUS monitor is read-only");
+    w(0x34, 0x80);
+    u.reset_bus();
+    check(u.irq() && r(0x18) == 0x90, "bus reset routed to USI0");
+    w(0x18, 0x7f);
+    check(!u.irq(), "W0C reset flag");
+    u.setup(0, 5, 7, 0, 0);
+    u.setup(0, 9, 1, 0, 0);
+    u.control_write_status();
+    u.setup(0x80, 6, 0x100, 0, 18);
+    const std::array<u8, 8> setup{0x80, 6, 0, 1, 0, 0, 18, 0};
+    check(r(0x18) & 8, "setup flag");
+    for (const auto value : setup)
+        check(r(8) == value, "little-endian SETUP FIFO");
+    nak([&] { u.take_in(0); });
+    w(0x20, 4);
+    w(0x18, 0xf7);
+    for (unsigned start : {0u, 8u, 16u}) {
+        const auto count = start == 16 ? 2u : 8u;
+        for (unsigned i = 0; i < count; ++i)
+            w(0, start + i);
+        w(0x20, 1);
+        auto data = u.take_in(0);
+        check(data.size() == count, "EP0 packet length");
+        for (unsigned i = 0; i < count; ++i)
+            check(data[i] == start + i, "EP0 multi-packet data");
+    }
+    u.control_read_status();
+    u.finish_read_status(); // valid even if the status interrupt is masked
+    check(r(0x18) & 4, "status-stage event remains latched");
+    const std::array<u8, 3> first{1, 2, 3}, second{4, 5, 6};
+    u.bulk_out(1, first);
+    u.bulk_out(1, second);
+    nak([&] { u.bulk_out(1, first); });
+    check(r(0x3c) == first.size() && (r(0x18) & 0x40), "first OUT bank owns packet");
+    for (const auto value : first)
+        check(r(0xc) == value, "OUT data");
+    check(r(0x18) & 0x40, "OUT bank remains owned until RDFN");
+    w(0x20, 0x20);
+    for (const auto value : second)
+        check(r(0xc) == value, "second OUT bank promoted");
+    w(0x20, 0x20);
+    check(!(r(0x18) & 0x40), "OUT banks released");
+    u.bulk_out(1, {});
+    check(r(0x3c) == 0 && (r(0x18) & 0x40), "zero-length OUT packet owns bank");
+    w(0x20, 0x20);
+    for (const auto& packet : {first, second}) {
+        for (const auto value : packet)
+            w(0x10, value);
+        w(0x20, 0x10);
+    }
+    check(!(r(0x18) & 0x10) && (r(0x2c) & 0x10), "both IN banks committed");
+    fail([&] { w(0x10, 7); });
+    fail([&] { w(0x20, 0x10); });
+    check(std::ranges::equal(u.take_in(3), first), "first IN bank sent");
+    check((r(0x18) & 0x10) && (r(0x2c) & 0x10), "one IN bank free");
+    check(std::ranges::equal(u.take_in(3), second), "second IN bank sent in order");
+    nak([&] { u.take_in(3); });
+    w(0x30, 2);
+    fail([&] { u.bulk_out(1, first); });
+    w(0x30, 4);
+    fail([&] { u.take_in(3); });
+    u.connect(false);
+    check(!u.ready() && !u.active() && (r(0x1c) & 1), "byte USB detach");
+}
 int main() {
     try {
+        test_byte_usb();
         UsbController u;
         auto w = [&](u32 a, u32 v) { u.write(a, 2, v); };
         auto r = [&](u32 a) { return u.read(a, 2); };

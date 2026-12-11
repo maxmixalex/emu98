@@ -149,7 +149,20 @@ void UsbHost::run(u64 cycles) {
 std::vector<u8> UsbHost::control_read(u8 req, u16 value, u16 length) {
     u_.setup(0x80, req, value, 0, length);
     run(2'000'000);
-    auto b = u_.take_in(0);
+    std::vector<u8> b;
+    if (u_.byte_controller()) {
+        for (unsigned retry = 0; retry < 500 && b.size() < length; ++retry) {
+            try {
+                auto part = u_.take_in(0);
+                b.insert(b.end(), part.begin(), part.end());
+                if (part.size() < 8)
+                    break;
+            } catch (const UsbNak&) {
+            }
+            run(20'000);
+        }
+    } else
+        b = u_.take_in(0);
     run(500'000);
     u_.control_read_status();
     run(500'000);
@@ -160,7 +173,21 @@ void UsbHost::control_write(u8 bm, u8 req, u16 value) {
     u_.setup(bm, req, value, 0, 0);
     run(1'000'000);
     if (bm || req != 5) {
-        u_.control_write_status();
+        if (u_.byte_controller()) {
+            bool complete = false;
+            for (unsigned i = 0; i < 500; ++i) {
+                try {
+                    u_.control_write_status();
+                    complete = true;
+                    break;
+                } catch (const UsbNak&) {
+                    run(20'000);
+                }
+            }
+            if (!complete)
+                throw Fault("byte USB control status timeout");
+        } else
+            u_.control_write_status();
         run(1'000'000);
     }
 }
@@ -204,8 +231,9 @@ void UsbHost::enumerate() {
     if (!bulk_out || !bulk_in)
         throw Fault("native USB Protocol 7 bulk endpoints missing");
     control_write(0, 9, 1);
-    if (u_.state_ != 0x30 || (u_.pipes_[3].cfg & 0xc01f) != 0x4012 ||
-        (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)
+    if (u_.state_ != 0x30 || (!u_.byte_controller() &&
+        ((u_.pipes_[3].cfg & 0xc01f) != 0x4012 ||
+         (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)))
         throw Fault("unexpected native USB endpoint mapping");
     control_write(0x41, 1, 0);
     start();

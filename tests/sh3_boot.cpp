@@ -107,7 +107,9 @@ void synthetic() {
     m.write(0xa5600000, 4, 0x12345678);
     require(m.peek(0xa5600000, 4) == 0x12345678, "SH3 internal RAM");
     rejects([&] { (void)m.read(0xa44b0000, 2); });
-    rejects([&] { m.enable_usb(); });
+    m.enable_usb();
+    require(m.usb() && m.usb()->byte_controller() && !m.usb()->attached(),
+            "SH7337 controller present without cable");
     m.enable_serial();
     require(m.serial_attached(), "SH3 SCIF2 wire attachment");
     m.serial_disconnect();
@@ -293,13 +295,18 @@ void synthetic() {
     m.write(0xa4480040, 1, 4);
     auto usb_config = session.fork();
     require(usb_config.machine().read(0xa4480034, 1) == 0xc8 &&
-                usb_config.machine().read(0xa4480040, 1) == 4 &&
+                usb_config.machine().read(0xa4480040, 1) == 0 &&
                 usb_config.machine().read(0xa4480028, 1) == 0,
             "USB configuration survives snapshot, RX FIFO remains empty");
     rejects([&] { m.write(0xa4480000, 2, 0); });
     rejects([&] { m.write(0xa4480100, 4, 6); });
-    rejects([&] { m.write(0xa4480020, 1, 1); });
-    rejects([&] { m.write(0xa4480034, 1, 0x10); });
+    m.write(0xa4480020, 1, 1);
+    require(m.read(0xa448002c, 1) == 1, "EP0 zero-length packet armed while detached");
+    m.write(0xa4480024, 1, 1);
+    m.write(0xa4480034, 1, 0x10);
+    require(m.read(0xa448002c, 1) == 0 && m.usb()->irq(), "FIFO clear and empty IRQ");
+    m.write(0xa4480034, 1, 0);
+
     // Board straps are inputs, not forced values on output pins.
     m.write(0xa4000108, 2, 0xaaaa);
     m.write(0xa4000128, 1, 0);

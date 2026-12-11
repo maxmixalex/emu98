@@ -257,8 +257,6 @@ void SnapshotCodec::transfer_sd(Archive& a, Controller& s, bool wide) {
 }
 
 void SnapshotCodec::validate_devices(const Machine& m) {
-    if (m.profile.architecture == CpuArchitecture::sh3 && m.profile.id != fx_sh3_gii_boot.id)
-        require(!m.usb_, "SH7337 byte USB controller cannot restore a pipe-controller state");
     if (m.usb_) {
         const auto& u = *m.usb_;
         require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&
@@ -268,6 +266,16 @@ void SnapshotCodec::validate_devices(const Machine& m) {
         for (const auto& pipe : u.pipes_)
             require((pipe.ctr & ~0x43u) == 0 && pipe.tx.size() <= 2048 && pipe.rx.size() <= 2047,
                     "Invalid USB pipe state");
+        if (u.byte_controller_) {
+            // Fixed endpoints have smaller buffers than the common pipe model.
+            const auto& p = u.pipes_;
+            require(p[0].tx.size() <= 8 && p[0].rx.size() <= 8 && p[5].rx.size() <= 8 &&
+                        p[3].tx.size() <= 64 && p[6].tx.size() <= 64 && p[8].tx.size() <= 8 &&
+                        p[4].rx.size() <= p[4].buf && p[4].buf <= 64 &&
+                        p[7].rx.size() <= p[7].buf && p[7].buf <= 64 &&
+                        (!p[6].valid || p[3].valid) && (!p[7].valid || p[4].valid),
+                    "Invalid byte USB FIFO state");
+        }
     }
     if (m.sd_) {
         const auto& s = *m.sd_;
@@ -596,7 +604,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         u64 capacity{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>();
+            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                      m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(capacity, writable);
@@ -624,7 +633,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         u64 capacity{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>();
+            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                      m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(capacity, writable);
@@ -673,7 +683,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         bool usb{}, sd{};
         a(usb);
         if (usb) {
-            m->usb_ = std::make_unique<UsbController>();
+            m->usb_ = std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
+                                                      m->profile.id != fx_sh3_gii_boot.id);
             transfer_usb(a, *m->usb_);
         }
         a(sd);
