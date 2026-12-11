@@ -311,6 +311,14 @@ void UsbController::setup(u8 bm, u8 req, u16 value, u16 index, u16 length) {
     pipes_[0].valid = false;
     control_bytes_ = 0;
     control_complete_ = false;
+    // The pipe controller handles SET_ADDRESS itself. No firmware-generated
+    // endpoint-zero reply is needed; the new address is announced through DVST.
+    if (!bm && req == 5 && !index && !length && value <= 127 && state_ != 0x30) {
+        regs_[0x50 / 2] = value;
+        state_ = value ? 0x20 : 0x10;
+        flags_ |= dvst;
+        return;
+    }
     stage_ = length ? (bm & 0x80 ? 1 : 3) : 5;
     flags_ |= ctrt | valid;
 }
@@ -339,7 +347,7 @@ std::vector<u8> UsbController::take_in(unsigned pipe) {
     return result;
 }
 void UsbController::control_read_status() {
-    if (stage_ != 1 || !control_bytes_ || !control_complete_ || (pipes_[0].ctr & 3) != 1 ||
+    if (stage_ != 1 || !control_bytes_ || (pipes_[0].ctr & 3) != 1 ||
         pipes_[0].valid)
         throw Fault("USB control read status not ready");
     stage_ = 2;

@@ -351,9 +351,13 @@ void synthetic() {
     rejects([&] { g.write(0xa4480000, 2, 0x40); }); // host mode
     rejects([&] { g.write(0xa4480100, 4, 1); });
     rejects([&] { g.write(0xa4480000, 1, 0); });
-    rejects([&] { g.write(0xa4480060, 2, 1); });      // active endpoint
-    rejects([&] { g.write(0xa4480014, 2, 0x1234); }); // FIFO data
-    rejects([&] { g.write(0xa4480022, 2, 0x8000); });
+    require(g.usb() && !g.usb()->attached(), "SH7355 controller present without cable");
+    g.write(0xa4480060, 2, 1);
+    g.write(0xa4480014, 2, 0x1234);
+    g.write(0xa4480022, 2, 0x8000);
+    require(g.read(0xa4480022, 2) & 0x8000, "SH7355 FIFO is modeled");
+    g.write(0xa4480022, 2, 0x4000);
+    require(g.read(0xa4480022, 2) == 0x2000, "SH7355 FIFO clear");
     require(g.read(0xa4480000, 2) == 0x401, "Rejected USB mode preserves register");
 
     // BCD operates on eight decimal digits and latches the carry/borrow.

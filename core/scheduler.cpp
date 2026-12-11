@@ -149,6 +149,8 @@ void Machine::tick() {
         source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
         update_sh3_key_irq();
         sync_sh3_dma_irq();
+        if (usb_)
+            sync_usb_irq();
         if (serial_->deadline() <= cpu.cycles || serial_->irq()) {
             serial_->advance(cpu.cycles);
             sync_serial_irq();

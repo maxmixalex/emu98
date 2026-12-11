@@ -257,8 +257,8 @@ void SnapshotCodec::transfer_sd(Archive& a, Controller& s, bool wide) {
 }
 
 void SnapshotCodec::validate_devices(const Machine& m) {
-    if (m.profile.architecture == CpuArchitecture::sh3)
-        require(!m.usb_, "SH3 research snapshot has unsupported USB controller");
+    if (m.profile.architecture == CpuArchitecture::sh3 && m.profile.id != fx_sh3_gii_boot.id)
+        require(!m.usb_, "SH7337 byte USB controller cannot restore a pipe-controller state");
     if (m.usb_) {
         const auto& u = *m.usb_;
         require((u.state_ == 0 || u.state_ == 0x10 || u.state_ == 0x20 || u.state_ == 0x30) &&

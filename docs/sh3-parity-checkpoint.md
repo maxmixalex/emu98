@@ -158,10 +158,41 @@ of the first fixture). `sh3-boot` tests DMA using a synthetic ROM, including
 all four channels, partial transfers, snapshot restore, and address errors.
 No ROM is distributed or sent to CI.
 
+## SH7355 native USB checkpoint
+
+The SH7355 word-oriented USB bank at `0xa4480000` now uses the common
+pipe/FIFO controller; its PHY configuration remains board-specific. USBI
+priority comes from SH3 IPRF, and USB interrupts are synchronized by the SH3
+scheduler. SET_ADDRESS is handled by the device controller, and the read
+status phase lets the firmware acknowledge completion after the status event.
+The host validates the CASIO Protocol 7 USB interface and endpoint descriptors
+instead of requiring byte-identical USB 1.1 descriptors. The model does not
+implement USB host mode, and the transfer is in-process, not physical USB.
+
+The controller is present from reset for the structurally identified SH7355
+profile; no OS digest is required. Older states without USB can explicitly
+initialize it using `usb-enable`. The native SH3 Bfile path remains available
+while the cable is disconnected. Attached controllers and FIFO/Protocol 7
+state use the existing snapshot representation.
+
+Native GII SH3 archives 2.00, 2.01, 2.04 and 2.08, plus an unlisted local
+2.00 footer variant, pass USB enumeration, directory and free-space queries,
+8193-byte upload/download, attached snapshot restore, disconnect and independent
+cold Bfile readback, with zero illegal instructions, exceptions or unknown
+MMIO. The bootcode/OS bytes and input archives remain unchanged. A separate
+SH7305 2.02 archive also passes the USB file round trip. The USB test uses
+real guest LINK key presses (MENU, E, F4, F1, F2), not patched firmware.
+Use `-DEMU98_TEST_SH3_USB_MATRIX='path-to-gii-2.00;path-to-gii-2.01;path-to-gii-2.04;path-to-gii-2.08'`
+for opt-in native regressions. ROMs are not distributed.
+
+SH7337 classic/Slim uses a different byte-oriented controller; its connected
+FIFO, interrupt and control-transfer behavior is still unimplemented. Physical
+ROM acquisition and real USB timing are not qualified by virtual transfers.
+
 ## Remaining feature-parity gates
 
-- Connected SH7337/SH7355 USB controller, real Protocol 7 sessions, LINK and
-  ROM Dumper on physical SH3 calculators.
+- Connected SH7337 byte-oriented USB, and ROM Dumper/LINK on physical SH3
+  calculators (virtual SH7355 Protocol 7 is verified).
 - Additional native SD board/OS combinations and SDHC, physical serial
   validation and full SCIF behavior.
 - Storage transaction support for genuinely different idle/ABI routines and

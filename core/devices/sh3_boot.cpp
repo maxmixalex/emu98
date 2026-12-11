@@ -412,6 +412,9 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
     if (dma_register(address, width))
         return reg(address);
     if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
+        if (usb_ && address < 0xa4480100 && address != 0xa4480010 &&
+            address != 0xa4480012 && address != 0xa44800c0)
+            return usb_->read(address - 0xa4480000, width);
         if (gii_usb_mask(address, width))
             return reg(address);
         if (width == 2 && address == 0xa4480022)
@@ -497,6 +500,14 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         return true;
     }
     if (profile.id == fx_sh3_gii_boot.id && address >= 0xa4480000 && address < 0xa4480200) {
+        if (usb_ && address < 0xa4480100 && address != 0xa4480010 &&
+            address != 0xa4480012 && address != 0xa44800c0) {
+            if (address == 0xa4480000 && (value & 0x40u))
+                throw Fault("USB host mode is not implemented");
+            usb_->write(address - 0xa4480000, width, value);
+            sync_usb_irq();
+            return true;
+        }
         if (auto mask = gii_usb_mask(address, width)) {
             if (value & ~*mask)
                 throw Fault("unsupported SH7355 offline USB configuration");

@@ -137,6 +137,13 @@ wait 20000000
 flash-save staged.bin
 ```
 
+For SH7355 (GII SH3), connect the cable after boot, then enter the native LINK
+receive screen with `MENU`, `E`, `F4`, `F1`, `F2` (allow key processing between
+actions), before `usb-enumerate`. Four stock GII SH3 OS revisions and an unlisted
+local variant pass native Protocol 7 round trips and attached snapshots. See
+[SH3 parity checkpoint](docs/sh3-parity-checkpoint.md). The classic/Slim
+SH7337 byte USB path is not implemented yet.
+
 Existing guest files are not overwritten; protocol failure invalidates the session. This is a virtual transport, not a physical USB connection. `gpio-keys` selects the optional bootcode GPIO contact model, and `audit-boot-fetches` tracks instruction fetches outside bootcode. Both are opt-in replay commands. To inspect a damaged OS image with the known intact Bootcode, use `--recovery` (timed NOR is enabled and a validated Bootcode fingerprint is required). The `usb-recovery-info` replay command performs the read-only Bootcode information exchange and emits only the protocol version. The ordinary image loader remains unchanged. Recovery entry and information exchange are not a full OS updater or a guarantee of physical recovery. `--sd IMAGE` attaches a read-only card, `--sd-rw IMAGE` attaches a writable copy, and `--sd-empty` models no card. `--sd-create-mib N` creates a formatted card. SD options require timed NOR mode. Capacities are 16 MiB through 32 GiB (powers of two); cards above 128 MiB use bounded sparse storage, with SDHC/FAT32 above 2 GiB. Portable RAW IMG is the standard persistent SD format; optional fixed VHD supports native Windows disk mounting. Direct file attachments use `--sd-file` / `--sd-file-ro`, `--create-sd-image MIB OUTPUT.img` creates an independent formatted image, and `--convert-sd-image INPUT OUTPUT` converts and verifies RAW / fixed VHD without a ROM. See [Persistent SD disk images](docs/file-backed-sd.md). Native firmware compatibility for large cards is not yet qualified. See [SD media checkpoint](docs/sd-media-checkpoint.md).
 
 ## Layout

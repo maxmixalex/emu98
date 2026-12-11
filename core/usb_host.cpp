@@ -159,8 +159,10 @@ std::vector<u8> UsbHost::control_read(u8 req, u16 value, u16 length) {
 void UsbHost::control_write(u8 bm, u8 req, u16 value) {
     u_.setup(bm, req, value, 0, 0);
     run(1'000'000);
-    u_.control_write_status();
-    run(1'000'000);
+    if (bm || req != 5) {
+        u_.control_write_status();
+        run(1'000'000);
+    }
 }
 void UsbHost::enumerate() {
     if (u_.active_)
@@ -168,16 +170,39 @@ void UsbHost::enumerate() {
     u_.reset_bus();
     run(2'000'000);
     auto dev = control_read(6, 0x100, 18);
-    const Bytes expected_dev = {18, 1, 1, 1, 0, 0, 0, 64, 0xcf, 7, 1, 0x61, 0, 1, 1, 2, 0, 1};
-    if (dev != expected_dev)
-        throw Fault("unexpected native USB descriptor");
+    // Validate the protocol-facing interface, not firmware-specific descriptor bytes.
+    // SH7355 advertises USB 2.0 while early SH7305 advertises USB 1.1.
+    if (dev.size() != 18 || dev[0] != 18 || dev[1] != 1 ||
+        (dev[7] != 8 && dev[7] != 16 && dev[7] != 32 && dev[7] != 64) ||
+        dev[8] != 0xcf || dev[9] != 7 || dev[10] != 1 || dev[11] != 0x61 || !dev[17])
+        throw Fault("unsupported native USB device descriptor");
     control_write(0, 5, 7);
     auto config = control_read(6, 0x200, 64);
-    const Bytes expected_config = {9, 2,    39, 0,    1, 1, 0, 0xc0, 0x32, 9,    4, 0, 0,
-                                   3, 0xff, 0,  0xff, 0, 7, 5, 0x82, 2,    0x40, 0, 0, 7,
-                                   5, 1,    2,  0x40, 0, 0, 7, 5,    0x83, 3,    8, 0, 2};
-    if (config != expected_config)
-        throw Fault("unexpected native USB configuration");
+    if (config.size() < 9 || config[0] != 9 || config[1] != 2 || config[5] != 1 ||
+        (std::size_t(config[2]) | (std::size_t(config[3]) << 8)) != config.size())
+        throw Fault("invalid native USB configuration descriptor");
+    bool vendor_interface = false, bulk_out = false, bulk_in = false;
+    for (std::size_t pos = 9; pos < config.size();) {
+        const auto len = config[pos];
+        if (len < 2 || len > config.size() - pos)
+            throw Fault("invalid native USB descriptor length");
+        if (config[pos + 1] == 4) {
+            if (len < 9)
+                throw Fault("invalid native USB interface descriptor");
+            vendor_interface = config[pos + 2] == 0 && config[pos + 3] == 0 &&
+                               config[pos + 5] == 0xff;
+        } else if (config[pos + 1] == 5 && vendor_interface) {
+            if (len < 7)
+                throw Fault("invalid native USB endpoint descriptor");
+            if ((config[pos + 3] & 3) == 2 && config[pos + 4] == 64 && !config[pos + 5]) {
+                bulk_out |= config[pos + 2] == 1;
+                bulk_in |= config[pos + 2] == 0x82;
+            }
+        }
+        pos += len;
+    }
+    if (!bulk_out || !bulk_in)
+        throw Fault("native USB Protocol 7 bulk endpoints missing");
     control_write(0, 9, 1);
     if (u_.state_ != 0x30 || (u_.pipes_[3].cfg & 0xc01f) != 0x4012 ||
         (u_.pipes_[4].cfg & 0xc01f) != 0x4001 || u_.pipes_[3].maxp != 64 || u_.pipes_[4].maxp != 64)

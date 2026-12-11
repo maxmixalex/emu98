@@ -15,7 +15,9 @@ void prepare_usb(Machine& machine) {
     // is present from reset, but no cable is attached until a transfer.
     if (!machine.cpu.cycles && !machine.usb() &&
         matches_profile(machine.flash_image(), machine.profile) &&
-        identify_rom(machine.flash_image()).known_firmware())
+        (machine.profile.id == fx_sh3_gii_boot.id ||
+         (machine.profile.architecture == CpuArchitecture::sh4a &&
+          identify_rom(machine.flash_image()).known_firmware())))
         machine.enable_usb();
 }
 } // namespace

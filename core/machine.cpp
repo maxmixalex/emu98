@@ -324,6 +324,8 @@ int Machine::irq_priority(u32 event, bool& masked) const {
             return int((reg(0xa400001a) >> 4) & 15u);
         if (event == 0x980)
             return int(reg(0xa400001a) & 15u);
+        if (event == 0xa20 || event == 0xa40)
+            return int((reg(0xa4080000) >> 4) & 15u);
         if (event == 0xf00)
             return int(reg(0xa4080000) & 15u);
         return 0;
@@ -977,7 +979,7 @@ bool Machine::sh3_storage_idle() const {
         has_breakpoint_ || !cpu.sleeping || !lcd_display_enabled() || tap_active_ ||
         !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
         std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) || serial_attached() ||
-        (sd_ && sd_->busy()) || usb_ ||
+        (sd_ && sd_->busy()) || (usb_ && usb_->attached()) ||
         (cpu.exceptions && cpu.last_exception != 0x40u && cpu.last_exception != 0x60u &&
          cpu.last_exception != 0x80u) ||
         cpu.illegal || !unknown_.empty())
@@ -999,10 +1001,16 @@ bool Machine::sh3_storage_idle() const {
     return std::ranges::equal(flash_image().subspan(offset, idle_code.size()), idle_code);
 }
 void Machine::enable_usb() {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
-    if (!usb_)
+    if (profile.architecture == CpuArchitecture::sh3 && profile.id != fx_sh3_gii_boot.id)
+        throw Fault("SH7337 byte-oriented USB transfers are not implemented");
+    if (!usb_) {
         usb_ = std::make_unique<UsbController>();
+        if (profile.id == fx_sh3_gii_boot.id) {
+            // Reconstitute the detached reset latches from older snapshots.
+            for (const auto off : {0u, 2u, 0x20u, 0x30u, 0x32u, 0x3cu, 0x5cu, 0x5eu, 0xc2u})
+                usb_->write(off, 2, reg(0xa4480000 + off));
+        }
+    }
     dirty_ = true;
 }
 UsbHost Machine::usb_host() {
@@ -1015,7 +1023,7 @@ void Machine::usb_connect(bool on) {
         throw Fault("virtual USB not enabled");
     const bool old = usb_->attached();
     usb_->connect(on);
-    if (old != on) {
+    if (profile.architecture == CpuArchitecture::sh4a && old != on) {
         auto sense = (reg(0xa414001c) >> 12) & 3;
         if (sense == 3 || (sense == 2 && on) || (sense == 1 && !on) || (sense == 0 && !on))
             regs_[0xa4140024] |= 0x40;
@@ -1033,6 +1041,8 @@ void Machine::sync_usb_irq() {
         request_irq(0xa20, 0);
     else
         clear(0xa20);
+    if (profile.architecture == CpuArchitecture::sh3)
+        return;
     auto sense = (reg(0xa414001c) >> 12) & 3;
     if (!sense) {
         if (usb_->attached())

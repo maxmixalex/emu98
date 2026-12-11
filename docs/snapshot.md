@@ -125,7 +125,7 @@ forks, malformed inputs (including valid rechecksummed malformed payloads),
 mid-program and mid-erase restore, and persistent/fresh-process CLI use. An
 opt-in private-ROM test verifies the original menu, queued keyboard events,
 RUN-MAT result, native Protocol 7 import without reset and exact rewind to pre-import flash.
-New known-firmware sessions initialize USB from reset. Older snapshots without
+SH7355 sessions with a matching ROM structure and known-firmware SH7305 sessions initialize USB from reset. Older snapshots without
 that controller remain loadable but cannot start native write transactions.
 
 ### V9 external SD file states
