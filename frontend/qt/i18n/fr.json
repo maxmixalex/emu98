@@ -155,6 +155,7 @@
   "Close": "Fermer",
   "Reading…": "Lecture…",
   "Export file": "Exporter un fichier",
+  "Exporting %1 / %2": "Exportation de %1 / %2",
   "Exporting…": "Exportation…",
   "Free: %1 KiB": "Libre : %1 Kio",
   "Exported %1 bytes": "%1 octets exportés",

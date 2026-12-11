@@ -88,6 +88,15 @@ class StoragePanel final : public QWidget {
     std::string sd_error_;
     void render_sd_entries();
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
+    std::optional<std::future<u64>> sd_export_task_;
+    std::shared_ptr<std::atomic<u64>> sd_export_progress_;
+    u64 sd_export_size_ = 0;
+    struct SdSelection {
+        std::vector<std::u16string> path;
+        u32 size;
+    };
+    std::optional<SdSelection> sd_selection() const;
+    void export_sd(SdSelection selection);
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;

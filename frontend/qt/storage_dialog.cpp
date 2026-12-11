@@ -31,6 +31,8 @@
 #include <QStyle>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QFileInfo>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
@@ -44,6 +46,7 @@
 namespace emu98::desktop {
 namespace {
 constexpr int path_role = Qt::UserRole + 1;
+constexpr int sd_size_role = Qt::UserRole + 2;
 bool sd_row(const QTreeWidgetItem* item) {
     return item && item->data(0, path_role).toString().startsWith(QStringLiteral("@sd"));
 }
@@ -372,6 +375,10 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         }
         QMenu context(tree_);
         if (sd_row(tree_->itemAt(pos))) {
+            if (export_->isEnabled()) {
+                context.addAction(export_->text(), export_, &QPushButton::click);
+                context.addSeparator();
+            }
             for (auto* action : sd_actions_)
                 context.addAction(action);
             context.exec(tree_->viewport()->mapToGlobal(pos));
@@ -539,6 +546,8 @@ void StoragePanel::render_sd_entries() {
                 {name, entry.directory ? QString{} : display_size(entry.size, size_style_)});
             item->setData(0, path_role,
                           parent->data(0, path_role).toString() + QLatin1Char('/') + name);
+            if (!entry.directory)
+                item->setData(0, sd_size_role, qulonglong(entry.size));
             item->setIcon(0, style()->standardIcon(entry.directory ? QStyle::SP_DirIcon
                                                                    : QStyle::SP_FileIcon));
             self(self, item, entry.children);
@@ -589,7 +598,8 @@ void StoragePanel::invalidate() {
 }
 
 bool StoragePanel::busy() const {
-    return catalog_.has_value() || export_task_.has_value() || edit_task_.has_value();
+    return catalog_.has_value() || export_task_.has_value() || edit_task_.has_value() ||
+           sd_export_task_.has_value();
 }
 
 std::vector<std::size_t> StoragePanel::selected() const {
@@ -631,8 +641,9 @@ void StoragePanel::update_controls() {
                : ui("Select one file or folder to choose the import destination"));
     tree_->setEnabled(available);
     filter_->setEnabled(available && (catalog_valid_ || !sd_entries_.empty()));
-    export_->setEnabled(available && can_export(rows) &&
-                        std::ranges::none_of(all_selected_items(*tree_), sd_row));
+    export_->setEnabled(available && (sd_selection().has_value() ||
+                                      (can_export(rows) &&
+                                       std::ranges::none_of(all_selected_items(*tree_), sd_row))));
     const bool editable = available && catalog_valid_ && import_allowed_ &&
                           std::ranges::none_of(all_selected_items(*tree_),
                                                [](const auto* item) { return sd_row(item); });
@@ -677,7 +688,88 @@ void StoragePanel::reload() {
     update_controls();
 }
 
+std::optional<StoragePanel::SdSelection> StoragePanel::sd_selection() const {
+    const auto items = all_selected_items(*tree_);
+    if (items.size() != 1 || !sd_row(items.front()) || items.front()->isHidden() ||
+        !runtime_.observation().sd_present)
+        return std::nullopt;
+    bool valid = false;
+    const auto size = items.front()->data(0, sd_size_role).toUInt(&valid);
+    if (!valid)
+        return std::nullopt;
+    SdSelection result{{}, size};
+    for (auto* item = items.front(); item && item->parent(); item = item->parent())
+        result.path.push_back(item->text(0).toStdU16String());
+    std::ranges::reverse(result.path);
+    return result;
+}
+
+void StoragePanel::export_sd(SdSelection selection) {
+    if (busy() || !loaded_ || !available_ || selection.path.empty())
+        return;
+    auto suggested = QString::fromStdU16String(selection.path.back());
+    suggested.replace(QLatin1Char('/'), QLatin1Char('_'));
+    suggested.replace(QLatin1Char('\\'), QLatin1Char('_'));
+    const auto path = QFileDialog::getSaveFileName(this, ui("Export file"), suggested, {}, nullptr,
+                                                   QFileDialog::DontConfirmOverwrite);
+    if (path.isEmpty())
+        return;
+    on_busy_(true, ui("Exporting…"));
+    try {
+        cancel_flag_ = std::make_shared<std::atomic_bool>(false);
+        sd_export_progress_ = std::make_shared<std::atomic<u64>>(0);
+        sd_export_size_ = selection.size;
+        sd_export_task_.emplace(
+            runtime_.submit([selection = std::move(selection), path, flag = cancel_flag_,
+                             progress = sd_export_progress_](Session& session) {
+                const auto* card = session.machine().sd();
+                if (!card || !card->present())
+                    throw Fault("SD card was removed");
+                // Stage beside the destination, then rename without replacement.
+                // No partial destination is left on error, and the worker owns all I/O.
+                if (QFileInfo::exists(path))
+                    throw Fault("Output exists or is not writable");
+                QTemporaryFile file(QFileInfo(path).absolutePath() +
+                                    QStringLiteral("/.emu98-export-XXXXXX"));
+                if (!file.open())
+                    throw Fault("Output exists or is not writable");
+                stream_sd_file(
+                    *card, selection.path, selection.size,
+                    [&](std::span<const u8> bytes) {
+                        if (file.write(reinterpret_cast<const char*>(bytes.data()),
+                                       qint64(bytes.size())) != qint64(bytes.size()))
+                            throw Fault("Export write failed");
+                        *progress += bytes.size();
+                    },
+                    [flag] { return flag->load(); });
+                if (!file.flush())
+                    throw Fault("Export write failed");
+                if (flag->load())
+                    throw Fault("SD export cancelled");
+                file.close();
+                if (!file.rename(path))
+                    throw Fault("Output exists or is not writable");
+                file.setAutoRemove(false);
+                return u64(selection.size);
+            }));
+        cancel_->setEnabled(true);
+        cancel_->show();
+        status_->setText(ui("Exporting…"));
+    } catch (const std::exception& error) {
+        cancel_flag_.reset();
+        sd_export_progress_.reset();
+        cancel_->hide();
+        on_busy_(false, {});
+        status_->setText(QString::fromUtf8(error.what()));
+    }
+    update_controls();
+}
+
 void StoragePanel::export_selected() {
+    if (auto sd = sd_selection()) {
+        export_sd(std::move(*sd));
+        return;
+    }
     const auto rows = selected();
     if (busy() || !loaded_ || !available_ || !can_export(rows))
         return;
@@ -874,7 +966,19 @@ void StoragePanel::poll() {
             break;
         }
     }
+    if (sd_export_task_ && sd_export_progress_ && cancel_flag_ && !cancel_flag_->load())
+        status_->setText(ui("Exporting %1 / %2")
+                             .arg(display_size(sd_export_progress_->load(), size_style_),
+                                  display_size(sd_export_size_, size_style_)));
     try {
+        if (sd_export_task_ && sd_export_task_->wait_for(0ms) == std::future_status::ready) {
+            auto task = std::move(*sd_export_task_);
+            sd_export_task_.reset();
+            sd_export_progress_.reset();
+            cancel_flag_.reset();
+            cancel_->hide();
+            status_->setText(ui("Exported %1 bytes").arg(qulonglong(task.get())));
+        }
         if (catalog_ && catalog_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*catalog_);
             catalog_.reset();
@@ -949,8 +1053,7 @@ void StoragePanel::poll() {
         if (!catalog_valid_) {
             capacity_panel_->hide();
             entries_.clear();
-            tree_->clear();
-            refresh_media();
+            populate();
         }
         status_->setText(QString::fromUtf8(e.what()));
     }

@@ -21,6 +21,13 @@ template <class F> void rejects(F function) {
     }
     throw Fault("Expected refusal");
 }
+std::vector<u8> extract(const SdController& card, std::vector<std::u16string> path, u32 size) {
+    std::vector<u8> result;
+    stream_sd_file(card, path, size, [&](std::span<const u8> part) {
+        result.insert(result.end(), part.begin(), part.end());
+    });
+    return result;
+}
 struct TempDir {
     std::filesystem::path path;
     TempDir() {
@@ -194,6 +201,8 @@ void catalog_edges(const std::filesystem::path& path) {
                   catalog[0].children.size() == 1 && catalog[0].children[0].name == name &&
                   !catalog[0].children[0].directory && catalog[0].children[0].size == 0,
               "Nested folder, validated long name and empty file");
+        check(extract(card, {u"DATA", u"Long name.txt"}, 0).empty(), "Empty long-name export");
+        rejects([&] { (void)extract(card, {u"DATA", u"Long name.txt"}, 1); });
     }
     // A directory that references itself is not allowed to hang the browser.
     std::copy_n("LOOP       ", 11, children.begin());
@@ -204,6 +213,58 @@ void catalog_edges(const std::filesystem::path& path) {
     rejects([&] { (void)read_sd_catalog(malformed); });
     std::cout
         << "PASS nested FAT directory, long filename, zero-length file, cyclic directory refusal\n";
+}
+void fragmented_export(const std::filesystem::path& path) {
+    FileSdImage::create(path, 32 * mib);
+    const auto mbr = host_read(path, 0);
+    const auto start = le32(mbr, 454);
+    const auto boot = host_read(path, u64(start) * 512);
+    const u32 reserved = le16(boot, 14), fat = le16(boot, 22);
+    const u32 cluster_bytes = u32(boot[13]) * 512;
+    const u64 root = u64(start + reserved + 2 * fat) * 512;
+    const u64 data_start = root + u64(le16(boot, 17)) * 32;
+    const std::array<u8, 2> eof{0xff, 0xff}, to_seven{7, 0};
+    for (unsigned i = 0; i < 2; ++i) {
+        const u64 offset = u64(start + reserved + i * fat) * 512;
+        host_write(path, offset + 4, to_seven);
+        host_write(path, offset + 14, eof);
+    }
+    std::array<u8, 32> entry{};
+    std::copy_n("FRAGMENTBIN", 11, entry.begin());
+    entry[11] = 0x20;
+    entry[26] = 2;
+    const u32 size = cluster_bytes + 137;
+    for (unsigned i = 0; i < 4; ++i)
+        entry[28 + i] = u8(size >> (i * 8));
+    host_write(path, root, entry);
+    std::vector<u8> expected(size);
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        expected[i] = u8((i * 17 + i / 13) & 0xff);
+    host_write(path, data_start, std::span(expected).first(cluster_bytes));
+    host_write(path, data_start + 5 * cluster_bytes, std::span(expected).subspan(cluster_bytes));
+    const std::vector<std::u16string> name{u"FRAGMENT.BIN"};
+    {
+        SdController card(FileSdImage::open(path, false));
+        const auto digest = card.media_digest();
+        check(extract(card, name, size) == expected, "Fragmented file exact payload");
+        unsigned chunks = 0;
+        rejects([&] {
+            stream_sd_file(
+                card, name, size, [&](std::span<const u8>) { ++chunks; },
+                [&] { return chunks != 0; });
+        });
+        check(chunks == 1 && card.media_digest() == digest && card.sectors_written() == 0,
+              "Cancellation preserves SD bytes");
+        rejects([&] { (void)extract(card, name, size - 1); });
+        rejects([&] { (void)extract(card, {u"MISSING.BIN"}, size); });
+    }
+    // Turn the second cluster into a cycle. The file cannot be exported as valid.
+    const std::array<u8, 2> to_two{2, 0};
+    for (unsigned i = 0; i < 2; ++i)
+        host_write(path, u64(start + reserved + i * fat) * 512 + 14, to_two);
+    SdController malformed(FileSdImage::open(path, false));
+    rejects([&] { (void)extract(malformed, name, size); });
+    std::cout << "PASS fragmented FAT16 export, stale selection, cancellation, cyclic file chain\n";
 }
 void round_trip(const std::filesystem::path& path) {
     constexpr u64 size = 16 * mib;
@@ -254,6 +315,10 @@ void round_trip(const std::filesystem::path& path) {
     check(catalog.size() == 1 && catalog[0].name == u"HELLO.TXT" && catalog[0].size == 5 &&
               !catalog[0].directory && s.machine().sd()->media_digest() == before_catalog,
           "Read-only FAT16 catalog for RAW/fixed VHD");
+    check(extract(*s.machine().sd(), {u"HELLO.TXT"}, 5) ==
+                  std::vector<u8>({'H', 'e', 'l', 'l', 'o'}) &&
+              s.machine().sd()->media_digest() == before_catalog,
+          "Exact FAT16 file export without changing media");
     initialize(s.machine());
     const auto entry = guest_read(s.machine(), root);
     check(std::equal(entry.begin(), entry.begin() + 11, "HELLO   TXT"),
@@ -360,6 +425,9 @@ void large_media(const std::filesystem::path& path) {
     check(catalog.size() == 1 && catalog[0].name == u"HOST.TXT" && catalog[0].size == 5 &&
               !catalog[0].directory && !s.machine().sd()->modified(),
           "Read-only FAT32 catalog");
+    check(extract(*s.machine().sd(), {u"HOST.TXT"}, 5) ==
+              std::vector<u8>({'F', 'A', 'T', '3', '2'}),
+          "Exact FAT32 file export");
     initialize(s.machine());
     const auto entry = guest_read(s.machine(), root);
     check(std::equal(entry.begin(), entry.begin() + 11, "HOST    TXT"),
@@ -402,6 +470,7 @@ int main() {
         round_trip(temp.path / "round trip.img");
         round_trip(temp.path / "round trip.vhd");
         catalog_edges(temp.path / "catalog.img");
+        fragmented_export(temp.path / "fragmented.img");
         convert_media(temp.path);
         reject_containers(temp.path);
         large_media(temp.path / "large.img");

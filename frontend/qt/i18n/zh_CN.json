@@ -155,6 +155,7 @@
   "Close": "关闭",
   "Reading…": "正在读取…",
   "Export file": "导出文件",
+  "Exporting %1 / %2": "正在导出 %1 / %2",
   "Exporting…": "正在导出…",
   "Free: %1 KiB": "可用：%1 KiB",
   "Exported %1 bytes": "已导出 %1 字节",

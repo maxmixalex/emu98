@@ -1,6 +1,7 @@
 #pragma once
 #include "emu98/sd.hpp"
 #include <string>
+#include <functional>
 
 namespace emu98 {
 struct SdDirectoryEntry {
@@ -8,8 +9,15 @@ struct SdDirectoryEntry {
     std::uint32_t size = 0;
     bool directory = false;
     std::vector<SdDirectoryEntry> children;
+    std::uint32_t first_cluster = 0;
 };
 // Read-only filesystem inspection on the session owner thread. No guest
 // register accesses, allocation updates or media writes.
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card);
+// Resolve an exact directory path and stream its payload. The caller discards
+// partial output on error or cancellation; neither the guest nor SD media changes.
+void stream_sd_file(const SdController& card, std::span<const std::u16string> path,
+                    std::uint32_t expected_size,
+                    const std::function<void(std::span<const std::uint8_t>)>& sink,
+                    const std::function<bool()>& cancelled = {});
 } // namespace emu98

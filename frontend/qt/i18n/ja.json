@@ -155,6 +155,7 @@
   "Close": "閉じる",
   "Reading…": "読み取り中…",
   "Export file": "ファイルをエクスポート",
+  "Exporting %1 / %2": "エクスポート中 %1 / %2",
   "Exporting…": "エクスポート中…",
   "Free: %1 KiB": "空き：%1 KiB",
   "Exported %1 bytes": "%1 バイトをエクスポートしました",

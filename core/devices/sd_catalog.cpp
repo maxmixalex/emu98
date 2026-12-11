@@ -78,7 +78,8 @@ struct LongName {
 };
 class Browser {
   public:
-    explicit Browser(const SdController& card) : card_(card) {
+    explicit Browser(const SdController& card, std::function<bool()> cancelled = {})
+        : card_(card), cancelled_(std::move(cancelled)) {
         if (!card_.present() || card_.busy())
             throw Fault("SD inspection requires an inserted, idle card");
         auto boot = read(0);
@@ -136,9 +137,62 @@ class Browser {
     std::vector<SdDirectoryEntry> run() {
         return directory(root_cluster_, 0);
     }
+    void stream(std::span<const std::u16string> path, u32 expected_size,
+                const std::function<void(std::span<const u8>)>& sink) {
+        if (path.empty() || !sink)
+            throw Fault("Select an SD file");
+        const auto catalog = run();
+        const auto* entries = &catalog;
+        const SdDirectoryEntry* file = nullptr;
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            file = nullptr;
+            for (const auto& entry : *entries) {
+                if (entry.name != path[i])
+                    continue;
+                if (file)
+                    throw Fault("Ambiguous SD directory entry");
+                file = &entry;
+            }
+            if (!file || file->directory != (i + 1 < path.size()))
+                throw Fault("SD file changed; refresh storage");
+            entries = &file->children;
+        }
+        if (!file || file->size != expected_size)
+            throw Fault("SD file changed; refresh storage");
+        check_cancelled();
+        u64 remaining = file->size;
+        if (!remaining)
+            return;
+        auto cluster = file->first_cluster;
+        std::vector<u8> buffer(std::size_t(spc_ * 512));
+        // A deterministic chain cannot revisit a cluster and still reach EOC.
+        // File length bounds traversal without a file-sized visited set.
+        while (remaining) {
+            check_cancelled();
+            check_cluster(cluster);
+            if (visited_.contains(cluster))
+                throw Fault("SD file overlaps a directory cluster");
+            const auto length = std::size_t(std::min<u64>(remaining, buffer.size()));
+            const auto following = next(cluster);
+            if ((remaining > length) != (following != 0))
+                throw Fault("Invalid SD file allocation chain length");
+            const auto offset = (data_start_ + u64(cluster - 2) * spc_) * 512;
+            const auto bytes = std::span(buffer).first(length);
+            card_.read_media(offset, bytes);
+            sink(bytes);
+            remaining -= length;
+            cluster = following;
+        }
+        check_cancelled();
+    }
 
   private:
     const SdController& card_;
+    std::function<bool()> cancelled_;
+    void check_cancelled() const {
+        if (cancelled_ && cancelled_())
+            throw Fault("SD export cancelled");
+    }
     u64 start_ = 0, spc_ = 0, fat_start_ = 0, fat_size_ = 0, clusters_ = 0;
     u64 root_start_ = 0, root_size_ = 0, root_entries_ = 0, data_start_ = 0;
     u32 root_cluster_ = 0;
@@ -157,8 +211,8 @@ class Browser {
                std::has_single_bit(b[13]) && b[13] <= 128;
     }
     void check_cluster(u32 c) const {
-        if (c < 2 || c >= clusters_ + 2)
-            throw Fault("Invalid FAT directory cluster");
+        if (c < 2 || c >= clusters_ + 2 || c >= (fat32_ ? 0x0ffffff0u : 0xfff0u))
+            throw Fault("Invalid FAT cluster");
     }
     u32 next(u32 cluster) const {
         const u64 offset = u64(cluster) * (fat32_ ? 4 : 2);
@@ -176,6 +230,7 @@ class Browser {
         std::vector<SdDirectoryEntry> result;
         LongName lfn;
         const auto scan = [&](u64 sector, std::size_t count) {
+            check_cancelled();
             if (++scanned_sectors_ > 131072)
                 throw Fault("SD catalog exceeds browser read budget");
             const auto bytes = read(sector);
@@ -199,7 +254,7 @@ class Browser {
                     throw Fault("SD catalog exceeds browser entry budget");
                 const bool folder = (e[11] & 16) != 0;
                 const auto first = le16(e, 26) | (fat32_ ? (le16(e, 20) & 0xfff) << 16 : 0);
-                SdDirectoryEntry entry{std::move(name), le32(e, 28), folder, {}};
+                SdDirectoryEntry entry{std::move(name), le32(e, 28), folder, {}, first};
                 if (folder) {
                     check_cluster(first);
                     entry.children = directory(first, depth + 1);
@@ -233,5 +288,10 @@ class Browser {
 } // namespace
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card) {
     return Browser(card).run();
+}
+void stream_sd_file(const SdController& card, std::span<const std::u16string> path,
+                    u32 expected_size, const std::function<void(std::span<const u8>)>& sink,
+                    const std::function<bool()>& cancelled) {
+    Browser(card, cancelled).stream(path, expected_size, sink);
 }
 } // namespace emu98

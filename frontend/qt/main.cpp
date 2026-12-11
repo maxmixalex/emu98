@@ -761,6 +761,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             (std::size_t(start) + le16(boot + 14) + card[boot + 16] * le16(boot + 22)) * 512;
         std::copy_n("VIEW    TXT", 11, card.begin() + std::ptrdiff_t(root));
         card[root + 11] = 0x20;
+        card[root + 26] = 2;
+        card[root + 28] = 5;
+        for (unsigned table = 0; table < card[boot + 16]; ++table) {
+            const auto fat = (std::size_t(start) + le16(boot + 14) + table * le16(boot + 22)) * 512;
+            card[fat + 4] = card[fat + 5] = 0xff;
+        }
+        const auto payload = root + ((le16(boot + 17) * 32 + 511) / 512) * 512;
+        std::copy_n("HELLO", 5, card.begin() + std::ptrdiff_t(payload));
         machine->configure_sd(card, false);
     } else {
         machine = open_image(private_rom);
@@ -854,8 +862,48 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         tree->topLevelItem(0)->child(0)->setSelected(true);
         require(!dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled() &&
                     !dock->findChild<QAction*>(QStringLiteral("storage-rename"))->isEnabled() &&
-                    !dock->findChild<QPushButton*>(QStringLiteral("storage-export"))->isEnabled(),
-                "SD selection must not be routed to internal flash operations");
+                    dock->findChild<QPushButton*>(QStringLiteral("storage-export"))->isEnabled(),
+                "SD files have independent export without internal flash editing");
+        const QTemporaryDir sd_output;
+        require(sd_output.isValid(), "SD export directory");
+        const auto output = sd_output.filePath(QStringLiteral("VIEW.TXT"));
+        auto* export_button = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
+        auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+        const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+        const auto export_to_path = [&] {
+            QTimer::singleShot(0, [&] {
+                if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    picker->selectFile(output);
+                    static_cast<QDialog*>(picker)->accept();
+                } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+                    dialog->reject();
+            });
+            export_button->click();
+            QTimer finish;
+            QObject::connect(&finish, &QTimer::timeout, &events, [&] {
+                if (refresh->isEnabled())
+                    events.quit();
+            });
+            finish.start(20);
+            QTimer::singleShot(4000, &events, &QEventLoop::quit);
+            events.exec();
+            require(refresh->isEnabled(), "SD export completion");
+        };
+        export_to_path();
+        QFile exported(output);
+        require(exported.open(QIODevice::ReadOnly) && exported.readAll() == "HELLO",
+                "SD export through actual storage panel");
+        exported.close();
+        require(exported.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                    exported.write("KEEP") == 4 && exported.flush(),
+                "Prepare distinct existing export destination");
+        exported.close();
+        export_to_path();
+        require(exported.open(QIODevice::ReadOnly) && exported.readAll() == "KEEP",
+                "SD export never overwrites existing destination");
+        exported.close();
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
         tree->clearSelection();
         // Exercise local filtering with fixture items, not a forged guest catalog.
         auto* root = new QTreeWidgetItem(tree, {QStringLiteral("Storage")});

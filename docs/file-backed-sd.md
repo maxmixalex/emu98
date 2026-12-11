@@ -137,3 +137,15 @@ image export/eject controls or the original calculator Memory Manager for
 those operations. Directory cycles, out-of-range clusters and excessive
 browser work are reported without altering the card. OEM short names outside
 ASCII are shown byte-wise unless a valid long-name entry is available.
+
+## Export files in the desktop storage panel
+
+After refreshing storage, select a file beneath the SD card and choose Export.
+The worker resolves the current FAT16/FAT32 path and streams its payload in
+cluster-sized chunks with byte progress and cancellation. Empty files, long
+filenames, nested directories and fragmented chains are supported. Export is
+read-only regardless of the attachment mode; the destination is staged beside
+the requested path and is not published on cancellation or a malformed chain.
+Existing host files are not replaced. SD export does not depend on successful
+internal Flash enumeration or guest filesystem syscalls. SD import, rename and
+delete are not implemented by this reader.
