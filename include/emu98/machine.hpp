@@ -223,6 +223,8 @@ class Machine final {
     void update_sh3_wdt();
     u32 sh3_port_a() const;
     void update_sh3_key_irq();
+    void service_sh3_sd_dma();
+    void sync_sh3_dma_irq();
     std::optional<u32> read_sh3_boot_mmio(u32, unsigned);
     bool write_sh3_boot_mmio(u32, unsigned, u32);
     void flash_write(u32, unsigned, u32);

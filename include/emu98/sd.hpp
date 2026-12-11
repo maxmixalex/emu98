@@ -12,10 +12,11 @@ namespace emu98 {
 class SnapshotCodec;
 // A new MBR-partitioned, empty FAT16 card of the supported SDSC geometry.
 std::vector<std::uint8_t> make_sd_image(std::size_t size = 32u * 1024 * 1024);
-// Polled SDHI model. Explicit direct file attachment persists complete sectors.
+// SDHI controller shared by polled access and SH3 DMA. File attachments persist complete sectors.
 class SdController {
   public:
-    static constexpr std::uint32_t base = 0xa4cf0000, image_size = 32u * 1024 * 1024;
+    static constexpr std::uint32_t base = 0xa4cf0000, sh3_base = 0xa4550000;
+    static constexpr std::uint32_t image_size = 32u * 1024 * 1024;
     static constexpr std::size_t max_image_size = 128u * 1024 * 1024;
     static constexpr bool supported_size(std::size_t size) noexcept {
         return size == 16u * 1024 * 1024 || size == image_size || size == 64u * 1024 * 1024 ||

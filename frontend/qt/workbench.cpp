@@ -1039,8 +1039,7 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
-    const bool card_available =
-        loaded && !sh3 && !linked && !import_future_ && !storage_dialog_active_;
+    const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
     for (auto* action :
          {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);

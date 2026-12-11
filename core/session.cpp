@@ -178,9 +178,11 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     // attached transports before creating the transaction fork.
     if (source.profile.architecture == CpuArchitecture::sh3) {
         if (!source.sh3_storage_idle())
-            throw Fault(
-                "Native SH3 write requires a qualified, idle calculator and detached media");
-        return SnapshotCodec::load_with_card(save_snapshot(), baseline_, nullptr);
+            throw Fault("Native SH3 write requires a recognizable idle context and idle devices");
+        auto fork = SnapshotCodec::load_with_card(save_snapshot(), baseline_, source.sd());
+        if (fork->sd_ && fork->sd_->file_backed())
+            fork->sd_->file_write_blocked_ = true;
+        return fork;
     }
     if (source.serial_attached() || (source.sd() && source.sd()->busy()) || source.nor_status() ||
         !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
@@ -229,6 +231,16 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
         !std::equal(source.flash_image().begin(), source.flash_image().begin() + 0x270000,
                     writer.flash_image().begin()))
         throw Fault("SH3 write changed boot/OS or left unsafe guest state");
+    const auto* before = source.sd();
+    const auto* after = writer.sd();
+    if (bool(before) != bool(after) ||
+        (before && (before->capacity() != after->capacity() ||
+                    before->writable() != after->writable() ||
+                    before->file_backed() != after->file_backed() ||
+                    before->modified() != after->modified() ||
+                    before->sectors_written() != after->sectors_written() ||
+                    before->media_digest() != after->media_digest())))
+        throw Fault("Native SH3 internal storage transaction changed SD media");
     auto reader = open_sh3_storage_reader(writer);
     const auto booted = sha256(reader->flash_image());
     Sh3Storage check(*reader);
@@ -263,6 +275,8 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
         }
         host.close();
         verify_sh3_write(*writer, machine(), expected, entries);
+        if (writer->sd_)
+            writer->sd_->file_write_blocked_ = false;
         machine_ = std::move(writer);
         return;
     }
@@ -463,6 +477,8 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         StorageCatalog result{host.list(), host.free_bytes()};
         host.close();
         verify_sh3_write(*writer, machine(), expected_bytes, result.entries);
+        if (writer->sd_)
+            writer->sd_->file_write_blocked_ = false;
         machine_ = std::move(writer);
         return result;
     }

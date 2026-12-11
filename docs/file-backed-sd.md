@@ -38,8 +38,10 @@ actual firmware/controller support for SDHC is still an experimental model.
 - User-created session forks are refused with an external SD attached, to avoid
   two writers sharing one disk. Native internal-storage transactions use a
   disposable machine with SD writes blocked; the existing SD identity and
-  sector-count gates still apply. Their compatibility with owned ROMs needs
-  independent native regression.
+  sector-count gates still apply. SH3 GII 2.00, 2.01 and 2.04 pass native FAT16 round trips and internal Flash
+  import while a file-backed SD image is mounted. See the
+  [SH3 development checkpoint](sh3-parity-checkpoint.md). Other firmware and
+  SDHC remain subject to native regression.
 
 ## Portable image exchange
 

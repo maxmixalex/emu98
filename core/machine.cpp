@@ -69,11 +69,8 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
     const auto identity = identify_rom(image);
-    if (profile_id.empty()) {
-        if (has_sh3_boot_layout(image) && !qualified_sh3_firmware(identity))
-            throw Fault("Unverified SH3 board: specify --model explicitly");
+    if (profile_id.empty())
         profile_id = identity.profile_id;
-    }
     const auto& selected = find_profile(profile_id);
     if (selected.architecture == CpuArchitecture::sh3 && !nor)
         nor.emplace();
@@ -321,6 +318,8 @@ int Machine::irq_priority(u32 event, bool& masked) const {
             return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
+        if (event >= 0x800 && event <= 0x860 && !(event & 0x1fu))
+            return int((reg(0xa400001a) >> 12) & 15u);
         if (event == 0x900 || event == 0x920 || event == 0x960)
             return int((reg(0xa400001a) >> 4) & 15u);
         if (event == 0x980)
@@ -697,6 +696,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         return;
     }
     if (sd_ && a >= SdController::base && a < SdController::base + 0x100) {
+        if (a == SdController::base + 0xd8 && v)
+            throw Fault("SH7305 SDHI DMA not yet modeled");
         sd_->write(a - SdController::base, n, v);
         return;
     }
@@ -976,7 +977,7 @@ bool Machine::sh3_storage_idle() const {
         has_breakpoint_ || !cpu.sleeping || !lcd_display_enabled() || tap_active_ ||
         !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
         std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) || serial_attached() ||
-        (sd_ && (sd_->present() || sd_->busy())) || usb_ ||
+        (sd_ && sd_->busy()) || usb_ ||
         (cpu.exceptions && cpu.last_exception != 0x40u && cpu.last_exception != 0x60u &&
          cpu.last_exception != 0x80u) ||
         cpu.illegal || !unknown_.empty())
@@ -984,8 +985,18 @@ bool Machine::sh3_storage_idle() const {
     const auto state = timed_nor_->status(cpu.cycles);
     if (!timed_nor_->array_idle() || state.rejected)
         return false;
-    const auto* verified = qualified_sh3_firmware(identify_rom(flash_image()));
-    return verified && verified->profile_id == profile.id && verified->idle_pc == cpu.pc;
+    // Recognize the actual native idle routine, not a firmware digest or an
+    // absolute PC. This sequence masks interrupts, tests the standby flag,
+    // executes SLEEP and begins the original wake-up sequence. It is shared
+    // by the observed SH3 OS revisions, including resource-modified images.
+    constexpr std::array<u8, 26> idle_code{0xe0, 0x80, 0x40, 0x1e, 0xe0, 0x02, 0xcf,
+                                           0x80, 0xc4, 0x02, 0x60, 0x0c, 0x20, 0x48,
+                                           0x89, 0x00, 0x00, 0x1b, 0xe3, 0x80, 0x43,
+                                           0x1e, 0xe0, 0x02, 0xcd, 0x7f};
+    if ((cpu.pc & 1u) || cpu.pc < 0x80010000u + 18u || cpu.pc > 0x80250000u - 8u)
+        return false;
+    const auto offset = cpu.pc - 0x80000000u - 18u;
+    return std::ranges::equal(flash_image().subspan(offset, idle_code.size()), idle_code);
 }
 void Machine::enable_usb() {
     if (profile.architecture == CpuArchitecture::sh3)
@@ -1040,8 +1051,6 @@ void Machine::attach_sd(std::span<const u8> image, bool writable) {
     configure_sd(image, writable);
 }
 void Machine::configure_sd(std::span<const u8> image, bool writable) {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(image, writable);
@@ -1052,15 +1061,11 @@ void Machine::attach_sparse_sd(SparseSdImage image, bool writable) {
     configure_sparse_sd(std::move(image), writable);
 }
 void Machine::configure_sparse_sd(SparseSdImage image, bool writable) {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(std::move(image), writable);
 }
 void Machine::configure_file_sd(std::shared_ptr<FileSdImage> image) {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     if (cpu.cycles)
         throw Fault("SD card changes require a cold restart");
     sd_ = std::make_unique<SdController>(std::move(image));

@@ -68,7 +68,7 @@ BfileAbi inspect_bfile_abi(std::span<const u8> image) {
 }
 
 u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args) {
-    // Only a newly booted, disposable, known-firmware staging machine.
+    // Only an idle, disposable staging machine with a recognized native ABI.
     const bool sh3 = profile.architecture == CpuArchitecture::sh3;
     const bool translation = mmu_.enabled();
     // SH3 can retain AT after returning from an Add-in. The native idle

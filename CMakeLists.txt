@@ -217,6 +217,23 @@ if(BUILD_TESTING)
       endif()
     endif()
   endforeach()
+  set(EMU98_TEST_SH3_SD_MATRIX "" CACHE STRING "Local SH3 archives with native SD menu")
+  set(sh3_sd_index 0)
+  if(Python3_Interpreter_FOUND)
+    foreach(sh3_sd_rom IN LISTS EMU98_TEST_SH3_SD_MATRIX)
+      math(EXPR sh3_sd_index "${sh3_sd_index} + 1")
+      add_test(NAME native-sh3-sd-${sh3_sd_index}
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_sh3_sd.py"
+          "$<TARGET_FILE:emu98-cli>" "${sh3_sd_rom}")
+      set_tests_properties(native-sh3-sd-${sh3_sd_index} PROPERTIES TIMEOUT 240)
+      if(sh3_sd_index EQUAL 1)
+        add_test(NAME native-sh3-sd-unlisted
+          COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_sh3_sd.py"
+            "$<TARGET_FILE:emu98-cli>" "${sh3_sd_rom}" --metadata-variant)
+        set_tests_properties(native-sh3-sd-unlisted PROPERTIES TIMEOUT 240)
+      endif()
+    endforeach()
+  endif()
   add_executable(emu98-native-graph-e-tests tests/native_graph_e.cpp)
   target_link_libraries(emu98-native-graph-e-tests PRIVATE emu98_core)
   set(EMU98_TEST_GRAPH35E "" CACHE FILEPATH "Local Graph35E 2.05 archive prefix")

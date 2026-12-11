@@ -67,10 +67,10 @@ void verify_cold_boot(const Machine& machine, std::span<const u8> image) {
 } // namespace
 
 std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source) {
-    const auto* firmware = qualified_sh3_firmware(identify_rom(source.flash_image()));
-    if (!firmware || firmware->profile_id != source.profile.id ||
+    if (source.profile.architecture != CpuArchitecture::sh3 ||
         (source.nor_status() && source.nor_status()->busy))
-        throw Fault("Native SH3 storage requires a qualified stock boot/OS pair and idle NOR");
+        throw Fault("Native SH3 storage requires an SH3 machine with idle NOR");
+    (void)inspect_bfile_abi(source.flash_image());
     auto copy = Machine::open_image(source.flash_image(), true, NorProfile{}, source.profile.id);
     copy->run(25'000'000);
     if (!copy->sh3_storage_idle())
@@ -80,7 +80,7 @@ std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source) {
 }
 Sh3Storage::Sh3Storage(Machine& machine) : machine_(machine) {
     if (!machine_.sh3_storage_idle())
-        throw Fault("Pause a qualified SH3 calculator at a native idle screen");
+        throw Fault("Pause the SH3 calculator at a recognizable native idle screen");
     (void)inspect_bfile_abi(machine_.flash_image());
     allocate();
 }

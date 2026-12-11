@@ -17,6 +17,80 @@ template <class F> void rejects(F&& fn) {
     }
     throw Fault("Expected refusal");
 }
+void sd_dma(std::span<const u8> rom) {
+    // This ROM has a structural SH3 layout but no matching known digest.
+    Session session(Machine::open_image(rom, true));
+    auto& m = session.machine();
+    constexpr u32 sd = SdController::sh3_base, fifo = sd + 0x30;
+    constexpr u32 dma = 0xa4000020, dmaor = 0xa4000060, dmars = 0xa4090000;
+    constexpr u32 ram = 0xa8000100, internal = 0xa5600000;
+    auto image = make_sd_image();
+    for (unsigned i = 0; i < 512; ++i)
+        image[i] = u8(i * 17 + 3);
+    m.configure_sd(image, true);
+    auto sdw = [&](u32 off, u16 v) { m.write(sd + off, 2, v); };
+    auto program = [&](unsigned channel, u32 src, u32 dst, u32 count, u32 control, u32 request) {
+        const u32 base = dma + 16 * channel;
+        m.write(base + 12, 4, 0);
+        m.write(base, 4, src);
+        m.write(base + 4, 4, dst);
+        m.write(base + 8, 4, count);
+        const u32 selector = dmars + (channel / 2) * 4;
+        const unsigned shift = 8 * (channel % 2);
+        m.write(selector, 2, (m.read(selector, 2) & ~(255u << shift)) | (request << shift));
+        m.write(base + 12, 4, control);
+    };
+    sdw(0, 55);
+    sdw(0, 41);
+    sdw(6, 1);
+    sdw(0, 7);
+    sdw(6, 0);
+    sdw(0x26, 512);
+    sdw(0, 17);
+    program(0, fifo, ram, 128, 0x4809, 0xc2);
+    require(m.sd()->busy() && m.read(dma + 8, 4) == 128 && m.peek(ram, 2) == 0,
+            "SD DMA does not run with DME disabled");
+    m.write(dmaor, 2, 1);
+    require(m.read(dma + 8, 4) == 128, "SDHI extended-mode gate");
+    // A snapshot may contain an armed DMA and an active FIFO simultaneously.
+    auto fork = session.fork();
+    fork.machine().write(sd + 0xd8, 2, 2);
+    require(fork.machine().read(dma + 8, 4) == 0 &&
+                (fork.machine().read(dma + 12, 4) & 2u) && fork.machine().sd()->busy() &&
+                m.peek(ram, 2) == 0,
+            "Partial SD DMA completes independently after snapshot restore");
+    sdw(0xd8, 2);
+    require(m.read(dma + 8, 4) == 0 && (m.read(dma + 12, 4) & 2u) && m.sd()->busy(),
+            "First half DMA count and TE");
+    program(1, fifo, ram + 256, 128, 0x4809, 0xc2);
+    require(!m.sd()->busy() && (m.read(dma + 28, 4) & 2u), "Second channel completes FIFO");
+    for (unsigned i = 0; i < 512; i += 2)
+        require(m.peek(ram + i, 2) == ((u32(image[i]) << 8) | image[i + 1]), "RX byte order");
+    // Transmit from modeled on-chip RAM, then read the written sector back.
+    for (unsigned i = 0; i < 512; i += 2)
+        m.write(internal + i, 2, u16(0x5a00u | (i / 2)));
+    sdw(4, 512);
+    sdw(0, 24);
+    program(2, internal, fifo, 256, 0x1809, 0xc1);
+    require(!m.sd()->busy() && m.sd()->sectors_written() == 1 &&
+                m.read(dma + 40, 4) == 0,
+            "TX DMA writes one complete sector from on-chip RAM");
+    sdw(0, 17);
+    program(3, fifo, ram, 256, 0x4809, 0xc2);
+    require(!m.sd()->busy(), "All four SH3 DMA channels accessible");
+    for (unsigned i = 0; i < 512; i += 2)
+        require(m.peek(ram + i, 2) == (0x5a00u | (i / 2)), "TX readback");
+    sdw(0, 17);
+    program(0, fifo, 0xa0000000, 256, 0x4809, 0xc2);
+    require((m.read(dmaor, 2) & 4u) && m.read(dma + 8, 4) == 256 && m.sd()->busy(),
+            "DMA address error leaves FIFO and count unchanged");
+    m.write(dma + 12, 4, 0);
+    m.write(dmaor, 2, 1);
+    program(0, fifo, ram, 256, 0x4809, 0xc2);
+    require(!m.sd()->busy() && m.peek(ram, 2) == 0x5a00, "DMA recovers after address error clear");
+    require(m.unknown_mmio().empty(), "SD DMA register map");
+    std::cout << "PASS SH3 SDHI DMA four channels, RX/TX, address error, snapshot, unlisted ROM\n";
+}
 void synthetic() {
     std::vector<u8> rom(fx_sh3_boot.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + fx_sh3_boot.signature_offset);
@@ -27,6 +101,7 @@ void synthetic() {
     std::copy(literals.begin(), literals.end(), rom.begin() + 0x100);
     require(identify_rom(rom).profile_id == fx_sh3_boot.id, "SH3 reset layout identity");
     rejects([&] { Machine wrong(rom); });
+    sd_dma(rom);
     Session session(std::make_unique<Machine>(rom, true, std::nullopt, fx_sh3_boot.id));
     auto& m = session.machine();
     m.write(0xa5600000, 4, 0x12345678);

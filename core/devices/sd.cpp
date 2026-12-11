@@ -213,6 +213,7 @@ void SdController::write(u32 off, unsigned n, u32 value) {
             info1_ = info2_ = 0;
             response_.fill(0);
             app_ = ready_ = selected_ = false;
+            regs_[0xd8 / 2] = 0;
             clear_transfer();
         }
         break;
@@ -225,9 +226,9 @@ void SdController::write(u32 off, unsigned n, u32 value) {
     case 0x30:
         write_fifo(v);
         return;
-    case 0xd8:
-        if (v)
-            throw Fault("SDHI DMA not modeled");
+    case 0xd8: // CC_EXT_MODE: DMA request enable
+        if (v & ~2u)
+            throw Fault("Unsupported SDHI extended mode bits");
         break;
     default:
         break;

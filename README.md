@@ -44,8 +44,13 @@ support eight tested stock boot/OS pairs, including fx-9860G, AU, Slim and SH3 G
 storage transactions and cold persistence, original G1A loading, MMU snapshots,
 and the validated native applications. Native storage optimization and same-/mixed-clock
 3Pin LINK have local stock-firmware regression coverage, including bidirectional
-SH3/SH4A file round trips. Qt interaction is not yet qualified; connected USB and SD remain unavailable on SH3. GIII is
-unsupported. This checkpoint is not a SH3 feature-parity release.
+SH3/SH4A file round trips. SH3 SDHI DMA is now implemented, with native bidirectional FAT16 transfers on
+GII SH3 OS 2.00, 2.01 and 2.04. SD image operations are available across profiles;
+actual card access follows the guest firmware. SH3 ROM loading does not require a
+known fingerprint, and native Bfile transactions use structural idle/ABI checks
+and independent readback. Connected USB and broader Qt interaction remain
+unqualified on SH3. GIII is unsupported. This checkpoint is not a SH3
+feature-parity release.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple

@@ -17,16 +17,16 @@ The OFF path can legitimately modify the main-memory backup sector at
 file storage during OFF/ON rather than requiring every flash byte to match.
 
 The Session uses original SH3 Bfile calls on a disposable exact-state fork.
-It checks the native idle PC and stock boot/OS digests before writes, and
-verifies every file and the catalog after an independent cold restart before
+It recognizes the actual native idle routine independent of its address or
+firmware digest, checks the structural Bfile dispatcher, and verifies every
+file and the catalog after an independent cold restart before
 adopting that fork. Duplicate import and deletion of nonempty directories
 must fail without changing the original snapshot. Read-only operations use
 an independent cold copy; the observed allocation-table normalization in
 `0x270000..0x27ffff` is allowed only for one-way bit clearing. Bfile calls must
 not generate new exceptions, illegal opcodes or unexpected MMIO accesses.
 Original Add-in demand TLB fills are legitimate and do not prohibit later
-native storage operations. The dispatcher is not invoked on arbitrary
-firmware or at an arbitrary running PC.
+native storage operations. The dispatcher is not invoked at an arbitrary running PC or without a recognized ABI.
 
 The SH3 MMU uses 32 sets/four ways, ASID, 1/4 KiB page sizes, tag/data array
 registers, LDTLB and demand exceptions. It is separate from SH4A UTLB entries.
@@ -117,17 +117,55 @@ The common CLI/Qt image factory selects the tested board automatically.
 Qt source changes add stock profile detection, corresponding skin hints and
 storage access. Baseline 3031ac6 passed Windows and Linux Qt CI builds;
 the new mixed-clock changes still require cross-platform build and GUI
-regression. The SD commands remain disabled in the SH3 GUI; optimization
-and virtual serial are admitted for qualification.
+regression. SD commands are available for SH3 as for SH4A; the guest firmware determines
+whether it exposes an SD application. Known ROM digests provide model hints
+and regression fixture identities, not a general boot allowlist.
+
+## SH3 SDHI and DMA checkpoint
+
+The native SD controller at `0xa4550000` uses its SDHI FIFO and the SH3 DMAC
+register bank at `0xa4000020..0xa4000060`, with request selectors in
+DMARS0/1. The observed SH3 driver selects receive request `0xc2`, transmit
+request `0xc1`, a fixed FIFO address and 16-bit transfers. The implementation
+honors DME, CC_EXT_MODE, channel enables, transfer counts, address increments,
+completion flags and DMTE interrupt priority. It performs functional DMA
+service when the request and channel are armed; bus contention and exact
+transfer timing are not modeled. Other request sources and transfer widths
+are not implemented. DMA registers, RAM, and partially consumed SD blocks
+are included in existing snapshots. Invalid RAM ranges report DMA address
+errors instead of accessing unrelated MMIO.
+
+All three tested SD-menu GII SH3 archive prefixes (2.00, 2.01, 2.04) passed
+strict native MEMORY app SD-to-Flash and Flash-to-SD copies of an 8193-byte
+file, verified independently through native cold Bfile readback and a host
+FAT16 parser. The source card was read-only, the destination a file-backed
+32 MiB RAW image. Restoring a card snapshot and importing a separate file into
+internal Flash with a mounted card also passed; the source and destination
+cards remained unchanged by the unrelated internal-storage transactions.
+A local test variant of 2.00 changes a reserved footer byte and repairs its
+additive checksum; this unlisted digest passes the same round trip. The
+fixture modification is not part of any distributed ROM.
+
+Classic and Slim archive probes execute the SD initialization commands but
+do not expose a native SD menu in the tested firmware. The 2.08 sample also
+has no SD menu. A 4 GiB SDHC probe on GII 2.04 did not reach a sector read;
+no capacity-based firmware allowlist was added. Native SDHC, physical card
+clock timing and additional board/OS combinations remain to be tested.
+
+Use `-DEMU98_TEST_SH3_SD_MATRIX='path-to-gii-2.00;path-to-gii-2.01;path-to-gii-2.04'`
+for the opt-in native FAT16 regression (including an unlisted digest variant
+of the first fixture). `sh3-boot` tests DMA using a synthetic ROM, including
+all four channels, partial transfers, snapshot restore, and address errors.
+No ROM is distributed or sent to CI.
 
 ## Remaining feature-parity gates
 
 - Connected SH7337/SH7355 USB controller, real Protocol 7 sessions, LINK and
   ROM Dumper on physical SH3 calculators.
-- Native SD transfers for SD-equipped SH3 boards, physical serial validation
-  and full SCIF behavior.
-- Storage transactions outside qualified original idle/screens, including
-  translated resource layouts.
+- Additional native SD board/OS combinations and SDHC, physical serial
+  validation and full SCIF behavior.
+- Storage transaction support for genuinely different idle/ABI routines and
+  translated optimization screen layouts.
 - Broader original app/third-party Add-in regressions, non-stock firmware,
   other hardware variants and verified clock/cache behavior.
 - Updated Qt builds, keyboard/skin/ROM loading, storage and virtual cable UI

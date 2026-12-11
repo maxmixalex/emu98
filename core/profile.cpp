@@ -189,6 +189,16 @@ RomIdentity identify_rom(std::span<const u8> image) {
         if (const auto* verified = qualified_sh3_firmware(result)) {
             result.profile_id = verified->profile_id;
             result.os_version = verified->os_version;
+        } else if (profile.architecture == CpuArchitecture::sh3) {
+            // Bootcode is a board hint independent of the OS contents. An OS
+            // translation or upgrade must not turn a known Slim into a classic.
+            // Unknown bootcode still uses the structural processor hint above.
+            for (const auto& known : sh3_firmware) {
+                if (result.boot_sha256 == known.boot_sha256) {
+                    result.profile_id = known.profile_id;
+                    break;
+                }
+            }
         }
         return result;
     }
