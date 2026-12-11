@@ -52,7 +52,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
                     "(use --profiles to list experimental SH3 models)");
     if (nor)
         timed_nor_.emplace(std::move(*nor));
-    serial_ = std::make_unique<Scif>(profile.model_ips);
+    serial_ =
+        std::make_unique<Scif>(profile.model_ips, profile.architecture == CpuArchitecture::sh3);
     cpu.pc = profile.reset_pc;
     ipr_[1] = 0xc000;
     ipr_[5] = 0xd000;
@@ -320,6 +321,8 @@ int Machine::irq_priority(u32 event, bool& masked) const {
             return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
+        if (event == 0x900 || event == 0x920 || event == 0x960)
+            return int((reg(0xa400001a) >> 4) & 15u);
         if (event == 0x980)
             return int(reg(0xa400001a) & 15u);
         if (event == 0xf00)
@@ -911,8 +914,6 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::enable_serial() {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("Peripheral is not implemented by the SH3 boot research profile");
     // Compatibility entry point: attach a host byte endpoint, not the controller.
     serial_->connect();
     dirty_ = true;
@@ -920,6 +921,19 @@ void Machine::enable_serial() {
 void Machine::sync_serial_irq() {
     if (!serial_)
         return;
+    if (profile.architecture == CpuArchitecture::sh3) {
+        std::erase_if(pending_, [](const Interrupt& p) {
+            return p.event == 0x900 || p.event == 0x920 || p.event == 0x960;
+        });
+        // One SCIF2 interrupt group, highest-priority active source first.
+        if (serial_->error_irq())
+            request_irq(0x900, 0);
+        else if (serial_->rx_irq())
+            request_irq(0x920, 0);
+        else if (serial_->tx_irq())
+            request_irq(0x960, 0);
+        return;
+    }
     std::erase_if(pending_, [](const Interrupt& p) { return p.event == Scif::event; });
     if (serial_->irq())
         request_irq(Scif::event, 0);

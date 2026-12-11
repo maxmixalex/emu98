@@ -63,6 +63,62 @@ void fifo_test() {
     refused([&] { port.read(0x10, 4, 29 * period); });
     refused([&] { port.write(0, 2, 0x80, 29 * period); });
 }
+void sh3_fifo_test() {
+    Scif port(fx_sh3_boot.model_ips, true);
+    port.connect();
+    port.write(0, 2, 8, 0);
+    port.write(4, 1, 95, 0);
+    port.write(8, 2, 0x170, 0);
+    require(port.baud() == 9600 && port.frame_cycles() == 16896, "SH3 SCIF2 baud and frame");
+    std::array<u8, 65> bytes{};
+    for (unsigned i = 0; i < bytes.size(); ++i)
+        bytes[i] = u8(i);
+    const auto period = port.frame_cycles();
+    port.inject(bytes, 0);
+    port.advance(period * bytes.size());
+    require(port.read(0x1c, 2, period * bytes.size()) == 64 &&
+                (port.read(0x10, 2, period * bytes.size()) & 0x200u) && port.error_irq(),
+            "SH3 SCIF2 64-byte FIFO and ORER flag");
+    for (unsigned i = 0; i < 64; ++i)
+        require(port.read(0x14, 1, period * bytes.size()) == bytes[i], "SH3 FIFO byte order");
+    port.write(0x10, 2, 0x60, period * bytes.size());
+    require(!port.irq(), "SH3 SCIF2 overrun/RDF acknowledgement");
+}
+void sh3_machine_test() {
+    std::vector<u8> rom(fx_sh3_boot.flash_bytes, 255);
+    std::copy_n("CASIOWIN", 8, rom.begin() + fx_sh3_boot.signature_offset);
+    const std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
+                                      0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+    std::copy(literals.begin(), literals.end(), rom.begin() + 0x100);
+    Machine m(rom, true, std::nullopt, fx_sh3_boot.id);
+    m.enable_serial();
+    m.cpu.pc = 0x88001000;
+    m.cpu.vbr = 0x88002000;
+    m.set_sr(MD | IMASK);
+    m.write(m.cpu.pc, 2, 0xaffe);
+    m.write(m.cpu.pc + 2, 2, 9);
+    m.write(m.cpu.vbr + 0x600, 2, 0xaffe);
+    m.write(m.cpu.vbr + 0x602, 2, 9);
+    m.write(Scif::base, 2, 8);
+    m.write(Scif::base + 4, 1, 95);
+    m.write(Scif::base + 8, 2, 0x170);
+    m.write(0xa400001a, 2, 0xd0);
+    m.write(Scif::base + 0x20, 1, 0x42);
+    const auto period = m.serial()->frame_cycles();
+    m.run(period + 2);
+    require(m.serial_drain() == std::vector<u8>{0x42}, "SH3 SCFTDR address");
+    constexpr std::array<u8, 1> incoming{0x39};
+    m.serial_inject(incoming);
+    m.set_sr(MD);
+    m.run(period + 4);
+    require(m.cpu.interrupts == 1 && m.read(0xa4000000, 4) == 0x920,
+            "SH3 SCIF2 native RXI vector");
+    const auto state = SnapshotCodec::save(m, rom);
+    auto restored = SnapshotCodec::load(state, rom);
+    require(!restored->serial_attached() && restored->read(Scif::base + 0x24, 1) == 0x39 &&
+                m.read(Scif::base + 0x24, 1) == 0x39,
+            "SH3 SCIF2 guest state survives independent snapshot without wire");
+}
 void machine_test() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 255);
     constexpr std::array<u8, 8> signature{'C', 'A', 'S', 'I', 'O', 'W', 'I', 'N'};
@@ -141,6 +197,8 @@ int main() {
     try {
         fifo_test();
         machine_test();
+        sh3_fifo_test();
+        sh3_machine_test();
         std::cout << "SCIF timing, FIFO, interrupt and isolation tests passed\n";
         return 0;
     } catch (const std::exception& e) {

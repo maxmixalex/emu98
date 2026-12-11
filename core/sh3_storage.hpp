@@ -23,6 +23,7 @@ class Sh3Storage {
   private:
     Machine& machine_;
     u32 scratch_ = 0;
+    void allocate();
     u32 call(u32 id, std::initializer_list<u32> args);
     void check(u32 id, u32 expected, std::initializer_list<u32> args);
     void path(const std::string& guest);

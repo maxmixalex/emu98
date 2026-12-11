@@ -1,6 +1,7 @@
 # SH3 development checkpoint (not a feature-parity release)
 
-Base: `47b20ff28de9654ac55cba9e546849c8a659bc75`. The three SH3 board
+Base: `47b20ff28de9654ac55cba9e546849c8a659bc75`; storage/MMU checkpoint
+`85c71f6dc5592f1717a632cea297e81ca9bba2dd`. The three SH3 board
 profiles are still experimental. This checkpoint qualifies specified stock
 firmware and specific native paths, not all SH3 products or peripherals.
 
@@ -39,6 +40,39 @@ third-party G1A compatibility. Snapshots with active SH3 translation or new
 NOR command states need this implementation or newer; older executables
 cannot be assumed to restore them correctly.
 
+## Native optimization and 3Pin LINK
+
+The original Memory Manager's F5 Optimize path runs on a disposable live-state
+transaction fork after releasing the native Bfile scratch allocation. The
+stock main menu, Memory Manager, Complete screen and idle contexts are checked
+before and after the operation, with a bounded wait and no input injection
+while optimization runs. Every retained file and free-space count are verified
+on an independent cold copy. This operation may change the active application
+to MAIN MENU. It rejects unsupported/localized screen layouts rather than
+blindly injecting keys. Eight original samples completed optimization; a
+separate deleted-8-KiB-file probe reclaimed 8192 bytes on five of eight, with
+three legitimately unchanged free-space counts. Native Bfile entry types for
+G1A/G1E/G1L/G1N/G1M are admitted only with observed matching filename extensions.
+
+SH3 SCIF2 now maps its own data/status offsets, nominal divide-by-16 bit-rate
+model, 64-byte FIFOs, receive/idle/error status, and IPRE's SCIF2 interrupt
+priority. The scheduler services the guest deadlines and native RXI/ERI/TXI
+vectors. See the [gint register layout](https://github.com/Insoft-UK/gint/blob/main/include/gint/mpu/scif.h)
+and [SH7705 hardware manual](https://manuals.plus/m/de2252ede8d75ecaa68197b0cc6f6bd110c9177e5a80109c95583bf50416ee14).
+Nominal sampling, FIFO trigger levels, physical pin signaling and standby
+clock gating remain behavioral approximations, not calibrated SH7337/SH7355
+hardware measurements. Only the tested asynchronous modes are qualified.
+
+Each `native-sh3-serial-N` test initializes a disposable archive copy, verifies
+9600 8N2 receiver handshake, 115200 8E1 negotiation, a checksum-valid 174-byte
+native device-info response and session close. Two original LINK applications
+then exchange an 8193-byte G1L file, with zero dropped bytes, exact source and
+cold receiver readback, immutable boot/OS and zero CPU/MMIO faults. No host
+protocol responder participates in the pair transfer. The Qt virtual cable
+picker permits equal-clock SH3 peers, and the CLI factories select verified
+stock SH3 profiles. Mixed SH3/SH4A clock rates, physical serial cables, complete
+SCIF electrical behavior, and the actual Qt builds remain unqualified.
+
 ## Qualified stock matrix and reproduction
 
 The eight public archive prefixes, obtained separately from
@@ -59,8 +93,9 @@ The original OS additive checksum and immutable boot/OS identity are verified.
 
 Configure `EMU98_TEST_SH3_MATRIX` with the semicolon-separated local archive
 paths. `native-sh3-storage-N` tests exercise file/dir CRUD, rollback, exact
-cold readback, save/restore, GRAPH/TABLE LCD checks and original Add-in
-entry/return. The existing `native-sh3-boot` test accepts the three 2.00
+cold readback, native optimization, save/restore, GRAPH/TABLE LCD checks and
+original Add-in entry/return. `native-sh3-serial-N` covers native LINK and
+resource-file class readback. The existing `native-sh3-boot` test accepts the three 2.00
 archives via `EMU98_TEST_SH3_CLASSIC`, `EMU98_TEST_SH3_GII` and
 `EMU98_TEST_SH3_SLIM` and checks native arithmetic and power cycles.
 
@@ -73,14 +108,17 @@ ctest --test-dir build --output-on-failure
 The common CLI/Qt image factory selects the tested board automatically.
 Qt source changes add stock profile detection, corresponding skin hints and
 storage access. They still require actual Qt builds and GUI regression.
-Unsupported SD, serial and optimization commands are disabled in the GUI.
+The SD commands remain disabled in the SH3 GUI; optimization and equal-clock
+virtual serial are admitted for qualification.
 
 ## Remaining feature-parity gates
 
 - Connected SH7337/SH7355 USB controller, real Protocol 7 sessions, LINK and
   ROM Dumper on physical SH3 calculators.
-- Native SD transfers for SD-equipped SH3 boards and serial cable behavior.
-- Original storage optimization; live write requires a qualified idle context.
+- Native SD transfers for SD-equipped SH3 boards, mixed-clock and physical
+  serial validation, full SCIF behavior.
+- Storage transactions outside qualified original idle/screens, including
+  translated resource layouts.
 - Broader original app/third-party Add-in regressions, non-stock firmware,
   other hardware variants and verified clock/cache behavior.
 - Qt build, keyboard/skin/ROM loading and storage UI tests on all supported

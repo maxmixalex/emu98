@@ -24,8 +24,7 @@ std::optional<u32> timer_alias(u32 address, unsigned width) {
     }
     return std::nullopt;
 }
-// SCIF2 has a different register arrangement from SH7305 SCIF0. Only
-// disconnected, empty-FIFO control/status accesses are modeled at this stage.
+// SCIF2 uses different data and status offsets from SH7305 SCIF0.
 std::optional<u32> scif_alias(u32 address, unsigned width) {
     switch (address) {
     case 0xa4410000:
@@ -42,6 +41,14 @@ std::optional<u32> scif_alias(u32 address, unsigned width) {
     case 0xa4410014:
         if (width == 2)
             return 0x10;
+        break;
+    case 0xa4410020:
+        if (width == 1)
+            return 0x0c;
+        break;
+    case 0xa4410024:
+        if (width == 1)
+            return 0x14;
         break;
     default:
         break;
@@ -96,7 +103,6 @@ bool boot_latch(u32 address, unsigned width) {
     case 0xa44c0000: // external clock configuration
     case 0xa44c0002:
     case 0xa44c0004:
-    case 0xa441000c: // SCTDSR
     case 0xa4410010: // SCFER2, disconnected error status
     case 0xa413fee0: // RYRAR, extended year alarm
     case 0xffffff80: // FRQCR
@@ -114,6 +120,7 @@ bool boot_latch(u32 address, unsigned width) {
     case 0xa4080004: // IPRH
     case 0xa4080006: // IPRI
         return width == 2;
+    case 0xa441000c: // SCTDSR
     case 0xa44c0020: // external clock gate
     case 0xa413fee4: // RCR3
     case 0xa44c0006: // external chip-select control
@@ -325,8 +332,11 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
         return reg(address, address == 0xa4480048 ? 7u : 0u);
     if (auto alias = timer_alias(address, width))
         return timer_read(*alias);
-    if (auto alias = scif_alias(address, width))
-        return serial_->read(*alias, width, cpu.cycles);
+    if (auto alias = scif_alias(address, width)) {
+        const auto result = serial_->read(*alias, width, cpu.cycles);
+        sync_serial_irq();
+        return result;
+    }
     // SH3 SDHI is mapped at a4550000. Only the absent-card state is admitted.
     if (address >= 0xa4550000 && address < 0xa4550100) {
         if (!sd_)
@@ -423,8 +433,7 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         if (*alias == 0x1c)
             throw Fault("SH3 SCIF FIFO count is read-only");
         serial_->write(*alias, width, value, cpu.cycles);
-        if (serial_->irq())
-            throw Fault("SH3 SCIF interrupt is not implemented");
+        sync_serial_irq();
         return true;
     }
     if (address >= 0xa4550000 && address < 0xa4550100) {

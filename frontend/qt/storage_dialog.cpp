@@ -656,7 +656,9 @@ void StoragePanel::start_edit(StorageSelection selection) {
                         QMessageBox::Yes | QMessageBox::Cancel, this);
     const auto summary = paths.mid(0, 5).join(QLatin1Char('\n'));
     confirm.setInformativeText(
-        ui("The calculator may switch to LINK without restarting.") + QStringLiteral("\n\n") +
+        (optimizing ? ui("The calculator may switch applications without restarting.")
+                    : ui("The calculator may switch to LINK without restarting.")) +
+        QStringLiteral("\n\n") +
         summary + (paths.size() > 5 ? QStringLiteral("\n… (%1)").arg(paths.size()) : QString{}));
     confirm.setTextFormat(Qt::PlainText);
     confirm.setDetailedText(paths.join(QLatin1Char('\n')));

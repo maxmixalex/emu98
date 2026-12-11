@@ -235,6 +235,7 @@
   "Invalid folder name": "無効なフォルダー名",
   "Create this folder?": "このフォルダーを作成しますか？",
   "Delete these items?": "これらの項目を削除しますか？",
+  "The calculator may switch applications without restarting.": "計算機は再起動せずにアプリケーションを切り替える場合があります。",
   "The calculator may switch to LINK without restarting.": "計算機は再起動せずに LINK に切り替わる場合があります。",
   "Updating storage…": "ストレージを更新中…",
   "Storage updated.": "ストレージを更新しました。",

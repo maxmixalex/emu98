@@ -383,8 +383,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
                          const std::string& script, bool timed = true) {
     const auto endpoint = [timed](const std::string& path) {
-        return Session(std::make_unique<Machine>(
-            load(path), false, timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+        const auto image = load(path);
+        return Session(Machine::open_image(
+            image, has_sh3_boot_layout(image),
+            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     };
     SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
     auto cable = std::make_unique<SerialRuntimeLink>(left, right);
@@ -449,8 +451,10 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
 // Physical I/O is intentionally separate from deterministic replays and agents.
 void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
     using namespace std::chrono_literals;
-    Session session(std::make_unique<Machine>(
-        load(rom), false, timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+    const auto image = load(rom);
+    Session session(Machine::open_image(
+        image, has_sh3_boot_layout(image),
+        timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     std::unique_ptr<HostSerialLink> link;
     std::ifstream file;
     std::istream* input = &std::cin;

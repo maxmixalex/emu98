@@ -235,6 +235,7 @@
   "Invalid folder name": "Ungültiger Ordnername",
   "Create this folder?": "Diesen Ordner erstellen?",
   "Delete these items?": "Diese Elemente löschen?",
+  "The calculator may switch applications without restarting.": "Der Rechner kann ohne Neustart die Anwendung wechseln.",
   "The calculator may switch to LINK without restarting.": "Der Rechner kann ohne Neustart zu LINK wechseln.",
   "Updating storage…": "Speicher wird aktualisiert…",
   "Storage updated.": "Speicher aktualisiert.",

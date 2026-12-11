@@ -1051,11 +1051,11 @@ void CalculatorWindow::update_actions() {
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
-    serial_connect_action_->setEnabled(loaded && !sh3 && !linked && !import_future_ &&
+    serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
                                        !storage_dialog_active_);
     serial_disconnect_action_->setEnabled(linked);
     storage_panel_->set_import_allowed(!linked);
-    storage_panel_->set_optimization_allowed(!sh3);
+    storage_panel_->set_optimization_allowed(true);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
     update_gif_action();
@@ -1111,7 +1111,7 @@ void CalculatorWindow::choose_serial_peer() {
     const auto eligible = [this](CalculatorWindow* peer) {
         return peer && peer != this && peer->isVisible() && !peer->serial_connected() &&
                !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded &&
-               peer->observation().profile.architecture == CpuArchitecture::sh4a;
+               peer->observation().profile.model_ips == observation().profile.model_ips;
     };
     const auto identity = [](const CalculatorWindow& peer) {
         return QStringLiteral("%1 [%2]").arg(peer.windowTitle()).arg(peer.serial_window_id_);

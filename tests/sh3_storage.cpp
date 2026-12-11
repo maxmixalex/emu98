@@ -126,6 +126,19 @@ void verify(const char* filename) {
                          std::array<std::string, 2>{"TEST/NATIVE.TXT", "TEST/REN.TXT"});
     session.edit_storage(StorageEdit::rename_directory,
                          std::array<std::string, 2>{"TEST", "RENAMED"});
+    // Real deleted storage creates a fragmented allocation. Optimize through
+    // the original Memory Manager and verify every retained file after cold boot.
+    const std::array<StorageFile, 1> discarded{{{"DELETE.TXT", std::vector<u8>(8192, 0x35)}}};
+    session.import_storage(discarded);
+    session.edit_storage(StorageEdit::delete_files, std::array<std::string, 1>{"DELETE.TXT"});
+    const auto fragmented = session.storage_catalog().free_bytes;
+    const auto optimized = session.edit_storage(StorageEdit::optimize, {});
+    require(optimized.free_bytes >= fragmented, "Native optimization reduced free space");
+    require(session.export_storage("NATIVE.TXT") == data &&
+                session.export_storage("RENAMED/REN.TXT") == data,
+            "Native optimization changed surviving files");
+    std::cout << "Native optimization free bytes: " << fragmented << " -> "
+              << optimized.free_bytes << '\n';
     auto saved = session.save_snapshot();
     auto fork = session.fork();
     fork.restart();

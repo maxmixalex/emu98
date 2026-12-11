@@ -84,7 +84,9 @@ It does not imply cycle-accurate or complete physical hardware emulation.
 
 V4 preserves SCIF mode, divisor, control/status and read-acknowledgement flags,
 FIFO control, overrun state, guest RX/TX FIFO contents, pending transmit and
-receive-idle deadlines. It does not serialize external queued wire bytes,
+receive-idle deadlines. The profile determines FIFO capacity (16 for SH4A,
+64 for SH3) and the status/control masks. SH3 SCIF2 state from the new model
+requires this implementation or newer. It does not serialize external queued wire bytes,
 completed host output or cable attachments. Restore of v1–v3 starts SCIF in reset
 state. A restored v4 machine is unplugged; attach a new transport explicitly.
 Desktop save/fork/restore require disconnecting the virtual cable first, so a

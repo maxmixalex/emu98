@@ -203,6 +203,12 @@ if(BUILD_TESTING)
     add_test(NAME native-sh3-storage-${sh3_storage_index}
       COMMAND emu98-sh3-storage-tests "${sh3_rom}")
     set_tests_properties(native-sh3-storage-${sh3_storage_index} PROPERTIES TIMEOUT 240)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME native-sh3-serial-${sh3_storage_index}
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_sh3_serial.py"
+          "$<TARGET_FILE:emu98-cli>" "${sh3_rom}" 8193)
+      set_tests_properties(native-sh3-serial-${sh3_storage_index} PROPERTIES TIMEOUT 240)
+    endif()
   endforeach()
   add_executable(emu98-native-graph-e-tests tests/native_graph_e.cpp)
   target_link_libraries(emu98-native-graph-e-tests PRIVATE emu98_core)

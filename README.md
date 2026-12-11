@@ -42,8 +42,9 @@ SH7305 remains the qualified desktop profile. The experimental SH3 profiles now
 support eight tested stock boot/OS pairs, including fx-9860G, AU, Slim and SH3 GII.
 [The SH3 development checkpoint](docs/sh3-parity-checkpoint.md) describes native
 storage transactions and cold persistence, original G1A loading, MMU snapshots,
-and the validated native applications. Qt integration is not yet qualified;
-connected USB, SD, serial and optimization remain unavailable on SH3. GIII is
+and the validated native applications. Native storage optimization and same-clock
+3Pin LINK have local stock-firmware regression coverage. Qt integration is not
+yet qualified; connected USB and SD remain unavailable on SH3. GIII is
 unsupported. This checkpoint is not a SH3 feature-parity release.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a

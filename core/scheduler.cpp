@@ -148,6 +148,10 @@ void Machine::tick() {
         }
         source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
         update_sh3_key_irq();
+        if (serial_->deadline() <= cpu.cycles || serial_->irq()) {
+            serial_->advance(cpu.cycles);
+            sync_serial_irq();
+        }
         return;
     }
     tick_timers();
@@ -194,7 +198,7 @@ u64 Machine::next_event() const {
             d = std::min(d, timer_next_);
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
-        d = std::min(d, next_timer_event());
+        d = std::min({d, next_timer_event(), serial_->deadline()});
         if (rtc_period())
             d = std::min(d, rtc_next_);
         if (tap_active_)

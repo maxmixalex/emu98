@@ -235,6 +235,7 @@
   "Invalid folder name": "无效的文件夹名称",
   "Create this folder?": "创建此文件夹？",
   "Delete these items?": "删除这些项目？",
+  "The calculator may switch applications without restarting.": "计算器可能切换应用，但不会重启。",
   "The calculator may switch to LINK without restarting.": "计算器可能切换至 LINK 应用，但不会重启。",
   "Updating storage…": "正在更新存储…",
   "Storage updated.": "存储已更新。",

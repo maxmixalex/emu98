@@ -9,7 +9,7 @@ u64 Scif::after(u64 now, u64 delta) {
     return now + delta;
 }
 u32 Scif::baud() const noexcept {
-    const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
+    const u64 divisor = (sh3_ ? 16ull : 32ull) * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
     return u32(peripheral_hz / divisor);
 }
 SerialFormat Scif::format() const noexcept {
@@ -20,23 +20,35 @@ SerialFormat Scif::format() const noexcept {
 u64 Scif::frame_cycles() const noexcept {
     const unsigned bits =
         1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) + ((mode_ & 8) ? 2 : 1);
-    const u64 divisor = 32ull * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
+    const u64 divisor = (sh3_ ? 16ull : 32ull) * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
     return (ips_ * divisor * bits + peripheral_hz - 1) / peripheral_hz;
 }
 unsigned Scif::rx_trigger() const noexcept {
     constexpr unsigned levels[] = {1, 4, 8, 14};
-    return levels[(fifo_control_ >> 6) & 3];
+    constexpr unsigned sh3_levels[] = {1, 16, 32, 48};
+    return (sh3_ ? sh3_levels : levels)[(fifo_control_ >> 6) & 3];
 }
 unsigned Scif::tx_trigger() const noexcept {
     constexpr unsigned levels[] = {8, 4, 2, 0};
-    return levels[(fifo_control_ >> 4) & 3];
+    constexpr unsigned sh3_levels[] = {32, 16, 8, 0};
+    return (sh3_ ? sh3_levels : levels)[(fifo_control_ >> 4) & 3];
 }
 u64 Scif::deadline() const noexcept {
     return std::min({rx_deadline_, tx_deadline_, idle_deadline_});
 }
+bool Scif::rx_irq() const noexcept {
+    return ((control_ & 0x40) && (status_ & rdf)) ||
+           ((control_ & (sh3_ ? 0x140u : 0x40u)) && (status_ & dr));
+}
+bool Scif::tx_irq() const noexcept {
+    return (control_ & 0x80) && (status_ & tdfe);
+}
+bool Scif::error_irq() const noexcept {
+    return sh3_ ? ((control_ & 0x440u) && (status_ & 0x200u))
+                : ((control_ & 0x48) && line_status_);
+}
 bool Scif::irq() const noexcept {
-    return ((control_ & 0x40) && (status_ & (rdf | dr))) ||
-           ((control_ & 0x80) && (status_ & tdfe)) || ((control_ & 0x48) && line_status_);
+    return rx_irq() || tx_irq() || error_irq();
 }
 void Scif::arm(u64 now) {
     if (!receiving()) {
@@ -54,8 +66,11 @@ void Scif::arm(u64 now) {
 void Scif::receive_byte(u8 byte, u64 now) {
     if (!receiving())
         return;
-    if (rx_.size() == fifo_size) {
-        line_status_ |= 1;
+    if (rx_.size() == capacity()) {
+        if (sh3_)
+            status_ |= 0x200u;
+        else
+            line_status_ |= 1;
         return;
     }
     rx_.push_back(byte);
@@ -170,7 +185,7 @@ void Scif::write(u32 offset, unsigned width, u32 value, u64 now) {
         if (offset == 4)
             rate_ = u8(value);
         else if (offset == 0x0c) {
-            if (tx_.size() == fifo_size || (fifo_control_ & 4))
+            if (tx_.size() == capacity() || (fifo_control_ & 4))
                 throw Fault("SCIF transmit FIFO unavailable");
             tx_.push_back(u8(value));
             status_ &= ~tend;
@@ -186,7 +201,7 @@ void Scif::write(u32 offset, unsigned width, u32 value, u64 now) {
             mode_ = u16(value);
             break;
         case 8:
-            if (value & ~0xf8u)
+            if (value & ~u32(valid_control()))
                 throw Fault("Unsupported SCIF clock or control mode");
             control_ = u16(value);
             break;
@@ -219,7 +234,7 @@ void Scif::write(u32 offset, unsigned width, u32 value, u64 now) {
         }
     } else
         throw Fault("Unsupported SCIF access width");
-    status_ &= status_mask;
+    status_ &= valid_status();
     arm(now);
 }
 } // namespace emu98

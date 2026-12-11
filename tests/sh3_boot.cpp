@@ -33,7 +33,9 @@ void synthetic() {
     require(m.peek(0xa5600000, 4) == 0x12345678, "SH3 internal RAM");
     rejects([&] { (void)m.read(0xa44b0000, 2); });
     rejects([&] { m.enable_usb(); });
-    rejects([&] { m.enable_serial(); });
+    m.enable_serial();
+    require(m.serial_attached(), "SH3 SCIF2 wire attachment");
+    m.serial_disconnect();
     rejects([&] { m.key("unknown"); });
     require(!m.storage_transfer_idle(), "Unqualified SH3 storage paths refused");
     m.write(0xffffff84, 2, 0x5afe);

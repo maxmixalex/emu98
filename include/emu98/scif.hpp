@@ -18,15 +18,15 @@ struct SerialFrame {
     u8 byte;
     SerialFormat format;
 };
-// Experimental SH7305 SCIF0 byte transport. No host ports, electrical signals,
-// DMA or protocol emulation. Clock frequency is a calibrated reference model.
+// SH7305 SCIF0 and SH3 SCIF2 asynchronous byte transport. No DMA, electrical
+// signals or protocol emulation. Clock frequencies are reference models.
 class Scif {
   public:
     static constexpr u32 base = 0xa4410000;
     static constexpr u32 event = 0xc00;
     static constexpr u64 never = std::numeric_limits<u64>::max();
     static constexpr std::size_t fifo_size = 16, host_limit = 65536;
-    explicit Scif(u64 model_ips) : ips_(model_ips) {
+    explicit Scif(u64 model_ips, bool sh3 = false) : ips_(model_ips), sh3_(sh3) {
         if (!ips_ || ips_ > 1'000'000'000)
             throw Fault("Invalid SCIF model clock");
     }
@@ -38,6 +38,9 @@ class Scif {
     u32 baud() const noexcept;
     SerialFormat format() const noexcept;
     bool irq() const noexcept;
+    bool rx_irq() const noexcept;
+    bool tx_irq() const noexcept;
+    bool error_irq() const noexcept;
     bool receiving() const noexcept {
         return (control_ & 0x10) && !(fifo_control_ & 2);
     }
@@ -76,6 +79,16 @@ class Scif {
     static constexpr u16 tend = 0x40, tdfe = 0x20, rdf = 2, dr = 1;
     static constexpr u16 status_mask = tend | tdfe | rdf | dr;
     u64 ips_;
+    bool sh3_;
+    std::size_t capacity() const noexcept {
+        return sh3_ ? 64u : fifo_size;
+    }
+    u16 valid_status() const noexcept {
+        return u16(status_mask | (sh3_ ? 0x200u : 0u));
+    }
+    u16 valid_control() const noexcept {
+        return sh3_ ? 0x7f8u : 0xf8u;
+    }
     u16 mode_ = 0, control_ = 0, status_ = tend | tdfe, read_flags_ = 0;
     u16 fifo_control_ = 0, line_status_ = 0;
     u8 rate_ = 0xff;

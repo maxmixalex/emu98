@@ -82,6 +82,9 @@ Sh3Storage::Sh3Storage(Machine& machine) : machine_(machine) {
     if (!machine_.sh3_storage_idle())
         throw Fault("Pause a qualified SH3 calculator at a native idle screen");
     (void)inspect_bfile_abi(machine_.flash_image());
+    allocate();
+}
+void Sh3Storage::allocate() {
     scratch_ = call(0xacd, {0x2000});
     if (scratch_ < 0x88000000 || scratch_ > 0x8807e000 || (scratch_ & 3u))
         throw Fault("Native SH3 allocation failed");
@@ -146,7 +149,14 @@ std::vector<UsbEntry> Sh3Storage::scan(const std::string& directory) {
         const auto size = machine_.read(scratch_ + info + 8, 4);
         if (type == 0 && directory.empty())
             entries.push_back({name, {}, 0});
-        else if ((type == 1 || (type == 2 && detail::uppercase_storage_name(name).ends_with(".G1A"))) &&
+        // CASIOWIN distinguishes the stock application/resource/archive file
+        // classes. Admit only the observed type/extension pairs as byte files.
+        else if ((type == 1 ||
+                  (type == 2 && detail::uppercase_storage_name(name).ends_with(".G1A")) ||
+                  (type == 3 && detail::uppercase_storage_name(name).ends_with(".G1E")) ||
+                  (type == 4 && detail::uppercase_storage_name(name).ends_with(".G1L")) ||
+                  (type == 5 && detail::uppercase_storage_name(name).ends_with(".G1N")) ||
+                  (type == 6 && detail::uppercase_storage_name(name).ends_with(".G1M"))) &&
                  size <= max_size)
             entries.push_back({directory, name, size});
         else
@@ -246,6 +256,59 @@ void Sh3Storage::remove_empty_directory(const std::string& guest) {
     remove(guest);
 }
 void Sh3Storage::optimize_storage() {
-    throw Fault("SH3 native storage optimization is not qualified");
+    // Use the original Memory Manager, not a host-side Flash rearrangement.
+    // This is an explicit UI transition on the disposable transaction fork.
+    // Release the Bfile scratch allocation before switching applications.
+    const auto before_free = free_bytes();
+    close();
+    const auto tap = [&](const char* key, u64 budget) {
+        machine_.key(key);
+        machine_.run(budget);
+    };
+    const auto menu_header = [&] {
+        const auto lcd = std::span<const u8>(machine_.visible_lcd());
+        const auto digest = sha256(lcd.first(128));
+        return digest == "4f9a8bd93aa409e13c84806c86c0303b53dcf49474b4609f968d703fb3eab038" ||
+               digest == "d6e463094cf26282475d80ae549775d1743f6b9c0db9d2aa592b107063a2b592";
+    };
+    tap("MENU", 12'000'000);
+    if (!menu_header() || !machine_.sh3_storage_idle())
+        throw Fault("SH3 optimization could not enter the original main menu");
+    tap("F", 12'000'000); // native hexadecimal menu shortcut: MEMORY
+    const auto memory_screen = sha256(machine_.visible_lcd());
+    constexpr std::string_view memory_classic =
+        "f18a0c0288be38f78d75537d69c9043584ebbfaf5a1ea2d086e36c470cfa8f25";
+    constexpr std::string_view memory_gii =
+        "b1871b8eef0e9825eb463b405958b5d094363319ca5a4838d04a42561745897a";
+    constexpr std::string_view complete_classic =
+        "c4168afe6775f8dc88b21985c208a8c2d783016d54c831d18e4864204350a931";
+    constexpr std::string_view complete_gii =
+        "f78c59baf5ae008576c205b1e59fff26e6506c7b3855d5d698ec7a954b9e6138";
+    if ((memory_screen != memory_classic && memory_screen != memory_gii) ||
+        !machine_.sh3_storage_idle())
+        throw Fault("Unrecognized SH3 Memory Manager screen");
+    machine_.key("F5");
+    const auto complete = memory_screen == memory_classic ? complete_classic : complete_gii;
+    bool done = false;
+    // Bounded polling at safe instruction boundaries, without injecting input
+    // into a running Flash erase/program operation.
+    for (unsigned attempt = 0; attempt < 60; ++attempt) {
+        machine_.run(5'000'000);
+        if (sha256(machine_.visible_lcd()) == complete && machine_.sh3_storage_idle()) {
+            done = true;
+            break;
+        }
+    }
+    if (!done)
+        throw Fault("SH3 original optimizer did not report completion");
+    tap("EXIT", 12'000'000);
+    if (sha256(machine_.visible_lcd()) != memory_screen || !machine_.sh3_storage_idle())
+        throw Fault("SH3 original optimizer did not return to Memory Manager");
+    tap("MENU", 12'000'000);
+    if (!menu_header() || !machine_.sh3_storage_idle())
+        throw Fault("SH3 original optimizer did not return to main menu");
+    allocate();
+    if (free_bytes() < before_free)
+        throw Fault("SH3 optimization unexpectedly reduced free storage");
 }
 } // namespace emu98

@@ -215,3 +215,6 @@ The historical storage and Add-in restrictions above are superseded by the
 [SH3 development checkpoint](sh3-parity-checkpoint.md) for the eight qualified
 stock boot/OS pairs. The original complete-flash equality assertion was also
 replaced: native OFF legitimately writes its main-memory backup sector.
+The earlier disconnected-only SCIF and storage optimization restrictions are
+also superseded by the native eight-firmware LINK and optimization regressions
+in that checkpoint. Connected USB, SD and full parity remain open.
