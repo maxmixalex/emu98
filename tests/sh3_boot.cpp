@@ -152,17 +152,15 @@ void synthetic() {
     auto& k = keyboard.machine();
     k.key("AC/ON", "down");
     keyboard.run(10);
-    require(k.cpu.sleeping && k.cpu.interrupts == oldirq &&
-                k.read(0xa4000004, 1) == 0x80 && k.read(0xa4000004, 2) == 0x8000 &&
-                k.read(0xa4000004, 4) == 0x80000000u,
+    require(k.cpu.sleeping && k.cpu.interrupts == oldirq && k.read(0xa4000004, 1) == 0x80 &&
+                k.read(0xa4000004, 2) == 0x8000 && k.read(0xa4000004, 4) == 0x80000000u,
             "PINT is level-pending while masked");
     k.write(0xa4000004, 4, 0);
     require(k.read(0xa4000004, 1) == 0x80, "IRR long clear preserves active level");
     sh4_set_sr(k.cpu, MD | BL);
     keyboard.run(1);
-    require(!k.cpu.sleeping && k.cpu.interrupts == oldirq + 1 &&
-                k.read(0xa4000000, 4) == 0x700 && k.cpu.pc == k.cpu.vbr + 0x600 &&
-                k.cpu.spc == oldpc && (k.cpu.ssr & BL) != 0,
+    require(!k.cpu.sleeping && k.cpu.interrupts == oldirq + 1 && k.read(0xa4000000, 4) == 0x700 &&
+                k.cpu.pc == k.cpu.vbr + 0x600 && k.cpu.spc == oldpc && (k.cpu.ssr & BL) != 0,
             "SH3 sleep accepts PINT even with BL set and preserves context");
     require(m.cpu.sleeping && m.cpu.interrupts == oldirq && m.read(0xa4000120, 1) == 0xff,
             "PINT and GPIO state are independent across forks");
@@ -194,9 +192,79 @@ void synthetic() {
     rejects([&] { m.write(0xa4480100, 4, 6); });
     rejects([&] { m.write(0xa4480020, 1, 1); });
     rejects([&] { m.write(0xa4480034, 1, 0x10); });
+    // Board straps are inputs, not forced values on output pins.
+    m.write(0xa4000108, 2, 0xaaaa);
+    m.write(0xa4000128, 1, 0);
+    require(m.read(0xa4000128, 1) == 0x8c, "Classic board straps");
+    m.write(0xa4000108, 2, 0x5555);
+    m.write(0xa4000128, 1, 0x34);
+    require(m.read(0xa4000128, 1) == 0x34, "Port E output latch");
+    Session slim(std::make_unique<Machine>(rom, true, std::nullopt, fx_sh3_slim_boot.id));
+    slim.machine().write(0xa4000108, 2, 0xaaaa);
+    require(slim.machine().read(0xa4000128, 1) == 0x80, "Slim board straps");
+    slim.machine().write(0xa4000100, 2, 0xaaaa);
+    slim.machine().write(0xa4000102, 2, 0xaa6a); // B3 drives F6 on Slim
+    slim.machine().write(0xa4000122, 1, 0);
+    slim.machine().key("F6", "down");
+    require(slim.machine().read(0xa4000120, 1) == 0xbf, "Slim named key maps to physical row");
+    auto slim_fork = slim.fork();
+    require(slim_fork.machine().profile.id == fx_sh3_slim_boot.id &&
+                slim_fork.machine().read(0xa4000120, 1) == 0xbf,
+            "Slim profile and held key survive snapshot");
+
+    // BCD operates on eight decimal digits and latches the carry/borrow.
+    m.write(0xa44c0014, 4, 0x99999999);
+    m.write(0xa44c0018, 4, 1);
+    m.write(0xa44c0010, 2, 1);
+    require(m.read(0xa44c001c, 4) == 0 && m.read(0xa44c0010, 2) == 0x1000,
+            "BCD addition carry");
+    auto decimal = session.fork();
+    decimal.machine().write(0xa44c0014, 4, 0x12);
+    decimal.machine().write(0xa44c0018, 4, 0x34);
+    decimal.machine().write(0xa44c0010, 2, 3);
+    require(decimal.machine().read(0xa44c001c, 4) == 0x47 &&
+                m.read(0xa44c0010, 2) == 0x1000,
+            "BCD carry chaining and snapshot independence");
+    m.write(0xa44c0014, 4, 0);
+    m.write(0xa44c0010, 2, 0);
+    require(m.read(0xa44c001c, 4) == 0x99999999 && m.read(0xa44c0010, 2) == 0x1000,
+            "BCD subtraction borrow");
+    m.write(0xa44c0014, 4, 0x10000000);
+    m.write(0xa44c0018, 4, 0);
+    m.write(0xa44c0010, 2, 2);
+    require(m.read(0xa44c001c, 4) == 0x09999999 && m.read(0xa44c0010, 2) == 0,
+            "BCD chained borrow");
+    m.write(0xa44c0010, 2, 5);
+    require(m.read(0xa44c001c, 4) == 0x10000001, "BCD explicit carry");
+    rejects([&] { m.write(0xa44c0010, 2, 8); });
+    m.write(0xa44c0014, 4, 0xa);
+    rejects([&] { m.write(0xa44c0010, 2, 1); });
+    require(m.read(0xa44c001c, 4) == 0x10000001, "Rejected BCD command preserves result");
+
+    // SH3 RTC's periodic flag is independent of CPU interrupt masking.
+    Machine rtc(rom, true, std::nullopt, fx_sh3_boot.id);
+    rtc.write(0xfffffede, 1, 0x99);
+    require(rtc.read(0xfffffede, 1) == 0x19, "RTC PEF cannot be set by software");
+    rtc.cpu.vbr = 0x88000000;
+    rtc.write(rtc.cpu.vbr + 0x600, 2, 0x0009);
+    rtc.write(0xfffffee2, 2, 8);
+    sh4_set_sr(rtc.cpu, MD | IMASK);
+    rtc.cpu.sleeping = true;
+    rtc.run(fx_sh3_boot.model_ips / 256 + 2);
+    require(rtc.cpu.sleeping && rtc.cpu.interrupts == 0 &&
+                rtc.read(0xfffffede, 1) == 0x99,
+            "RTC periodic flag latches while masked");
+    sh4_set_sr(rtc.cpu, MD);
+    rtc.run(1);
+    require(!rtc.cpu.sleeping && rtc.cpu.interrupts == 1 &&
+                rtc.read(0xa4000000, 4) == 0x4a0,
+            "RTC periodic interrupt wakes SH3 via original vector");
+    rtc.write(0xfffffede, 1, 0x19);
+    require(rtc.read(0xfffffede, 1) == 0x19, "RTC periodic flag clears");
     std::cout << "SH3 synthetic reset/peripheral/independent snapshot checks passed\n";
 }
-void probe(const char* path, const char* name, std::string_view digest, u32 pc, bool classic_usb) {
+void probe(const char* path, const char* name, std::string_view digest,
+           const MachineProfile& profile, bool classic_usb) {
     constexpr std::size_t archive_size = 0x250000;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file) && file.tellg() == std::streamoff(archive_size), "Expected archive prefix");
@@ -215,31 +283,55 @@ void probe(const char* path, const char* name, std::string_view digest, u32 pc, 
     image.resize(fx_sh3_boot.flash_bytes, 0xff);
     require(identify_rom(image).profile_id == fx_sh3_boot.id, "Original SH3 reset layout");
     rejects([&] { Machine wrong(image); });
-    Machine m(image, true, std::nullopt, fx_sh3_boot.id);
+    Machine m(image, true, std::nullopt, profile.id);
     require(m.cpu.pc == fx_sh3_boot.reset_pc, "Original reset entry");
-    bool blocked = false;
-    try {
-        m.run(20'000'000);
-    } catch (const Fault& fault) {
-        blocked = std::string_view(fault.what()) == "unimplemented SH3 MMIO write: a4480000";
-    }
-    require(m.cpu.cycles > 5'300'000 && m.cpu.exceptions == 0 &&
-                m.cpu.illegal == 0 && m.lcd_writes >= 2640,
-            "Original OS reaches LCD and peripheral initialization");
     if (classic_usb) {
-        require(!blocked && !m.cpu.sleeping && m.lcd_display_enabled() &&
-                    m.cpu.cycles == 20'000'000 && m.lcd_writes >= 3672 &&
-                    m.cpu.interrupts >= 5 && m.cpu.pc >= pc && m.cpu.pc <= pc + 0x16,
-                "Original SH3 cold boot passes battery and USB byte initialization");
+        m.run(25'000'000);
+        require(sha256(m.visible_lcd()) ==
+                    "923ff0a6c2da55fbae27d1b5d7f4f78c293a0d1dd950b676e888f68e6dea46b0",
+                "Original storage initialization dialog");
+        // The archive lacks user storage. Initialize only this disposable instance.
+        // All operations below are native key events; no guest PC or code patches.
+        auto press = [&](std::string_view key) {
+            m.key(key);
+            m.run(15'000'000);
+        };
+        press("F6");
+        press("EXE");
+        require(sha256(m.visible_lcd()) ==
+                    "6357177f8bee8b990533d745780e7e3c25a7427670b6d0a3f8a6658a7ba7157e",
+                "Original storage-cleared dialog");
+        press("MENU");
+        require(sha256(m.visible_lcd()) ==
+                    "e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665",
+                "Original MAIN MENU LCD");
+        for (auto key : {"EXE", "2", "+", "3", "EXE"})
+            press(key);
+        require(sha256(m.visible_lcd()) ==
+                    "a13de1945f85423a67fe8cf9e9a53de2380ebacdd0044629740d3040222d4aac",
+                "Original RUN-MAT displays 2+3=5");
+        require(m.cpu.cycles == 145'000'000 && m.lcd_display_enabled() &&
+                    m.unknown_mmio().empty(),
+                "Original SH3 calculation completed without unknown MMIO");
     } else {
-        require(blocked && m.cpu.pc == pc && !m.cpu.sleeping && m.cpu.cycles < 5'400'000,
+        bool blocked = false;
+        try {
+            m.run(20'000'000);
+        } catch (const Fault& fault) {
+            blocked = std::string_view(fault.what()) == "unimplemented SH3 MMIO write: a4480000";
+        }
+        require(blocked && m.cpu.pc == 0x80068af6 && !m.cpu.sleeping &&
+                    m.cpu.cycles < 5'400'000,
                 "Original GII reaches scoped wide USB initialization blocker");
     }
+    require(m.cpu.cycles > 5'300'000 && m.cpu.exceptions == 0 && m.cpu.illegal == 0 &&
+                m.lcd_writes >= 2640,
+            "Original OS executes without CPU exceptions or illegal instructions");
     require(std::ranges::equal(image, m.flash_image()), "Original flash unchanged");
     std::cout << name << " reset -> OS -> LCD, pc=0x" << std::hex << m.cpu.pc << std::dec
               << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
               << " irq=" << m.cpu.interrupts
-              << (classic_usb ? " USB RTC wait; no menu yet\n"
+              << (classic_usb ? " MAIN MENU / RUN-MAT 2+3=5 verified\n"
                               : " USB initialization blocker; no menu yet\n");
 }
 } // namespace
@@ -249,14 +341,11 @@ int main(int argc, char** argv) {
             synthetic();
         } else if (argc == 4) {
             probe(argv[1], "fx-9860G",
-                  "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", 0x80065ffc,
-                  true);
+                  "5a436627962b49f26c96b7c173a11cbf81c67bfd851292c917c99d80383ac6d8", fx_sh3_boot, true);
             probe(argv[2], "fx-9860GII",
-                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", 0x80068af6,
-                  false);
+                  "92a4b29d034e1a2c297b092c916d0618f5f5fe772eea912bd20ca8a655165adc", fx_sh3_boot, false);
             probe(argv[3], "fx-9860G Slim",
-                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", 0x80074a3c,
-                  true);
+                  "bc3a6b05f6f81c83d982972cf151258ce9fd32e9d33bf9042ba8735929ab9074", fx_sh3_slim_boot, true);
         } else
             throw Fault("Pass zero or three local SH3 archive prefixes");
     } catch (const std::exception& e) {

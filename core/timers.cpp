@@ -131,17 +131,17 @@ void Machine::timer_write(u32 a, u32 v) {
     }
 }
 void Machine::tick_timers() {
-    constexpr u32 extended_events[] = {0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
-    constexpr u32 standard_events[] = {0x400, 0x420, 0x440};
+    constexpr std::array<u32, 6> extended_events{0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
+    constexpr std::array<u32, 3> standard_events{0x400, 0x420, 0x440};
     for (unsigned i = 0; i < etmu_.size(); ++i) {
         auto& t = etmu_[i];
         if (t.advance(cpu.cycles, timer_divisor(t, true), 2) && (t.control & 1))
-            request_irq(extended_events[i], 0);
+            request_irq(extended_events.at(i), 0);
     }
     for (unsigned i = 0; i < tmu_.size(); ++i) {
         auto& t = tmu_[i];
         if (t.advance(cpu.cycles, timer_divisor(t, false), 0x100) && (t.control & 0x20))
-            request_irq(standard_events[i], 0);
+            request_irq(standard_events.at(i), 0);
     }
 }
 u64 Machine::next_timer_event() const {

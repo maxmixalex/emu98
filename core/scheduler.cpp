@@ -137,6 +137,11 @@ void Machine::tick() {
         }
         source(0xf00, (t.control & 3u) == 3u);
         source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
+        if (const auto period = rtc_period(); period && cpu.cycles >= rtc_next_) {
+            rtc_next_ = (cpu.cycles / period + 1) * period;
+            rtc2_ |= 0x80;
+        }
+        source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
         update_sh3_key_irq();
         return;
     }
@@ -185,6 +190,8 @@ u64 Machine::next_event() const {
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
         d = std::min(d, next_timer_event());
+        if (rtc_period())
+            d = std::min(d, rtc_next_);
         if (tap_active_)
             d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
         else if (!tap_queue_.empty())
@@ -231,9 +238,8 @@ void Machine::run(u64 n) {
         }
         auto stop = std::min(end, next_event());
         const auto irq = cpu.sleeping ? best_irq() : -1;
-        const bool wake =
-            irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
-                         pending_[irq].level > ((cpu.sr & IMASK) >> 4));
+        const bool wake = irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
+                                       pending_[irq].level > ((cpu.sr & IMASK) >> 4));
         if (cpu.sleeping && !wake) {
             cpu.idle += stop - cpu.cycles;
             cpu.cycles = stop;

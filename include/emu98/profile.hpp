@@ -16,6 +16,8 @@ struct MachineProfile {
     std::uint32_t boot_bytes, signature_offset, ilram_bytes, ocram_bytes, xyram_bytes;
     // External Port Q levels for the virtual GII board; Q0 high is experimentally qualified.
     std::uint8_t port_q_inputs = 0;
+    // SH3 board identification straps (PE7, PE3, PE2), not output latches.
+    std::uint8_t port_e_inputs = 0;
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -47,7 +49,15 @@ inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0x4000,
                                             0,
                                             0,
-                                            0};
+                                            0,
+                                            0x8c};
+inline constexpr MachineProfile fx_sh3_slim_boot = [] {
+    auto profile = fx_sh3_boot;
+    profile.id = "fx-sh3-slim-experimental";
+    profile.soc = "SH7337 (Slim)";
+    profile.port_e_inputs = 0x80;
+    return profile;
+}();
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);

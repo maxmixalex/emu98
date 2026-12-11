@@ -25,7 +25,8 @@ int main() {
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
         std::copy(code.begin(), code.end(), rom.begin());
-        require(machine_profiles().size() == 2 && find_profile(gii_sh4a.id).soc == "SH7305",
+        require(machine_profiles().size() == 3 && find_profile(gii_sh4a.id).soc == "SH7305" &&
+                    find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80,
                 "Canonical profile registry");
         const auto identity = identify_rom(rom);
         require(identity.profile_id == gii_sh4a.id && !identity.exact_reference &&

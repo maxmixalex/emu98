@@ -6,7 +6,7 @@
 #include <string>
 
 namespace emu98 {
-enum class SdImageFormat { Raw, FixedVhd };
+enum class SdImageFormat : std::uint8_t { Raw, FixedVhd };
 
 // A directly attached, exclusively opened disk image. Guest sectors never
 // include the fixed-VHD footer. All access is serialized by the session owner.

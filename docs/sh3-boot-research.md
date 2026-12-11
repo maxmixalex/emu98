@@ -1,8 +1,12 @@
 # Experimental SH3 reset and boot research
 
 This is an explicitly selected, incomplete machine model, not full SH3 support.
-Use `--model fx-sh3-boot-experimental` in the CLI. The desktop still admits the
-qualified SH7305 machine only. SH3 firmware cannot silently run as SH4A.
+Use `--model fx-sh3-boot-experimental` for the classic board (also the
+existing SH7355 research entry), or `--model fx-sh3-slim-experimental` for Slim.
+The desktop still admits the qualified SH7305 machine only. SH3 firmware
+cannot silently run as SH4A. The ROM layout detector identifies an SH3
+candidate, not the exact board: classic and Slim share boot identifiers.
+Select the Slim profile explicitly; do not infer the board from a filename.
 
 The model shares the integer SuperH executor, but selects a different reset
 memory map (including internal RAM at 0xa5600000), RTC register mapping,
@@ -37,9 +41,8 @@ SH7337/SH7355 reverse-engineering notes and gint's SH3 interrupt mappings:
 These are scoped behavioral models, not a calibrated hardware specification.
 Clock ratios, ADC voltage, conversion duration, reset defaults and interrupt
 wake rules are provisional. The SD/SCIF/USB implementations admit only absent/disconnected states, not
-actual data transfers. The keyboard model uses ideal pulled-up inputs and the
-standard named-key layout; electrical ghosting, Slim-specific named-key
-mapping and full standby clock gating are not qualified. Active SH3 MMU,
+actual data transfers. The keyboard model uses ideal pulled-up inputs and profile-specific named-key
+layouts; electrical ghosting and full standby clock gating are not qualified. Active SH3 MMU,
 watchdog reset/interrupt, SH7355 wide USB accesses, attached USB/serial/SD and
 storage transfers remain unsupported. No unknown-register
 catch-all, guest PC jump, bootcode modification or forced display is used.
@@ -84,7 +87,7 @@ have 3,672 LCD writes and at least five accepted interrupts, display on,
 zero illegal instructions/exceptions, and unchanged stock flash. The
 SH7355 GII still requires a 16-bit write at 0xa4480000 followed by a 32-bit
 access at 0xa4480100, which the documented SH7705-style byte-register model
-must not silently accept. No verified main menu or calculation yet.
+must not silently accept. That checkpoint had no verified main menu or calculation.
 
 The GPIO/PINT synthetic test checks row selection, active-low input, mask
 and priority gating, BL-set SLEEP vector entry, saved SSR/SPC, IRR byte/word/
@@ -101,7 +104,59 @@ snapshot timing and absent-SD snapshot/reset. For the three exact local
     cmake --build build --target emu98-sh3-boot-tests
     ctest --test-dir build -R 'sh3-boot' -V
 
-Passing `native-sh3-boot` currently proves only these bounded OS-stage
-checkpoints, not successful complete boots. Next research: original USB startup retry, SH7355 wide USB controller,
-Slim-specific key mapping, model-specific memory and clock geometry, and
-RTC/interrupt accuracy.
+## Native MAIN MENU and RUN-MAT milestone (2026-12-11)
+
+Tracing the original classic firmware at 0x8003a26a showed that the first
+boot descriptor check succeeds, while the Port E board check returns zero.
+That check requests PE7 as an input and reads PEDR (0xa4000128); the old
+output-latch-only model returned zero. The original OS then deliberately
+entered OSUpdate. The observed RTC-based USB retry delay actually completed
+normally. Do not fake an attached USB host or patch the firmware checks.
+
+The classic profile now models external PE7/PE3/PE2 input levels (0x8c),
+while the explicit Slim profile uses 0x80 and its own named-key wiring.
+These levels are derived from original firmware branch conditions and the
+public SH3 hardware-identification observations; physical measurement is
+still pending. Output-configured pins retain their programmed latch values.
+The SH3 RTC now raises the periodic event 0x4a0 using IPRA's low nibble;
+PEF latches independently of masking and is cleared by software writing
+zero. This does not claim complete calendar/alarm/standby emulation.
+
+The SH3 decimal unit at 0xa44c0010/14/18/1c is modeled separately from SH4A.
+It implements packed eight-digit decimal addition and subtraction, command
+bits 0–2 and carry/borrow in status bit 12, based on the published legacy
+hardware observations. Unsupported commands and non-decimal operands fail
+explicitly. State is contained in the existing register snapshot map.
+
+Additional reference: https://www.cemetech.net/forum/viewtopic.php?postdays=0&postorder=asc&start=60&t=6067
+
+The native regression starts each unmodified local archive at the hardware
+reset vector with strict MMIO, pads the missing storage with erased bytes in
+memory, and checks stock firmware checksum and SHA-256. Classic and Slim
+reach the original “Optimization was stopped” dialog. The test then presses
+F6, EXE, MENU, EXE, 2, +, 3, EXE (25M initial cycles and 15M after each key).
+Initialization applies only to the disposable virtual instance. The native
+LCD frame checks verify the original storage-cleared dialog, main menu, and
+RUN-MAT result 5. All pixels are generated by the original firmware. The
+entire 4 MiB virtual flash remains byte-identical, so this is **not** a claim
+of persistent native flash/storage qualification. No original ROM is written.
+
+| Model | Cycles | LCD writes | IRQs | Result |
+|---|---:|---:|---:|---|
+| fx-9860G | 145,000,000 | 39,860 | 57 | MAIN MENU / 2+3=5 |
+| fx-9860G Slim | 145,000,000 | 39,860 | 57 | MAIN MENU / 2+3=5 |
+| fx-9860GII SH3 | 5,304,188 | 2,640 | 0 | strict stop at wide USB write |
+
+All three have zero illegal instructions and CPU exceptions. The first two
+also have zero unknown MMIO accesses. Main-menu LCD SHA-256 is
+`e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665`;
+RUN-MAT result LCD SHA-256 is
+`a13de1945f85423a67fe8cf9e9a53de2380ebacdd0044629740d3040222d4aac`.
+Synthetic regression additionally checks both board straps, output latches,
+Slim physical key/fork, BCD carry/borrow/chaining and invalid commands, RTC
+flag/IRQ and mask gating. The opt-in native test passes for the two exact
+2.00 samples; it intentionally retains the SH7355 blocker rather than
+claiming complete compatibility. Desktop admission, full application
+coverage, native storage persistence, link/USB/SD and full standby/calendar
+qualification remain pending. The earlier OS-stage checkpoints above are
+historical, not the current native test assertions.

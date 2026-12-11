@@ -192,7 +192,7 @@ if(BUILD_TESTING)
   if(EMU98_TEST_SH3_CLASSIC AND EMU98_TEST_SH3_GII AND EMU98_TEST_SH3_SLIM)
     add_test(NAME native-sh3-boot COMMAND emu98-sh3-boot-tests
       "${EMU98_TEST_SH3_CLASSIC}" "${EMU98_TEST_SH3_GII}" "${EMU98_TEST_SH3_SLIM}")
-    set_tests_properties(native-sh3-boot PROPERTIES TIMEOUT 30)
+    set_tests_properties(native-sh3-boot PROPERTIES TIMEOUT 90)
   endif()
   add_executable(emu98-native-graph-e-tests tests/native_graph_e.cpp)
   target_link_libraries(emu98-native-graph-e-tests PRIVATE emu98_core)

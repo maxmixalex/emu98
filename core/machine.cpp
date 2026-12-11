@@ -276,6 +276,8 @@ int Machine::irq_priority(u32 event, bool& masked) const {
         // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
         if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
             return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
+        if (event == 0x4a0)
+            return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
         if (event == 0x980)
@@ -338,8 +340,8 @@ void Machine::key(std::string_view name, std::string_view action) {
     if (k.size() == 1 && k[0] >= 'A' && k[0] <= 'Z') {
         if (action != "tap")
             throw Fault("letters require tap");
-        tap_queue_.push_back(0x71);
-        tap_queue_.push_back(letters[k[0] - 'A']);
+        tap_queue_.push_back(physical_key_code(profile.id, 0x71));
+        tap_queue_.push_back(physical_key_code(profile.id, letters[k[0] - 'A']));
         dirty_ = true;
         return;
     }
@@ -756,7 +758,9 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         }
         if (a == 0xa413fede) {
             auto prev = rtc_period();
-            rtc2_ = v & 255;
+            rtc2_ = profile.architecture == CpuArchitecture::sh3
+                        ? (v & 0x7fu) | (rtc2_ & v & 0x80u)
+                        : v & 255;
             auto p = rtc_period();
             if (p && (p != prev || !rtc_next_))
                 rtc_next_ = (cpu.cycles / p + 1) * p;
