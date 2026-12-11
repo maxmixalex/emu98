@@ -389,7 +389,18 @@ void SnapshotCodec::validate(const Machine& m) {
     require(m.mmu_.last_ < m.mmu_.entries_.size() && m.lcd_counter_ <= 3 && m.scan_left_ <= 2 &&
                 m.cpu.idle <= m.cpu.cycles && m.cpu.cycles < std::numeric_limits<u64>::max() / 2,
             "Invalid snapshot CPU or controller state");
-    require(u8(m.nor_) <= u8(Machine::Nor::buffer_confirm) && m.buffer_left_ <= 65536 &&
+    if (m.profile.architecture == CpuArchitecture::sh3) {
+        require(m.mmu_.enabled() == bool(m.reg(0xffffffe0) & 1u),
+                "Invalid SH3 snapshot MMU enable state");
+        for (const auto& [address, value] : m.regs_) {
+            const auto bank = address & 0xff000000u;
+            if (bank == 0xf2000000u || bank == 0xf3000000u)
+                require(!(address & 0x00fe0cffu) &&
+                            !(value & ~(bank == 0xf2000000u ? 0xfffe0dffu : 0x1ffffc7eu)),
+                        "Invalid SH3 snapshot TLB array");
+        }
+    }
+    require(u8(m.nor_) <= u8(Machine::Nor::bypass_exit) && m.buffer_left_ <= 65536 &&
                 m.erase_reads_ <= 4 &&
                 (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
                 (m.nor_ != Machine::Nor::buffer_data || m.buffer_left_ != 0),
@@ -412,14 +423,16 @@ void SnapshotCodec::validate(const Machine& m) {
     if (!m.timed_nor_)
         return;
     const auto& n = *m.timed_nor_;
-    require(u8(n.phase_) <= u8(TimedNor::Phase::erase3) &&
+    require(u8(n.phase_) <= u8(TimedNor::Phase::bypass_exit) &&
                 u8(n.mode_) <= u8(TimedNor::Mode::autoselect),
             "Invalid timed NOR state");
     require(n.mode_ == TimedNor::Mode::array || n.profile_.identification.has_value(),
             "NOR query state requires identification");
     if (n.op_) {
         const auto& op = *n.op_;
-        require(n.phase_ == TimedNor::Phase::idle && n.mode_ == TimedNor::Mode::array &&
+        require((n.phase_ == TimedNor::Phase::idle ||
+                 (n.phase_ == TimedNor::Phase::bypass && !op.erase)) &&
+                    n.mode_ == TimedNor::Mode::array &&
                     op.size != 0 && u64(op.address) + op.size <= m.memory_.flash_.size() &&
                     op.end >= m.cpu.cycles &&
                     op.end - m.cpu.cycles <=

@@ -53,7 +53,40 @@ void synthetic() {
     require(m.read(0xffffff84, 1) == 0xff, "WDT stop");
     m.write(0xffffffe0, 4, 0x104);
     require(m.read(0xffffffe0, 4) == 0x100, "MMU invalidate self-clears");
-    rejects([&] { m.write(0xffffffe0, 4, 0x101); });
+    m.write(0xffffffe0, 4, 0x101);
+    require(m.read(0xffffffe0, 4) == 0x101, "SH3 translation control");
+    m.write(0xffffffe0, 4, 0x100);
+    // SH3 LDTLB and the four-way indexed address/data arrays differ from SH4A.
+    {
+        auto translated = session.fork();
+        auto& t = translated.machine();
+        t.write(0xa8004000, 4, 0x12345678);
+        t.write(0xa8002000, 2, 0x0038); // LDTLB
+        t.cpu.pc = 0xa8002000;
+        sh4_set_sr(t.cpu, MD | IMASK);
+        t.write(0xfffffff0, 4, 0x00304011);
+        t.write(0xfffffff4, 4, 0x08004174);
+        t.write(0xffffffe0, 4, 0x20);
+        t.run(1);
+        require(t.read(0xf2004200, 4) == 0x00300111 &&
+                    t.read(0xf3004200, 4) == 0x08004174,
+                "SH3 LDTLB selects set and way");
+        t.write(0xffffffe0, 4, 1);
+        require(t.read(0x00304000, 4) == 0x12345678, "SH3 translated read");
+        auto copy = translated.fork();
+        copy.machine().write(0x00304004, 4, 0xabcdef01);
+        require(copy.machine().peek(0xa8004004, 4) == 0xabcdef01 &&
+                    t.peek(0xa8004004, 4) == 0,
+                "SH3 TLB state and translated writes fork independently");
+        copy.machine().write(0xffffffe0, 4, 5);
+        bool miss = false;
+        try {
+            (void)copy.machine().read(0x00304000, 4);
+        } catch (const MmuFault& error) {
+            miss = error.code == 0x40 && error.va == 0x00304000 && error.vector == 0x400;
+        }
+        require(miss && t.read(0x00304000, 4) == 0x12345678, "SH3 TLB flush and miss");
+    }
     m.write(0xa40a0008, 2, 0xa521);
     m.write(0xa40a0008, 2, 0x0055);
     require(m.read(0xa40a0008, 1) == 0x21, "UCLKCR accepts only keyed writes");
@@ -318,10 +351,10 @@ void probe(const char* path, const char* name, std::string_view digest,
     require(sum == expected, "Original OS checksum");
     image.resize(fx_sh3_boot.flash_bytes, 0xff);
     const bool gii = profile.id == fx_sh3_gii_boot.id;
-    require(identify_rom(image).profile_id == (gii ? fx_sh3_gii_boot.id : fx_sh3_boot.id),
+    require(identify_rom(image).profile_id == profile.id,
             "Original SH3 reset layout and processor candidate");
     rejects([&] { Machine wrong(image); });
-    Session session(std::make_unique<Machine>(image, true, std::nullopt, profile.id));
+    Session session(Machine::open_image(image, true));
     auto& m = session.machine();
     require(m.cpu.pc == fx_sh3_boot.reset_pc, "Original reset entry");
     m.run(25'000'000);
@@ -342,6 +375,12 @@ void probe(const char* path, const char* name, std::string_view digest,
     require(sha256(m.visible_lcd()) ==
                 "e93b627753fc1104e20cf63d43ed00fb29cc27c63456db6f7e16e6d4d6aef665",
             "Original MAIN MENU LCD");
+    const auto flash = m.flash_image();
+    const std::vector<u8> initialized(flash.begin(), flash.end());
+    require(m.nor_status()->programs > 0 && m.nor_status()->erases > 0 &&
+                !std::ranges::equal(initialized, image) &&
+                std::equal(image.begin(), image.begin() + 0x270000, initialized.begin()),
+            "Native initialization programs storage without changing firmware");
     for (auto key : {"EXE", "2", "+", "3", "EXE"})
         press(key);
     require(sha256(m.visible_lcd()) ==
@@ -381,9 +420,28 @@ void probe(const char* path, const char* name, std::string_view digest,
             "Ordinary key does not resume OFF; fork independent");
     off.machine().key("AC/ON");
     off.run(15'000'000);
+    if (!std::ranges::equal(initialized, off.machine().flash_image())) {
+        std::size_t first = initialized.size(), last = 0, changes = 0;
+        for (std::size_t i = 0; i < initialized.size(); ++i) {
+            if (initialized[i] != off.machine().flash_image()[i]) {
+                first = std::min(first, i);
+                last = i;
+                ++changes;
+            }
+        }
+        std::cout << "OFF/ON flash changes: " << changes << " range 0x" << std::hex << first
+                  << "-0x" << last << std::dec << '\n';
+    }
+    const auto preserves_firmware_and_storage = [&](const Machine& target) {
+        const auto after = target.flash_image();
+        // Native OFF saves main-memory backup in sector 0x250000. This is not
+        // immutable firmware and must not be mistaken for storage corruption.
+        return std::equal(initialized.begin(), initialized.begin() + 0x250000, after.begin()) &&
+               std::equal(initialized.begin() + 0x260000, initialized.end(), after.begin() + 0x260000);
+    };
     require(off.machine().lcd_display_enabled() && !m.lcd_display_enabled() &&
                 off.machine().unknown_mmio().empty() && off.machine().cpu.exceptions == 0 &&
-                off.machine().cpu.illegal == 0 && std::ranges::equal(image, off.machine().flash_image()),
+                off.machine().cpu.illegal == 0 && preserves_firmware_and_storage(off.machine()),
             "Original AC/ON resumes independent OFF snapshot");
     press("AC/ON");
     require(m.cpu.cycles == 310'000'000 && m.lcd_display_enabled() &&
@@ -393,7 +451,7 @@ void probe(const char* path, const char* name, std::string_view digest,
             "Original AC/ON resumes RUN-MAT with calculation history");
     require(m.cpu.exceptions == 0 && m.cpu.illegal == 0 && m.unknown_mmio().empty(),
             "Original native session without CPU errors or unknown MMIO");
-    require(std::ranges::equal(image, m.flash_image()), "Original flash unchanged");
+    require(preserves_firmware_and_storage(m), "OFF/ON preserves firmware and storage outside main-memory backup");
     std::cout << name << " reset -> MAIN MENU -> RUN-MAT -> OFF/ON, pc=0x" << std::hex
               << m.cpu.pc << std::dec << " cycles=" << m.cpu.cycles << " writes=" << m.lcd_writes
               << " irq=" << m.cpu.interrupts << " verified 5, 42, 4 and retained history\n";

@@ -459,6 +459,11 @@ void StoragePanel::set_import_allowed(bool allowed) {
     update_controls();
 }
 
+void StoragePanel::set_optimization_allowed(bool allowed) {
+    optimization_allowed_ = allowed;
+    update_controls();
+}
+
 void StoragePanel::invalidate() {
     if (busy())
         return;
@@ -515,7 +520,7 @@ void StoragePanel::update_controls() {
     const bool editable = available && catalog_valid_ && import_allowed_;
     manage_->setEnabled(editable);
     mkdir_->setEnabled(editable);
-    optimize_->setEnabled(editable);
+    optimize_->setEnabled(editable && optimization_allowed_);
     delete_->setEnabled(editable && storage_delete_selection(*tree_, entries_).has_value());
     rename_->setEnabled(editable && storage_rename_selection(*tree_, entries_).has_value());
 }

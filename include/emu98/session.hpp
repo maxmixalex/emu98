@@ -50,14 +50,14 @@ class Session {
     std::string baseline_digest() const;
     RomIdentity baseline_identity() const;
 
-    // Native Protocol 7 on an exact running-state fork; validate persistence on
+    // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.
     // Known firmware, idle compatibility NOR and detached USB. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths);
-    // Read-only native Protocol 7 on a disposable virtual copy.
+    // Read-only native storage access on a disposable virtual copy.
     StorageCatalog storage_catalog() const;
     std::vector<u8> export_storage(const std::string& guest_path) const;
     // One disposable native transaction, with all results returned only after verification.

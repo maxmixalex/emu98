@@ -15,6 +15,32 @@ constexpr std::string_view os_digest =
 constexpr std::string_view legacy_os_digest =
     "36455f06a633bcc5eb87ffcc6c25971e811e05b0ae7a92f1b5bac8b53efaacee";
 constexpr std::size_t os_bytes = 0x240000;
+constexpr Sh3Firmware sh3_firmware[] = {
+    {fx_sh3_boot.id,
+     "89ff8789e752d3343e67484ed069efe6eace9f3c7ee02c00b8429700deeafb88",
+     "45d83718d835814177a109933987233527b45e951a549b7dc4c8a1a6e02522af", "02.00", 0x8003b414},
+    {fx_sh3_gii_boot.id,
+     "f367cb6396d9cca03c4bdaa74f92234f26ac5c4018ce48bcd626e8fb74e3d41c",
+     "3966014a22fa8629e3b0d036cf8d6e6cdb34cfe256ce30652e4b0b80a4758112", "02.00", 0x8003de2c},
+    {fx_sh3_slim_boot.id,
+     "246e7b6c17da4a93be6b70212203082ee367af82375d5bc62f2ce78af1cf4550",
+     "985acbba2cce9e1b3b94e6df0e5c03a11a4d0be0186c8427b6460c245f8cd86d", "02.00", 0x800499dc},
+    {fx_sh3_boot.id,
+     "89ff8789e752d3343e67484ed069efe6eace9f3c7ee02c00b8429700deeafb88",
+     "abbde966111dc73f15d036464300598ce78c296588ae8a1c3c0d08c879305646", "02.01", 0x8003bdb4},
+    {fx_sh3_boot.id,
+     "5030895dfaf543b5a842f3c7c79f0dcbc08ef1f9910f2b18a62d3c8f9ddb986f",
+     "7922ce58b188a77c391e471024d6fc6867745781be6496cfa9ce62de1b0c70b7", "02.01", 0x8003bd5c},
+    {fx_sh3_gii_boot.id,
+     "f367cb6396d9cca03c4bdaa74f92234f26ac5c4018ce48bcd626e8fb74e3d41c",
+     "ad2856f0bc9b1707e50962957b111d67a157914279b09b17a82ca8b589e4f60b", "02.01", 0x8003e8e8},
+    {fx_sh3_gii_boot.id,
+     "f367cb6396d9cca03c4bdaa74f92234f26ac5c4018ce48bcd626e8fb74e3d41c",
+     "62aab32111efdbebaccda6ce5437296e4337615fef1653863d4c7dfa65a05128", "02.04", 0x8003edd4},
+    {fx_sh3_gii_boot.id,
+     "f06a09f8e235b88f956cbd768715dae65f3170be80ab6144dc2d5ae790faf433",
+     "a2d016144792cb85ddef58713bafde07aa53b1a44f698737f95d9420b950d286", "02.08", 0x8003edd4},
+};
 // Native information records contain an 8-byte Gy identifier, four zero
 // bytes, then the vendor/processor string. A standalone string inside an
 // application or a user's storage is not model metadata. Ambiguous records
@@ -130,6 +156,12 @@ BoardVariant identify_board(std::span<const u8> image) noexcept {
         return BoardVariant::graph75e;
     return BoardVariant::generic_gii;
 }
+const Sh3Firmware* qualified_sh3_firmware(const RomIdentity& identity) noexcept {
+    for (const auto& item : sh3_firmware)
+        if (identity.boot_sha256 == item.boot_sha256 && identity.os_sha256 == item.os_sha256)
+            return &item;
+    return nullptr;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
     for (const auto& profile : profiles) {
         if (!matches_profile(image, profile))
@@ -162,6 +194,10 @@ RomIdentity identify_rom(std::span<const u8> image) {
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)
             result.os_version = "02.02.0201";
+        if (const auto* verified = qualified_sh3_firmware(result)) {
+            result.profile_id = verified->profile_id;
+            result.os_version = verified->os_version;
+        }
         return result;
     }
     throw Fault("No supported machine profile matches the flash size and signature");

@@ -11,6 +11,11 @@ void Machine::set_sr(u32 value) {
     sh4_set_sr(cpu, value);
 }
 void Machine::record_mmu_fault(const MmuFault& fault) {
+    if (profile.architecture == CpuArchitecture::sh3) {
+        regs_[0xfffffffc] = fault.va;
+        regs_[0xfffffff0] = (reg(0xfffffff0) & 255u) | (fault.va & 0xfffffc00u);
+        return;
+    }
     write(0xff00000c, 4, fault.va);
     write(0xff000000, 4, (reg(0xff000000) & 0xff) | (fault.va & 0xfffffc00));
 }

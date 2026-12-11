@@ -69,8 +69,13 @@ BfileAbi inspect_bfile_abi(std::span<const u8> image) {
 
 u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args) {
     // Only a newly booted, disposable, known-firmware staging machine.
-    if (args.size() > 4 || !storage_transfer_idle() || (cpu.sr & RB) || mmu_.enabled() ||
-        !(cpu.sr & MD))
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    const bool translation = mmu_.enabled();
+    // SH3 can retain AT after returning from an Add-in. The native idle
+    // dispatcher and argument/stack memory use privileged direct segments.
+    // Do not change the guest's translation state to invoke Bfile.
+    if (args.size() > 4 || !(storage_transfer_idle() || sh3_storage_idle()) || (cpu.sr & RB) ||
+        (!sh3 && translation) || !(cpu.sr & MD))
         throw Fault("native Bfile requires the expected main idle context");
     // Execute the actual OS dispatcher with r0 as the syscall number.
     CpuState saved = cpu;
@@ -101,7 +106,8 @@ u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> 
     for (auto address : bp)
         add_breakpoint(address);
     dirty_ = true;
-    if (after.illegal != saved.illegal || after.exceptions != saved.exceptions || mmu_.enabled())
+    if (after.illegal != saved.illegal || after.exceptions != saved.exceptions ||
+        mmu_.enabled() != translation)
         throw Fault("native Bfile call escaped expected context");
     return result;
 }

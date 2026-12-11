@@ -210,3 +210,8 @@ and FIFO rejection, model detection conflicts, and snapshot isolation.
 Full USB and SD data paths, persistent storage, other OS builds, additional
 applications/Add-ins, cycle-accurate clocks and Qt desktop admission remain
 unqualified. The source archive contains no original firmware binaries.
+
+The historical storage and Add-in restrictions above are superseded by the
+[SH3 development checkpoint](sh3-parity-checkpoint.md) for the eight qualified
+stock boot/OS pairs. The original complete-flash equality assertion was also
+replaced: native OFF legitimately writes its main-memory backup sector.

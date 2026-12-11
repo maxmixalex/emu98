@@ -39,6 +39,7 @@ class StoragePanel final : public QWidget {
     void set_loaded(bool loaded);
     void set_available(bool available);
     void set_import_allowed(bool allowed);
+    void set_optimization_allowed(bool allowed);
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
 
@@ -67,6 +68,7 @@ class StoragePanel final : public QWidget {
     int size_style_ = 0, filename_encoding_ = 0;
     void update_capacity();
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
+    bool optimization_allowed_ = true;
     bool busy() const;
     void update_controls();
     void export_selected();

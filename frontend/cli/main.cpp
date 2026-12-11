@@ -720,7 +720,7 @@ int main(int argc, char** argv) {
                    "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
         }
-        std::string rom = argv[1], script, frame, sd_path, model(gii_sh4a.id);
+        std::string rom = argv[1], script, frame, sd_path, model;
         bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
         bool sd_file = false;
         std::vector<StorageFile> imports;
@@ -783,10 +783,9 @@ int main(int argc, char** argv) {
                     throw Fault("unknown option: " + a);
             }
         }
-        const auto& profile = find_profile(model);
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
-        const auto baseline = load(rom, profile.flash_bytes);
+        const auto baseline = load(rom, gii_sh4a.flash_bytes);
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");
@@ -794,14 +793,24 @@ int main(int argc, char** argv) {
             throw Fault("--import-bfile requires offline --import, not agent or recovery mode");
         if (!imports.empty()) {
             const auto limit = large_addin ? 768 * 1024 : 128 * 1024;
-            image = bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
-                                                       limit)
-                          : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
+            if (has_sh3_boot_layout(image)) {
+                if (large_addin)
+                    throw Fault("Large SH3 add-in staging is not qualified");
+                Session staging(Machine::open_image(image, strict, nor, model));
+                staging.run(25'000'000);
+                staging.import_storage(imports);
+                const auto staged = staging.machine().flash_image();
+                image.assign(staged.begin(), staged.end());
+            } else {
+                image = bfile ? Machine::stage_files_bfile(image, imports, nor.value_or(NorProfile{}),
+                                                           limit)
+                              : Machine::stage_files(image, imports, nor.value_or(NorProfile{}), limit);
+            }
         }
         if (int(sd_empty) + int(sd_new) + int(sd_create_mib != 0) + int(!sd_path.empty()) > 1)
             throw Fault("choose SD image or no card");
         auto m = recovery ? Machine::open_recovery(image, strict, nor.value_or(NorProfile{}))
-                          : std::make_unique<Machine>(image, strict, nor, profile.id);
+                          : Machine::open_image(image, strict, nor, model);
         if (sd_empty)
             m->attach_sd({});
         else if (sd_new)

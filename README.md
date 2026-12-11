@@ -38,11 +38,13 @@ See [Desktop Workbench](docs/desktop-workbench.md) for the grouped keypad, indep
 `emu98-cli --profiles` enumerates available hardware profiles. `emu98-cli --identify ROM`
 reports the candidate profile, SHA-256 and whether the image exactly matches the historical
 verified reference. `--model ID` selects the canonical profile; unsupported IDs are rejected.
-SH7305 remains the qualified desktop profile. The experimental
-[SH3 CLI profiles](docs/sh3-boot-research.md) now boot original fx-9860G, fx-9860G Slim
-and fx-9860GII SH3 2.00 firmware to MAIN MENU and RUN-MAT, with verified native
-addition, multiplication, division and OFF/ON. USB remains disconnected-only,
-SH3 storage persistence and desktop admission are unqualified; GIII is unsupported.
+SH7305 remains the qualified desktop profile. The experimental SH3 profiles now
+support eight tested stock boot/OS pairs, including fx-9860G, AU, Slim and SH3 GII.
+[The SH3 development checkpoint](docs/sh3-parity-checkpoint.md) describes native
+storage transactions and cold persistence, original G1A loading, MMU snapshots,
+and the validated native applications. Qt integration is not yet qualified;
+connected USB, SD, serial and optimization remain unavailable on SH3. GIII is
+unsupported. This checkpoint is not a SH3 feature-parity release.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple

@@ -64,6 +64,20 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         adc_mode_ = true; // no legacy SH7305 synthetic ADC interrupt on SH3
     }
 }
+std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
+                                             std::optional<NorProfile> nor,
+                                             std::string_view profile_id) {
+    const auto identity = identify_rom(image);
+    if (profile_id.empty()) {
+        if (has_sh3_boot_layout(image) && !qualified_sh3_firmware(identity))
+            throw Fault("Unverified SH3 board: specify --model explicitly");
+        profile_id = identity.profile_id;
+    }
+    const auto& selected = find_profile(profile_id);
+    if (selected.architecture == CpuArchitecture::sh3 && !nor)
+        nor.emplace();
+    return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
+}
 std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool strict,
                                                 NorProfile nor) {
     if (!matches_reference_bootcode(image))
@@ -129,11 +143,19 @@ u32 Machine::reg(u32 a, u32 fallback) const {
 u32 Machine::translate(u32 a, bool write) {
     if (!mmu_.translates(a))
         return a;
+    if (profile.architecture == CpuArchitecture::sh3)
+        return sh3_translate(a, write);
     return mmu_.translate(a, write, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
 }
 void Machine::load_tlb() {
-    if (profile.architecture == CpuArchitecture::sh3)
-        throw Fault("SH3 LDTLB is not implemented");
+    if (profile.architecture == CpuArchitecture::sh3) {
+        const auto control = reg(0xffffffe0), pteh = reg(0xfffffff0), ptel = reg(0xfffffff4);
+        const u32 set = ((pteh >> 12) ^ ((control & 2u) ? pteh : 0u)) & 31u;
+        const u32 offset = (set << 12) | (((control >> 4) & 3u) << 8);
+        regs_[0xf2000000 | offset] = (pteh & 0xfffe0cffu) | (ptel & 0x100u);
+        regs_[0xf3000000 | offset] = ptel & 0x1ffffc7eu;
+        return;
+    }
     mmu_.load_entry(reg(0xff000010), reg(0xff000000), reg(0xff000004), reg(0xff000034));
 }
 u32 Machine::peek(u32 a, unsigned n) const {
@@ -225,10 +247,28 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
             nor_ = Nor::program;
         else if (off == 0xaaa && cmd == 0x80)
             nor_ = Nor::erase1;
+        else if (off == 0xaaa && n == 2 && v == 0x20)
+            nor_ = Nor::bypass;
         else if (cmd == 0x25) {
             buffer_.clear();
             nor_ = Nor::buffer_count;
         } else
+            nor_ = Nor::idle;
+        break;
+    case Nor::bypass:
+        if (n == 2 && v == 0xa0)
+            nor_ = Nor::bypass_program;
+        else if (n == 2 && v == 0x90)
+            nor_ = Nor::bypass_exit;
+        else if (n == 2 && v == 0xf0)
+            nor_ = Nor::idle;
+        break;
+    case Nor::bypass_program:
+        flash_program(a, n, v);
+        nor_ = Nor::bypass;
+        break;
+    case Nor::bypass_exit:
+        if (n == 2 && v == 0)
             nor_ = Nor::idle;
         break;
     case Nor::program:
@@ -592,6 +632,13 @@ u8 Machine::exam_led_level() const noexcept {
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     auto a = mmio_alias(raw);
     dirty_ = true;
+    // Shared interpreter writes these architectural exception registers.
+    if (profile.architecture == CpuArchitecture::sh3 && n == 4) {
+        if (a == 0xff000020)
+            a = 0xffffffd0;
+        else if (a == 0xff000024)
+            a = 0xffffffd4;
+    }
     if (profile.architecture == CpuArchitecture::sh3) {
         if (a >= 0xfffffec0 && a <= 0xfffffede)
             a = 0xa413fec0 + (a - 0xfffffec0);
@@ -910,6 +957,21 @@ bool Machine::storage_transfer_idle() const noexcept {
            key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
            !erase_reads_;
+}
+bool Machine::sh3_storage_idle() const {
+    if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
+        has_breakpoint_ || !cpu.sleeping || !lcd_display_enabled() || tap_active_ ||
+        !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
+        std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) ||
+        serial_attached() || (sd_ && (sd_->present() || sd_->busy())) || usb_ ||
+        (cpu.exceptions && cpu.last_exception != 0x40u && cpu.last_exception != 0x60u &&
+         cpu.last_exception != 0x80u) || cpu.illegal || !unknown_.empty())
+        return false;
+    const auto state = timed_nor_->status(cpu.cycles);
+    if (!timed_nor_->array_idle() || state.rejected)
+        return false;
+    const auto* verified = qualified_sh3_firmware(identify_rom(flash_image()));
+    return verified && verified->profile_id == profile.id && verified->idle_pc == cpu.pc;
 }
 void Machine::enable_usb() {
     if (profile.architecture == CpuArchitecture::sh3)

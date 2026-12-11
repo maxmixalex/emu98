@@ -159,7 +159,7 @@ class WaitCursor {
 
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
-    return std::make_unique<Machine>(image);
+    return Machine::open_image(image);
 }
 
 class Screen final : public QWidget {
@@ -367,7 +367,11 @@ void CalculatorWindow::select_skin(const QString& path) {
     const auto skin = load_skin(path);
     const auto observed = observation();
     const auto profile = observed.profile.id;
-    if (skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
+    // Bundled appearances use the shared logical key names. The machine,
+    // not the faceplate, maps them to its physical matrix (including Slim).
+    const bool builtin = path.startsWith(QStringLiteral(":/emu98/skins/")) ||
+                         path.startsWith(QStringLiteral("builtin:variant/"));
+    if (!builtin && skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
         throw Fault(ui("Skin does not match the machine profile").toStdString());
     // Resolve and validate before disturbing the existing keypad or inputs.
     release_inputs();
@@ -1034,7 +1038,8 @@ void CalculatorWindow::update_actions() {
         action->setEnabled(loaded);
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
-    const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
+    const bool card_available = loaded && !sh3 && !linked && !import_future_ && !storage_dialog_active_;
     for (auto* action :
          {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);
@@ -1046,10 +1051,11 @@ void CalculatorWindow::update_actions() {
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
-    serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
+    serial_connect_action_->setEnabled(loaded && !sh3 && !linked && !import_future_ &&
                                        !storage_dialog_active_);
     serial_disconnect_action_->setEnabled(linked);
     storage_panel_->set_import_allowed(!linked);
+    storage_panel_->set_optimization_allowed(!sh3);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
     update_gif_action();
@@ -1065,7 +1071,8 @@ void CalculatorWindow::update_actions() {
     setWindowTitle(loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98"));
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
-    profile_status_->setText(loaded ? QStringLiteral("GII (SH4A)") : QString{});
+    profile_status_->setText(loaded ? (sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
+                                    : QString{});
     profile_status_->setToolTip(
         loaded ? ui("Machine profile (candidate, not a verified retail model)") +
                      QStringLiteral("\n") + QString::fromStdString(std::string(observed.profile.id))
@@ -1103,7 +1110,8 @@ RuntimeObservation CalculatorWindow::observation() const {
 void CalculatorWindow::choose_serial_peer() {
     const auto eligible = [this](CalculatorWindow* peer) {
         return peer && peer != this && peer->isVisible() && !peer->serial_connected() &&
-               !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded;
+               !peer->import_future_ && !peer->storage_dialog_active_ && peer->observation().loaded &&
+               peer->observation().profile.architecture == CpuArchitecture::sh4a;
     };
     const auto identity = [](const CalculatorWindow& peer) {
         return QStringLiteral("%1 [%2]").arg(peer.windowTitle()).arg(peer.serial_window_id_);
@@ -2551,7 +2559,8 @@ void CalculatorWindow::new_window(bool duplicate) {
         std::unique_ptr<Machine> image;
         if (duplicate)
             image = runtime_.call([](Session& session) {
-                return std::make_unique<Machine>(session.machine().flash_image());
+                return Machine::open_image(session.machine().flash_image(), false, std::nullopt,
+                                           session.machine().profile.id);
             });
         auto* window =
             new CalculatorWindow(std::move(image), duplicate ? source_ + ui(" (copy)") : QString{});

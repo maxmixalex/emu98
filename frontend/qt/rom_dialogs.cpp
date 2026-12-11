@@ -319,7 +319,7 @@ std::optional<RomSelection> open_rom_file(QWidget* parent) {
     try {
         auto capture =
             decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));
-        auto machine = std::make_unique<Machine>(capture.image);
+        auto machine = Machine::open_image(capture.image);
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {
             const auto output = QFileDialog::getSaveFileName(
@@ -393,7 +393,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         form->addRow(title, value);
     };
     field(ui("ROM file"), QFileInfo(path).fileName(), "rom-filename");
-    field(ui("Machine profile"), ui("fx-9860GII family"), "rom-profile");
+    field(ui("Machine profile"), from_view(identity.profile_id), "rom-profile");
     field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
     const auto id =
         identity.os_hardware_id.empty() ? identity.boot_hardware_id : identity.os_hardware_id;

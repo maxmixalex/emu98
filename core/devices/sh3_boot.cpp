@@ -162,14 +162,71 @@ bool boot_latch(u32 address, unsigned width) {
     return (width == 2 && address >= 0xa4000100 && address <= 0xa400011a && !(address & 1u)) ||
            (width == 1 && address >= 0xa4000120 && address <= 0xa400013a && !(address & 1u));
 }
-// The boot code sweeps invalid tags before enabling caches or translation.
-// Cache/TLB contents cannot become valid in this reset-only model.
+// Cache tags are invalidated by the reset sweep. No data cache is modeled.
+// The SH3 TLB arrays are handled independently below.
 bool reset_tag_array(u32 address, unsigned width) {
     return width == 4 && !(address & 3u) &&
-           ((address >= 0xf0000000 && address < 0xf1000000) ||
-            (address >= 0xf2000000 && address < 0xf3000000));
+           address >= 0xf0000000 && address < 0xf1000000;
 }
 } // namespace
+// SH7705 manual chapter 3: four ways, 32 sets, 1/4 KiB pages. The
+// canonical array addresses store the physical set, not the ASID-XOR alias.
+// Keeping them in the existing register map preserves independent snapshots.
+u32 Machine::sh3_tlb_array_address(u32 address) const {
+    const auto set = ((address >> 12) ^ ((reg(0xffffffe0) & 2u) ? reg(0xfffffff0) : 0u)) & 31u;
+    return (address & 0xff000300u) | (set << 12);
+}
+void Machine::sh3_mmu_control(u32 value) {
+    if (value & 4u)
+        for (auto& [address, data] : regs_)
+            if ((address & 0xff000000u) == 0xf2000000u)
+                data &= ~0x100u;
+    regs_[0xffffffe0] = value & 0x133u;
+    // Share only the hot-path enable flag; SH4A UTLB entries remain untouched.
+    mmu_.write_control(value & 1u);
+}
+u32 Machine::sh3_translate(u32 address, bool write) {
+    const auto control = reg(0xffffffe0), asid = reg(0xfffffff0) & 255u;
+    const bool privileged = (cpu.sr & MD) != 0;
+    const u32 set = ((address >> 12) ^ ((control & 2u) ? asid : 0u)) & 31u;
+    const u32 index = set << 12;
+    unsigned match = 4, invalid = 4;
+    u32 data = 0, mask = 0;
+    for (unsigned way = 0; way < 4; ++way) {
+        const auto offset = index | (way << 8);
+        const auto tag = reg(0xf2000000 | offset);
+        const auto entry = reg(0xf3000000 | offset);
+        if (!(tag & 0x100u)) {
+            if (invalid == 4)
+                invalid = way;
+            continue;
+        }
+        const u32 page_mask = (entry & 0x10u) ? 0xfffu : 0x3ffu;
+        if (((tag ^ address) & 0xfffe0c00u & ~page_mask) ||
+            (!(entry & 2u) && !(privileged && (control & 0x100u)) && (tag & 255u) != asid))
+            continue;
+        if (match != 4)
+            throw MmuFault{address, 0x140, 0x100};
+        match = way;
+        data = entry;
+        mask = page_mask;
+    }
+    const auto select_way = [&](unsigned way) { regs_[0xffffffe0] = (control & ~0x30u) | (way << 4); };
+    if (match == 4) {
+        select_way(invalid < 4 ? invalid : (((control >> 4) + 1u) & 3u));
+        throw MmuFault{address, write ? 0x60u : 0x40u, 0x400};
+    }
+    const auto protection = (data >> 5) & 3u;
+    if ((!privileged && protection < 2) || (write && !(protection & 1u))) {
+        select_way(match);
+        throw MmuFault{address, write ? 0xc0u : 0xa0u, 0x100};
+    }
+    if (write && !(data & 4u)) {
+        select_way(match);
+        throw MmuFault{address, 0x80, 0x100};
+    }
+    return 0xa0000000u | (data & 0x1ffffc00u & ~mask) | (address & mask);
+}
 // In the reset stage the original Bootcode polls the WDT in interval mode
 // to wait for the clock to settle. Keep the counter in the snapshot's timer
 // slot (the SH7305 ADC use of that slot is disabled for SH3). Timing uses the
@@ -284,8 +341,14 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
         update_sh3_wdt();
         return reg(address);
     }
+    if (width == 4 && !(address & 3u) && address >= 0xf2000000 && address < 0xf4000000) {
+        const auto canonical = sh3_tlb_array_address(address);
+        if (address >= 0xf3000000)
+            return reg(canonical) | (reg(canonical - 0x1000000) & 0x100u);
+        return reg(canonical);
+    }
     if (reset_tag_array(address, width))
-        return 0; // all tags invalid; no cache or TLB is populated
+        return 0; // cache not modeled
     if (boot_latch(address, width))
         return reg(address);
     return std::nullopt;
@@ -409,10 +472,17 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         }
         return true;
     }
+    if (width == 4 && !(address & 3u) && address >= 0xf2000000 && address < 0xf4000000) {
+        const auto canonical = sh3_tlb_array_address(address);
+        if (address >= 0xf3000000)
+            regs_[canonical] = value & 0x1ffffc7eu;
+        else
+            regs_[canonical] = value & 0xfffe0dffu;
+        return true;
+    }
     if (reset_tag_array(address, width)) {
-        const u32 valid = address < 0xf1000000 ? 3u : 0x100u;
-        if (value & valid)
-            throw Fault("SH3 valid cache/TLB tags are not implemented");
+        if (value & 3u)
+            throw Fault("SH3 valid cache tags are not implemented");
         return true;
     }
     if (!boot_latch(address, width))
@@ -421,10 +491,13 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         value = ((width == 2 ? value >> 8 : value) & reg(address)) |
                 (address == 0xa4000004 ? reg(address) & 0xc0u : 0u);
     if (address == 0xffffffe0) {
-        if (value & 1u)
-            throw Fault("SH3 address translation is not implemented");
-        value &= ~4u; // TI invalidates all entries and self-clears
+        sh3_mmu_control(value);
+        return true;
     }
+    if (address == 0xfffffff0)
+        value &= 0xfffffcffu;
+    if (address == 0xfffffff4)
+        value &= 0x1ffffd7eu;
     regs_[address] = value;
     return true;
 }

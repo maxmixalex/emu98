@@ -58,6 +58,11 @@ class Machine final {
     }
     void enable_usb();
     bool storage_transfer_idle() const noexcept;
+    bool sh3_storage_idle() const;
+    static std::unique_ptr<Machine> open_image(std::span<const u8> image,
+                                               bool strict_mmio = false,
+                                               std::optional<NorProfile> nor = std::nullopt,
+                                               std::string_view profile_id = {});
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
         return serial_->connected();
@@ -135,6 +140,7 @@ class Machine final {
   private:
     friend class SnapshotCodec;
     friend class Session;
+    friend class Sh3Storage;
     friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
@@ -199,7 +205,10 @@ class Machine final {
         erase3,
         buffer_count,
         buffer_data,
-        buffer_confirm
+        buffer_confirm,
+        bypass,
+        bypass_program,
+        bypass_exit
     };
     Nor nor_ = Nor::idle;
     unsigned erase_reads_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
@@ -236,6 +245,9 @@ class Machine final {
     void drive_keys();
     u64 rtc_period() const;
     void load_tlb();
+    u32 sh3_translate(u32, bool);
+    u32 sh3_tlb_array_address(u32) const;
+    void sh3_mmu_control(u32);
     u32 call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args);
     u32 translate(u32, bool);
     u16 fetch(u32);

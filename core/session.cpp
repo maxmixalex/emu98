@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "native_storage.hpp"
+#include "sh3_storage.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -175,6 +176,11 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
+    if (source.profile.architecture == CpuArchitecture::sh3) {
+        if (!source.sh3_storage_idle())
+            throw Fault("Native SH3 write requires a qualified, idle calculator and detached media");
+        return SnapshotCodec::load_with_card(save_snapshot(), baseline_, nullptr);
+    }
     if (source.serial_attached() || (source.sd() && source.sd()->busy()) || source.nor_status() ||
         !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
         throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
@@ -188,8 +194,73 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     return fork;
 }
 
+namespace {
+using FileContents = std::map<std::string, std::vector<u8>>;
+std::string guest_path(const UsbEntry& entry) {
+    return entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+}
+std::map<std::pair<std::string, std::string>, u32> storage_index(const std::vector<UsbEntry>& entries) {
+    std::map<std::pair<std::string, std::string>, u32> index;
+    for (const auto& entry : entries)
+        if (!index.emplace(std::pair{entry.directory, entry.name}, entry.size).second)
+            throw Fault("Duplicate native catalog entry");
+    return index;
+}
+FileContents sh3_file_contents(Sh3Storage& host) {
+    FileContents result;
+    std::size_t total = 0;
+    for (const auto& entry : host.list()) {
+        if (entry.name.empty())
+            continue;
+        if (entry.size > Session::export_byte_limit - total)
+            throw Fault("SH3 storage catalog exceeds transaction limit");
+        auto data = host.get(guest_path(entry));
+        if (data.size() != entry.size || !result.emplace(guest_path(entry), std::move(data)).second)
+            throw Fault("Invalid native SH3 file data");
+        total += entry.size;
+    }
+    return result;
+}
+void verify_sh3_write(Machine& writer, const Machine& source, const FileContents& expected,
+                      const std::vector<UsbEntry>& expected_entries) {
+    if (!writer.sh3_storage_idle() ||
+        !std::equal(source.flash_image().begin(), source.flash_image().begin() + 0x270000,
+                    writer.flash_image().begin()))
+        throw Fault("SH3 write changed boot/OS or left unsafe guest state");
+    auto reader = open_sh3_storage_reader(writer);
+    const auto booted = sha256(reader->flash_image());
+    Sh3Storage check(*reader);
+    if (storage_index(check.list()) != storage_index(expected_entries) ||
+        sh3_file_contents(check) != expected)
+        throw Fault("SH3 write did not survive independent cold boot");
+    check.close();
+    if (sha256(reader->flash_image()) != booted)
+        throw Fault("SH3 readback modified native flash");
+}
+} // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {
     detail::validate_storage_import(files, directory, 128 * 1024);
+    if (machine().profile.architecture == CpuArchitecture::sh3) {
+        auto writer = storage_write_fork();
+        Sh3Storage host(*writer);
+        auto expected = sh3_file_contents(host);
+        auto entries = host.list();
+        const std::string dir(directory);
+        if (!dir.empty() && !storage_index(entries).contains({dir, {}}))
+            throw Fault("SH3 import destination not found");
+        for (const auto& file : files) {
+            const auto name = detail::uppercase_storage_name(file.name);
+            const auto path = dir.empty() ? name : dir + "/" + name;
+            if (!expected.emplace(path, file.data).second || file.data.size() > host.free_bytes())
+                throw Fault("SH3 destination exists or not enough free space");
+            host.put(path, file.data);
+            entries.push_back({dir, name, u32(file.data.size())});
+        }
+        host.close();
+        verify_sh3_write(*writer, machine(), expected, entries);
+        machine_ = std::move(writer);
+        return;
+    }
     auto writer = detail::open_live_storage(storage_write_fork());
     detail::import_native_storage(writer, files, directory);
     if (writer.copy->sd_)
@@ -206,18 +277,14 @@ detail::NativeStorageTransaction storage_reader(const Machine& source) {
 }
 } // namespace
 
-StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
-    const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
-    if (edit == StorageEdit::optimize
-            ? !paths.empty()
-            : (paths.empty() || paths.size() > export_file_limit ||
-               (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
-        throw Fault("Invalid storage edit count");
-    const std::set<std::string_view> unique(paths.begin(), paths.end());
-    if (unique.size() != paths.size())
-        throw Fault("Duplicate storage edit path");
-    auto writer = detail::open_live_storage(storage_write_fork());
-    auto host = writer.copy->usb_host();
+namespace {
+using EditIndex = std::map<std::pair<std::string, std::string>, u32>;
+struct EditResult {
+    EditIndex expected;
+    std::vector<StorageFile> renamed;
+};
+template <class Host>
+EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string> paths) {
     using Catalog = std::map<std::pair<std::string, std::string>, u32>;
     const auto index = [](const std::vector<UsbEntry>& entries) {
         Catalog result;
@@ -260,7 +327,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
                     moves.emplace_back(entry.first, Path{to, entry.first.second});
             }
         }
-        if (moves.size() > export_file_limit)
+        if (moves.size() > Session::export_file_limit)
             throw Fault("Rename exceeds the 64-file transaction limit");
         const auto guest_path = [](const Path& path) {
             return path.first.empty() ? path.second : path.first + "/" + path.second;
@@ -274,7 +341,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
             (void)detail::split_storage_path(old_path);
             (void)detail::split_storage_path(new_path);
             const auto size = expected.at(from);
-            if (!size || size > 768 * 1024 || size > export_byte_limit - total)
+            if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
                 throw Fault("Unsupported file size in rename");
             auto data = host.get(old_path);
             if (data.size() != size)
@@ -309,7 +376,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         for (const auto& [path, size] : expected) {
             if (path.second.empty())
                 continue;
-            if (!size || size > 768 * 1024 || size > export_byte_limit - total)
+            if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
                 throw Fault("Cannot safely verify all storage files for optimization");
             const auto guest = path.first.empty() ? path.second : path.first + "/" + path.second;
             auto bytes = host.get(guest);
@@ -356,12 +423,52 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     }
     if (index(host.list()) != expected)
         throw Fault("Native storage edit changed unexpected catalog entries");
+    return {std::move(expected), std::move(renamed)};
+}
+} // namespace
+StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths) {
+    const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
+    if (edit == StorageEdit::optimize
+            ? !paths.empty()
+            : (paths.empty() || paths.size() > export_file_limit ||
+               (edit != StorageEdit::delete_files && paths.size() != (renaming ? 2u : 1u))))
+        throw Fault("Invalid storage edit count");
+    const std::set<std::string_view> unique(paths.begin(), paths.end());
+    if (unique.size() != paths.size())
+        throw Fault("Duplicate storage edit path");
+    if (machine().profile.architecture == CpuArchitecture::sh3) {
+        auto writer = storage_write_fork();
+        Sh3Storage host(*writer);
+        auto expected_bytes = sh3_file_contents(host);
+        const auto [expected, renamed] = edit_native(host, edit, paths);
+        // All unchanged source files must retain their original bytes. Renamed
+        // files have already been checked by the generic native copy routine.
+        for (auto it = expected_bytes.begin(); it != expected_bytes.end();) {
+            const auto slash = it->first.find('/');
+            const auto dir = slash == std::string::npos ? std::string{} : it->first.substr(0, slash);
+            const auto name = slash == std::string::npos ? it->first : it->first.substr(slash + 1);
+            if (!expected.contains({dir, name}))
+                it = expected_bytes.erase(it);
+            else
+                ++it;
+        }
+        for (const auto& file : renamed)
+            expected_bytes[file.name] = file.data;
+        StorageCatalog result{host.list(), host.free_bytes()};
+        host.close();
+        verify_sh3_write(*writer, machine(), expected_bytes, result.entries);
+        machine_ = std::move(writer);
+        return result;
+    }
+    auto writer = detail::open_live_storage(storage_write_fork());
+    auto host = writer.copy->usb_host();
+    auto [expected, renamed] = edit_native(host, edit, paths);
     detail::close_native_storage(writer, false);
     const auto staged = writer.copy->flash_image();
     auto reader = detail::open_native_storage(staged);
     auto verifier = reader.copy->usb_host();
     StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
-    if (index(catalog.entries) != expected)
+    if (storage_index(catalog.entries) != expected)
         throw Fault("Native storage edit catalog did not survive cold boot");
     for (const auto& file : renamed)
         if (verifier.get(file.name) != file.data)
@@ -374,6 +481,16 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog() const {
+    if (machine().profile.architecture == CpuArchitecture::sh3) {
+        auto reader = open_sh3_storage_reader(machine());
+        const auto booted = sha256(reader->flash_image());
+        Sh3Storage host(*reader);
+        StorageCatalog result{host.list(), host.free_bytes()};
+        host.close();
+        if (sha256(reader->flash_image()) != booted)
+            throw Fault("SH3 catalog unexpectedly modified flash");
+        return result;
+    }
     auto reader = storage_reader(machine());
     StorageCatalog catalog{reader.copy->usb_host().list(), reader.copy->usb_host().free_bytes()};
     detail::close_native_storage(reader, true);
@@ -385,15 +502,10 @@ std::vector<u8> Session::export_storage(const std::string& guest_path) const {
     return std::move(files.front().data);
 }
 
-std::vector<StorageFile>
-Session::export_storage_batch(std::span<const std::string> guest_paths) const {
-    if (guest_paths.empty() || guest_paths.size() > export_file_limit)
-        throw Fault("Storage export requires 1..64 files");
-    const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
-    if (unique.size() != guest_paths.size())
-        throw Fault("Duplicate guest export path");
-    auto reader = storage_reader(machine());
-    const auto entries = reader.copy->usb_host().list();
+namespace {
+template <class Host>
+std::vector<StorageFile> export_native(Host& host, std::span<const std::string> guest_paths) {
+    const auto entries = host.list();
     std::vector<StorageFile> result;
     result.reserve(guest_paths.size());
     std::size_t total = 0;
@@ -404,14 +516,37 @@ Session::export_storage_batch(std::span<const std::string> guest_paths) const {
         });
         if (entry == entries.end())
             throw Fault("Storage export target not found");
-        auto bytes = reader.copy->usb_host().get(path);
+        auto bytes = host.get(path);
         if (bytes.size() != entry->size)
             throw Fault("Storage export size mismatch");
-        if (bytes.size() > export_byte_limit - total)
+        if (bytes.size() > Session::export_byte_limit - total)
             throw Fault("Storage export exceeds 4 MiB aggregate limit");
         total += bytes.size();
         result.push_back({path, std::move(bytes)});
     }
+    return result;
+}
+} // namespace
+std::vector<StorageFile>
+Session::export_storage_batch(std::span<const std::string> guest_paths) const {
+    if (guest_paths.empty() || guest_paths.size() > export_file_limit)
+        throw Fault("Storage export requires 1..64 files");
+    const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
+    if (unique.size() != guest_paths.size())
+        throw Fault("Duplicate guest export path");
+    if (machine().profile.architecture == CpuArchitecture::sh3) {
+        auto reader = open_sh3_storage_reader(machine());
+        const auto booted = sha256(reader->flash_image());
+        Sh3Storage host(*reader);
+        auto result = export_native(host, guest_paths);
+        host.close();
+        if (sha256(reader->flash_image()) != booted)
+            throw Fault("SH3 export unexpectedly modified flash");
+        return result;
+    }
+    auto reader = storage_reader(machine());
+    auto host = reader.copy->usb_host();
+    auto result = export_native(host, guest_paths);
     detail::close_native_storage(reader, true);
     return result;
 }

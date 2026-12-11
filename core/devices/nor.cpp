@@ -180,7 +180,7 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
         bad("expected mapped aligned x16 command");
     if (op_)
         bad("command while busy");
-    if (phase_ != Phase::program && v == 0xf0) {
+    if (phase_ != Phase::program && phase_ != Phase::bypass_program && v == 0xf0) {
         phase_ = Phase::idle;
         mode_ = Mode::array;
         return;
@@ -197,7 +197,7 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
         if (now > never - delay)
             bad("deadline overflow");
         op_ = Op{erase, address, size, v, now + delay};
-        phase_ = Phase::idle;
+        phase_ = phase_ == Phase::bypass_program ? Phase::bypass : Phase::idle;
         toggle_ = false;
     };
     switch (phase_) {
@@ -220,12 +220,28 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
             phase_ = Phase::program;
         else if (v == 0x80)
             phase_ = Phase::erase1;
+        else if (v == 0x20)
+            phase_ = Phase::bypass;
         else if (v == 0x90 && profile_.identification) {
             mode_ = Mode::autoselect;
             phase_ = Phase::idle;
         } else
             bad("unsupported command or absent ID capture");
         return;
+    case Phase::bypass:
+        if (v == 0xa0)
+            phase_ = Phase::bypass_program;
+        else if (v == 0x90)
+            phase_ = Phase::bypass_exit;
+        else
+            bad("unsupported unlock bypass command");
+        return;
+    case Phase::bypass_exit:
+        if (v != 0)
+            bad("expected unlock bypass reset 00");
+        phase_ = Phase::idle;
+        return;
+    case Phase::bypass_program:
     case Phase::program:
         if (protected_at(sector(a).first))
             bad("protected sector program");

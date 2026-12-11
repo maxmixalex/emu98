@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "emu98/session.hpp"
 #include <algorithm>
 #include <iostream>
 #include <limits>
@@ -79,6 +80,27 @@ int main() {
                       fresh->cpu.pc == gii_sh4a.reset_pc && !fresh->nor_status()->busy,
                   "program power cut and fresh CPU");
         }
+        // Unlock bypass allows repeated x16 writes without a new AA/55 pair.
+        Session bypass(std::make_unique<Machine>(rom, false, profile));
+        auto& bm = bypass.machine();
+        loop(bm);
+        unlock(bm);
+        bm.write(0xa0000aaa, 2, 0x20);
+        bm.write(a, 2, 0xa0);
+        bm.write(a, 2, 0x00f0);
+        auto fork = bypass.fork();
+        fork.run(64);
+        check(fork.machine().peek(a, 2) == 0xf0 && bm.peek(a, 2) == 0xffff,
+              "Busy unlock bypass snapshot isolates data");
+        fork.machine().write(a + 2, 2, 0xa0);
+        fork.machine().write(a + 2, 2, 0x1234);
+        fork.run(64);
+        fork.machine().write(a, 2, 0x90);
+        fork.machine().write(a, 2, 0);
+        check(fork.machine().peek(a + 2, 2) == 0x1234, "Repeated bypass programming");
+        program(fork.machine(), a + 4, 0x55aa);
+        fork.run(64);
+        check(fork.machine().peek(a + 4, 2) == 0x55aa, "Normal program after bypass exit");
         // An erased OS signature must not prevent an in-memory power-cut restart.
         auto damaged = fixture();
         std::fill_n(damaged.begin() + 0x10000, 0x10000, u8{0});

@@ -92,4 +92,10 @@ struct RomIdentity {
 };
 // A size/signature match is only a candidate, not proof of model or OS compatibility.
 RomIdentity identify_rom(std::span<const std::uint8_t> image);
+// Validated stock SH3 boot/OS pairs; mutable storage is excluded.
+struct Sh3Firmware {
+    std::string_view profile_id, boot_sha256, os_sha256, os_version;
+    std::uint32_t idle_pc;
+};
+const Sh3Firmware* qualified_sh3_firmware(const RomIdentity& identity) noexcept;
 } // namespace emu98

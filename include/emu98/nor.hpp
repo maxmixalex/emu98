@@ -40,10 +40,16 @@ class TimedNor {
     void cut(std::span<std::uint8_t> flash, std::uint64_t now, CutOutcome outcome);
     std::uint64_t deadline() const;
     NorStatus status(std::uint64_t now) const;
+    bool array_idle() const noexcept {
+        return !op_ && phase_ == Phase::idle && mode_ == Mode::array;
+    }
 
   private:
     friend class SnapshotCodec;
-    enum class Phase : std::uint8_t { idle, unlock1, unlock2, program, erase1, erase2, erase3 };
+    enum class Phase : std::uint8_t {
+        idle, unlock1, unlock2, program, erase1, erase2, erase3,
+        bypass, bypass_program, bypass_exit
+    };
     enum class Mode : std::uint8_t { array, cfi, autoselect };
     struct Region {
         std::uint32_t start, end, size;

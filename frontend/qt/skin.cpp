@@ -907,6 +907,16 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
     const auto choose = [](const char* path, SkinMatchEvidence basis) {
         return SkinMatch{QString::fromLatin1(path), basis};
     };
+    if (const auto* sh3 = qualified_sh3_firmware(identity)) {
+        const auto basis = SkinMatchEvidence::firmware_family;
+        if (sh3->profile_id == fx_sh3_slim_boot.id)
+            return {variant_path("9860-slim"), basis};
+        if (sh3->profile_id == fx_sh3_gii_boot.id)
+            return {variant_path(french ? "graph75-sh3" : "gii-sh3"), basis};
+        return {variant_path(australian || identity.boot_sha256 ==
+                    "5030895dfaf543b5a842f3c7c79f0dcbc08ef1f9910f2b18a62d3c8f9ddb986f"
+                    ? "9860-au" : "9860"), basis};
+    }
     // Device-mode records, when present in immutable firmware, take precedence
     // over filename guesses. These still identify a family, not colour or SD.
     if (os == "Gy362006" || os == "Gy362007" || os == "Gy36200F") {
