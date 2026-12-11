@@ -2,6 +2,7 @@
 #include "emu98/machine.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace emu98::detail {
@@ -28,7 +29,16 @@ inline std::string uppercase_storage_name(std::string name) {
             c = char(c - 'a' + 'A');
     return name;
 }
-// Native file operations run on an isolated, known-firmware, timed-NOR clone.
+// Native file operations run on an isolated clone with native protocol validation.
+inline void storage_run(Machine& machine, u64 cycles, const std::function<bool()>& cancelled) {
+    while (cycles) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        const auto budget = std::min<u64>(cycles, 1'000'000);
+        machine.run(budget);
+        cycles -= budget;
+    }
+}
 struct NativeStorageTransaction {
     std::unique_ptr<Machine> copy;
     std::vector<u8> post_boot;
@@ -37,9 +47,12 @@ struct NativeStorageTransaction {
     bool sd_writable = false, sd_modified = false;
     u64 sd_writes = 0;
 };
-NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor = {});
-NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy);
-void close_native_storage(NativeStorageTransaction& transaction, bool read_only);
+NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor = {},
+                                             const std::function<bool()>& cancelled = {});
+NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
+                                           const std::function<bool()>& cancelled = {});
+void close_native_storage(NativeStorageTransaction& transaction, bool read_only,
+                          const std::function<bool()>& cancelled = {});
 void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
                              std::size_t max_g1a_size);
 void import_native_storage(NativeStorageTransaction& transaction,

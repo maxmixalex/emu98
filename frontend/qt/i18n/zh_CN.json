@@ -399,5 +399,7 @@
   "New hexadecimal value": "新的十六进制值",
   "&Debug": "调试(&D)",
   "Pause before editing registers": "请先暂停仿真再编辑寄存器",
-  "No instruction selected": "未选择指令"
+  "No instruction selected": "未选择指令",
+  "Preparing storage operation…": "正在准备存储操作…",
+  "Verifying storage after cold boot…": "正在校验冷启动后的存储…"
 }

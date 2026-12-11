@@ -15,10 +15,7 @@ void prepare_usb(Machine& machine) {
     // The native OS initializes its USB controller during boot. The controller
     // is present from reset, but no cable is attached until a transfer.
     if (!machine.cpu.cycles && !machine.usb() &&
-        matches_profile(machine.flash_image(), machine.profile) &&
-        (machine.profile.architecture == CpuArchitecture::sh3 ||
-         (machine.profile.architecture == CpuArchitecture::sh4a &&
-          identify_rom(machine.flash_image()).known_firmware())))
+        matches_profile(machine.flash_image(), machine.profile))
         machine.enable_usb();
 }
 } // namespace
@@ -229,7 +226,8 @@ FileContents sh3_file_contents(Sh3Storage& host) {
     return result;
 }
 void verify_sh3_write(Machine& writer, const Machine& source, const FileContents& expected,
-                      const std::vector<UsbEntry>& expected_entries) {
+                      const std::vector<UsbEntry>& expected_entries,
+                      const std::function<bool()>& cancelled = {}) {
     if (!writer.sh3_storage_idle() ||
         !std::equal(source.flash_image().begin(), source.flash_image().begin() + 0x270000,
                     writer.flash_image().begin()))
@@ -244,9 +242,10 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
           before->sectors_written() != after->sectors_written() ||
           before->media_digest() != after->media_digest())))
         throw Fault("Native SH3 internal storage transaction changed SD media");
-    auto reader = open_sh3_storage_reader(writer);
+    auto reader = open_sh3_storage_reader(writer, cancelled);
     const auto booted = sha256(reader->flash_image());
     Sh3Storage check(*reader);
+    check.set_cancel_check(cancelled);
     if (storage_index(check.list()) != storage_index(expected_entries) ||
         sh3_file_contents(check) != expected)
         throw Fault("SH3 write did not survive independent cold boot");
@@ -455,12 +454,18 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
 }
 } // namespace
 StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::string> paths,
-                                     const std::function<bool()>& cancelled) {
+                                     const std::function<bool()>& cancelled,
+                                     const std::function<void(StorageEditStage)>& observe) {
     const auto check_cancelled = [&] {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
     };
-    check_cancelled();
+    const auto stage = [&](StorageEditStage value) {
+        if (observe)
+            observe(value);
+        check_cancelled();
+    };
+    stage(StorageEditStage::preparing);
     const bool renaming = edit == StorageEdit::rename_file || edit == StorageEdit::rename_directory;
     if (edit == StorageEdit::optimize
             ? !paths.empty()
@@ -475,6 +480,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         Sh3Storage host(*writer);
         host.set_cancel_check(cancelled);
         auto expected_bytes = sh3_file_contents(host);
+        stage(StorageEditStage::editing);
         const auto [expected, renamed] = edit_native(host, edit, paths);
         // All unchanged source files must retain their original bytes. Renamed
         // files have already been checked by the generic native copy routine.
@@ -492,20 +498,23 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
             expected_bytes[file.name] = file.data;
         StorageCatalog result{host.list(), host.free_bytes()};
         host.close();
-        verify_sh3_write(*writer, machine(), expected_bytes, result.entries);
+        stage(StorageEditStage::verifying);
+        verify_sh3_write(*writer, machine(), expected_bytes, result.entries, cancelled);
         check_cancelled();
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
         machine_ = std::move(writer);
         return result;
     }
-    auto writer = detail::open_live_storage(storage_write_fork());
+    auto writer = detail::open_live_storage(storage_write_fork(), cancelled);
     auto host = writer.copy->usb_host();
     host.set_cancel_check(cancelled);
+    stage(StorageEditStage::editing);
     auto [expected, renamed] = edit_native(host, edit, paths);
-    detail::close_native_storage(writer, false);
+    detail::close_native_storage(writer, false, cancelled);
+    stage(StorageEditStage::verifying);
     const auto staged = writer.copy->flash_image();
-    auto reader = detail::open_native_storage(staged);
+    auto reader = detail::open_native_storage(staged, {}, cancelled);
     auto verifier = reader.copy->usb_host();
     verifier.set_cancel_check(cancelled);
     StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
@@ -514,7 +523,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     for (const auto& file : renamed)
         if (verifier.get(file.name) != file.data)
             throw Fault("Native storage edit cold readback mismatch");
-    detail::close_native_storage(reader, true);
+    detail::close_native_storage(reader, true, cancelled);
     check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;

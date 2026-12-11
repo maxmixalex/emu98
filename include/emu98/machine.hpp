@@ -11,6 +11,7 @@
 #include "emu98/usb.hpp"
 #include <array>
 #include <initializer_list>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <cstdint>
@@ -252,7 +253,8 @@ class Machine final {
     u32 sh3_translate(u32, bool);
     u32 sh3_tlb_array_address(u32) const;
     void sh3_mmu_control(u32);
-    u32 call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args);
+    u32 call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args,
+                        const std::function<bool()>& cancelled = {});
     u32 translate(u32, bool);
     u16 fetch(u32);
     u32 reg(u32 addr, u32 fallback = 0) const;

@@ -67,13 +67,14 @@ void verify_cold_boot(const Machine& machine, std::span<const u8> image) {
 }
 } // namespace
 
-std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source) {
+std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source,
+                                                 const std::function<bool()>& cancelled) {
     if (source.profile.architecture != CpuArchitecture::sh3 ||
         (source.nor_status() && source.nor_status()->busy))
         throw Fault("Native SH3 storage requires an SH3 machine with idle NOR");
     (void)inspect_bfile_abi(source.flash_image());
     auto copy = Machine::open_image(source.flash_image(), true, NorProfile{}, source.profile.id);
-    copy->run(25'000'000);
+    detail::storage_run(*copy, 25'000'000, cancelled);
     if (!copy->sh3_storage_idle())
         throw Fault("Native SH3 storage did not reach a verified idle context");
     verify_cold_boot(*copy, source.flash_image());
@@ -93,7 +94,7 @@ void Sh3Storage::allocate() {
 u32 Sh3Storage::call(u32 id, std::initializer_list<u32> args) {
     if (cancel_ && cancel_())
         throw Fault("Storage operation cancelled");
-    const auto result = machine_.call_storage_os(dispatcher, id, args);
+    const auto result = machine_.call_storage_os(dispatcher, id, args, cancel_);
     if (!machine_.unknown_mmio().empty() || machine_.nor_status()->busy ||
         machine_.nor_status()->rejected)
         throw Fault("Native SH3 storage encountered an unexpected hardware state");
@@ -267,7 +268,7 @@ void Sh3Storage::optimize_storage() {
     close();
     const auto tap = [&](const char* key, u64 budget) {
         machine_.key(key);
-        machine_.run(budget);
+        detail::storage_run(machine_, budget, cancel_);
     };
     const auto menu_header = [&] {
         const auto lcd = std::span<const u8>(machine_.visible_lcd());

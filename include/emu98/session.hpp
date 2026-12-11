@@ -16,6 +16,7 @@ enum class StorageEdit : u8 {
     rename_directory,
     optimize
 };
+enum class StorageEditStage : u8 { preparing, editing, verifying };
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.
 class Session {
@@ -53,12 +54,13 @@ class Session {
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.
-    // Known firmware, idle compatibility NOR and detached USB. Failure is atomic.
+    // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
-                                const std::function<bool()>& cancelled = {});
+                                const std::function<bool()>& cancelled = {},
+                                const std::function<void(StorageEditStage)>& observe = {});
     // Read-only native storage access on a disposable virtual copy.
     StorageCatalog storage_catalog() const;
     std::vector<u8> export_storage(const std::string& guest_path) const;

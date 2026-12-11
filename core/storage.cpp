@@ -26,41 +26,41 @@ void check_storage_machine(const Machine& copy) {
 } // namespace
 
 namespace detail {
-NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor) {
-    const auto identity = identify_rom(image);
-    if (!identity.known_firmware())
-        throw Fault("Native storage requires validated CASIOWIN 2.02 or 2.05 firmware");
+NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor,
+                                             const std::function<bool()>& cancelled) {
+    if (!matches_profile(image, gii_sh4a))
+        throw Fault("Native storage requires a structurally valid SH4A flash image");
     auto copy = std::make_unique<Machine>(image, false, std::move(nor));
     copy->enable_usb();
-    copy->run(25'000'000);
+    storage_run(*copy, 25'000'000, cancelled);
     check_storage_machine(*copy);
     const auto booted = copy->flash_image();
-    // Both verified versions may normalize storage metadata at cold boot. On 2.05
-    // the observed change after native deletion only clears bits in this sector.
+    // Native cold boot may normalize the storage metadata sector. Never allow
+    // changes outside it, regardless of the boot/OS fingerprints. The catalog
+    // and requested files are verified by the real native USB protocol.
     constexpr std::size_t metadata_begin = 0x270000, metadata_end = 0x280000;
     const bool unchanged = std::equal(image.begin(), image.end(), booted.begin());
     const bool metadata_only =
         std::equal(image.begin(), image.begin() + metadata_begin, booted.begin()) &&
-        std::equal(image.begin() + metadata_end, image.end(), booted.begin() + metadata_end) &&
-        (identity.os_version == "02.02.0201" ||
-         std::equal(image.begin() + metadata_begin, image.begin() + metadata_end,
-                    booted.begin() + metadata_begin,
-                    [](u8 before, u8 after) { return (before & after) == after; }));
+        std::equal(image.begin() + metadata_end, image.end(), booted.begin() + metadata_end);
     if (!unchanged && !metadata_only)
         throw Fault("Native storage changed unexpected flash during cold boot");
     std::vector<u8> post_boot(booted.begin(), booted.end());
     copy->usb_connect(true);
-    copy->run(20'000'000);
+    storage_run(*copy, 20'000'000, cancelled);
     copy->key("F1");
-    copy->run(12'000'000);
-    copy->usb_host().enumerate();
+    storage_run(*copy, 12'000'000, cancelled);
+    auto host = copy->usb_host();
+    host.set_cancel_check(cancelled);
+    host.enumerate();
     return {std::move(copy), std::move(post_boot), false, {}, false, false, 0};
 }
-NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
-    if (!identify_rom(copy->flash_image()).known_firmware() || copy->nor_status() ||
+NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
+                                           const std::function<bool()>& cancelled) {
+    if (!matches_profile(copy->flash_image(), gii_sh4a) || copy->nor_status() ||
         (copy->sd() && copy->sd()->busy()) || copy->serial_attached() ||
         !copy->storage_transfer_idle())
-        throw Fault("Native file transfer requires a supported idle calculator, idle SD, and no "
+        throw Fault("Native file transfer requires an idle calculator, idle SD, and no "
                     "attached serial device or breakpoints");
     if (!copy->usb() || copy->usb()->attached())
         throw Fault("Native file transfer requires an initialized, disconnected USB controller; "
@@ -73,7 +73,7 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
     const bool card_writable = card && card->writable(), card_modified = card && card->modified();
     const u64 card_writes = card ? card->sectors_written() : 0;
     copy->usb_connect(true);
-    copy->run(20'000'000);
+    storage_run(*copy, 20'000'000, cancelled);
     if (!copy->usb()->ready()) {
         // The original OS opens the connection-mode dialog on attach. In LINK's
         // communication menu, it instead expects RECV (F2). No OS memory is patched.
@@ -85,31 +85,36 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy) {
         // fork, never on a guest already altered by the failed action.
         const auto checkpoint = SnapshotCodec::save(*copy, before);
         copy->key(unchanged ? "F2" : "F1");
-        copy->run(12'000'000);
+        storage_run(*copy, 12'000'000, cancelled);
         if (!copy->usb()->ready()) {
             const auto* retry_card = copy->sd();
             copy = SnapshotCodec::load_with_card(checkpoint, before, retry_card);
             copy->key(unchanged ? "F1" : "F2");
-            copy->run(12'000'000);
+            storage_run(*copy, 12'000'000, cancelled);
         }
     }
-    copy->usb_host().enumerate();
+    auto host = copy->usb_host();
+    host.set_cancel_check(cancelled);
+    host.enumerate();
     check_storage_machine(*copy);
     if (!std::equal(before.begin(), before.end(), copy->flash_image().begin()))
         throw Fault("Opening native file transfer modified flash unexpectedly");
     return {std::move(copy), std::move(before), true,       card_digest,
             card_writable,   card_modified,     card_writes};
 }
-void close_native_storage(NativeStorageTransaction& transaction, bool read_only) {
+void close_native_storage(NativeStorageTransaction& transaction, bool read_only,
+                          const std::function<bool()>& cancelled) {
     auto& copy = *transaction.copy;
-    copy.usb_host().end();
+    auto host = copy.usb_host();
+    host.set_cancel_check(cancelled);
+    host.end();
     copy.usb_connect(false);
-    copy.run(20'000'000);
+    storage_run(copy, 20'000'000, cancelled);
     if (transaction.live) {
         // Acknowledge the original LINK completion dialog. The guest stays in
         // its communication application, just as after a physical transfer.
         copy.key("EXIT");
-        copy.run(12'000'000);
+        storage_run(copy, 12'000'000, cancelled);
         if (!copy.storage_transfer_idle() || copy.usb()->attached())
             throw Fault("Native file transfer did not return to a disconnected idle state");
     }

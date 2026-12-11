@@ -34,5 +34,6 @@ class Sh3Storage {
     std::vector<UsbEntry> scan(const std::string& directory);
     void remove(const std::string& guest);
 };
-std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source);
+std::unique_ptr<Machine> open_sh3_storage_reader(const Machine& source,
+                                                 const std::function<bool()>& cancelled = {});
 } // namespace emu98

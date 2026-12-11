@@ -399,5 +399,7 @@
   "New hexadecimal value": "新しい16進数値",
   "&Debug": "デバッグ(&D)",
   "Pause before editing registers": "レジスタ編集前に一時停止してください",
-  "No instruction selected": "命令が選択されていません"
+  "No instruction selected": "命令が選択されていません",
+  "Preparing storage operation…": "ストレージ操作を準備中…",
+  "Verifying storage after cold boot…": "コールドブート後のストレージを検証中…"
 }

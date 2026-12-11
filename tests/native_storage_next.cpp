@@ -47,8 +47,25 @@ int main(int argc, char** argv) {
         std::cout << "Two consecutive generic imports verified\n";
         const std::array<std::string, 2> names{"E98OPT.BIN", "E98OP2.BIN"};
         session.edit_storage(StorageEdit::delete_files, names);
+        const std::array<StorageFile, 1> survivor{{{"E98KEEP.BIN", std::vector<u8>(8193, 0x7b)}}};
+        session.import_storage(survivor);
+        const auto baseline = session.save_snapshot();
+        bool cancel = false, cancelled = false;
+        try {
+            session.edit_storage(
+                StorageEdit::optimize, {}, [&] { return cancel; },
+                [&](StorageEditStage stage) { cancel = stage == StorageEditStage::verifying; });
+        } catch (const Fault&) {
+            cancelled = cancel;
+        }
+        if (!cancelled || session.save_snapshot() != baseline)
+            throw Fault("Cancellation did not preserve the complete original state");
         const auto before = session.storage_catalog().free_bytes;
         const auto after = session.edit_storage(StorageEdit::optimize, {}).free_bytes;
+        if (after < before || session.export_storage(survivor[0].name) != survivor[0].data)
+            throw Fault("Optimization failed to preserve surviving data");
+        std::cout
+            << "Cancellation at cold verification preserved snapshot; surviving file verified\n";
         std::cout << "Native optimize verified: free before " << before << ", after " << after
                   << '\n';
         if (read_rom(argv[1]) != rom)

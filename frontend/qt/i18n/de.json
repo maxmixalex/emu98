@@ -399,5 +399,7 @@
   "New hexadecimal value": "Neuer Hexadezimalwert",
   "&Debug": "&Debuggen",
   "Pause before editing registers": "Vor Registeränderungen pausieren",
-  "No instruction selected": "Keine Anweisung ausgewählt"
+  "No instruction selected": "Keine Anweisung ausgewählt",
+  "Preparing storage operation…": "Speichervorgang wird vorbereitet…",
+  "Verifying storage after cold boot…": "Speicher nach Kaltstart wird geprüft…"
 }

@@ -1382,7 +1382,7 @@ void CalculatorWindow::update_serial_status() {
 }
 
 void CalculatorWindow::set_running(bool running) {
-    if (import_future_)
+    if (import_future_ || storage_dialog_active_)
         return;
     if (serial_link_) {
         if (running) {
@@ -1417,6 +1417,8 @@ void CalculatorWindow::set_running(bool running) {
 }
 
 void CalculatorWindow::advance(u64 cycles) {
+    if (storage_dialog_active_ || import_future_)
+        return;
     if (serial_link_) {
         set_running(false);
         serial_link_->advance(cycles);
@@ -1453,6 +1455,8 @@ void CalculatorWindow::tick() {
 }
 
 void CalculatorWindow::refresh() {
+    if (storage_dialog_active_ || import_future_)
+        return;
     const auto observed = observation();
     if (!observed.loaded) {
         statusBar()->showMessage(ui("No ROM"));
@@ -1530,13 +1534,15 @@ void CalculatorWindow::update_breakpoints() {
 }
 
 void CalculatorWindow::update_disassembly() {
+    // Visibility and focus changes can arrive even for a disabled dock. Never
+    // queue a synchronous read behind a long native storage transaction.
+    if (storage_dialog_active_ || import_future_)
+        return;
     if (!observation().loaded) {
         disassembly_->clear();
         return;
     }
     try {
-        if (import_future_)
-            return;
         const bool follow = follow_pc_->isChecked();
         const auto selected = follow ? 0u : parse_address(disassembly_address_->text());
         const auto [address, rows] = runtime_.call([follow, selected](Session& session) {
@@ -1563,6 +1569,8 @@ void CalculatorWindow::update_disassembly() {
 }
 
 void CalculatorWindow::inspect_memory() {
+    if (storage_dialog_active_ || import_future_)
+        return;
     try {
         const auto address = parse_address(memory_address_->text());
         const auto count = std::size_t(memory_count_->value());
@@ -1593,7 +1601,7 @@ void CalculatorWindow::inspect_memory() {
 }
 
 void CalculatorWindow::configure_breakpoint() {
-    if (serial_connected())
+    if (serial_connected() || storage_dialog_active_ || import_future_)
         return;
     try {
         const auto address = parse_address(breakpoint_address_->text());
@@ -1612,7 +1620,7 @@ void CalculatorWindow::configure_breakpoint() {
 }
 
 void CalculatorWindow::step_once() {
-    if (serial_connected())
+    if (serial_connected() || storage_dialog_active_ || import_future_)
         return;
     set_running(false);
     try {
@@ -1716,7 +1724,7 @@ void CalculatorWindow::debug_edit_register() {
 }
 
 void CalculatorWindow::press(const std::string& key) {
-    if (!observation().loaded || import_future_)
+    if (!observation().loaded || import_future_ || storage_dialog_active_)
         return;
     try {
         auto& count = held_[key];
@@ -1737,7 +1745,7 @@ void CalculatorWindow::press(const std::string& key) {
 
 void CalculatorWindow::release(const std::string& key) {
     auto found = held_.find(key);
-    if (!observation().loaded || import_future_ || found == held_.end())
+    if (!observation().loaded || import_future_ || storage_dialog_active_ || found == held_.end())
         return;
     try {
         if (--found->second == 0) {
@@ -1752,7 +1760,7 @@ void CalculatorWindow::release(const std::string& key) {
 void CalculatorWindow::release_inputs() {
     keyboard_down_.clear();
     shift_pending_ = false;
-    if (observation().loaded && !held_.empty())
+    if (observation().loaded && !held_.empty() && !storage_dialog_active_ && !import_future_)
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
     held_.clear();
 }
@@ -2759,8 +2767,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 auto* details = new QFormLayout;
                 details->setContentsMargins(0, 0, 0, 0);
                 details->setVerticalSpacing(2);
-                const auto field = [&](const QString& label, const std::string& data) {
-                    auto* value = new QLabel(QString::fromStdString(data), row);
+                const auto field = [&](const QString& label, const std::string& content) {
+                    auto* value = new QLabel(QString::fromStdString(content), row);
                     value->setTextFormat(Qt::PlainText);
                     value->setWordWrap(true);
                     details->addRow(label, value);

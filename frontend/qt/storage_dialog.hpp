@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/runtime.hpp"
+#include "emu98/sd_catalog.hpp"
 #include <QTimer>
 #include <QWidget>
 
@@ -66,6 +67,7 @@ class StoragePanel final : public QWidget {
     std::vector<QAction*> sd_actions_;
     QPushButton* cancel_ = nullptr;
     std::shared_ptr<std::atomic_bool> cancel_flag_;
+    std::shared_ptr<std::atomic<StorageEditStage>> edit_stage_;
     QPushButton* refresh_ = nullptr;
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;
@@ -75,7 +77,16 @@ class StoragePanel final : public QWidget {
     QAction* rename_ = nullptr;
     QAction* optimize_ = nullptr;
     QTimer timer_;
-    std::optional<std::future<StorageCatalog>> catalog_, edit_task_;
+    struct Inspection {
+        std::optional<StorageCatalog> internal;
+        std::vector<SdDirectoryEntry> sd;
+        std::string internal_error, sd_error;
+    };
+    std::optional<std::future<Inspection>> catalog_;
+    std::optional<std::future<StorageCatalog>> edit_task_;
+    std::vector<SdDirectoryEntry> sd_entries_;
+    std::string sd_error_;
+    void render_sd_entries();
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
     QString output_;
     std::vector<UsbEntry> entries_;

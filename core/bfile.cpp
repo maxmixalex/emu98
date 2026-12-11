@@ -67,7 +67,8 @@ BfileAbi inspect_bfile_abi(std::span<const u8> image) {
     return abi;
 }
 
-u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args) {
+u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> args,
+                             const std::function<bool()>& cancelled) {
     // Only an idle, disposable staging machine with a recognized native ABI.
     const bool sh3 = profile.architecture == CpuArchitecture::sh3;
     const bool translation = mmu_.enabled();
@@ -90,7 +91,11 @@ u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> 
     set_sr(saved.sr & ~(BL | RB | IMASK));
     cpu.sleeping = false;
     set_breakpoint(return_pc);
-    run(100'000'000);
+    for (unsigned chunk = 0; chunk < 100 && !at_breakpoint(); ++chunk) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        run(1'000'000);
+    }
     if (cpu.pc != return_pc)
         throw Fault("native Bfile syscall timed out: " + std::to_string(syscall));
     const auto result = cpu.r[0];

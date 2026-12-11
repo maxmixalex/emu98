@@ -751,6 +751,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         rom[2] = 0;
         rom[3] = 9;
         machine = std::make_unique<Machine>(rom);
+        auto card = make_sd_image(16u * 1024 * 1024);
+        const auto le16 = [&](std::size_t offset) {
+            return u32(card[offset]) | u32(card[offset + 1]) << 8;
+        };
+        const auto start = le16(454) | le16(456) << 16;
+        const auto boot = std::size_t(start) * 512;
+        const auto root =
+            (std::size_t(start) + le16(boot + 14) + card[boot + 16] * le16(boot + 22)) * 512;
+        std::copy_n("VIEW    TXT", 11, card.begin() + std::ptrdiff_t(root));
+        card[root + 11] = 0x20;
+        machine->configure_sd(card, false);
     } else {
         machine = open_image(private_rom);
         require(sha256(machine->flash_image()) ==
@@ -807,6 +818,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(storage, "Storage action");
         bool catalog_refused = false;
         storage->trigger();
+        auto* code_dock = window.findChild<QDockWidget*>(QStringLiteral("disassembly-dock"));
+        require(code_dock, "Disassembly dock");
+        code_dock->show();
+        code_dock
+            ->raise(); // A disabled dock can still emit visibilityChanged during a transaction.
         QTimer probe;
         QObject::connect(&probe, &QTimer::timeout, &window, [&] {
             auto* panel = window.findChild<QWidget*>(QStringLiteral("storage-panel"));
@@ -814,11 +830,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             auto* status = panel->findChild<QLabel*>(QStringLiteral("storage-status"));
             auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
             if (refresh && refresh->isEnabled() && status && tree) {
-                catalog_refused = tree->topLevelItemCount() == 1 &&
-                                  tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() ==
-                                      QStringLiteral("@sd") &&
-                                  tree->topLevelItem(0)->childCount() == 0 &&
-                                  status->text().contains(QStringLiteral("validated"));
+                catalog_refused =
+                    tree->topLevelItemCount() == 1 &&
+                    tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() ==
+                        QStringLiteral("@sd") &&
+                    tree->topLevelItem(0)->childCount() == 1 &&
+                    tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT") &&
+                    !status->text().isEmpty();
                 events.quit();
             }
         });
@@ -830,7 +848,15 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(dock && dock->isVisible(), "Non-modal storage panel");
         auto* filter = dock->findChild<QLineEdit*>(QStringLiteral("storage-filter"));
         auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
-        require(filter && tree && !filter->isEnabled(), "Filter requires a valid catalog");
+        require(filter && tree && filter->isEnabled(),
+                "SD catalog remains usable when internal storage fails");
+        require(catalog_refused, "Independent SD read-only catalog after internal refusal");
+        tree->topLevelItem(0)->child(0)->setSelected(true);
+        require(!dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled() &&
+                    !dock->findChild<QAction*>(QStringLiteral("storage-rename"))->isEnabled() &&
+                    !dock->findChild<QPushButton*>(QStringLiteral("storage-export"))->isEnabled(),
+                "SD selection must not be routed to internal flash operations");
+        tree->clearSelection();
         // Exercise local filtering with fixture items, not a forged guest catalog.
         auto* root = new QTreeWidgetItem(tree, {QStringLiteral("Storage")});
         auto* folder = new QTreeWidgetItem(root, {QStringLiteral("DATA")});

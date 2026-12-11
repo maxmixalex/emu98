@@ -64,6 +64,11 @@ u32 le32(std::span<const u8> bytes, std::size_t offset) {
 void compatibility() {
     const auto image = fixture();
     Session session(make(image));
+    require(session.machine().usb(), "Structurally matching ROM initializes its USB hardware");
+    // Exercise a genuinely pre-USB machine state, rather than relabelling a
+    // modern USB-containing snapshot as V1.
+    session.load_snapshot(SnapshotCodec::save(*make(image), image));
+    require(!session.machine().usb(), "Legacy machine state without USB");
     auto& m = session.machine();
     session.run(2);
     m.write(0x88001000, 4, 0x12345678);

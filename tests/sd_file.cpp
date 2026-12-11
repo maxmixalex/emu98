@@ -1,4 +1,5 @@
 #include "emu98/session.hpp"
+#include "emu98/sd_catalog.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -153,6 +154,57 @@ std::pair<u64, u64> insert_host_fat32_file(const std::filesystem::path& path) {
     host_write(path, data, hello);
     return {root, data};
 }
+void catalog_edges(const std::filesystem::path& path) {
+    FileSdImage::create(path, 16 * mib);
+    const auto mbr = host_read(path, 0);
+    const auto start = le32(mbr, 454);
+    const auto boot = host_read(path, u64(start) * 512);
+    const auto reserved = le16(boot, 14), fat = le16(boot, 22);
+    const u64 root = u64(start + reserved + 2 * fat) * 512;
+    const u64 first = root + u64(le16(boot, 17)) * 32;
+    const std::array<u8, 2> eof{0xff, 0xff};
+    for (unsigned i = 0; i < 2; ++i)
+        host_write(path, u64(start + reserved + i * fat) * 512 + 4, eof);
+    std::array<u8, 64> entries{};
+    std::copy_n("DATA       ", 11, entries.begin());
+    entries[11] = 0x10;
+    entries[26] = 2;
+    host_write(path, root, entries);
+    std::array<u8, 96> children{};
+    std::copy_n("LONGNA~1TXT", 11, children.begin() + 32);
+    children[43] = 0x20;
+    u8 checksum = 0;
+    for (unsigned i = 32; i < 43; ++i)
+        checksum = u8((checksum >> 1) + ((checksum & 1) << 7) + children[i]);
+    children[0] = 0x41;
+    children[11] = 0x0f;
+    children[13] = checksum;
+    constexpr std::array<unsigned, 13> offsets{1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
+    constexpr std::u16string_view name = u"Long name.txt";
+    static_assert(name.size() == 13);
+    for (unsigned i = 0; i < offsets.size(); ++i) {
+        children[offsets[i]] = u8(name[i]);
+        children[offsets[i] + 1] = u8(name[i] >> 8);
+    }
+    host_write(path, first, children);
+    {
+        SdController card(FileSdImage::open(path, false));
+        const auto catalog = read_sd_catalog(card);
+        check(catalog.size() == 1 && catalog[0].directory && catalog[0].name == u"DATA" &&
+                  catalog[0].children.size() == 1 && catalog[0].children[0].name == name &&
+                  !catalog[0].children[0].directory && catalog[0].children[0].size == 0,
+              "Nested folder, validated long name and empty file");
+    }
+    // A directory that references itself is not allowed to hang the browser.
+    std::copy_n("LOOP       ", 11, children.begin());
+    children[11] = 0x10;
+    children[26] = 2;
+    host_write(path, first, children);
+    SdController malformed(FileSdImage::open(path, false));
+    rejects([&] { (void)read_sd_catalog(malformed); });
+    std::cout
+        << "PASS nested FAT directory, long filename, zero-length file, cyclic directory refusal\n";
+}
 void round_trip(const std::filesystem::path& path) {
     constexpr u64 size = 16 * mib;
     FileSdImage::create(path, size);
@@ -197,6 +249,11 @@ void round_trip(const std::filesystem::path& path) {
     const auto [root, data] = insert_host_file(path);
     s.configure_file_sd(FileSdImage::open(path, true));
     rejects([&] { s.load_snapshot(current); });
+    const auto before_catalog = s.machine().sd()->media_digest();
+    const auto catalog = read_sd_catalog(*s.machine().sd());
+    check(catalog.size() == 1 && catalog[0].name == u"HELLO.TXT" && catalog[0].size == 5 &&
+              !catalog[0].directory && s.machine().sd()->media_digest() == before_catalog,
+          "Read-only FAT16 catalog for RAW/fixed VHD");
     initialize(s.machine());
     const auto entry = guest_read(s.machine(), root);
     check(std::equal(entry.begin(), entry.begin() + 11, "HELLO   TXT"),
@@ -299,6 +356,10 @@ void large_media(const std::filesystem::path& path) {
     s.configure_file_sd(FileSdImage::open(path, true));
     check(s.machine().sd()->capacity() == size && s.machine().sd()->high_capacity(),
           "Large SDHC capacity");
+    const auto catalog = read_sd_catalog(*s.machine().sd());
+    check(catalog.size() == 1 && catalog[0].name == u"HOST.TXT" && catalog[0].size == 5 &&
+              !catalog[0].directory && !s.machine().sd()->modified(),
+          "Read-only FAT32 catalog");
     initialize(s.machine());
     const auto entry = guest_read(s.machine(), root);
     check(std::equal(entry.begin(), entry.begin() + 11, "HOST    TXT"),
@@ -340,6 +401,7 @@ int main() {
         TempDir temp;
         round_trip(temp.path / "round trip.img");
         round_trip(temp.path / "round trip.vhd");
+        catalog_edges(temp.path / "catalog.img");
         convert_media(temp.path);
         reject_containers(temp.path);
         large_media(temp.path / "large.img");

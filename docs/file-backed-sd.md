@@ -123,3 +123,17 @@ References: [QEMU raw disk format](https://www.qemu.org/docs/master/system/image
 `--sd` / `--sd-rw` continue to select the previous copy-backed mode. Agent
 methods `sd.insert` (path, optional writable boolean; default false),
 `sd.eject`, `sd.flush`, and `sd.export` (path) use the same operations.
+
+## Desktop directory inspection
+
+Storage Manager Refresh now also reads an inserted card's FAT16/FAT32 directory
+structure on the session owner thread. It handles primary MBR FAT partitions
+and unpartitioned 512-byte-sector FAT volumes, subdirectories, valid long-name
+entries and zero-length files. RAW, fixed VHD, dense and sparse media share the
+same read-only sector interface. A failed internal Flash catalog does not hide
+an otherwise readable SD catalog. The list reflects the last refresh; SD file
+mutation and individual file export are not implemented. Use the existing
+image export/eject controls or the original calculator Memory Manager for
+those operations. Directory cycles, out-of-range clusters and excessive
+browser work are reported without altering the card. OEM short names outside
+ASCII are shown byte-wise unless a valid long-name entry is available.

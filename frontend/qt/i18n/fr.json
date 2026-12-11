@@ -399,5 +399,7 @@
   "New hexadecimal value": "Nouvelle valeur hexadécimale",
   "&Debug": "&Débogage",
   "Pause before editing registers": "Mettez l’émulation en pause avant de modifier les registres",
-  "No instruction selected": "Aucune instruction sélectionnée"
+  "No instruction selected": "Aucune instruction sélectionnée",
+  "Preparing storage operation…": "Préparation de l’opération de stockage…",
+  "Verifying storage after cold boot…": "Vérification du stockage après démarrage à froid…"
 }
