@@ -63,6 +63,8 @@ See [platform validation](docs/platform-validation.md) for the CPU port, thread 
 ## Build
 
 C++20 and CMake 3.20+; Qt 6 Widgets is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
+The desktop icon assets are stored in Git LFS. After cloning, run `git lfs pull` before
+building the Qt frontend. Source checkpoint ZIPs include the actual icons.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=OFF

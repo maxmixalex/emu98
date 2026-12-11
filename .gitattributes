@@ -1,0 +1,2 @@
+frontend/qt/icons/*.png filter=lfs diff=lfs merge=lfs -text
+frontend/qt/icons/*.ico filter=lfs diff=lfs merge=lfs -text

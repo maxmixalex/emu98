@@ -7,6 +7,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QIcon>
+#include <QPixmap>
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -714,7 +716,8 @@ void rom_wizard_test() {
         about_ok = dialog->text().contains(QStringLiteral("Emu98 ") +
                                            QCoreApplication::applicationVersion()) &&
                    dialog->text().contains("github.com/maxmixalex/emu98") &&
-                   !dialog->text().contains("SH4A");
+                   !dialog->text().contains("SH4A") &&
+                   dialog->iconPixmap().size() == QSize(128, 128);
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         dialog->accept();
     });
@@ -724,6 +727,9 @@ void rom_wizard_test() {
 }
 
 int self_test(QApplication& app, const QString& private_rom = {}) {
+    for (const int size : {16, 32, 64, 128})
+        require(app.windowIcon().availableSizes().contains(QSize(size, size)),
+                "Native application icon resolution missing");
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
         preference_test();
@@ -1283,6 +1289,10 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName(QStringLiteral("Emu98"));
     QCoreApplication::setApplicationName(QStringLiteral("Emu98"));
     QCoreApplication::setApplicationVersion(QStringLiteral(EMU98_VERSION));
+    QIcon icon;
+    for (const int size : {16, 32, 64, 128})
+        icon.addFile(QStringLiteral(":/icons/emu98-%1.png").arg(size), QSize(size, size));
+    app.setWindowIcon(icon);
     try {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||

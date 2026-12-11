@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStyle>
@@ -436,8 +437,7 @@ void show_about(QWidget* parent) {
                  ui("Graphing calculator emulator").toHtmlEscaped(),
                  QStringLiteral("Copyright © 2026 Emu98 contributors"),
                  ui("MIT License").toHtmlEscaped()));
-    if (parent && !parent->windowIcon().isNull())
-        dialog.setIconPixmap(parent->windowIcon().pixmap(64, 64));
+    dialog.setIconPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
     dialog.setStandardButtons(QMessageBox::Ok);
     dialog.exec();
 }

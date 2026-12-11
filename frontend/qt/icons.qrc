@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/icons">
+        <file alias="emu98-16.png">icons/emu98-16.png</file>
+        <file alias="emu98-32.png">icons/emu98-32.png</file>
+        <file alias="emu98-64.png">icons/emu98-64.png</file>
+        <file alias="emu98-128.png">icons/emu98-128.png</file>
+    </qresource>
+</RCC>
