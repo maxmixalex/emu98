@@ -477,5 +477,20 @@
   "Native BASIC real scalars (A–Z)": "Escalares reales BASIC nativos (A–Z)",
   "Native variable layout not recognized": "Disposición de variables nativas no reconocida",
   "Unsupported record": "Registro no compatible",
-  "Uninitialized": "Sin inicializar"
+  "Uninitialized": "Sin inicializar",
+  "%1 observed frames, %2 discontinuities, %3 dropped": "%1 marcos observados, %2 discontinuidades, %3 descartados",
+  "Call": "Llamada",
+  "Call history starts when capture is enabled.": "El historial comienza al activar la captura.",
+  "Call site": "Dirección de llamada",
+  "Call stack": "Pila de llamadas",
+  "Capture calls": "Capturar llamadas",
+  "Clear call history": "Borrar historial de llamadas",
+  "Enable capture to follow native calls and returns.": "Activa la captura para seguir llamadas y retornos nativos.",
+  "Exception": "Excepción",
+  "Interrupt": "Interrupción",
+  "Raw stack": "Pila sin procesar",
+  "Return address": "Dirección de retorno",
+  "Target": "Destino",
+  "Type": "Tipo",
+  "Edit selected variable…": "Editar variable seleccionada…"
 }

@@ -303,6 +303,54 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             out << bp;
         }
         out << "]}\n";
+    } else if (cmd == "call-stack-capture") {
+        if (!(in >> a) || (a != "on" && a != "off") || (in >> b))
+            throw Fault("call-stack-capture requires on or off");
+        m.configure_call_stack(a == "on");
+    } else if (cmd == "call-stack-clear") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        m.clear_call_stack();
+    } else if (cmd == "call-stack-list") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        const auto stack = m.inspect_call_stack();
+        out << "{\"enabled\":" << (stack.enabled ? "true" : "false")
+            << ",\"discontinuities\":" << stack.discontinuities << ",\"dropped\":" << stack.dropped
+            << ",\"frames\":[";
+        bool first = true;
+        for (const auto& frame : stack.frames) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"site\":" << frame.site << ",\"target\":" << frame.target
+                << ",\"return_pc\":" << frame.return_pc << ",\"sp\":" << frame.sp << ",\"kind\":"
+                << json_string(frame.kind == CallFrameKind::call        ? "call"
+                               : frame.kind == CallFrameKind::interrupt ? "interrupt"
+                                                                        : "exception")
+                << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "basic-scalars") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"variables\":[";
+        bool first = true;
+        for (const auto& var : inspect_basic_scalars(m)) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"name\":" << json_string(std::string(1, var.name))
+                << ",\"address\":" << var.address
+                << ",\"initialized\":" << (var.initialized ? "true" : "false")
+                << ",\"value\":" << (var.value ? json_string(*var.value) : "null") << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "basic-scalar-edit") {
+        std::string extra;
+        if (!(in >> a >> b) || a.size() != 1 || (in >> extra))
+            throw Fault("basic-scalar-edit requires NAME DECIMAL");
+        edit_basic_scalar(m, a.front(), b);
     } else if (cmd == "watch-add") {
         std::string mode, extra;
         if (!(in >> a >> b >> mode) || (in >> extra))
@@ -655,7 +703,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 33> commands{"status",
+    constexpr std::array<std::string_view, 38> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -686,11 +734,17 @@ void agent_session(Session& session) {
                                                         "storage-import",
                                                         "storage-list",
                                                         "storage-export",
+                                                        "call-stack-capture",
+                                                        "call-stack-clear",
+                                                        "call-stack-list",
+                                                        "basic-scalars",
+                                                        "basic-scalar-edit",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 8> observational{
-        "status",      "profile",     "snapshot-base", "peek",
-        "memory-read", "disassemble", "break-list",    "storage-list"};
+    constexpr std::array<std::string_view, 10> observational{
+        "status",          "profile",      "snapshot-base", "peek",
+        "memory-read",     "disassemble",  "break-list",    "storage-list",
+        "call-stack-list", "basic-scalars"};
     bool faulted = false;
     for (;;) {
         std::string line;

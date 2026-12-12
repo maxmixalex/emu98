@@ -45,6 +45,17 @@ struct PortTrace {
     unsigned width;
     bool write;
 };
+enum class CallFrameKind : u8 { call, interrupt, exception };
+struct DebugCallFrame {
+    u32 site, target, return_pc, sp;
+    CallFrameKind kind;
+};
+// Observed call stack from the point capture was enabled, not a guessed ABI unwind.
+struct CallStackInspection {
+    bool enabled;
+    u64 discontinuities, dropped;
+    std::vector<DebugCallFrame> frames;
+};
 struct DebugTrace {
     bool instructions_enabled = false, ports_enabled = false;
     u64 instructions_dropped = 0, ports_dropped = 0;
@@ -72,6 +83,8 @@ struct BasicScalar {
 // Recognize native OS 2.xx scalar storage via two independent literal-pool
 // structures, then decode only validated real BCD records. No ROM hash gate.
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine);
+// Change only the decimal payload of a validated, initialized real record.
+void edit_basic_scalar(Machine& machine, char name, std::string_view decimal);
 struct StackWord {
     u32 address, value;
 };

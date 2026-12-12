@@ -149,6 +149,9 @@ class Machine final {
     DebugTrace inspect_trace() const;
     void configure_trace(bool instructions, bool ports);
     void clear_trace() noexcept;
+    void configure_call_stack(bool enabled);
+    void clear_call_stack() noexcept;
+    CallStackInspection inspect_call_stack() const;
     bool strict_mmio() const noexcept {
         return strict_;
     }
@@ -208,6 +211,11 @@ class Machine final {
     std::deque<InstructionTrace> instruction_trace_;
     std::deque<PortTrace> port_trace_;
     std::optional<u32> trace_pc_;
+    bool trace_calls_ = false;
+    u64 call_discontinuities_ = 0, call_dropped_ = 0;
+    std::deque<DebugCallFrame> call_frames_;
+    void push_call_frame(DebugCallFrame frame);
+    void record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, u64 exceptions);
     void record_instruction(u32 pc, u16 opcode);
     void record_port(u32 address, unsigned width, u32 value, bool write);
     struct WatchPort;

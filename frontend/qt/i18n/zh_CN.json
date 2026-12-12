@@ -477,5 +477,20 @@
   "Native BASIC real scalars (A–Z)": "原厂 BASIC 实数变量（A–Z）",
   "Native variable layout not recognized": "未识别原厂变量布局",
   "Unsupported record": "不支持的记录",
-  "Uninitialized": "未初始化"
+  "Uninitialized": "未初始化",
+  "%1 observed frames, %2 discontinuities, %3 dropped": "%1 个已跟踪栈帧，%2 次不连续，%3 个丢弃",
+  "Call": "调用",
+  "Call history starts when capture is enabled.": "调用记录从启用时开始。",
+  "Call site": "调用地址",
+  "Call stack": "调用栈",
+  "Capture calls": "记录调用",
+  "Clear call history": "清空调用记录",
+  "Enable capture to follow native calls and returns.": "启用记录以跟踪原生调用和返回。",
+  "Exception": "异常",
+  "Interrupt": "中断",
+  "Raw stack": "原始栈",
+  "Return address": "返回地址",
+  "Target": "目标地址",
+  "Type": "类型",
+  "Edit selected variable…": "编辑所选变量…"
 }

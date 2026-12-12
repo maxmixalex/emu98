@@ -840,6 +840,13 @@ void debug_workspace_test(QApplication& app) {
     require(stack_table && wait_for([&] { return stack_table->rowCount() == 32; }) &&
                 stack_table->item(0, 1)->text() == QStringLiteral("12345678"),
             "System stack data");
+    auto* capture_calls = stack->findChild<QCheckBox*>(QStringLiteral("debug-capture-calls"));
+    auto* call_table = stack->findChild<QTableWidget*>(QStringLiteral("debug-call-table"));
+    require(capture_calls && call_table, "Call capture panel");
+    capture_calls->setChecked(true);
+    require(window.test_machine([](Machine& m) { return m.inspect_call_stack().enabled; }),
+            "Call capture toggle reaches actual machine");
+    capture_calls->setChecked(false);
     stack->hide();
     auto* add_memory = menu->findChild<QAction*>(QStringLiteral("debug-add-memory"));
     auto* add_visualizer = menu->findChild<QAction*>(QStringLiteral("debug-add-visualizer"));
@@ -860,6 +867,21 @@ void debug_workspace_test(QApplication& app) {
     for (auto* dock : window.findChildren<QDockWidget*>())
         if (dock->objectName().startsWith(QStringLiteral("debug-extra-memory-")))
             dock->close();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(window.findChildren<QPlainTextEdit*>(QStringLiteral("debug-extra-memory-view")).empty(),
+            "Closed dynamic memory panels destroyed");
+    for (int i = 0; i < 13; ++i) {
+        add_memory->trigger();
+        const auto current =
+            window.findChildren<QPlainTextEdit*>(QStringLiteral("debug-extra-memory-view"));
+        require(current.size() == 1, "Dynamic memory registry releases closed view");
+        auto* extra = current[0]->parentWidget();
+        while (extra && !qobject_cast<QDockWidget*>(extra))
+            extra = extra->parentWidget();
+        require(extra, "Find dynamic memory dock");
+        extra->close();
+        QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
     auto* tester = show_dock("debug-autotester-dock");
     auto* script = tester->findChild<QPlainTextEdit*>(QStringLiteral("debug-test-script"));
     auto* run = tester->findChild<QPushButton*>(QStringLiteral("debug-run-test"));

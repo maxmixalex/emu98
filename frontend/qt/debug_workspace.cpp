@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -244,6 +245,39 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     variable_state_ = label(variable_layout, "Native BASIC real scalars (A–Z)");
     variable_table_ =
         table(variable_layout, "debug-variable-table", {ui("Name"), ui("Address"), ui("Value")});
+    edit_variable_ = button(variable_layout, "Edit selected variable…", "debug-edit-variable");
+    QObject::connect(edit_variable_, &QPushButton::clicked, &window_, [this] {
+        if (!available() || window_.observation().running || window_.serial_connected())
+            return;
+        const auto row = variable_table_->currentRow();
+        if (row < 0 || row >= 26)
+            return;
+        try {
+            const auto values = window_.runtime_.call(
+                [](Session& session) { return inspect_basic_scalars(session.machine()); });
+            if (values.size() != 26 || !values[std::size_t(row)].value)
+                throw Fault("Only initialized, recognized native real scalars can be edited");
+            const auto& entry = values[std::size_t(row)];
+            bool ok = false;
+            const auto decimal = QInputDialog::getText(
+                &window_, ui("Edit selected variable…"), QString(QChar::fromLatin1(entry.name)),
+                QLineEdit::Normal, QString::fromStdString(*entry.value), &ok);
+            if (!ok)
+                return;
+            window_.runtime_.call([entry, decimal = decimal.toStdString()](Session& session) {
+                auto& machine = session.machine();
+                const auto current = inspect_basic_scalars(machine);
+                if (current.size() != 26 ||
+                    current[std::size_t(entry.name - 'A')].address != entry.address ||
+                    current[std::size_t(entry.name - 'A')].value != entry.value)
+                    throw Fault("Native variable changed; refresh before editing");
+                edit_basic_scalar(machine, entry.name, decimal);
+            });
+            refresh();
+        } catch (const std::exception& error) {
+            window_.report_error(QString::fromUtf8(error.what()));
+        }
+    });
     QObject::connect(variable_table_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int row, int) {
                          if (const auto* item = variable_table_->item(row, 1))
@@ -314,7 +348,45 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     stack_ = dock("System stack", "debug-stack-dock");
     auto* stack_layout = page(stack_);
     stack_state_ = label(stack_layout);
-    stack_table_ = table(stack_layout, "debug-stack-table", {ui("Address"), ui("Value")});
+    auto* stack_tabs = new QTabWidget;
+    stack_layout->addWidget(stack_tabs, 1);
+    auto* calls = new QWidget;
+    auto* calls_layout = new QVBoxLayout(calls);
+    auto* call_row = new QHBoxLayout;
+    calls_layout->addLayout(call_row);
+    capture_calls_ = caption(new QCheckBox, "Capture calls");
+    capture_calls_->setObjectName(QStringLiteral("debug-capture-calls"));
+    call_row->addWidget(capture_calls_);
+    auto* clear_calls = button(call_row, "Clear call history");
+    call_state_ = label(calls_layout);
+    call_table_ = table(
+        calls_layout, "debug-call-table",
+        {ui("Type"), ui("Call site"), ui("Target"), ui("Return address"), QStringLiteral("SP")});
+    stack_tabs->addTab(calls, ui("Call stack"));
+    auto* raw = new QWidget;
+    auto* raw_layout = new QVBoxLayout(raw);
+    stack_table_ = table(raw_layout, "debug-stack-table", {ui("Address"), ui("Value")});
+    stack_tabs->addTab(raw, ui("Raw stack"));
+    QObject::connect(capture_calls_, &QCheckBox::toggled, &window_, [this](bool enabled) {
+        if (!available() || window_.serial_connected())
+            return;
+        window_.runtime_.call(
+            [enabled](Session& session) { session.machine().configure_call_stack(enabled); });
+        refresh();
+    });
+    QObject::connect(clear_calls, &QPushButton::clicked, &window_, [this] {
+        if (available()) {
+            window_.runtime_.call([](Session& session) { session.machine().clear_call_stack(); });
+            refresh();
+        }
+    });
+    QObject::connect(call_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int row, int column) {
+                         if (column == 0)
+                             return;
+                         if (const auto* item = call_table_->item(row, column))
+                             add_memory(false, address_of(item->text()));
+                     });
     QObject::connect(stack_table_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int index, int) {
                          if (const auto* item = stack_table_->item(index, 0))
@@ -390,6 +462,12 @@ DebugWorkspace::~DebugWorkspace() {
         cancelled_->store(true);
     if (test_)
         test_->wait();
+    // Destroy dynamic views while callbacks and the registry are still alive.
+    while (!extra_.empty()) {
+        auto* panel = extra_.back();
+        extra_.pop_back();
+        delete panel;
+    }
 }
 bool DebugWorkspace::available() const {
     return !busy_ && !window_.storage_dialog_active_ && !window_.import_future_ &&
@@ -403,10 +481,13 @@ void DebugWorkspace::update_available() {
         if (panel)
             panel->setEnabled(ready);
     edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
+    edit_variable_->setEnabled(ready && !window_.observation().running &&
+                               !window_.serial_connected() && variable_table_->rowCount() == 26);
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
     capture_ports_->setEnabled(ready && !window_.serial_connected());
+    capture_calls_->setEnabled(ready && !window_.serial_connected());
 }
 void DebugWorkspace::set_busy(bool busy) {
     busy_ = busy;
@@ -427,6 +508,8 @@ void DebugWorkspace::retranslate() {
                                              ui("Deadline")});
     port_table_->setHorizontalHeaderLabels({ui("Address"), ui("Latched value")});
     stack_table_->setHorizontalHeaderLabels({ui("Address"), ui("Value")});
+    call_table_->setHorizontalHeaderLabels(
+        {ui("Type"), ui("Call site"), ui("Target"), ui("Return address"), QStringLiteral("SP")});
     symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
     variable_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Value")});
     refresh();
@@ -528,6 +611,8 @@ void DebugWorkspace::refresh() {
         return;
     const auto observed = window_.observation();
     edit_timer_->setEnabled(!observed.running && !window_.serial_connected());
+    edit_variable_->setEnabled(!observed.running && !window_.serial_connected() &&
+                               variable_table_->rowCount() == 26);
     if (observed.cpu.cycles < cycle_origin_)
         cycle_origin_ = observed.cpu.cycles;
     if (control_->isVisible())
@@ -576,12 +661,32 @@ void DebugWorkspace::refresh() {
             }
         }
         if (stack_->isVisible()) {
-            const auto words = window_.runtime_.call(
-                [](Session& session) { return debug_stack(session.machine()); });
+            const auto [words, calls] = window_.runtime_.call([](Session& session) {
+                const auto& machine = session.machine();
+                return std::pair{debug_stack(machine), machine.inspect_call_stack()};
+            });
+            {
+                const QSignalBlocker blocker(capture_calls_);
+                capture_calls_->setChecked(calls.enabled);
+            }
+            call_state_->setText(calls.enabled
+                                     ? ui("%1 observed frames, %2 discontinuities, %3 dropped")
+                                           .arg(dec(calls.frames.size()),
+                                                dec(calls.discontinuities), dec(calls.dropped))
+                                     : ui("Enable capture to follow native calls and returns."));
+            call_table_->setRowCount(int(calls.frames.size()));
+            for (std::size_t i = 0; i < calls.frames.size(); ++i) {
+                const auto& frame = calls.frames[calls.frames.size() - i - 1];
+                set_row(call_table_, int(i),
+                        {frame.kind == CallFrameKind::call        ? ui("Call")
+                         : frame.kind == CallFrameKind::interrupt ? ui("Interrupt")
+                                                                  : ui("Exception"),
+                         hx(frame.site), hx(frame.target), hx(frame.return_pc), hx(frame.sp)});
+            }
             stack_state_->setText(QStringLiteral("R15 (SP)  %1\nPR  %2    SPC  %3\n%4")
                                       .arg(hx(observed.cpu.r[15]), hx(observed.cpu.pr),
                                            hx(observed.cpu.spc),
-                                           ui("Raw stack words; not an unwound call stack.")));
+                                           ui("Call history starts when capture is enabled.")));
             stack_table_->setRowCount(int(words.size()));
             for (std::size_t i = 0; i < words.size(); ++i)
                 set_row(stack_table_, int(i), {hx(words[i].address), hx(words[i].value)});
@@ -627,6 +732,8 @@ void DebugWorkspace::refresh() {
             variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
                                                     : ui("Native BASIC real scalars (A–Z)"));
             variable_table_->setRowCount(int(values.size()));
+            edit_variable_->setEnabled(!observed.running && !window_.serial_connected() &&
+                                       values.size() == 26);
             for (std::size_t i = 0; i < values.size(); ++i) {
                 const auto& scalar = values[i];
                 set_row(variable_table_, int(i),
@@ -665,7 +772,6 @@ void DebugWorkspace::refresh() {
 void DebugWorkspace::add_memory(bool visual, u32 address) {
     if (!available())
         return;
-    std::erase_if(extra_, [](const auto& entry) { return entry.isNull(); });
     if (extra_.size() >= 12) {
         window_.report_error(ui("Close an additional memory view first."));
         return;
@@ -678,7 +784,11 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
-    extra_.emplace_back(panel);
+    extra_.push_back(panel);
+    // The main window owns the docks. Remove the non-owning entry synchronously
+    // on destruction; the member timer is a context that dies with this workspace.
+    QObject::connect(panel, &QObject::destroyed, &timer_,
+                     [this, panel] { std::erase(extra_, panel); });
     auto* layout = page(panel);
     auto* fields = new QHBoxLayout;
     layout->addLayout(fields);

@@ -29,6 +29,14 @@ def verify(exe: Path, rom: Path) -> None:
             calc.call("debug.breakpoint.list", {}) == {"addresses": [0xA0000000, 0xA0000004]},
             "Breakpoint set",
         )
+        calc.call("debug.callstack.capture", {"enabled": True})
+        require(
+            calc.call("debug.callstack.list", {})
+            == {"enabled": True, "discontinuities": 0, "dropped": 0, "frames": []},
+            "Call stack capture through native transport",
+        )
+        calc.call("debug.callstack.clear", {})
+        require(calc.call("debug.basic.scalars", {}) == {"variables": []}, "Unknown BASIC layout")
         snapshot = rom.parent / "agent state.e98state"
         calc.save_state(snapshot)
         calc.call("debug.breakpoint.clear", {})
@@ -47,6 +55,8 @@ def verify(exe: Path, rom: Path) -> None:
         )
         invalid: list[tuple[str, dict[str, object]]] = [
             ("machine.run", {"cycles": 50_000_001}),
+            ("debug.callstack.capture", {"enabled": 1}),
+            ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
             ("snapshot.save", {"path": str(snapshot)}),
             ("memory.read", {"address": 0xA44B0000, "count": 2}),

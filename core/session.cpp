@@ -65,6 +65,7 @@ void Session::adopt_machine(std::unique_ptr<Machine> next) {
         throw Fault("Disconnect serial transport before replacing machine state");
     next->watchpoints_ = std::move(machine().watchpoints_);
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
+    next->configure_call_stack(machine().trace_calls_);
     machine_ = std::move(next);
 }
 void Session::restart(std::optional<CutOutcome> cut) {

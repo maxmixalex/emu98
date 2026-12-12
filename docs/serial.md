@@ -171,5 +171,8 @@ slice cap) only when bytes already received from the OS serial port await guest
 SCIF consumption; extra emulated time is bounded by buffered frame duration.
 Physical baud and framing are unchanged. PTY regressions exercise both direct
 transport and autonomous owner-thread scheduling, including exact byte order,
-acceleration disable, queue drain and disconnection. Real-cable timing remains
+acceleration disable, queue drain and disconnection. A burst that fits one
+nominal slice correctly requires no extra cycles. The autonomous test uses a
+1200-baud burst spanning several slices and waits for the actual SCIF input
+queue to drain, not just receipt by the host driver. Real-cable timing remains
 to be measured.

@@ -1915,6 +1915,7 @@ void CalculatorWindow::debug_edit_register() {
             throw Fault("SuperH instruction breakpoints must be halfword-aligned");
         runtime_.call([index, special, number](Session& session) {
             auto& m = session.machine();
+            m.clear_call_stack();
             if (index < 16)
                 m.cpu.r[std::size_t(index)] = number;
             else if (special[std::size_t(index - 16)].second == &CpuState::sr)

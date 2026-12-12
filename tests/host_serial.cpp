@@ -99,6 +99,7 @@ void terminal() {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         require(link.stats().received == 9 && link.execution_budget(period, false) == period &&
+                    link.execution_budget(8 * period, true) == 8 * period &&
                     link.execution_budget(period, true) == 4 * period,
                 "Only buffered physical input enables bounded acceleration");
         m.run(period * burst.size() + 10);
@@ -142,7 +143,10 @@ void paced_runtime() {
     auto machine = std::make_unique<Machine>(rom);
     machine->set_sr(MD | IMASK);
     machine->write(Scif::base, 2, 9);
-    machine->write(Scif::base + 4, 1, 11);
+    // At 9600 baud an eight-byte burst can be shorter than a single 2 ms
+    // owner-thread scheduling budget on some hosts. Use 1200 baud here so
+    // a burst spans several slices without exceeding the guest FIFO.
+    machine->write(Scif::base + 4, 1, 95);
     machine->write(Scif::base + 8, 2, 0x30);
     SessionRuntime runtime{Session(std::move(machine))};
     runtime.connect_host_serial(name, true);
@@ -164,14 +168,15 @@ void paced_runtime() {
     for (unsigned i = 0; i < 500; ++i) {
         const auto obs = runtime.observation();
         if (obs.physical_stats.received == payload.size() && obs.physical_boost_cycles &&
-            !obs.physical_accelerated)
+            !obs.physical_pending_input && !obs.physical_accelerated)
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     runtime.pause();
     const auto result = runtime.observation();
     require(result.physical_stats.received == payload.size() && result.physical_boost_cycles &&
-                !result.physical_stats.dropped && !result.physical_accelerated,
+                !result.physical_stats.dropped && !result.physical_pending_input &&
+                !result.physical_accelerated,
             "Real runtime accelerates buffered input and then returns to nominal");
     const auto actual = runtime.call([](Session& session) {
         std::array<u8, 8> bytes{};

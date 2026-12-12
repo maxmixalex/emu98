@@ -477,5 +477,20 @@
   "Native BASIC real scalars (A–Z)": "純正 BASIC 実数変数 (A–Z)",
   "Native variable layout not recognized": "純正変数の配置を認識できません",
   "Unsupported record": "未対応のレコード",
-  "Uninitialized": "未初期化"
+  "Uninitialized": "未初期化",
+  "%1 observed frames, %2 discontinuities, %3 dropped": "%1 フレーム、%2 不連続、%3 破棄",
+  "Call": "呼び出し",
+  "Call history starts when capture is enabled.": "履歴は記録を有効にした時点から始まります。",
+  "Call site": "呼び出し元",
+  "Call stack": "コールスタック",
+  "Capture calls": "呼び出しを記録",
+  "Clear call history": "呼び出し履歴を消去",
+  "Enable capture to follow native calls and returns.": "ネイティブ呼び出しと戻りを記録するには有効にしてください。",
+  "Exception": "例外",
+  "Interrupt": "割り込み",
+  "Raw stack": "生スタック",
+  "Return address": "戻りアドレス",
+  "Target": "呼び出し先",
+  "Type": "種類",
+  "Edit selected variable…": "選択した変数を編集…"
 }

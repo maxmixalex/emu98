@@ -30,7 +30,7 @@ struct RuntimeObservation {
     u64 sd_capacity = 0;
     u8 exam_led_level = 0;
     bool physical_serial = false, physical_accelerated = false;
-    u64 physical_boost_cycles = 0;
+    u64 physical_boost_cycles = 0, physical_pending_input = 0;
     HostSerialStats physical_stats;
     std::string physical_port;
     double model_rate = 0;

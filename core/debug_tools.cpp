@@ -123,6 +123,63 @@ void Machine::clear_trace() noexcept {
     port_trace_.clear();
     trace_instructions_dropped_ = trace_ports_dropped_ = 0;
 }
+void Machine::configure_call_stack(bool enabled) {
+    if (enabled != trace_calls_) {
+        clear_call_stack();
+        trace_calls_ = enabled;
+    }
+}
+void Machine::clear_call_stack() noexcept {
+    call_frames_.clear();
+    call_discontinuities_ = call_dropped_ = 0;
+}
+CallStackInspection Machine::inspect_call_stack() const {
+    return {trace_calls_,
+            call_discontinuities_,
+            call_dropped_,
+            {call_frames_.begin(), call_frames_.end()}};
+}
+void Machine::push_call_frame(DebugCallFrame frame) {
+    constexpr std::size_t limit = 256;
+    if (call_frames_.size() == limit) {
+        call_frames_.pop_front();
+        ++call_dropped_;
+    }
+    call_frames_.push_back(frame);
+}
+void Machine::record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, u64 exceptions) {
+    // A fetch or delay-slot fault must not fabricate a successful call/return.
+    if (cpu.exceptions != exceptions) {
+        push_call_frame({cpu.spc, cpu.pc, cpu.spc, cpu.sgr, CallFrameKind::exception});
+        return;
+    }
+    if (!opcode)
+        return;
+    const auto op = *opcode;
+    if ((op & 0xf000u) == 0xb000u || (op & 0xf0ffu) == 0x0003u || (op & 0xf0ffu) == 0x400bu) {
+        push_call_frame({at, cpu.pc, at + 4, sp, CallFrameKind::call});
+    } else if (op == 0x000bu || op == 0x002bu) {
+        const auto matches = [&](const DebugCallFrame& frame) {
+            const bool call = frame.kind == CallFrameKind::call;
+            return call == (op == 0x000bu) && frame.return_pc == cpu.pc;
+        };
+        if (call_frames_.empty()) {
+            // Capture can start in the middle of a function or interrupt.
+            ++call_discontinuities_;
+        } else if (matches(call_frames_.back())) {
+            call_frames_.pop_back();
+        } else {
+            // An unusual return (e.g. setjmp/longjmp or an edited PC) breaks
+            // exact tracking. Recover an observed ancestor when possible.
+            const auto found = std::find_if(call_frames_.rbegin(), call_frames_.rend(), matches);
+            ++call_discontinuities_;
+            if (found == call_frames_.rend())
+                call_frames_.clear();
+            else
+                call_frames_.erase(std::prev(found.base()), call_frames_.end());
+        }
+    }
+}
 void Machine::record_instruction(u32 pc, u16 opcode) {
     append_trace(instruction_trace_, InstructionTrace{cpu.cycles, pc, opcode},
                  trace_instructions_dropped_);
@@ -313,6 +370,69 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
         result.push_back(std::move(entry));
     }
     return result;
+}
+void edit_basic_scalar(Machine& machine, char name, std::string_view text) {
+    if (name < 'A' || name > 'Z' || text.empty() || text.size() > 128)
+        throw Fault("Invalid BASIC scalar edit");
+    const auto vars = inspect_basic_scalars(machine);
+    if (vars.size() != 26 || !vars[std::size_t(name - 'A')].value)
+        throw Fault("Only initialized, recognized native real scalars can be edited");
+    bool negative = false;
+    if (text.front() == '+' || text.front() == '-') {
+        negative = text.front() == '-';
+        text.remove_prefix(1);
+    }
+    std::string digits;
+    int point = -1;
+    while (!text.empty() && text.front() != 'e' && text.front() != 'E') {
+        const auto c = text.front();
+        text.remove_prefix(1);
+        if (c == '.' && point < 0)
+            point = int(digits.size());
+        else if (c >= '0' && c <= '9')
+            digits += c;
+        else
+            throw Fault("Expected a decimal real number");
+    }
+    if (digits.empty())
+        throw Fault("Expected a decimal real number");
+    int explicit_exp = 0;
+    if (!text.empty()) {
+        text.remove_prefix(1);
+        bool minus = false;
+        if (!text.empty() && (text.front() == '-' || text.front() == '+')) {
+            minus = text.front() == '-';
+            text.remove_prefix(1);
+        }
+        if (text.empty() || text.size() > 3)
+            throw Fault("Invalid decimal exponent");
+        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), explicit_exp);
+        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || explicit_exp < 0)
+            throw Fault("Invalid decimal exponent");
+        if (minus)
+            explicit_exp = -explicit_exp;
+    }
+    std::array<u8, 9> payload{};
+    const auto first = digits.find_first_not_of('0');
+    if (first != std::string::npos) {
+        if (point < 0)
+            point = int(digits.size());
+        const int exponent = point - int(first) - 1 + explicit_exp;
+        if (exponent < -99 || exponent > 99)
+            throw Fault("Native real exponent is out of range");
+        digits.erase(0, first);
+        while (digits.size() > 1 && digits.back() == '0')
+            digits.pop_back();
+        if (digits.size() > 15)
+            throw Fault("Native real accepts at most 15 significant decimal digits");
+        digits.resize(15, '0');
+        const auto tag = unsigned(exponent + 100 + (negative ? 500 : 0));
+        const auto packed = std::to_string(tag + 1000).substr(1) + digits;
+        for (std::size_t i = 0; i < payload.size(); ++i)
+            payload[i] = u8((packed[i * 2] - '0') * 16 + (packed[i * 2 + 1] - '0'));
+    }
+    // Preserve native descriptor/pointers and every other variable byte.
+    machine.debug_write_array(vars[std::size_t(name - 'A')].address, payload);
 }
 std::vector<StackWord> debug_stack(const Machine& machine, unsigned words) {
     if (!words || words > 256)

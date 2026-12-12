@@ -87,15 +87,20 @@ bool Machine::accept_irq() {
     set_sr(sr);
     cpu.pc = cpu.vbr + 0x600;
     ++cpu.interrupts;
+    if (trace_calls_)
+        push_call_frame({cpu.spc, cpu.pc, cpu.spc, cpu.sgr, CallFrameKind::interrupt});
     return true;
 }
 struct Machine::WatchPort {
     Machine& machine;
     u32 instruction = 0;
+    std::optional<u16> first_opcode;
     u16 fetch(u32 address) {
         instruction = address;
         machine.trace_pc_.reset();
         const auto opcode = machine.fetch(address);
+        if (machine.trace_calls_ && !first_opcode)
+            first_opcode = opcode;
         if (machine.trace_instructions_)
             machine.record_instruction(address, opcode);
         if (machine.trace_ports_)
@@ -140,10 +145,12 @@ void Machine::step() {
         return;
     }
     accept_irq();
-    if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_)
+    if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
         Sh4Executor(cpu, pipeline_, *this).execute_next();
     else {
-        WatchPort port{*this};
+        WatchPort port{*this, 0, std::nullopt};
+        const auto at = cpu.pc, sp = cpu.r[15];
+        const auto exceptions = cpu.exceptions;
         try {
             Sh4Executor(cpu, pipeline_, port).execute_next();
         } catch (...) {
@@ -151,6 +158,8 @@ void Machine::step() {
             throw;
         }
         trace_pc_.reset();
+        if (trace_calls_)
+            record_call_transition(at, sp, port.first_opcode, exceptions);
     }
     finish_nor();
 }

@@ -15,9 +15,14 @@ instruction PCs. Execution trace records actual fetched instructions, including
 delay slots. Each trace retains the newest 4096 entries and reports discarded
 entries. Trace contents are debugging observations, not snapshot state.
 
-The system stack panel displays mapped 32-bit words at R15, with PR and SPC
-shown separately; it is not an unwinder. Symbol watches are user-defined
-addresses and widths. Native BASIC source stepping and arbitrary port editing
+The system stack panel has two tabs: raw mapped 32-bit words at R15 with PR
+and SPC, and a native call history. Enable capture to follow completed
+BSR/BSRF/JSR instructions, RTS, exception/interrupt entry and RTE, including
+delay slots. The newest 256 observed frames are kept. Unmatched returns mark
+a discontinuity; no guessed frames are invented. This is execution-based
+tracking, not static unwinding of an arbitrary saved state. Snapshot restore,
+restart and manual CPU register edits discard prior history. Symbol watches
+are user-defined addresses and widths. Native BASIC source stepping and arbitrary port editing
 are not yet implemented. Memory editing is intentionally restricted to mapped writable RAM;
 flash and MMIO are never written by the array editor.
 
@@ -71,7 +76,22 @@ and packed decimal digits match the observed SH3/SH4A formats. Uninitialized
 and unsupported records are identified separately. Real scalars are rendered
 with all 15 mantissa digits and the decimal exponent, without conversion to
 binary floating point. Complex numbers, matrices, lists and other objects
-are not decoded. The panel is read-only. Double-click a row to inspect its raw
-record. Unknown or ambiguous layouts produce no guessed table. Native tests
+are not decoded. Pause and disconnect links to edit a recognized initialized
+real scalar. Edits accept exact decimal or scientific notation, up to 15
+significant digits and normalized exponent -99..99, preserving all native
+record metadata. Double-click a row to inspect its raw record. Unknown or ambiguous layouts produce no guessed table. Native tests
 assign A/B/C/D/Z using original RUN-MAT on isolated session forks and verify
 integer, negative fraction, small positive fraction, zero and 15-digit values.
+The same native tests edit A to -2.5 and execute the original OS arithmetic
+A+1→B, then confirm B=-1.5 and unchanged Z.
+
+## Headless and agent access
+
+Replay supports `call-stack-capture on|off`, `call-stack-list`,
+`call-stack-clear`, `basic-scalars` and `basic-scalar-edit A -2.5`.
+The Python SDK exposes `debug.callstack.capture` (boolean `enabled`),
+`debug.callstack.list`, `debug.callstack.clear`, `debug.basic.scalars` and
+`debug.basic.edit` (string `name` and `value`). Lists are structured JSON;
+unrecognized BASIC layouts return an empty variable list. Call history is
+ordered oldest to newest. Faulted guest sessions allow observation but not
+mutation until restored or restarted.

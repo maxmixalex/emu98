@@ -313,6 +313,25 @@ class Calculator:
         if method in ("debug.breakpoint.list", "debug.breakpoint.clear"):
             fields(set())
             return self._request("break-list" if method.endswith("list") else "clear-break")
+        if method == "debug.callstack.capture":
+            fields({"enabled"})
+            if not isinstance(params["enabled"], bool):
+                raise AgentError("Expected boolean capture flag")
+            return self._request("call-stack-capture " + ("on" if params["enabled"] else "off"))
+        if method in ("debug.callstack.clear", "debug.callstack.list", "debug.basic.scalars"):
+            fields(set())
+            commands = {
+                "debug.callstack.clear": "call-stack-clear",
+                "debug.callstack.list": "call-stack-list",
+                "debug.basic.scalars": "basic-scalars",
+            }
+            return self._request(commands[method])
+        if method == "debug.basic.edit":
+            fields({"name", "value"})
+            name = token(params["name"])
+            if len(name) != 1 or not "A" <= name <= "Z":
+                raise AgentError("Expected scalar A..Z")
+            return self._request(f"basic-scalar-edit {name} {token(params['value'])}")
         if method in ("snapshot.save", "snapshot.load"):
             fields({"path"})
             return self._request(f"snapshot-{method.split('.')[-1]} {path_arg(params['path'])}")
@@ -363,6 +382,11 @@ METHODS = [
     "debug.breakpoint.remove",
     "debug.breakpoint.list",
     "debug.breakpoint.clear",
+    "debug.callstack.capture",
+    "debug.callstack.clear",
+    "debug.callstack.list",
+    "debug.basic.scalars",
+    "debug.basic.edit",
     "snapshot.save",
     "snapshot.load",
     "sd.insert",

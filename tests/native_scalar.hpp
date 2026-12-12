@@ -27,5 +27,14 @@ inline void verify_native_scalars(const emu98::Session& source) {
     (void)inspect_basic_scalars(m);
     if (copy.save_snapshot() != before)
         throw Fault("Native variable inspection changed guest state");
-    std::cout << "PASS original BASIC A/B/C/D/Z exact decimal decoding on isolated fork\n";
+    edit_basic_scalar(m, 'A', "-2.5");
+    // Evaluate the edited native record with the actual OS, not our decoder.
+    for (const char* key : {"A", "+", "1", "STORE", "B", "EXE"})
+        tap(key);
+    const auto result = inspect_basic_scalars(m);
+    if (result.size() != 26 || result[0].value != "-2.5" || result[1].value != "-1.5" ||
+        result[25].value != "123456789012345")
+        throw Fault("Native arithmetic disagrees with debugger scalar edit");
+    std::cout << "PASS original BASIC A/B/C/D/Z exact decimal decoding and native arithmetic after "
+                 "edit\n";
 }

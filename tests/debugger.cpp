@@ -92,6 +92,23 @@ void native_scalar_layout() {
     machine.debug_write_array(base, bytes);
     vars = inspect_basic_scalars(machine);
     require(vars[0].initialized && vars[0].value == "-1.23", "Signed exact decimal scalar");
+    const auto metadata = debug_read_array(machine, base + 9, 15);
+    edit_basic_scalar(machine, 'A', "+001.23456789012345e-6");
+    require(inspect_basic_scalars(machine)[0].value == "0.00000123456789012345" &&
+                debug_read_array(machine, base + 9, 15) == metadata,
+            "Exact decimal edit preserves native metadata");
+    edit_basic_scalar(machine, 'A', "-0.000");
+    require(inspect_basic_scalars(machine)[0].value == "0", "Canonical zero edit");
+    edit_basic_scalar(machine, 'A', "-9.99999999999999e99");
+    require(inspect_basic_scalars(machine)[0].value == "-9.99999999999999e99",
+            "Extreme representable scalar edit");
+    const auto scalar_before = debug_read_array(machine, base, 24 * 26);
+    for (const char* invalid :
+         {"", "nan", "1.2.3", "1e100", "1e-100", "1e+", "1e--3", "1.234567890123456"})
+        rejects([&] { edit_basic_scalar(machine, 'A', invalid); });
+    rejects([&] { edit_basic_scalar(machine, 'B', "1"); });
+    require(debug_read_array(machine, base, 24 * 26) == scalar_before,
+            "Invalid and uninitialized edits leave all records unchanged");
     bytes[0] = 0xfa;
     machine.debug_write_array(base + 24, bytes);
     bytes[0] = 0x60;
@@ -147,6 +164,106 @@ void timer_editing() {
         require(after.enabled && after.counter == prior.counter - 5,
                 "Edited timer actually counts down");
     }
+}
+void call_stack_capture() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    const auto put = [&](unsigned offset, u16 op) {
+        rom[offset] = u8(op >> 8);
+        rom[offset + 1] = u8(op);
+    };
+    // BSR -> save PR -> BSR -> RTS -> restore PR -> RTS.
+    put(0, 0xb006);
+    put(2, 9);
+    put(4, 0xaffe);
+    put(6, 9);
+    put(0x10, 0x4f22);
+    put(0x12, 0xb005);
+    put(0x14, 9);
+    put(0x16, 0x4f26);
+    put(0x18, 0x000b);
+    put(0x1a, 9);
+    put(0x20, 0x000b);
+    put(0x22, 9);
+    put(0x30, 0xc300);
+    put(0x32, 9);
+    put(0x100, 0x002b);
+    put(0x102, 9);
+    put(0x40, 0x410b);
+    put(0x42, 0xe100);
+    put(0x50, 0x0103);
+    put(0x52, 9);
+    put(0x600, 9);
+    put(0x602, 0x002b);
+    put(0x604, 9);
+    Session session(std::make_unique<Machine>(rom));
+    auto& m = session.machine();
+    m.set_sr(MD | IMASK);
+    m.cpu.r[15] = 0x88002000;
+    m.configure_call_stack(true);
+    m.run(1);
+    auto state = m.inspect_call_stack();
+    require(state.enabled && state.frames.size() == 1 && state.frames.back().target == 0xa0000010 &&
+                state.frames.back().return_pc == 0xa0000004 && state.frames.back().sp == 0x88002000,
+            "BSR captures actual completed call and original SP");
+    m.run(2);
+    state = m.inspect_call_stack();
+    require(state.frames.size() == 2 && state.frames.back().site == 0xa0000012 &&
+                state.frames.back().target == 0xa0000020 && state.frames.back().sp == 0x88001ffc,
+            "Nested call and stack push");
+    const auto before = session.save_snapshot();
+    require(session.fork().machine().inspect_call_stack().frames.empty() &&
+                session.save_snapshot() == before,
+            "Call history excluded from guest snapshot, inspection is read-only");
+    m.run(1);
+    require(m.inspect_call_stack().frames.size() == 1, "Nested RTS removes only inner frame");
+    m.run(2);
+    require(m.cpu.pc == 0xa0000004 && m.inspect_call_stack().frames.empty() &&
+                !m.inspect_call_stack().discontinuities,
+            "Original PR restored and outer call returned");
+    m.cpu.pc = 0xa0000030;
+    m.cpu.vbr = 0xa0000000;
+    m.run(1);
+    state = m.inspect_call_stack();
+    require(state.frames.size() == 1 && state.frames.back().kind == CallFrameKind::exception &&
+                state.frames.back().target == 0xa0000100 &&
+                state.frames.back().return_pc == 0xa0000032,
+            "Exception entry is not a fabricated subroutine call");
+    m.run(1);
+    require(m.cpu.pc == 0xa0000032 && m.inspect_call_stack().frames.empty(), "RTE pops exception");
+    m.cpu.pc = 0xa0000040;
+    m.cpu.r[1] = 0xa0000020;
+    m.run(1);
+    require(m.cpu.r[1] == 0 && m.inspect_call_stack().frames.back().target == 0xa0000020,
+            "JSR records actual target despite slot register change");
+    m.run(1);
+    require(m.inspect_call_stack().frames.empty(), "JSR return");
+    m.cpu.pc = 0xa0000004;
+    m.set_sr(MD);
+    m.raise_irq(0x1000, 8); // Unmapped test IRQ, delivered by the normal scheduler.
+    m.run(1);
+    state = m.inspect_call_stack();
+    require(state.frames.size() == 1 && state.frames.back().kind == CallFrameKind::interrupt &&
+                state.frames.back().target == 0xa0000600 &&
+                state.frames.back().return_pc == 0xa0000004,
+            "Asynchronous interrupt captures interrupted PC");
+    m.run(1);
+    require(m.cpu.pc == 0xa0000004 && m.inspect_call_stack().frames.empty(), "RTE pops IRQ");
+    m.set_sr(MD | IMASK);
+    m.cpu.pc = 0xa0000050;
+    m.cpu.r[1] = 0xa0000020u - 0xa0000054u;
+    m.run(1);
+    require(m.inspect_call_stack().frames.back().target == 0xa0000020,
+            "BSRF records register-relative target");
+    session.load_snapshot(before);
+    require(session.machine().inspect_call_stack().enabled &&
+                session.machine().inspect_call_stack().frames.empty(),
+            "Restore retains capture preference, discards old history");
+    auto& restored = session.machine();
+    restored.run(1);
+    require(restored.inspect_call_stack().frames.empty() &&
+                restored.inspect_call_stack().discontinuities == 1,
+            "Return older than observation explicitly marked incomplete");
 }
 void debugger_tools() {
     const auto symbols =
@@ -232,6 +349,7 @@ void debugger_tools() {
 int main() {
     try {
         debugger_tools();
+        call_stack_capture();
         timer_editing();
         native_scalar_layout();
         std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});

@@ -477,5 +477,20 @@
   "Native BASIC real scalars (A–Z)": "Native reelle BASIC-Variablen (A–Z)",
   "Native variable layout not recognized": "Natives Variablenlayout nicht erkannt",
   "Unsupported record": "Nicht unterstützter Datensatz",
-  "Uninitialized": "Nicht initialisiert"
+  "Uninitialized": "Nicht initialisiert",
+  "%1 observed frames, %2 discontinuities, %3 dropped": "%1 erfasste Frames, %2 Unterbrechungen, %3 verworfen",
+  "Call": "Aufruf",
+  "Call history starts when capture is enabled.": "Aufrufverlauf beginnt mit der Aufzeichnung.",
+  "Call site": "Aufrufstelle",
+  "Call stack": "Aufrufstapel",
+  "Capture calls": "Aufrufe erfassen",
+  "Clear call history": "Aufrufverlauf löschen",
+  "Enable capture to follow native calls and returns.": "Aufzeichnung für Aufrufe und Rücksprünge aktivieren.",
+  "Exception": "Ausnahme",
+  "Interrupt": "Interrupt",
+  "Raw stack": "Rohstapel",
+  "Return address": "Rücksprungadresse",
+  "Target": "Ziel",
+  "Type": "Typ",
+  "Edit selected variable…": "Ausgewählte Variable bearbeiten…"
 }

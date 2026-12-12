@@ -169,8 +169,10 @@ void SessionRuntime::publish() {
     next.physical_port = host_port_;
     next.physical_accelerated = host_link_ && running_ && host_accelerated_;
     next.physical_boost_cycles = host_boost_cycles_;
-    if (host_link_)
+    if (host_link_) {
         next.physical_stats = host_link_->stats();
+        next.physical_pending_input = session_.machine().serial()->incoming();
+    }
     next.model_rate = rate_;
     next.fault = fault_;
     const std::lock_guard lock(observation_mutex_);
