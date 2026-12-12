@@ -376,6 +376,8 @@ void Machine::service_sh3_sd_dma() {
                 const auto data = sd_->read(0x30, 2);
                 if (!memory_.write_ram(dst, 2, data))
                     throw Fault("SDHI DMA destination is not RAM");
+                if (!freezes_.empty())
+                    apply_memory_freezes();
             } else {
                 const auto data = memory_.read_ram(src, 2);
                 if (!data)

@@ -15,6 +15,8 @@ class QPlainTextEdit;
 class QPushButton;
 class QCheckBox;
 class QTableWidget;
+class QTabWidget;
+class QWidget;
 class QString;
 
 namespace emu98::desktop {
@@ -38,17 +40,20 @@ class DebugWorkspace {
     bool busy_ = false;
     QDockWidget *control_ = nullptr, *timers_ = nullptr, *ports_ = nullptr, *stack_ = nullptr,
                 *trace_ = nullptr, *misc_ = nullptr, *symbols_ = nullptr, *tester_ = nullptr,
-                *variables_ = nullptr;
+                *variables_ = nullptr, *freezes_ = nullptr;
     QLabel *control_state_ = nullptr, *rtc_ = nullptr, *stack_state_ = nullptr,
            *trace_state_ = nullptr, *port_state_ = nullptr, *misc_state_ = nullptr,
            *test_result_ = nullptr, *variable_state_ = nullptr, *call_state_ = nullptr;
     QTableWidget *timer_table_ = nullptr, *port_table_ = nullptr, *stack_table_ = nullptr,
-                 *symbol_table_ = nullptr, *variable_table_ = nullptr, *call_table_ = nullptr;
+                 *symbol_table_ = nullptr, *variable_table_ = nullptr, *call_table_ = nullptr,
+                 *editable_port_table_ = nullptr, *freeze_table_ = nullptr;
+    QTabWidget* port_tabs_ = nullptr;
+    QWidget* freeze_controls_ = nullptr;
     QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr, *script_ = nullptr;
     QCheckBox *capture_ports_ = nullptr, *capture_instructions_ = nullptr,
               *capture_calls_ = nullptr;
     QPushButton *run_test_ = nullptr, *cancel_test_ = nullptr, *edit_timer_ = nullptr,
-                *edit_variable_ = nullptr;
+                *edit_variable_ = nullptr, *edit_port_ = nullptr;
     u64 cycle_origin_ = 0;
     std::optional<std::future<DebugTestResult>> test_;
     std::shared_ptr<std::atomic_bool> cancelled_;
@@ -59,6 +64,7 @@ class DebugWorkspace {
     bool available() const;
     void set_trace();
     void edit_timer();
+    void edit_port();
     void run_test();
 };
 } // namespace emu98::desktop

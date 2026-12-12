@@ -493,5 +493,10 @@
   "Target": "Destino",
   "Type": "Tipo",
   "Edit selected variable…": "Editar variável selecionada…",
-  "Condition (optional), e.g. R0 == 5": "Condição (opcional), ex.: R0 == 5"
+  "Condition (optional), e.g. R0 == 5": "Condição (opcional), ex.: R0 == 5",
+  "Frozen values": "Valores congelados",
+  "Editable registers": "Registros editáveis",
+  "Edit selected port…": "Editar porta selecionada…",
+  "Hex value": "Valor hexadecimal",
+  "Freeze": "Congelar"
 }

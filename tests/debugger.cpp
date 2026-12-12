@@ -198,6 +198,102 @@ void native_scalar_layout() {
     Machine ambiguous(rom);
     require(inspect_basic_scalars(ambiguous).empty(), "Ambiguous scalar table is not guessed");
 }
+void frozen_values_and_ports() {
+    for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
+        std::vector<u8> rom(profile.flash_bytes, 0xff);
+        std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
+        // mov.l r0,@r1; mov.l @r1,r2; add #1,r0; bra self; nop.
+        constexpr std::array<u8, 10> code{0x21, 0x02, 0x62, 0x12, 0x70,
+                                           0x01, 0xaf, 0xfe, 0x00, 0x09};
+        std::ranges::copy(code, rom.begin());
+        const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+        if (sh3) {
+            constexpr std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
+                                                  0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+            std::ranges::copy(literals, rom.begin() + 0x100);
+        }
+        Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
+        auto& m = session.machine();
+        constexpr u32 ram = 0x88001000, alias = 0xa8001000;
+        m.cpu.r[1] = ram;
+        const auto original = session.save_snapshot();
+        m.debug_set_freeze("R0", 0x12345678);
+        m.debug_set_freeze("M16@0x88001000", 0xaabb);
+        require(m.cpu.r[0] == 0x12345678 && m.peek(ram, 2) == 0xaabb,
+                "Freeze applies immediately");
+        m.debug_set_freeze("M16@0xa8001000", 0xccdd);
+        require(m.debug_freezes().size() == 2 && m.peek(ram, 2) == 0xccdd,
+                "RAM alias replaces same physical freeze");
+        rejects([&] { m.debug_set_freeze("M32@0x88001000", 0); });
+        rejects([&] { m.debug_set_freeze("M8@0xa8001001", 1); });
+        rejects([&] { m.debug_set_freeze("M16@0x88001001", 0); });
+        rejects([&] { m.debug_set_freeze("M8@0x88001002", 256); });
+        rejects([&] { m.debug_set_freeze("M8@0xa0000000", 0); });
+        rejects([&] { m.debug_set_freeze("M8@0xa44b0000", 0); });
+        rejects([&] { m.debug_set_freeze("PC", 0); });
+        rejects([&] { m.debug_set_freeze("R16", 0); });
+        rejects([&] { m.enable_serial(); });
+        require(m.debug_freezes().size() == 2, "Invalid freezes leave config unchanged");
+        m.write(alias, 4, 0x11223344);
+        require(m.peek(ram, 4) == 0xccdd3344, "Alias writes preserve only frozen bytes");
+        m.debug_write_array(ram, std::array<u8, 4>{0, 0, 0xab, 0xcd});
+        require(m.peek(ram, 4) == 0xccddabcd, "Manual edits respect freezes");
+        m.add_watchpoint({ram, 4, WatchAccess::write});
+        session.run(10);
+        require(m.cpu.cycles == 1 && m.peek(ram, 4) == 0xccdd5678 && m.watchpoint_hit(),
+                "Native store respects freeze and still triggers write watchpoint");
+        m.clear_watchpoints();
+        session.run(2);
+        require(m.cpu.r[0] == 0x12345678 && m.cpu.r[2] == 0xccdd5678,
+                "Native load and register arithmetic respect freezes");
+        const auto frozen_state = session.save_snapshot();
+        auto fork = session.fork();
+        require(fork.machine().debug_freezes().empty() && fork.machine().peek(ram, 2) == 0xccdd,
+                "Fork retains guest values but not freeze configuration");
+        m.debug_remove_freeze(1);
+        m.write(ram, 4, 0x12345678);
+        require(m.peek(ram, 4) == 0x12345678, "Unfreezing restores normal writes");
+        m.debug_clear_freezes();
+        m.debug_set_freeze("R0", 7);
+        session.load_snapshot(frozen_state);
+        require(session.machine().debug_freezes().empty() && session.machine().cpu.r[0] == 0x12345678,
+                "Snapshot load clears freezes without changing restored data");
+        session.load_snapshot(original);
+        auto& restored = session.machine();
+        const auto before_ports = session.save_snapshot();
+        const auto ports = restored.debug_editable_ports();
+        require(ports.size() == (sh3 ? 39u : 19u) && session.save_snapshot() == before_ports,
+                "Port catalog is profile-specific and side-effect-free");
+        const auto control = sh3 ? 0xa4000108u : 0xa405011au;
+        const auto data = sh3 ? 0xa4000128u : 0xa405013au;
+        restored.debug_write_port(control, 2, 0x5555);
+        restored.debug_write_port(data, 1, 0x3e);
+        require(restored.read(data, 1) == 0x3e, "GPIO port writes follow modeled output state");
+        restored.debug_write_port(control, 2, 0xffff);
+        const auto latch = restored.debug_editable_ports();
+        const auto found = std::ranges::find(latch, data, &EditablePort::address);
+        require(found != latch.end() && found->value == 0x3e,
+                "Port editor reports output latch independently of input pins");
+        const auto rtc = sh3 ? 0xfffffedeu : 0xa413fedeu;
+        restored.debug_write_port(rtc, 1, 0x20);
+        require(restored.inspect_hardware().rtc_control2 == 0x20 &&
+                    restored.inspect_hardware().rtc_deadline > 0,
+                "RTC port edit schedules native timer event");
+        const auto after_ports = session.save_snapshot();
+        rejects([&] { restored.debug_write_port(data, 2, 0); });
+        rejects([&] { restored.debug_write_port(data, 1, 256); });
+        rejects([&] { restored.debug_write_port(ram, 4, 0); });
+        rejects([&] { restored.debug_write_port(0xa4480020, 2, 0); });
+        require(session.save_snapshot() == after_ports, "Rejected port writes are nonmutating");
+        restored.enable_serial();
+        rejects([&] { restored.debug_set_freeze("R0", 0); });
+        rejects([&] { restored.debug_write_port(data, 1, 0); });
+        restored.serial_disconnect();
+        restored.debug_set_freeze("R0", 1);
+        session.restart();
+        require(session.machine().debug_freezes().empty(), "Cold reset clears freezes");
+    }
+}
 void timer_editing() {
     for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
         const bool sh3 = profile.architecture == CpuArchitecture::sh3;
@@ -427,6 +523,7 @@ int main() {
         debugger_tools();
         call_stack_capture();
         timer_editing();
+        frozen_values_and_ports();
         conditional_breakpoints();
         native_scalar_layout();
         std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});

@@ -150,6 +150,17 @@ class Machine final {
     const std::vector<ConditionalBreakpoint>& conditional_breakpoints() const noexcept {
         return conditional_breakpoints_;
     }
+    void debug_set_freeze(std::string_view target, u32 value);
+    void debug_remove_freeze(std::size_t index);
+    void debug_clear_freezes() noexcept {
+        freezes_.clear();
+    }
+    const std::vector<DebugFreeze>& debug_freezes() const noexcept {
+        return freezes_;
+    }
+    // Explicit catalog of modeled writable registers, with side-effect-free values.
+    std::vector<EditablePort> debug_editable_ports() const;
+    void debug_write_port(u32 address, unsigned width, u32 value);
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -178,7 +189,7 @@ class Machine final {
     }
     bool has_debug_stops() const noexcept {
         return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty() ||
-               !conditional_breakpoints_.empty();
+               !conditional_breakpoints_.empty() || !freezes_.empty();
     }
     bool at_breakpoint() const {
         return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
@@ -219,6 +230,9 @@ class Machine final {
     std::vector<ConditionalBreakpoint> conditional_breakpoints_;
     bool suppress_instruction_breakpoints_ = false;
     bool conditional_breakpoint_hit() const;
+    std::vector<DebugFreeze> freezes_;
+    void apply_memory_freezes();
+    void apply_debug_freezes();
     std::vector<Watchpoint> watchpoints_;
     std::optional<WatchpointHit> watch_hit_;
     bool trace_instructions_ = false, trace_ports_ = false;

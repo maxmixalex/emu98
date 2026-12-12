@@ -49,6 +49,11 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.breakpoint.condition.add` | aligned numeric `address`, string `expression` |
 | `debug.breakpoint.condition.remove` | aligned numeric `address` |
 | `debug.breakpoint.condition.list`, `.clear` | list or clear the separate conditional set |
+| `debug.freeze.set` | `target` (R0..R15 or M8/M16/M32@ADDRESS), numeric `value` |
+| `debug.freeze.remove` | zero-based `index` |
+| `debug.freeze.list`, `.clear` | list or clear frozen values |
+| `debug.port.list` | profile-specific writable MMIO catalog with `address`, `width`, `value`, `name` |
+| `debug.port.write` | numeric `address`, `width` in bytes, `value`; modeled writes only |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
 | `sd.insert` | `path`, optional `writable` (default false); direct disk image, cold restart |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
@@ -60,7 +65,9 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 An execution fault locks out further mutations until a successful snapshot restore or
 cold restart, rather than blindly continuing. The error code is `guest_fault` when
 applicable. Observation remains available. Memory/disassembly use raw mapped arrays,
-not side-effecting MMIO or TLB-translated access. Delayed branches execute atomically;
+not side-effecting MMIO or TLB-translated access. Editable ports are separately enumerated
+with `debug.port.list`. Frozen values are cleared on reset or restore; see
+[debug workspace](debug-workspace.md#frozen-values-and-mmio-editing). Delayed branches execute atomically;
 breakpoints on delay slots are not independently stoppable. See [conditional breakpoint syntax](debug-workspace.md#conditional-instruction-breakpoints). The preview decoder leaves
 unrecognized words raw rather than guessing. Virtual USB/SD snapshots use the same
 codec; external SD media must match and restores are only supported between host calls.

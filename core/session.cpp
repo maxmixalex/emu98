@@ -65,6 +65,8 @@ void Session::adopt_machine(std::unique_ptr<Machine> next) {
         throw Fault("Disconnect serial transport before replacing machine state");
     next->watchpoints_ = std::move(machine().watchpoints_);
     next->conditional_breakpoints_ = std::move(machine().conditional_breakpoints_);
+    // Freeze configuration is deliberately not carried across state replacement:
+    // applying it here would silently alter restored guest RAM or CPU state.
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     next->configure_call_stack(machine().trace_calls_);
     machine_ = std::move(next);
@@ -196,6 +198,8 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
+    if (!source.debug_freezes().empty())
+        throw Fault("Clear frozen values before native file transfers");
     if (source.profile.architecture == CpuArchitecture::sh3) {
         if (!source.sh3_storage_idle())
             throw Fault("Native SH3 write requires a recognizable idle context and idle devices");

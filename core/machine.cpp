@@ -213,8 +213,11 @@ void Machine::write(u32 a, unsigned n, u32 v) {
     MemoryBus::check_width(n);
     v &= mask(n);
     a = translate(a, true);
-    if (memory_.write_ram(a, n, v))
+    if (memory_.write_ram(a, n, v)) {
+        if (!freezes_.empty())
+            apply_memory_freezes();
         return;
+    }
     if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
         write_mmio(a, n, v);
         if (trace_pc_)
@@ -958,6 +961,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::enable_serial() {
+    if (!freezes_.empty())
+        throw Fault("Clear frozen values before connecting serial transport");
     // Compatibility entry point: attach a host byte endpoint, not the controller.
     serial_->connect();
     dirty_ = true;
@@ -1011,7 +1016,7 @@ void Machine::serial_disconnect() noexcept {
 }
 bool Machine::storage_transfer_idle() const noexcept {
     return profile.architecture == CpuArchitecture::sh4a && !deep_standby() && !has_breakpoint_ &&
-           conditional_breakpoints_.empty() &&
+           conditional_breakpoints_.empty() && freezes_.empty() &&
            cpu.sleeping && !tap_active_ && tap_queue_.empty() && key_down_at_.empty() &&
            key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
@@ -1019,7 +1024,7 @@ bool Machine::storage_transfer_idle() const noexcept {
 }
 bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
-        has_breakpoint_ || !conditional_breakpoints_.empty() || !cpu.sleeping ||
+        has_breakpoint_ || !conditional_breakpoints_.empty() || !freezes_.empty() || !cpu.sleeping ||
         !lcd_display_enabled() || tap_active_ ||
         !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
         std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) || serial_attached() ||
@@ -1068,6 +1073,8 @@ UsbHost Machine::usb_host() {
     return UsbHost(*this, *usb_);
 }
 void Machine::usb_connect(bool on) {
+    if (on && !freezes_.empty())
+        throw Fault("Clear frozen values before connecting USB");
     if (!usb_)
         throw Fault("virtual USB not enabled");
     const bool old = usb_->attached();

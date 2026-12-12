@@ -493,5 +493,10 @@
   "Target": "Ziel",
   "Type": "Typ",
   "Edit selected variable…": "Ausgewählte Variable bearbeiten…",
-  "Condition (optional), e.g. R0 == 5": "Bedingung (optional), z. B. R0 == 5"
+  "Condition (optional), e.g. R0 == 5": "Bedingung (optional), z. B. R0 == 5",
+  "Frozen values": "Fixierte Werte",
+  "Editable registers": "Bearbeitbare Register",
+  "Edit selected port…": "Ausgewählten Port bearbeiten…",
+  "Hex value": "Hex-Wert",
+  "Freeze": "Fixieren"
 }

@@ -35,6 +35,7 @@
 #include <QVariant>
 #include <QTreeWidget>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QCheckBox>
 #include <QDockWidget>
 #include <QKeyEvent>
@@ -819,6 +820,46 @@ void debug_workspace_test(QApplication& app) {
     }),
             "Timer editor changes actual hardware state");
     timers->hide();
+    auto* frozen = show_dock("debug-freezes-dock");
+    auto* freeze_target = frozen->findChild<QLineEdit*>(QStringLiteral("debug-freeze-target"));
+    auto* freeze_value = frozen->findChild<QLineEdit*>(QStringLiteral("debug-freeze-value"));
+    auto* freeze_set = frozen->findChild<QPushButton*>(QStringLiteral("debug-freeze-set"));
+    auto* freeze_clear = frozen->findChild<QPushButton*>(QStringLiteral("debug-freeze-clear"));
+    auto* freeze_table = frozen->findChild<QTableWidget*>(QStringLiteral("debug-freeze-table"));
+    require(freeze_target && freeze_value && freeze_set && freeze_clear && freeze_table,
+            "Freeze controls");
+    freeze_target->setText(QStringLiteral("R0"));
+    freeze_value->setText(QStringLiteral("12345678"));
+    freeze_set->click();
+    require(freeze_table->rowCount() == 1 && window.test_machine([](Machine& m) {
+                return m.debug_freezes().size() == 1 && m.cpu.r[0] == 0x12345678;
+            }), "Freeze controls reach machine");
+    freeze_clear->click();
+    require(freeze_table->rowCount() == 0 && window.test_machine([](Machine& m) {
+                return m.debug_freezes().empty();
+            }), "Clear freezes");
+    frozen->hide();
+    auto* ports = show_dock("debug-ports-dock");
+    auto* port_tabs = ports->findChild<QTabWidget*>();
+    auto* port_table = ports->findChild<QTableWidget*>(QStringLiteral("debug-editable-port-table"));
+    auto* edit_port = ports->findChild<QPushButton*>(QStringLiteral("debug-edit-port"));
+    require(port_tabs && port_table && edit_port, "Port editor controls");
+    port_tabs->setCurrentIndex(1);
+    require(wait_for([&] { return port_table->rowCount() == 19; }), "Native port catalog");
+    port_table->selectRow(3); // PQDR output latch.
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        dialog->setTextValue(QStringLiteral("3E"));
+        dialog->accept();
+    });
+    edit_port->click();
+    require(window.test_machine([](Machine& m) {
+        const auto entries = m.debug_editable_ports();
+        return entries[3].address == 0xa405013a && entries[3].value == 0x3e;
+    }), "Port editor changes the hardware latch");
+    ports->hide();
     auto* variables = show_dock("debug-variables-dock");
     auto* variable_table =
         variables->findChild<QTableWidget*>(QStringLiteral("debug-variable-table"));

@@ -329,6 +329,49 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << json_string(describe_breakpoint_condition(point)) << '}';
         }
         out << "]}\n";
+    } else if (cmd == "freeze-set") {
+        std::string extra;
+        if (!(in >> a >> b) || (in >> extra))
+            throw Fault("freeze-set requires TARGET VALUE");
+        m.debug_set_freeze(a, address(b));
+    } else if (cmd == "freeze-remove") {
+        if (!(in >> a) || (in >> b) || num(a) >= m.debug_freezes().size())
+            throw Fault("Invalid freeze index");
+        m.debug_remove_freeze(std::size_t(num(a)));
+    } else if (cmd == "freeze-clear") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        m.debug_clear_freezes();
+    } else if (cmd == "freeze-list") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"freezes\":[";
+        bool first = true;
+        for (const auto& point : m.debug_freezes()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"target\":" << json_string(point.target) << ",\"value\":" << point.value << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "port-list") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"ports\":[";
+        bool first = true;
+        for (const auto& port : m.debug_editable_ports()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"name\":" << json_string(port.name) << ",\"address\":" << port.address
+                << ",\"width\":" << port.width << ",\"value\":" << port.value << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "port-write") {
+        std::string value, extra;
+        if (!(in >> a >> b >> value) || (in >> extra) || num(b) > 4)
+            throw Fault("port-write requires ADDRESS WIDTH VALUE");
+        m.debug_write_port(address(a), unsigned(num(b)), address(value));
     } else if (cmd == "call-stack-capture") {
         if (!(in >> a) || (a != "on" && a != "off") || (in >> b))
             throw Fault("call-stack-capture requires on or off");
@@ -729,7 +772,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 42> commands{"status",
+    constexpr std::array<std::string_view, 48> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -769,12 +812,18 @@ void agent_session(Session& session) {
                                                         "call-stack-list",
                                                         "basic-scalars",
                                                         "basic-scalar-edit",
+                                                        "freeze-set",
+                                                        "freeze-remove",
+                                                        "freeze-clear",
+                                                        "freeze-list",
+                                                        "port-list",
+                                                        "port-write",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 11> observational{
+    constexpr std::array<std::string_view, 13> observational{
         "status",          "profile",      "snapshot-base", "peek",
         "memory-read",     "disassemble",  "break-list",    "storage-list",
-        "call-stack-list", "basic-scalars", "break-if-list"};
+        "call-stack-list", "basic-scalars", "break-if-list", "freeze-list", "port-list"};
     bool faulted = false;
     for (;;) {
         std::string line;

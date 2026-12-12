@@ -128,6 +128,8 @@ struct Machine::WatchPort {
     }
 };
 void Machine::step() {
+    if (!freezes_.empty())
+        apply_debug_freezes();
     auto finish_nor = [&] {
         if (timed_nor_ && timed_nor_->deadline() <= cpu.cycles)
             timed_nor_->advance(memory_.flash_, cpu.cycles);
@@ -142,10 +144,16 @@ void Machine::step() {
             accept_irq();
         } else if (!pending_.empty() && best_irq() >= 0)
             cpu.sleeping = false;
+        if (!freezes_.empty())
+            apply_debug_freezes();
         return;
     }
-    if (accept_irq() && at_breakpoint())
-        return;
+    if (accept_irq()) {
+        if (!freezes_.empty())
+            apply_debug_freezes();
+        if (at_breakpoint())
+            return;
+    }
     if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
         Sh4Executor(cpu, pipeline_, *this).execute_next();
     else {
@@ -162,6 +170,8 @@ void Machine::step() {
         if (trace_calls_)
             record_call_transition(at, sp, port.first_opcode, exceptions);
     }
+    if (!freezes_.empty())
+        apply_debug_freezes();
     finish_nor();
 }
 u64 Machine::rtc_period() const {
@@ -295,6 +305,8 @@ void Machine::run(u64 n) {
     if (n > never - cpu.cycles)
         throw Fault("cycle overflow");
     const auto end = cpu.cycles + n;
+    if (!freezes_.empty())
+        apply_debug_freezes();
     dirty_ = true;
     while (cpu.cycles < end && !at_breakpoint()) {
         if (dirty_ || cpu.cycles >= next_event()) {

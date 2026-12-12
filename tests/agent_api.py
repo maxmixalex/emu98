@@ -52,6 +52,35 @@ def verify(exe: Path, rom: Path) -> None:
         calc.call("debug.breakpoint.condition.clear", {})
         require(calc.call("debug.breakpoint.condition.list", {}) == {"conditions": []}, "Clear")
         require(calc.call("machine.restart", {}) == initial, "Restart after conditional test")
+        calc.call("debug.freeze.set", {"target": "R0", "value": 0x2A})
+        calc.call("debug.freeze.set", {"target": "M16@0x88001000", "value": 0x1234})
+        registers = calc.run(10)["registers"]
+        require(isinstance(registers, list) and registers[0] == 42, "Frozen CPU register")
+        require(
+            calc.call("debug.freeze.list", {})
+            == {
+                "freezes": [
+                    {"target": "R0", "value": 42},
+                    {"target": "M16@0x88001000", "value": 0x1234},
+                ]
+            },
+            "Freeze list through native transport",
+        )
+        require(
+            calc.call("memory.read", {"address": 0x88001000, "count": 2}) == {"hex": "1234"},
+            "Frozen memory",
+        )
+        calc.call("debug.freeze.remove", {"index": 0})
+        calc.call("debug.freeze.clear", {})
+        require(calc.call("debug.freeze.list", {}) == {"freezes": []}, "Clear freezes")
+        calc.call("debug.port.write", {"address": 0xA405013A, "width": 1, "value": 0x3E})
+        ports = object_record(calc.call("debug.port.list", {}))["ports"]
+        require(
+            isinstance(ports, list)
+            and {"name": "PQDR", "address": 0xA405013A, "width": 1, "value": 0x3E} in ports,
+            "Port catalog",
+        )
+        require(calc.call("machine.restart", {}) == initial, "Restart after freeze/port test")
         calc.call("debug.breakpoint.add", {"address": 0xA0000000})
         calc.call("debug.breakpoint.add", {"address": 0xA0000004})
         require(calc.run(10)["cycles"] == 0, "First breakpoint")
@@ -88,6 +117,11 @@ def verify(exe: Path, rom: Path) -> None:
         invalid: list[tuple[str, dict[str, object]]] = [
             ("machine.run", {"cycles": 50_000_001}),
             ("debug.callstack.capture", {"enabled": 1}),
+            ("debug.freeze.set", {"target": "PC", "value": 0}),
+            ("debug.freeze.set", {"target": "M8@0xa0000000", "value": 0}),
+            ("debug.freeze.remove", {"index": 0}),
+            ("debug.port.write", {"address": 0xA405013A, "width": 2, "value": 0}),
+            ("debug.port.write", {"address": 0xA405013A, "width": 1, "value": 256}),
             ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
             ("snapshot.save", {"path": str(snapshot)}),

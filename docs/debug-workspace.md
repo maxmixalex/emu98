@@ -22,8 +22,8 @@ delay slots. The newest 256 observed frames are kept. Unmatched returns mark
 a discontinuity; no guessed frames are invented. This is execution-based
 tracking, not static unwinding of an arbitrary saved state. Snapshot restore,
 restart and manual CPU register edits discard prior history. Symbol watches
-are user-defined addresses and widths. Native BASIC source stepping and arbitrary port editing
-are not yet implemented. Memory editing is intentionally restricted to mapped writable RAM;
+are user-defined addresses and widths. Native BASIC source stepping is not yet implemented.
+Memory editing is intentionally restricted to mapped writable RAM;
 flash and MMIO are never written by the array editor.
 
 ## Isolated autotester
@@ -127,3 +127,37 @@ restart within the same session, but are neither encoded in guest snapshots
 nor inherited by isolated forks. Single stepping bypasses instruction
 breakpoints without deleting conditions. Delay slots remain atomic with their
 branches. Interrupt-vector entry is checked before the first handler instruction.
+
+## Frozen values and MMIO editing
+
+Open **Debug → Frozen values** while paused. Set a target (`R0` through `R15`,
+`M8@0x88001000`, `M16@0x88001000`, or `M32@0x88001000`) and a hexadecimal
+value. Set applies immediately; the same physical target replaces its previous
+value. Double-click an existing row to edit it, or remove/clear entries.
+Register targets refer to the active register bank. They are enforced before
+and after each scheduler execution unit, including interrupt entry; delayed
+branches and their slots remain atomic. PC, SR and other control registers are
+not freeze targets. RAM freezes act on aligned physical mapped RAM, including
+aliases and guest stores (also SH3 SDHI DMA). Partially overlapping freezes,
+ROM, MMIO and out-of-width values are refused. Writes to unfrozen bytes are
+unchanged; data watchpoints continue reporting the guest's attempted write.
+There are at most 128 entries. Freezes are debugger configuration, not part of
+save states; restart, restore, machine replacement and isolated forks do not
+inherit them. Saved guest RAM/registers retain the actual frozen values.
+Clear freezes before USB/serial transfers or native file modifications.
+
+The **Port monitor → Editable registers** tab lists the modeled writable
+registers and their native widths. It includes RTC control and interrupt
+priorities on both architectures, SH3 GPIO control/data latches, and SH4A
+Port Q and key-scanner control. GPIO entries show the output latch rather
+than claiming to override physical input levels. Writes use the actual
+peripheral handlers and their flag semantics; the debugger never reads FIFO
+registers or directly edits the device's cached state. Arbitrary or unknown
+MMIO, DMA triggers and communication FIFOs remain non-editable. Pause and
+disconnect links before editing. Existing timer controls remain available.
+
+Replay: `freeze-set R0 0x2a`, `freeze-set M16@0x88001000 0x1234`,
+`freeze-list`, `freeze-remove 0`, `freeze-clear`, `port-list`, and
+`port-write 0xa405013a 1 0x3e`. Replay/Agent values are numeric; freeze memory
+addresses accept decimal or `0x` hexadecimal. Agent methods mirror these
+operations (`debug.freeze.*`, `debug.port.*`).

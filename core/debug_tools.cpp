@@ -278,6 +278,122 @@ void Machine::record_port(u32 address, unsigned width, u32 value, bool write) {
                      trace_ports_dropped_);
 }
 
+void Machine::debug_set_freeze(std::string_view target, u32 value) {
+    if (target.empty() || target.size() > 32)
+        throw Fault("Invalid freeze target");
+    if (serial_attached() || (usb_ && usb_->attached()))
+        throw Fault("Disconnect communication links before freezing values");
+    DebugFreeze point{std::string(target), value, 0, 0, 0};
+    if (target.starts_with('R')) {
+        const auto index = number(target.substr(1), 10);
+        if (index >= cpu.r.size())
+            throw Fault("Only active R0..R15 can be frozen");
+        point.register_index = unsigned(index);
+        point.target = "R" + std::to_string(index);
+    } else {
+        const auto separator = target.find('@');
+        const auto kind = target.substr(0, separator);
+        point.memory_width = kind == "M8" ? 1 : kind == "M16" ? 2 : kind == "M32" ? 4 : 0;
+        if (separator == std::string_view::npos || !point.memory_width)
+            throw Fault("Expected R0..R15 or M8/M16/M32@ADDRESS");
+        point.address = condition_number(target.substr(separator + 1));
+        if (point.address % point.memory_width ||
+            !memory_.read_ram(point.address, point.memory_width) ||
+            (value & ~condition_mask(point.memory_width)))
+            throw Fault("Freeze requires aligned writable RAM and a fitting value");
+        std::ostringstream out;
+        out << kind << "@0x" << std::hex << point.address;
+        point.target = out.str();
+    }
+    // Compare mapped bytes rather than virtual addresses so mirrored RAM aliases
+    // cannot acquire conflicting freezes. Identical ranges replace the old value.
+    const auto bytes = point.memory_width
+                           ? MemoryBus::mapped_ram(memory_, point.address, point.memory_width)
+                           : std::span<u8>{};
+    for (auto& current : freezes_) {
+        bool same = !current.memory_width && !point.memory_width &&
+                    current.register_index == point.register_index;
+        if (current.memory_width && point.memory_width) {
+            const auto old = MemoryBus::mapped_ram(memory_, current.address, current.memory_width);
+            same = bytes.data() == old.data() && bytes.size() == old.size();
+            if (!same)
+                for (auto& a : bytes)
+                    for (auto& b : old)
+                        if (&a == &b)
+                            throw Fault("Overlapping RAM freezes are not allowed");
+        }
+        if (same) {
+            current = std::move(point);
+            apply_debug_freezes();
+            clear_call_stack();
+            return;
+        }
+    }
+    if (freezes_.size() >= 128)
+        throw Fault("Freeze limit reached (128)");
+    freezes_.push_back(std::move(point));
+    apply_debug_freezes();
+    clear_call_stack();
+}
+void Machine::debug_remove_freeze(std::size_t index) {
+    if (index >= freezes_.size())
+        throw Fault("Invalid freeze index");
+    freezes_.erase(freezes_.begin() + std::ptrdiff_t(index));
+}
+void Machine::apply_memory_freezes() {
+    for (const auto& point : freezes_)
+        if (point.memory_width)
+            (void)memory_.write_ram(point.address, point.memory_width, point.value);
+}
+void Machine::apply_debug_freezes() {
+    for (const auto& point : freezes_)
+        if (!point.memory_width)
+            cpu.r[point.register_index] = point.value;
+    apply_memory_freezes();
+}
+
+std::vector<EditablePort> Machine::debug_editable_ports() const {
+    std::vector<EditablePort> ports;
+    const auto add = [&](u32 address, unsigned width, std::string name, u32 value) {
+        ports.push_back({address, value & condition_mask(width), width, std::move(name)});
+    };
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    const u32 rtc = sh3 ? 0xfffffec0u : 0xa413fec0u;
+    add(rtc + 0x1c, 1, "RCR1", rtc1_);
+    add(rtc + 0x1e, 1, "RCR2", rtc2_);
+    if (sh3) {
+        for (unsigned i = 0; i < 14; ++i) {
+            const u32 control = 0xa4000100u + i * 2, data = 0xa4000120u + i * 2;
+            add(control, 2, "GPIO_CR" + std::to_string(i), reg(control));
+            add(data, 1, "GPIO_DR" + std::to_string(i), reg(data));
+        }
+        constexpr std::array<u32, 9> priorities{0xfffffee2, 0xfffffee4, 0xa4000016,
+                                                0xa4000018, 0xa400001a, 0xa4080000,
+                                                0xa4080002, 0xa4080004, 0xa4080006};
+        for (unsigned i = 0; i < priorities.size(); ++i)
+            add(priorities[i], 2, "IPR" + std::string(1, char('A' + i)), reg(priorities[i]));
+    } else {
+        add(0xa405011a, 2, "PQCR", reg(0xa405011a));
+        add(0xa405013a, 1, "PQDR", reg(0xa405013a));
+        add(0xa44b000c, 2, "KEY_CONTROL", key_ctrl_);
+        add(0xa44b0010, 2, "KEY_MODE", key_mode_);
+        add(0xa44b0014, 2, "KEY_IRQ", key_ie_ << 8 | key_flags_);
+        for (unsigned i = 0; i < ipr_.size(); ++i)
+            add(0xa4080000u + i * 4, 2, "IPR" + std::to_string(i), ipr_[i]);
+    }
+    return ports;
+}
+void Machine::debug_write_port(u32 address, unsigned width, u32 value) {
+    if (serial_attached() || (usb_ && usb_->attached()))
+        throw Fault("Disconnect communication links before editing ports");
+    const auto ports = debug_editable_ports();
+    const auto found = std::ranges::find(ports, address, &EditablePort::address);
+    if (found == ports.end() || found->width != width || (value & ~condition_mask(width)))
+        throw Fault("Port is not editable at this width or value is out of range");
+    // Bypass guest translation, not the peripheral's real write semantics.
+    write_mmio(address, width, value);
+}
+
 void Machine::debug_write_array(u32 address, std::span<const u8> bytes) {
     if (bytes.empty() || bytes.size() > 4096 || u64(address) + bytes.size() > (u64{1} << 32))
         throw Fault("RAM edits require 1..4096 bytes without address wrap");
@@ -287,6 +403,8 @@ void Machine::debug_write_array(u32 address, std::span<const u8> bytes) {
             throw Fault("RAM edit refused: address is not writable mapped RAM");
     for (std::size_t i = 0; i < bytes.size(); ++i)
         (void)memory_.write_ram(address + u32(i), 1, bytes[i]);
+    if (!freezes_.empty())
+        apply_memory_freezes();
 }
 
 std::vector<u8> debug_read_array(const Machine& machine, u32 address, std::size_t count) {

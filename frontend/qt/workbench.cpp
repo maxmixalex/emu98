@@ -1954,9 +1954,14 @@ void CalculatorWindow::debug_edit_register() {
         runtime_.call([index, special, number](Session& session) {
             auto& m = session.machine();
             m.clear_call_stack();
-            if (index < 16)
-                m.cpu.r[std::size_t(index)] = number;
-            else if (special[std::size_t(index - 16)].second == &CpuState::sr)
+            if (index < 16) {
+                if (std::ranges::any_of(m.debug_freezes(), [index](const auto& point) {
+                        return !point.memory_width && point.register_index == unsigned(index);
+                    }))
+                    m.debug_set_freeze("R" + std::to_string(index), number);
+                else
+                    m.cpu.r[std::size_t(index)] = number;
+            } else if (special[std::size_t(index - 16)].second == &CpuState::sr)
                 m.set_sr(number);
             else
                 m.cpu.*special[std::size_t(index - 16)].second = number;

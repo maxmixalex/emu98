@@ -493,5 +493,10 @@
   "Target": "Cible",
   "Type": "Type",
   "Edit selected variable…": "Modifier la variable sélectionnée…",
-  "Condition (optional), e.g. R0 == 5": "Condition (facultative), p. ex. R0 == 5"
+  "Condition (optional), e.g. R0 == 5": "Condition (facultative), p. ex. R0 == 5",
+  "Frozen values": "Valeurs figées",
+  "Editable registers": "Registres modifiables",
+  "Edit selected port…": "Modifier le port sélectionné…",
+  "Hex value": "Valeur hexadécimale",
+  "Freeze": "Figer"
 }

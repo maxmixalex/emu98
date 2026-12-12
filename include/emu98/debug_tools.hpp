@@ -95,6 +95,18 @@ struct ConditionalBreakpoint {
     bool operator==(const ConditionalBreakpoint&) const = default;
 };
 std::string describe_breakpoint_condition(const ConditionalBreakpoint& condition);
+// Debugger configuration, not serialized as guest state. Register targets
+// refer to the active R0..R15; memory targets refer to physical RAM.
+struct DebugFreeze {
+    std::string target;
+    u32 value, address;
+    unsigned memory_width, register_index;
+};
+struct EditablePort {
+    u32 address, value;
+    unsigned width;
+    std::string name;
+};
 struct StackWord {
     u32 address, value;
 };

@@ -217,12 +217,21 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     menu_->addAction(window_.watchpoints_dock_->toggleViewAction());
     ports_ = dock("Port monitor", "debug-ports-dock");
     auto* port_layout = page(ports_);
-    auto* tabs = new QTabWidget;
+    auto* tabs = port_tabs_ = new QTabWidget;
     port_layout->addWidget(tabs, 1);
     auto* cached = new QWidget;
     auto* cached_layout = new QVBoxLayout(cached);
     port_table_ = table(cached_layout, "debug-port-table", {ui("Address"), ui("Latched value")});
     tabs->addTab(cached, ui("Latched registers"));
+    auto* editable = new QWidget;
+    auto* editable_layout = new QVBoxLayout(editable);
+    editable_port_table_ = table(editable_layout, "debug-editable-port-table",
+                                 {ui("Name"), ui("Address"), ui("Bytes"), ui("Latched value")});
+    edit_port_ = button(editable_layout, "Edit selected port…", "debug-edit-port");
+    tabs->addTab(editable, ui("Editable registers"));
+    QObject::connect(edit_port_, &QPushButton::clicked, &window_, [this] { edit_port(); });
+    QObject::connect(editable_port_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int, int) { edit_port(); });
     auto* port_trace = new QWidget;
     auto* trace_layout = new QVBoxLayout(port_trace);
     auto* port_controls = new QHBoxLayout;
@@ -240,6 +249,66 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
             window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
         refresh();
     });
+    freezes_ = dock("Frozen values", "debug-freezes-dock");
+    auto* freeze_layout = page(freezes_);
+    freeze_table_ = table(freeze_layout, "debug-freeze-table", {ui("Target"), ui("Value")});
+    freeze_controls_ = new QWidget;
+    auto* freeze_row = new QHBoxLayout(freeze_controls_);
+    freeze_row->setContentsMargins(0, 0, 0, 0);
+    freeze_layout->addWidget(freeze_controls_);
+    auto* freeze_target = new QLineEdit;
+    freeze_target->setObjectName(QStringLiteral("debug-freeze-target"));
+    freeze_target->setPlaceholderText(QStringLiteral("R0 / M32@0x88001000"));
+    auto* freeze_value = placeholder(new QLineEdit, "Hex value");
+    freeze_value->setObjectName(QStringLiteral("debug-freeze-value"));
+    freeze_row->addWidget(freeze_target, 2);
+    freeze_row->addWidget(freeze_value, 1);
+    auto* set_freeze = button(freeze_row, "Freeze", "debug-freeze-set");
+    auto* remove_freeze = button(freeze_row, "Remove", "debug-freeze-remove");
+    auto* clear_freeze = button(freeze_row, "Clear all", "debug-freeze-clear");
+    QObject::connect(set_freeze, &QPushButton::clicked, &window_,
+                     [this, freeze_target, freeze_value] {
+                         if (!available() || window_.observation().running || window_.serial_connected())
+                             return;
+                         try {
+                             const auto target = freeze_target->text().trimmed().toStdString();
+                             const auto value = address_of(freeze_value->text());
+                             window_.runtime_.call([target, value](Session& session) {
+                                 session.machine().debug_set_freeze(target, value);
+                             });
+                             refresh();
+                         } catch (const std::exception& error) {
+                             window_.report_error(QString::fromUtf8(error.what()));
+                         }
+                     });
+    QObject::connect(remove_freeze, &QPushButton::clicked, &window_, [this] {
+        if (!available() || window_.observation().running || window_.serial_connected())
+            return;
+        const auto row = freeze_table_->currentRow();
+        if (row < 0)
+            return;
+        try {
+            window_.runtime_.call([row](Session& session) {
+                session.machine().debug_remove_freeze(std::size_t(row));
+            });
+            refresh();
+        } catch (const std::exception& error) {
+            window_.report_error(QString::fromUtf8(error.what()));
+        }
+    });
+    QObject::connect(clear_freeze, &QPushButton::clicked, &window_, [this] {
+        if (!available() || window_.observation().running || window_.serial_connected())
+            return;
+        window_.runtime_.call([](Session& session) { session.machine().debug_clear_freezes(); });
+        refresh();
+    });
+    QObject::connect(freeze_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this, freeze_target, freeze_value](int row, int) {
+                         if (const auto* target = freeze_table_->item(row, 0))
+                             freeze_target->setText(target->text());
+                         if (const auto* value = freeze_table_->item(row, 1))
+                             freeze_value->setText(value->text());
+                     });
     variables_ = dock("System variables", "debug-variables-dock");
     auto* variable_layout = page(variables_);
     variable_state_ = label(variable_layout, "Native BASIC real scalars (A–Z)");
@@ -481,6 +550,9 @@ void DebugWorkspace::update_available() {
         if (panel)
             panel->setEnabled(ready);
     edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
+    edit_port_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
+    freeze_controls_->setEnabled(ready && !window_.observation().running &&
+                                 !window_.serial_connected());
     edit_variable_->setEnabled(ready && !window_.observation().running &&
                                !window_.serial_connected() && variable_table_->rowCount() == 26);
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
@@ -507,12 +579,45 @@ void DebugWorkspace::retranslate() {
                                              ui("Reload"), ui("Control"), ui("Divisor"),
                                              ui("Deadline")});
     port_table_->setHorizontalHeaderLabels({ui("Address"), ui("Latched value")});
+    editable_port_table_->setHorizontalHeaderLabels(
+        {ui("Name"), ui("Address"), ui("Bytes"), ui("Latched value")});
+    port_tabs_->setTabText(0, ui("Latched registers"));
+    port_tabs_->setTabText(1, ui("Editable registers"));
+    port_tabs_->setTabText(2, ui("Access trace"));
+    freeze_table_->setHorizontalHeaderLabels({ui("Target"), ui("Value")});
     stack_table_->setHorizontalHeaderLabels({ui("Address"), ui("Value")});
     call_table_->setHorizontalHeaderLabels(
         {ui("Type"), ui("Call site"), ui("Target"), ui("Return address"), QStringLiteral("SP")});
     symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
     variable_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Value")});
     refresh();
+}
+void DebugWorkspace::edit_port() {
+    if (!available() || window_.observation().running || window_.serial_connected())
+        return;
+    const auto row = editable_port_table_->currentRow();
+    if (row < 0)
+        return;
+    try {
+        const auto ports = window_.runtime_.call(
+            [](Session& session) { return session.machine().debug_editable_ports(); });
+        if (std::size_t(row) >= ports.size())
+            return;
+        const auto& port = ports[std::size_t(row)];
+        bool ok = false;
+        const auto value = QInputDialog::getText(
+            &window_, ui("Edit selected port…"), QString::fromStdString(port.name),
+            QLineEdit::Normal, hx(port.value, int(port.width * 2)), &ok);
+        if (!ok)
+            return;
+        const auto number = address_of(value);
+        window_.runtime_.call([port, number](Session& session) {
+            session.machine().debug_write_port(port.address, port.width, number);
+        });
+        refresh();
+    } catch (const std::exception& error) {
+        window_.report_error(QString::fromUtf8(error.what()));
+    }
 }
 void DebugWorkspace::edit_timer() {
     if (!available() || window_.observation().running || window_.serial_connected())
@@ -611,6 +716,8 @@ void DebugWorkspace::refresh() {
         return;
     const auto observed = window_.observation();
     edit_timer_->setEnabled(!observed.running && !window_.serial_connected());
+    edit_port_->setEnabled(!observed.running && !window_.serial_connected());
+    freeze_controls_->setEnabled(!observed.running && !window_.serial_connected());
     edit_variable_->setEnabled(!observed.running && !window_.serial_connected() &&
                                variable_table_->rowCount() == 26);
     if (observed.cpu.cycles < cycle_origin_)
@@ -620,6 +727,14 @@ void DebugWorkspace::refresh() {
                                     .arg(hx(observed.cpu.pc), hx(observed.cpu.pr), ui("Cycles"),
                                          dec(observed.cpu.cycles - cycle_origin_)));
     try {
+        if (freezes_->isVisible()) {
+            const auto points = window_.runtime_.call(
+                [](Session& session) { return session.machine().debug_freezes(); });
+            freeze_table_->setRowCount(int(points.size()));
+            for (std::size_t i = 0; i < points.size(); ++i)
+                set_row(freeze_table_, int(i),
+                        {QString::fromStdString(points[i].target), hx(points[i].value)});
+        }
         if (timers_->isVisible() || ports_->isVisible() || misc_->isVisible()) {
             const auto hw = window_.runtime_.call(
                 [](Session& session) { return session.machine().inspect_hardware(); });
@@ -637,6 +752,15 @@ void DebugWorkspace::refresh() {
                 }
             }
             if (ports_->isVisible()) {
+                const auto editable = window_.runtime_.call(
+                    [](Session& session) { return session.machine().debug_editable_ports(); });
+                editable_port_table_->setRowCount(int(editable.size()));
+                for (std::size_t i = 0; i < editable.size(); ++i) {
+                    const auto& port = editable[i];
+                    set_row(editable_port_table_, int(i),
+                            {QString::fromStdString(port.name), hx(port.address), dec(port.width),
+                             hx(port.value, int(port.width * 2))});
+                }
                 port_table_->setRowCount(int(hw.latched_ports.size()));
                 for (std::size_t i = 0; i < hw.latched_ports.size(); ++i)
                     set_row(port_table_, int(i),

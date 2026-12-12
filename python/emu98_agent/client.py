@@ -332,6 +332,29 @@ class Calculator:
         if method in ("debug.breakpoint.condition.list", "debug.breakpoint.condition.clear"):
             fields(set())
             return self._request("break-if-list" if method.endswith("list") else "break-if-clear")
+        if method == "debug.freeze.set":
+            fields({"target", "value"})
+            target = token(params["target"])
+            if len(target) > 32:
+                raise AgentError("Invalid freeze target")
+            return self._request(f"freeze-set {target} {uint(params['value'], 0xFFFFFFFF):#x}")
+        if method == "debug.freeze.remove":
+            fields({"index"})
+            return self._request(f"freeze-remove {uint(params['index'], 127)}")
+        if method in ("debug.freeze.list", "debug.freeze.clear", "debug.port.list"):
+            fields(set())
+            commands = {
+                "debug.freeze.list": "freeze-list",
+                "debug.freeze.clear": "freeze-clear",
+                "debug.port.list": "port-list",
+            }
+            return self._request(commands[method])
+        if method == "debug.port.write":
+            fields({"address", "width", "value"})
+            addr = uint(params["address"], 0xFFFFFFFF)
+            width = uint(params["width"], 4, 1)
+            value = uint(params["value"], 0xFFFFFFFF)
+            return self._request(f"port-write {addr:#x} {width} {value:#x}")
         if method == "debug.callstack.capture":
             fields({"enabled"})
             if not isinstance(params["enabled"], bool):
@@ -405,6 +428,12 @@ METHODS = [
     "debug.breakpoint.condition.remove",
     "debug.breakpoint.condition.list",
     "debug.breakpoint.condition.clear",
+    "debug.freeze.set",
+    "debug.freeze.remove",
+    "debug.freeze.list",
+    "debug.freeze.clear",
+    "debug.port.list",
+    "debug.port.write",
     "debug.callstack.capture",
     "debug.callstack.clear",
     "debug.callstack.list",

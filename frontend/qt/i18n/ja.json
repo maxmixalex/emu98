@@ -493,5 +493,10 @@
   "Target": "呼び出し先",
   "Type": "種類",
   "Edit selected variable…": "選択した変数を編集…",
-  "Condition (optional), e.g. R0 == 5": "条件（任意）、例: R0 == 5"
+  "Condition (optional), e.g. R0 == 5": "条件（任意）、例: R0 == 5",
+  "Frozen values": "固定値",
+  "Editable registers": "編集可能なレジスタ",
+  "Edit selected port…": "選択したポートを編集…",
+  "Hex value": "16進数の値",
+  "Freeze": "固定"
 }
