@@ -422,8 +422,11 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
             expected.erase({paths[0], {}});
         }
     } else if (edit == StorageEdit::optimize) {
-        // The native optimizer may move all files. Verify each complete file,
-        // not just the catalog, before adopting the disposable running fork.
+        // The native optimizer may move every file. Capture every original byte
+        // before editing. The outer transaction verifies the complete catalog and
+        // contents on an independent cold boot before adopting the writer. An
+        // additional live readback would repeat the same large USB transfers
+        // without establishing persistence.
         std::size_t total = 0;
         for (const auto& [path, size] : expected) {
             if (path.second.empty())
@@ -438,9 +441,6 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
             renamed.push_back({guest, std::move(bytes)});
         }
         host.optimize_storage();
-        for (const auto& file : renamed)
-            if (host.get(file.name) != file.data)
-                throw Fault("Optimization readback mismatch");
     } else if (edit == StorageEdit::create_directory) {
         const auto& name = paths.front();
         if (std::ranges::any_of(expected, [&](const auto& entry) {

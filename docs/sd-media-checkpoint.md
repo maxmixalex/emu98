@@ -96,3 +96,16 @@ was not reached during the traced boot and SD selection. That observation
 alone does not establish why it is absent. Strict NOR still rejects the
 unexpected write; neither a guest pointer fix nor a validation exception
 has been introduced.
+
+A further read-only breakpoint comparison on the owned 2.05 ROM used both
+NOR backends and both card sizes. In all four cases boot reached the same
+CPU state at 30 million model cycles. With breakpoints on the suspected
+initializer and the store instruction, SD selection reached the store first.
+For SDSC, both modes stopped at cycle 46403311; for SDHC, at 46403199.
+All 16 CPU registers matched between the two backends for each card size,
+and the table entry and driver context pointer remained zero, with 15 SD
+commands and no sector reads or writes. No NOR command had been rejected at
+that point. The timed backend is therefore not the source of a divergence
+in this execution prefix. The missing context initialization (or the native
+software's treatment of the write) remains unqualified on physical hardware.
+The strict fault remains enabled; do not add a firmware-specific exception.

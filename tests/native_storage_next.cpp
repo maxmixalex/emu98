@@ -1,6 +1,7 @@
 // Local-only owned-ROM regression. No private paths or catalog names are printed.
 #include "emu98/session.hpp"
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -21,6 +22,12 @@ int main(int argc, char** argv) {
     try {
         if (argc != 2)
             throw Fault("Pass one owned ROM");
+        const auto start = std::chrono::steady_clock::now();
+        const auto progress = [&](const char* phase) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start);
+            std::cout << phase << " (" << elapsed.count() << " ms)\n" << std::flush;
+        };
         const auto rom = read_rom(argv[1]);
         Session session(std::make_unique<Machine>(rom));
         session.run(25'000'000);
@@ -37,18 +44,20 @@ int main(int argc, char** argv) {
                 throw Fault("Encoded filename readback size mismatch");
             ++exported;
         }
-        std::cout << "Encoded filename exports: " << exported << '\n';
+        std::cout << "Encoded filename exports: " << exported << '\n' << std::flush;
+        progress("Encoded exports complete");
         for (const auto* name : {"E98OPT.BIN", "E98OP2.BIN"}) {
             const std::array<StorageFile, 1> files{{{name, std::vector<u8>(777, 0x55)}}};
             session.import_storage(files);
             if (session.export_storage(name) != files[0].data)
                 throw Fault("Repeat import data mismatch");
         }
-        std::cout << "Two consecutive generic imports verified\n";
+        progress("Two consecutive generic imports verified");
         const std::array<std::string, 2> names{"E98OPT.BIN", "E98OP2.BIN"};
         session.edit_storage(StorageEdit::delete_files, names);
         const std::array<StorageFile, 1> survivor{{{"E98KEEP.BIN", std::vector<u8>(8193, 0x7b)}}};
         session.import_storage(survivor);
+        progress("Deletion and survivor import complete");
         const auto baseline = session.save_snapshot();
         bool cancel = false, cancelled = false;
         try {
@@ -60,8 +69,10 @@ int main(int argc, char** argv) {
         }
         if (!cancelled || session.save_snapshot() != baseline)
             throw Fault("Cancellation did not preserve the complete original state");
+        progress("Cancelled optimization preserved snapshot");
         const auto before = session.storage_catalog().free_bytes;
         const auto after = session.edit_storage(StorageEdit::optimize, {}).free_bytes;
+        progress("Cold-verified optimization complete");
         if (after < before || session.export_storage(survivor[0].name) != survivor[0].data)
             throw Fault("Optimization failed to preserve surviving data");
         std::cout

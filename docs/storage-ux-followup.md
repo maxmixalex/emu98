@@ -22,3 +22,30 @@ commit with byte-identical snapshot, and a second optimization preserving an
 8193-byte file. Free bytes increased from 1497552 to 1499120. SH3 GII 2.00
 passed native storage CRUD, rollback, cold readback, snapshots, G1A, GRAPH and
 TABLE. These are local emulator tests, not physical hardware tests.
+
+## Optimization verification cost on populated SH4A media
+
+The populated owned 2.05 flash (including the existing large files and encoded
+names) exceeded the unchanged 180-second `native-storage-next-205` CTest
+limit. A direct run completed successfully after more than 219 seconds: this
+was excessive native transfer work, not a deadlock or corrupt result.
+
+Optimization already captures every original file before the operation and
+checks the live catalog after it. Both architectures independently cold boot
+the staged flash and verify every retained file byte against the captured
+contents before adopting the running fork. Remove the redundant full *live*
+file reread between those two checks; keep the live catalog check, independent
+cold byte verification, boot/OS protection, media isolation and cancellation
+checks. This differs from rename, which still requires live destination
+readback before deleting the source. A cancelled optimization discards the
+entire disposable fork, including if cancellation occurs at the verification
+stage. No native command/transfer timeout or CTest limit is increased.
+
+On the same populated 2.05 image, the revised full regression reached the
+cancelled-operation snapshot check at 67.3 seconds and completed the actual
+cold-verified optimization at 162.1 seconds, then read back the surviving
+8193-byte file successfully. Native free space grew from 708736 to 718496
+bytes. The separate SH3 GII 2.04 native CRUD, rollback, optimization, cold
+readback, snapshot and application tests also passed. Wall-clock measurements
+are local observations and depend on CPU load; they are not hard performance
+guarantees. Aggregate phase timings are printed without private catalog names.
