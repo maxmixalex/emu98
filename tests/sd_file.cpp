@@ -315,6 +315,13 @@ void round_trip(const std::filesystem::path& path) {
     check(catalog.size() == 1 && catalog[0].name == u"HELLO.TXT" && catalog[0].size == 5 &&
               !catalog[0].directory && s.machine().sd()->media_digest() == before_catalog,
           "Read-only FAT16 catalog for RAW/fixed VHD");
+    const auto usage = read_sd_volume_usage(*s.machine().sd());
+    const auto fat16_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
+    const u64 cluster_bytes = u64(fat16_boot[13]) * 512;
+    check(usage.capacity_bytes > 0 && usage.capacity_bytes < size &&
+              usage.capacity_bytes - usage.free_bytes == cluster_bytes &&
+              s.machine().sd()->media_digest() == before_catalog,
+          "FAT16 allocation usage counts whole clusters without changing media");
     check(extract(*s.machine().sd(), {u"HELLO.TXT"}, 5) ==
                   std::vector<u8>({'H', 'e', 'l', 'l', 'o'}) &&
               s.machine().sd()->media_digest() == before_catalog,
@@ -425,6 +432,13 @@ void large_media(const std::filesystem::path& path) {
     check(catalog.size() == 1 && catalog[0].name == u"HOST.TXT" && catalog[0].size == 5 &&
               !catalog[0].directory && !s.machine().sd()->modified(),
           "Read-only FAT32 catalog");
+    const auto usage = read_sd_volume_usage(*s.machine().sd());
+    const auto fat32_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
+    const u64 cluster_bytes = u64(fat32_boot[13]) * 512;
+    check(usage.capacity_bytes > 0 && usage.capacity_bytes < size &&
+              usage.capacity_bytes - usage.free_bytes == 2 * cluster_bytes &&
+              !s.machine().sd()->modified(),
+          "FAT32 allocation usage includes root and file clusters, not raw image size");
     check(extract(*s.machine().sd(), {u"HOST.TXT"}, 5) ==
               std::vector<u8>({'F', 'A', 'T', '3', '2'}),
           "Exact FAT32 file export");

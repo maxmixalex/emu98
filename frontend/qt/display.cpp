@@ -2,7 +2,16 @@
 #include "localization.hpp"
 
 #include <QColorDialog>
-#include <QComboBox>
+#include <QListWidget>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QDialogButtonBox>
+#include <QPainter>
+#include <QPixmap>
+#include <QIcon>
+#include <QFrame>
+#include <QLinearGradient>
+#include <QRadialGradient>
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -126,25 +135,22 @@ void save_display_preferences(const DisplayPreferences& preferences, bool save_c
                       QJsonDocument(entries).toJson(QJsonDocument::Compact));
 }
 
-bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
+bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
+                             const std::array<std::uint8_t, 1024>& frame) {
     auto staged = preferences;
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("lcd-palette-dialog"));
     dialog.setWindowTitle(ui("LCD color schemes"));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* choices = new QComboBox(&dialog);
+    auto* content = new QHBoxLayout;
+    layout->addLayout(content, 1);
+    auto* library = new QVBoxLayout;
+    content->addLayout(library);
+    auto* choices = new QListWidget(&dialog);
     choices->setObjectName(QStringLiteral("lcd-palette-list"));
-    layout->addWidget(choices);
-    auto* preview = new QLabel(QStringLiteral("123 + 456 = 579\n∫ sin x dx"), &dialog);
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumHeight(80);
-    layout->addWidget(preview);
-    auto* colors = new QHBoxLayout;
-    auto* foreground = new QPushButton(ui("Foreground…"), &dialog);
-    auto* background = new QPushButton(ui("Background…"), &dialog);
-    colors->addWidget(foreground);
-    colors->addWidget(background);
-    layout->addLayout(colors);
+    choices->setMinimumWidth(190);
+    choices->setAlternatingRowColors(true);
+    library->addWidget(choices, 1);
     auto* operations = new QHBoxLayout;
     auto* create = new QPushButton(ui("New…"), &dialog);
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
@@ -152,16 +158,41 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     operations->addWidget(create);
     operations->addWidget(rename);
     operations->addWidget(remove);
-    layout->addLayout(operations);
-    auto* buttons = new QHBoxLayout;
-    buttons->addStretch();
-    auto* ok = new QPushButton(ui("OK"), &dialog);
-    auto* cancel = new QPushButton(ui("Cancel"), &dialog);
-    buttons->addWidget(ok);
-    buttons->addWidget(cancel);
-    layout->addLayout(buttons);
-    QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
-    QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    library->addLayout(operations);
+    auto* details = new QVBoxLayout;
+    content->addLayout(details, 1);
+    auto* preview_group = new QGroupBox(ui("Preview"), &dialog);
+    auto* preview_layout = new QVBoxLayout(preview_group);
+    auto* preview = new QLabel(preview_group);
+    preview->setObjectName(QStringLiteral("lcd-palette-preview"));
+    preview->setAlignment(Qt::AlignCenter);
+    preview->setFrameShape(QFrame::StyledPanel);
+    preview_layout->addWidget(preview);
+    details->addWidget(preview_group);
+    auto* colors = new QFormLayout;
+    auto* foreground = new QPushButton(&dialog);
+    auto* background = new QPushButton(&dialog);
+    foreground->setObjectName(QStringLiteral("lcd-foreground-color"));
+    background->setObjectName(QStringLiteral("lcd-background-color"));
+    colors->addRow(ui("Foreground…"), foreground);
+    colors->addRow(ui("Background…"), background);
+    details->addLayout(colors);
+    details->addStretch();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(ui("OK"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const auto swatch = [](const QColor& foreground, const QColor& background) {
+        QPixmap icon(24, 16);
+        icon.fill(background);
+        QPainter painter(&icon);
+        painter.fillRect(4, 4, 16, 8, foreground);
+        painter.setPen(QColor(0, 0, 0, 100));
+        painter.drawRect(icon.rect().adjusted(0, 0, -1, -1));
+        return QIcon(icon);
+    };
 
     const auto custom = [&staged] {
         return std::find_if(staged.custom.begin(), staged.custom.end(),
@@ -169,8 +200,21 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     };
     const auto update_preview = [&] {
         const auto palette = staged.current();
-        preview->setStyleSheet(QStringLiteral("color:%1;background:%2;border:1px solid #777;")
-                                   .arg(palette.foreground.name(), palette.background.name()));
+        QImage lcd(128, 64, QImage::Format_RGB32);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 128; ++x) {
+                const bool on = (frame[std::size_t(y * 16 + x / 8)] & (128u >> (x % 8))) != 0;
+                lcd.setPixel(x, y, on ? palette.foreground.rgb() : palette.background.rgb());
+            }
+        // Fixed integral magnification retains the LCD's native pixel edges.
+        preview->setPixmap(QPixmap::fromImage(
+            lcd.scaled(384, 192, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
+        foreground->setText(palette.foreground.name().toUpper());
+        foreground->setIcon(swatch(palette.foreground, palette.foreground));
+        background->setText(palette.background.name().toUpper());
+        background->setIcon(swatch(palette.background, palette.background));
+        if (auto* item = choices->currentItem())
+            item->setIcon(swatch(palette.foreground, palette.background));
         const bool editable = custom() != staged.custom.end();
         foreground->setEnabled(editable);
         background->setEnabled(editable);
@@ -181,16 +225,23 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences) {
     const auto rebuild = [&] {
         choices->blockSignals(true);
         choices->clear();
-        for (const auto& palette : staged.palettes())
-            choices->addItem(palette.name, palette.id);
-        choices->setCurrentIndex(choices->findData(staged.selected));
+        for (const auto& palette : staged.palettes()) {
+            auto* item = new QListWidgetItem(swatch(palette.foreground, palette.background),
+                                             palette.name, choices);
+            item->setData(Qt::UserRole, palette.id);
+            if (palette.id == staged.selected)
+                choices->setCurrentItem(item);
+        }
         choices->blockSignals(false);
         update_preview();
     };
-    QObject::connect(choices, &QComboBox::currentIndexChanged, &dialog, [&](int) {
-        (void)staged.select(choices->currentData().toString());
-        update_preview();
-    });
+    QObject::connect(choices, &QListWidget::currentItemChanged, &dialog,
+                     [&](QListWidgetItem* item, QListWidgetItem*) {
+                         if (item) {
+                             (void)staged.select(item->data(Qt::UserRole).toString());
+                             update_preview();
+                         }
+                     });
     const auto change_color = [&](bool fg) {
         const auto found = custom();
         if (found == staged.custom.end())

@@ -49,6 +49,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -466,26 +467,44 @@ void CalculatorWindow::select_skin(const QString& path) {
 }
 
 void CalculatorWindow::set_split_display(bool enabled) {
-    if (!lcd_dock_ || !dock_screen_ || storage_dialog_active_ || import_future_)
+    if (!lcd_dock_ || !keypad_dock_ || !dock_screen_ || storage_dialog_active_ || import_future_ ||
+        changing_split_)
         return;
+    const QScopedValueRollback guard(changing_split_, true);
     release_inputs();
     split_display_ = enabled;
+    if (enabled) {
+        if (keypad_dock_->widget() != calculator_scroll_)
+            keypad_dock_->setWidget(calculator_scroll_);
+        calculator_scroll_->show();
+    } else if (keypad_dock_->widget() == calculator_scroll_) {
+        keypad_dock_->setWidget(nullptr);
+        calculator_split_->addWidget(calculator_scroll_);
+        calculator_scroll_->show();
+    }
     if (auto* face = calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))) {
         if (auto* physical = dynamic_cast<Faceplate*>(face))
             physical->set_keypad_only(enabled);
     }
     screen_->setVisible(!enabled);
-    const bool was_visible = lcd_dock_->isVisible();
-    if (!enabled && lcd_dock_->isFloating())
-        lcd_dock_->setFloating(false);
-    lcd_dock_->setVisible(enabled && observation().loaded);
-    if (enabled && !was_visible && !lcd_dock_->isFloating())
-        resizeDocks({lcd_dock_}, {std::max(160, height() / 3)}, Qt::Vertical);
+    sync_calculator_docks();
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
     }
     dock_screen_->present(observation().lcd);
+}
+
+void CalculatorWindow::sync_calculator_docks() {
+    const QScopedValueRollback guard(changing_split_, true);
+    const bool separate = split_display_ && observation().loaded;
+    pages_->setVisible(!separate);
+    for (auto* dock : {lcd_dock_, keypad_dock_}) {
+        if (!separate && dock->isFloating())
+            dock->setFloating(false);
+        if (dock->isHidden() == separate)
+            dock->setVisible(separate);
+    }
 }
 
 void CalculatorWindow::set_host_bindings(HostBindings bindings) {
@@ -576,7 +595,7 @@ void CalculatorWindow::manage_palettes() {
         if (!staged.select(display_.selected))
             (void)staged.select(QStringLiteral("green"));
     }
-    if (!manage_display_palettes(this, staged))
+    if (!manage_display_palettes(this, staged, observation().lcd))
         return;
     display_ = std::move(staged);
     apply_lcd_palette();
@@ -858,16 +877,13 @@ void CalculatorWindow::build_actions() {
     skins->addSeparator();
     action(skins, "Open skin…", [this] { choose_skin(); });
     view->addSeparator();
-    action(view, "Calculator only", [this] {
-        set_split_display(false);
-        for (auto* dock :
-             {registers_dock_, memory_dock_, log_dock_, disassembly_dock_, storage_dock_})
-            dock->hide();
-        if (debug_workspace_)
-            debug_workspace_->hide_all();
-        resize(420, 760);
-    });
+    action(view, "Calculator only", [this] { calculator_layout(); });
+    action(view, "Storage workspace", [this] { storage_layout(); });
+    action(view, "BASIC workspace", [this] { basic_layout(); });
     action(view, "Developer workspace", [this] { developer_layout(); });
+    view->addSeparator();
+    auto* windows = submenu(view, "Debug windows");
+    windows->setObjectName(QStringLiteral("debug-windows-menu"));
 
     auto* tools = menu("&Tools");
     screenshot_action_ = icon(action(tools, "Save &screenshot…", [this] { save_screen(); }),
@@ -880,9 +896,6 @@ void CalculatorWindow::build_actions() {
     gif_action_->setObjectName(QStringLiteral("record-gif"));
     auto* storage = menu("&Storage and connectivity");
     storage->setObjectName(QStringLiteral("storage-menu"));
-    storage_action_ =
-        icon(action(storage, "Storage", [this] { browse_storage(); }), QStyle::SP_DirIcon);
-    storage_action_->setObjectName(QStringLiteral("storage-action"));
     import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
                           QStyle::SP_DialogOpenButton);
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
@@ -1276,11 +1289,11 @@ void CalculatorWindow::build_docks() {
     lcd_dock_->setWidget(dock_screen_);
     addDockWidget(Qt::TopDockWidgetArea, lcd_dock_);
     lcd_dock_->hide();
-    connect(lcd_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
-        if (!visible && isVisible() && lcd_dock_->isHidden() && split_display_ &&
-            observation().loaded && !storage_dialog_active_ && !import_future_)
-            set_split_display(false);
-    });
+    keypad_dock_ = caption(new QDockWidget(this), "Keypad");
+    keypad_dock_->setObjectName(QStringLiteral("keypad-dock"));
+    keypad_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
+    addDockWidget(Qt::BottomDockWidgetArea, keypad_dock_);
+    keypad_dock_->hide();
 
     storage_dock_ = caption(new QDockWidget(this), "Storage");
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
@@ -1298,36 +1311,96 @@ void CalculatorWindow::build_docks() {
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
     auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
-    for (auto* dock :
-         {registers_dock_, memory_dock_, log_dock_, disassembly_dock_, storage_dock_}) {
-        view->addAction(dock->toggleViewAction());
+    storage_action_ = storage_dock_->toggleViewAction();
+    storage_action_->setObjectName(QStringLiteral("storage-action"));
+    storage_action_->setIcon(style()->standardIcon(QStyle::SP_DirIcon));
+    view->insertAction(view->findChild<QMenu*>(QStringLiteral("debug-windows-menu"))->menuAction(),
+                       storage_action_);
+    connect(storage_action_, &QAction::triggered, this, [this](bool checked) {
+        if (checked)
+            browse_storage();
+    });
+    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_})
         dock->hide();
-    }
     connect(registers_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         if (visible)
             update_registers();
     });
 }
 
+void CalculatorWindow::calculator_layout() {
+    if (storage_dialog_active_ || import_future_)
+        return;
+    set_split_display(false);
+    storage_dock_->hide();
+    if (debug_workspace_)
+        debug_workspace_->hide_all();
+    resize(420, 760);
+}
+
+void CalculatorWindow::storage_layout() {
+    if (storage_dialog_active_ || import_future_)
+        return;
+    calculator_layout();
+    storage_dock_->setFloating(false);
+    addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
+    storage_dock_->show();
+    storage_dock_->raise();
+    resize(900, 760);
+    resizeDocks({storage_dock_}, {460}, Qt::Horizontal);
+}
+
+void CalculatorWindow::basic_layout() {
+    if (storage_dialog_active_ || import_future_)
+        return;
+    calculator_layout();
+    auto* basic = findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
+    auto* variables = findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
+    for (auto* dock : {basic, variables}) {
+        removeDockWidget(dock);
+        dock->setFloating(false);
+        addDockWidget(Qt::RightDockWidgetArea, dock);
+        dock->show();
+    }
+    splitDockWidget(basic, variables, Qt::Vertical);
+    resize(1160, 850);
+    resizeDocks({basic}, {700}, Qt::Horizontal);
+    resizeDocks({basic, variables}, {420, 330}, Qt::Vertical);
+}
+
 void CalculatorWindow::developer_layout() {
-    for (auto* dock : {registers_dock_, memory_dock_, log_dock_, disassembly_dock_}) {
+    if (storage_dialog_active_ || import_future_)
+        return;
+    set_split_display(false);
+    auto panels = debug_workspace_->panels();
+    for (auto* dock : panels) {
         removeDockWidget(dock);
         dock->setFloating(false);
     }
+    storage_dock_->setFloating(false);
+    addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
+    storage_dock_->show();
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
-    splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
-    tabifyDockWidget(memory_dock_, log_dock_);
-    tabifyDockWidget(memory_dock_, disassembly_dock_);
-    registers_dock_->show();
-    memory_dock_->show();
-    log_dock_->show();
-    disassembly_dock_->show();
+    splitDockWidget(registers_dock_, disassembly_dock_, Qt::Vertical);
+    for (auto* dock : panels) {
+        if (dock != registers_dock_ && dock != disassembly_dock_) {
+            const auto name = dock->objectName();
+            const bool data = dock == memory_dock_ ||
+                              name == QStringLiteral("debug-variables-dock") ||
+                              name == QStringLiteral("debug-stack-dock") ||
+                              name == QStringLiteral("debug-timers-dock") ||
+                              name == QStringLiteral("debug-ports-dock") ||
+                              name == QStringLiteral("debug-hardware-dock") ||
+                              name.startsWith(QStringLiteral("debug-extra-memory-"));
+            tabifyDockWidget(data ? registers_dock_ : disassembly_dock_, dock);
+        }
+        dock->show();
+    }
+    registers_dock_->raise();
     disassembly_dock_->raise();
-    resize(std::max(width(), 1120), std::max(height(), 840));
-    const int debug_width =
-        std::max(400, registers_->fontMetrics().horizontalAdvance(QLatin1Char('0')) * 38);
-    resizeDocks({registers_dock_}, {debug_width}, Qt::Horizontal);
-    resizeDocks({registers_dock_, memory_dock_}, {350, 400}, Qt::Vertical);
+    resize(std::max(width(), 1440), std::max(height(), 860));
+    resizeDocks({storage_dock_, registers_dock_}, {400, 600}, Qt::Horizontal);
+    resizeDocks({registers_dock_, disassembly_dock_}, {350, 400}, Qt::Vertical);
     update_registers();
 }
 
@@ -1398,7 +1471,7 @@ void CalculatorWindow::update_actions() {
     storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
     auto_skin_action_->setEnabled(loaded && !import_future_ && !storage_dialog_active_);
-    lcd_dock_->setVisible(split_display_ && loaded);
+    sync_calculator_docks();
     if (!loaded) {
         pc_status_->clear();
         cycles_status_->clear();
@@ -2064,18 +2137,28 @@ bool CalculatorWindow::event(QEvent* event) {
 }
 
 bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
+    // Floating and redocking can temporarily hide a dock. Only a genuine close
+    // should rejoin the calculator, not visibilityChanged during a layout change.
+    if (event->type() == QEvent::Close && split_display_ && !changing_split_ && !closing_ &&
+        isVisible() && (watched == lcd_dock_ || watched == keypad_dock_)) {
+        if (!storage_dialog_active_ && !import_future_)
+            set_split_display(false);
+        event->ignore();
+        return true;
+    }
     if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress &&
         event->type() != QEvent::KeyRelease)
         return QMainWindow::eventFilter(watched, event);
     const auto* widget = qobject_cast<QWidget*>(watched);
-    if (!widget || widget->window() != this || !calculator_ || QApplication::activeModalWidget() ||
+    if (!widget || !calculator_ || QApplication::activeModalWidget() ||
         QApplication::activePopupWidget() || storage_dialog_active_ || import_future_ ||
         !observation().loaded)
         return QMainWindow::eventFilter(watched, event);
     const bool calculator_target =
         widget == this || widget == calculator_split_ || widget == calculator_scroll_ ||
         calculator_scroll_->isAncestorOf(widget) ||
-        (lcd_dock_ && (widget == lcd_dock_ || lcd_dock_->isAncestorOf(widget)));
+        (lcd_dock_ && (widget == lcd_dock_ || lcd_dock_->isAncestorOf(widget))) ||
+        (keypad_dock_ && (widget == keypad_dock_ || keypad_dock_->isAncestorOf(widget)));
     auto* key = static_cast<QKeyEvent*>(event);
     if (!calculator_target ||
         (host_key(bindings_, *key).empty() && !keyboard_down_.contains(key->key())))
@@ -2230,7 +2313,7 @@ void CalculatorWindow::preferences() {
     connect(palettes, &QComboBox::currentIndexChanged, &dialog,
             [&](int) { (void)staged_display.select(palettes->currentData().toString()); });
     connect(manage, &QPushButton::clicked, &dialog, [&] {
-        if (manage_display_palettes(&dialog, staged_display))
+        if (manage_display_palettes(&dialog, staged_display, observation().lcd))
             refresh_palettes();
     });
     auto* split = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
@@ -3253,6 +3336,7 @@ void CalculatorWindow::closeEvent(QCloseEvent* event) {
         set_running(running);
         return;
     }
+    closing_ = true;
     stop_gif();
     disconnect_serial();
     store_preferences();

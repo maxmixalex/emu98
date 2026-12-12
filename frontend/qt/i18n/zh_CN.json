@@ -567,7 +567,16 @@
   "Last observed statement": "最后观察到的语句",
   "Default": "默认",
   "Pink": "粉色",
-  "School Property": "校产版",
+  "School Property": "School Property",
   "White": "白色",
-  "Mode Exam": "考试模式版"
+  "Mode Exam": "Mode Examen",
+  "Mode Examen": "Mode Examen",
+  "Keypad": "键盘",
+  "Debug windows": "调试窗口",
+  "Storage workspace": "存储工作区",
+  "BASIC workspace": "BASIC 工作区",
+  "Used space": "已用空间",
+  "Filesystem usage unavailable. Capacity is the size of the SD image.": "无法读取文件系统用量。此处容量为 SD 镜像大小。",
+  "Internal capacity is nominal. Used space is an estimate.": "内部存储容量为标称值，已用空间为估算值。",
+  "Emu98 is an independent, unofficial emulator. It is not affiliated with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and other product names and trademarks are the property of their respective owners. Original calculator firmware is not included.": "Emu98 是独立开发的非官方模拟器，与卡西欧计算机株式会社（CASIO COMPUTER CO., LTD.）不存在隶属、赞助或认可关系。CASIO 及其他产品名称和商标均归其各自权利人所有。本软件不包含原厂计算器固件。"
 }

@@ -1,8 +1,9 @@
 #include "storage_dialog.hpp"
 #include "localization.hpp"
 #include "emu98/storage_path.hpp"
-#include <QProgressBar>
-#include <QFormLayout>
+#include <QGridLayout>
+#include <QPainter>
+#include <QFrame>
 
 #include <QAction>
 #include <QDir>
@@ -45,6 +46,48 @@
 #include <utility>
 
 namespace emu98::desktop {
+class CapacityChart final : public QWidget {
+  public:
+    explicit CapacityChart(QWidget* parent) : QWidget(parent) {
+        setObjectName(QStringLiteral("storage-capacity-chart"));
+        setFixedHeight(100);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    void set_usage(u64 total, u64 used) {
+        if (total_ == total && used_ == used)
+            return;
+        total_ = total;
+        used_ = used;
+        update();
+    }
+    static QColor used_color(const QWidget& widget) {
+        return widget.palette().color(QPalette::Highlight);
+    }
+    static QColor free_color(const QWidget& widget) {
+        return widget.palette().color(QPalette::Mid);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        if (!total_)
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        constexpr int diameter = 82, thickness = 16;
+        const QRectF circle((width() - diameter) / 2.0, (height() - diameter) / 2.0, diameter,
+                            diameter);
+        painter.setPen(QPen(free_color(*this), thickness, Qt::SolidLine, Qt::FlatCap));
+        painter.drawEllipse(circle);
+        painter.setPen(QPen(used_color(*this), thickness, Qt::SolidLine, Qt::FlatCap));
+        if (used_ == total_)
+            painter.drawEllipse(circle);
+        else if (used_)
+            painter.drawArc(circle, 90 * 16, -int(5760.0 * double(used_) / double(total_)));
+    }
+
+  private:
+    u64 total_ = 0, used_ = 0;
+};
 namespace {
 constexpr int path_role = Qt::UserRole + 1;
 constexpr int sd_size_role = Qt::UserRole + 2;
@@ -317,7 +360,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
       on_mutated_(std::move(on_mutated)) {
     setObjectName(QStringLiteral("storage-panel"));
-    setMinimumWidth(220);
+    setMinimumWidth(360);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
     auto* bar = new QHBoxLayout;
@@ -405,26 +448,52 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     capacity_panel_ = new QWidget(this);
     auto* capacity_layout = new QVBoxLayout(capacity_panel_);
     capacity_layout->setContentsMargins(0, 4, 0, 4);
-    auto* capacity_title = caption(new QLabel(capacity_panel_), "Storage memory");
-    auto font = capacity_title->font();
+    capacity_panel_->setObjectName(QStringLiteral("storage-capacity-panel"));
+    capacity_title_ = new QLabel(capacity_panel_);
+    capacity_title_->setObjectName(QStringLiteral("storage-capacity-title"));
+    auto font = capacity_title_->font();
     font.setBold(true);
-    capacity_title->setFont(font);
-    capacity_layout->addWidget(capacity_title);
-    capacity_bar_ = new QProgressBar(capacity_panel_);
-    capacity_bar_->setRange(0, 1000);
-    capacity_bar_->setTextVisible(false);
-    capacity_bar_->setFixedHeight(10);
-    capacity_layout->addWidget(capacity_bar_);
-    auto* capacity_form = new QFormLayout;
+    capacity_title_->setFont(font);
+    capacity_layout->addWidget(capacity_title_);
+    auto* capacity_form = new QGridLayout;
     capacity_form->setContentsMargins(0, 0, 0, 0);
-    capacity_label_ = new QLabel(capacity_panel_);
-    capacity_label_->setObjectName(QStringLiteral("storage-capacity"));
-    payload_label_ = new QLabel(capacity_panel_);
-    nominal_label_ = new QLabel(capacity_panel_);
-    capacity_form->addRow(caption(new QLabel(capacity_panel_), "Free space"), capacity_label_);
-    capacity_form->addRow(caption(new QLabel(capacity_panel_), "File data"), payload_label_);
-    capacity_form->addRow(caption(new QLabel(capacity_panel_), "Nominal capacity"), nominal_label_);
+    capacity_form->setColumnStretch(1, 1);
+    const auto row = [&](int line, const char* title, const QString& name, const QColor& color,
+                         QLabel*& exact, QLabel*& formatted) {
+        auto* heading = caption(new QLabel(capacity_panel_), title);
+        if (color.isValid()) {
+            auto* swatch = new QLabel(capacity_panel_);
+            swatch->setFixedSize(12, 12);
+            swatch->setStyleSheet(QStringLiteral("background-color: %1").arg(color.name()));
+            capacity_form->addWidget(swatch, line, 0, Qt::AlignVCenter);
+        }
+        exact = new QLabel(capacity_panel_);
+        exact->setObjectName(name);
+        exact->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        exact->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        formatted = new QLabel(capacity_panel_);
+        formatted->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        capacity_form->addWidget(heading, line, 1);
+        capacity_form->addWidget(exact, line, 2);
+        capacity_form->addWidget(formatted, line, 3);
+        return heading;
+    };
+    row(0, "Used space", QStringLiteral("storage-used"), CapacityChart::used_color(*this),
+        used_label_, used_size_);
+    row(1, "Free space", QStringLiteral("storage-capacity"), CapacityChart::free_color(*this),
+        capacity_label_, free_size_);
+    auto* separator = new QFrame(capacity_panel_);
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Sunken);
+    capacity_form->addWidget(separator, 2, 0, 1, 4);
+    total_caption_ =
+        row(3, "Capacity", QStringLiteral("storage-total"), QColor{}, nominal_label_, total_size_);
     capacity_layout->addLayout(capacity_form);
+    capacity_chart_ = new CapacityChart(capacity_panel_);
+    capacity_layout->addWidget(capacity_chart_);
+    capacity_note_ = new QLabel(capacity_panel_);
+    capacity_note_->setWordWrap(true);
+    capacity_layout->addWidget(capacity_note_);
     layout->addWidget(capacity_panel_);
     capacity_panel_->hide();
     status_ = new QLabel(this);
@@ -471,8 +540,6 @@ void StoragePanel::retranslate() {
     refresh_media();
     if (!busy() && !catalog_valid_ && entries_.empty())
         status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
-    else if (catalog_valid_ && !busy())
-        update_capacity();
     update_controls();
 }
 
@@ -481,25 +548,57 @@ void StoragePanel::set_display_options(int size_style, int filename_encoding) {
     filename_encoding_ = std::clamp(filename_encoding, 0, 3);
     if ((catalog_valid_ || !sd_entries_.empty()) && !busy()) {
         populate();
-        if (catalog_valid_)
-            update_capacity();
+        update_capacity();
     }
 }
 void StoragePanel::update_capacity() {
-    // Protocol 7 reports free bytes but not total usable bytes. The known GII
-    // storage area is nominally 1.5 MiB; file payload and allocation overhead
-    // are distinct. Never report free + logical file sizes as exact capacity.
+    // Capacity is a property of the selected volume, not the selected file.
+    // A mixed-volume selection cannot be described by one set of numbers.
+    const auto selection = all_selected_items(*tree_);
+    const bool sd = std::ranges::any_of(selection, sd_row);
+    const bool mixed =
+        sd && std::ranges::any_of(selection, [](const auto* item) { return !sd_row(item); });
+    const auto observed = runtime_.observation();
+    if (!loaded_ || mixed || (!sd && !catalog_valid_) || (sd && !observed.sd_present)) {
+        capacity_panel_->hide();
+        return;
+    }
+    capacity_title_->setText(ui(sd ? "SD card" : "Storage memory"));
+    // Protocol 7 reports free bytes, not total usable capacity. Keep the
+    // nominal internal estimate clearly distinguished from actual FAT usage.
     constexpr u64 nominal = 1536u * 1024u;
-    u64 payload = 0;
-    for (const auto& entry : entries_)
-        if (!entry.name.empty())
-            payload += entry.size;
-    capacity_label_->setText(display_size(capacity_, size_style_));
-    payload_label_->setText(display_size(payload, size_style_));
-    nominal_label_->setText(display_size(nominal, size_style_));
-    capacity_bar_->setValue(int(1000 * (nominal - std::min<u64>(capacity_, nominal)) / nominal));
-    capacity_label_->setToolTip(
-        ui("File bytes exclude filesystem overhead. Free bytes are reported by the calculator."));
+    std::optional<u64> total, free;
+    QString note;
+    if (sd) {
+        if (sd_usage_) {
+            total = sd_usage_->capacity_bytes;
+            free = sd_usage_->free_bytes;
+        } else {
+            total = observed.sd_capacity;
+            note = ui("Filesystem usage unavailable. Capacity is the size of the SD image.");
+        }
+    } else {
+        free = capacity_;
+        if (*free <= nominal)
+            total = nominal;
+        note = ui("Internal capacity is nominal. Used space is an estimate.");
+    }
+    total_caption_->setText(ui(sd ? "Capacity" : "Nominal capacity"));
+    const auto set_value = [this](QLabel* exact, QLabel* formatted, std::optional<u64> value) {
+        exact->setText(value ? QLocale().toString(qulonglong(*value)) + QStringLiteral(" B")
+                             : ui("Unknown"));
+        formatted->setText(value && size_style_ != 2 ? display_size(*value, size_style_)
+                                                     : QString{});
+    };
+    const auto used =
+        total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
+    set_value(used_label_, used_size_, used);
+    set_value(capacity_label_, free_size_, free);
+    set_value(nominal_label_, total_size_, total);
+    capacity_chart_->set_usage(total.value_or(0), used.value_or(0));
+    capacity_chart_->setVisible(used.has_value() && total.value_or(0) > 0);
+    capacity_note_->setText(note);
+    capacity_note_->setVisible(!note.isEmpty());
     capacity_panel_->show();
 }
 void StoragePanel::set_sd_actions(QAction* create, QAction* attach, QAction* readonly,
@@ -530,6 +629,7 @@ void StoragePanel::refresh_media() {
         sd_item_->setIcon(0, style()->standardIcon(QStyle::SP_DriveFDIcon));
     }
     if (!state.sd_present) {
+        sd_usage_.reset();
         qDeleteAll(sd_item_->takeChildren());
         sd_entries_.clear();
         sd_error_.clear();
@@ -594,6 +694,7 @@ void StoragePanel::invalidate() {
         return;
     catalog_valid_ = false;
     capacity_panel_->hide();
+    sd_usage_.reset();
     entries_.clear();
     sd_entries_.clear();
     sd_error_.clear();
@@ -668,6 +769,7 @@ void StoragePanel::update_controls() {
                         (editable && storage_delete_selection(*tree_, entries_).has_value()));
     rename_->setEnabled(sd_entry ||
                         (editable && storage_rename_selection(*tree_, entries_).has_value()));
+    update_capacity();
 }
 
 void StoragePanel::reload() {
@@ -675,6 +777,7 @@ void StoragePanel::reload() {
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;
+    sd_usage_.reset();
     on_busy_(true, ui("Reading storage…"));
     try {
         catalog_.emplace(runtime_.submit([](Session& session) {
@@ -687,6 +790,7 @@ void StoragePanel::reload() {
             if (const auto* card = session.machine().sd(); card && card->present()) {
                 try {
                     result.sd = read_sd_catalog(*card);
+                    result.sd_usage = read_sd_volume_usage(*card);
                 } catch (const std::exception& error) {
                     result.sd_error = error.what();
                 }
@@ -797,6 +901,7 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
             Inspection result;
             try {
                 result.sd = read_sd_catalog(*session.machine().sd());
+                result.sd_usage = read_sd_volume_usage(*session.machine().sd());
             } catch (const std::exception& error) {
                 result.sd_error = error.what();
             }
@@ -1128,6 +1233,7 @@ void StoragePanel::poll() {
             cancel_->hide();
             auto result = task.get();
             sd_entries_ = std::move(result.sd);
+            sd_usage_ = result.sd_usage;
             sd_error_ = std::move(result.sd_error);
             populate();
             on_mutated_();
@@ -1153,6 +1259,7 @@ void StoragePanel::poll() {
                 capacity_ = inspection.internal->free_bytes;
             }
             sd_entries_ = std::move(inspection.sd);
+            sd_usage_ = inspection.sd_usage;
             sd_error_ = std::move(inspection.sd_error);
             populate();
             QString errors;
@@ -1165,10 +1272,7 @@ void StoragePanel::poll() {
                 errors += ui("SD card") + QStringLiteral(": ") + QString::fromStdString(sd_error_);
             }
             status_->setText(errors);
-            if (catalog_valid_)
-                update_capacity();
-            else
-                capacity_panel_->hide();
+            update_capacity();
         }
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*edit_task_);

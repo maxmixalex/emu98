@@ -15,6 +15,12 @@ struct SdDirectoryEntry {
 // Read-only filesystem inspection on the session owner thread. No guest
 // register accesses, allocation updates or media writes.
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card);
+struct SdVolumeUsage {
+    std::uint64_t capacity_bytes = 0, free_bytes = 0;
+};
+// Allocatable bytes and unallocated clusters in the selected FAT volume (not
+// raw image size or logical file sizes). Read-only, using the active FAT.
+SdVolumeUsage read_sd_volume_usage(const SdController& card);
 // Resolve an exact directory path and stream its payload. The caller discards
 // partial output on error or cancellation; neither the guest nor SD media changes.
 void stream_sd_file(const SdController& card, std::span<const std::u16string> path,

@@ -241,14 +241,21 @@ QDockWidget* DebugWorkspace::dock(const char* title, const char* name) {
     window_.addDockWidget(Qt::RightDockWidgetArea, result);
     result->hide();
     docks_.push_back(result);
-    menu_->addAction(result->toggleViewAction());
+    windows_menu_->addAction(result->toggleViewAction());
     return result;
 }
 DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     menu_ = caption(new QMenu(&window_), "&Debug");
     menu_->setObjectName(QStringLiteral("debug-menu"));
-    const auto* help = window_.findChild<QMenu*>(QStringLiteral("help-menu"));
-    window_.menuBar()->insertMenu(help ? help->menuAction() : nullptr, menu_);
+    const auto* view = window_.findChild<QMenu*>(QStringLiteral("view-menu"));
+    window_.menuBar()->insertMenu(view->menuAction(), menu_);
+    windows_menu_ = window_.findChild<QMenu*>(QStringLiteral("debug-windows-menu"));
+    menu_->addAction(window_.run_action_);
+    menu_->addAction(window_.step_action_);
+    caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_over(); }),
+            "Step over");
+    caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_out(); }),
+            "Step out");
     control_ = dock("Debug control", "debug-control-dock");
     auto* controls = page(control_);
     auto* cpu_fields = form(controls);
@@ -289,7 +296,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     controls->addStretch();
     for (auto* existing :
          {window_.registers_dock_, window_.disassembly_dock_, window_.memory_dock_})
-        menu_->addAction(existing->toggleViewAction());
+        windows_menu_->addAction(existing->toggleViewAction());
     timers_ = dock("Timers", "debug-timers-dock");
     auto* timers_layout = page(timers_);
     auto* rtc_fields = form(timers_layout);
@@ -303,8 +310,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     QObject::connect(edit_timer_, &QPushButton::clicked, &window_, [this] { edit_timer(); });
     QObject::connect(timer_table_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int, int) { edit_timer(); });
-    menu_->addAction(window_.breakpoints_dock_->toggleViewAction());
-    menu_->addAction(window_.watchpoints_dock_->toggleViewAction());
+    windows_menu_->addAction(window_.breakpoints_dock_->toggleViewAction());
+    windows_menu_->addAction(window_.watchpoints_dock_->toggleViewAction());
     ports_ = dock("Port monitor", "debug-ports-dock");
     auto* port_layout = page(ports_);
     auto* tabs = port_tabs_ = new QTabWidget;
@@ -707,7 +714,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     hardware_table_ = table(misc_layout, "debug-hardware-table", {ui("Name"), ui("Value")});
     label(misc_layout, "Pending interrupts");
     irq_table_ = table(misc_layout, "debug-irq-table", {ui("Event"), ui("Priority")});
-    menu_->addAction(window_.log_dock_->toggleViewAction());
+    windows_menu_->addAction(window_.log_dock_->toggleViewAction());
     tester_ = dock("Autotester", "debug-autotester-dock");
     auto* test_layout = page(tester_);
     label(test_layout, "Tests run on an isolated copy of the current session.");
@@ -743,10 +750,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         if (cancelled_)
             cancelled_->store(true);
     });
-    menu_->addSeparator();
-    auto* memory = caption(menu_->addAction(QString{}), "Add memory view");
+    windows_menu_->addSeparator();
+    auto* memory = caption(windows_menu_->addAction(QString{}), "Add memory view");
     memory->setObjectName(QStringLiteral("debug-add-memory"));
-    auto* visual = caption(menu_->addAction(QString{}), "Add memory visualizer");
+    auto* visual = caption(windows_menu_->addAction(QString{}), "Add memory visualizer");
     visual->setObjectName(QStringLiteral("debug-add-visualizer"));
     QObject::connect(memory, &QAction::triggered, &window_, [this] { add_memory(false); });
     QObject::connect(visual, &QAction::triggered, &window_, [this] { add_memory(true); });
@@ -795,14 +802,17 @@ void DebugWorkspace::set_busy(bool busy) {
     busy_ = busy;
     update_available();
 }
+std::vector<QDockWidget*> DebugWorkspace::panels() const {
+    std::vector<QDockWidget*> result{window_.registers_dock_,   window_.memory_dock_,
+                                     window_.disassembly_dock_, window_.log_dock_,
+                                     window_.breakpoints_dock_, window_.watchpoints_dock_};
+    result.insert(result.end(), docks_.begin(), docks_.end());
+    result.insert(result.end(), extra_.begin(), extra_.end());
+    return result;
+}
 void DebugWorkspace::hide_all() {
-    for (auto* panel : docks_)
+    for (auto* panel : panels())
         panel->hide();
-    window_.breakpoints_dock_->hide();
-    window_.watchpoints_dock_->hide();
-    for (const auto& panel : extra_)
-        if (panel)
-            panel->hide();
 }
 void DebugWorkspace::retranslate() {
     timer_table_->setHorizontalHeaderLabels({ui("Timer"), ui("Enabled"), ui("Counter"),
@@ -1604,6 +1614,7 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
     extra_.push_back(panel);
+    windows_menu_->addAction(panel->toggleViewAction());
     // The main window owns the docks. Remove the non-owning entry synchronously
     // on destruction; the member timer is a context that dies with this workspace.
     QObject::connect(panel, &QObject::destroyed, &timer_,

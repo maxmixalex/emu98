@@ -29,6 +29,7 @@ class DebugWorkspace {
     explicit DebugWorkspace(CalculatorWindow& window);
     ~DebugWorkspace();
     void hide_all();
+    std::vector<QDockWidget*> panels() const;
     void update_available();
     void set_busy(bool busy);
     void retranslate();
@@ -36,6 +37,7 @@ class DebugWorkspace {
   private:
     CalculatorWindow& window_;
     QMenu* menu_ = nullptr;
+    QMenu* windows_menu_ = nullptr;
     QTimer timer_;
     std::vector<QDockWidget*> docks_;
     std::vector<QDockWidget*> extra_;

@@ -67,6 +67,9 @@ class CalculatorWindow final : public QMainWindow {
     void refresh();
     void set_running(bool running);
     void developer_layout();
+    void calculator_layout();
+    void storage_layout();
+    void basic_layout();
     void select_skin(const QString& path);
     void use_automatic_skin();
     QString current_skin_path() const {
@@ -109,6 +112,10 @@ class CalculatorWindow final : public QMainWindow {
     Screen* screen_ = nullptr;
     Screen* dock_screen_ = nullptr;
     QDockWidget* lcd_dock_ = nullptr;
+    QDockWidget* keypad_dock_ = nullptr;
+    bool changing_split_ = false;
+    bool closing_ = false;
+    void sync_calculator_docks();
     bool split_display_ = false;
     QAction* split_action_ = nullptr;
     QListWidget* recent_list_ = nullptr;

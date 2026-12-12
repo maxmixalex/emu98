@@ -20,6 +20,7 @@
 #include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -495,25 +496,73 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
 }
 
 void show_about(QWidget* parent) {
-    QMessageBox dialog(parent);
+    QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("about-emu98-dialog"));
     dialog.setWindowTitle(ui("About Emu98"));
-    dialog.setTextFormat(Qt::RichText);
-    dialog.setTextInteractionFlags(Qt::TextBrowserInteraction);
-    dialog.setText(
-        QStringLiteral("<h3>Emu98 %1</h3><p>Copyright © 2026 zyf722</p>"
-                       "<p>%2: <code>%3</code><br>%4: %5</p>"
-                       "<p><a href='https://github.com/maxmixalex/emu98'>GitHub</a><br>"
-                       "<a href='https://www.gnu.org/licenses/gpl-3.0.html'>GPLv3</a></p>"
-                       "<p><small>%6</small></p>")
-            .arg(QCoreApplication::applicationVersion().toHtmlEscaped(),
-                 ui("Build commit").toHtmlEscaped(),
-                 QString::fromLatin1(EMU98_BUILD_COMMIT).left(12).toHtmlEscaped(),
-                 ui("Build date").toHtmlEscaped(),
-                 QString::fromLatin1(EMU98_BUILD_DATE).toHtmlEscaped(),
-                 ui("Emu98 is not affiliated with or endorsed by CASIO.").toHtmlEscaped()));
-    dialog.setIconPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
-    dialog.setStandardButtons(QMessageBox::Ok);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* header = new QHBoxLayout;
+    auto* logo = new QLabel(&dialog);
+    logo->setObjectName(QStringLiteral("about-logo"));
+    logo->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
+    header->addWidget(logo, 0, Qt::AlignTop);
+    auto* identity = new QVBoxLayout;
+    auto* title =
+        label(&dialog, QStringLiteral("Emu98 %1").arg(QCoreApplication::applicationVersion()));
+    title->setObjectName(QStringLiteral("about-version"));
+    auto font = title->font();
+    font.setPointSize(18);
+    font.setBold(true);
+    title->setFont(font);
+    identity->addWidget(title);
+    identity->addWidget(label(&dialog, QStringLiteral("Copyright © 2026 zyf722")));
+    auto* fields = new QFormLayout;
+    const auto link = [&](const QString& text, const QString& url) {
+        auto* value = new QLabel(&dialog);
+        value->setTextFormat(Qt::RichText);
+        value->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        value->setOpenExternalLinks(true);
+        value->setText(
+            QStringLiteral("<a href=\"%1\">%2</a>").arg(url.toHtmlEscaped(), text.toHtmlEscaped()));
+        return value;
+    };
+    const auto commit = QString::fromLatin1(EMU98_BUILD_COMMIT);
+    const bool valid =
+        QRegularExpression(QStringLiteral("^[0-9a-fA-F]{40}$")).match(commit).hasMatch();
+    auto* build = valid
+                      ? link(commit.left(7),
+                             QStringLiteral("https://github.com/maxmixalex/emu98/commit/") + commit)
+                      : label(&dialog, ui("Unknown"));
+    build->setObjectName(QStringLiteral("about-build-commit"));
+    if (valid)
+        build->setToolTip(commit);
+    fields->addRow(ui("Build commit"), build);
+    fields->addRow(ui("Build date"), label(&dialog, QString::fromLatin1(EMU98_BUILD_DATE)));
+    identity->addLayout(fields);
+    auto* links = new QHBoxLayout;
+    links->addWidget(
+        link(QStringLiteral("GitHub"), QStringLiteral("https://github.com/maxmixalex/emu98")));
+    links->addWidget(
+        link(QStringLiteral("GPLv3"), QStringLiteral("https://www.gnu.org/licenses/gpl-3.0.html")));
+    links->addStretch();
+    identity->addLayout(links);
+    header->addLayout(identity, 1);
+    layout->addLayout(header);
+    auto* separator = new QFrame(&dialog);
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Sunken);
+    layout->addWidget(separator);
+    auto* disclaimer =
+        label(&dialog, ui("Emu98 is an independent, unofficial emulator. It is not affiliated "
+                          "with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and "
+                          "other product names and trademarks are the property of their respective "
+                          "owners. Original calculator firmware is not included."));
+    disclaimer->setObjectName(QStringLiteral("about-disclaimer"));
+    layout->addWidget(disclaimer);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    buttons->button(QDialogButtonBox::Close)->setText(ui("Close"));
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.resize(540, dialog.sizeHint().height());
     dialog.exec();
 }
 } // namespace emu98::desktop

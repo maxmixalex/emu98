@@ -113,7 +113,8 @@ not start a console window. Use `emu98-cli.exe` for console and scripted use.
 Use **View → LCD colors** to select Classic green, Paper white, Blue backlight,
 Skin colors, or a saved custom scheme. **Manage color schemes…** copies the
 selected scheme into a named editable entry; change its foreground and background,
-rename it, or delete it. Presets are immutable. Changes are committed only with OK.
+rename it, or delete it. The preview uses the current guest LCD bitmap at integer
+scale rather than sample text. Presets are immutable. Changes are committed only with OK.
 Custom schemes (up to 64) and the selected scheme are stored locally in QSettings;
 they are independent of the faceplate and are not part of guest snapshots.
 
@@ -168,9 +169,17 @@ These are design references, not imported source code.
 Settings > Keyboard shortcuts assigns two optional host keys per physical key,
 rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
 Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
-the screen presentation to a dock, which can be floated; the keypad remains
-interactive and shares the same session and display palette. Tools > Storage
-opens a tree with toolbar actions rather than a modal window. Read/export remain
+both the screen and keypad into independent movable, floatable docks. They
+share the same session and display palette. Closing either rejoins the calculator.
+View contains the Storage window and Debug windows submenu; the Debug menu
+contains execution controls. Calculator only, Storage workspace, BASIC workspace
+and Developer workspace presets reorganize the existing docks without changing
+guest state. Developer workspace includes Storage and all debugger panels.
+View > Storage opens a tree with toolbar actions rather than a modal window.
+The static capacity panel follows the selected root, including SD descendants.
+Internal storage uses nominal capacity and firmware-reported free space; SD
+usage counts FAT16/FAT32 data clusters, excluding filesystem overhead. Unknown
+filesystems show raw media capacity without guessed used/free values. Read/export remain
 serialized on the owner thread and use the same disposable native storage path.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still

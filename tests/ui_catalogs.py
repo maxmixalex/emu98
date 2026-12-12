@@ -27,7 +27,7 @@ class UiCatalogTests(unittest.TestCase):
             for pattern in patterns:
                 for match in pattern.findall(text):
                     sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
-        sources.update({"Default", "Pink", "School Property", "White", "Mode Exam"})
+        sources.update({"Default", "Pink", "School Property", "White", "Mode Examen"})
         self.assertGreater(len(sources), 150)
         self.assertEqual({p.stem for p in (QT_DIR / "i18n").glob("*.json")}, LANGUAGES)
         for language in sorted(LANGUAGES):
@@ -42,6 +42,8 @@ class UiCatalogTests(unittest.TestCase):
                     self.assertEqual(
                         sorted(PLACEHOLDER.findall(key)), sorted(PLACEHOLDER.findall(value))
                     )
+                self.assertEqual(catalog["School Property"], "School Property")
+                self.assertEqual(catalog["Mode Examen"], "Mode Examen")
                 self.assertNotEqual(catalog["LCD colors"], "LCD colors")
                 self.assertNotEqual(catalog["&File"], "&File")
 

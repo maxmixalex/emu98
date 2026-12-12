@@ -567,7 +567,16 @@
   "Last observed statement": "最後に観測した文",
   "Default": "標準",
   "Pink": "ピンク",
-  "School Property": "学校備品",
+  "School Property": "School Property",
   "White": "ホワイト",
-  "Mode Exam": "試験モード"
+  "Mode Exam": "Mode Examen",
+  "Mode Examen": "Mode Examen",
+  "Keypad": "キーパッド",
+  "Debug windows": "デバッグウィンドウ",
+  "Storage workspace": "ストレージワークスペース",
+  "BASIC workspace": "BASIC ワークスペース",
+  "Used space": "使用領域",
+  "Filesystem usage unavailable. Capacity is the size of the SD image.": "ファイルシステムの使用量を取得できません。容量は SD イメージのサイズです。",
+  "Internal capacity is nominal. Used space is an estimate.": "内部ストレージの容量は公称値です。使用領域は推定値です。",
+  "Emu98 is an independent, unofficial emulator. It is not affiliated with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and other product names and trademarks are the property of their respective owners. Original calculator firmware is not included.": "Emu98 は独立して開発された非公式のエミュレーターです。カシオ計算機株式会社 (CASIO COMPUTER CO., LTD.) との提携関係はなく、同社の支援または承認を受けたものではありません。CASIO およびその他の製品名・商標は各権利者に帰属します。本ソフトウェアには電卓の純正ファームウェアは含まれていません。"
 }

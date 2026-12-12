@@ -601,17 +601,34 @@ void preference_test() {
                 restored.current().background == custom.background,
             "Restore custom colors after backlight");
     // Cancelling the editor must leave the original preferences untouched.
-    QTimer::singleShot(0, [] {
+    std::array<u8, 1024> preview_frame{};
+    preview_frame[0] = 0x80;
+    preview_frame[1023] = 1;
+    bool preview_ok = false;
+    QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog) {
-            auto* list = dialog->findChild<QComboBox*>(QStringLiteral("lcd-palette-list"));
-            if (list)
-                list->setCurrentIndex(list->findData(QStringLiteral("white")));
+            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("lcd-palette-list"));
+            auto* preview = dialog->findChild<QLabel*>(QStringLiteral("lcd-palette-preview"));
+            if (list && preview) {
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->data(Qt::UserRole).toString() == QStringLiteral("white"))
+                        list->setCurrentRow(i);
+                const auto image = preview->pixmap().toImage();
+                preview_ok = image.size() == QSize(384, 192) &&
+                             image.pixel(0, 0) == qRgb(0, 0, 0) &&
+                             image.pixel(3, 0) == qRgb(255, 255, 255) &&
+                             image.pixel(383, 191) == qRgb(0, 0, 0);
+                const auto capture = qEnvironmentVariable("EMU98_QT_TEST_PALETTE_CAPTURE");
+                if (!capture.isEmpty())
+                    preview_ok = preview_ok && dialog->grab().save(capture);
+            }
             dialog->reject();
         }
     });
-    require(!manage_display_palettes(nullptr, restored) && restored.selected == id,
-            "Cancel palette edits transactionally");
+    require(!manage_display_palettes(nullptr, restored, preview_frame) && restored.selected == id &&
+                preview_ok,
+            "Current LCD pixel preview and transactional cancel");
     restored.custom.push_back(custom);
     save_display_preferences(restored, true);
     require(load_display_preferences().custom.size() == 1, "Reject duplicate palette IDs");
@@ -888,14 +905,24 @@ void rom_wizard_test() {
     require(about, "About action");
     bool about_ok = false;
     QTimer::singleShot(0, [&] {
-        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (!dialog)
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog || dialog->objectName() != QStringLiteral("about-emu98-dialog"))
             return;
-        about_ok = dialog->text().contains(QStringLiteral("Emu98 ") +
-                                           QCoreApplication::applicationVersion()) &&
-                   dialog->text().contains("github.com/maxmixalex/emu98") &&
-                   !dialog->text().contains("SH4A") &&
-                   dialog->iconPixmap().size() == QSize(128, 128);
+        const auto* version = dialog->findChild<QLabel*>(QStringLiteral("about-version"));
+        const auto* commit = dialog->findChild<QLabel*>(QStringLiteral("about-build-commit"));
+        const auto* logo = dialog->findChild<QLabel*>(QStringLiteral("about-logo"));
+        const auto* disclaimer = dialog->findChild<QLabel*>(QStringLiteral("about-disclaimer"));
+        const auto hash = QString::fromLatin1(EMU98_BUILD_COMMIT);
+        about_ok =
+            version &&
+            version->text() == QStringLiteral("Emu98 ") + QCoreApplication::applicationVersion() &&
+            logo && logo->pixmap().size() == QSize(128, 128) && disclaimer &&
+            disclaimer->text().contains(QStringLiteral("CASIO COMPUTER CO., LTD.")) && commit &&
+            (hash == QStringLiteral("unknown") ||
+             (commit->openExternalLinks() &&
+              commit->text().contains(QStringLiteral("/commit/") + hash) &&
+              commit->text().contains(QStringLiteral(">") + hash.left(7) +
+                                      QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         dialog->accept();
     });
@@ -919,8 +946,20 @@ void debug_workspace_test(QApplication& app) {
         m.debug_write_array(0x88000000, bytes);
     });
     window.refresh();
-    auto* menu = window.findChild<QMenu*>(QStringLiteral("debug-menu"));
-    require(menu && menu->actions().size() >= 15, "Dedicated Debug menu");
+    auto* debug = window.findChild<QMenu*>(QStringLiteral("debug-menu"));
+    auto* view = window.findChild<QMenu*>(QStringLiteral("view-menu"));
+    auto* menu = view->findChild<QMenu*>(QStringLiteral("debug-windows-menu"));
+    const auto menus = window.menuBar()->actions();
+    require(debug && menu &&
+                menus.indexOf(debug->menuAction()) + 1 == menus.indexOf(view->menuAction()) &&
+                menu->actions().size() >= 15,
+            "Debug commands before View; debug windows in View");
+    require(
+        view->actions().contains(window.findChild<QAction*>(QStringLiteral("storage-action"))) &&
+            !window.findChild<QMenu*>(QStringLiteral("storage-menu"))
+                 ->actions()
+                 .contains(window.findChild<QAction*>(QStringLiteral("storage-action"))),
+        "Storage window belongs to View");
     const auto show_dock = [&](const char* name) {
         auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
         require(dock && menu->actions().contains(dock->toggleViewAction()),
@@ -1138,6 +1177,19 @@ int basic_ui_test(QApplication& app, const QString& path) {
     CalculatorWindow window(std::move(session), {}, true);
     window.resize(1120, 760);
     window.show();
+    const auto palette_capture = qEnvironmentVariable("EMU98_QT_TEST_NATIVE_PALETTE_CAPTURE");
+    if (!palette_capture.isEmpty()) {
+        DisplayPreferences staged;
+        bool captured = false;
+        QTimer::singleShot(0, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                captured = dialog->grab().save(palette_capture);
+                dialog->reject();
+            }
+        });
+        (void)manage_display_palettes(&window, staged, window.observation().lcd);
+        require(captured, "Native LCD palette preview capture");
+    }
     const auto wait_for = [&](const auto& predicate) {
         QElapsedTimer timer;
         timer.start();
@@ -1491,6 +1543,25 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(filter && tree && filter->isEnabled(),
                 "SD catalog remains usable when internal storage fails");
         require(catalog_refused, "Independent SD read-only catalog after internal refusal");
+        tree->topLevelItem(0)->setExpanded(true);
+        tree->topLevelItem(0)->child(0)->setSelected(true);
+        app.processEvents();
+        auto* capacity_title = dock->findChild<QLabel*>(QStringLiteral("storage-capacity-title"));
+        auto* capacity_chart = dock->findChild<QWidget*>(QStringLiteral("storage-capacity-chart"));
+        auto* capacity_panel = dock->findChild<QWidget*>(QStringLiteral("storage-capacity-panel"));
+        require(capacity_title && capacity_title->text() == ui("SD card") && capacity_chart &&
+                    capacity_chart->isVisible() && capacity_panel &&
+                    !capacity_panel->findChild<QProgressBar*>(),
+                "Static SD usage panel follows file selection");
+        const auto storage_capture = qEnvironmentVariable("EMU98_QT_TEST_STORAGE_CAPTURE");
+        if (!storage_capture.isEmpty())
+            require(dock->grab().save(storage_capture), "Capture storage properties");
+        tree->clearSelection();
+        require(capacity_panel->isHidden(), "No stale internal capacity after deselecting SD");
+        tree->topLevelItem(0)->setSelected(true);
+        require(capacity_chart->isVisible() && capacity_title->text() == ui("SD card"),
+                "SD root capacity");
+        tree->clearSelection();
         tree->topLevelItem(0)->child(0)->setSelected(true);
         require(!dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled() &&
                     !dock->findChild<QAction*>(QStringLiteral("storage-rename"))->isEnabled() &&
@@ -1787,7 +1858,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         window.set_split_display(true);
         app.processEvents();
         auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
-        require(lcd && lcd->isVisible(), "Separate LCD dock");
+        auto* keypad = window.findChild<QDockWidget*>(QStringLiteral("keypad-dock"));
+        require(lcd && lcd->isVisible() && keypad && keypad->isVisible() &&
+                    keypad->findChild<QPushButton*>(QStringLiteral("key-EXE")),
+                "Independent LCD and keypad docks");
+        keypad->setFloating(true);
+        app.processEvents();
+        require(keypad->isFloating() && keypad->isVisible(), "Keypad can float independently");
+        keypad->setFloating(false);
+        window.addDockWidget(Qt::RightDockWidgetArea, keypad);
+        app.processEvents();
+        require(window.dockWidgetArea(keypad) == Qt::RightDockWidgetArea,
+                "Keypad can be rearranged");
         lcd->setFloating(true);
         app.processEvents();
         require(lcd->isFloating() && lcd->isVisible(), "LCD can float independently");
@@ -1801,11 +1883,15 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
         if (!split_capture.isEmpty())
             require(window.grab().save(split_capture), "Capture separated workspace");
-        window.set_split_display(false);
+        lcd->close();
         app.processEvents();
-        require(lcd->isHidden() && window.observation().lcd == raw_ui &&
-                    window.test_machine([](Machine& m) { return m.status_json(); }) == before_ui,
-                "UI language and layout preserve guest state");
+        require(
+            lcd->isHidden() && keypad->isHidden() &&
+                !keypad->findChild<QPushButton*>(QStringLiteral("key-EXE")) &&
+                window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"))->isVisible() &&
+                window.observation().lcd == raw_ui &&
+                window.test_machine([](Machine& m) { return m.status_json(); }) == before_ui,
+            "UI language and layout preserve guest state");
         auto bindings = default_host_bindings();
         require(valid_host_bindings(bindings), "Valid default host mappings");
         bindings["EXE"] = {QStringLiteral("A")};
@@ -1979,6 +2065,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     if (private_rom.isEmpty()) {
         window.developer_layout();
         app.processEvents();
+        for (auto* dock : window.findChildren<QDockWidget*>()) {
+            if (dock->objectName().startsWith(QStringLiteral("debug-")) ||
+                dock->objectName() == QStringLiteral("storage-dock"))
+                require(!dock->isHidden(),
+                        "Developer workspace includes all fixed debugger and storage docks");
+        }
         auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
         require(scroll, "Calculator viewport");
         for (const auto* key : {"F1", "F6", "0", "EXE"}) {

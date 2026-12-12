@@ -567,7 +567,16 @@
   "Last observed statement": "Zuletzt beobachtete Anweisung",
   "Default": "Standard",
   "Pink": "Pink",
-  "School Property": "Schuleigentum",
+  "School Property": "School Property",
   "White": "Weiß",
-  "Mode Exam": "Prüfungsmodus"
+  "Mode Exam": "Mode Examen",
+  "Mode Examen": "Mode Examen",
+  "Keypad": "Tastatur",
+  "Debug windows": "Debug-Fenster",
+  "Storage workspace": "Speicherarbeitsbereich",
+  "BASIC workspace": "BASIC-Arbeitsbereich",
+  "Used space": "Belegter Speicher",
+  "Filesystem usage unavailable. Capacity is the size of the SD image.": "Dateisystembelegung nicht verfügbar. Die Kapazität entspricht der Größe des SD-Abbilds.",
+  "Internal capacity is nominal. Used space is an estimate.": "Die interne Kapazität ist ein Nennwert. Der belegte Speicher ist geschätzt.",
+  "Emu98 is an independent, unofficial emulator. It is not affiliated with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and other product names and trademarks are the property of their respective owners. Original calculator firmware is not included.": "Emu98 ist ein unabhängiger, inoffizieller Emulator. Es besteht keine Verbindung zu CASIO COMPUTER CO., LTD.; der Emulator wird von diesem Unternehmen weder gesponsert noch unterstützt. CASIO und andere Produktnamen und Marken sind Eigentum ihrer jeweiligen Inhaber. Originale Rechner-Firmware ist nicht enthalten."
 }

@@ -141,6 +141,26 @@ class Browser {
     std::vector<SdDirectoryEntry> run() {
         return directory(root_cluster_, 0);
     }
+    SdVolumeUsage usage() const {
+        // Read contiguous FAT chunks rather than making one media request per
+        // cluster. FSInfo is only a hint and can be stale after guest edits.
+        const u64 entry_size = fat32_ ? 4 : 2;
+        std::vector<u8> buffer(64 * 1024);
+        u64 free_clusters = 0;
+        for (u64 first = 2; first < clusters_ + 2;) {
+            const auto count = std::min<u64>(buffer.size() / entry_size, clusters_ + 2 - first);
+            const auto bytes = std::span(buffer).first(std::size_t(count * entry_size));
+            card_.read_media(fat_start_ * 512 + first * entry_size, bytes);
+            for (std::size_t offset = 0; offset < bytes.size(); offset += std::size_t(entry_size)) {
+                const auto value = fat32_ ? le32(bytes, offset) & 0x0fffffff : le16(bytes, offset);
+                if (!value)
+                    ++free_clusters;
+            }
+            first += count;
+        }
+        const u64 cluster_bytes = spc_ * 512;
+        return {clusters_ * cluster_bytes, free_clusters * cluster_bytes};
+    }
     void stream(std::span<const std::u16string> path, u32 expected_size,
                 const std::function<void(std::span<const u8>)>& sink) {
         if (path.empty() || !sink)
@@ -839,6 +859,9 @@ class Editor : public Browser {
 } // namespace
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card) {
     return Browser(card).run();
+}
+SdVolumeUsage read_sd_volume_usage(const SdController& card) {
+    return Browser(card).usage();
 }
 void stream_sd_file(const SdController& card, std::span<const std::u16string> path,
                     u32 expected_size, const std::function<void(std::span<const u8>)>& sink,

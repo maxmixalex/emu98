@@ -12,11 +12,11 @@ class QAction;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QProgressBar;
 class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace emu98::desktop {
+class CapacityChart;
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 // Render directory records (including empty directories) as folders, not files.
@@ -60,10 +60,17 @@ class StoragePanel final : public QWidget {
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
     QWidget* capacity_panel_ = nullptr;
+    QLabel* capacity_title_ = nullptr;
+    QLabel* used_label_ = nullptr;
     QLabel* capacity_label_ = nullptr;
-    QLabel* payload_label_ = nullptr;
     QLabel* nominal_label_ = nullptr;
-    QProgressBar* capacity_bar_ = nullptr;
+    QLabel* total_caption_ = nullptr;
+    QLabel* used_size_ = nullptr;
+    QLabel* free_size_ = nullptr;
+    QLabel* total_size_ = nullptr;
+    QLabel* capacity_note_ = nullptr;
+    CapacityChart* capacity_chart_ = nullptr;
+    std::optional<SdVolumeUsage> sd_usage_;
     QTreeWidgetItem* sd_item_ = nullptr;
     std::vector<QAction*> sd_actions_;
     QPushButton* cancel_ = nullptr;
@@ -81,6 +88,7 @@ class StoragePanel final : public QWidget {
     struct Inspection {
         std::optional<StorageCatalog> internal;
         std::vector<SdDirectoryEntry> sd;
+        std::optional<SdVolumeUsage> sd_usage;
         std::string internal_error, sd_error;
     };
     std::optional<std::future<Inspection>> catalog_;
