@@ -832,7 +832,11 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             adc_armed_ = v & 0x8000;
             if (adc_armed_) {
                 adc_mode_ = true;
-                adc_done_ = cpu.idle + profile.model_ips / 64;
+                // The RTC-clock timer must be able to finish its native
+                // quarter-second indicator pulse before this background
+                // conversion wakes software standby. 500 ms is a functional
+                // timing approximation, not a measured ADC conversion time.
+                adc_done_ = cpu.idle + profile.model_ips / 2;
             }
         }
     }

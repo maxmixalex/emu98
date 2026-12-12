@@ -74,16 +74,19 @@ void exam_keys(Machine& m) {
     m.key("", "release-all");
     m.run(3'000'000);
 }
-void graph35(const char* path) {
-    const auto image =
-        load_archive(path, "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
+void graph35(const char* path, bool version210 = false) {
+    const auto image = load_archive(
+        path, version210 ? "7ed0c975de93825fea853f8de12199b5bfc92479080a4e1c23bbd636b62ab539"
+                         : "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
+    std::cout << "Graph35 OS " << (version210 ? "2.10" : "2.05") << '\n';
     Session session(std::make_unique<Machine>(image, false, NorProfile{}));
     auto& m = session.machine();
     require(m.board == BoardVariant::graph35e, "Graph35 board descriptor");
     m.enable_gpio_keys();
     m.run(60'000'000);
     screen(m, "Graph35 main menu",
-           "4c1b2d7066edd27385fc5aa2759a502ebbfb33b1fec78d74a36347a03d822948");
+           version210 ? "eb53b5ce9619a49c75dbefa7810c6b3cd808eba0398f1913892c7266d7801f3f"
+                      : "4c1b2d7066edd27385fc5aa2759a502ebbfb33b1fec78d74a36347a03d822948");
     calculation(m, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
     request_off(m);
     require(wait_standby(m, 10'000) && !m.lcd_display_enabled(), "Normal standby and LCD off");
@@ -98,7 +101,8 @@ void graph35(const char* path) {
             "Ordinary key does not wake OFF");
     exam_keys(m);
     screen(m, "Graph35 examination confirmation",
-           "be01de7b1dd5c944e743e8143f601fc85818cc4562f4e1d476eb9be1d3473f60");
+           version210 ? "07f1d28d271764d8efa75f2b6064549b2f85c804305c632a49abb47e7686459b"
+                      : "be01de7b1dd5c944e743e8143f601fc85818cc4562f4e1d476eb9be1d3473f60");
     tap(m, "F1");
     tap(m, "F2");
     tap(m, "EXIT");
@@ -133,39 +137,57 @@ void graph35(const char* path) {
     }
     require(pulses >= 4, "Graph35 native examination pulses");
     request_off(m);
-    bool standby = false, unexpected_wake = false, off_pulse = false;
-    for (unsigned i = 0; i < 80'000; ++i) {
-        m.run(1'000);
-        if (m.deep_standby())
-            standby = true;
-        if (standby && m.lcd_display_enabled())
-            unexpected_wake = true;
-        if (standby && !m.lcd_display_enabled() && m.exam_led_level() != 0)
-            off_pulse = true;
+    require(wait_standby(m, 80'000) && !m.lcd_display_enabled(), "Examination OFF enters standby");
+    unsigned off_pulses = 0;
+    u8 off_previous = 0;
+    u64 off_last_rise = 0;
+    bool returned_to_standby = false;
+    for (unsigned i = 0; i < 1200; ++i) {
+        m.run(300'000);
+        require(!m.lcd_display_enabled(), "Examination timer must not wake display");
+        const auto level = m.exam_led_level();
+        if (level && !off_previous) {
+            require(level == 1, "Native OFF red indicator");
+            if (off_pulses) {
+                const auto period = m.cpu.cycles - off_last_rise;
+                require(period >= 59'000'000 && period <= 62'000'000, "Native OFF pulse period");
+                require(returned_to_standby, "Original OS returns to deep standby between pulses");
+            }
+            returned_to_standby = false;
+            ++off_pulses;
+            off_last_rise = m.cpu.cycles;
+            std::cout << "Native OFF LED rising cycle=" << off_last_rise << '\n';
+            if (off_pulses == 1) {
+                auto pulse = session.fork();
+                require(pulse.machine().exam_led_level() == level &&
+                            !pulse.machine().lcd_display_enabled(),
+                        "OFF pulse survives snapshot");
+                pulse.run(12'000'000);
+                require(pulse.machine().deep_standby() && !pulse.machine().lcd_display_enabled() &&
+                            !pulse.machine().exam_led_level(),
+                        "Snapshot finishes pulse and sleeps");
+            }
+        }
+        if (off_pulses && m.deep_standby())
+            returned_to_standby = true;
+        off_previous = level;
     }
-    require(standby && !unexpected_wake && m.deep_standby() && !m.lcd_display_enabled(),
-            "Examination OFF enters and remains in standby");
-    const auto off_executed = m.cpu.cycles - m.cpu.idle;
+    require(off_pulses >= 5, "Repeated native OFF examination pulses");
+    require(wait_standby(m, 10'000) && !m.lcd_display_enabled(),
+            "Return to deep standby after examination pulse");
     auto off_fork = session.fork();
-    require(off_fork.machine().deep_standby() && !off_fork.machine().lcd_display_enabled(),
-            "OFF state survives snapshot fork");
-    m.run(2 * m.profile.model_ips);
-    require(m.deep_standby() && m.cpu.cycles - m.cpu.idle == off_executed,
-            "Examination OFF has no spurious CPU execution");
+    tap(m, "1");
+    require(!m.lcd_display_enabled(), "Ordinary key does not wake examination OFF");
     auto& fork = off_fork.machine();
     fork.key("AC/ON", "down");
     fork.run(100'000);
     fork.key("AC/ON", "up");
     fork.run(20'000'000);
-    require(!fork.deep_standby() && fork.lcd_display_enabled() &&
-                fork.cpu.cycles - fork.cpu.idle > off_executed && m.deep_standby(),
+    require(!fork.deep_standby() && fork.lcd_display_enabled() && !m.lcd_display_enabled(),
             "AC/ON wakes OFF independently of original session");
     check_firmware(fork, image);
-    std::cout << "Graph35 OFF: no instructions during 2-second steady interval; snapshot AC/ON "
-                 "wake passed\n";
-    std::cout << "Graph35 power-off qualification: standby=" << standby
-              << " unsolicited-display-wake=" << unexpected_wake << " off-pulse=" << off_pulse
-              << " (diagnostic only)\n";
+    std::cout << "Graph35 native OFF pulses=" << off_pulses
+              << "; LCD stays off, snapshot return and AC/ON wake passed\n";
     check_firmware(m, image);
 }
 void graph75(const char* path) {
@@ -200,11 +222,14 @@ void graph75(const char* path) {
 } // namespace
 int main(int argc, char** argv) {
     try {
-        require(argc == 3, "Usage: emu98-native-graph-e-tests graph35-prefix graph75-prefix");
+        require(argc == 3 || argc == 4, "Usage: emu98-native-graph-e-tests graph35-205-prefix "
+                                        "graph75-prefix [graph35-210-prefix]");
         graph35(argv[1]);
+        if (argc == 4)
+            graph35(argv[3], true);
         graph75(argv[2]);
         std::cout
-            << "Graph E scoped native regression passed; full power/exam support not qualified\n";
+            << "Graph35 native ON/OFF examination regression passed; Graph75 exam not qualified\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

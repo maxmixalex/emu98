@@ -34,9 +34,11 @@ bool Machine::deep_standby() const noexcept {
 bool Machine::standby_wake_event(u32 event) const noexcept {
     if (!deep_standby())
         return true;
-    // The keyboard power key and RTC are the modeled always-on sources.
-    // Other pending module IRQs must not resume the saved OFF context.
-    return event == 0xaa0 || (event == 0xbe0 && (keys_[0] & 1u));
+    // Native OFF leaves the RTC-clock timer 3 running for examination
+    // indication. It must be able to resume the saved standby context;
+    // disabled or acknowledged timers must not wake it.
+    const bool rtc_timer = event == 0x900 && etmu_[3].active && (etmu_[3].control & 3u) == 3u;
+    return rtc_timer || event == 0xaa0 || (event == 0xbe0 && (keys_[0] & 1u));
 }
 int Machine::best_irq() {
     int best = -1;

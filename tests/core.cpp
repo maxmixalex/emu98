@@ -108,6 +108,43 @@ int main() {
             standby.write(0xa4150020, 4, 0x80);
             expect(!standby.deep_standby(), "Ordinary sleep is not OFF");
         }
+        // An RTC-clock ETMU3 can wake OFF only on an enabled, unmasked
+        // native underflow, not merely because the timer is configured.
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            Machine standby(rom);
+            standby.cpu.pc = 0x88001000;
+            standby.cpu.sr = MD | BL;
+            standby.write(0x88001000, 2, 0x001b); // SLEEP
+            standby.write(0x88001002, 2, 0xaffe); // BRA to itself
+            standby.write(0x88001004, 2, 0x0009);
+            standby.write(0xa4080010, 2, 0x0080);
+            standby.write(0xa4080088, 1, 1);
+            if (mode != 2)
+                standby.write(0xa40800c8, 1, 1);
+            standby.write(0xa44d0094, 4, 3);
+            standby.write(0xa44d0098, 4, 3);
+            standby.write(0xa44d009c, 1, mode == 1 ? 0 : 1);
+            standby.write(0xa44d0090, 1, mode == 3 ? 0 : 1);
+            standby.write(0xa4150020, 4, 0x20);
+            standby.run(2);
+            expect(standby.deep_standby(), "Native timer starts in standby");
+            standby.run(10'000);
+            expect(standby.deep_standby() == (mode != 0), "ETMU3 OFF wake source gating");
+        }
+        {
+            Machine idle(rom);
+            idle.cpu.pc = 0x88001000;
+            idle.cpu.sr = MD | BL;
+            idle.write(0x88001000, 2, 0x001b);
+            idle.write(0xa4080004, 2, 0); // Inspect completion without waking the CPU.
+            idle.write(0xa4150020, 4, 0x80);
+            idle.write(0xa461008c, 2, 0x8000);
+            idle.run(idle.profile.model_ips / 4);
+            expect(!(idle.read(0xa4610088, 2) & 0x8000),
+                   "Background ADC must not preempt the quarter-second timer sequence");
+            idle.run(idle.profile.model_ips / 4 + 10);
+            expect(idle.read(0xa4610088, 2) & 0x8000, "Background ADC eventually completes");
+        }
         auto unlock = [&] {
             m.write(0xa0000aaa, 2, 0xaa);
             m.write(0xa0000554, 2, 0x55);

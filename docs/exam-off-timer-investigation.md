@@ -17,3 +17,26 @@ conversion deadlines during deep standby removed an immediate ADC event but
 not the later LCD wake. Neither experimental scheduler change is included.
 The observed native LED path is therefore useful evidence, not completed OFF
 mode support.
+
+## Native ON/OFF regression
+
+The subsequent data-watchpoint investigation identified the original firmware's
+ETMU3 wake and LED gate writes followed by a second SLEEP with STBCR 0x80.
+An overly early idle-triggered ADC completion interrupted that sequence and
+led to a normal LCD wake. The admitted model permits an active, interrupt-
+enabled ETMU3 with its underflow flag set to wake deep standby. The background
+ADC interval is now half a modeled second; software-triggered ADC timing is
+unchanged. This is a functional timing approximation, not a measured hardware
+conversion duration. It allows the original quarter-second timer sequence to
+finish without modifying firmware, synthesizing the LED pattern in the host,
+or overriding the LCD state.
+
+The opt-in native test checks original Graph 35+E OS 2.05 and optionally 2.10
+(`EMU98_TEST_GRAPH35E_210`), including six OFF red indicator rises over twelve
+modeled seconds, dark LCD throughout, return to deep standby between pulses,
+independent snapshot/fork completion, ordinary-key rejection and AC/ON wake.
+Boot and OS bytes are checked unchanged. The fixture digest and screen hashes
+identify the test inputs only; runtime behavior has no firmware hash gate.
+Graph 75+E OS 2.05 ordinary boot/storage initialization and calculation are
+covered, but its examination wake remains diagnostic-only. Other models and
+physical ADC/LED timing remain unqualified.
