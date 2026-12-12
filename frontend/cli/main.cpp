@@ -325,8 +325,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             if (!first)
                 out << ',';
             first = false;
-            out << "{\"address\":" << point.address << ",\"expression\":"
-                << json_string(describe_breakpoint_condition(point)) << '}';
+            out << "{\"address\":" << point.address
+                << ",\"expression\":" << json_string(describe_breakpoint_condition(point)) << '}';
         }
         out << "]}\n";
     } else if (cmd == "freeze-set") {
@@ -351,7 +351,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             if (!first)
                 out << ',';
             first = false;
-            out << "{\"target\":" << json_string(point.target) << ",\"value\":" << point.value << '}';
+            out << "{\"target\":" << json_string(point.target) << ",\"value\":" << point.value
+                << '}';
         }
         out << "]}\n";
     } else if (cmd == "port-list") {
@@ -409,9 +410,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             if (!first)
                 out << ',';
             first = false;
-            out << "{\"name\":" << json_string(program.name) << ",\"digest\":"
-                << json_string(program.digest) << ",\"address\":" << program.address
-                << ",\"bytes\":" << program.bytes << ",\"statements\":[";
+            out << "{\"name\":" << json_string(program.name)
+                << ",\"digest\":" << json_string(program.digest)
+                << ",\"address\":" << program.address << ",\"bytes\":" << program.bytes
+                << ",\"statements\":[";
             bool first_statement = true;
             for (const auto& statement : program.statements) {
                 if (!first_statement)
@@ -429,22 +431,32 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             throw Fault("Unexpected argument");
         const auto state = m.debug_basic_inspection();
         out << "{\"enabled\":" << (state.enabled ? "true" : "false")
-            << ",\"next\":" << (state.next ? "true" : "false") << ",\"location\":";
+            << ",\"next\":" << (state.next ? "true" : "false")
+            << ",\"step\":" << json_string(basic_step_name(state.step)) << ",\"location\":";
         if (state.location) {
             const auto& loc = *state.location;
             out << "{\"program\":" << json_string(loc.program) << ",\"offset\":" << loc.offset
-                << ",\"line\":" << loc.line << ",\"end\":" << (loc.end ? "true" : "false")
-                << '}';
+                << ",\"line\":" << loc.line << ",\"end\":" << (loc.end ? "true" : "false") << '}';
         } else
             out << "null";
-        out << ",\"breakpoints\":[";
+        out << ",\"frames\":[";
+        bool first_frame = true;
+        for (const auto& frame : state.frames) {
+            if (!first_frame)
+                out << ',';
+            first_frame = false;
+            out << "{\"program\":" << json_string(frame.program) << ",\"offset\":" << frame.offset
+                << ",\"line\":" << frame.line << '}';
+        }
+        out << "],\"breakpoints\":[";
         bool first = true;
         for (const auto& point : state.breakpoints) {
             if (!first)
                 out << ',';
             first = false;
-            out << "{\"program\":" << json_string(point.program) << ",\"digest\":"
-                << json_string(point.digest) << ",\"offset\":" << point.offset << '}';
+            out << "{\"program\":" << json_string(point.program)
+                << ",\"digest\":" << json_string(point.digest) << ",\"offset\":" << point.offset
+                << '}';
         }
         out << "]}\n";
     } else if (cmd == "basic-break-add" || cmd == "basic-break-remove") {
@@ -457,7 +469,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         else
             m.debug_basic_remove(a, u32(num(b)));
     } else if (cmd == "basic-debug-enable" || cmd == "basic-debug-disable" ||
-               cmd == "basic-break-clear" || cmd == "basic-next" || cmd == "basic-resume") {
+               cmd == "basic-break-clear" || cmd == "basic-next" || cmd == "basic-resume" ||
+               cmd == "basic-step-over" || cmd == "basic-step-out") {
         if (in >> a)
             throw Fault("Unexpected argument");
         if (cmd == "basic-debug-enable")
@@ -466,6 +479,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             m.debug_basic_disable();
         else if (cmd == "basic-break-clear")
             m.debug_basic_clear();
+        else if (cmd == "basic-step-over")
+            m.debug_basic_step(BasicStep::over);
+        else if (cmd == "basic-step-out")
+            m.debug_basic_step(BasicStep::out);
         else
             m.debug_basic_resume(cmd == "basic-next");
     } else if (cmd == "basic-scalars") {
@@ -840,7 +857,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 57> commands{"status",
+    constexpr std::array<std::string_view, 59> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -886,6 +903,8 @@ void agent_session(Session& session) {
                                                         "basic-break-remove",
                                                         "basic-break-clear",
                                                         "basic-next",
+                                                        "basic-step-over",
+                                                        "basic-step-out",
                                                         "basic-resume",
                                                         "basic-scalars",
                                                         "basic-scalar-edit",
@@ -898,10 +917,10 @@ void agent_session(Session& session) {
                                                         "capabilities",
                                                         "quit"};
     constexpr std::array<std::string_view, 15> observational{
-        "status",          "profile",      "snapshot-base", "peek",
-        "memory-read",     "disassemble",  "break-list",    "storage-list",
-        "call-stack-list", "basic-scalars", "break-if-list", "freeze-list", "port-list",
-        "basic-programs", "basic-debug-state"};
+        "status",          "profile",        "snapshot-base",    "peek",
+        "memory-read",     "disassemble",    "break-list",       "storage-list",
+        "call-stack-list", "basic-scalars",  "break-if-list",    "freeze-list",
+        "port-list",       "basic-programs", "basic-debug-state"};
     bool faulted = false;
     for (;;) {
         std::string line;

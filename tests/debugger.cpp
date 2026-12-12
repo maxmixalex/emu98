@@ -99,10 +99,10 @@ void conditional_breakpoints() {
         require(describe_breakpoint_condition(m.conditional_breakpoints().back()) ==
                     "R0 & 0xff == 0x5",
                 "Canonical expression");
-        for (const char* invalid : {"R16 == 0", "R0 = 1", "M16@0x88001001 == 0",
-                                    "M32@0xa44b0000 == 0", "M8@0x88001000 == 256",
-                                    "R0 & 0 == 0", "R0 & 3 == 4", "R0 == 0x0x1",
-                                    "R0 == 4294967296", "R0 == 5 trailing"})
+        for (const char* invalid :
+             {"R16 == 0", "R0 = 1", "M16@0x88001001 == 0", "M32@0xa44b0000 == 0",
+              "M8@0x88001000 == 256", "R0 & 0 == 0", "R0 & 3 == 4", "R0 == 0x0x1",
+              "R0 == 4294967296", "R0 == 5 trailing"})
             rejects([&] { m.add_conditional_breakpoint(loop, invalid); });
         rejects([&] { m.add_conditional_breakpoint(loop + 1, "R0 == 5"); });
         require(m.at_breakpoint(), "Rejected replacement leaves old condition active");
@@ -204,7 +204,7 @@ void frozen_values_and_ports() {
         std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
         // mov.l r0,@r1; mov.l @r1,r2; add #1,r0; bra self; nop.
         constexpr std::array<u8, 10> code{0x21, 0x02, 0x62, 0x12, 0x70,
-                                           0x01, 0xaf, 0xfe, 0x00, 0x09};
+                                          0x01, 0xaf, 0xfe, 0x00, 0x09};
         std::ranges::copy(code, rom.begin());
         const bool sh3 = profile.architecture == CpuArchitecture::sh3;
         if (sh3) {
@@ -219,8 +219,7 @@ void frozen_values_and_ports() {
         const auto original = session.save_snapshot();
         m.debug_set_freeze("R0", 0x12345678);
         m.debug_set_freeze("M16@0x88001000", 0xaabb);
-        require(m.cpu.r[0] == 0x12345678 && m.peek(ram, 2) == 0xaabb,
-                "Freeze applies immediately");
+        require(m.cpu.r[0] == 0x12345678 && m.peek(ram, 2) == 0xaabb, "Freeze applies immediately");
         m.debug_set_freeze("M16@0xa8001000", 0xccdd);
         require(m.debug_freezes().size() == 2 && m.peek(ram, 2) == 0xccdd,
                 "RAM alias replaces same physical freeze");
@@ -256,7 +255,8 @@ void frozen_values_and_ports() {
         m.debug_clear_freezes();
         m.debug_set_freeze("R0", 7);
         session.load_snapshot(frozen_state);
-        require(session.machine().debug_freezes().empty() && session.machine().cpu.r[0] == 0x12345678,
+        require(session.machine().debug_freezes().empty() &&
+                    session.machine().cpu.r[0] == 0x12345678,
                 "Snapshot load clears freezes without changing restored data");
         session.load_snapshot(original);
         auto& restored = session.machine();

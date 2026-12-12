@@ -101,7 +101,14 @@ def verify(exe: Path, rom: Path) -> None:
         require(calc.call("debug.basic.programs", {}) == {"programs": []}, "Unknown BASIC catalog")
         require(
             calc.call("debug.basic.state", {})
-            == {"enabled": False, "next": False, "location": None, "breakpoints": []},
+            == {
+                "enabled": False,
+                "next": False,
+                "step": "resume",
+                "location": None,
+                "frames": [],
+                "breakpoints": [],
+            },
             "BASIC debugger starts disabled",
         )
         calc.call("debug.basic.disable", {})
@@ -133,6 +140,8 @@ def verify(exe: Path, rom: Path) -> None:
             ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
             ("debug.basic.enable", {}),
             ("debug.basic.next", {}),
+            ("debug.basic.step_over", {}),
+            ("debug.basic.step_out", {}),
             ("debug.basic.breakpoint.add", {"program": "D", "offset": 0}),
             ("debug.basic.breakpoint.add", {"program": "D\nwait", "offset": 0}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),

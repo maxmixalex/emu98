@@ -107,10 +107,18 @@ struct BasicBreakpoint {
     u32 offset;
     bool operator==(const BasicBreakpoint&) const = default;
 };
+enum class BasicStep { resume, into, over, out };
+std::string_view basic_step_name(BasicStep step) noexcept;
+struct BasicFrame {
+    std::string program;
+    u32 offset, line; // Saved caller cursor, or current statement in the top frame.
+};
 struct BasicDebugInspection {
     bool enabled, next;
     std::optional<BasicLocation> location;
     std::vector<BasicBreakpoint> breakpoints;
+    BasicStep step;
+    std::vector<BasicFrame> frames; // Oldest first; empty if native frames cannot be validated.
 };
 
 // Conditions compare a CPU register or raw mapped array value before execution.

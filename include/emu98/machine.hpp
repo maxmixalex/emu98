@@ -172,6 +172,7 @@ class Machine final {
     // Arm the next native entry or resume past the current entry. Execution
     // is still performed by the ordinary scheduler and honors CPU watchpoints.
     void debug_basic_resume(bool next);
+    void debug_basic_step(BasicStep step);
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -205,9 +206,9 @@ class Machine final {
     bool at_breakpoint() const {
         return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
                (!suppress_instruction_breakpoints_ &&
-                ((has_breakpoint_ &&
-                  (cpu.pc == breakpoint_ ||
-                   std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc))) ||
+                ((has_breakpoint_ && (cpu.pc == breakpoint_ ||
+                                      std::binary_search(extra_breakpoints_.begin(),
+                                                         extra_breakpoints_.end(), cpu.pc))) ||
                  (!conditional_breakpoints_.empty() && conditional_breakpoint_hit()) ||
                  (basic_binding_ && basic_breakpoint_hit())));
     }
@@ -248,10 +249,12 @@ class Machine final {
     };
     std::optional<BasicBinding> basic_binding_;
     std::vector<BasicBreakpoint> basic_breakpoints_;
-    bool basic_next_ = false;
+    BasicStep basic_step_ = BasicStep::resume;
+    std::size_t basic_step_depth_ = 0;
     std::optional<u64> basic_skip_cycle_;
     bool basic_breakpoint_hit() const;
     std::optional<BasicLocation> basic_location() const;
+    std::vector<BasicFrame> basic_frames(const BasicLocation& location) const;
     std::vector<DebugFreeze> freezes_;
     void apply_memory_freezes();
     void apply_debug_freezes();

@@ -86,8 +86,7 @@ u32 condition_mask(unsigned width) {
 std::string describe_breakpoint_condition(const ConditionalBreakpoint& condition) {
     std::ostringstream out;
     if (condition.memory_width)
-        out << 'M' << condition.memory_width * 8 << "@0x" << std::hex
-            << condition.memory_address;
+        out << 'M' << condition.memory_width * 8 << "@0x" << std::hex << condition.memory_address;
     else
         out << condition.register_name;
     if (condition.mask != condition_mask(condition.memory_width))
@@ -102,12 +101,13 @@ void Machine::add_conditional_breakpoint(u32 address, std::string_view expressio
     std::istringstream in{std::string(expression)};
     std::string operand, op, mask, value, extra;
     if (!(in >> operand >> op))
-        throw Fault("Expected REGISTER or M8/M16/M32@ADDRESS, optional & MASK, then == or != VALUE");
+        throw Fault(
+            "Expected REGISTER or M8/M16/M32@ADDRESS, optional & MASK, then == or != VALUE");
     ConditionalBreakpoint condition{address, 0, 0xffffffffu, 0, 0, {}, true};
-    if (operand.starts_with("M8@") || operand.starts_with("M16@") ||
-        operand.starts_with("M32@")) {
-        condition.memory_width = operand.starts_with("M8@") ? 1u :
-                                 operand.starts_with("M16@") ? 2u : 4u;
+    if (operand.starts_with("M8@") || operand.starts_with("M16@") || operand.starts_with("M32@")) {
+        condition.memory_width = operand.starts_with("M8@")    ? 1u
+                                 : operand.starts_with("M16@") ? 2u
+                                                               : 4u;
         condition.memory_address = condition_number(operand.substr(operand.find('@') + 1));
         if (condition.memory_address % condition.memory_width ||
             !memory_.peek(condition.memory_address, condition.memory_width))
@@ -130,7 +130,7 @@ void Machine::add_conditional_breakpoint(u32 address, std::string_view expressio
         (condition.value & ~condition.mask))
         throw Fault("Breakpoint mask or value exceeds the selected bits");
     const auto it = std::ranges::lower_bound(conditional_breakpoints_, address, {},
-                                            &ConditionalBreakpoint::address);
+                                             &ConditionalBreakpoint::address);
     if (it != conditional_breakpoints_.end() && it->address == address) {
         *it = std::move(condition);
         return;
@@ -142,18 +142,19 @@ void Machine::add_conditional_breakpoint(u32 address, std::string_view expressio
 
 void Machine::remove_conditional_breakpoint(u32 address) {
     const auto it = std::ranges::lower_bound(conditional_breakpoints_, address, {},
-                                            &ConditionalBreakpoint::address);
+                                             &ConditionalBreakpoint::address);
     if (it != conditional_breakpoints_.end() && it->address == address)
         conditional_breakpoints_.erase(it);
 }
 
 bool Machine::conditional_breakpoint_hit() const {
     const auto it = std::ranges::lower_bound(conditional_breakpoints_, cpu.pc, {},
-                                            &ConditionalBreakpoint::address);
+                                             &ConditionalBreakpoint::address);
     if (it == conditional_breakpoints_.end() || it->address != cpu.pc)
         return false;
-    const auto value = it->memory_width ? memory_.peek(it->memory_address, it->memory_width)
-                                        : std::optional<u32>(register_value(cpu, it->register_name));
+    const auto value = it->memory_width
+                           ? memory_.peek(it->memory_address, it->memory_width)
+                           : std::optional<u32>(register_value(cpu, it->register_name));
     return value && (((*value & it->mask) == it->value) == it->equal);
 }
 
@@ -514,23 +515,14 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
         const auto bytes = debug_read_array(machine, address, 24);
         const bool initialized = std::ranges::any_of(bytes, [](u8 b) { return b != 0; });
         BasicScalar entry{char('A' + index), address, initialized, std::nullopt};
-        const auto sh3 = machine.profile.architecture == CpuArchitecture::sh3;
-        const auto data_word = [&](std::size_t offset) {
-            return (u32(bytes[offset]) << 24) | (u32(bytes[offset + 1]) << 16) |
-                   (u32(bytes[offset + 2]) << 8) | u32(bytes[offset + 3]);
-        };
-        const auto rom_pointer = [](u32 value) {
-            return value >= 0x80010000u && value < 0x80250000u && !(value & 1u);
-        };
-        const auto tag = data_word(16), tail = data_word(20);
-        // SH7337 classic/Slim and SH7355 use distinct record headers.
-        const bool real_record =
-            sh3 ? ((bytes[15] == 0x38 && tag == 0x15 && tail == 8) ||
-                   ((bytes[15] == 0x15 || bytes[15] == 0) && tag == 8 && rom_pointer(tail)))
-                : bytes[15] == 8 && rom_pointer(tag) && tail == 0x6b;
-        // Do not mislabel complex or unknown record types as real values.
-        if (initialized && real_record &&
-            std::ranges::all_of(std::span(bytes).subspan(9, 6), [](u8 b) { return !b; })) {
+        // A..Z are numeric scalar slots. Native PRGM and RUN-MAT both copy
+        // 24 bytes, but the unused second (imaginary) component of a real
+        // may contain stale stack or previous complex data. The leading
+        // 0x80 flag distinguishes complex records, even pure imaginary ones.
+        // Validate the real decimal payload and its three zero padding bytes;
+        // never interpret, normalize or overwrite the unused second half.
+        if (initialized && !(bytes[0] & 0x80u) &&
+            std::ranges::all_of(std::span(bytes).subspan(9, 3), [](u8 b) { return !b; })) {
             std::string digits;
             for (const auto b : std::span(bytes).first(9)) {
                 if ((b >> 4) > 9 || (b & 15u) > 9) {

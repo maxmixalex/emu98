@@ -33,8 +33,8 @@ bool directory_at(std::span<const u8> ram, u32 base, std::size_t root) {
         !name_at(ram, first + 32, work_name))
         return false;
     const auto a = word(ram, first + 8), b = word(ram, first + 24), c = word(ram, first + 40);
-    return a >= u64(base) + root && a <= b && b <= c && c <= u64(base) + ram.size() &&
-           !(a & 3u) && !(b & 3u) && !(c & 3u);
+    return a >= u64(base) + root && a <= b && b <= c && c <= u64(base) + ram.size() && !(a & 3u) &&
+           !(b & 3u) && !(c & 3u);
 }
 std::optional<std::size_t> directory(std::span<const u8> ram, u32 base) {
     std::optional<std::size_t> result;
@@ -77,8 +77,8 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
     for (std::size_t i = 0; i < headers; i += file_header_size) {
         const auto offset = std::size_t(word(group, i + 8));
         const auto size = std::size_t(word(group, i + 12));
-        if (word(group, i + 16) != 0xc7000093u || offset != expected ||
-            size < program_prefix + 1 || size % 4 || offset > limit || size > limit - offset)
+        if (word(group, i + 16) != 0xc7000093u || offset != expected || size < program_prefix + 1 ||
+            size % 4 || offset > limit || size > limit - offset)
             return {};
         expected += size;
         // Only expose unprotected, normal BASIC programs with a valid name.
@@ -104,8 +104,8 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
         std::string id(name.begin(), stop);
         if (std::ranges::any_of(result, [&](const auto& p) { return p.name == id; }))
             return {};
-        result.push_back({std::move(id), base + u32(root + offset + program_prefix),
-                          source.first(end + 1)});
+        result.push_back(
+            {std::move(id), base + u32(root + offset + program_prefix), source.first(end + 1)});
     }
     return result;
 }
@@ -114,7 +114,7 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
 struct Dispatch {
     u32 pc, return_pc;
 };
-std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot) {
+std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bool sh3) {
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
     constexpr std::array<u16, 5> prefix{0x6442, 0x6240, 0x622c, 0x6023, 0x887f};
     constexpr std::array<u16, 9> suffix{0x6623, 0x8441, 0x8834, 0x8905, 0x8441,
@@ -129,6 +129,30 @@ std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot) {
         return true;
     };
     for (std::size_t i = std::size_t(boot) + 8; i + 32 <= end; i += 2) {
+        if (sh3) {
+            // SH3 loads the cursor from the interpreter context into R0.
+            constexpr std::array<u16, 12> classifier{0x2fe6, 0x4f22, 0x6e43, 0x7ffc,
+                                                     0x60e2, 0x6000, 0x600c, 0x887f,
+                                                     0x8b0f, 0x62e2, 0x8421, 0x600c};
+            if (!match(i, classifier) || half(flash, i + 24) != 0x8834)
+                continue;
+            const auto low = std::max<std::size_t>(boot, i > 4100 ? i - 4100 : 0);
+            const auto high = std::min(end - 20, i + 4096);
+            for (std::size_t call = low; call <= high; call += 2) {
+                const auto op = half(flash, call);
+                if ((op & 0xf000u) != 0xb000u)
+                    continue;
+                const int disp = (op & 0x800u) ? int(op & 0xfffu) - 4096 : int(op & 0xfffu);
+                if (std::int64_t(call) + 4 + 2 * disp != std::int64_t(i) ||
+                    !match(call + 2, std::array<u16, 7>{0x64c3, 0x6403, 0x604c, 0x8802, 0x1f02,
+                                                        0x8929, 0x8837}))
+                    continue;
+                if (result)
+                    return std::nullopt;
+                result = Dispatch{ram_alias + u32(i + 10), ram_alias + u32(call + 4)};
+            }
+            continue;
+        }
         if (!match(i, prefix) || (half(flash, i + 10) & 0xff00u) != 0x8f00u ||
             !match(i + 12, suffix))
             continue;
@@ -160,6 +184,8 @@ void append_token(std::string& text, u8 c) {
     constexpr char digits[] = "0123456789ABCDEF";
     if (c >= 32 && c < 127)
         text += char(c);
+    else if (c == 0xed)
+        text += "Prog ";
     else if (c == 0x0e)
         text += "->";
     else if (c == 0x89)
@@ -184,8 +210,8 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
     const auto add = [&] {
         // Then is a structural token consumed by the native If handler,
         // not a separate statement-entry event.
-        const bool breakable = offset + 1 >= code.size() || code[offset] != 0xf7 ||
-                               code[offset + 1] != 0x01;
+        const bool breakable =
+            offset + 1 >= code.size() || code[offset] != 0xf7 || code[offset + 1] != 0x01;
         if (!text.empty())
             result.push_back({offset, line, std::move(text), breakable});
         text.clear();
@@ -193,9 +219,16 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
     for (std::size_t i = 0; i + 1 < code.size(); ++i) {
         const auto c = code[i];
         if (extended(c) && i + 2 < code.size()) {
-            if (c == 0xf7 && code[i + 1] <= 3) {
-                constexpr std::array<std::string_view, 4> controls{"If ", "Then", "Else", "IfEnd"};
+            if (c == 0xf7 && code[i + 1] <= 0x0e) {
+                constexpr std::array<std::string_view, 15> controls{
+                    "If ",    "Then",     "Else", "IfEnd",    "For ",   " To ",  " Step ", "Next",
+                    "While ", "WhileEnd", "Do",   "LpWhile ", "Return", "Break", "Stop"};
                 text += controls[code[++i]];
+                continue;
+            }
+            if (c == 0x7f && code[i + 1] == 0x50) {
+                text += "i";
+                ++i;
                 continue;
             }
             // Unknown paired tokens are emitted as hex, including ASCII-valued
@@ -255,7 +288,8 @@ void Machine::debug_basic_enable() {
         throw Fault("Disconnect links before enabling BASIC debugging");
     if (basic_binding_)
         return;
-    const auto dispatch = resolve_dispatch(flash_image(), profile.boot_bytes);
+    const auto dispatch = resolve_dispatch(flash_image(), profile.boot_bytes,
+                                           profile.architecture == CpuArchitecture::sh3);
     const auto root = directory(memory_.ram_, profile.ram_base | ram_alias);
     if (!dispatch || !root)
         throw Fault("Native BASIC dispatcher or program directory not recognized");
@@ -267,7 +301,8 @@ void Machine::debug_basic_disable() noexcept {
 }
 void Machine::debug_basic_clear() noexcept {
     basic_breakpoints_.clear();
-    basic_next_ = false;
+    basic_step_ = BasicStep::resume;
+    basic_step_depth_ = 0;
     basic_skip_cycle_.reset();
 }
 void Machine::debug_basic_break(std::string_view name, u32 offset) {
@@ -279,9 +314,8 @@ void Machine::debug_basic_break(std::string_view name, u32 offset) {
         }))
         throw Fault("Select a recognized BASIC statement offset");
     const BasicBreakpoint point{program->name, program->digest, offset};
-    const auto existing = std::ranges::find_if(basic_breakpoints_, [&](const auto& p) {
-        return p.program == name && p.offset == offset;
-    });
+    const auto existing = std::ranges::find_if(
+        basic_breakpoints_, [&](const auto& p) { return p.program == name && p.offset == offset; });
     if (existing != basic_breakpoints_.end()) {
         *existing = point;
         return;
@@ -292,23 +326,46 @@ void Machine::debug_basic_break(std::string_view name, u32 offset) {
     basic_breakpoints_.push_back(point);
 }
 void Machine::debug_basic_remove(std::string_view name, u32 offset) {
-    std::erase_if(basic_breakpoints_, [&](const auto& p) {
-        return p.program == name && p.offset == offset;
-    });
+    std::erase_if(basic_breakpoints_,
+                  [&](const auto& p) { return p.program == name && p.offset == offset; });
+}
+std::string_view basic_step_name(BasicStep step) noexcept {
+    switch (step) {
+    case BasicStep::into:
+        return "into";
+    case BasicStep::over:
+        return "over";
+    case BasicStep::out:
+        return "out";
+    case BasicStep::resume:
+        return "resume";
+    }
+    return "resume";
 }
 void Machine::debug_basic_resume(bool next) {
-    if (next)
+    debug_basic_step(next ? BasicStep::into : BasicStep::resume);
+}
+void Machine::debug_basic_step(BasicStep step) {
+    if (step == BasicStep::into)
         debug_basic_enable();
     const auto location = basic_location();
+    std::size_t depth = 0;
+    if (step == BasicStep::over || step == BasicStep::out) {
+        if (!location || !(depth = basic_frames(*location).size()))
+            throw Fault("Pause at a recognized BASIC call frame first");
+        if (depth == 1 && (step == BasicStep::out || location->end))
+            throw Fault("No caller or following statement at this BASIC location");
+    }
     basic_skip_cycle_ = location ? std::optional<u64>(cpu.cycles) : std::nullopt;
-    basic_next_ = next;
+    basic_step_ = step;
+    basic_step_depth_ = depth;
 }
 std::optional<BasicLocation> Machine::basic_location() const {
     if (!basic_binding_ || cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc)
         return std::nullopt;
-    for (const auto& program : programs(memory_.ram_, profile.ram_base | ram_alias,
-                                         basic_binding_->directory)) {
-        const auto cursor = cpu.r[4];
+    const auto cursor = cpu.r[profile.architecture == CpuArchitecture::sh3 ? 0 : 4];
+    for (const auto& program :
+         programs(memory_.ram_, profile.ram_base | ram_alias, basic_binding_->directory)) {
         if (cursor >= program.address && u64(cursor - program.address) < program.code.size()) {
             const auto offset = cursor - program.address;
             return BasicLocation{program.name, offset, source_line(program.code, offset),
@@ -317,26 +374,88 @@ std::optional<BasicLocation> Machine::basic_location() const {
     }
     return std::nullopt;
 }
+std::vector<BasicFrame> Machine::basic_frames(const BasicLocation& location) const {
+    if (!basic_binding_)
+        return {};
+    constexpr u32 stride = 0x3c;
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    const auto depth = cpu.r[sh3 ? 10 : 2];
+    const auto current = cpu.r[sh3 ? 8 : 12];
+    const auto ram_base = profile.ram_base | ram_alias;
+    const auto ram = std::span<const u8>(memory_.ram_);
+    // Validate all frame names and source pointers against the live catalog.
+    if (!depth || depth > 64 || current < ram_base || (current & 3u) ||
+        u64(current - ram_base) < u64(depth - 1) * stride ||
+        u64(current - ram_base) + stride > ram.size())
+        return {};
+    const auto root = current - (depth - 1) * stride;
+    if (!sh3 && u64(cpu.r[5]) + 4 != root)
+        return {};
+    if (sh3) {
+        const auto context = cpu.r[4];
+        if (context < ram_base || u64(context - ram_base) + 4 > ram.size() ||
+            word(ram, context - ram_base) != cpu.r[0])
+            return {};
+    }
+    const auto catalog = programs(ram, ram_base, basic_binding_->directory);
+    std::vector<BasicFrame> frames;
+    for (u32 index = 0; index < depth; ++index) {
+        const auto pos = std::size_t(root - ram_base + index * stride);
+        const auto source = word(ram, pos);
+        const auto found = std::ranges::find(catalog, source, &ProgramView::address);
+        if (found == catalog.end())
+            return {};
+        auto name = found->name;
+        name.resize(8, '\0');
+        if (!name_at(ram, pos + 8, name))
+            return {};
+        const bool top = index + 1 == depth;
+        if (top && found->name != location.program)
+            return {};
+        const auto cursor = top ? u64(source) + location.offset : word(ram, pos + 4);
+        if (cursor < source || cursor - source >= found->code.size())
+            return {};
+        const auto offset = u32(cursor - source);
+        frames.push_back({found->name, offset, source_line(found->code, offset)});
+    }
+    return frames;
+}
 bool Machine::basic_breakpoint_hit() const {
-    if ((!basic_next_ && basic_breakpoints_.empty()) || !basic_binding_ ||
+    if ((basic_step_ == BasicStep::resume && basic_breakpoints_.empty()) || !basic_binding_ ||
         cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc ||
         basic_skip_cycle_ == cpu.cycles)
         return false;
-    for (const auto& program : programs(memory_.ram_, profile.ram_base | ram_alias,
-                                         basic_binding_->directory)) {
-        const auto cursor = cpu.r[4];
-        if (cursor < program.address || u64(cursor - program.address) >= program.code.size())
-            continue;
-        if (basic_next_)
+    const auto location = basic_location();
+    if (!location)
+        return false;
+    if (basic_step_ == BasicStep::into)
+        return true;
+    if (basic_step_ == BasicStep::over || basic_step_ == BasicStep::out) {
+        const auto depth = basic_frames(*location).size();
+        // Stop conservatively when the frame layout cannot be verified.
+        if (!depth || (basic_step_ == BasicStep::over ? depth <= basic_step_depth_
+                                                      : depth < basic_step_depth_))
             return true;
-        return std::ranges::any_of(basic_breakpoints_, [&](const auto& p) {
-            return p.program == program.name && p.offset == cursor - program.address &&
-                   p.digest == sha256(program.code);
-        });
+    }
+    if (basic_breakpoints_.empty())
+        return false;
+    for (const auto& program :
+         programs(memory_.ram_, profile.ram_base | ram_alias, basic_binding_->directory)) {
+        if (program.name == location->program)
+            return std::ranges::any_of(basic_breakpoints_, [&](const auto& p) {
+                return p.program == program.name && p.offset == location->offset &&
+                       p.digest == sha256(program.code);
+            });
     }
     return false;
 }
 BasicDebugInspection Machine::debug_basic_inspection() const {
-    return {basic_binding_.has_value(), basic_next_, basic_location(), basic_breakpoints_};
+    const auto location = basic_location();
+    return {basic_binding_.has_value(),
+            basic_step_ != BasicStep::resume,
+            location,
+            basic_breakpoints_,
+            basic_step_,
+            location ? basic_frames(*location) : std::vector<BasicFrame>{}};
 }
 } // namespace emu98

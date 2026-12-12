@@ -832,12 +832,13 @@ void debug_workspace_test(QApplication& app) {
     freeze_value->setText(QStringLiteral("12345678"));
     freeze_set->click();
     require(freeze_table->rowCount() == 1 && window.test_machine([](Machine& m) {
-                return m.debug_freezes().size() == 1 && m.cpu.r[0] == 0x12345678;
-            }), "Freeze controls reach machine");
+        return m.debug_freezes().size() == 1 && m.cpu.r[0] == 0x12345678;
+    }),
+            "Freeze controls reach machine");
     freeze_clear->click();
-    require(freeze_table->rowCount() == 0 && window.test_machine([](Machine& m) {
-                return m.debug_freezes().empty();
-            }), "Clear freezes");
+    require(freeze_table->rowCount() == 0 &&
+                window.test_machine([](Machine& m) { return m.debug_freezes().empty(); }),
+            "Clear freezes");
     frozen->hide();
     auto* ports = show_dock("debug-ports-dock");
     auto* port_tabs = ports->findChild<QTabWidget*>();
@@ -858,7 +859,8 @@ void debug_workspace_test(QApplication& app) {
     require(window.test_machine([](Machine& m) {
         const auto entries = m.debug_editable_ports();
         return entries[3].address == 0xa405013a && entries[3].value == 0x3e;
-    }), "Port editor changes the hardware latch");
+    }),
+            "Port editor changes the hardware latch");
     ports->hide();
     auto* variables = show_dock("debug-variables-dock");
     auto* variable_table =
@@ -868,7 +870,11 @@ void debug_workspace_test(QApplication& app) {
     variables->hide();
     auto* basic = show_dock("debug-basic-dock");
     auto* basic_source = basic->findChild<QTableWidget*>(QStringLiteral("debug-basic-source"));
-    require(basic_source && basic_source->rowCount() == 0 &&
+    auto* basic_frames = basic->findChild<QTableWidget*>(QStringLiteral("debug-basic-frames"));
+    require(basic_source && basic_source->rowCount() == 0 && basic_frames &&
+                basic_frames->rowCount() == 0 &&
+                basic->findChild<QPushButton*>(QStringLiteral("debug-basic-over")) &&
+                basic->findChild<QPushButton*>(QStringLiteral("debug-basic-out")) &&
                 basic->findChild<QPushButton*>(QStringLiteral("debug-basic-next")) &&
                 basic->findChild<QPushButton*>(QStringLiteral("debug-basic-toggle")),
             "BASIC source dock does not fabricate programs for a synthetic ROM");

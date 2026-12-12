@@ -177,10 +177,11 @@ std::vector<DisassemblyLine> inspect_disassembly(const Machine& machine, u32 add
     for (unsigned i = 0; i < count; ++i) {
         const auto at = address + i * 2;
         const auto opcode = u16(machine.peek(at, 2));
-        rows.push_back({at, opcode, disassemble_sh(at, opcode), machine.cpu.pc == at,
-                        std::binary_search(breakpoints.begin(), breakpoints.end(), at) ||
-                            std::ranges::any_of(machine.conditional_breakpoints(),
-                                                [at](const auto& bp) { return bp.address == at; })});
+        rows.push_back(
+            {at, opcode, disassemble_sh(at, opcode), machine.cpu.pc == at,
+             std::binary_search(breakpoints.begin(), breakpoints.end(), at) ||
+                 std::ranges::any_of(machine.conditional_breakpoints(),
+                                     [at](const auto& bp) { return bp.address == at; })});
     }
     return rows;
 }

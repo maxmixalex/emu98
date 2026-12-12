@@ -55,11 +55,12 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.port.list` | profile-specific writable MMIO catalog with `address`, `width`, `value`, `name` |
 | `debug.port.write` | numeric `address`, `width` in bytes, `value`; modeled writes only |
 | `debug.basic.programs` | native program catalog, source digest, byte offsets, lines, text, breakable flag |
-| `debug.basic.state` | enabled flag, next-armed flag, current native location and source breakpoints |
+| `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames and source breakpoints |
 | `debug.basic.enable`, `.disable` | bind or release the original BASIC interpreter debugger |
 | `debug.basic.breakpoint.add`, `.remove` | `program` (native ASCII name), numeric byte `offset` |
 | `debug.basic.breakpoint.clear` | clear source breakpoints and next-armed flag |
 | `debug.basic.next`, `.resume` | arm next native statement or resume past current statement; then call `machine.run` |
+| `debug.basic.step_over`, `.step_out` | arm a depth-aware step from a validated paused BASIC frame; then call `machine.run` |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
 | `sd.insert` | `path`, optional `writable` (default false); direct disk image, cold restart |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
@@ -83,7 +84,7 @@ File staging cold boots the new copy, discarding volatile RAM on success.
 `display.capture`, CLI `frame`/`shot` and `--frame` capture visible output,
 which is blank with DP cleared even if controller RAM retains pixels.
 
-Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest.
+Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest.
 
 ## Python SDK
 

@@ -22,7 +22,8 @@ delay slots. The newest 256 observed frames are kept. Unmatched returns mark
 a discontinuity; no guessed frames are invented. This is execution-based
 tracking, not static unwinding of an arbitrary saved state. Snapshot restore,
 restart and manual CPU register edits discard prior history. Symbol watches
-are user-defined addresses and widths. Native BASIC source stepping is not yet implemented.
+are user-defined addresses and widths. BASIC source stepping uses the separate
+native interpreter debugger described below.
 Memory editing is intentionally restricted to mapped writable RAM;
 flash and MMIO are never written by the array editor.
 
@@ -71,19 +72,24 @@ watches, not decoded CASIO BASIC variables.
 
 The System variables dock resolves the native A–Z scalar table from two
 independent pointer structures in the original OS 2.xx, not from a version
-or hash allowlist. Records are interpreted only when the real-number metadata
-and packed decimal digits match the observed SH3/SH4A formats. Uninitialized
+or hash allowlist. The leading complex flag and packed decimal payload are
+checked independently of the unused imaginary half of a real scalar. PRGM
+may leave stale imaginary or scratch data there, so it is not a type tag.
+The three real-component padding bytes must be zero. Uninitialized
 and unsupported records are identified separately. Real scalars are rendered
 with all 15 mantissa digits and the decimal exponent, without conversion to
 binary floating point. Complex numbers, matrices, lists and other objects
 are not decoded. Pause and disconnect links to edit a recognized initialized
 real scalar. Edits accept exact decimal or scientific notation, up to 15
 significant digits and normalized exponent -99..99, preserving all native
-record metadata. Double-click a row to inspect its raw record. Unknown or ambiguous layouts produce no guessed table. Native tests
+record bytes outside the nine-byte decimal payload. Double-click a row to
+inspect its raw record. Unknown or ambiguous layouts produce no guessed table. Native tests
 assign A/B/C/D/Z using original RUN-MAT on isolated session forks and verify
 integer, negative fraction, small positive fraction, zero and 15-digit values.
 The same native tests edit A to -2.5 and execute the original OS arithmetic
-A+1→B, then confirm B=-1.5 and unchanged Z.
+A+1→B, then confirm B=-1.5 and unchanged Z. PRGM regressions additionally
+cover real values after complex arithmetic, zero, negative fractions, refusal
+to edit a complex variable, and native arithmetic after a real scalar edit.
 
 ## Headless and agent access
 
@@ -169,17 +175,29 @@ memory. Select an unprotected program. The table shows its native token-stream
 statements, physical source lines, byte offsets and breakpoint markers. Unknown
 paired tokens appear as explicit hexadecimal escapes, not invented keywords.
 The currently verified token display covers decimal expressions, assignments,
-and If/Then/Else/IfEnd. A dash marks a structural Then token consumed by the
+If/Then/Else/IfEnd, For/To/Step/Next, While/WhileEnd, Do/LpWhile,
+Prog, Return, Break, Stop and the imaginary-unit token. A dash marks a structural Then token consumed by the
 original If handler, which cannot have an independent breakpoint.
 
 While paused, select a statement and toggle its breakpoint (or double-click
 it). Start/continue the calculator, then run the program in the original PRGM
 application. **Next statement** resumes execution until the next observed
 native statement entry or end-of-program entry. It follows actual control
-flow, including skipping untaken If branches; it is not a separate interpreter
+flow, including skipping untaken If branches and repeated loop bodies; it is not a separate interpreter
 or a fixed number of SuperH instructions. A CPU breakpoint, watchpoint, guest
 error or manual pause can interrupt execution first. If a program is waiting
 for input, normal calculator keys and ordinary Pause remain available.
+
+**Step over** stops at the next observed entry at the same or shallower call
+depth. **Step out** stops at the next entry in a caller. Both require a
+validated current frame; Step out at top level is rejected. Explicit
+source breakpoints inside a callee and ordinary CPU debug stops still apply.
+The stack table shows the original program frames, oldest first, including
+recursive calls to the same program. A caller offset is its saved resume
+cursor (often a delimiter), not an invented call-site instruction. SH3 and
+SH4A use different dispatcher and depth registers, with the same validated
+60-byte frame layout. Unrecognized frames are not fabricated; a depth-based
+step stops conservatively at the next recognized entry with an invalid frame.
 **Disable** removes the BASIC binding and all its breakpoints. Disconnect links
 before enabling it. BASIC bindings expire on cold restart, snapshot restore or
 machine replacement, and are not copied into isolated forks.
@@ -196,20 +214,23 @@ are used. Unrecognized layouts refuse debugging.
 
 Replay commands: `basic-programs`, `basic-debug-state`, `basic-debug-enable`,
 `basic-debug-disable`, `basic-break-add "D" 8`, `basic-break-remove "D" 8`,
-`basic-break-clear`, `basic-next`, `basic-resume`. `basic-next` arms the next
-native entry and `basic-resume` continues past the current entry; follow either
+`basic-break-clear`, `basic-next`, `basic-step-over`, `basic-step-out`,
+`basic-resume`. `basic-next` arms the next native entry and `basic-resume`
+continues past the current entry; follow a stepping/resume command
 with a bounded `wait CYCLES`. Inspect `basic-debug-state` to determine whether
-an actual statement was reached. The last source offset can identify program
+an actual statement was reached. Its `step` and `frames` fields report the
+armed stepping mode and live validated native frames. The last source offset can identify program
 end, which is not an independently selectable source breakpoint. Other
 structural tokens may be consumed internally by the native interpreter.
 
 Local-only integration tests (`-DEMU98_TEST_BASIC_ROMS=...`, a semicolon-separated
-list of privately owned complete images) generate BASIC programs using native
-keyboard input. Tested SH4A versions: 02.02 and 02.05. Tests cover source offsets,
-relocation, edited source identities, native arithmetic, true/false If branches,
-and debugger state replacement. SH3 firmware, other firmware revisions,
-protected/BASE programs, complete token rendering, BASIC call stacks, step-over/
-step-out, and comprehensive control-flow coverage are not yet qualified. The
-existing scalar inspector intentionally refuses unrecognized record metadata;
-some real PRGM assignment records are currently refused even though their BCD
-payload has been verified. No arbitrary scalar edits are enabled for those records.
+list of complete owned images or stock archive prefixes) generate BASIC programs
+using native keyboard input. Verified firmware: SH4A 02.02 and 02.05; SH3 classic
+02.00 and GII 02.04. Tests cover relocation and edited source identities, native
+arithmetic, true/false If branches, repeated For loops, Prog, nested recursion,
+explicit Return, depth-aware stepping, callee breakpoint priority, real scalar
+inspection and edits, complex edit refusal, and debugger state replacement.
+Other firmware revisions, protected/BASE programs, complete token rendering,
+all control-flow tokens, complex inspection/editing and broader GUI interaction
+remain unqualified. A program that aborts or finishes without a recognized
+entry may require ordinary Pause; bounded headless runs remain recommended.

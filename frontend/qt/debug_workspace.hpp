@@ -48,7 +48,8 @@ class DebugWorkspace {
            *basic_state_ = nullptr;
     QTableWidget *timer_table_ = nullptr, *port_table_ = nullptr, *stack_table_ = nullptr,
                  *symbol_table_ = nullptr, *variable_table_ = nullptr, *call_table_ = nullptr,
-                 *editable_port_table_ = nullptr, *freeze_table_ = nullptr, *basic_table_ = nullptr;
+                 *editable_port_table_ = nullptr, *freeze_table_ = nullptr, *basic_table_ = nullptr,
+                 *basic_frames_ = nullptr;
     QComboBox* basic_programs_ = nullptr;
     QWidget* basic_controls_ = nullptr;
     QTabWidget* port_tabs_ = nullptr;

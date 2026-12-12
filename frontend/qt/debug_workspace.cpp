@@ -266,21 +266,21 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     auto* set_freeze = button(freeze_row, "Freeze", "debug-freeze-set");
     auto* remove_freeze = button(freeze_row, "Remove", "debug-freeze-remove");
     auto* clear_freeze = button(freeze_row, "Clear all", "debug-freeze-clear");
-    QObject::connect(set_freeze, &QPushButton::clicked, &window_,
-                     [this, freeze_target, freeze_value] {
-                         if (!available() || window_.observation().running || window_.serial_connected())
-                             return;
-                         try {
-                             const auto target = freeze_target->text().trimmed().toStdString();
-                             const auto value = address_of(freeze_value->text());
-                             window_.runtime_.call([target, value](Session& session) {
-                                 session.machine().debug_set_freeze(target, value);
-                             });
-                             refresh();
-                         } catch (const std::exception& error) {
-                             window_.report_error(QString::fromUtf8(error.what()));
-                         }
-                     });
+    QObject::connect(
+        set_freeze, &QPushButton::clicked, &window_, [this, freeze_target, freeze_value] {
+            if (!available() || window_.observation().running || window_.serial_connected())
+                return;
+            try {
+                const auto target = freeze_target->text().trimmed().toStdString();
+                const auto value = address_of(freeze_value->text());
+                window_.runtime_.call([target, value](Session& session) {
+                    session.machine().debug_set_freeze(target, value);
+                });
+                refresh();
+            } catch (const std::exception& error) {
+                window_.report_error(QString::fromUtf8(error.what()));
+            }
+        });
     QObject::connect(remove_freeze, &QPushButton::clicked, &window_, [this] {
         if (!available() || window_.observation().running || window_.serial_connected())
             return;
@@ -360,6 +360,9 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     basic_layout->addWidget(basic_programs_);
     basic_table_ = table(basic_layout, "debug-basic-source",
                          {QStringLiteral("●"), ui("Line"), ui("Offset"), ui("Source")});
+    basic_frames_ =
+        table(basic_layout, "debug-basic-frames", {ui("Name"), ui("Line"), ui("Offset")});
+    basic_frames_->setMaximumHeight(120);
     basic_controls_ = new QWidget;
     auto* basic_buttons = new QVBoxLayout(basic_controls_);
     basic_buttons->setContentsMargins(0, 0, 0, 0);
@@ -372,17 +375,18 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     basic_buttons->addLayout(basic_run);
     auto* basic_continue = button(basic_run, "Continue", "debug-basic-continue");
     auto* basic_next = button(basic_run, "Next statement", "debug-basic-next");
+    auto* basic_steps = new QHBoxLayout;
+    basic_buttons->addLayout(basic_steps);
+    auto* basic_over = button(basic_steps, "Step over", "debug-basic-over");
+    auto* basic_out = button(basic_steps, "Step out", "debug-basic-out");
+    QObject::connect(basic_over, &QPushButton::clicked, &window_, [this] { basic_action(5); });
+    QObject::connect(basic_out, &QPushButton::clicked, &window_, [this] { basic_action(6); });
     auto* basic_toggle = button(basic_buttons, "Toggle BASIC breakpoint", "debug-basic-toggle");
-    QObject::connect(basic_enable, &QPushButton::clicked, &window_,
-                     [this] { basic_action(0); });
-    QObject::connect(basic_disable, &QPushButton::clicked, &window_,
-                     [this] { basic_action(1); });
-    QObject::connect(basic_continue, &QPushButton::clicked, &window_,
-                     [this] { basic_action(2); });
-    QObject::connect(basic_next, &QPushButton::clicked, &window_,
-                     [this] { basic_action(3); });
-    QObject::connect(basic_toggle, &QPushButton::clicked, &window_,
-                     [this] { basic_action(4); });
+    QObject::connect(basic_enable, &QPushButton::clicked, &window_, [this] { basic_action(0); });
+    QObject::connect(basic_disable, &QPushButton::clicked, &window_, [this] { basic_action(1); });
+    QObject::connect(basic_continue, &QPushButton::clicked, &window_, [this] { basic_action(2); });
+    QObject::connect(basic_next, &QPushButton::clicked, &window_, [this] { basic_action(3); });
+    QObject::connect(basic_toggle, &QPushButton::clicked, &window_, [this] { basic_action(4); });
     QObject::connect(basic_table_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int, int) { basic_action(4); });
     QObject::connect(basic_programs_, &QComboBox::currentTextChanged, &window_,
@@ -629,6 +633,7 @@ void DebugWorkspace::retranslate() {
     variable_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Value")});
     basic_table_->setHorizontalHeaderLabels(
         {QStringLiteral("●"), ui("Line"), ui("Offset"), ui("Source")});
+    basic_frames_->setHorizontalHeaderLabels({ui("Name"), ui("Line"), ui("Offset")});
     refresh();
 }
 void DebugWorkspace::refresh_basic() {
@@ -646,8 +651,9 @@ void DebugWorkspace::refresh_basic() {
     if (state.location) {
         const auto& loc = *state.location;
         status = QString::fromStdString(loc.program) + QStringLiteral(" — ") +
-                 (loc.end ? ui("End of program") : ui("Line") + QStringLiteral(" ") + dec(loc.line) +
-                            QStringLiteral(" @ ") + dec(loc.offset));
+                 (loc.end ? ui("End of program")
+                          : ui("Line") + QStringLiteral(" ") + dec(loc.line) +
+                                QStringLiteral(" @ ") + dec(loc.offset));
     }
     const bool new_stop = status != basic_state_->text();
     basic_state_->setText(status);
@@ -669,6 +675,12 @@ void DebugWorkspace::refresh_basic() {
         if (names.contains(selected))
             basic_programs_->setCurrentText(selected);
     }
+    basic_frames_->setRowCount(int(state.frames.size()));
+    for (std::size_t i = 0; i < state.frames.size(); ++i) {
+        const auto& frame = state.frames[i];
+        set_row(basic_frames_, int(i),
+                {QString::fromStdString(frame.program), dec(frame.line), dec(frame.offset)});
+    }
     const auto name = basic_programs_->currentText().toStdString();
     const auto program = std::ranges::find(programs, name, &BasicProgram::name);
     if (program == programs.end()) {
@@ -684,9 +696,12 @@ void DebugWorkspace::refresh_basic() {
             return p.program == name && p.offset == statement.offset && p.digest == program->digest;
         });
         set_row(basic_table_, int(i),
-                {current ? QStringLiteral("▶") : stopped ? QStringLiteral("●")
-                    : !statement.breakable ? QStringLiteral("—") : QString{},
-                 dec(statement.line), dec(statement.offset), QString::fromStdString(statement.text)});
+                {current                ? QStringLiteral("▶")
+                 : stopped              ? QStringLiteral("●")
+                 : !statement.breakable ? QStringLiteral("—")
+                                        : QString{},
+                 dec(statement.line), dec(statement.offset),
+                 QString::fromStdString(statement.text)});
         if (current && new_stop) {
             basic_table_->selectRow(int(i));
             basic_table_->scrollToItem(basic_table_->item(int(i), 0));
@@ -713,6 +728,12 @@ void DebugWorkspace::basic_action(int action) {
             case 3:
                 m.debug_basic_resume(action == 3);
                 break;
+            case 5:
+                m.debug_basic_step(BasicStep::over);
+                break;
+            case 6:
+                m.debug_basic_step(BasicStep::out);
+                break;
             case 4:
                 if (!offset)
                     return;
@@ -731,7 +752,7 @@ void DebugWorkspace::basic_action(int action) {
                 break;
             }
         });
-        if (action == 2 || action == 3)
+        if (action == 2 || action == 3 || action == 5 || action == 6)
             window_.set_running(true);
         refresh();
     } catch (const std::exception& error) {

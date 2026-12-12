@@ -375,6 +375,8 @@ class Calculator:
             "debug.basic.disable": "basic-debug-disable",
             "debug.basic.breakpoint.clear": "basic-break-clear",
             "debug.basic.next": "basic-next",
+            "debug.basic.step_over": "basic-step-over",
+            "debug.basic.step_out": "basic-step-out",
             "debug.basic.resume": "basic-resume",
         }
         if method in basic_commands:
@@ -467,6 +469,8 @@ METHODS = [
     "debug.basic.breakpoint.remove",
     "debug.basic.breakpoint.clear",
     "debug.basic.next",
+    "debug.basic.step_over",
+    "debug.basic.step_out",
     "debug.basic.resume",
     "snapshot.save",
     "snapshot.load",
