@@ -87,6 +87,33 @@ bool Machine::accept_irq() {
     ++cpu.interrupts;
     return true;
 }
+struct Machine::WatchPort {
+    Machine& machine;
+    u32 instruction = 0;
+    u16 fetch(u32 address) {
+        instruction = address;
+        return machine.fetch(address);
+    }
+    u32 read(u32 address, unsigned width) {
+        const auto value = machine.read(address, width);
+        machine.observe_access(instruction, address, width, value, WatchAccess::read);
+        return value;
+    }
+    void write(u32 address, unsigned width, u32 value) {
+        machine.write(address, width, value);
+        const auto masked = width == 4 ? value : value & ((u32{1} << (8 * width)) - 1);
+        machine.observe_access(instruction, address, width, masked, WatchAccess::write);
+    }
+    bool translation_enabled() const noexcept {
+        return machine.translation_enabled();
+    }
+    void load_tlb() {
+        machine.load_tlb();
+    }
+    void record_mmu_fault(const MmuFault& fault) {
+        machine.record_mmu_fault(fault);
+    }
+};
 void Machine::step() {
     auto finish_nor = [&] {
         if (timed_nor_ && timed_nor_->deadline() <= cpu.cycles)
@@ -105,7 +132,12 @@ void Machine::step() {
         return;
     }
     accept_irq();
-    Sh4Executor(cpu, pipeline_, *this).execute_next();
+    if (watchpoints_.empty())
+        Sh4Executor(cpu, pipeline_, *this).execute_next();
+    else {
+        WatchPort port{*this};
+        Sh4Executor(cpu, pipeline_, port).execute_next();
+    }
     finish_nor();
 }
 u64 Machine::rtc_period() const {

@@ -20,6 +20,8 @@ struct RuntimeObservation {
     CpuState cpu;
     std::array<u8, 1024> lcd{};
     std::vector<u32> breakpoints;
+    std::vector<Watchpoint> watchpoints;
+    std::optional<WatchpointHit> watchpoint_hit;
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;

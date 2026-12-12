@@ -53,7 +53,7 @@ SerialPairStats run_serial_pair(Machine& left, Machine& right, u64 cycles, Seria
     if (&left == &right || !left.serial_attached() || !right.serial_attached() ||
         !clock.matches(left.profile.model_ips, right.profile.model_ips))
         throw Fault("Virtual serial cable requires two distinct enabled peers and matching timing");
-    if (left.breakpoint_address() || right.breakpoint_address())
+    if (left.has_debug_stops() || right.has_debug_stops())
         throw Fault("Virtual serial cable requires both debuggers off");
     // Preflight the entire budget before mutating either guest or the clock.
     auto end = clock;

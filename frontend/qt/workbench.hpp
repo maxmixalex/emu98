@@ -188,6 +188,10 @@ class CalculatorWindow final : public QMainWindow {
     QPushButton* follow_pc_ = nullptr;
     std::vector<u32> displayed_breakpoints_;
     QSpinBox* memory_count_ = nullptr;
+    QComboBox* watch_mode_ = nullptr;
+    QComboBox* watch_list_ = nullptr;
+    std::vector<Watchpoint> displayed_watchpoints_;
+    std::optional<WatchpointHit> displayed_watch_hit_;
     QMetaObject::Connection focus_connection_;
     QTimer timer_;
     QElapsedTimer inspector_clock_;
@@ -216,6 +220,7 @@ class CalculatorWindow final : public QMainWindow {
     QStringList status_order_;
     void update_registers();
     void update_breakpoints();
+    void update_watchpoints(const RuntimeObservation& observed);
     void update_disassembly();
     void tick();
     void press(const std::string& key);

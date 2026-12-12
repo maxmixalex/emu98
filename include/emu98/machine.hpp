@@ -27,6 +27,18 @@ namespace emu98 {
 struct Interrupt {
     u32 event, level;
 };
+// CPU virtual-address data breakpoints; configuration is debugger state, not guest state.
+enum class WatchAccess : u8 { read = 1, write = 2, access = 3 };
+struct Watchpoint {
+    u32 address, size;
+    WatchAccess access;
+    bool operator==(const Watchpoint&) const = default;
+};
+struct WatchpointHit {
+    u32 pc, address, width, value;
+    WatchAccess access;
+    bool operator==(const WatchpointHit&) const = default;
+};
 class Machine final {
   public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio = false,
@@ -131,8 +143,23 @@ class Machine final {
     bool strict_mmio() const noexcept {
         return strict_;
     }
+    void add_watchpoint(Watchpoint point);
+    void remove_watchpoint(std::size_t index);
+    void clear_watchpoints() noexcept;
+    void clear_watchpoint_hit() noexcept {
+        watch_hit_.reset();
+    }
+    const std::vector<Watchpoint>& watchpoints() const noexcept {
+        return watchpoints_;
+    }
+    const std::optional<WatchpointHit>& watchpoint_hit() const noexcept {
+        return watch_hit_;
+    }
+    bool has_debug_stops() const noexcept {
+        return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty();
+    }
     bool at_breakpoint() const {
-        return (debug_stop_ && cpu.pc == *debug_stop_) ||
+        return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
                (has_breakpoint_ &&
                 (cpu.pc == breakpoint_ ||
                  std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc)));
@@ -165,6 +192,10 @@ class Machine final {
     bool has_breakpoint_ = false;
     std::vector<u32> extra_breakpoints_;
     std::optional<u32> debug_stop_;
+    std::vector<Watchpoint> watchpoints_;
+    std::optional<WatchpointHit> watch_hit_;
+    struct WatchPort;
+    void observe_access(u32 pc, u32 address, unsigned width, u32 value, WatchAccess access);
     std::vector<Interrupt> pending_;
     Sh4Mmu mmu_;
     std::array<u16, 6> keys_{};

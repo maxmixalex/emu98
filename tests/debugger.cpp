@@ -18,6 +18,57 @@ template <class F> void rejects(F&& fn) {
     }
     throw Fault("Expected refusal");
 }
+void data_watchpoints() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    // mov.l r0,@r1; mov.l @r1,r2; bra to self; mov.b r0,@r1 (delay slot).
+    constexpr std::array<u8, 8> code{0x21, 0x02, 0x62, 0x12, 0xaf, 0xfe, 0x21, 0x00};
+    std::ranges::copy(code, rom.begin());
+    Session session(std::make_unique<Machine>(rom));
+    auto& m = session.machine();
+    constexpr u32 ram = 0x88001000;
+    m.cpu.r[0] = 0x12345678;
+    m.cpu.r[1] = ram;
+    rejects([&] { m.add_watchpoint({0xffffffffu, 2, WatchAccess::access}); });
+    rejects([&] { m.add_watchpoint({ram, 0, WatchAccess::access}); });
+    m.add_watchpoint({ram + 1, 1, WatchAccess::write});
+    m.add_watchpoint({ram + 1, 1, WatchAccess::write});
+    require(m.watchpoints().size() == 1, "Watchpoint deduplication");
+    m.add_watchpoint({0xa0000000, 8, WatchAccess::read});
+    m.write(ram, 4, 0);
+    (void)m.read(ram, 4);
+    (void)m.peek(ram, 4);
+    require(!m.watchpoint_hit(), "Host inspection and writes do not trigger data watchpoints");
+    session.run(100);
+    require(m.cpu.cycles == 1 && m.cpu.pc == 0xa0000002 && m.peek(ram, 4) == 0x12345678 &&
+                m.watchpoint_hit() ==
+                    WatchpointHit{0xa0000000, ram, 4, 0x12345678, WatchAccess::write},
+            "Overlapping write watchpoint stops after completed instruction");
+    session.run(100);
+    require(m.cpu.cycles == 1, "Watchpoint hit is latched until resume");
+    m.clear_watchpoints();
+    m.add_watchpoint({ram, 4, WatchAccess::read});
+    m.add_watchpoint({0xa0000000, 8, WatchAccess::read});
+    session.run(100);
+    require(m.cpu.cycles == 2 && m.cpu.r[2] == 0x12345678 &&
+                m.watchpoint_hit() ==
+                    WatchpointHit{0xa0000002, ram, 4, 0x12345678, WatchAccess::read},
+            "Read watchpoint and no instruction-fetch hit");
+    m.clear_watchpoints();
+    m.add_watchpoint({ram, 1, WatchAccess::write});
+    session.step_cycle();
+    require(m.cpu.cycles == 3 && m.cpu.pc == 0xa0000004 &&
+                m.watchpoint_hit() == WatchpointHit{0xa0000006, ram, 1, 0x78, WatchAccess::write},
+            "Delay-slot watchpoint reports slot PC and completed branch");
+    const auto saved = session.save_snapshot();
+    require(session.fork().machine().watchpoints().empty(), "Watchpoints not in guest snapshot");
+    session.load_snapshot(saved);
+    require(session.machine().watchpoints().size() == 1 && !session.machine().watchpoint_hit(),
+            "Restore keeps current debugger configuration, not old hit");
+    session.restart();
+    require(session.machine().watchpoints().size() == 1, "Cold restart retains watchpoint");
+    session.machine().clear_watchpoints();
+}
 } // namespace
 int main() {
     try {
@@ -101,7 +152,8 @@ int main() {
             require(!disassemble_sh(0xfffffffc, u16(word)).empty(), "Empty decoder output");
         require(session.fork().machine().profile.id == identity.profile_id,
                 "Profile survives fork");
-        std::cout << "Profile registry, disassembly and multiple breakpoints passed\n";
+        data_watchpoints();
+        std::cout << "Profile registry, disassembly, instruction and data breakpoints passed\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

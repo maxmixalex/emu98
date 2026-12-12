@@ -75,12 +75,12 @@ struct FileStamp {
 };
 FileStamp file_stamp(std::FILE* file) {
 #ifdef _WIN32
-    struct _stat64 info{};
+    struct _stat64 info {};
     if (_fstat64(_fileno(file), &info) || (info.st_mode & _S_IFMT) != _S_IFREG || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
     return {u64(info.st_size), info.st_mtime, 0, info.st_ctime, 0};
 #else
-    struct stat info{};
+    struct stat info {};
     if (fstat(fileno(file), &info) || !S_ISREG(info.st_mode) || info.st_size < 0)
         throw Fault("SD image must be a regular file, not a device");
 #ifdef __APPLE__
@@ -186,7 +186,7 @@ File open_locked(const std::filesystem::path& path, bool writable) {
     // Nonblocking open avoids getting stuck on a named pipe. Reject devices.
     const int fd = ::open(path.c_str(), (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NONBLOCK);
     if (fd >= 0) {
-        struct stat info{};
+        struct stat info {};
         if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && flock(fd, LOCK_EX | LOCK_NB) == 0)
             raw = fdopen(fd, writable ? "r+b" : "rb");
         if (!raw)

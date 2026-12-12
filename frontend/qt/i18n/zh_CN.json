@@ -403,5 +403,11 @@
   "Pause before editing registers": "请先暂停仿真再编辑寄存器",
   "No instruction selected": "未选择指令",
   "Preparing storage operation…": "正在准备存储操作…",
-  "Verifying storage after cold boot…": "正在校验冷启动后的存储…"
+  "Verifying storage after cold boot…": "正在校验冷启动后的存储…",
+  "Write": "写入",
+  "Read / write": "读写",
+  "Watch range": "监视范围",
+  "Stop on CPU data access within the entered address and byte count.": "CPU 访问所填地址和字节数范围内的数据时停止。",
+  "Data watchpoints": "数据断点",
+  "Data breakpoint: %1 at %2, PC %3, value %4 (%5 bytes)": "数据断点：%1 %2，PC %3，值 %4（%5 字节）"
 }

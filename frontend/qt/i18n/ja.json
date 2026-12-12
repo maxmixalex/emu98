@@ -403,5 +403,11 @@
   "Pause before editing registers": "レジスタ編集前に一時停止してください",
   "No instruction selected": "命令が選択されていません",
   "Preparing storage operation…": "ストレージ操作を準備中…",
-  "Verifying storage after cold boot…": "コールドブート後のストレージを検証中…"
+  "Verifying storage after cold boot…": "コールドブート後のストレージを検証中…",
+  "Write": "書き込み",
+  "Read / write": "読み書き",
+  "Watch range": "範囲を監視",
+  "Stop on CPU data access within the entered address and byte count.": "指定したアドレスとバイト数の範囲内で CPU がデータにアクセスしたとき停止します。",
+  "Data watchpoints": "データブレークポイント",
+  "Data breakpoint: %1 at %2, PC %3, value %4 (%5 bytes)": "データブレークポイント: %1 %2、PC %3、値 %4 (%5 バイト)"
 }

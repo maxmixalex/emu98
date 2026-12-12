@@ -985,7 +985,7 @@ void CalculatorWindow::build_docks() {
     memory_address_->setObjectName(QStringLiteral("memory-address"));
     memory_count_ = new QSpinBox(mem_page);
     memory_count_->setObjectName(QStringLiteral("memory-count"));
-    memory_count_->setRange(16, 4096);
+    memory_count_->setRange(1, 4096);
     memory_count_->setSingleStep(16);
     memory_count_->setValue(128);
     auto* read = caption(new QPushButton(mem_page), "Read");
@@ -997,6 +997,66 @@ void CalculatorWindow::build_docks() {
     row->addWidget(read);
     row->addWidget(pc);
     mem_layout->addLayout(row);
+    auto* watch_row = new QHBoxLayout;
+    watch_mode_ = new QComboBox(mem_page);
+    watch_mode_->setObjectName(QStringLiteral("watch-mode"));
+    watch_mode_->addItem(ui("Read"), int(WatchAccess::read));
+    watch_mode_->addItem(ui("Write"), int(WatchAccess::write));
+    watch_mode_->addItem(ui("Read / write"), int(WatchAccess::access));
+    watch_mode_->setCurrentIndex(2);
+    auto* watch_add = caption(new QPushButton(mem_page), "Watch range");
+    watch_add->setObjectName(QStringLiteral("watch-add"));
+    hint(watch_add, "Stop on CPU data access within the entered address and byte count.");
+    watch_row->addWidget(watch_mode_, 1);
+    watch_row->addWidget(watch_add);
+    mem_layout->addLayout(watch_row);
+    auto* watches = new QHBoxLayout;
+    watch_list_ = new QComboBox(mem_page);
+    watch_list_->setObjectName(QStringLiteral("watch-list"));
+    hint(watch_list_, "Data watchpoints");
+    auto* watch_remove = caption(new QPushButton(mem_page), "Remove");
+    watch_remove->setObjectName(QStringLiteral("watch-remove"));
+    auto* watch_clear = caption(new QPushButton(mem_page), "Clear all");
+    watch_clear->setObjectName(QStringLiteral("watch-clear"));
+    watches->addWidget(watch_list_, 1);
+    watches->addWidget(watch_remove);
+    watches->addWidget(watch_clear);
+    mem_layout->addLayout(watches);
+    const auto can_edit_watch = [this] {
+        return observation().loaded && !serial_connected() && !storage_dialog_active_ &&
+               !import_future_;
+    };
+    connect(watch_add, &QPushButton::clicked, this, [this, can_edit_watch] {
+        if (!can_edit_watch())
+            return;
+        try {
+            const Watchpoint point{parse_address(memory_address_->text()),
+                                   u32(memory_count_->value()),
+                                   WatchAccess(watch_mode_->currentData().toInt())};
+            runtime_.call([point](Session& session) { session.machine().add_watchpoint(point); });
+            refresh();
+        } catch (const std::exception& error) {
+            report_error(QString::fromUtf8(error.what()));
+        }
+    });
+    connect(watch_remove, &QPushButton::clicked, this, [this, can_edit_watch] {
+        if (!can_edit_watch() || watch_list_->currentIndex() < 0)
+            return;
+        const auto index = std::size_t(watch_list_->currentIndex());
+        try {
+            runtime_.call(
+                [index](Session& session) { session.machine().remove_watchpoint(index); });
+            refresh();
+        } catch (const std::exception& error) {
+            report_error(QString::fromUtf8(error.what()));
+        }
+    });
+    connect(watch_clear, &QPushButton::clicked, this, [this, can_edit_watch] {
+        if (can_edit_watch()) {
+            runtime_.call([](Session& session) { session.machine().clear_watchpoints(); });
+            refresh();
+        }
+    });
     hint(read, "Read-only mapped array memory; no MMIO or TLB translation.");
     hint(memory_address_, "Read-only mapped array memory; no MMIO or TLB translation.");
     memory_ = readout(mem_page, QStringLiteral("memory-view"));
@@ -1462,8 +1522,9 @@ void CalculatorWindow::refresh() {
         statusBar()->showMessage(ui("No ROM"));
         return;
     }
-    if (shown_breakpoint_ != observed.breakpoint && observed.breakpoint)
+    if (shown_breakpoint_ != observed.breakpoint && observed.breakpoint && !observed.watchpoint_hit)
         note(ui("Breakpoint %1").arg(hex32(observed.cpu.pc)));
+    update_watchpoints(observed);
     shown_running_ = observed.running;
     shown_breakpoint_ = observed.breakpoint;
     run_action_->setText(observed.running ? ui("Pause") : ui("Run"));
@@ -1517,6 +1578,32 @@ void CalculatorWindow::update_registers() {
                 .arg(qulonglong(cpu.exceptions))
                 .arg(qulonglong(cpu.illegal));
     update_text(registers_, text);
+}
+
+void CalculatorWindow::update_watchpoints(const RuntimeObservation& observed) {
+    if (observed.watchpoints != displayed_watchpoints_) {
+        const auto index = watch_list_->currentIndex();
+        displayed_watchpoints_ = observed.watchpoints;
+        watch_list_->clear();
+        for (const auto& point : displayed_watchpoints_) {
+            const auto mode = point.access == WatchAccess::read    ? QStringLiteral("R")
+                              : point.access == WatchAccess::write ? QStringLiteral("W")
+                                                                   : QStringLiteral("RW");
+            watch_list_->addItem(
+                QStringLiteral("%1 – %2  %3")
+                    .arg(hex32(point.address), hex32(point.address + point.size - 1), mode));
+        }
+        if (index >= 0 && index < watch_list_->count())
+            watch_list_->setCurrentIndex(index);
+    }
+    if (observed.watchpoint_hit && observed.watchpoint_hit != displayed_watch_hit_) {
+        const auto& hit = *observed.watchpoint_hit;
+        note(ui("Data breakpoint: %1 at %2, PC %3, value %4 (%5 bytes)")
+                 .arg(hit.access == WatchAccess::read ? ui("Read") : ui("Write"),
+                      hex32(hit.address), hex32(hit.pc), hex32(hit.value))
+                 .arg(hit.width));
+    }
+    displayed_watch_hit_ = observed.watchpoint_hit;
 }
 
 void CalculatorWindow::update_breakpoints() {
@@ -1865,6 +1952,11 @@ const QImage& CalculatorWindow::rendered() const {
 
 void CalculatorWindow::retranslate() {
     retranslate_children(this);
+    if (watch_mode_) {
+        watch_mode_->setItemText(0, ui("Read"));
+        watch_mode_->setItemText(1, ui("Write"));
+        watch_mode_->setItemText(2, ui("Read / write"));
+    }
     for (const auto& language : ui_languages) {
         const auto code = QString::fromLatin1(language.code);
         if (auto* item = findChild<QAction*>(QStringLiteral("language-") + code))

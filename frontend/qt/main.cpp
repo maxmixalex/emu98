@@ -1376,6 +1376,22 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(memory->toPlainText().contains(QStringLiteral("refused")), "Reject MMIO peek");
         address->setText(QStringLiteral("A0000000"));
         read->click();
+        auto* watch = window.findChild<QPushButton*>(QStringLiteral("watch-add"));
+        auto* watch_list = window.findChild<QComboBox*>(QStringLiteral("watch-list"));
+        auto* watch_clear = window.findChild<QPushButton*>(QStringLiteral("watch-clear"));
+        require(watch && watch_list && watch_clear, "Data breakpoint controls");
+        count->setValue(1);
+        address->setText(QStringLiteral("88001001"));
+        watch->click();
+        require(watch_list->count() == 1 &&
+                    window.observation().watchpoints ==
+                        std::vector<Watchpoint>{{0x88001001, 1, WatchAccess::access}},
+                "GUI adds exact data breakpoint range");
+        watch_clear->click();
+        require(watch_list->count() == 0 && window.observation().watchpoints.empty(),
+                "GUI clears data breakpoints");
+        address->setText(QStringLiteral("A0000000"));
+        count->setValue(16);
         auto* disasm_address = window.findChild<QLineEdit*>(QStringLiteral("disassembly-address"));
         auto* disasm_go = window.findChild<QPushButton*>(QStringLiteral("disassembly-go"));
         auto* disasm = window.findChild<QPlainTextEdit*>(QStringLiteral("disassembly-view"));

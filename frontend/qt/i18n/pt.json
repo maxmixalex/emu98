@@ -403,5 +403,11 @@
   "Pause before editing registers": "Pause antes de editar registos",
   "No instruction selected": "Nenhuma instrução selecionada",
   "Preparing storage operation…": "A preparar operação de armazenamento…",
-  "Verifying storage after cold boot…": "A verificar armazenamento após arranque a frio…"
+  "Verifying storage after cold boot…": "A verificar armazenamento após arranque a frio…",
+  "Write": "Escrever",
+  "Read / write": "Leitura / escrita",
+  "Watch range": "Vigiar intervalo",
+  "Stop on CPU data access within the entered address and byte count.": "Parar quando a CPU aceder a dados no intervalo indicado.",
+  "Data watchpoints": "Pontos de vigilância",
+  "Data breakpoint: %1 at %2, PC %3, value %4 (%5 bytes)": "Ponto de dados: %1 em %2, PC %3, valor %4 (%5 bytes)"
 }

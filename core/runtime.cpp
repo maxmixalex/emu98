@@ -42,7 +42,10 @@ void SessionRuntime::start(unsigned percent) {
     call([this, percent](Session& session) {
         if (serial_linked_)
             throw Fault("Use the virtual cable to run linked sessions");
-        if (!session.loaded() || session.machine().at_breakpoint())
+        if (!session.loaded())
+            throw Fault("No runnable machine or stopped at breakpoint");
+        session.machine().clear_watchpoint_hit();
+        if (session.machine().at_breakpoint())
             throw Fault("No runnable machine or stopped at breakpoint");
         speed_ = percent;
         fault_.clear();
@@ -61,6 +64,7 @@ void SessionRuntime::run_to(u32 address, unsigned percent) {
         auto& m = session.machine();
         running_ = false;
         m.debug_stop_.reset();
+        m.clear_watchpoint_hit();
         if (m.cpu.pc == address) {
             rate_ = 0;
             return;
@@ -118,6 +122,8 @@ void SessionRuntime::publish() {
             next.sd_file_backed = sd->file_backed();
         }
         next.breakpoints = m.breakpoints();
+        next.watchpoints = m.watchpoints();
+        next.watchpoint_hit = m.watchpoint_hit();
         next.breakpoint = m.at_breakpoint();
     }
     if (!next.loaded || next.breakpoint) {
@@ -202,8 +208,7 @@ SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right
         throw Fault("Pause both unlinked runtimes before connecting");
     const auto& a = left_.session_.machine();
     const auto& b = right_.session_.machine();
-    if (a.serial_attached() || b.serial_attached() || a.breakpoint_address() ||
-        b.breakpoint_address())
+    if (a.serial_attached() || b.serial_attached() || a.has_debug_stops() || b.has_debug_stops())
         throw Fault("Virtual cable requires unplugged peers with no breakpoints");
     pair_clock_.emplace(a.profile.model_ips, b.profile.model_ips, a.cpu.cycles, b.cpu.cycles);
     ips_ = pair_clock_->reference_ips();

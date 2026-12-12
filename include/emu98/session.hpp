@@ -76,6 +76,7 @@ class Session {
 
   private:
     std::unique_ptr<Machine> storage_write_fork() const;
+    void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;
     std::vector<u8> baseline_;
     std::string saved_flash_digest_;

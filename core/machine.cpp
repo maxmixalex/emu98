@@ -134,6 +134,38 @@ std::vector<u32> Machine::breakpoints() const {
     std::ranges::sort(result);
     return result;
 }
+void Machine::add_watchpoint(Watchpoint point) {
+    if (!point.size || u64(point.address) + point.size > (u64{1} << 32) ||
+        (point.access != WatchAccess::read && point.access != WatchAccess::write &&
+         point.access != WatchAccess::access))
+        throw Fault("Invalid watchpoint range or access mode");
+    if (std::ranges::find(watchpoints_, point) != watchpoints_.end())
+        return;
+    if (watchpoints_.size() >= 64)
+        throw Fault("Watchpoint limit reached (64)");
+    watchpoints_.push_back(point);
+}
+void Machine::remove_watchpoint(std::size_t index) {
+    if (index >= watchpoints_.size())
+        throw Fault("Invalid watchpoint index");
+    watchpoints_.erase(watchpoints_.begin() + std::ptrdiff_t(index));
+    clear_watchpoint_hit();
+}
+void Machine::clear_watchpoints() noexcept {
+    watchpoints_.clear();
+    clear_watchpoint_hit();
+}
+void Machine::observe_access(u32 pc, u32 address, unsigned width, u32 value, WatchAccess access) {
+    if (watch_hit_)
+        return; // Stop at the first matching access in this atomic instruction.
+    for (const auto& point : watchpoints_) {
+        if ((u8(point.access) & u8(access)) && u64(address) < u64(point.address) + point.size &&
+            u64(point.address) < u64(address) + width) {
+            watch_hit_ = WatchpointHit{pc, address, width, value, access};
+            return;
+        }
+    }
+}
 u32 Machine::reg(u32 a, u32 fallback) const {
     auto i = regs_.find(a);
     return i == regs_.end() ? fallback : i->second;
@@ -1019,7 +1051,7 @@ void Machine::enable_usb() {
     dirty_ = true;
 }
 UsbHost Machine::usb_host() {
-    if (!usb_ || has_breakpoint_)
+    if (!usb_ || has_debug_stops())
         throw Fault("virtual USB requires enabled controller and debugger off");
     return UsbHost(*this, *usb_);
 }
@@ -1144,7 +1176,15 @@ std::string Machine::status_json() const {
             s << ',';
         s << cpu.r[i];
     }
-    s << "],\"unknown_mmio\":{";
+    s << "],\"watchpoint_hit\":";
+    if (watch_hit_) {
+        const auto& hit = *watch_hit_;
+        s << "{\"pc\":" << hit.pc << ",\"address\":" << hit.address << ",\"width\":" << hit.width
+          << ",\"value\":" << hit.value << ",\"access\":\""
+          << (hit.access == WatchAccess::read ? "read" : "write") << "\"}";
+    } else
+        s << "null";
+    s << ",\"unknown_mmio\":{";
     bool first = true;
     for (auto [a, c] : unknown_) {
         if (!first)

@@ -21,7 +21,7 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     std::uint32_t expected_size,
                     const std::function<void(std::span<const std::uint8_t>)>& sink,
                     const std::function<bool()>& cancelled = {});
-enum class SdEdit { import_file, remove, rename, create_directory };
+enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };
 struct SdEditRequest {
     SdEdit edit;
     std::vector<std::u16string> path;

@@ -89,6 +89,31 @@ void concurrent_clients(const std::vector<u8>& rom) {
     require(runtime.observation().cpu.cycles == clients * iterations + 1,
             "Owner remains usable after nested command refusal");
 }
+void watchpoint_runtime() {
+    auto rom = fixture();
+    constexpr std::array<u8, 6> code{0x21, 0x02, 0xaf, 0xfd, 0x00, 0x09};
+    std::ranges::copy(code, rom.begin());
+    SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
+    runtime.call([](Session& session) {
+        auto& m = session.machine();
+        m.cpu.r[0] = 42;
+        m.cpu.r[1] = 0x88001000;
+        m.add_watchpoint({0x88001000, 4, WatchAccess::access});
+    });
+    runtime.start();
+    wait_for([&] { return runtime.observation().watchpoint_hit.has_value(); });
+    auto first = runtime.observation();
+    require(!first.running && first.breakpoint && first.cpu.cycles == 1 &&
+                first.watchpoint_hit->value == 42,
+            "Runtime publishes immutable data breakpoint stop");
+    runtime.start();
+    wait_for([&] {
+        const auto now = runtime.observation();
+        return now.watchpoint_hit.has_value() && now.cpu.cycles > first.cpu.cycles;
+    });
+    require(!runtime.observation().running && runtime.observation().cpu.cycles == 3,
+            "Resume rearms data breakpoint");
+}
 void linked_runtimes(const std::vector<u8>& rom) {
     SessionRuntime left{Session(std::make_unique<Machine>(rom))};
     SessionRuntime right{Session(std::make_unique<Machine>(rom))};
@@ -197,6 +222,7 @@ void linked_runtimes(const std::vector<u8>& rom) {
 int main() {
     try {
         const auto rom = fixture();
+        watchpoint_runtime();
         SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
         SessionRuntime independent{Session(std::make_unique<Machine>(rom))};
         runtime.call([](Session& s) { s.machine().add_breakpoint(0xa0000004); });

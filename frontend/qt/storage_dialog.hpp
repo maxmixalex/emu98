@@ -104,7 +104,7 @@ class StoragePanel final : public QWidget {
     std::optional<SdItemSelection> sd_item_selection() const;
     std::optional<std::vector<std::u16string>> sd_destination() const;
     bool sd_editable() const;
-    void import_sd(std::vector<std::u16string> directory);
+    void import_sd(const std::vector<std::u16string>& directory);
     void start_sd_edit(std::vector<SdEditRequest> requests, const QStringList& sources = {});
     std::optional<std::future<Inspection>> sd_edit_task_;
     void export_sd(SdSelection selection);

@@ -450,7 +450,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     connect(rename_, &QAction::triggered, this, [this] { rename_selected(); });
     connect(import_, &QPushButton::clicked, this, [this, callback = std::move(on_import)] {
         if (auto target = sd_destination())
-            import_sd(std::move(*target));
+            import_sd(*target);
         else if (auto directory = import_directory())
             callback(std::move(*directory));
     });
@@ -732,7 +732,7 @@ std::optional<std::vector<std::u16string>> StoragePanel::sd_destination() const 
         item->path.pop_back();
     return std::move(item->path);
 }
-void StoragePanel::import_sd(std::vector<std::u16string> directory) {
+void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
     if (!sd_editable() || busy())
         return;
     const auto sources =

@@ -58,10 +58,14 @@ void Session::replace(std::unique_ptr<Machine> machine) {
     saved_flash_digest_ = std::move(digest);
 }
 
+void Session::adopt_machine(std::unique_ptr<Machine> next) {
+    next->watchpoints_ = std::move(machine().watchpoints_);
+    machine_ = std::move(next);
+}
 void Session::restart(std::optional<CutOutcome> cut) {
     auto next = machine().cold_restart(cut);
     prepare_usb(*next);
-    machine_ = std::move(next);
+    adopt_machine(std::move(next));
 }
 
 void Session::run(u64 cycles) {
@@ -79,6 +83,7 @@ void Session::step_cycle() {
             m.add_breakpoint(address);
     };
     m.clear_breakpoint();
+    m.clear_watchpoint_hit();
     try {
         m.run(1);
     } catch (...) {
@@ -114,7 +119,7 @@ void Session::configure_sd(std::span<const u8> image, bool writable) {
     auto next = machine().cold_restart();
     next->configure_sd(image, writable);
     prepare_usb(*next);
-    machine_ = std::move(next);
+    adopt_machine(std::move(next));
 }
 
 void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
@@ -124,7 +129,7 @@ void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
     auto next = machine().cold_restart();
     next->configure_sparse_sd(std::move(image), writable);
     prepare_usb(*next);
-    machine_ = std::move(next);
+    adopt_machine(std::move(next));
 }
 void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
@@ -133,7 +138,7 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     auto next = machine().cold_restart();
     next->configure_file_sd(std::move(image));
     prepare_usb(*next);
-    machine_ = std::move(next);
+    adopt_machine(std::move(next));
 }
 void Session::edit_sd(std::span<const SdEditRequest> requests,
                       const std::function<bool()>& cancelled) {
@@ -147,7 +152,7 @@ void Session::edit_sd(std::span<const SdEditRequest> requests,
     auto next = machine().cold_restart();
     prepare_usb(*next);
     edit_sd_files(*next->sd_, requests, cancelled);
-    machine_ = std::move(next);
+    adopt_machine(std::move(next));
 }
 std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);
@@ -161,7 +166,7 @@ void Session::load_snapshot(std::span<const u8> bytes) {
     if (sd)
         sd->flush_media();
     auto restored = SnapshotCodec::load_with_card(bytes, baseline_, sd);
-    machine_ = std::move(restored);
+    adopt_machine(std::move(restored));
 }
 
 Session Session::fork() const {
@@ -293,14 +298,14 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
         verify_sh3_write(*writer, machine(), expected, entries);
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
-        machine_ = std::move(writer);
+        adopt_machine(std::move(writer));
         return;
     }
     auto writer = detail::open_live_storage(storage_write_fork());
     detail::import_native_storage(writer, files, directory);
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
-    machine_ = std::move(writer.copy);
+    adopt_machine(std::move(writer.copy));
 }
 namespace {
 detail::NativeStorageTransaction storage_reader(const Machine& source) {
@@ -517,7 +522,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         check_cancelled();
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
-        machine_ = std::move(writer);
+        adopt_machine(std::move(writer));
         return result;
     }
     auto writer = detail::open_live_storage(storage_write_fork(), cancelled);
@@ -541,7 +546,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
-    machine_ = std::move(writer.copy);
+    adopt_machine(std::move(writer.copy));
     return catalog;
 }
 

@@ -22,6 +22,20 @@ Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
 Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
 memory, not a complete debugger-side virtual address translation or MMIO view.
 
+The Memory inspector also provides data breakpoints: enter a virtual address
+and byte count, choose read, write or both, and select Watch range. A matching
+CPU access stops after the current atomic instruction (including its delay
+slot) and logs the instruction address, accessed address, width and value.
+Host inspection and instruction fetches are excluded; DMA and physical-address
+alias matching are not covered. Run resumes after the hit, leaving the watch
+configured. The watchpoint list is live debugger configuration, survives a
+restart or snapshot restore in the same session, and is not embedded in guest
+snapshots or copied into independent forks. The existing linked-runtime
+restriction on independent debugger stops applies to data breakpoints too.
+Headless replay supports `watch-add HEX_ADDRESS LENGTH read|write|access`,
+`watch-list`, `watch-remove INDEX`, `watch-clear` and `watch-resume`; `status`
+reports the most recent hit (or null).
+
 Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
 each, on recognized 2.02 and 2.05 firmware. Both use virtual USB Protocol 7,
 not internal Bfile addresses. The original guest initializes its disconnected

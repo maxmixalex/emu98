@@ -303,6 +303,44 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             out << bp;
         }
         out << "]}\n";
+    } else if (cmd == "watch-add") {
+        std::string mode, extra;
+        if (!(in >> a >> b >> mode) || (in >> extra))
+            throw Fault("watch-add requires HEX_ADDRESS LENGTH read|write|access");
+        const auto length = num(b);
+        if (length > 0xffffffffu)
+            throw Fault("Invalid watchpoint size");
+        const auto access = mode == "read"     ? WatchAccess::read
+                            : mode == "write"  ? WatchAccess::write
+                            : mode == "access" ? WatchAccess::access
+                                               : WatchAccess{};
+        m.add_watchpoint({address(a), u32(length), access});
+    } else if (cmd == "watch-remove") {
+        std::string extra;
+        if (!(in >> a) || (in >> extra))
+            throw Fault("watch-remove requires a zero-based index");
+        const auto index = num(a);
+        if (index >= m.watchpoints().size())
+            throw Fault("Invalid watchpoint index");
+        m.remove_watchpoint(std::size_t(index));
+    } else if (cmd == "watch-clear") {
+        m.clear_watchpoints();
+    } else if (cmd == "watch-resume") {
+        m.clear_watchpoint_hit();
+    } else if (cmd == "watch-list") {
+        out << "{\"watchpoints\":[";
+        bool first = true;
+        for (const auto& point : m.watchpoints()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"address\":" << point.address << ",\"size\":" << point.size << ",\"access\":"
+                << json_string(point.access == WatchAccess::read    ? "read"
+                               : point.access == WatchAccess::write ? "write"
+                                                                    : "access")
+                << '}';
+        }
+        out << "]}\n";
     } else if (cmd == "storage-list") {
         const auto catalog = session.storage_catalog();
         out << "{\"free_bytes\":" << catalog.free_bytes << ",\"entries\":[";
