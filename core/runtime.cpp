@@ -217,19 +217,30 @@ void SessionRuntime::slice() {
             sample_cycles_ = cycles;
         }
     } catch (const std::exception& e) {
-        fault_ = e.what();
-        host_link_.reset();
-        host_port_.clear();
-        host_accelerated_ = false;
-        running_ = false;
-        rate_ = 0;
+        stop_on_fault(e.what());
     } catch (...) {
-        fault_ = "Unknown runtime failure";
-        host_link_.reset();
-        host_port_.clear();
-        host_accelerated_ = false;
-        running_ = false;
-        rate_ = 0;
+        stop_on_fault("Unknown runtime failure");
+    }
+    publish();
+}
+
+void SessionRuntime::stop_on_fault(std::string message) {
+    fault_ = std::move(message);
+    host_link_.reset();
+    host_port_.clear();
+    host_accelerated_ = false;
+    running_ = false;
+    rate_ = 0;
+}
+
+void SessionRuntime::check_paused_host_serial() {
+    try {
+        host_link_->check_connection();
+        return;
+    } catch (const std::exception& e) {
+        stop_on_fault(e.what());
+    } catch (...) {
+        stop_on_fault("Unknown runtime failure");
     }
     publish();
 }
@@ -244,6 +255,10 @@ void SessionRuntime::loop() {
             if (running_)
                 wake_.wait_until(lock, last_slice_ + 2ms,
                                  [this] { return closing_ || !queue_.empty(); });
+            else if (host_link_)
+                // Monitor a paused physical cable without running the guest or
+                // consuming bytes. No periodic wakeups for unconnected sessions.
+                wake_.wait_for(lock, 25ms, [this] { return closing_ || !queue_.empty(); });
             else
                 wake_.wait(lock, [this] { return closing_ || !queue_.empty(); });
             if (!queue_.empty()) {
@@ -262,6 +277,8 @@ void SessionRuntime::loop() {
             --pending_commands_;
         } else if (running_)
             slice();
+        else if (host_link_)
+            check_paused_host_serial();
     }
 }
 SerialRuntimeLink::SerialRuntimeLink(SessionRuntime& left, SessionRuntime& right)

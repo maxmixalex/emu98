@@ -193,6 +193,14 @@ void paced_runtime() {
     constexpr std::array<u8, 8> payload{0xab, 0xcd, 3, 4, 5, 6, 7, 8};
     require(write(pty.fd, payload.data(), payload.size()) == std::ssize(payload),
             "Send paced runtime burst");
+    // Pausing may monitor the port, but must not execute guest cycles or consume
+    // pending input. The exact same burst must arrive after resuming.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const auto paused = runtime.observation();
+    require(paused.physical_serial && !paused.running && paused.fault.empty() &&
+                paused.cpu.cycles == unchanged && !paused.physical_stats.received &&
+                !paused.physical_pending_input,
+            "Paused physical runtime does not execute or consume input");
     runtime.start(400); // Physical cable remains nominal except received-buffer budget.
     for (unsigned i = 0; i < 500; ++i) {
         const auto obs = runtime.observation();
@@ -232,6 +240,36 @@ void paced_runtime() {
                 !runtime.observation().fault.empty(),
             "Peer loss pauses and detaches runtime");
     runtime.call([](Session& session) { session.restart(); });
+
+    Terminal paused_pty;
+    require(paused_pty.fd >= 0 && grantpt(paused_pty.fd) == 0 && unlockpt(paused_pty.fd) == 0,
+            "Open paused runtime PTY");
+    const auto* paused_name = ptsname(paused_pty.fd);
+    require(paused_name != nullptr, "Paused runtime PTY name");
+    runtime.connect_host_serial(paused_name, false);
+    const auto before_loss = runtime.observation().cpu.cycles;
+    close(paused_pty.fd);
+    paused_pty.fd = -1;
+    for (unsigned i = 0; i < 500 && runtime.observation().physical_serial; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    const auto lost = runtime.observation();
+    require(!lost.physical_serial && !lost.running && !lost.fault.empty() &&
+                lost.cpu.cycles == before_loss && lost.physical_port.empty(),
+            "Paused peer loss detaches without executing guest cycles");
+    runtime.call([](Session& session) { session.restart(); });
+
+    Terminal replacement_pty;
+    require(replacement_pty.fd >= 0 && grantpt(replacement_pty.fd) == 0 &&
+                unlockpt(replacement_pty.fd) == 0,
+            "Open replacement runtime PTY");
+    const auto* replacement_name = ptsname(replacement_pty.fd);
+    require(replacement_name != nullptr, "Replacement runtime PTY name");
+    runtime.connect_host_serial(replacement_name, false);
+    require(runtime.observation().physical_serial && runtime.observation().fault.empty(),
+            "Paused runtime reconnects after peer loss");
+    runtime.disconnect_host_serial();
+    require(!runtime.observation().physical_serial && runtime.observation().fault.empty(),
+            "Normal paused detach does not report a fault");
 }
 
 #endif

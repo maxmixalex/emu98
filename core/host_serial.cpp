@@ -282,6 +282,12 @@ u64 HostSerialLink::execution_budget(u64 nominal, bool accelerate) {
         return nominal;
     return budget;
 }
+void HostSerialLink::check_connection() {
+    if (!machine_.serial_attached())
+        throw Fault("Physical serial endpoint was disconnected");
+    // Both backends check port status even when the requested read is empty.
+    (void)port_.read({});
+}
 void HostSerialLink::pump() {
     if (!machine_.serial_attached())
         throw Fault("Physical serial endpoint was disconnected");

@@ -35,6 +35,8 @@ class HostSerialLink {
     HostSerialLink(const HostSerialLink&) = delete;
     HostSerialLink& operator=(const HostSerialLink&) = delete;
     void pump();
+    // Check for port/peer failure without transferring bytes or advancing the guest.
+    void check_connection();
     // A physical peer has its own clock. Only accelerate while there is
     // input already received from that peer; never accelerate a wire wait.
     u64 execution_budget(u64 nominal, bool accelerate);

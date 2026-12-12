@@ -129,6 +129,8 @@ class SessionRuntime {
     void publish();
     void loop();
     void slice();
+    void check_paused_host_serial();
+    void stop_on_fault(std::string message);
     void reset_clock();
 };
 struct SerialLinkObservation {

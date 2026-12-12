@@ -176,7 +176,10 @@ arbitrary firmware combinations remain unverified.
 
 The desktop 3Pin menu also offers Connect physical port. Select a host COM or
 TTY path. Run/Pause controls the attached session; pausing also pauses serial
-pumping, so avoid pausing during a transfer. Reset, snapshots, storage writes
+pumping, so avoid pausing during a transfer. The paused owner polls only port
+status: pending input stays in the OS driver and the guest clock stays stopped.
+A reported unplug or I/O fault detaches the port even while paused, so a new
+port can be connected without resuming the old session. Reset, snapshots, storage writes
 and independent manual execution require detachment. The port is closed on
 window replacement, shutdown or I/O failure. Status shows the actual port and
 transmitted/received/dropped byte counts.
