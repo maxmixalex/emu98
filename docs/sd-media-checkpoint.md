@@ -172,3 +172,19 @@ initialization. It is not part of the production emulator. The original
 ROM was not modified; strict NOR continues to reject the unsupported store.
 The disassembler now identifies PREF, OCBI, OCBP, OCBWB, MOVCA.L and ICBI
 for tracing; these decoder changes do not implement cache execution.
+
+
+### 0.2.1 follow-up: driver context and another 2.09 archive
+
+On the owned 2.05 image the SD selection calls `0x802070c0` from
+`0x8020837a`. Before the first SD command, the table entry at `0xfd801db4`
+and the context pointer at `0xfd801d80` are zero. The initializer at
+`0x8020c6fe`, which would populate that table, was not observed on the
+traced boot/selection path. This does not establish why initialization is
+missing; enabling or suppressing a cache write is not a verified fix.
+
+A separate checksum-valid Graph 95 2.09 archive reached the native MEMORY
+menu after first-start initialization and leaving the diagnostic screen.
+That configuration exposed no SD menu and issued no SD commands. It is not
+a positive SDHC fixture. The previous reconstructed 2.09 test sample and
+this stock archive must not be conflated. Strict NOR remains unchanged.

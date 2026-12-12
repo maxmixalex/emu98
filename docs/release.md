@@ -1,17 +1,22 @@
 # Release procedure
 
-Emu98 0.2.1 is a maintenance release of the SH4A Machine Platform.
-The verified hardware scope is still the owned 4 MiB SH7305 CASIOWIN 2.05
-baseline, not the whole fx-9860 family. See [platform validation](platform-validation.md).
+Emu98 0.2.1 covers the existing SH3/SH4A machine platform and CASIOWIN 02.xx
+compatibility workbench. Qualification is per tested firmware/board/operation,
+not a blanket claim for every calculator or full SH3 parity. GIII, OS 03.xx
+and e98skin v5 are 0.3 work. See [platform validation](platform-validation.md).
 
 ## Gate
 
-1. On the candidate commit, require all nine CI jobs to succeed (three headless
-   operating systems, two Qt builds, native/Python quality, ASan/UBSan and TSan).
+1. On the candidate commit, require all ten required CI jobs to succeed (three headless
+   operating systems, two Qt builds, native/Python quality, ASan/UBSan, TSan
+   and the ROM companion build).
    A queued, cancelled or skipped job is not a pass.
 2. Run the exact-ROM native tests and both LCD replay modes locally, with the
    original ROM SHA-256 unchanged. Do not upload firmware or private snapshots.
-   Record the tested commit, test counts and any known limitations.
+   Include the applicable SH3 USB/storage/SD matrix, SH4A SDHC and high-LBA
+   tests, native BASIC, Graph E, serial and Qt regressions. Record the tested
+   commit, test counts and fixture identities. Strict NOR SD initialization
+   and physical communication remain open; do not silently waive them.
 3. Fast-forward `main` only after its head and the candidate are checked.
    Create the `v0.2.1` tag on the verified commit. The tag triggers the same CI
    matrix; its release job runs only after all required jobs succeed and creates
@@ -41,6 +46,8 @@ python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin
 python3 tests/rom_replay.py --exe build/emu98-cli --rom /path/to/owned-flash.bin --nor-timed
 ```
 
+Use the optional fixture settings in CMakeLists.txt and the SH3/SD checkpoint
+documents to select the other native tests; a skipped opt-in test is not a pass.
 The timed-mode replay expects six matching LCD frames and the explicitly
 unsupported Roadstar workload. For Qt acceptance add `-DEMU98_QT=ON
 -DEMU98_REQUIRE_QT=ON` when Qt is installed. For a local CLI distribution use

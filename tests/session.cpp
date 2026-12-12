@@ -58,6 +58,9 @@ int main() {
         const auto state = m.status_json();
         const auto flash = sha256(m.flash_image());
         const std::array<StorageFile, 1> invalid{{{"TEST.G1L", {1, 2, 3}}}};
+        // A structurally admitted synthetic image has no native USB firmware.
+        // Exercise the bounded cold-read refusal here, not in the TSan runtime test.
+        rejects([&] { first.export_storage("TEST.G1A"); });
         rejects([&] { first.import_storage(invalid); });
         rejects([&] { first.edit_storage(StorageEdit::optimize, {}, [] { return true; }); });
         rejects([&] { first.replace(nullptr); });

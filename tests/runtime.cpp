@@ -222,7 +222,9 @@ void linked_runtimes(const std::vector<u8>& rom) {
 int main() {
     try {
         const auto rom = fixture();
+        std::cerr << "Runtime: watchpoint stop and resume\n";
         watchpoint_runtime();
+        std::cerr << "Runtime: independent owners and execution barriers\n";
         SessionRuntime runtime{Session(std::make_unique<Machine>(rom))};
         SessionRuntime independent{Session(std::make_unique<Machine>(rom))};
         runtime.call([](Session& s) { s.machine().add_breakpoint(0xa0000004); });
@@ -258,6 +260,7 @@ int main() {
                 "Runtime publishes visible display, not disabled controller RAM");
         runtime.call([](Session& s) { s.machine().write(0xb4010000, 1, 0x0f); });
         require(runtime.observation().lcd[0] == 0x81, "Runtime republishes retained pixels");
+        std::cerr << "Runtime: snapshot restore and FIFO publication\n";
         const auto state = runtime.call([](Session& s) { return s.save_snapshot(); });
         runtime.call([](Session& s) { s.run(100); });
         runtime.call([&](Session& s) { s.load_snapshot(state); });
@@ -278,13 +281,18 @@ int main() {
         task.get();
         require(observation.cpu.cycles == cycles && next.get() == cycles + 2,
                 "Nonblocking observation and FIFO commands");
+        std::cerr << "Runtime: command and execution fault recovery\n";
+        // An invalid request exercises the same owner exception/publication path
+        // without booting a disposable guest that has no native USB firmware.
+        // The full synthetic-storage refusal remains in the session test.
         bool refused = false;
         try {
-            runtime.call([](Session& s) { s.export_storage("TEST.G1A"); });
-        } catch (const Fault&) {
-            refused = true;
+            runtime.call([](Session& s) { s.export_storage_batch({}); });
+        } catch (const Fault& error) {
+            refused = std::string_view(error.what()) == "Storage export requires 1..64 files";
         }
-        require(refused && runtime.observation().cpu.cycles == cycles + 2,
+        require(refused && runtime.observation().cpu.cycles == cycles + 2 &&
+                    runtime.call([](Session& s) { return s.machine().cpu.cycles; }) == cycles + 2,
                 "Command error leaves runtime usable");
         runtime.call([](Session& s) { s.machine().cpu.cycles = std::numeric_limits<u64>::max(); });
         runtime.start();

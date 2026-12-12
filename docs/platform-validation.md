@@ -1,4 +1,4 @@
-# Platform validation — 0.2 development
+# Platform validation — 0.2.1 candidate
 
 ## CPU execution boundary
 
@@ -15,8 +15,9 @@ The CPU checkpoint is copied only on the translated path. Untranslated
 execution no longer initializes an unused checkpoint each cycle. Snapshot
 serialization preserves the prior field order, including delay-slot state;
 no new save-state version was introduced by this refactor. SH4A-specific
-exception semantics are intentionally kept in this executor. A future SH3
-executor must implement its own verified architecture-specific behavior.
+exception semantics are intentionally kept in this executor. The later SH3
+profiles have architecture-specific behavior validated separately in
+[the SH3 checkpoint](sh3-parity-checkpoint.md).
 
 `cpu-semantics` links only `tests/cpu.cpp` and `core/cpu.cpp` with the template
 implementation. Its independent flat test port validates arithmetic, flags,
@@ -54,17 +55,28 @@ not a supported return type. ThreadSanitizer runs this test independently of
 ASan/UBSan and repeats it five times. These tests do not establish freedom from
 all races in every frontend or on real hardware.
 
+A 0.2.1 CI timeout exposed a runtime test that performed a full native USB
+cold-read probe on a synthetic ROM with no native driver. Keep that refusal
+and its unchanged-session assertion in the Session test. The runtime test
+now uses a rejected empty export request to exercise the same owner exception
+and publication path, checks the exact exception, and executes a subsequent
+owner command. Phase markers aid failure diagnosis. With GCC 14 TSan locally,
+the old test took 29.86 s; the revised five-repeat run completed in 12.39 s
+(3.15/2.35/2.34/2.23/2.30 s), without changing the 30-second CTest timeout
+or the sanitizer configuration. These are local measurements; candidate CI
+must still pass.
+
 ## Compatibility boundaries
 
 | Area | Verified scope | Not established |
 | --- | --- | --- |
-| Machine | One owned SH7305 4 MiB CASIOWIN 2.05 baseline | Other models, PCB revisions, SH3 and GIII |
+| Machine | SH7305 2.02/2.05; eight tested SH3 boot/OS pairs | Full SH3 parity, other PCB/OS combinations, GIII/OS 03.xx |
 | CPU / MMU | Standalone selected instruction and TLB tests; native regression | Full ISA, DSP, cache and hardware timing |
 | NOR | Deterministic synthetic timed x16 model | Physical chip timing or hardware power-cut outcomes; strict Roadstar workload |
-| USB | Virtual native OS P7 read/write and active-session snapshot | Complete updater, real-device USB driver |
-| SD | Read-only SDSC sector transfer and mid-transfer snapshot | Native FAT mount, writes, DMA |
+| USB | Virtual native P7 read/write and snapshots on SH7305, SH7337, SH7355 | Complete updater, physical ROM acquisition and USB driver interoperability |
+| SD | SH3 GII FAT16/DMA; SH4A 2.05 compatibility-NOR FAT32 read/write up to 32 GiB | Strict-NOR SH4A initialization, physical timing, other board/OS combinations |
 | Storage | Bounded native virtual P7 import/browse/export and file management | General OS ABI, arbitrary guest file formats |
-| Desktop | Synthetic Qt interaction, skin and session tests | Full interactive native-ROM GUI verification on every host |
+| Desktop | 35 built-in skins, synthetic Qt and selected native BASIC/ROM tests | Full interactive native-ROM GUI verification on every host; e98skin v5 deferred |
 | Agent | Local JSON Lines, SDK and deterministic replay | Public network server, stable C ABI or MCP server |
 
 ROM-dependent tests remain local; public CI runs only synthetic fixtures. No
