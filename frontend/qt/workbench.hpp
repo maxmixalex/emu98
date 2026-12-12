@@ -35,6 +35,7 @@ class QWidget;
 namespace emu98::desktop {
 class Screen;
 class StoragePanel;
+class DebugWorkspace;
 std::unique_ptr<Machine> open_image(const QString& path);
 
 class CalculatorWindow final : public QMainWindow {
@@ -87,7 +88,9 @@ class CalculatorWindow final : public QMainWindow {
     void dropEvent(QDropEvent* event) override;
 
   private:
+    friend class DebugWorkspace;
     SessionRuntime runtime_;
+    std::unique_ptr<DebugWorkspace> debug_workspace_;
     std::shared_ptr<SerialRuntimeLink> serial_link_;
     // GUI-thread observer; reciprocal detach runs before either runtime is destroyed.
     CalculatorWindow* serial_peer_ = nullptr;
@@ -174,6 +177,8 @@ class CalculatorWindow final : public QMainWindow {
     QMenu* recent_menu_ = nullptr;
     QComboBox* speed_ = nullptr;
     QDockWidget* registers_dock_ = nullptr;
+    QDockWidget* breakpoints_dock_ = nullptr;
+    QDockWidget* watchpoints_dock_ = nullptr;
     QDockWidget* memory_dock_ = nullptr;
     QDockWidget* log_dock_ = nullptr;
     QDockWidget* disassembly_dock_ = nullptr;

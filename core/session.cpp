@@ -60,6 +60,7 @@ void Session::replace(std::unique_ptr<Machine> machine) {
 
 void Session::adopt_machine(std::unique_ptr<Machine> next) {
     next->watchpoints_ = std::move(machine().watchpoints_);
+    next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     machine_ = std::move(next);
 }
 void Session::restart(std::optional<CutOutcome> cut) {

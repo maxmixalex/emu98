@@ -34,6 +34,8 @@
 #include <QLocale>
 #include <QVariant>
 #include <QTreeWidget>
+#include <QTableWidget>
+#include <QCheckBox>
 #include <QDockWidget>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -728,6 +730,101 @@ void rom_wizard_test() {
     window.close();
 }
 
+void debug_workspace_test(QApplication& app) {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    constexpr std::array<u8, 8> code{0x21, 0x02, 0x62, 0x12, 0xaf, 0xfe, 0, 9};
+    std::ranges::copy(code, rom.begin());
+    CalculatorWindow window(std::make_unique<Machine>(rom), {}, true);
+    window.show();
+    window.test_machine([](Machine& m) {
+        m.cpu.r[0] = 0x12345678;
+        m.cpu.r[1] = 0x88001000;
+        m.cpu.r[15] = 0x88001000;
+        constexpr std::array<u8, 4> bytes{0x80, 0, 0, 0};
+        m.debug_write_array(0x88000000, bytes);
+    });
+    window.refresh();
+    auto* menu = window.findChild<QMenu*>(QStringLiteral("debug-menu"));
+    require(menu && menu->actions().size() >= 15, "Dedicated Debug menu");
+    const auto show_dock = [&](const char* name) {
+        auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
+        require(dock && menu->actions().contains(dock->toggleViewAction()),
+                "Debug menu opens real dock");
+        dock->toggleViewAction()->trigger();
+        dock->raise();
+        app.processEvents();
+        return dock;
+    };
+    const auto wait_for = [&](const auto& predicate) {
+        QEventLoop loop;
+        QTimer poll;
+        poll.setInterval(20);
+        QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+            if (predicate())
+                loop.quit();
+        });
+        poll.start();
+        QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+        if (!predicate())
+            loop.exec();
+        return predicate();
+    };
+    auto* timers = show_dock("debug-timers-dock");
+    auto* timer_table = timers->findChild<QTableWidget*>(QStringLiteral("debug-timer-table"));
+    require(timer_table && wait_for([&] { return timer_table->rowCount() == 9; }),
+            "Real timer values in dock");
+    timers->hide();
+    auto* trace = show_dock("debug-trace-dock");
+    auto* capture = trace->findChild<QCheckBox*>(QStringLiteral("debug-capture-instructions"));
+    auto* trace_text = trace->findChild<QPlainTextEdit*>(QStringLiteral("debug-instruction-trace"));
+    require(capture && trace_text, "Trace controls");
+    capture->setChecked(true);
+    window.advance(2);
+    require(
+        wait_for([&] { return trace_text->toPlainText().contains(QStringLiteral("A0000002")); }),
+        "Execution trace from guest instructions");
+    trace->hide();
+    auto* stack = show_dock("debug-stack-dock");
+    auto* stack_table = stack->findChild<QTableWidget*>(QStringLiteral("debug-stack-table"));
+    require(stack_table && wait_for([&] { return stack_table->rowCount() == 32; }) &&
+                stack_table->item(0, 1)->text() == QStringLiteral("12345678"),
+            "System stack data");
+    stack->hide();
+    auto* add_memory = menu->findChild<QAction*>(QStringLiteral("debug-add-memory"));
+    auto* add_visualizer = menu->findChild<QAction*>(QStringLiteral("debug-add-visualizer"));
+    require(add_memory && add_visualizer, "Additional memory actions");
+    add_memory->trigger();
+    add_memory->trigger();
+    add_visualizer->trigger();
+    app.processEvents();
+    const auto views =
+        window.findChildren<QPlainTextEdit*>(QStringLiteral("debug-extra-memory-view"));
+    auto* image = window.findChild<QLabel*>(QStringLiteral("debug-memory-image"));
+    require(views.size() == 2 && views[0]->toPlainText().contains(QStringLiteral("80 00 00 00")),
+            "Independent memory views");
+    require(image && !image->pixmap().isNull() &&
+                image->pixmap().toImage().pixel(0, 0) == qRgb(0, 0, 0) &&
+                image->pixmap().toImage().pixel(2, 0) == qRgb(255, 255, 255),
+            "Memory visualizer uses actual RAM bits");
+    for (auto* dock : window.findChildren<QDockWidget*>())
+        if (dock->objectName().startsWith(QStringLiteral("debug-extra-memory-")))
+            dock->close();
+    auto* tester = show_dock("debug-autotester-dock");
+    auto* script = tester->findChild<QPlainTextEdit*>(QStringLiteral("debug-test-script"));
+    auto* run = tester->findChild<QPushButton*>(QStringLiteral("debug-run-test"));
+    auto* result = tester->findChild<QLabel*>(QStringLiteral("debug-test-result"));
+    require(script && run && result, "Autotester controls");
+    const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
+    script->setPlainText(
+        QStringLiteral("run 8\nassert-reg R2 12345678\nassert-mem 88001000 12345678\n"));
+    run->click();
+    require(wait_for([&] { return run->isEnabled(); }) && result->text().contains(ui("Passed")) &&
+                window.test_machine([](Machine& m) { return m.status_json(); }) == before,
+            "GUI isolated autotester passes without modifying session");
+    window.close();
+    app.processEvents();
+}
 int self_test(QApplication& app, const QString& private_rom = {}) {
     for (const int size : {16, 32, 64, 128})
         require(app.windowIcon().availableSizes().contains(QSize(size, size)),
@@ -735,6 +832,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
         preference_test();
+        debug_workspace_test(app);
         auto_skin_test();
         language_test(app);
         serial_window_test(app);

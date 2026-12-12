@@ -69,9 +69,82 @@ void data_watchpoints() {
     require(session.machine().watchpoints().size() == 1, "Cold restart retains watchpoint");
     session.machine().clear_watchpoints();
 }
+void debugger_tools() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    // mov.l r0,@r1; mov.l @r1,r2; bra to self; mov.b r0,@r1 (delay slot).
+    constexpr std::array<u8, 8> code{0x21, 0x02, 0x62, 0x12, 0xaf, 0xfe, 0x21, 0x00};
+    std::ranges::copy(code, rom.begin());
+    Session session(std::make_unique<Machine>(rom));
+    auto& m = session.machine();
+    constexpr u32 ram = 0x88001000;
+    constexpr std::array<u8, 6> data{0x12, 0x34, 0x12, 0x34, 0x12, 0x34};
+    m.debug_write_array(ram, data);
+    require(debug_read_array(m, ram, data.size()) == std::vector<u8>(data.begin(), data.end()),
+            "Debug RAM edit big-endian bytes");
+    const auto before = session.save_snapshot();
+    rejects([&] { m.debug_write_array(0xa0000000, data); });
+    rejects([&] { m.debug_write_array(0xa44b0000, data); });
+    rejects([&] { m.debug_write_array(0x8807ffff, data); });
+    require(session.save_snapshot() == before, "RAM edit refusal is atomic");
+    require(debug_search_array(m, ram, 6, std::span(data).first(2)) ==
+                std::vector<u32>{ram, ram + 2, ram + 4},
+            "Find overlapping raw memory matches");
+    rejects([&] { (void)debug_read_array(m, 0xffffffff, 2); });
+    m.cpu.r[15] = ram;
+    const auto stack = debug_stack(m, 1);
+    require(stack.size() == 1 && stack[0].address == ram && stack[0].value == 0x12341234,
+            "Stack reads real SP, big-endian word");
+    m.cpu.r[15] = 0xa44b0000;
+    require(debug_stack(m).empty(), "Stack inspection never reads MMIO");
+    const auto before_inspection = session.save_snapshot();
+    const auto hw = m.inspect_hardware();
+    require(hw.timers.size() == 9 && hw.timers[0].name == "TMU0" && hw.timers[6].name == "ETMU3" &&
+                session.save_snapshot() == before_inspection,
+            "Hardware inspection observational");
+    m.cpu.r[0] = 0x12345678;
+    m.cpu.r[1] = ram;
+    const auto before_test = session.save_snapshot();
+    const auto result =
+        run_debug_test(session, "run 2\nassert-reg R2 12345678\nassert-mem 88001000 12345678\n");
+    require(result.passed && result.assertions == 2 && session.save_snapshot() == before_test,
+            "Autotester runs real guest instructions on isolated state");
+    require(!run_debug_test(session, "assert-reg R0 0").passed,
+            "Autotester reports assertion failure");
+    require(!run_debug_test(session, "run 200000001").passed, "Autotester bounds guest work");
+    require(run_debug_test(session, "run 1", [] { return true; }).cancelled,
+            "Autotester cancellation");
+    m.configure_trace(true, true);
+    // CPU writes and reads a real timer register; host reads are excluded.
+    m.cpu.r[1] = 0xa449000c;
+    m.cpu.r[0] = 0x1234;
+    m.run(3);
+    const auto trace = m.inspect_trace();
+    require(trace.instructions.size() == 4 && trace.instructions.back().pc == 0xa0000006,
+            "Trace includes actual delay-slot fetch");
+    require(trace.ports.size() == 3 && trace.ports[0].address == 0xa449000c &&
+                trace.ports[0].write && trace.ports[1].pc == 0xa0000002 && !trace.ports[1].write &&
+                trace.ports.back().pc == 0xa0000006 && trace.ports.back().width == 1,
+            "Port trace includes actual MMIO accesses and instruction PCs");
+    (void)m.read(0xa449000c, 4);
+    require(m.inspect_trace().ports.size() == trace.ports.size(), "Host MMIO reads not traced");
+    m.cpu.r[1] = ram;
+    m.run(5000);
+    require(m.inspect_trace().instructions.size() == 4096 &&
+                m.inspect_trace().instructions_dropped > 0,
+            "Trace storage bounded");
+    const auto saved = session.save_snapshot();
+    require(session.fork().machine().inspect_trace().instructions.empty(),
+            "Trace excluded from guest snapshots");
+    session.load_snapshot(saved);
+    require(session.machine().inspect_trace().instructions.empty() &&
+                session.machine().inspect_trace().instructions_enabled,
+            "Restore retains trace options but discards old execution history");
+}
 } // namespace
 int main() {
     try {
+        debugger_tools();
         std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};

@@ -1,0 +1,72 @@
+#pragma once
+#include "emu98/types.hpp"
+#include "emu98/cpu_state.hpp"
+
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace emu98 {
+class Machine;
+class Session;
+
+// Debugger observations are owned copies, never reads of device FIFOs or IRQ flags.
+struct TimerInspection {
+    std::string name;
+    u32 reload, counter, control;
+    u64 divisor, deadline;
+    bool enabled, configured;
+};
+struct PortInspection {
+    u32 address, value;
+};
+struct HardwareInspection {
+    std::vector<TimerInspection> timers;
+    std::vector<PortInspection> latched_ports;
+    std::vector<std::pair<u32, u64>> unknown_ports;
+    std::vector<std::pair<u32, u32>> pending_interrupts;
+    u32 rtc_control1, rtc_control2;
+    u64 rtc_deadline;
+    bool mmu_enabled, adc_pending, usb_attached, usb_ready, serial_attached;
+    u32 serial_baud;
+    u64 serial_incoming, serial_outgoing, lcd_writes;
+};
+struct InstructionTrace {
+    u64 cycle;
+    u32 pc;
+    u16 opcode;
+};
+struct PortTrace {
+    u64 cycle;
+    u32 pc, address, value;
+    unsigned width;
+    bool write;
+};
+struct DebugTrace {
+    bool instructions_enabled = false, ports_enabled = false;
+    u64 instructions_dropped = 0, ports_dropped = 0;
+    std::vector<InstructionTrace> instructions;
+    std::vector<PortTrace> ports;
+};
+
+// Raw mapped array memory only; no translation or MMIO side effects.
+std::vector<u8> debug_read_array(const Machine& machine, u32 address, std::size_t count);
+std::vector<u32> debug_search_array(const Machine& machine, u32 address, std::size_t count,
+                                    std::span<const u8> pattern, std::size_t limit = 256);
+struct StackWord {
+    u32 address, value;
+};
+std::vector<StackWord> debug_stack(const Machine& machine, unsigned words = 32);
+// A bounded script runs on an isolated fork, never changes the source session.
+// Commands: run <cycles>, tap/down/up <key>, assert-reg <name> <hex>,
+// assert-mem <address> <hex bytes>, assert-lcd <sha256>.
+struct DebugTestResult {
+    bool passed = false, cancelled = false;
+    unsigned commands = 0, assertions = 0, line = 0;
+    std::string message;
+};
+DebugTestResult run_debug_test(const Session& session, std::string_view script,
+                               const std::function<bool()>& cancelled = {});
+} // namespace emu98

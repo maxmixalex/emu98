@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "debug_workspace.hpp"
 #include "storage_dialog.hpp"
 #include "skin.hpp"
 #include "faceplate.hpp"
@@ -265,6 +266,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     build_calculator();
     build_actions();
     build_docks();
+    debug_workspace_ = std::make_unique<DebugWorkspace>(*this);
     update_identity();
     if (!test_mode_ && QFileInfo(source_).isFile())
         remember_path(source_);
@@ -295,6 +297,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
 CalculatorWindow::~CalculatorWindow() {
     gif_timer_.stop();
     timer_.stop();
+    debug_workspace_.reset();
     detach_serial(false);
     qApp->removeEventFilter(this);
     QObject::disconnect(focus_connection_);
@@ -851,6 +854,8 @@ void CalculatorWindow::build_actions() {
         for (auto* dock :
              {registers_dock_, memory_dock_, log_dock_, disassembly_dock_, storage_dock_})
             dock->hide();
+        if (debug_workspace_)
+            debug_workspace_->hide_all();
         resize(420, 760);
     });
     action(view, "Developer workspace", [this] { developer_layout(); });
@@ -898,6 +903,7 @@ void CalculatorWindow::build_actions() {
     serial_disconnect_action_->setObjectName(QStringLiteral("serial-disconnect"));
 
     auto* help = menu("&Help");
+    help->setObjectName(QStringLiteral("help-menu"));
     icon(action(help, "About Emu98", [this] { show_about(this); }),
          QStyle::SP_MessageBoxInformation)
         ->setObjectName(QStringLiteral("about-emu98"));
@@ -936,28 +942,32 @@ void CalculatorWindow::build_docks() {
     edit_reg->setObjectName(QStringLiteral("debug-edit-register"));
     reg_layout->addWidget(edit_reg);
     connect(edit_reg, &QPushButton::clicked, this, [this] { debug_edit_register(); });
+    breakpoints_dock_ = caption(new QDockWidget(this), "Breakpoints");
+    breakpoints_dock_->setObjectName(QStringLiteral("breakpoints-dock"));
+    auto* break_page = new QWidget(breakpoints_dock_);
+    auto* break_layout = new QVBoxLayout(break_page);
     auto* break_row = new QHBoxLayout;
-    breakpoint_address_ = new QLineEdit(reg_page);
+    breakpoint_address_ = new QLineEdit(break_page);
     breakpoint_address_->setObjectName(QStringLiteral("breakpoint-address"));
     placeholder(breakpoint_address_, "Hex address");
-    auto* set = caption(new QPushButton(reg_page), "Add");
+    auto* set = caption(new QPushButton(break_page), "Add");
     hint(set, "Add instruction breakpoint");
     set->setObjectName(QStringLiteral("breakpoint-set"));
-    auto* clear = caption(new QPushButton(reg_page), "Clear all");
+    auto* clear = caption(new QPushButton(break_page), "Clear all");
     clear->setObjectName(QStringLiteral("breakpoint-clear"));
     break_row->addWidget(breakpoint_address_);
     break_row->addWidget(set);
     break_row->addWidget(clear);
-    reg_layout->addLayout(break_row);
+    break_layout->addLayout(break_row);
     auto* list_row = new QHBoxLayout;
-    breakpoint_list_ = new QComboBox(reg_page);
+    breakpoint_list_ = new QComboBox(break_page);
     breakpoint_list_->setObjectName(QStringLiteral("breakpoint-list"));
     hint(breakpoint_list_, "Instruction breakpoints");
-    auto* remove = caption(new QPushButton(reg_page), "Remove");
+    auto* remove = caption(new QPushButton(break_page), "Remove");
     remove->setObjectName(QStringLiteral("breakpoint-remove"));
     list_row->addWidget(breakpoint_list_, 1);
     list_row->addWidget(remove);
-    reg_layout->addLayout(list_row);
+    break_layout->addLayout(list_row);
     connect(remove, &QPushButton::clicked, this, [this] {
         if (observation().loaded && breakpoint_list_->currentIndex() >= 0) {
             const auto address = breakpoint_list_->currentData().toUInt();
@@ -973,6 +983,10 @@ void CalculatorWindow::build_docks() {
             refresh();
         }
     });
+    break_layout->addStretch();
+    breakpoints_dock_->setWidget(break_page);
+    addDockWidget(Qt::RightDockWidgetArea, breakpoints_dock_);
+    breakpoints_dock_->hide();
     registers_dock_->setWidget(reg_page);
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
 
@@ -1010,18 +1024,41 @@ void CalculatorWindow::build_docks() {
     watch_row->addWidget(watch_mode_, 1);
     watch_row->addWidget(watch_add);
     mem_layout->addLayout(watch_row);
+    watchpoints_dock_ = caption(new QDockWidget(this), "Watchpoints");
+    watchpoints_dock_->setObjectName(QStringLiteral("watchpoints-dock"));
+    auto* watch_page = new QWidget(watchpoints_dock_);
+    auto* watch_layout = new QVBoxLayout(watch_page);
+    auto* watch_input = new QHBoxLayout;
+    auto* watch_address = new QLineEdit(QStringLiteral("88000000"), watch_page);
+    auto* watch_count = new QSpinBox(watch_page);
+    watch_count->setRange(1, 4096);
+    auto* watch_access = new QComboBox(watch_page);
+    watch_access->addItem(QStringLiteral("R"), int(WatchAccess::read));
+    watch_access->addItem(QStringLiteral("W"), int(WatchAccess::write));
+    watch_access->addItem(QStringLiteral("RW"), int(WatchAccess::access));
+    watch_access->setCurrentIndex(2);
+    auto* watch_insert = caption(new QPushButton(watch_page), "Add");
+    watch_input->addWidget(watch_address, 1);
+    watch_input->addWidget(watch_count);
+    watch_input->addWidget(watch_access);
+    watch_input->addWidget(watch_insert);
+    watch_layout->addLayout(watch_input);
     auto* watches = new QHBoxLayout;
-    watch_list_ = new QComboBox(mem_page);
+    watch_list_ = new QComboBox(watch_page);
     watch_list_->setObjectName(QStringLiteral("watch-list"));
     hint(watch_list_, "Data watchpoints");
-    auto* watch_remove = caption(new QPushButton(mem_page), "Remove");
+    auto* watch_remove = caption(new QPushButton(watch_page), "Remove");
     watch_remove->setObjectName(QStringLiteral("watch-remove"));
-    auto* watch_clear = caption(new QPushButton(mem_page), "Clear all");
+    auto* watch_clear = caption(new QPushButton(watch_page), "Clear all");
     watch_clear->setObjectName(QStringLiteral("watch-clear"));
     watches->addWidget(watch_list_, 1);
     watches->addWidget(watch_remove);
     watches->addWidget(watch_clear);
-    mem_layout->addLayout(watches);
+    watch_layout->addLayout(watches);
+    watch_layout->addStretch();
+    watchpoints_dock_->setWidget(watch_page);
+    addDockWidget(Qt::RightDockWidgetArea, watchpoints_dock_);
+    watchpoints_dock_->hide();
     const auto can_edit_watch = [this] {
         return observation().loaded && !serial_connected() && !storage_dialog_active_ &&
                !import_future_;
@@ -1039,6 +1076,21 @@ void CalculatorWindow::build_docks() {
             report_error(QString::fromUtf8(error.what()));
         }
     });
+    connect(watch_insert, &QPushButton::clicked, this,
+            [this, can_edit_watch, watch_address, watch_count, watch_access] {
+                if (!can_edit_watch())
+                    return;
+                try {
+                    const Watchpoint point{parse_address(watch_address->text()),
+                                           u32(watch_count->value()),
+                                           WatchAccess(watch_access->currentData().toInt())};
+                    runtime_.call(
+                        [point](Session& session) { session.machine().add_watchpoint(point); });
+                    refresh();
+                } catch (const std::exception& error) {
+                    report_error(QString::fromUtf8(error.what()));
+                }
+            });
     connect(watch_remove, &QPushButton::clicked, this, [this, can_edit_watch] {
         if (!can_edit_watch() || watch_list_->currentIndex() < 0)
             return;
@@ -1267,6 +1319,10 @@ void CalculatorWindow::update_actions() {
     update_gif_action();
     speed_->setEnabled(loaded && !linked);
     registers_dock_->widget()->setEnabled(loaded && !linked);
+    breakpoints_dock_->widget()->setEnabled(loaded && !linked);
+    watchpoints_dock_->widget()->setEnabled(loaded && !linked);
+    if (debug_workspace_)
+        debug_workspace_->update_available();
     memory_dock_->widget()->setEnabled(loaded);
     disassembly_dock_->widget()->setEnabled(loaded);
     pages_->setCurrentIndex(loaded ? 1 : 0);
@@ -1962,6 +2018,8 @@ void CalculatorWindow::retranslate() {
         if (auto* item = findChild<QAction*>(QStringLiteral("language-") + code))
             item->setChecked(code == active_language());
     }
+    if (debug_workspace_)
+        debug_workspace_->retranslate();
     if (storage_panel_)
         storage_panel_->retranslate();
     if (!storage_dialog_active_ && !import_future_) {
@@ -2911,6 +2969,10 @@ void CalculatorWindow::set_busy(bool busy) {
     for (auto* toolbar : findChildren<QToolBar*>())
         toolbar->setEnabled(!busy);
     for (auto* dock : {registers_dock_, memory_dock_, disassembly_dock_, log_dock_, lcd_dock_})
+        dock->setEnabled(!busy);
+    if (debug_workspace_)
+        debug_workspace_->set_busy(busy);
+    for (auto* dock : {breakpoints_dock_, watchpoints_dock_})
         dock->setEnabled(!busy);
     if (storage_panel_)
         storage_panel_->set_available(!busy || storage_dialog_active_);

@@ -1,0 +1,743 @@
+#include "debug_workspace.hpp"
+#include "workbench.hpp"
+#include "localization.hpp"
+#include "emu98/disassembly.hpp"
+
+#include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QHeaderView>
+#include <QHBoxLayout>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <chrono>
+#include <limits>
+#include <sstream>
+
+namespace emu98::desktop {
+namespace {
+QString hx(u32 value, int width = 8) {
+    return QStringLiteral("%1").arg(qulonglong(value), width, 16, QLatin1Char('0')).toUpper();
+}
+QString dec(u64 value) {
+    return QString::number(qulonglong(value));
+}
+u32 address_of(QString value) {
+    value = value.trimmed();
+    if (value.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive))
+        value.remove(0, 2);
+    bool ok = false;
+    const auto result = value.toULongLong(&ok, 16);
+    if (!ok || result > 0xffffffffu || value.startsWith(QLatin1Char('+')) ||
+        value.startsWith(QLatin1Char('-')))
+        throw Fault("Enter a 32-bit hexadecimal address");
+    return u32(result);
+}
+std::vector<u8> parse_bytes(QString value) {
+    value.remove(QLatin1Char(' '));
+    if (value.isEmpty() || value.size() % 2 || value.size() > 8192)
+        throw Fault("Enter 1..4096 hexadecimal bytes");
+    std::vector<u8> bytes;
+    for (qsizetype i = 0; i < value.size(); i += 2) {
+        bool ok = false;
+        const auto byte = value.mid(i, 2).toUInt(&ok, 16);
+        if (!ok || byte > 255 || value.at(i) == QLatin1Char('+') || value.at(i) == QLatin1Char('-'))
+            throw Fault("Invalid hexadecimal bytes");
+        bytes.push_back(u8(byte));
+    }
+    return bytes;
+}
+QVBoxLayout* page(QDockWidget* dock) {
+    auto* body = new QWidget(dock);
+    dock->setWidget(body);
+    auto* layout = new QVBoxLayout(body);
+    layout->setContentsMargins(8, 8, 8, 8);
+    return layout;
+}
+QPushButton* button(QBoxLayout* layout, const char* label, const char* name = nullptr) {
+    auto* result = caption(new QPushButton, label);
+    if (name)
+        result->setObjectName(QString::fromLatin1(name));
+    layout->addWidget(result);
+    return result;
+}
+QLabel* label(QBoxLayout* layout, const char* text = nullptr) {
+    auto* result = new QLabel;
+    if (text)
+        caption(result, text);
+    result->setWordWrap(true);
+    result->setTextFormat(Qt::PlainText);
+    layout->addWidget(result);
+    return result;
+}
+QPlainTextEdit* text_view(QBoxLayout* layout, const char* name) {
+    auto* result = new QPlainTextEdit;
+    result->setReadOnly(true);
+    result->setObjectName(QString::fromLatin1(name));
+    result->setLineWrapMode(QPlainTextEdit::NoWrap);
+    result->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    layout->addWidget(result, 1);
+    return result;
+}
+QTableWidget* table(QBoxLayout* layout, const char* name, const QStringList& columns) {
+    auto* result = new QTableWidget(0, int(columns.size()));
+    result->setObjectName(QString::fromLatin1(name));
+    result->setHorizontalHeaderLabels(columns);
+    result->verticalHeader()->hide();
+    result->verticalHeader()->setDefaultSectionSize(22);
+    result->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    result->horizontalHeader()->setStretchLastSection(true);
+    result->setAlternatingRowColors(true);
+    result->setSelectionBehavior(QAbstractItemView::SelectRows);
+    result->setSelectionMode(QAbstractItemView::SingleSelection);
+    result->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layout->addWidget(result, 1);
+    return result;
+}
+void set_row(QTableWidget* grid, int row, const QStringList& values) {
+    for (int col = 0; col < values.size(); ++col) {
+        auto* item = grid->item(row, col);
+        if (!item) {
+            item = new QTableWidgetItem;
+            grid->setItem(row, col, item);
+        }
+        if (item->text() != values[col])
+            item->setText(values[col]);
+    }
+}
+QString dump(u32 address, std::span<const u8> bytes) {
+    QString text;
+    for (std::size_t i = 0; i < bytes.size(); i += 16) {
+        QString ascii;
+        text += hx(address + u32(i)) + QStringLiteral("  ");
+        for (std::size_t j = 0; j < 16; ++j) {
+            if (i + j >= bytes.size()) {
+                text += QStringLiteral("   ");
+                continue;
+            }
+            const auto value = bytes[i + j];
+            text += hx(value, 2) + QLatin1Char(' ');
+            ascii += value >= 32 && value < 127 ? QLatin1Char(char(value)) : QLatin1Char('.');
+        }
+        text += QLatin1Char(' ') + ascii + QLatin1Char('\n');
+    }
+    return text;
+}
+void update_text(QPlainTextEdit* view, const QString& text) {
+    if (view->toPlainText() != text)
+        view->setPlainText(text);
+}
+} // namespace
+
+QDockWidget* DebugWorkspace::dock(const char* title, const char* name) {
+    auto* result = caption(new QDockWidget(&window_), title);
+    result->setObjectName(QString::fromLatin1(name));
+    window_.addDockWidget(Qt::RightDockWidgetArea, result);
+    result->hide();
+    docks_.push_back(result);
+    menu_->addAction(result->toggleViewAction());
+    return result;
+}
+DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
+    menu_ = caption(new QMenu(&window_), "&Debug");
+    menu_->setObjectName(QStringLiteral("debug-menu"));
+    const auto* help = window_.findChild<QMenu*>(QStringLiteral("help-menu"));
+    window_.menuBar()->insertMenu(help ? help->menuAction() : nullptr, menu_);
+    control_ = dock("Debug control", "debug-control-dock");
+    auto* controls = page(control_);
+    control_state_ = label(controls);
+    auto* row = new QHBoxLayout;
+    controls->addLayout(row);
+    for (auto* action : {window_.run_action_, window_.step_action_, window_.reset_action_}) {
+        auto* item = new QToolButton;
+        item->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        item->setDefaultAction(action);
+        row->addWidget(item);
+    }
+    auto* over = button(row, "Step over");
+    auto* out = button(row, "Step out");
+    QObject::connect(over, &QPushButton::clicked, &window_, [this] { window_.debug_step_over(); });
+    QObject::connect(out, &QPushButton::clicked, &window_, [this] { window_.debug_step_out(); });
+    auto* target_row = new QHBoxLayout;
+    controls->addLayout(target_row);
+    auto* target = new QLineEdit(QStringLiteral("A0000000"));
+    target_row->addWidget(target, 1);
+    auto* run = button(target_row, "Run to address");
+    auto* zero = button(target_row, "Zero cycle counter");
+    QObject::connect(run, &QPushButton::clicked, &window_, [this, target] {
+        if (!available())
+            return;
+        try {
+            window_.debug_run_to(address_of(target->text()));
+        } catch (const std::exception& error) {
+            window_.report_error(QString::fromUtf8(error.what()));
+        }
+    });
+    QObject::connect(zero, &QPushButton::clicked, &window_, [this] {
+        cycle_origin_ = window_.observation().cpu.cycles;
+        refresh();
+    });
+    controls->addStretch();
+    for (auto* existing :
+         {window_.registers_dock_, window_.disassembly_dock_, window_.memory_dock_})
+        menu_->addAction(existing->toggleViewAction());
+    timers_ = dock("Timers", "debug-timers-dock");
+    auto* timers_layout = page(timers_);
+    rtc_ = label(timers_layout);
+    timer_table_ = table(timers_layout, "debug-timer-table",
+                         {ui("Timer"), ui("Enabled"), ui("Counter"), ui("Reload"), ui("Control"),
+                          ui("Divisor"), ui("Deadline")});
+    menu_->addAction(window_.breakpoints_dock_->toggleViewAction());
+    menu_->addAction(window_.watchpoints_dock_->toggleViewAction());
+    ports_ = dock("Port monitor", "debug-ports-dock");
+    auto* port_layout = page(ports_);
+    auto* tabs = new QTabWidget;
+    port_layout->addWidget(tabs, 1);
+    auto* cached = new QWidget;
+    auto* cached_layout = new QVBoxLayout(cached);
+    port_table_ = table(cached_layout, "debug-port-table", {ui("Address"), ui("Latched value")});
+    tabs->addTab(cached, ui("Latched registers"));
+    auto* port_trace = new QWidget;
+    auto* trace_layout = new QVBoxLayout(port_trace);
+    auto* port_controls = new QHBoxLayout;
+    trace_layout->addLayout(port_controls);
+    capture_ports_ = caption(new QCheckBox, "Capture MMIO accesses");
+    capture_ports_->setObjectName(QStringLiteral("debug-capture-ports"));
+    port_controls->addWidget(capture_ports_);
+    auto* clear_ports = button(port_controls, "Clear trace");
+    port_state_ = label(trace_layout);
+    port_log_ = text_view(trace_layout, "debug-port-trace");
+    tabs->addTab(port_trace, ui("Access trace"));
+    QObject::connect(capture_ports_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
+    QObject::connect(clear_ports, &QPushButton::clicked, &window_, [this] {
+        if (available())
+            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
+        refresh();
+    });
+    symbols_ = dock("Symbol watches", "debug-symbols-dock");
+    auto* symbol_layout = page(symbols_);
+    auto* symbol_row = new QHBoxLayout;
+    symbol_layout->addLayout(symbol_row);
+    auto* symbol_name = placeholder(new QLineEdit, "Name");
+    auto* symbol_address = placeholder(new QLineEdit, "Hex address");
+    auto* symbol_width = new QComboBox;
+    for (unsigned width : {1u, 2u, 4u})
+        symbol_width->addItem(dec(width), width);
+    symbol_width->setCurrentIndex(2);
+    symbol_row->addWidget(symbol_name, 1);
+    symbol_row->addWidget(symbol_address, 1);
+    symbol_row->addWidget(symbol_width);
+    auto* add_symbol = button(symbol_row, "Add");
+    auto* remove_symbol = button(symbol_row, "Remove");
+    symbol_table_ = table(symbol_layout, "debug-symbol-table",
+                          {ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
+    QObject::connect(add_symbol, &QPushButton::clicked, &window_,
+                     [this, symbol_name, symbol_address, symbol_width] {
+                         try {
+                             const auto name = symbol_name->text().trimmed();
+                             if (name.isEmpty() || name.size() > 128 || symbol_list_.size() >= 256)
+                                 throw Fault("Invalid symbol or symbol limit reached");
+                             symbol_list_.push_back({name.toStdString(),
+                                                     address_of(symbol_address->text()),
+                                                     symbol_width->currentData().toUInt()});
+                             refresh();
+                         } catch (const std::exception& error) {
+                             window_.report_error(QString::fromUtf8(error.what()));
+                         }
+                     });
+    QObject::connect(remove_symbol, &QPushButton::clicked, &window_, [this] {
+        const auto index = symbol_table_->currentRow();
+        if (index >= 0 && std::size_t(index) < symbol_list_.size())
+            symbol_list_.erase(symbol_list_.begin() + index);
+        refresh();
+    });
+    QObject::connect(symbol_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int index, int) {
+                         if (index >= 0 && std::size_t(index) < symbol_list_.size())
+                             add_memory(false, symbol_list_[std::size_t(index)].address);
+                     });
+    stack_ = dock("System stack", "debug-stack-dock");
+    auto* stack_layout = page(stack_);
+    stack_state_ = label(stack_layout);
+    stack_table_ = table(stack_layout, "debug-stack-table", {ui("Address"), ui("Value")});
+    QObject::connect(stack_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int index, int) {
+                         if (const auto* item = stack_table_->item(index, 0))
+                             add_memory(false, address_of(item->text()));
+                     });
+    trace_ = dock("Execution trace", "debug-trace-dock");
+    auto* execution_layout = page(trace_);
+    auto* trace_row = new QHBoxLayout;
+    execution_layout->addLayout(trace_row);
+    capture_instructions_ = caption(new QCheckBox, "Capture instructions");
+    capture_instructions_->setObjectName(QStringLiteral("debug-capture-instructions"));
+    trace_row->addWidget(capture_instructions_);
+    auto* clear_trace = button(trace_row, "Clear trace");
+    trace_state_ = label(execution_layout);
+    instruction_log_ = text_view(execution_layout, "debug-instruction-trace");
+    QObject::connect(capture_instructions_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
+    QObject::connect(clear_trace, &QPushButton::clicked, &window_, [this] {
+        if (available())
+            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
+        refresh();
+    });
+    misc_ = dock("Hardware state", "debug-hardware-dock");
+    auto* misc_layout = page(misc_);
+    misc_state_ = label(misc_layout);
+    misc_layout->addStretch();
+    menu_->addAction(window_.log_dock_->toggleViewAction());
+    tester_ = dock("Autotester", "debug-autotester-dock");
+    auto* test_layout = page(tester_);
+    label(test_layout, "Tests run on an isolated copy of the current session.");
+    script_ = text_view(test_layout, "debug-test-script");
+    script_->setReadOnly(false);
+    script_->setPlaceholderText(
+        QStringLiteral("# run <cycles>\n# tap/down/up <key>\n# assert-reg PC A0000000\n# "
+                       "assert-mem 88000000 1234\n# assert-lcd <sha256>"));
+    auto* test_row = new QHBoxLayout;
+    test_layout->addLayout(test_row);
+    auto* open_test = button(test_row, "Open test…");
+    run_test_ = button(test_row, "Run test", "debug-run-test");
+    cancel_test_ = button(test_row, "Cancel", "debug-cancel-test");
+    cancel_test_->setEnabled(false);
+    test_result_ = label(test_layout);
+    test_result_->setObjectName(QStringLiteral("debug-test-result"));
+    QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
+        const auto path = QFileDialog::getOpenFileName(&window_, ui("Open test…"));
+        if (path.isEmpty())
+            return;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > 65536) {
+            window_.report_error(ui("Test file exceeds limit or cannot be read."));
+            return;
+        }
+        script_->setPlainText(QString::fromUtf8(file.readAll()));
+    });
+    QObject::connect(run_test_, &QPushButton::clicked, &window_, [this] { run_test(); });
+    QObject::connect(cancel_test_, &QPushButton::clicked, &window_, [this] {
+        if (cancelled_)
+            cancelled_->store(true);
+    });
+    menu_->addSeparator();
+    auto* memory = caption(menu_->addAction(QString{}), "Add memory view");
+    memory->setObjectName(QStringLiteral("debug-add-memory"));
+    auto* visual = caption(menu_->addAction(QString{}), "Add memory visualizer");
+    visual->setObjectName(QStringLiteral("debug-add-visualizer"));
+    QObject::connect(memory, &QAction::triggered, &window_, [this] { add_memory(false); });
+    QObject::connect(visual, &QAction::triggered, &window_, [this] { add_memory(true); });
+    QObject::connect(&timer_, &QTimer::timeout, &window_, [this] { refresh(); });
+    timer_.start(250);
+    update_available();
+}
+DebugWorkspace::~DebugWorkspace() {
+    timer_.stop();
+    if (cancelled_)
+        cancelled_->store(true);
+    if (test_)
+        test_->wait();
+}
+bool DebugWorkspace::available() const {
+    return !busy_ && !window_.storage_dialog_active_ && !window_.import_future_ &&
+           window_.observation().loaded;
+}
+void DebugWorkspace::update_available() {
+    const auto ready = available();
+    for (auto* panel : docks_)
+        panel->widget()->setEnabled(ready);
+    for (const auto& panel : extra_)
+        if (panel)
+            panel->setEnabled(ready);
+    run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
+    cancel_test_->setEnabled(test_.has_value());
+    capture_instructions_->setEnabled(ready && !window_.serial_connected());
+    capture_ports_->setEnabled(ready && !window_.serial_connected());
+}
+void DebugWorkspace::set_busy(bool busy) {
+    busy_ = busy;
+    update_available();
+}
+void DebugWorkspace::hide_all() {
+    for (auto* panel : docks_)
+        panel->hide();
+    window_.breakpoints_dock_->hide();
+    window_.watchpoints_dock_->hide();
+    for (const auto& panel : extra_)
+        if (panel)
+            panel->hide();
+}
+void DebugWorkspace::retranslate() {
+    timer_table_->setHorizontalHeaderLabels({ui("Timer"), ui("Enabled"), ui("Counter"),
+                                             ui("Reload"), ui("Control"), ui("Divisor"),
+                                             ui("Deadline")});
+    port_table_->setHorizontalHeaderLabels({ui("Address"), ui("Latched value")});
+    stack_table_->setHorizontalHeaderLabels({ui("Address"), ui("Value")});
+    symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
+    refresh();
+}
+void DebugWorkspace::set_trace() {
+    if (!available() || window_.serial_connected())
+        return;
+    const bool instructions = capture_instructions_->isChecked(),
+               ports = capture_ports_->isChecked();
+    window_.runtime_.call([instructions, ports](Session& session) {
+        session.machine().configure_trace(instructions, ports);
+    });
+    refresh();
+}
+void DebugWorkspace::run_test() {
+    if (!available() || test_ || window_.serial_connected())
+        return;
+    try {
+        window_.set_running(false);
+        const auto source = script_->toPlainText().toStdString();
+        auto copy = window_.runtime_.call([](Session& session) {
+            if (session.machine().serial_attached() ||
+                (session.machine().usb() && session.machine().usb()->attached()))
+                throw Fault("Disconnect communication links before running an isolated test");
+            return session.fork();
+        });
+        cancelled_ = std::make_shared<std::atomic_bool>(false);
+        test_.emplace(std::async(
+            std::launch::async, [copy = std::move(copy), source, flag = cancelled_]() mutable {
+                return run_debug_test(copy, source, [flag] { return flag->load(); });
+            }));
+        test_result_->setText(ui("Running test…"));
+        update_available();
+    } catch (const std::exception& error) {
+        test_result_->setText(QString::fromUtf8(error.what()));
+    }
+}
+void DebugWorkspace::refresh() {
+    using namespace std::chrono_literals;
+    if (test_ && test_->wait_for(0ms) == std::future_status::ready) {
+        try {
+            const auto result = test_->get();
+            test_result_->setText(ui("%1 — line %2, %3 assertions\n%4")
+                                      .arg(result.passed      ? ui("Passed")
+                                           : result.cancelled ? ui("Cancelled")
+                                                              : ui("Failed"),
+                                           dec(result.line), dec(result.assertions),
+                                           QString::fromStdString(result.message)));
+        } catch (const std::exception& error) {
+            test_result_->setText(QString::fromUtf8(error.what()));
+        }
+        test_.reset();
+        cancelled_.reset();
+        update_available();
+    }
+    if (!available())
+        return;
+    const auto observed = window_.observation();
+    if (observed.cpu.cycles < cycle_origin_)
+        cycle_origin_ = observed.cpu.cycles;
+    if (control_->isVisible())
+        control_state_->setText(QStringLiteral("PC  %1    PR  %2\n%3: %4")
+                                    .arg(hx(observed.cpu.pc), hx(observed.cpu.pr), ui("Cycles"),
+                                         dec(observed.cpu.cycles - cycle_origin_)));
+    try {
+        if (timers_->isVisible() || ports_->isVisible() || misc_->isVisible()) {
+            const auto hw = window_.runtime_.call(
+                [](Session& session) { return session.machine().inspect_hardware(); });
+            if (timers_->isVisible()) {
+                rtc_->setText(QStringLiteral("RTC  RCR1 %1  RCR2 %2  %3 %4")
+                                  .arg(hx(hw.rtc_control1), hx(hw.rtc_control2), ui("Deadline"),
+                                       dec(hw.rtc_deadline)));
+                timer_table_->setRowCount(int(hw.timers.size()));
+                for (std::size_t i = 0; i < hw.timers.size(); ++i) {
+                    const auto& t = hw.timers[i];
+                    set_row(timer_table_, int(i),
+                            {QString::fromStdString(t.name), t.enabled ? ui("Yes") : ui("No"),
+                             hx(t.counter), hx(t.reload), hx(t.control), dec(t.divisor),
+                             t.enabled ? dec(t.deadline) : QStringLiteral("—")});
+                }
+            }
+            if (ports_->isVisible()) {
+                port_table_->setRowCount(int(hw.latched_ports.size()));
+                for (std::size_t i = 0; i < hw.latched_ports.size(); ++i)
+                    set_row(port_table_, int(i),
+                            {hx(hw.latched_ports[i].address), hx(hw.latched_ports[i].value)});
+            }
+            if (misc_->isVisible()) {
+                QString state =
+                    QStringLiteral("%1: %2\nMMU: %3\nLCD: %4\n%5: %6\nADC: %7\nUSB: %8\nSCIF: %9 "
+                                   "baud\nRX: %10   TX: %11\n%12: %13\n%14: %15")
+                        .arg(ui("Deep standby"), observed.deep_standby ? ui("Yes") : ui("No"),
+                             hw.mmu_enabled ? ui("Enabled") : ui("Disabled"),
+                             observed.lcd_enabled ? ui("Enabled") : ui("Disabled"),
+                             ui("LCD writes"), dec(hw.lcd_writes),
+                             hw.adc_pending ? ui("Pending") : ui("Idle"),
+                             hw.usb_attached ? ui("Connected") : ui("Disconnected"),
+                             dec(hw.serial_baud), dec(hw.serial_incoming), dec(hw.serial_outgoing),
+                             ui("Pending interrupts"), dec(hw.pending_interrupts.size()),
+                             ui("Unknown MMIO addresses"), dec(hw.unknown_ports.size()));
+                for (const auto& [event, level] : hw.pending_interrupts)
+                    state += QStringLiteral("\nIRQ %1  %2").arg(hx(event), dec(level));
+                misc_state_->setText(state);
+            }
+        }
+        if (stack_->isVisible()) {
+            const auto words = window_.runtime_.call(
+                [](Session& session) { return debug_stack(session.machine()); });
+            stack_state_->setText(QStringLiteral("R15 (SP)  %1\nPR  %2    SPC  %3\n%4")
+                                      .arg(hx(observed.cpu.r[15]), hx(observed.cpu.pr),
+                                           hx(observed.cpu.spc),
+                                           ui("Raw stack words; not an unwound call stack.")));
+            stack_table_->setRowCount(int(words.size()));
+            for (std::size_t i = 0; i < words.size(); ++i)
+                set_row(stack_table_, int(i), {hx(words[i].address), hx(words[i].value)});
+        }
+        if (trace_->isVisible() || ports_->isVisible()) {
+            const auto data = window_.runtime_.call(
+                [](Session& session) { return session.machine().inspect_trace(); });
+            {
+                const QSignalBlocker a(capture_instructions_), b(capture_ports_);
+                capture_instructions_->setChecked(data.instructions_enabled);
+                capture_ports_->setChecked(data.ports_enabled);
+            }
+            const auto summary = [](std::size_t size, u64 dropped) {
+                return ui("%1 records, %2 overwritten").arg(dec(size), dec(dropped));
+            };
+            if (trace_->isVisible()) {
+                trace_state_->setText(summary(data.instructions.size(), data.instructions_dropped));
+                QString text;
+                for (const auto& t :
+                     std::span(data.instructions)
+                         .last(std::min<std::size_t>(512, data.instructions.size())))
+                    text += dec(t.cycle).rightJustified(10) + QStringLiteral("  ") + hx(t.pc) +
+                            QStringLiteral("  ") + hx(t.opcode, 4) + QStringLiteral("  ") +
+                            QString::fromStdString(disassemble_sh(t.pc, t.opcode)) +
+                            QLatin1Char('\n');
+                update_text(instruction_log_, text);
+            }
+            if (ports_->isVisible()) {
+                port_state_->setText(summary(data.ports.size(), data.ports_dropped));
+                QString text;
+                for (const auto& t :
+                     std::span(data.ports).last(std::min<std::size_t>(512, data.ports.size())))
+                    text += dec(t.cycle).rightJustified(10) + QStringLiteral("  ") + hx(t.pc) +
+                            (t.write ? QStringLiteral("  W ") : QStringLiteral("  R ")) +
+                            hx(t.address) + QStringLiteral("  ") + hx(t.value, int(t.width * 2)) +
+                            QLatin1Char('\n');
+                update_text(port_log_, text);
+            }
+        }
+        if (symbols_->isVisible()) {
+            const auto values = window_.runtime_.call([entries = symbol_list_](Session& session) {
+                std::vector<std::optional<u32>> result;
+                for (const auto& item : entries) {
+                    try {
+                        result.emplace_back(session.machine().peek(item.address, item.width));
+                    } catch (const Fault&) {
+                        result.emplace_back();
+                    }
+                }
+                return result;
+            });
+            symbol_table_->setRowCount(int(symbol_list_.size()));
+            for (std::size_t i = 0; i < symbol_list_.size(); ++i) {
+                const auto& s = symbol_list_[i];
+                set_row(symbol_table_, int(i),
+                        {QString::fromStdString(s.name), hx(s.address), dec(s.width),
+                         values[i] ? hx(*values[i], int(s.width * 2)) : QStringLiteral("—")});
+            }
+        }
+    } catch (const std::exception& error) {
+        if (misc_->isVisible())
+            misc_state_->setText(QString::fromUtf8(error.what()));
+    }
+}
+
+void DebugWorkspace::add_memory(bool visual, u32 address) {
+    if (!available())
+        return;
+    std::erase_if(extra_, [](const auto& entry) { return entry.isNull(); });
+    if (extra_.size() >= 12) {
+        window_.report_error(ui("Close an additional memory view first."));
+        return;
+    }
+    auto* panel = new QDockWidget(&window_);
+    panel->setAttribute(Qt::WA_DeleteOnClose);
+    panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(++next_view_));
+    panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
+                          QStringLiteral(" %1").arg(next_view_));
+    window_.addDockWidget(Qt::RightDockWidgetArea, panel);
+    if (!extra_.empty() && extra_.back())
+        window_.tabifyDockWidget(extra_.back(), panel);
+    extra_.push_back(panel);
+    auto* layout = page(panel);
+    auto* fields = new QHBoxLayout;
+    layout->addLayout(fields);
+    auto* location = new QLineEdit(hx(address));
+    location->setObjectName(QStringLiteral("debug-extra-address"));
+    fields->addWidget(location, 1);
+    auto* count = new QSpinBox;
+    count->setRange(1, visual ? 512 : 4096);
+    count->setValue(visual ? 128 : 256);
+    fields->addWidget(count);
+    auto* read = button(fields, "Read", "debug-extra-read");
+    auto* status = label(layout);
+    if (visual) {
+        auto* height = new QSpinBox;
+        height->setRange(1, 512);
+        height->setValue(64);
+        fields->insertWidget(2, height);
+        auto* format = new QComboBox;
+        format->addItems({QStringLiteral("1 bpp MSB"), QStringLiteral("1 bpp LSB"),
+                          QStringLiteral("8 bpp Gray"), QStringLiteral("RGB565 BE")});
+        fields->insertWidget(3, format);
+        auto* scroll = new QScrollArea;
+        auto* image = new QLabel;
+        image->setObjectName(QStringLiteral("debug-memory-image"));
+        image->setAlignment(Qt::AlignCenter);
+        scroll->setWidget(image);
+        scroll->setWidgetResizable(true);
+        layout->addWidget(scroll, 1);
+        auto* live = caption(new QCheckBox, "Live refresh");
+        layout->addWidget(live);
+        const auto render = [this, location, count, height, format, image, status] {
+            if (!available())
+                return;
+            try {
+                const auto start = address_of(location->text());
+                const int w = count->value(), h = height->value(), mode = format->currentIndex();
+                const auto stride = std::size_t(mode < 2 ? (w + 7) / 8 : mode == 2 ? w : w * 2);
+                const auto bytes = window_.runtime_.call(
+                    [start, size = stride * std::size_t(h)](Session& session) {
+                        return debug_read_array(session.machine(), start, size);
+                    });
+                QImage bitmap(w, h, QImage::Format_RGB32);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const auto base = std::size_t(y) * stride;
+                        if (mode < 2) {
+                            const auto bit = (bytes[base + std::size_t(x / 8)] >>
+                                              (mode == 0 ? 7 - x % 8 : x % 8)) &
+                                             1;
+                            bitmap.setPixel(x, y, bit ? qRgb(0, 0, 0) : qRgb(255, 255, 255));
+                        } else if (mode == 2) {
+                            const auto value = bytes[base + std::size_t(x)];
+                            bitmap.setPixel(x, y, qRgb(value, value, value));
+                        } else {
+                            const auto i = base + std::size_t(x) * 2;
+                            const auto pixel = unsigned(bytes[i]) * 256u + bytes[i + 1];
+                            bitmap.setPixel(x, y,
+                                            qRgb(int((pixel >> 11) * 255 / 31),
+                                                 int(((pixel >> 5) & 63) * 255 / 63),
+                                                 int((pixel & 31) * 255 / 31)));
+                        }
+                    }
+                image->setPixmap(QPixmap::fromImage(
+                    bitmap.scaled(w * 2, h * 2, Qt::IgnoreAspectRatio, Qt::FastTransformation)));
+                status->setText(ui("%1 bytes").arg(dec(bytes.size())));
+            } catch (const std::exception& error) {
+                image->clear();
+                status->setText(QString::fromUtf8(error.what()));
+            }
+        };
+        QObject::connect(read, &QPushButton::clicked, panel, render);
+        QObject::connect(&timer_, &QTimer::timeout, panel, [panel, live, render] {
+            if (panel->isVisible() && live->isChecked())
+                render();
+        });
+    } else {
+        auto* output = text_view(layout, "debug-extra-memory-view");
+        auto* search_row = new QHBoxLayout;
+        layout->addLayout(search_row);
+        auto* pattern = placeholder(new QLineEdit, "Hex bytes or text");
+        auto* search_mode = new QComboBox;
+        search_mode->addItems({QStringLiteral("HEX"), QStringLiteral("UTF-8")});
+        auto* range = new QSpinBox;
+        range->setRange(1, 4 * 1024 * 1024);
+        range->setValue(4096);
+        search_row->addWidget(pattern, 1);
+        search_row->addWidget(search_mode);
+        search_row->addWidget(range);
+        auto* search = button(search_row, "Search");
+        auto* write = button(search_row, "Write RAM");
+        const auto inspect = [this, location, count, output, status] {
+            if (!available())
+                return;
+            try {
+                const auto start = address_of(location->text());
+                const auto bytes = window_.runtime_.call(
+                    [start, size = std::size_t(count->value())](Session& session) {
+                        return debug_read_array(session.machine(), start, size);
+                    });
+                output->setPlainText(dump(start, bytes));
+                status->setText(ui("%1 bytes").arg(dec(bytes.size())));
+            } catch (const std::exception& error) {
+                output->clear();
+                status->setText(QString::fromUtf8(error.what()));
+            }
+        };
+        QObject::connect(read, &QPushButton::clicked, panel, inspect);
+        QObject::connect(location, &QLineEdit::returnPressed, panel, inspect);
+        QObject::connect(
+            search, &QPushButton::clicked, panel,
+            [this, location, pattern, range, search_mode, output, status] {
+                if (!available())
+                    return;
+                try {
+                    const auto start = address_of(location->text());
+                    const auto utf8 = pattern->text().toUtf8();
+                    auto bytes = search_mode->currentIndex() == 0
+                                     ? parse_bytes(pattern->text())
+                                     : std::vector<u8>(utf8.begin(), utf8.end());
+                    const auto matches =
+                        window_.runtime_.call([start, size = std::size_t(range->value()),
+                                               bytes = std::move(bytes)](Session& session) {
+                            return debug_search_array(session.machine(), start, size, bytes);
+                        });
+                    QString text;
+                    for (auto hit : matches)
+                        text += hx(hit) + QLatin1Char('\n');
+                    output->setPlainText(text);
+                    status->setText(ui("%1 matches (up to 256)").arg(dec(matches.size())));
+                } catch (const std::exception& error) {
+                    status->setText(QString::fromUtf8(error.what()));
+                }
+            });
+        QObject::connect(
+            write, &QPushButton::clicked, panel, [this, location, pattern, inspect, status] {
+                if (!available() || window_.serial_connected())
+                    return;
+                try {
+                    const auto start = address_of(location->text());
+                    const auto bytes = parse_bytes(pattern->text());
+                    if (QMessageBox::question(&window_, ui("Write RAM"),
+                                              ui("Replace the specified bytes in virtual RAM?")) !=
+                        QMessageBox::Yes)
+                        return;
+                    window_.set_running(false);
+                    window_.runtime_.call([start, bytes](Session& session) {
+                        session.machine().debug_write_array(start, bytes);
+                    });
+                    inspect();
+                } catch (const std::exception& error) {
+                    status->setText(QString::fromUtf8(error.what()));
+                }
+            });
+    }
+    panel->show();
+    panel->raise();
+    read->click();
+}
+} // namespace emu98::desktop

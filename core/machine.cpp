@@ -198,8 +198,12 @@ u32 Machine::read(u32 a, unsigned n) {
     a = translate(a, false);
     if (const auto value = memory_.read_ram(a, n))
         return *value;
-    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000))
-        return read_mmio(a, n);
+    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
+        const auto value = read_mmio(a, n);
+        if (trace_pc_)
+            record_port(a, n, value, false);
+        return value;
+    }
     const auto p = MemoryBus::physical(a);
     if (p < 0x08000000)
         return flash_read(p, n);
@@ -213,6 +217,8 @@ void Machine::write(u32 a, unsigned n, u32 v) {
         return;
     if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
         write_mmio(a, n, v);
+        if (trace_pc_)
+            record_port(a, n, v, true);
         return;
     }
     const auto p = MemoryBus::physical(a);

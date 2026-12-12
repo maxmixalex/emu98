@@ -94,7 +94,13 @@ struct Machine::WatchPort {
     u32 instruction = 0;
     u16 fetch(u32 address) {
         instruction = address;
-        return machine.fetch(address);
+        machine.trace_pc_.reset();
+        const auto opcode = machine.fetch(address);
+        if (machine.trace_instructions_)
+            machine.record_instruction(address, opcode);
+        if (machine.trace_ports_)
+            machine.trace_pc_ = address;
+        return opcode;
     }
     u32 read(u32 address, unsigned width) {
         const auto value = machine.read(address, width);
@@ -134,11 +140,17 @@ void Machine::step() {
         return;
     }
     accept_irq();
-    if (watchpoints_.empty())
+    if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_)
         Sh4Executor(cpu, pipeline_, *this).execute_next();
     else {
         WatchPort port{*this};
-        Sh4Executor(cpu, pipeline_, port).execute_next();
+        try {
+            Sh4Executor(cpu, pipeline_, port).execute_next();
+        } catch (...) {
+            trace_pc_.reset();
+            throw;
+        }
+        trace_pc_.reset();
     }
     finish_nor();
 }

@@ -1,0 +1,66 @@
+#pragma once
+#include "emu98/debug_tools.hpp"
+#include <QPointer>
+#include <QTimer>
+#include <atomic>
+#include <future>
+#include <memory>
+#include <optional>
+#include <vector>
+
+class QAction;
+class QDockWidget;
+class QMenu;
+class QLabel;
+class QPlainTextEdit;
+class QPushButton;
+class QCheckBox;
+class QTableWidget;
+class QString;
+
+namespace emu98::desktop {
+class CalculatorWindow;
+class DebugWorkspace {
+  public:
+    explicit DebugWorkspace(CalculatorWindow& window);
+    ~DebugWorkspace();
+    void hide_all();
+    void update_available();
+    void set_busy(bool busy);
+    void retranslate();
+
+  private:
+    CalculatorWindow& window_;
+    QMenu* menu_ = nullptr;
+    QTimer timer_;
+    std::vector<QDockWidget*> docks_;
+    std::vector<QPointer<QDockWidget>> extra_;
+    unsigned next_view_ = 0;
+    bool busy_ = false;
+    QDockWidget *control_ = nullptr, *timers_ = nullptr, *ports_ = nullptr, *stack_ = nullptr,
+                *trace_ = nullptr, *misc_ = nullptr, *symbols_ = nullptr, *tester_ = nullptr;
+    QLabel *control_state_ = nullptr, *rtc_ = nullptr, *stack_state_ = nullptr,
+           *trace_state_ = nullptr, *port_state_ = nullptr, *misc_state_ = nullptr,
+           *test_result_ = nullptr;
+    QTableWidget *timer_table_ = nullptr, *port_table_ = nullptr, *stack_table_ = nullptr,
+                 *symbol_table_ = nullptr;
+    QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr, *script_ = nullptr;
+    QCheckBox *capture_ports_ = nullptr, *capture_instructions_ = nullptr;
+    QPushButton *run_test_ = nullptr, *cancel_test_ = nullptr;
+    u64 cycle_origin_ = 0;
+    std::optional<std::future<DebugTestResult>> test_;
+    std::shared_ptr<std::atomic_bool> cancelled_;
+    struct Symbol {
+        std::string name;
+        u32 address;
+        unsigned width;
+    };
+    std::vector<Symbol> symbol_list_;
+    QDockWidget* dock(const char* label, const char* name);
+    void add_memory(bool visual, u32 address = 0x88000000);
+    void refresh();
+    bool available() const;
+    void set_trace();
+    void run_test();
+};
+} // namespace emu98::desktop

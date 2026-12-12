@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/cpu.hpp"
+#include "emu98/debug_tools.hpp"
 #include "emu98/mmu.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
@@ -140,6 +141,11 @@ class Machine final {
     std::optional<u32> breakpoint_address() const {
         return has_breakpoint_ ? std::optional<u32>(breakpoint_) : std::nullopt;
     }
+    HardwareInspection inspect_hardware() const;
+    void debug_write_array(u32 address, std::span<const u8> bytes);
+    DebugTrace inspect_trace() const;
+    void configure_trace(bool instructions, bool ports);
+    void clear_trace() noexcept;
     bool strict_mmio() const noexcept {
         return strict_;
     }
@@ -194,6 +200,13 @@ class Machine final {
     std::optional<u32> debug_stop_;
     std::vector<Watchpoint> watchpoints_;
     std::optional<WatchpointHit> watch_hit_;
+    bool trace_instructions_ = false, trace_ports_ = false;
+    u64 trace_instructions_dropped_ = 0, trace_ports_dropped_ = 0;
+    std::deque<InstructionTrace> instruction_trace_;
+    std::deque<PortTrace> port_trace_;
+    std::optional<u32> trace_pc_;
+    void record_instruction(u32 pc, u16 opcode);
+    void record_port(u32 address, unsigned width, u32 value, bool write);
     struct WatchPort;
     void observe_access(u32 pc, u32 address, unsigned width, u32 value, WatchAccess access);
     std::vector<Interrupt> pending_;
