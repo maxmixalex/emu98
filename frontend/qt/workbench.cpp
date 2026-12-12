@@ -828,22 +828,31 @@ void CalculatorWindow::build_actions() {
         item->setData(QString::fromLatin1(path));
     };
     const auto presets = builtin_skins();
-    for (const bool first_generation : {true, false}) {
-        for (const auto& preset : presets) {
-            const auto path = QString::fromLatin1(preset.path);
-            const bool classic = path.endsWith(QStringLiteral("/9860")) ||
-                                 path.endsWith(QStringLiteral("/9860-au")) ||
-                                 path.endsWith(QStringLiteral("/9860-sd")) ||
-                                 path.endsWith(QStringLiteral("/9860-slim")) ||
-                                 path.endsWith(QStringLiteral("/graph85")) ||
-                                 path.endsWith(QStringLiteral("/graph85sd"));
-            if (classic != first_generation)
-                continue;
-            const bool sh3 = classic || path.contains(QStringLiteral("-sh3"));
-            add_skin(sh3 ? sh3_skins : sh4_skins, preset.name, preset.path);
+    for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
+        auto* group = generation == CpuArchitecture::sh3 ? sh3_skins : sh4_skins;
+        group->setObjectName(generation == CpuArchitecture::sh3
+                                 ? QStringLiteral("skin-generation-sh3")
+                                 : QStringLiteral("skin-generation-sh4a"));
+        std::vector<const BuiltinSkin*> models;
+        for (const auto& preset : presets)
+            if (preset.generation == generation)
+                models.push_back(&preset);
+        std::ranges::stable_sort(models, [](const auto* lhs, const auto* rhs) {
+            return std::string_view(lhs->menu_model) < rhs->menu_model;
+        });
+        QMenu* model_menu = nullptr;
+        std::string_view previous_model;
+        for (const auto* preset : models) {
+            const std::string_view model(preset->menu_model);
+            if (model != previous_model) {
+                previous_model = model;
+                model_menu = *preset->menu_finish
+                                 ? group->addMenu(QString::fromLatin1(preset->menu_model))
+                                 : nullptr;
+            }
+            add_skin(model_menu ? model_menu : group,
+                     model_menu ? preset->menu_finish : preset->menu_model, preset->path);
         }
-        if (first_generation)
-            sh3_skins->addSeparator();
     }
     connect(skins, &QMenu::aboutToShow, this, [this] { update_skin_checks(); });
     skins->addSeparator();

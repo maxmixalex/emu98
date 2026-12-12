@@ -63,14 +63,22 @@ def spellings() -> dict[int, str]:
 
 
 def literal(value: str) -> str:
-    return (
-        '"'
-        + "".join(
-            chr(byte) if 32 <= byte < 127 and byte not in (34, 92) else f"\\{byte:03o}"
-            for byte in value.encode("utf-8")
-        )
-        + '"'
-    )
+    # MSVC warns when a decimal digit immediately follows an octal escape,
+    # even when the escape already has its full three digits. Separate the
+    # literals without changing the UTF-8 byte sequence.
+    parts: list[str] = ['"']
+    escaped = False
+    for byte in value.encode("utf-8"):
+        if 32 <= byte < 127 and byte not in (34, 92):
+            if escaped and 48 <= byte <= 57:
+                parts.append('" "')
+            parts.append(chr(byte))
+            escaped = False
+        else:
+            parts.append(f"\\{byte:03o}")
+            escaped = True
+    parts.append('"')
+    return "".join(parts)
 
 
 def generate() -> str:

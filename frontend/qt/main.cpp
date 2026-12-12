@@ -166,6 +166,47 @@ void skin_test(CalculatorWindow& window) {
                 key_for(graph, "FRAC").label == QStringLiteral("□/□") &&
                 key_for(graph, "SIN").shift_legend == QStringLiteral("Asn"),
             "Model-specific printed legends and finishes");
+    for (const auto* suffix : {"sh3", "sh4"}) {
+        const auto pink =
+            load_skin(QStringLiteral("builtin:variant/9750-pink-") + QString::fromLatin1(suffix));
+        const auto white =
+            load_skin(QStringLiteral("builtin:variant/9750-white-") + QString::fromLatin1(suffix));
+        require(pink.entry_color && white.entry_color && !pink.entry_navy && !white.entry_navy &&
+                    pink.display_bounds == QRect(43, 62, 234, 137) &&
+                    white.display_bounds == pink.display_bounds &&
+                    pink.side_rail != white.side_rail && pink.shell != white.shell &&
+                    key_for(pink, "F1").fill.lightness() > 200 &&
+                    key_for(pink, "F1").ink.lightness() < 100 &&
+                    key_for(pink, "7").fill.lightness() > 200 &&
+                    key_for(white, "7").fill.lightness() < 100 &&
+                    key_for(white, "F1").fill.lightness() < 180 &&
+                    key_for(pink, "ALPHA").fill != key_for(white, "ALPHA").fill &&
+                    key_for(pink, "F1").bounds != key_for(entry, "F1").bounds,
+                "Reference pink and white 9750GII geometry and keycap finishes");
+    }
+    auto* skin_menu = window.findChild<QMenu*>(QStringLiteral("skin-menu"));
+    require(skin_menu, "Skin menu");
+    for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
+        auto* generation_menu = skin_menu->findChild<QMenu*>(
+            generation == CpuArchitecture::sh3 ? QStringLiteral("skin-generation-sh3")
+                                               : QStringLiteral("skin-generation-sh4a"));
+        require(generation_menu, "Generation submenu");
+        QMenu* entry_menu = nullptr;
+        for (const auto* item : generation_menu->actions())
+            if (item->menu() && item->menu()->title() == QStringLiteral("fx-9750GII"))
+                entry_menu = item->menu();
+        require(entry_menu && entry_menu->actions().size() == 4, "Four nested 9750 finishes");
+        const auto leaves = generation_menu->findChildren<QAction*>();
+        for (const auto& preset : builtin_skins()) {
+            const auto count = std::ranges::count_if(leaves, [&preset](const QAction* item) {
+                return item->data().toString() == QString::fromLatin1(preset.path);
+            });
+            require(count == (preset.generation == generation ? 1 : 0),
+                    "Each built-in appearance occurs once in its generation");
+        }
+        for (const auto* item : entry_menu->actions())
+            require(item->isCheckable() && item->data().isValid(), "Selectable nested variant");
+    }
     const auto skin_captures = qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY");
     int skin_index = 0;
     for (const auto& preset : builtin_skins()) {
@@ -405,7 +446,7 @@ void auto_skin_test() {
                 "Captured model used at startup");
         QAction* manual = nullptr;
         for (auto* candidate : real.findChildren<QAction*>())
-            if (candidate->text() == QStringLiteral("fx-9750GII 'SH4' (White)"))
+            if (candidate->data().toString() == white)
                 manual = candidate;
         require(manual, "Manual appearance menu action exists");
         manual->trigger();

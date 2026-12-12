@@ -283,231 +283,245 @@ struct Variant {
     const char* bottom;
 };
 constexpr Variant variants[] = {
-    {{"builtin:variant/7400-sh3", "fx-7400GII 'SH3'"},
+    {{"builtin:variant/7400-sh3", "fx-7400GII 'SH3'", CpuArchitecture::sh3, "fx-7400GII", ""},
      "fx-7400GII",
      "POWER GRAPHIC",
      HousingStyle::compact,
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/9750-sh3", "fx-9750GII 'SH3'"},
+    {{"builtin:variant/9750-sh3", "fx-9750GII 'SH3'", CpuArchitecture::sh3, "fx-9750GII", "Navy"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::navy,
      false,
      ""},
-    {{"builtin:variant/9750-pink-sh3", "fx-9750GII 'SH3' (Pink)"},
+    {{"builtin:variant/9750-pink-sh3", "fx-9750GII 'SH3' (Pink)", CpuArchitecture::sh3,
+      "fx-9750GII", "Pink"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::entry_pink,
      false,
      ""},
-    {{"builtin:variant/9750-school-sh3", "fx-9750GII 'SH3' (School Property)"},
+    {{"builtin:variant/9750-school-sh3", "fx-9750GII 'SH3' (School Property)", CpuArchitecture::sh3,
+      "fx-9750GII", "School Property"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::school,
      false,
      "SCHOOL PROPERTY"},
-    {{"builtin:variant/9750-white-sh3", "fx-9750GII 'SH3' (White)"},
+    {{"builtin:variant/9750-white-sh3", "fx-9750GII 'SH3' (White)", CpuArchitecture::sh3,
+      "fx-9750GII", "White"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::white,
      false,
      ""},
-    {{"builtin:variant/9860", "fx-9860G"},
+    {{"builtin:variant/9860", "fx-9860G", CpuArchitecture::sh3, "fx-9860G", ""},
      "fx-9860G",
      "USB POWER GRAPHIC",
      HousingStyle::classic,
      Palette::classic,
      false,
      ""},
-    {{"builtin:variant/9860-au", "fx-9860G AU"},
+    {{"builtin:variant/9860-au", "fx-9860G AU", CpuArchitecture::sh3, "fx-9860G AU", ""},
      "fx-9860G AU",
      "USB POWER GRAPHIC",
      HousingStyle::classic,
      Palette::classic_au,
      false,
      ""},
-    {{"builtin:variant/9860-auplus-sh3", "fx-9860G AU PLUS 'SH3'"},
+    {{"builtin:variant/9860-auplus-sh3", "fx-9860G AU PLUS 'SH3'", CpuArchitecture::sh3,
+      "fx-9860G AU PLUS", ""},
      "fx-9860G AU PLUS",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/9860-sd", "fx-9860G SD"},
+    {{"builtin:variant/9860-sd", "fx-9860G SD", CpuArchitecture::sh3, "fx-9860G SD", ""},
      "fx-9860G SD",
      "USB POWER GRAPHIC",
      HousingStyle::classic,
      Palette::classic_sd,
      true,
      ""},
-    {{"builtin:variant/9860-slim", "fx-9860G Slim"},
+    {{"builtin:variant/9860-slim", "fx-9860G Slim", CpuArchitecture::sh3, "fx-9860G Slim", ""},
      "fx-9860G Slim",
      "Graphing Calculator",
      HousingStyle::slim,
      Palette::slim,
      false,
      ""},
-    {{"builtin:variant/gii-sh3", "fx-9860GII 'SH3'"},
+    {{"builtin:variant/gii-sh3", "fx-9860GII 'SH3'", CpuArchitecture::sh3, "fx-9860GII", "Silver"},
      "fx-9860GII",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/gii-pink-sh3", "fx-9860GII 'SH3' (Pink)"},
+    {{"builtin:variant/gii-pink-sh3", "fx-9860GII 'SH3' (Pink)", CpuArchitecture::sh3, "fx-9860GII",
+      "Pink"},
      "fx-9860GII",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
      Palette::gii_pink,
      false,
      ""},
-    {{"builtin:variant/gii-sd-sh3", "fx-9860GII SD 'SH3'"},
+    {{"builtin:variant/gii-sd-sh3", "fx-9860GII SD 'SH3'", CpuArchitecture::sh3, "fx-9860GII SD",
+      ""},
      "fx-9860GII SD",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
      Palette::silver,
      true,
      ""},
-    {{"builtin:variant/graph25pro-sh3", "Graph 25+Pro 'SH3'"},
+    {{"builtin:variant/graph25pro-sh3", "Graph 25+Pro 'SH3'", CpuArchitecture::sh3, "Graph 25+Pro",
+      ""},
      "GRAPH 25+PRO",
      "GRAPHIQUE",
      HousingStyle::compact,
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/graph35usb-sh3", "Graph 35+USB 'SH3'"},
+    {{"builtin:variant/graph35usb-sh3", "Graph 35+USB 'SH3'", CpuArchitecture::sh3, "Graph 35+USB",
+      ""},
      "GRAPH 35+",
      "GRAPHIQUE USB",
      HousingStyle::compact,
      Palette::graph_white,
      false,
      ""},
-    {{"builtin:variant/graph75-sh3", "Graph 75 'SH3'"},
+    {{"builtin:variant/graph75-sh3", "Graph 75 'SH3'", CpuArchitecture::sh3, "Graph 75", ""},
      "GRAPH 75",
      "GRAPHIQUE USB",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/graph85", "Graph 85"},
+    {{"builtin:variant/graph85", "Graph 85", CpuArchitecture::sh3, "Graph 85", ""},
      "GRAPH 85",
      "GRAPHIQUE USB",
      HousingStyle::classic,
      Palette::classic,
      false,
      ""},
-    {{"builtin:variant/graph85sd", "Graph 85SD"},
+    {{"builtin:variant/graph85sd", "Graph 85SD", CpuArchitecture::sh3, "Graph 85SD", ""},
      "GRAPH 85 SD",
      "GRAPHIQUE USB",
      HousingStyle::classic,
      Palette::classic_sd,
      true,
      ""},
-    {{"builtin:variant/graph95-sh3", "Graph 95 'SH3'"},
+    {{"builtin:variant/graph95-sh3", "Graph 95 'SH3'", CpuArchitecture::sh3, "Graph 95", ""},
      "GRAPH 95",
      "GRAPHIQUE USB",
      HousingStyle::gii,
      Palette::silver,
      true,
      ""},
-    {{"builtin:variant/7400-sh4", "fx-7400GII 'SH4'"},
+    {{"builtin:variant/7400-sh4", "fx-7400GII 'SH4'", CpuArchitecture::sh4a, "fx-7400GII", ""},
      "fx-7400GII",
      "POWER GRAPHIC",
      HousingStyle::compact,
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'"},
+    {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'", CpuArchitecture::sh4a, "fx-9750GII", "Navy"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::navy,
      false,
      ""},
-    {{"builtin:variant/9750-pink-sh4", "fx-9750GII 'SH4' (Pink)"},
+    {{"builtin:variant/9750-pink-sh4", "fx-9750GII 'SH4' (Pink)", CpuArchitecture::sh4a,
+      "fx-9750GII", "Pink"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::entry_pink,
      false,
      ""},
-    {{"builtin:variant/9750-school-sh4", "fx-9750GII 'SH4' (School Property)"},
+    {{"builtin:variant/9750-school-sh4", "fx-9750GII 'SH4' (School Property)",
+      CpuArchitecture::sh4a, "fx-9750GII", "School Property"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::school,
      false,
      "SCHOOL PROPERTY"},
-    {{"builtin:variant/9750-white-sh4", "fx-9750GII 'SH4' (White)"},
+    {{"builtin:variant/9750-white-sh4", "fx-9750GII 'SH4' (White)", CpuArchitecture::sh4a,
+      "fx-9750GII", "White"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
      Palette::white,
      false,
      ""},
-    {{"builtin:variant/gii-pink-sh4", "fx-9860GII 'SH4' (Pink)"},
+    {{"builtin:variant/gii-pink-sh4", "fx-9860GII 'SH4' (Pink)", CpuArchitecture::sh4a,
+      "fx-9860GII", "Pink"},
      "fx-9860GII",
      "USB POWER GRAPHIC 2",
      HousingStyle::gii,
      Palette::gii_pink,
      false,
      ""},
-    {{"builtin:variant/graph25e", "Graph 25+E"},
+    {{"builtin:variant/graph25e", "Graph 25+E", CpuArchitecture::sh4a, "Graph 25+E", ""},
      "GRAPH 25+E",
      "MODE EXAMEN",
      HousingStyle::compact,
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/graph35e", "Graph 35+E"},
+    {{"builtin:variant/graph35e", "Graph 35+E", CpuArchitecture::sh4a, "Graph 35+E", "Standard"},
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
      Palette::exam_white,
      false,
      ""},
-    {{"builtin:variant/graph35e-exam", "Graph 35+E \"Mode Exam\""},
+    {{"builtin:variant/graph35e-exam", "Graph 35+E \"Mode Exam\"", CpuArchitecture::sh4a,
+      "Graph 35+E", "Mode Exam"},
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
      Palette::exam_white,
      false,
      ""},
-    {{"builtin:variant/graph35usb-sh4", "Graph 35+USB 'SH4'"},
+    {{"builtin:variant/graph35usb-sh4", "Graph 35+USB 'SH4'", CpuArchitecture::sh4a, "Graph 35+USB",
+      ""},
      "GRAPH 35+",
      "GRAPHIQUE USB",
      HousingStyle::compact,
      Palette::graph_white,
      false,
      ""},
-    {{"builtin:variant/graph75-sh4", "Graph 75 'SH4'"},
+    {{"builtin:variant/graph75-sh4", "Graph 75 'SH4'", CpuArchitecture::sh4a, "Graph 75", ""},
      "GRAPH 75",
      "GRAPHIQUE USB 2",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/graph75plus", "Graph 75+"},
+    {{"builtin:variant/graph75plus", "Graph 75+", CpuArchitecture::sh4a, "Graph 75+", ""},
      "GRAPH 75+",
      "GRAPHIQUE USB 2",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/graph75pluse", "Graph 75+E"},
+    {{"builtin:variant/graph75pluse", "Graph 75+E", CpuArchitecture::sh4a, "Graph 75+E", ""},
      "GRAPH 75+E",
      "MODE EXAMEN",
      HousingStyle::gii,
      Palette::silver,
      false,
      ""},
-    {{"builtin:variant/graph95-sh4", "Graph 95 'SH4'"},
+    {{"builtin:variant/graph95-sh4", "Graph 95 'SH4'", CpuArchitecture::sh4a, "Graph 95", ""},
      "GRAPH 95",
      "GRAPHIQUE USB 2",
      HousingStyle::gii,
@@ -541,8 +555,8 @@ Finish finish(Palette p) {
         return {"#191e35", "#d2d3d5", "#15182a", "#1b1f36", "#20253c", "#f0f0eb",
                 "#b6b8be", "#bdc1c7", "#9a9da8", "#8793c3", "#c5a044", "#c65031"};
     case Palette::entry_pink:
-        return {"#ce387e", "#94184f", "#8c2455", "#d24484", "#6d5b60", "#e8e5dc",
-                "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
+        return {"#d83282", "#842150", "#ad2b65", "#d63281", "#5e5b62", "#eeece8",
+                "#e9e6e3", "#e3e0e1", "#53529b", "#5451a3", "#d5b92f", "#a82464"};
     case Palette::gii_pink:
         return {"#be5576", "#8b3b59", "#28262d", "#be5576", "#343239", "#f0eae1",
                 "#4c4b50", "#525257", "#b2b1ad", "#77a1be", "#423b3b", "#45383e"};
@@ -550,8 +564,8 @@ Finish finish(Palette p) {
         return {"#f2f0e9", "#e5b52b", "#c7c8c5", "#f2f0e9", "#30323a", "#353841",
                 "#a9a9ad", "#969aa1", "#777e8d", "#536bb0", "#c5a13b", "#c75831"};
     case Palette::white:
-        return {"#eeedeb", "#514365", "#bcbdbb", "#eeedeb", "#303039", "#303039",
-                "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
+        return {"#f4f2ef", "#594575", "#c0c1bf", "#f4f2ef", "#292831", "#2b2934",
+                "#929096", "#a6a3aa", "#625c6b", "#65549b", "#d8ba2b", "#e66b2b"};
     case Palette::graph_white:
         return {"#eee9df", "#14849b", "#c5c2b9", "#eee9df", "#2b3039", "#292d35",
                 "#a9a8a6", "#96989c", "#74777d", "#4969a4", "#c59c43", "#c8542c"};
@@ -603,6 +617,10 @@ void recolor(SkinDefinition& s, Palette palette) {
     s.alpha_ink = upper.second;
     s.lower_shift_ink = lower.first;
     s.lower_alpha_ink = lower.second;
+    if (palette == Palette::entry_pink) {
+        s.shift_ink = s.lower_shift_ink = QColor(250, 223, 141);
+        s.alpha_ink = s.lower_alpha_ink = QColor(255, 197, 209);
+    }
     s.lcd_frame = s.panel.darker(145).rgb();
     for (auto& group : s.groups) {
         for (auto& k : group.keys) {
@@ -630,6 +648,8 @@ void recolor(SkinDefinition& s, Palette palette) {
                 k.ink = QColor(250, 249, 246);
             if (role == QStringLiteral("replay"))
                 k.ink = s.replay.lightness() < 135 ? QColor(210, 209, 205) : s.replay.darker(175);
+            if (palette == Palette::entry_pink && role == QStringLiteral("soft"))
+                k.ink = QColor(48, 45, 49);
             if (palette == Palette::gii_pink && role == QStringLiteral("shift"))
                 k.ink = QColor(224, 182, 91);
             if (palette == Palette::gii_pink && role == QStringLiteral("alpha"))
@@ -740,6 +760,23 @@ void reshape(SkinDefinition& s) {
         row(36, 498 + lower, 50, 44, 30, {"4", "5", "6", "*", "/"});
         row(36, 541 + lower, 50, 44, 30, {"1", "2", "3", "+", "-"});
         row(36, 584 + lower, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
+        if (s.entry_color) {
+            // Pink/white front views have a slightly wider display glass,
+            // compact upper rows, a circular pale rocker and a longer heel.
+            s.display_bounds = {43, 62, 234, 137};
+            s.keypad_top = 238;
+            s.replay_bounds = {209, 300, 80, 67};
+            for (int i = 0; i < 6; ++i)
+                position(soft[std::size_t(i)], {39 + i * 42, 250 + arc[std::size_t(i)], 29, 34});
+            row(34, 309, 42, 35, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
+            row(34, 345, 42, 35, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
+            row(35, 381, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+            row(35, 417, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
+            row(35, 460, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
+            row(35, 502, 50, 44, 30, {"4", "5", "6", "*", "/"});
+            row(35, 544, 50, 44, 30, {"1", "2", "3", "+", "-"});
+            row(35, 586, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
+        }
         if (french_exam) {
             // The five lower columns are slightly wider than the old
             // entry template; the scientific keys are comparatively low.
@@ -792,8 +829,10 @@ void printed_legends(SkinDefinition& s) {
 std::span<const BuiltinSkin> builtin_skins() {
     static const auto catalog = [] {
         std::array<BuiltinSkin, std::size(variants) + 2> result{};
-        result[0] = {default_skin_path, "fx-9860GII 'SH4'"};
-        result[1] = {sd_skin_path, "fx-9860GII SD 'SH4'"};
+        result[0] = {default_skin_path, "fx-9860GII 'SH4'", CpuArchitecture::sh4a, "fx-9860GII",
+                     "Silver"};
+        result[1] = {sd_skin_path, "fx-9860GII SD 'SH4'", CpuArchitecture::sh4a, "fx-9860GII SD",
+                     ""};
         for (std::size_t i = 0; i < std::size(variants); ++i)
             result[i + 2] = variants[i].info;
         return result;
@@ -999,6 +1038,8 @@ SkinDefinition load_skin(const QString& path) {
                 result.exam = result.display_marking == QStringLiteral("MODE EXAMEN");
                 result.exam_top = path == QStringLiteral("builtin:variant/graph35e-exam");
                 result.entry_navy = variant.palette == Palette::navy;
+                result.entry_color =
+                    variant.palette == Palette::entry_pink || variant.palette == Palette::white;
                 recolor(result, variant.palette);
                 reshape(result);
                 printed_legends(result);

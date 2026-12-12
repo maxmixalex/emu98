@@ -442,6 +442,43 @@ QPainterPath entry_outline() {
     p.closeSubpath();
     return p;
 }
+// The white and raspberry 9750GII have a longer, more evenly tapered
+// lower front, with a distinct narrow wraparound trim. Keep the front
+// and back moulds independent from the navy and 7400-series cases.
+QPainterPath colored_entry_outline(bool front) {
+    QPainterPath p;
+    if (front) {
+        p.moveTo(38, 10);
+        p.cubicTo(88, 5, 232, 5, 282, 10);
+        p.cubicTo(302, 12, 305, 32, 309, 70);
+        p.cubicTo(313, 123, 307, 181, 300, 225);
+        p.cubicTo(295, 260, 293, 327, 293, 403);
+        p.cubicTo(293, 486, 296, 580, 288, 625);
+        p.cubicTo(285, 646, 268, 651, 251, 654);
+        p.quadTo(160, 659, 69, 654);
+        p.cubicTo(52, 651, 35, 646, 32, 625);
+        p.cubicTo(24, 580, 27, 486, 27, 403);
+        p.cubicTo(27, 327, 25, 260, 20, 225);
+        p.cubicTo(13, 181, 7, 123, 11, 70);
+        p.cubicTo(15, 32, 18, 12, 38, 10);
+    } else {
+        p.moveTo(36, 4);
+        p.cubicTo(88, 0, 232, 0, 284, 4);
+        p.cubicTo(309, 6, 314, 29, 317, 68);
+        p.cubicTo(321, 124, 315, 185, 308, 225);
+        p.cubicTo(302, 260, 300, 327, 300, 403);
+        p.cubicTo(300, 486, 303, 580, 295, 628);
+        p.cubicTo(290, 650, 273, 658, 253, 659);
+        p.quadTo(160, 662, 67, 659);
+        p.cubicTo(47, 658, 30, 650, 25, 628);
+        p.cubicTo(17, 580, 20, 486, 20, 403);
+        p.cubicTo(20, 327, 18, 260, 12, 225);
+        p.cubicTo(5, 185, -1, 124, 3, 68);
+        p.cubicTo(6, 29, 11, 6, 36, 4);
+    }
+    p.closeSubpath();
+    return p;
+}
 QPainterPath navy_outline(bool front) {
     QPainterPath p;
     if (front) {
@@ -687,8 +724,12 @@ void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& fram
     p.drawLine(lcd.bottomLeft() + QPointF(-2, 4), lcd.bottomRight() + QPointF(2, 4));
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
-    const auto outline = s.entry_navy ? navy_outline(false) : entry_outline();
-    auto face = s.entry_navy ? navy_outline(true) : entry_face();
+    const auto outline = s.entry_navy    ? navy_outline(false)
+                         : s.entry_color ? colored_entry_outline(false)
+                                         : entry_outline();
+    auto face = s.entry_navy    ? navy_outline(true)
+                : s.entry_color ? colored_entry_outline(true)
+                                : entry_face();
     if (s.model == QStringLiteral("GRAPH 35+E")) {
         // The white French shell has a continuous, narrow teal surround
         // and a shallower lower moulding than the dark 9750 shell.

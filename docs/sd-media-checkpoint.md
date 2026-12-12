@@ -66,3 +66,20 @@ its idle state. The strict backend deliberately rejects it. No NOR command
 validation was relaxed. The driver setup discrepancy remains under
 investigation. Graph E native ON/OFF LED regressions were also rerun; they
 are not evidence of examination-mode exit support.
+
+### Strict NOR SD driver initialization trace
+
+On the owned 2.05 image (full SHA-256 beginning `d1b3380c6b6df595`), the
+strict-mode fault can be reproduced on a read-only 4 GiB SDHC card by entering
+MEMORY and selecting SD. Fifteen SD commands have completed when the original
+instruction at `0x802096f2` attempts a 32-bit store of `0x800000` to `0xc`.
+The immediately preceding instructions load a pointer from ILRAM
+`0xfd801d80` and add 12. A write watchpoint on that pointer records the
+native instruction at `0x80207102` writing zero before any SD command.
+The native source table at `0xfd801db4` also reads zero after boot; the
+routine around `0x8020c6fe` contains initialization code for that table.
+This local trace narrows the failure to the driver's context initialization,
+not the sector-addressing protocol or a valid NOR command. Why the table
+initialization is missing is not yet established. Do not initialize the
+pointer by hand, relax flash command validation, or claim strict-mode SDHC
+support on the basis of compatibility-mode success.

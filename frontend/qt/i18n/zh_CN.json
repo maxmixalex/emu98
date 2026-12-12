@@ -564,5 +564,12 @@
   "Program error": "程序错误",
   "Program ended": "程序已结束",
   "Native error code: %1": "原厂错误代码：%1",
-  "Last observed statement": "最后观察到的语句"
+  "Last observed statement": "最后观察到的语句",
+  "Navy": "深蓝色",
+  "Pink": "粉色",
+  "School Property": "校产版",
+  "White": "白色",
+  "Silver": "银色",
+  "Standard": "标准版",
+  "Mode Exam": "考试模式版"
 }

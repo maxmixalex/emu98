@@ -75,7 +75,10 @@ its own label font.
 ## Built-in model appearances
 
 The 35 menu entries are appearances, not 35 independently implemented hardware
-profiles. All retain the common 50-key GII input map and unchanged guest LCD.
+profiles. View > Skin groups them by SH3 and SH4A, then by physical model;
+colour/finish variants are nested under their model (e.g. SH4A > fx-9750GII >
+Pink). All previous paths and per-ROM settings remain compatible. A firmware
+family cannot identify a physical case colour, so use manual selection when needed. All retain the common 50-key GII input map and unchanged guest LCD.
 They share a renderer only where the physical case family is shared:
 
 | Case family | Examples | Geometry |
@@ -174,6 +177,19 @@ a dark purple-blue base; the AU and SD use their own charcoal and light
 gray finishes. The existing GII and Slim geometry is retained. The rendered
 Emu98 wordmark has been removed from all built-in faceplate paths (including
 the legacy vector fallback); printed model and functional legends remain.
+
+### Pink and white fx-9750GII
+
+Both SH3 and SH4A appearances use the independently traced, narrow-trim
+colour-variant fascia with a 234 × 137 glass pocket and compact upper keypad.
+The raspberry model has ivory function and numeric caps, gray scientific
+keys, dark blue-purple MENU/DEL/AC/ON/EXE caps, and a white rocker. The
+white model has a pale face, purple side rail, gray F keys and rocker, black
+scientific and numeric caps, orange ALPHA and a purple EXE. The geometry
+and finish are estimates from frontal product photographs, not measured CAD.
+Reference photographs (not distributed): [paired pink and white front views](https://m.kkamandol.co.kr/product/%EC%B9%B4%EC%8B%9C%EC%98%A4-%EA%B3%B5%ED%95%99%EC%9A%A9-%EA%B7%B8%EB%9E%98%ED%94%84-%EA%B3%84%EC%82%B0%EA%B8%B0-fx-9750gii/19650/),
+[white front](https://www.manualslib.com/manual/221260/Casio-Fx-9750gii.html), and
+[pink front](https://www.popularmechanics.com/technology/g37453128/best-calculators/).
 
 ### Exam indicator
 

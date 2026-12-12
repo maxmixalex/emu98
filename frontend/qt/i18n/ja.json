@@ -564,5 +564,12 @@
   "Program error": "プログラムエラー",
   "Program ended": "プログラム終了",
   "Native error code: %1": "ネイティブエラーコード: %1",
-  "Last observed statement": "最後に観測した文"
+  "Last observed statement": "最後に観測した文",
+  "Navy": "ネイビー",
+  "Pink": "ピンク",
+  "School Property": "学校備品",
+  "White": "ホワイト",
+  "Silver": "シルバー",
+  "Standard": "標準",
+  "Mode Exam": "試験モード"
 }
