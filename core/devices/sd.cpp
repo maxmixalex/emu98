@@ -195,20 +195,27 @@ u32 SdController::read(u32 off, unsigned n) {
             pos_ + 2 > fifo_size_)
             throw Fault("SDHI FIFO underflow");
         std::array<u8, 2> data{};
-        if (source_ == TransferSource::scr)
-            std::copy_n(scr_.begin() + pos_, 2, data.begin());
-        else if (file_) {
-            // The hardware FIFO exposes halfwords, but the backing file is
-            // read once per sector, not once per guest MMIO access.
-            const u64 offset = fifo_offset_ + pos_;
-            const u64 sector = offset & ~u64{511};
-            if (cached_sector_ != sector) {
-                file_->read(sector, read_sector_);
-                cached_sector_ = sector;
-            }
-            std::copy_n(read_sector_.begin() + std::size_t(offset - sector), 2, data.begin());
-        } else
-            read_media(fifo_offset_ + pos_, data);
+        try {
+            if (source_ == TransferSource::scr)
+                std::copy_n(scr_.begin() + pos_, 2, data.begin());
+            else if (file_) {
+                // The hardware FIFO exposes halfwords, but the backing file is
+                // read once per sector, not once per guest MMIO access.
+                const u64 offset = fifo_offset_ + pos_;
+                const u64 sector = offset & ~u64{511};
+                if (cached_sector_ != sector) {
+                    file_->read(sector, read_sector_);
+                    cached_sector_ = sector;
+                }
+                std::copy_n(read_sector_.begin() + std::size_t(offset - sector), 2, data.begin());
+            } else
+                read_media(fifo_offset_ + pos_, data);
+        } catch (const Fault&) {
+            // Preserve the diagnostic and let the user detach the failed media.
+            clear_transfer();
+            info2_ |= 8;
+            throw;
+        }
         const u16 value = u16(u16(data[0]) << 8 | data[1]);
         pos_ += 2;
         // Count media sectors actually delivered, not commands that may be stopped.
@@ -275,25 +282,33 @@ void SdController::write_fifo(u16 value) {
     pos_ += 2;
     // Only commit full sectors; reset/stop discards the incomplete sector.
     if (pos_ % 512 == 0) {
-        const u64 offset = fifo_offset_ + pos_ - 512;
-        std::array<u8, 512> previous{};
-        read_media(offset, previous);
-        if (write_block_ != previous) {
-            if (file_) {
-                if (file_write_blocked_)
-                    throw Fault("External SD write refused in disposable transaction");
-                file_->write(offset, write_block_);
-            } else if (sparse_) {
-                if (!sparse_->write(offset, write_block_)) {
-                    clear_transfer();
-                    info2_ |= 8;
-                    return;
+        try {
+            const u64 offset = fifo_offset_ + pos_ - 512;
+            std::array<u8, 512> previous{};
+            read_media(offset, previous);
+            if (write_block_ != previous) {
+                if (file_) {
+                    if (file_write_blocked_)
+                        throw Fault("External SD write refused in disposable transaction");
+                    file_->write(offset, write_block_);
+                } else if (sparse_) {
+                    if (!sparse_->write(offset, write_block_)) {
+                        clear_transfer();
+                        info2_ |= 8;
+                        return;
+                    }
+                } else {
+                    std::copy(write_block_.begin(), write_block_.end(),
+                              image_.begin() + std::size_t(offset));
                 }
-            } else {
-                std::copy(write_block_.begin(), write_block_.end(),
-                          image_.begin() + std::size_t(offset));
+                modified_ = true;
             }
-            modified_ = true;
+        } catch (const Fault&) {
+            // The previous complete sectors remain committed. Never leave a
+            // failed final sector at pos_ == fifo_size_ with an active FIFO.
+            clear_transfer();
+            info2_ |= 8;
+            throw;
         }
         ++sectors_written_;
         write_block_.fill(0);

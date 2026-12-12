@@ -538,6 +538,56 @@ void session_sd_edit() {
               extract(*session.machine().sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
           "SD editing cold controller and preserves internal flash");
 }
+#ifndef _WIN32
+// POSIX advisory locks cannot prevent an unrelated program from truncating a
+// mounted image. A detected I/O failure must not strand the controller busy.
+void external_media_fault(const std::filesystem::path& path, bool writing) {
+    constexpr u64 size = 16 * mib;
+    FileSdImage::create(path, size);
+    const auto rom = fixture();
+    Session session(std::make_unique<Machine>(rom));
+    session.configure_file_sd(FileSdImage::open(path, true));
+    auto& m = session.machine();
+    initialize(m);
+    m.write(SdController::base + 0xa, 2, 2);
+    const auto offset = size - 1024;
+    command(m, writing ? 25 : 18, u32(offset));
+    if (writing) {
+        fifo_write(m, 0x1234, 256);
+        fifo_write(m, 0x5678, 255);
+    } else {
+        for (unsigned i = 0; i < 256; ++i)
+            check(m.read(SdController::base + 0x30, 2) == 0, "First sector read");
+    }
+    check(m.sd()->busy(), "Second sector in progress");
+    std::filesystem::resize_file(path, size - 512);
+    rejects([&] {
+        if (writing)
+            fifo_write(m, 0x5678, 1);
+        else
+            (void)m.read(SdController::base + 0x30, 2);
+    });
+    check(!m.sd()->busy() && (m.read(SdController::base + 0x1e, 2) & 0x308u) == 8 &&
+              !(m.read(SdController::base + 0x1c, 2) & 4),
+          "Media I/O fault terminates transfer without success");
+    check(m.sd()->sectors_written() == (writing ? 1u : 0u) &&
+              m.sd()->sectors_read() == (writing ? 0u : 1u),
+          "Failed sector is not counted as completed");
+    session.configure_sd({}, false);
+    check(!session.machine().sd()->present(), "Faulted image can be ejected");
+    check(std::filesystem::file_size(path) == size - 512 &&
+              host_read(path, offset)[0] == (writing ? 0x12 : 0),
+          "Eject preserves the host file and the previously completed sector");
+    auto replacement = path;
+    replacement += ".replacement.img";
+    FileSdImage::create(replacement, size);
+    session.configure_file_sd(FileSdImage::open(replacement, true));
+    initialize(session.machine());
+    check(guest_read(session.machine(), offset)[0] == 0, "Replacement media is usable");
+    std::cout << "PASS external media " << (writing ? "write" : "read")
+              << " fault, completed-sector accounting and eject/reinsert\n";
+}
+#endif
 void maximum_media(const std::filesystem::path& path) {
     constexpr u64 size = 32ull * 1024 * mib;
     FileSdImage::create(path, size);
@@ -574,6 +624,10 @@ int main() {
         reject_containers(temp.path);
         large_media(temp.path / "large.img");
         maximum_media(temp.path / "max.img");
+#ifndef _WIN32
+        external_media_fault(temp.path / "fault-read.img", false);
+        external_media_fault(temp.path / "fault-write.img", true);
+#endif
         // Invalid/truncated virtual-disk containers must never be attached as raw media.
         const auto malformed = temp.path / "invalid.vhd";
         FileSdImage::create(malformed, 16 * mib);

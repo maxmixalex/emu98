@@ -233,3 +233,42 @@ single- and multiple-block reads count only completed sectors; SCR reads
 are excluded. Snapshot layout is unchanged, and continuation of a partial
 read preserves the counter. Previously recorded totals in older snapshots
 retain their historical request-count semantics.
+
+### Native cold boot, ordinary wake and 02.09 differential trace
+
+On the owned 02.05 full ROM, read/write watchpoints on the SDHI window and
+its physical aliases recorded the same four relevant boot accesses with a
+card present, an empty controller, or no attached controller: two writes at
+`0xa4cf0020` and `0xa4cf0022`, followed by a read and write at `0xa405012a`.
+The boot path invokes the native SD power-off routine, not the previously
+identified context initializer. Write watchpoints on all four modeled
+ILRAM mirrors of `0xfd801db4` found no table writes from cold reset through
+SD selection. This does not exclude another hardware-dependent path on a
+physical board.
+
+Both owned 02.02 and 02.05 ROMs also entered deep standby with the native
+SHIFT/OFF sequence and woke normally with AC/ON. The initializer breakpoint
+and the four table watchpoints remained unhit through the wake and the
+subsequent MEMORY selection. Both still attempted the same invalid flash
+store in strict NOR. Ordinary wake is therefore not sufficient to establish
+the missing context in this model.
+
+The previously documented checksum-reconstructed local 02.09 SD archive
+contains matching initializer and power-on routines at `0x8020e726` and
+`0x8020c484`. After the original first-start initialization and EXIT flow,
+its normal strict-mode SD selection reaches the store at `0x8020b71a`
+with a zero context table and faults at flash offset `0xc`. Executing the
+original initializer in an isolated probe at the power-on entry populates
+`0xfd801db4` with `0xfd801da4`; the resumed native driver reports the correct
+4 GiB sector count and delivers 2590 complete sectors without NOR rejects.
+The probe checks the protected firmware region remains unchanged. This
+extends the causal read-path experiment to a reconstructed test sample,
+not qualification of a stock 02.09 archive or the normal strict-mode
+initialization path. No firmware-specific initializer hook, RAM seeding,
+cache write suppression or NOR exception is added to production.
+
+For 0.2.1, normal compatibility NOR remains the supported path for these
+verified SH4A SD transfers. Resolving the outstanding initialization issue
+requires evidence of the native board/firmware startup path, rather than
+another guessed write to the guest context. Do not infer physical behavior
+from the isolated experiments.

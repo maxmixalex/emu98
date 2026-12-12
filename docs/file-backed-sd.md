@@ -29,6 +29,14 @@ compatibility NOR; other firmware/controller combinations remain experimental.
   the backing handle is released. Finish guest file operations before ejecting.
   Interrupted incomplete FIFO sectors are not committed; host I/O failures may
   still leave a partially written sector. This is not a journaled filesystem.
+  If the controller detects a backing-media I/O error during FIFO transfer,
+  it aborts that transfer, clears the data-ready flags, records an error and
+  propagates the diagnostic. Previously completed sectors remain counted;
+  a failed sector is not reported as complete. After an externally changed
+  image is refused, eject it and check or replace it before reinsertion.
+  This does not repair damage to the host image or guarantee rollback of a
+  partial host write. POSIX regression tests exercise external truncation
+  during a multiblock read and write, followed by successful eject/reinsert.
 - V9 snapshots store the external media capacity, access mode, content identity
   (SHA-256 of a domain-separated ordered sequence of 1 MiB chunk hashes), and
   SDHI controller state including any partial write sector. No host path or disk
