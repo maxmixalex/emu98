@@ -267,9 +267,7 @@ enum class Palette : std::uint8_t {
     school,
     white,
     graph_white,
-    exam_white,
     classic,
-    classic_au,
     classic_sd,
     slim
 };
@@ -333,7 +331,7 @@ constexpr Variant variants[] = {
      "fx-9860G AU",
      "USB POWER GRAPHIC",
      HousingStyle::classic,
-     Palette::classic_au,
+     Palette::classic,
      false,
      ""},
     {{"builtin:variant/9860-auplus-sh3", "fx-9860G AU PLUS 'SH3'", CpuArchitecture::sh3,
@@ -483,7 +481,7 @@ constexpr Variant variants[] = {
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
-     Palette::exam_white,
+     Palette::graph_white,
      false,
      ""},
     {{"builtin:variant/graph35e-exam", "Graph 35+E \"Mode Exam\"", CpuArchitecture::sh4a,
@@ -491,7 +489,7 @@ constexpr Variant variants[] = {
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
-     Palette::exam_white,
+     Palette::graph_white,
      false,
      ""},
     {{"builtin:variant/graph35usb-sh4", "Graph 35+USB 'SH4'", CpuArchitecture::sh4a, "Graph 35+USB",
@@ -557,35 +555,29 @@ Finish finish(Palette p) {
         return {"#191e35", "#d2d3d5", "#15182a", "#1b1f36", "#20253c", "#f0f0eb",
                 "#b6b8be", "#bdc1c7", "#9a9da8", "#8793c3", "#c5a044", "#c65031"};
     case Palette::entry_pink:
-        return {"#ce387e", "#94184f", "#8c2455", "#d24484", "#6d5b60", "#e8e5dc",
-                "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
+        return {"#d23b87", "#94184f", "#ad286b", "#d23b87", "#57565c", "#e8e5e5",
+                "#d1c8ce", "#d2cbd1", "#46428e", "#484e9d", "#ba952f", "#93246e"};
     case Palette::gii_pink:
-        return {"#be5576", "#8b3b59", "#28262d", "#be5576", "#343239", "#f0eae1",
-                "#4c4b50", "#525257", "#b2b1ad", "#77a1be", "#423b3b", "#45383e"};
+        return {"#de4c93", "#8c365f", "#28262d", "#de4c93", "#343239", "#f0eeef",
+                "#434656", "#45465a", "#b2b1ad", "#8cc4e0", "#323239", "#323239"};
     case Palette::school:
-        return {"#f2f0e9", "#e5b52b", "#c7c8c5", "#f2f0e9", "#30323a", "#353841",
-                "#a9a9ad", "#969aa1", "#777e8d", "#536bb0", "#c5a13b", "#c75831"};
+        return {"#eeedeb", "#e5b52b", "#bcbdbb", "#eeedeb", "#303039", "#303039",
+                "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
     case Palette::white:
         return {"#eeedeb", "#514365", "#bcbdbb", "#eeedeb", "#303039", "#303039",
                 "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
     case Palette::graph_white:
-        return {"#eee9df", "#14849b", "#c5c2b9", "#eee9df", "#2b3039", "#292d35",
-                "#a9a8a6", "#96989c", "#74777d", "#4969a4", "#c59c43", "#c8542c"};
-    case Palette::exam_white:
-        return {"#f0f0eb", "#287d91", "#c3c8c8", "#f0f0eb", "#32343b", "#33363e",
-                "#a5a5aa", "#9699a0", "#737981", "#5055a3", "#c29d3c", "#c2572b"};
+        return {"#eeedeb", "#22839b", "#bcbdbb", "#eeedeb", "#303039", "#303039",
+                "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
     case Palette::classic:
         return {"#3b365b", "#201c38", "#25243e", "#c9c9cb", "#242136", "#252238",
                 "#aeb0b6", "#b9bbc4", "#8f93a0", "#666cac", "#c6a04c", "#c65554"};
-    case Palette::classic_au:
-        return {"#55565b", "#303139", "#2d3031", "#e1dfd7", "#26282e", "#272b30",
-                "#afb0b4", "#b9bdc4", "#9da5b0", "#737db7", "#c6a04c", "#c65554"};
     case Palette::classic_sd:
         return {"#d5d6d8", "#23233e", "#22243d", "#b7b9bf", "#2c2c47", "#302d48",
                 "#a8abb3", "#aeb4c2", "#999da7", "#52549a", "#c2a04a", "#c75d72"};
     case Palette::slim:
-        return {"#c9cbd0", "#323557", "#9299a2", "#c9ccd1", "#263044", "#242e44",
-                "#9fa4ad", "#a4a8ae", "#7f8795", "#535ba0", "#c4a24e", "#c35c65"};
+        return {"#d6d5d7", "#302d5d", "#abaeb2", "#d6d5d7", "#25283b", "#25283b",
+                "#96969d", "#a2a0a6", "#85838d", "#4b4899", "#c4a24e", "#ae4857"};
     case Palette::silver:
         break;
     }
@@ -620,6 +612,19 @@ void recolor(SkinDefinition& s, Palette palette) {
     s.lower_shift_ink = lower.first;
     s.lower_alpha_ink = lower.second;
     s.lcd_frame = s.panel.darker(145).rgb();
+    const bool pink = palette == Palette::entry_pink || palette == Palette::gii_pink;
+    if (pink) {
+        // The model and display markings on the pink fascia are white. The
+        // secondary legends are gold/burgundy, not inferred from a photo's exposure.
+        s.case_ink = QColor(248, 246, 243);
+        s.lower_shift_ink = QColor(246, 213, 125);
+        s.lower_alpha_ink = QColor(111, 27, 76);
+        if (palette == Palette::entry_pink) {
+            s.shift_ink = s.lower_shift_ink;
+            s.alpha_ink = s.lower_alpha_ink;
+            s.panel_ink = s.case_ink;
+        }
+    }
     for (auto& group : s.groups) {
         for (auto& k : group.keys) {
             const auto role = k.role;
@@ -645,7 +650,20 @@ void recolor(SkinDefinition& s, Palette palette) {
                 role == QStringLiteral("alpha") || k.key == QStringLiteral("MENU"))
                 k.ink = QColor(250, 249, 246);
             if (role == QStringLiteral("replay"))
-                k.ink = s.replay.lightness() < 135 ? QColor(210, 209, 205) : s.replay.darker(175);
+                k.ink = palette == Palette::slim     ? QColor(245, 244, 242)
+                        : s.replay.lightness() < 135 ? QColor(210, 209, 205)
+                                                     : s.replay.darker(175);
+            if (pink && role == QStringLiteral("function"))
+                k.ink = QColor(250, 249, 246);
+            if (palette == Palette::entry_pink && role == QStringLiteral("soft"))
+                k.ink = QColor(36, 34, 38);
+            if (palette == Palette::gii_pink &&
+                (role == QStringLiteral("power") || role == QStringLiteral("execute")))
+                k.ink = QColor(49, 50, 57);
+            if (palette == Palette::slim && k.key == QStringLiteral("MENU")) {
+                k.fill = color(f.function);
+                k.ink = QColor(245, 244, 242);
+            }
             if (palette == Palette::gii_pink && role == QStringLiteral("shift"))
                 k.ink = QColor(224, 182, 91);
             if (palette == Palette::gii_pink && role == QStringLiteral("alpha"))
@@ -681,26 +699,27 @@ void reshape(SkinDefinition& s) {
     // The source proportions are from the visible moulding edges (not the
     // enclosing white margin or the slide-on protective cover).
     if (s.housing == HousingStyle::slim) {
-        // Frontal open clamshell: 374 x 507 reference pixels. The display
-        // glass, hinge and keyboard tray have separate proportions.
-        s.canvas = {400, 542};
-        s.display_bounds = {70, 52, 264, 140};
-        s.keypad_top = 294;
-        s.replay_bounds = {20, 450, 104, 67};
-        position("MENU", {18, 321, 36, 21});
-        row(72, 321, 43, 38, 21, {"F1", "F2", "F3", "F4", "F5", "F6"});
-        position("EXIT", {344, 321, 36, 21});
-        row(18, 353, 36, 32, 21, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
-        row(18, 383, 37, 32, 23, {"SHIFT", "SQUARE", ",", "STORE"});
-        row(170, 382, 43, 40, 29, {"7", "8", "9", "DEL", "AC/ON"});
-        row(18, 414, 37, 32, 23, {"ALPHA", "^", "OPTN", "VARS"});
-        row(170, 419, 43, 40, 29, {"4", "5", "6", "*", "/"});
-        row(170, 456, 43, 40, 29, {"1", "2", "3", "+", "-"});
-        row(170, 493, 43, 40, 29, {"0", ".", "EXP", "NEG", "EXE"});
-        position("UP", {47, 450, 50, 21});
-        position("LEFT", {20, 471, 27, 25});
-        position("RIGHT", {97, 471, 27, 25});
-        position("DOWN", {47, 496, 50, 21});
+        // Separate, approximately frontal lid and keyboard planes. The
+        // available reference is oblique, so these are visual proportions,
+        // not claimed physical measurements. Keep all physical hit regions.
+        s.canvas = {400, 504};
+        s.display_bounds = {61, 44, 278, 138};
+        s.keypad_top = 258;
+        s.replay_bounds = {10, 406, 116, 72};
+        position("MENU", {13, 278, 38, 20});
+        row(66, 278, 44, 40, 20, {"F1", "F2", "F3", "F4", "F5", "F6"});
+        position("EXIT", {347, 278, 38, 20});
+        row(13, 308, 37, 34, 22, {"XTT", "LOG", "LN", "SIN", "COS", "TAN", "FRAC", "FD", "(", ")"});
+        row(13, 339, 39, 34, 23, {"SHIFT", "SQUARE", ",", "STORE"});
+        row(169, 340, 44, 40, 29, {"7", "8", "9", "DEL", "AC/ON"});
+        row(13, 371, 39, 34, 23, {"ALPHA", "^", "OPTN", "VARS"});
+        row(169, 376, 44, 40, 29, {"4", "5", "6", "*", "/"});
+        row(169, 412, 44, 40, 29, {"1", "2", "3", "+", "-"});
+        row(169, 448, 44, 40, 29, {"0", ".", "EXP", "NEG", "EXE"});
+        position("UP", {41, 407, 54, 22});
+        position("LEFT", {10, 430, 30, 25});
+        position("RIGHT", {96, 430, 30, 25});
+        position("DOWN", {41, 456, 54, 22});
         return;
     }
     if (s.housing == HousingStyle::classic) {
@@ -767,33 +786,44 @@ void reshape(SkinDefinition& s) {
 }
 void printed_legends(SkinDefinition& s) {
     const bool french = s.model.startsWith(QStringLiteral("GRAPH"));
-    const bool entry = s.housing == HousingStyle::compact;
     const bool entry_basic =
         s.model == QStringLiteral("fx-7400GII") || s.model.startsWith(QStringLiteral("GRAPH 25"));
+    const bool entry_9750 = s.model == QStringLiteral("fx-9750GII");
+    const bool basic_keys = entry_basic || entry_9750;
     const bool french_35 = s.model.startsWith(QStringLiteral("GRAPH 35"));
     for (auto& group : s.groups) {
         for (auto& k : group.keys) {
+            // Housing geometry is not a feature set. The 7400/9750/25+ share
+            // the compact mould with Graph 35+, but have different printing.
             if (k.key == QStringLiteral("OPTN") && s.housing != HousingStyle::gii)
                 k.shift_legend.clear();
             if (k.key == QStringLiteral("EXP") && french)
                 k.label = QStringLiteral("×10ˣ");
-            // The 7400/25+ entry models do not have the Mat secondary function.
             if (entry_basic && k.key == QStringLiteral("2"))
                 k.shift_legend.clear();
-            // French 35+ fascia uses a stacked fraction pictogram and the
-            // French abbreviations Asn/Acs/Atn instead of sin^-1 etc.
-            if (french_35 && k.key == QStringLiteral("FRAC"))
-                k.label = QStringLiteral("□/□");
-            if (french && entry) {
+            if (basic_keys && (k.key == QStringLiteral("FRAC") || k.key == QStringLiteral(",") ||
+                               k.key == QStringLiteral("STORE")))
+                k.shift_legend.clear();
+            if (k.key == QStringLiteral("FRAC") && !basic_keys)
+                k.shift_legend = QStringLiteral("■□/□");
+            if (k.key == QStringLiteral("FD"))
+                k.shift_legend = french ? QStringLiteral("a+b/c↔d/c") : QStringLiteral("a b/c↔d/c");
+            if (french && k.key == QStringLiteral("FRAC"))
+                k.label = entry_basic ? QStringLiteral("a+b/c") : QStringLiteral("□/□");
+            if (french) {
                 if (k.key == QStringLiteral("SIN"))
                     k.shift_legend = QStringLiteral("Asn");
                 else if (k.key == QStringLiteral("COS"))
                     k.shift_legend = QStringLiteral("Acs");
                 else if (k.key == QStringLiteral("TAN"))
                     k.shift_legend = QStringLiteral("Atn");
-            } else if (s.housing != HousingStyle::gii && k.key == QStringLiteral("DEL")) {
-                k.alpha_legend.clear();
             }
+            if (k.key == QStringLiteral("DEL") &&
+                (basic_keys || s.housing == HousingStyle::classic ||
+                 s.housing == HousingStyle::slim))
+                k.alpha_legend.clear();
+            if (french_35 && (k.key == QStringLiteral(",") || k.key == QStringLiteral("STORE")))
+                k.shift_legend.clear();
         }
     }
 }
@@ -1023,8 +1053,11 @@ SkinDefinition load_skin(const QString& path) {
     const auto bytes = file.read(max_bundle_bytes + 1);
     require(file.atEnd() && bytes.size() == file.size(), "Incomplete skin read");
     auto result = parse_skin(bytes);
-    if (path == QString::fromLatin1(default_skin_path) || path == QString::fromLatin1(sd_skin_path))
+    if (path == QString::fromLatin1(default_skin_path) ||
+        path == QString::fromLatin1(sd_skin_path)) {
         result.name += QStringLiteral(" 'SH4'");
+        printed_legends(result);
+    }
     return result;
 }
 } // namespace emu98::desktop

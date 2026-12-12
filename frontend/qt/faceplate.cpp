@@ -11,6 +11,8 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
+#include <span>
 
 namespace emu98::desktop {
 namespace {
@@ -54,6 +56,171 @@ void text_at(QPainter& painter, const QRectF& area, const QString& text, const Q
     painter.setPen(ink);
     painter.drawText(area, alignment, text);
     painter.restore();
+}
+
+// Compose independent print runs on one typographic line. Align each run by
+// its actual font metrics instead of shrinking an entire compound label.
+struct PrintRun {
+    QString text;
+    qreal relative_size;
+    bool bold = false;
+    bool italic = false;
+    bool top = false;
+};
+void print_runs(QPainter& p, const QRectF& area, const QColor& ink, int pixels,
+                std::span<const PrintRun> runs) {
+    std::vector<QFont> fonts;
+    fonts.reserve(runs.size());
+    qreal width = 0, height = 0;
+    for (const auto& run : runs) {
+        auto font = printed_font(false, run.bold, run.italic);
+        font.setPixelSize(std::max(5, qRound(pixels * run.relative_size)));
+        const QFontMetricsF fm(font);
+        width += fm.horizontalAdvance(run.text);
+        height = std::max(height, fm.ascent() + fm.descent());
+        fonts.push_back(font);
+    }
+    if (width <= 0 || height <= 0)
+        return;
+    const qreal scale = std::min({qreal(1), area.width() / width, area.height() / height});
+    p.save();
+    p.setClipRect(area, Qt::IntersectClip);
+    p.translate(area.center());
+    p.scale(scale, scale);
+    p.setPen(ink);
+    qreal x = -width / 2;
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const QFontMetricsF fm(fonts[i]);
+        const auto& run = runs[i];
+        const qreal top = run.top ? -height / 2 : -(fm.ascent() + fm.descent()) / 2;
+        p.setFont(fonts[i]);
+        p.drawText(QPointF(x, top + fm.ascent()), run.text);
+        x += fm.horizontalAdvance(run.text);
+    }
+    p.restore();
+}
+void draw_display_marking(QPainter& p, const QRectF& area, const QString& marking,
+                          const QColor& ink, int pixels) {
+    if (marking.startsWith(QStringLiteral("USB POWER GRAPHIC"))) {
+        const std::array runs{
+            PrintRun{QStringLiteral("USB"), 1.24, true, true},
+            PrintRun{QStringLiteral(" POWER GRAPHIC"), 1.0, true},
+            PrintRun{marking.endsWith(QLatin1Char('2')) ? QStringLiteral(" 2") : QString{}, 1.24,
+                     true}};
+        print_runs(p, area, ink, pixels, runs);
+    } else if (marking.startsWith(QStringLiteral("GRAPHIQUE USB"))) {
+        const std::array runs{
+            PrintRun{QStringLiteral("GRAPHIQUE "), 1.0, true},
+            PrintRun{QStringLiteral("USB"), 1.24, true, true},
+            PrintRun{marking.endsWith(QLatin1Char('2')) ? QStringLiteral(" 2") : QString{}, 1.24,
+                     true}};
+        print_runs(p, area, ink, pixels, runs);
+    } else {
+        text_at(p, area, marking, ink, pixels, Qt::AlignCenter, true);
+    }
+}
+// Artwork is vector geometry, not substitute Unicode glyphs from an arbitrary
+// system font. These helpers share the available secondary-legend rectangle.
+void draw_sun(QPainter& p, const QRectF& box, const QColor& ink) {
+    p.save();
+    p.translate(box.center());
+    const qreal r = std::min(box.width(), box.height()) / 2;
+    p.setPen(Qt::NoPen);
+    p.setBrush(ink);
+    p.drawEllipse(QPointF(), r * 0.43, r * 0.43);
+    p.setPen(QPen(ink, r * 0.18, Qt::SolidLine, Qt::RoundCap));
+    for (int i = 0; i < 6; ++i) {
+        p.drawLine(QPointF(0, -r * 0.62), QPointF(0, -r * 0.93));
+        p.rotate(60);
+    }
+    p.restore();
+}
+void draw_light_legend(QPainter& p, const QRectF& area, const QColor& shift, const QColor& ground,
+                       int pixels) {
+    const qreal height = std::min(area.height(), qreal(pixels) + 2);
+    const qreal width = std::min(area.width(), height * 3.75);
+    const QRectF row(area.center().x() - width / 2, area.center().y() - height / 2, width, height);
+    const QRectF icon(row.x(), row.y(), height, height);
+    draw_sun(p, icon, QColor(91, 191, 181));
+    const QRectF block = row.adjusted(height + 1, height * 0.12, 0, -height * 0.12);
+    p.save();
+    p.fillRect(block, shift);
+    text_at(p, block.adjusted(0.6, 0, -0.6, 0), QStringLiteral("LIGHT"), ground,
+            std::max(5, qRound(height * 0.76)), Qt::AlignCenter, true);
+    p.restore();
+}
+void draw_lock_legend(QPainter& p, const QRectF& area, const QColor& ink, int pixels) {
+    const qreal h = std::min(area.height() - 0.6, qreal(pixels) + 0.5);
+    const qreal w = std::min(area.width(), h * 3.8);
+    const QRectF row(area.center().x() - w / 2, area.center().y() - h / 2, w, h);
+    const QRectF a(row.x() + 0.5, row.y() + 0.5, h * 0.79, h - 1);
+    p.save();
+    p.setPen(QPen(ink, 0.65));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(a);
+    text_at(p, a, QStringLiteral("A"), ink, std::max(5, qRound(h * 0.82)), Qt::AlignCenter, true);
+    text_at(p, row.adjusted(h * 0.82, 0, 0, 0), QStringLiteral("-LOCK"), ink, pixels,
+            Qt::AlignLeft | Qt::AlignVCenter, true);
+    p.restore();
+}
+void draw_fraction_template(QPainter& p, const QRectF& area, const QColor& ink, bool mixed) {
+    const qreal scale = std::min(area.width() / (mixed ? 13.0 : 8.0), area.height() / 12.0);
+    p.save();
+    p.translate(area.center());
+    p.scale(scale, scale);
+    p.setPen(QPen(ink, 0.9));
+    p.setBrush(Qt::NoBrush);
+    const qreal x = mixed ? 2.5 : 0;
+    p.drawRect(QRectF(x - 2.6, -5.0, 5.2, 3.2));
+    p.drawLine(QPointF(x - 3.8, 0), QPointF(x + 3.8, 0));
+    p.drawRect(QRectF(x - 2.6, 1.8, 5.2, 3.2));
+    if (mixed) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(ink);
+        p.drawRect(QRectF(-6.2, -1.9, 3.8, 3.8));
+    }
+    p.restore();
+}
+void draw_fraction_conversion(QPainter& p, const QRectF& area, const QColor& ink, bool french) {
+    // a and the two stacked fractions, with a double-headed arrow.
+    const qreal extra = french ? 4.0 : 0.0;
+    const qreal scale = std::min(area.width() / (31.0 + extra), area.height() / 12.0);
+    p.save();
+    p.translate(area.center());
+    p.scale(scale, scale);
+    p.translate(extra / 2, 0);
+    text_at(p, QRectF(-15.5 - extra, -5.5, 6.5 + extra, 11),
+            french ? QStringLiteral("a+") : QStringLiteral("a"), ink, 8, Qt::AlignCenter, true);
+    const auto fraction = [&](qreal x, const QString& numerator) {
+        text_at(p, QRectF(x - 3.5, -6, 7, 6), numerator, ink, 6, Qt::AlignCenter, true);
+        p.setPen(QPen(ink, 0.7));
+        p.drawLine(QPointF(x - 3.4, 0), QPointF(x + 3.4, 0));
+        text_at(p, QRectF(x - 3.5, 0, 7, 6), QStringLiteral("c"), ink, 6, Qt::AlignCenter, true);
+    };
+    fraction(-5.3, QStringLiteral("b"));
+    fraction(11.4, QStringLiteral("d"));
+    p.setPen(QPen(ink, 0.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(-0.6, 0), QPointF(6.7, 0));
+    for (const qreal y : {-1.7, 1.7}) {
+        p.drawLine(QPointF(-0.6, 0), QPointF(1.3, y));
+        p.drawLine(QPointF(6.7, 0), QPointF(4.8, y));
+    }
+    p.restore();
+}
+void draw_shift_legend(QPainter& p, const QRectF& area, const QString& text, const QColor& ink,
+                       const QColor& ground, int pixels, bool bold, int align) {
+    if (text == QStringLiteral("A-LOCK"))
+        draw_lock_legend(p, area, ink, pixels);
+    else if (text == QStringLiteral("☼ LIGHT"))
+        draw_light_legend(p, area, ink, ground, pixels);
+    else if (text == QStringLiteral("■□/□"))
+        draw_fraction_template(p, area, ink, true);
+    else if (text == QStringLiteral("a b/c↔d/c") || text == QStringLiteral("a↔d/c"))
+        draw_fraction_conversion(p, area, ink, false);
+    else if (text == QStringLiteral("a+b/c↔d/c"))
+        draw_fraction_conversion(p, area, ink, true);
+    else
+        text_at(p, area, text, ink, pixels, align, bold);
 }
 
 QPainterPath key_shape(const QRectF& area, bool soft, bool refined, HousingStyle housing,
@@ -212,7 +379,7 @@ class FaceKey final : public QPushButton {
         const qreal soft_slant = soft && housing_ == HousingStyle::compact && text().size() == 2
                                      ? (3.5 - text().at(1).digitValue()) / 2.5
                                      : 0;
-        const bool upright = housing_ == HousingStyle::compact || housing_ == HousingStyle::classic;
+        const bool upright = housing_ != HousingStyle::gii;
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0, 0, 0, 95));
         painter.drawPath(
@@ -244,22 +411,35 @@ class FaceKey final : public QPushButton {
         painter.drawLine(surface.topLeft() + QPointF(inset, 1),
                          surface.topRight() + QPointF(-inset, 1));
         const bool large = role_ == QStringLiteral("number");
-        const int percent =
-            housing_ == HousingStyle::gii
-                ? (refined_ ? (large && text().size() == 1 ? 65 : 46) : (large ? 66 : 51))
-                : (large ? (text().size() == 1 ? 67 : 49) : (soft ? 45 : 55));
+        const int percent = large ? (text().size() == 1 ? 66 : 54) : (refined_ ? 51 : 55);
+        const auto area = surface.adjusted(2, 0, -2, 0);
         if (text() == QStringLiteral("□/□")) {
-            const auto centre = surface.center();
-            const qreal side = std::max(qreal(2.5), surface.height() * 0.18);
-            painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(ink_, std::max(qreal(0.8), side * 0.18)));
-            painter.drawRect(QRectF(centre.x() - side / 2, centre.y() - side * 1.42, side, side));
-            painter.drawLine(centre + QPointF(-side * 0.9, 0), centre + QPointF(side * 0.9, 0));
-            painter.drawRect(QRectF(centre.x() - side / 2, centre.y() + side * 0.42, side, side));
+            draw_fraction_template(painter,
+                                   QRectF(area.center().x() - area.height() * 0.3,
+                                          area.y() + area.height() * 0.15, area.height() * 0.6,
+                                          area.height() * 0.70),
+                                   ink_, false);
+        } else if (text() == QStringLiteral("ab/c") || text() == QStringLiteral("a+b/c")) {
+            const std::array runs{PrintRun{QStringLiteral("a"), 1.0, true},
+                                  PrintRun{text().contains(QLatin1Char('+'))
+                                               ? QStringLiteral("+b/c")
+                                               : QStringLiteral("b/c"),
+                                           0.72, true}};
+            print_runs(painter, area, ink_, std::max(7, height() * 63 / 100), runs);
+        } else if (text() == QStringLiteral("AC/ON")) {
+            const std::array runs{PrintRun{QStringLiteral("AC"), 1.0},
+                                  PrintRun{QStringLiteral("/ON"), 0.62, true, false, true}};
+            print_runs(painter, area, ink_, std::max(7, height() * 67 / 100), runs);
+        } else if (soft) {
+            // Printed F numbers sit above the centre of the tapered cap;
+            // low-profile rectangular Slim/oval classic caps stay centred.
+            const bool tapered = housing_ == HousingStyle::compact || housing_ == HousingStyle::gii;
+            const auto print_area = tapered ? area.adjusted(0, 0, 0, -area.height() * 0.15) : area;
+            text_at(painter, print_area, text(), ink_,
+                    std::max(7, height() * (tapered ? 41 : 53) / 100), Qt::AlignCenter, true);
         } else {
-            text_at(painter, surface.adjusted(2, 0, -2, 0), text(), ink_,
-                    std::max(7, height() * percent / 100), Qt::AlignCenter,
-                    housing_ != HousingStyle::gii || (!large && !refined_));
+            text_at(painter, area, text(), ink_, std::max(7, height() * percent / 100),
+                    Qt::AlignCenter, !large);
         }
     }
 
@@ -370,7 +550,9 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
     painter.drawPath(inset_front_path());
 
     // The two model names are descriptive plain text, not imported logos or photographs.
-    const QColor print = skin.shell.lightness() < 135 ? QColor(245, 245, 240) : QColor(42, 44, 45);
+    const QColor print = skin.case_ink.isValid()        ? skin.case_ink
+                         : skin.shell.lightness() < 135 ? QColor(245, 245, 240)
+                                                        : QColor(42, 44, 45);
     text_at(painter, QRectF(160, 18, 122, 17), skin.model, print, 12,
             Qt::AlignRight | Qt::AlignVCenter, false, true, true);
 
@@ -394,8 +576,8 @@ void draw_refined_housing(QPainter& painter, const SkinDefinition& skin) {
     painter.setBrush(QColor(skin.lcd_frame));
     painter.setPen(QPen(skin.panel.darker(170), 0.9));
     painter.drawRoundedRect(QRectF(refined_lcd).adjusted(-2, -2, 2, 2), 2, 2);
-    text_at(painter, QRectF(70, 222, 180, 14), skin.display_marking, skin.panel_ink, 8,
-            Qt::AlignCenter, false, true);
+    draw_display_marking(painter, QRectF(65, 220, 190, 18), skin.display_marking, skin.panel_ink,
+                         9);
 
     const QRectF pad(refined_replay);
     QLinearGradient rim(pad.topLeft(), pad.bottomRight());
@@ -560,35 +742,6 @@ void paint_moulding(QPainter& p, const QPainterPath& shape, const QColor& base, 
     p.setPen(QPen(edge, 0.85));
     p.drawPath(shape);
 }
-void draw_lcd_pocket(QPainter& p, const SkinDefinition& s, const QRectF& surround, qreal corner,
-                     qreal bevel) {
-    // Four distinct surfaces: a shallow rim, the machined/sloped recess,
-    // the sealing gasket, and the actual live LCD child widget.
-    QLinearGradient rim(surround.topLeft(), surround.bottomRight());
-    rim.setColorAt(0, s.hood.darker(125));
-    rim.setColorAt(0.13, s.hood.lighter(125));
-    rim.setColorAt(0.85, s.hood.darker(107));
-    rim.setColorAt(1, s.hood.lighter(115));
-    p.setBrush(rim);
-    p.setPen(QPen(s.hood.darker(140), 0.8));
-    p.drawRoundedRect(surround, corner, corner);
-    const auto inner = surround.adjusted(bevel, bevel, -bevel, -bevel);
-    QLinearGradient recess(inner.topLeft(), inner.bottomLeft());
-    recess.setColorAt(0, s.panel.darker(170));
-    recess.setColorAt(0.21, s.panel.darker(116));
-    recess.setColorAt(0.80, s.panel);
-    recess.setColorAt(1, s.panel.lighter(136));
-    p.setBrush(recess);
-    p.setPen(QPen(s.panel.darker(145), 1));
-    p.drawRoundedRect(inner, std::max(qreal(1), corner - 2), std::max(qreal(1), corner - 2));
-    const auto lcd = QRectF(s.display_bounds);
-    p.setBrush(QColor(s.lcd_frame));
-    p.setPen(QPen(s.panel.darker(145), 0.8));
-    p.drawRoundedRect(lcd.adjusted(-2, -2, 2, 2), 1.8, 1.8);
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(s.panel.lighter(145), 0.65));
-    p.drawLine(lcd.bottomLeft() + QPointF(-2, 3), lcd.bottomRight() + QPointF(2, 3));
-}
 void draw_round_replay(QPainter& p, const SkinDefinition& s) {
     const QRectF pad(s.replay_bounds);
     p.setPen(Qt::NoPen);
@@ -675,14 +828,14 @@ void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
     paint_satin(p, entry_display_cap(), s.hood, s.hood.darker(135));
     const auto glass = QRectF(s.display_bounds);
     draw_upright_glass(p, s, glass.adjusted(-10, -12, 10, 11), false);
-    const auto ink = case_print(s.hood);
+    const auto ink = s.case_ink.isValid() ? s.case_ink : case_print(s.hood);
     text_at(p, QRectF(151, s.exam_top ? 25 : 27, 123, 18), s.model, ink, 14,
             Qt::AlignRight | Qt::AlignVCenter, true, true, true);
     if (s.exam_top)
         text_at(p, QRectF(164, 43, 110, 9), s.display_marking, ink, 8,
                 Qt::AlignRight | Qt::AlignVCenter, true);
     else
-        text_at(p, QRectF(55, 210, 210, 16), s.display_marking, ink, 11, Qt::AlignCenter, true);
+        draw_display_marking(p, QRectF(55, 209, 210, 18), s.display_marking, ink, 10);
     // Side grip ridges are the visible edge of the rear cover. Render as
     // short, low-contrast strokes in the rail, not an extra side panel.
     p.setPen(QPen(s.side_rail.darker(124), 0.65));
@@ -705,112 +858,107 @@ void draw_classic_housing(QPainter& p, const SkinDefinition& s) {
     p.drawPath(lip);
     paint_satin(p, classic_display_cap(), s.hood, s.hood.darker(128), true);
     draw_upright_glass(p, s, QRectF(19, 48, 288, 176), true);
-    const auto ink = case_print(s.hood);
+    const auto ink = s.case_ink.isValid() ? s.case_ink : case_print(s.hood);
     text_at(p, QRectF(156, 20, 133, 19), s.model, ink, 14, Qt::AlignRight | Qt::AlignVCenter, true,
             true, true);
-    text_at(p, QRectF(30, 226, 266, 20), s.display_marking, ink, 12, Qt::AlignCenter, true, true);
+    draw_display_marking(p, QRectF(30, 226, 266, 20), s.display_marking, ink, 11);
     draw_round_replay(p, s);
 }
 void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {
     const QRectF pad(s.replay_bounds);
     QPainterPath outline;
     outline.addEllipse(pad.adjusted(-1, -1, 1, 1));
-    paint_satin(p, outline, s.shell.darker(114), s.shell.darker(151));
-    // The four caps occupy sectors of an oval, separated by a silver hub.
-    // Preserve the existing rectangular accessible hit regions, but draw
-    // the actual curved cap outlines and split lines.
-    for (const auto& group : s.groups) {
-        for (const auto& key : group.keys) {
-            if (key.role != QStringLiteral("replay"))
-                continue;
-            QPainterPath hit;
-            hit.addRoundedRect(QRectF(key.bounds).adjusted(1, 1, -1, -1), 5, 5);
-            QPainterPath cap = outline.intersected(hit);
-            const auto box = cap.boundingRect();
-            QLinearGradient gradient(box.topLeft(), box.bottomLeft());
-            gradient.setColorAt(0, s.replay.lighter(132));
-            gradient.setColorAt(0.5, s.replay);
-            gradient.setColorAt(1, s.replay.darker(125));
-            p.setBrush(gradient);
-            p.setPen(QPen(s.replay.darker(156), 0.8));
-            p.drawPath(cap);
-        }
-    }
-    const QRectF centre(47, 471, 50, 25);
-    p.setPen(QPen(s.shell.darker(140), 0.7));
-    p.setBrush(s.shell.lighter(115));
-    p.drawRoundedRect(centre, 7, 7);
-    text_at(p, centre.adjusted(2, 0, -2, 0), QStringLiteral("REPLAY"), QColor(60, 63, 69), 9,
+    paint_satin(p, outline, s.shell.darker(110), s.shell.darker(146));
+    // Four separate rounded sectors rather than four rectangles clipped to
+    // an ellipse. The silver central pill is the fixed moulding, not a key.
+    p.save();
+    p.translate(pad.topLeft());
+    p.scale(pad.width() / 116, pad.height() / 72);
+    QPainterPath top, left, right, bottom;
+    top.moveTo(29, 4);
+    top.quadTo(58, -1, 87, 4);
+    top.lineTo(80, 26);
+    top.quadTo(58, 22, 36, 26);
+    top.closeSubpath();
+    bottom.moveTo(36, 46);
+    bottom.quadTo(58, 50, 80, 46);
+    bottom.lineTo(87, 68);
+    bottom.quadTo(58, 73, 29, 68);
+    bottom.closeSubpath();
+    left.moveTo(24, 6);
+    left.cubicTo(-4, 15, -4, 57, 24, 66);
+    left.lineTo(36, 45);
+    left.quadTo(25, 36, 36, 27);
+    left.closeSubpath();
+    right.moveTo(92, 6);
+    right.cubicTo(120, 15, 120, 57, 92, 66);
+    right.lineTo(80, 45);
+    right.quadTo(91, 36, 80, 27);
+    right.closeSubpath();
+    for (const auto& cap : {top, bottom, left, right})
+        paint_satin(p, cap, s.replay, s.replay.darker(145));
+    const QRectF centre(30, 25, 56, 22);
+    p.setPen(QPen(s.shell.darker(117), 0.6));
+    p.setBrush(s.shell.lighter(111));
+    p.drawRoundedRect(centre, 10, 10);
+    text_at(p, centre.adjusted(2, 0, -2, 0), QStringLiteral("REPLAY"), QColor(70, 68, 75), 8,
             Qt::AlignCenter, true);
+    p.restore();
 }
 void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
-    // A flat, open clamshell: separate upper lid, hinge barrel and lower tray.
+    // The lid and keyboard are distinct satin silver mouldings, with a
+    // visible violet base lip and a narrow cylindrical joint between them.
     QPainterPath base;
-    base.moveTo(17, 266);
-    base.lineTo(383, 266);
-    base.quadTo(397, 270, 397, 293);
-    base.lineTo(398, 520);
-    base.quadTo(398, 538, 375, 539);
-    base.lineTo(25, 539);
-    base.quadTo(2, 538, 2, 520);
-    base.lineTo(3, 293);
-    base.quadTo(3, 270, 17, 266);
-    base.closeSubpath();
-    paint_moulding(p, base, s.side_rail, s.edge);
+    base.addRoundedRect(QRectF(2, 227, 396, 274), 14, 14);
+    paint_satin(p, base, s.side_rail, s.edge);
     QPainterPath tray;
-    tray.addRoundedRect(QRectF(9, 284, 382, 248), 12, 12);
-    paint_moulding(p, tray, s.shell, s.shell.darker(148), true);
+    tray.addRoundedRect(QRectF(8, 248, 384, 242), 10, 10);
+    paint_moulding(p, tray, s.shell, s.shell.darker(128), true);
     QPainterPath lid;
-    lid.addRoundedRect(QRectF(3, 4, 394, 249), 14, 14);
+    lid.addRoundedRect(QRectF(3, 3, 394, 227), 13, 13);
     paint_moulding(p, lid, s.hood, s.edge, true);
     QPainterPath inset;
-    inset.addRoundedRect(QRectF(18, 17, 364, 219), 8, 8);
-    paint_moulding(p, inset, s.hood.lighter(105), s.hood.darker(132), true);
+    inset.addRoundedRect(QRectF(13, 11, 374, 208), 7, 7);
+    paint_moulding(p, inset, s.hood.lighter(103), s.hood.darker(128), true);
     p.setPen(QPen(s.hood.darker(175), 0.6));
     p.setBrush(s.hood.darker(130));
-    p.drawRoundedRect(QRectF(10, 30, 5, 15), 2, 2);
-    p.drawRoundedRect(QRectF(385, 30, 5, 15), 2, 2);
-    draw_lcd_pocket(p, s, QRectF(60, 44, 284, 156), 7, 4);
-    const auto ink = case_print(s.hood);
-    text_at(p, QRectF(167, 25, 189, 17), s.display_marking, ink, 14,
-            Qt::AlignRight | Qt::AlignVCenter, false, true);
-    p.setBrush(s.hood.darker(111));
-    p.setPen(QPen(s.hood.darker(152), 0.8));
-    p.drawRoundedRect(QRectF(145, 202, 110, 19), 3, 3);
-    text_at(p, QRectF(149, 202, 102, 19), s.model, ink, 13, Qt::AlignCenter, true, true, true);
-    // Hinged joint, with the dark pivot gap and brushed cylindrical barrel.
+    p.drawRoundedRect(QRectF(7, 22, 6, 17), 3, 3);
+    p.drawRoundedRect(QRectF(387, 22, 6, 17), 3, 3);
+    draw_upright_glass(p, s, QRectF(s.display_bounds).adjusted(-6, -6, 6, 6), false);
+    const auto ink = s.case_ink.isValid() ? s.case_ink : case_print(s.hood);
+    text_at(p, QRectF(194, 19, 175, 16), s.display_marking, ink, 12,
+            Qt::AlignRight | Qt::AlignVCenter, true, true);
+    p.setBrush(s.hood.lighter(104));
+    p.setPen(QPen(s.hood.darker(143), 0.7));
+    p.drawRoundedRect(QRectF(149, 188, 102, 16), 3, 3);
+    text_at(p, QRectF(153, 188, 94, 16), s.model, ink, 11, Qt::AlignCenter, false, true, true);
+    // Narrow centre barrel, separated from the two wider hinge shoulders.
     p.setPen(Qt::NoPen);
-    p.setBrush(s.side_rail.darker(175));
-    p.drawRoundedRect(QRectF(42, 244, 316, 31), 5, 5);
-    const QRectF hinge(8, 247, 384, 48);
-    QLinearGradient barrel(hinge.topLeft(), hinge.bottomLeft());
-    barrel.setColorAt(0, s.hood.darker(156));
-    barrel.setColorAt(0.17, s.hood.lighter(126));
-    barrel.setColorAt(0.35, s.hood.lighter(147));
-    barrel.setColorAt(0.66, s.hood);
-    barrel.setColorAt(1, s.hood.darker(152));
-    p.setBrush(barrel);
-    p.setPen(QPen(s.hood.darker(150), 0.8));
-    p.drawRoundedRect(hinge, 9, 9);
-    p.setPen(QPen(s.hood.darker(154), 0.8));
-    p.drawLine(QPointF(44, 250), QPointF(44, 293));
-    p.drawLine(QPointF(356, 250), QPointF(356, 293));
-    draw_slim_rocker(p, s);
-    // Slim-only Help/Light keycaps are visual details. The active guest is
-    // still the common GII key matrix: no unsupported key is injected.
-    for (const auto& cap : {QRectF(132, 451, 30, 21), QRectF(132, 496, 30, 21)}) {
-        QLinearGradient gradient(cap.topLeft(), cap.bottomLeft());
-        gradient.setColorAt(0, s.replay.lighter(127));
-        gradient.setColorAt(1, s.replay.darker(124));
-        p.setPen(QPen(s.replay.darker(149), 0.7));
+    p.setBrush(s.side_rail.darker(170));
+    p.drawRoundedRect(QRectF(31, 222, 338, 22), 3, 3);
+    const QRectF barrel(42, 229, 316, 29);
+    for (const auto& part : {QRectF(3, 218, 43, 41), barrel, QRectF(354, 218, 43, 41)}) {
+        QLinearGradient gradient(part.topLeft(), part.bottomLeft());
+        gradient.setColorAt(0, s.hood.darker(124));
+        gradient.setColorAt(0.18, s.hood.lighter(120));
+        gradient.setColorAt(0.48, s.hood.lighter(129));
+        gradient.setColorAt(0.78, s.hood);
+        gradient.setColorAt(1, s.hood.darker(137));
         p.setBrush(gradient);
-        p.drawEllipse(cap);
+        p.setPen(QPen(s.hood.darker(141), 0.75));
+        p.drawRoundedRect(part, 5, 5);
     }
-    text_at(p, QRectF(133, 451, 28, 21), QStringLiteral("HELP"), QColor(240, 240, 236), 10,
+    draw_slim_rocker(p, s);
+    // Slim-only Help/Light remain visual details, not fabricated guest keys.
+    for (const auto& cap : {QRectF(130, 407, 33, 23), QRectF(130, 453, 33, 23)}) {
+        QPainterPath shape;
+        shape.addRoundedRect(cap, 9, 9);
+        paint_satin(p, shape, s.replay, s.replay.darker(149));
+    }
+    text_at(p, QRectF(131, 407, 31, 23), QStringLiteral("HELP"), QColor(247, 246, 244), 10,
             Qt::AlignCenter, true);
-    text_at(p, QRectF(128, 482, 38, 12), QStringLiteral("LIGHT"), ink, 9, Qt::AlignCenter);
-    text_at(p, QRectF(133, 496, 28, 21), QStringLiteral("☼"), QColor(230, 243, 244), 15,
-            Qt::AlignCenter);
+    text_at(p, QRectF(128, 442, 37, 10), QStringLiteral("LIGHT"), ink, 8, Qt::AlignCenter, true);
+    draw_sun(p, QRectF(140, 457, 13, 13), QColor(114, 206, 199));
 }
 
 } // namespace
@@ -950,8 +1098,8 @@ void Faceplate::paintEvent(QPaintEvent*) {
         painter.setBrush(QColor(skin_.lcd_frame));
         painter.setPen(QPen(skin_.panel.darker(170), 1.5));
         painter.drawRoundedRect(QRectF(face_lcd).adjusted(-5, -6, 5, 6), 4, 4);
-        text_at(painter, QRectF(30, 218, 260, 17), skin_.display_marking, skin_.panel_ink, 10,
-                Qt::AlignCenter, true, true);
+        draw_display_marking(painter, QRectF(30, 218, 260, 18), skin_.display_marking,
+                             skin_.panel_ink, 10);
         const QRectF pad(face_replay);
         QLinearGradient replay(pad.topLeft(), pad.bottomRight());
         replay.setColorAt(0, skin_.replay.lighter(127));
@@ -999,24 +1147,24 @@ void Faceplate::paintEvent(QPaintEvent*) {
             const bool slim = skin_.housing == HousingStyle::slim;
             const int legend_pixels =
                 skin_.housing == HousingStyle::gii ? (skin_.refined ? 8 : 10) : (slim ? 7 : 9);
-            const bool bold = !skin_.refined;
+            const bool bold = true;
             const QRectF label(bounds.x(), bounds.y() - (slim ? 9 : 12), bounds.width(),
                                slim ? 8 : 11);
-            if (skin_.refined && key.shift_legend == QStringLiteral("☼ LIGHT")) {
-                text_at(painter, label.adjusted(0, 0, -24, 0), QStringLiteral("☼"),
-                        QColor(92, 174, 166), 9, Qt::AlignCenter);
-                text_at(painter, label.adjusted(12, 0, 0, 0), QStringLiteral("LIGHT"), shift,
-                        legend_pixels, Qt::AlignCenter);
-            } else if (!key.shift_legend.isEmpty() && !key.alpha_legend.isEmpty()) {
+            if (!key.shift_legend.isEmpty() && !key.alpha_legend.isEmpty()) {
                 const qreal alpha_width = key.alpha_legend.size() > 1 ? 20 : 9;
-                text_at(painter, label.adjusted(0, 0, -alpha_width - 1, 0), key.shift_legend, shift,
-                        legend_pixels, Qt::AlignLeft | Qt::AlignVCenter, bold);
+                const auto shift_area = label.adjusted(0, 0, -alpha_width - 1, 0);
+                draw_shift_legend(painter, shift_area, key.shift_legend, shift,
+                                  upper && skin_.housing == HousingStyle::gii ? skin_.panel
+                                                                              : skin_.shell,
+                                  legend_pixels, bold, Qt::AlignLeft | Qt::AlignVCenter);
                 text_at(painter, label.adjusted(label.width() - alpha_width, 0, 0, 0),
                         key.alpha_legend, alpha, legend_pixels, Qt::AlignRight | Qt::AlignVCenter,
                         bold);
             } else if (!key.shift_legend.isEmpty()) {
-                text_at(painter, label, key.shift_legend, shift, legend_pixels, Qt::AlignCenter,
-                        bold);
+                draw_shift_legend(painter, label, key.shift_legend, shift,
+                                  upper && skin_.housing == HousingStyle::gii ? skin_.panel
+                                                                              : skin_.shell,
+                                  legend_pixels, bold, Qt::AlignCenter);
             } else if (!key.alpha_legend.isEmpty()) {
                 text_at(painter, label, key.alpha_legend, alpha, legend_pixels,
                         Qt::AlignRight | Qt::AlignVCenter, bold);

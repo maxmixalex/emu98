@@ -72,7 +72,8 @@ struct SkinDefinition {
     bool image_labels = false;
     QColor shell, edge, panel, panel_ink, replay, shift_ink, alpha_ink;
     QColor lower_shift_ink, lower_alpha_ink, side_rail;
-    QColor hood; // Separate display cap on the first-generation 9860G family.
+    QColor hood;     // Separate display cap on the first-generation 9860G family.
+    QColor case_ink; // Explicit print colour, when the factory finish requires it.
 };
 // Logical coordinates of the independently drawn GII housing.
 inline constexpr int face_width = 320, face_height = 656;

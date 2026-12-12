@@ -86,7 +86,7 @@ They share a renderer only where the physical case family is shared:
 | GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
 | Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, model-specific 220 × 119, 232 × 132 glass |
 | First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 656 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 262 × 147 glass |
-| Slim | fx-9860G Slim | 400 × 542 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
+| Slim | fx-9860G Slim | 400 × 504 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
 
 The front proportions, colours, legends and key locations are original vector
 reconstructions informed by frontal photographs and the published hardware key
@@ -155,7 +155,7 @@ approximately 374 × 507. These are estimates from product images, not CAD
 or caliper measurements. The entry family has a coloured one-piece keypad
 face with narrow side grip ridges, not a GII-style dark keypad insert. The
 classic silver upper moulding ends at sloped shoulders above a dark
-wraparound base. The Slim has a full-width hinge and oval four-part rocker.
+wraparound base. The Slim has separate hinge shoulders and a curved four-part rocker.
 The taller measured glass is filled with the chosen LCD background; the
 128 × 64 guest raster retains its 2:1 aspect ratio. Existing GII geometry,
 ROM matching and accessible key identities are unchanged.
@@ -180,6 +180,28 @@ preferences are unchanged. The artwork remains an approximation of
 frontal references, not measured CAD. The 7400GII and Graph 25 family
 retain their narrower glass surround. The original 9860G, AU, SD, GII and
 Slim appearances retain their own geometry and finish.
+
+### Model-specific printing and reference review
+
+The built-in artwork distinguishes the entry-level 7400/9750 and Graph 25
+legends from the full 9860 keypad. Unsupported fraction-template, graph
+clipboard and undo markings are omitted, and the 7400/Graph 25 Mat legend
+is absent. French Graph variants retain their own inverse-trigonometric
+and fraction labels. Key identities are independent of these printed marks.
+A-LOCK, fraction and mixed-number conversion marks, AC/ON, USB POWER
+GRAPHIC 2 and LIGHT are composed from separate text runs or vector shapes,
+not approximated by a single text string. Pink finishes explicitly select
+contrasting key and case lettering. Closely related regional variants share
+nominal finishes where differences in reference photographs are consistent
+with lighting rather than different plastics.
+
+The open Slim has its own lid, hinge shoulders, lower shell and rocker
+geometry. The proportions are estimated from perspective-corrected product
+references, including the oblique photograph in [MyCalcs](https://my.calcs.quest/calculators).
+These are not physically measured dimensions. HELP and LIGHT remain artwork,
+not new guest key mappings. Reference photos are not embedded in the skins.
+The existing offscreen test validates all 35 built-ins and their hit regions,
+including representative model-specific legends and shared palettes.
 
 ### Exam indicator
 

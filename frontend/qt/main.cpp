@@ -143,9 +143,9 @@ void skin_test(CalculatorWindow& window) {
     // Keep the three reference front views as separate layouts, and never
     // silently turn them into a transformed copy of the GII LCD rectangle.
     require(entry.canvas == QSize(320, 662) && classic.canvas == QSize(326, 656) &&
-                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(44, 65, 232, 132) &&
+                slim.canvas == QSize(400, 504) && entry.display_bounds == QRect(44, 65, 232, 132) &&
                 classic.display_bounds == QRect(32, 66, 262, 147) &&
-                slim.display_bounds == QRect(70, 52, 264, 140) &&
+                slim.display_bounds == QRect(61, 44, 278, 138) &&
                 key_for(entry, "F1").bounds.height() > key_for(entry, "F1").bounds.width() &&
                 key_for(classic, "F1").bounds.width() > key_for(classic, "F1").bounds.height() &&
                 key_for(slim, "7").bounds.x() > key_for(slim, "VARS").bounds.right(),
@@ -164,6 +164,50 @@ void skin_test(CalculatorWindow& window) {
                 key_for(graph, "FRAC").label == QStringLiteral("□/□") &&
                 key_for(graph, "SIN").shift_legend == QStringLiteral("Asn"),
             "Model-specific printed legends and finishes");
+    // The feature legends are model-specific; changing the common housing
+    // must not introduce template, clipboard or undo keys on lower models.
+    for (const auto& preset : builtin_skins()) {
+        const auto skin = load_skin(QString::fromLatin1(preset.path));
+        const auto& model = skin.model;
+        const bool lower = model == QStringLiteral("fx-7400GII") ||
+                           model == QStringLiteral("fx-9750GII") ||
+                           model.startsWith(QStringLiteral("GRAPH 25"));
+        const bool french = model.startsWith(QStringLiteral("GRAPH"));
+        require(key_for(skin, "FD").shift_legend ==
+                        (french ? QStringLiteral("a+b/c↔d/c") : QStringLiteral("a b/c↔d/c")) &&
+                    key_for(skin, "ALPHA").shift_legend == QStringLiteral("A-LOCK"),
+                "Fraction conversion and boxed alpha lock use explicit legend identities");
+        if (lower) {
+            for (const auto* key : {"FRAC", ",", "STORE"})
+                require(key_for(skin, key).shift_legend.isEmpty(),
+                        "No unsupported lower-model printing");
+            require(key_for(skin, "DEL").alpha_legend.isEmpty(), "No undo on lower models");
+            require(key_for(skin, "FRAC").label ==
+                        (french ? QStringLiteral("a+b/c") : QStringLiteral("ab/c")),
+                    "Lower models retain the printed mixed-fraction key");
+        } else {
+            require(key_for(skin, "FRAC").shift_legend == QStringLiteral("■□/□"),
+                    "Full-featured model fraction template printing");
+            if (french)
+                require(key_for(skin, "FRAC").label == QStringLiteral("□/□"),
+                        "French full-featured fraction pictogram");
+        }
+    }
+    const auto same_finish = [&](const SkinDefinition& a, const SkinDefinition& b) {
+        require(a.shell == b.shell && a.side_rail == b.side_rail && a.panel == b.panel &&
+                    a.hood == b.hood,
+                "Regional label variants share nominal plastics");
+        for (const auto& group : a.groups)
+            for (const auto& key : group.keys) {
+                const auto& other = key_for(b, key.key.toLatin1().constData());
+                require(key.fill == other.fill && key.ink == other.ink,
+                        "Regional label variants share nominal key finishes");
+            }
+    };
+    same_finish(classic, load_skin(QStringLiteral("builtin:variant/9860-au")));
+    same_finish(classic, load_skin(QStringLiteral("builtin:variant/graph85")));
+    same_finish(graph, graph_exam);
+    same_finish(graph, load_skin(QStringLiteral("builtin:variant/graph35usb-sh4")));
     for (const auto* suffix : {"sh3", "sh4"}) {
         const auto pink =
             load_skin(QStringLiteral("builtin:variant/9750-pink-") + QString::fromLatin1(suffix));
@@ -185,6 +229,15 @@ void skin_test(CalculatorWindow& window) {
                     require(key_for(*variant, key.key.toLatin1().constData()).bounds == key.bounds,
                             "9750GII variants share the physical keypad geometry");
         }
+        const auto gii_pink =
+            load_skin(QStringLiteral("builtin:variant/gii-pink-") + QString::fromLatin1(suffix));
+        require(pink.case_ink.lightness() > 230 && gii_pink.case_ink.lightness() > 230 &&
+                    key_for(pink, "LOG").ink.lightness() > 230 &&
+                    key_for(gii_pink, "LOG").ink.lightness() > 230 &&
+                    key_for(pink, "F1").ink.lightness() < 70 &&
+                    key_for(gii_pink, "F1").ink.lightness() > 230 &&
+                    key_for(pink, "7").ink.lightness() < 70,
+                "Pink model and function ink; preserve dark legends on light keycaps");
         require(pink.shell != white.shell && yellow.side_rail != white.side_rail &&
                     yellow.bottom_marking == QStringLiteral("SCHOOL PROPERTY") &&
                     key_for(pink, "F1").fill != key_for(white, "F1").fill &&
