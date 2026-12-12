@@ -2,8 +2,13 @@
 
 ## Version 4 package
 
-Both built-in GII faceplates are generated from `frontend/qt/skins/<model>/skin.xml`
-and `style.css`. An `.e98skin` is a ZIP32 archive using **STORE** (uncompressed)
+The base GII packages are generated from `frontend/qt/skins/<model>/skin.xml`
+and `style.css`. Built-in model variants extend these definitions in C++
+(`skin.cpp` and `faceplate.cpp`). XML specifies the key rectangles, text and
+roles, not the complete drawing: case outlines, model-specific typography
+and vector marks are currently rendered in Qt code. External version 4
+image packages can instead supply their own fully composed PNG artwork.
+The current format does not expose arbitrary text runs or vector paths. An `.e98skin` is a ZIP32 archive using **STORE** (uncompressed)
 entries. Use the standard-library packer to create a deterministic package:
 
 ```sh
@@ -196,7 +201,9 @@ nominal finishes where differences in reference photographs are consistent
 with lighting rather than different plastics.
 
 The open Slim has its own lid, hinge shoulders, lower shell and rocker
-geometry. The proportions are estimated from perspective-corrected product
+geometry. Its four separate, rounded caps sit in a silver oval well around
+a fixed REPLAY bridge. Their curved outlines also control pointer hit testing
+and pressed/hover feedback; the central bridge and gaps are not keys. The proportions are estimated from perspective-corrected product
 references, including the oblique photograph in [MyCalcs](https://my.calcs.quest/calculators).
 These are not physically measured dimensions. HELP and LIGHT remain artwork,
 not new guest key mappings. Reference photos are not embedded in the skins.

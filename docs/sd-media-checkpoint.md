@@ -148,3 +148,27 @@ copy-back context on a rejected untranslated copy-back store. This is register
 semantics and diagnostics only, not operand-cache emulation. The rejection
 is still enforced and the guest flash remains unchanged. The missing
 context initialization and eventual write-back behavior remain open.
+
+### Native read-after-write and isolated cache experiment
+
+On the owned 2.05 ROM with a 4 GiB SDHC image, the store at `0x802096f2`
+writes `0x00800000` to `0x0000000c`. The load at `0x802096fe` reads the
+same address into R14. With compatibility NOR, which ignores the store,
+R14 receives the original boot word `0xe710d21f` rather than the sector
+count. Thus completing file transfers in compatibility mode does not prove
+that the underlying driver context or cache behavior is correct.
+
+An isolated research executable retained the stores to this flash-backed
+line in a simplified untranslated copy-back cache. It assumed 32 KiB,
+four ways and 32-byte lines, tracked ordinary access occupancy, and stopped
+before dirty flash-line replacement or invalidation. The read returned
+`0x00800000`, followed by more descriptor field stores and reads within
+that line. At cycle 54176905, the experimental replacement policy selected
+the dirty line at address zero while accessing `0x08028000`. The probe
+stopped before any write-back to NOR. This is evidence for a further
+cache/bus investigation, not qualification of the assumed cache geometry,
+replacement policy, hardware write-back, DMA coherence or driver pointer
+initialization. It is not part of the production emulator. The original
+ROM was not modified; strict NOR continues to reject the unsupported store.
+The disassembler now identifies PREF, OCBI, OCBP, OCBWB, MOVCA.L and ICBI
+for tracing; these decoder changes do not implement cache execution.

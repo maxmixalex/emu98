@@ -81,6 +81,7 @@ inline constexpr QRect face_lcd{26, 77, 268, 134};
 inline constexpr QRect face_replay{205, 305, 88, 88};
 inline constexpr QRect refined_lcd{32, 80, 256, 128};
 inline constexpr QRect refined_replay{202, 297, 74, 74};
+inline constexpr QRect slim_replay{10, 406, 116, 72};
 inline constexpr auto sd_skin_path = ":/emu98/skins/fx9860gii-sd.e98skin";
 inline constexpr auto default_skin_path = ":/emu98/skins/fx9860gii.e98skin";
 inline constexpr auto graphite_skin_path = ":/emu98/skins/graphite.e98skin";

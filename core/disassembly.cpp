@@ -76,6 +76,17 @@ std::string disassemble_sh(u32 address, u16 opcode) {
             return instruction(p.mnemonic, operands);
         }
     }
+    // Cache maintenance instructions are decoded independently of cache execution support.
+    constexpr Pattern cache[] = {{0xf0ff, 0x0083, "pref"},
+                                 {0xf0ff, 0x0093, "ocbi"},
+                                 {0xf0ff, 0x00a3, "ocbp"},
+                                 {0xf0ff, 0x00b3, "ocbwb"},
+                                 {0xf0ff, 0x00e3, "icbi"}};
+    for (const auto& p : cache)
+        if ((opcode & p.mask) == p.value)
+            return instruction(p.mnemonic, "@" + rn);
+    if ((opcode & 0xf0ff) == 0x00c3)
+        return instruction("movca.l", "r0,@" + rn);
     // Standard SH system-register transfer encodings. Leave ambiguous extensions raw.
     constexpr std::array<std::string_view, 5> control{"sr", "gbr", "vbr", "ssr", "spc"};
     constexpr std::array<std::string_view, 3> system{"mach", "macl", "pr"};

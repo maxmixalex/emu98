@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
+#include "faceplate.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
 #include "emu98/keymap.hpp"
@@ -47,6 +48,7 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QMouseEvent>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -150,6 +152,41 @@ void skin_test(CalculatorWindow& window) {
                 key_for(classic, "F1").bounds.width() > key_for(classic, "F1").bounds.height() &&
                 key_for(slim, "7").bounds.x() > key_for(slim, "VARS").bounds.right(),
             "Reference glass, mould and key proportions");
+    // The Slim's four caps have separate hit paths, not a single oval split
+    // into rectangular buttons. Test actual mouse events on an isolated face.
+    {
+        Faceplate face(slim);
+        face.resize(816, 1024);
+        face.show();
+        QApplication::processEvents();
+        for (const auto* id : {"UP", "LEFT", "RIGHT", "DOWN"}) {
+            auto* button =
+                face.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(id));
+            require(button && button->isVisible(), "Slim independent rocker cap");
+            int clicks = 0;
+            QObject::connect(button, &QPushButton::clicked, &face, [&] { ++clicks; });
+            const auto click = [&](QPoint point) {
+                const auto global = QPointF(button->mapToGlobal(point));
+                QMouseEvent press(QEvent::MouseButtonPress, QPointF(point), global, Qt::LeftButton,
+                                  Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(button, &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, QPointF(point), global,
+                                    Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(button, &release);
+            };
+            click({0, 0});
+            require(clicks == 0 && !button->isDown(), "Slim rocker gap is not a key");
+            click(button->rect().center());
+            require(clicks == 1 && !button->isDown(), "Slim curved cap accepts a pointer click");
+            // The lambda captures a local counter; disconnect before it leaves scope.
+            QObject::disconnect(button, nullptr, &face, nullptr);
+        }
+        const auto* up = face.findChild<QPushButton*>(QStringLiteral("key-UP"));
+        const auto* down = face.findChild<QPushButton*>(QStringLiteral("key-DOWN"));
+        const QPoint bridge(up->geometry().center().x(),
+                            (up->geometry().bottom() + down->geometry().top()) / 2);
+        require(face.childAt(bridge) == nullptr, "Slim fixed REPLAY bridge is not a button");
+    }
     const auto basic = load_skin(QStringLiteral("builtin:variant/7400-sh4"));
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));

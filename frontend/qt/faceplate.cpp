@@ -9,6 +9,7 @@
 #include <QRadialGradient>
 #include <QResizeEvent>
 #include <QStringList>
+#include <QTransform>
 
 #include <algorithm>
 #include <array>
@@ -291,12 +292,51 @@ QPainterPath key_shape(const QRectF& area, bool soft, bool refined, HousingStyle
     return path;
 }
 
+// Independent rounded caps in the Slim's 116 x 72 replay well. The same
+// vector paths are used for drawing, pressed/hover feedback and hit testing.
+QPainterPath slim_rocker_cap(const QString& key) {
+    QPainterPath cap;
+    if (key == QStringLiteral("UP") || key == QStringLiteral("DOWN")) {
+        cap.moveTo(36, 3.5);
+        cap.quadTo(58, 0.5, 80, 3.5);
+        cap.quadTo(83, 4, 82, 8);
+        cap.lineTo(77, 24);
+        cap.quadTo(76, 26, 72, 26);
+        cap.lineTo(44, 26);
+        cap.quadTo(40, 26, 39, 23);
+        cap.lineTo(34, 8);
+        cap.quadTo(33, 4, 36, 3.5);
+        cap.closeSubpath();
+        if (key == QStringLiteral("DOWN"))
+            return QTransform(1, 0, 0, -1, 0, 72).map(cap);
+        return cap;
+    }
+    if (key == QStringLiteral("LEFT") || key == QStringLiteral("RIGHT")) {
+        cap.moveTo(24, 7);
+        cap.quadTo(27.5, 5, 28.5, 9);
+        cap.lineTo(31, 26);
+        cap.quadTo(31.5, 28, 28.5, 30);
+        cap.cubicTo(21, 34, 21, 38, 28.5, 42);
+        cap.quadTo(31.5, 44, 31, 47);
+        cap.lineTo(28.5, 63);
+        cap.quadTo(27, 67, 23.5, 65);
+        cap.cubicTo(-3, 53, -3, 19, 24, 7);
+        cap.closeSubpath();
+        if (key == QStringLiteral("RIGHT"))
+            return QTransform(-1, 0, 0, 1, 116, 0).map(cap);
+    }
+    return cap;
+}
+
 class FaceKey final : public QPushButton {
   public:
     explicit FaceKey(const SkinKey& key, bool refined, HousingStyle housing, QWidget* parent,
                      bool image = false, bool labels = false, const QString& family = {})
         : QPushButton(key.label, parent), fill_(key.fill), ink_(key.ink), role_(key.role),
-          refined_(refined), housing_(housing), image_(image), labels_(labels), family_(family) {
+          refined_(refined), housing_(housing), image_(image), labels_(labels), family_(family),
+          logical_bounds_(key.bounds) {
+        if (!image_ && housing_ == HousingStyle::slim && role_ == QStringLiteral("replay"))
+            rocker_cap_ = slim_rocker_cap(key.key);
         setObjectName(QStringLiteral("key-") + key.key);
         setAccessibleName(key.key);
         setFocusPolicy(Qt::NoFocus);
@@ -312,6 +352,11 @@ class FaceKey final : public QPushButton {
     }
 
   protected:
+    bool hitButton(const QPoint& pos) const override {
+        if (!rocker_cap_.isEmpty())
+            return local_rocker_cap().contains(QPointF(pos));
+        return QPushButton::hitButton(pos);
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
         if (image_) {
@@ -344,15 +389,20 @@ class FaceKey final : public QPushButton {
             if (isDown() || underMouse()) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(isDown() ? QColor(0, 0, 0, 45) : QColor(255, 255, 255, 55));
-                painter.drawRoundedRect(key_area, 5, 5);
+                if (rocker_cap_.isEmpty())
+                    painter.drawRoundedRect(key_area, 5, 5);
+                else
+                    painter.drawPath(local_rocker_cap());
             }
-            const int arrow_size = housing_ == HousingStyle::slim ? std::max(8, height() / 2)
-                                   : refined_                     ? std::max(6, height() / 3)
-                                                                  : std::max(8, height() / 2);
+            const int arrow_size = !rocker_cap_.isEmpty()
+                                       ? std::max(6, std::min(width(), height()) * 37 / 100)
+                                   : refined_ ? std::max(6, height() / 3)
+                                              : std::max(8, height() / 2);
             // Draw the direction glyph directly. The four-way pad must not
             // depend on font support for Unicode triangles.
             if (housing_ != HousingStyle::gii) {
-                const auto c = key_area.center();
+                const auto c = rocker_cap_.isEmpty() ? key_area.center()
+                                                     : local_rocker_cap().boundingRect().center();
                 const qreal a = arrow_size * 0.43;
                 QPainterPath triangle;
                 triangle.moveTo(c.x(), c.y() - a);
@@ -450,6 +500,16 @@ class FaceKey final : public QPushButton {
     HousingStyle housing_;
     bool image_, labels_;
     QString family_;
+    QRect logical_bounds_;
+    QPainterPath rocker_cap_;
+    QPainterPath local_rocker_cap() const {
+        QTransform transform;
+        transform.scale(qreal(width()) / logical_bounds_.width(),
+                        qreal(height()) / logical_bounds_.height());
+        transform.translate(slim_replay.x() - logical_bounds_.x(),
+                            slim_replay.y() - logical_bounds_.y());
+        return transform.map(rocker_cap_);
+    }
 };
 
 QPainterPath shell_path() {
@@ -866,42 +926,49 @@ void draw_classic_housing(QPainter& p, const SkinDefinition& s) {
 }
 void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {
     const QRectF pad(s.replay_bounds);
-    QPainterPath outline;
-    outline.addEllipse(pad.adjusted(-1, -1, 1, 1));
-    paint_satin(p, outline, s.shell.darker(110), s.shell.darker(146));
-    // Four separate rounded sectors rather than four rectangles clipped to
-    // an ellipse. The silver central pill is the fixed moulding, not a key.
     p.save();
     p.translate(pad.topLeft());
-    p.scale(pad.width() / 116, pad.height() / 72);
-    QPainterPath top, left, right, bottom;
-    top.moveTo(29, 4);
-    top.quadTo(58, -1, 87, 4);
-    top.lineTo(80, 26);
-    top.quadTo(58, 22, 36, 26);
-    top.closeSubpath();
-    bottom.moveTo(36, 46);
-    bottom.quadTo(58, 50, 80, 46);
-    bottom.lineTo(87, 68);
-    bottom.quadTo(58, 73, 29, 68);
-    bottom.closeSubpath();
-    left.moveTo(24, 6);
-    left.cubicTo(-4, 15, -4, 57, 24, 66);
-    left.lineTo(36, 45);
-    left.quadTo(25, 36, 36, 27);
-    left.closeSubpath();
-    right.moveTo(92, 6);
-    right.cubicTo(120, 15, 120, 57, 92, 66);
-    right.lineTo(80, 45);
-    right.quadTo(91, 36, 80, 27);
-    right.closeSubpath();
-    for (const auto& cap : {top, bottom, left, right})
-        paint_satin(p, cap, s.replay, s.replay.darker(145));
-    const QRectF centre(30, 25, 56, 22);
-    p.setPen(QPen(s.shell.darker(117), 0.6));
-    p.setBrush(s.shell.lighter(111));
-    p.drawRoundedRect(centre, 10, 10);
-    text_at(p, centre.adjusted(2, 0, -2, 0), QStringLiteral("REPLAY"), QColor(70, 68, 75), 8,
+    // The real part has a silver moulded well and four raised, separated
+    // keys. The fixed REPLAY bridge is the exposed well, not a fifth cap.
+    const QRectF rim(-1, -1, 118, 74);
+    QLinearGradient surround(rim.topLeft(), rim.bottomLeft());
+    surround.setColorAt(0, s.shell.darker(132));
+    surround.setColorAt(0.13, s.shell.lighter(125));
+    surround.setColorAt(0.6, s.shell.lighter(104));
+    surround.setColorAt(1, s.shell.darker(140));
+    p.setBrush(surround);
+    p.setPen(QPen(s.shell.darker(148), 0.6));
+    p.drawEllipse(rim);
+    QLinearGradient well(0, 0, 0, 72);
+    well.setColorAt(0, s.shell.darker(107));
+    well.setColorAt(0.44, s.shell.lighter(112));
+    well.setColorAt(0.65, s.shell.lighter(120));
+    well.setColorAt(1, s.shell.darker(113));
+    p.setBrush(well);
+    p.setPen(QPen(s.shell.darker(123), 0.7));
+    p.drawEllipse(QRectF(2, 2, 112, 68));
+    for (const auto* key : {"UP", "DOWN", "LEFT", "RIGHT"}) {
+        const auto cap = slim_rocker_cap(QString::fromLatin1(key));
+        p.setPen(Qt::NoPen);
+        p.setBrush(s.replay.darker(185));
+        p.drawPath(cap.translated(0, 1.6));
+        const auto bounds = cap.boundingRect();
+        QLinearGradient face(bounds.topLeft(), bounds.bottomLeft());
+        face.setColorAt(0, s.replay.lighter(123));
+        face.setColorAt(0.15, s.replay.lighter(107));
+        face.setColorAt(0.8, s.replay);
+        face.setColorAt(1, s.replay.darker(125));
+        p.setBrush(face);
+        p.setPen(QPen(s.replay.darker(139), 0.65));
+        p.drawPath(cap);
+        p.save();
+        p.setClipPath(cap);
+        p.setPen(QPen(s.replay.lighter(140), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(cap.translated(0, 1.0));
+        p.restore();
+    }
+    text_at(p, QRectF(32, 29, 52, 14), QStringLiteral("REPLAY"), QColor(73, 71, 76), 8,
             Qt::AlignCenter, true);
     p.restore();
 }

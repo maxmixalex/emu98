@@ -705,7 +705,7 @@ void reshape(SkinDefinition& s) {
         s.canvas = {400, 504};
         s.display_bounds = {61, 44, 278, 138};
         s.keypad_top = 258;
-        s.replay_bounds = {10, 406, 116, 72};
+        s.replay_bounds = slim_replay;
         position("MENU", {13, 278, 38, 20});
         row(66, 278, 44, 40, 20, {"F1", "F2", "F3", "F4", "F5", "F6"});
         position("EXIT", {347, 278, 38, 20});
@@ -716,10 +716,12 @@ void reshape(SkinDefinition& s) {
         row(169, 376, 44, 40, 29, {"4", "5", "6", "*", "/"});
         row(169, 412, 44, 40, 29, {"1", "2", "3", "+", "-"});
         row(169, 448, 44, 40, 29, {"0", ".", "EXP", "NEG", "EXE"});
-        position("UP", {41, 407, 54, 22});
-        position("LEFT", {10, 430, 30, 25});
-        position("RIGHT", {96, 430, 30, 25});
-        position("DOWN", {41, 456, 54, 22});
+        // Disjoint bounding boxes contain the individual rocker caps. The
+        // renderer further restricts pointer hits to their curved outlines.
+        position("UP", {42, 406, 52, 28});
+        position("LEFT", {10, 406, 32, 72});
+        position("RIGHT", {94, 406, 32, 72});
+        position("DOWN", {42, 450, 52, 28});
         return;
     }
     if (s.housing == HousingStyle::classic) {

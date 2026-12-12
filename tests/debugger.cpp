@@ -643,6 +643,13 @@ int main() {
                     disassemble_sh(0, 0xffff) == ".word 0xffff" &&
                     disassemble_sh(0, 0x440e) == "ldc r4,sr",
                 "Signed branch/immediate and unknown encoding");
+        require(disassemble_sh(0, 0x0183) == "pref @r1" &&
+                    disassemble_sh(0, 0x0f93) == "ocbi @r15" &&
+                    disassemble_sh(0, 0x07a3) == "ocbp @r7" &&
+                    disassemble_sh(0, 0x08b3) == "ocbwb @r8" &&
+                    disassemble_sh(0, 0x0ac3) == "movca.l r0,@r10" &&
+                    disassemble_sh(0, 0x0be3) == "icbi @r11",
+                "Cache maintenance disassembly");
         rejects([&] { (void)inspect_disassembly(m, 0xffffffff, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa44b0000, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa0000000, 257); });
