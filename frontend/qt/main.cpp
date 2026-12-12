@@ -35,6 +35,7 @@
 #include <QVariant>
 #include <QTreeWidget>
 #include <QTableWidget>
+#include <QTableView>
 #include <QTabWidget>
 #include <QCheckBox>
 #include <QDockWidget>
@@ -969,9 +970,17 @@ int basic_ui_test(QApplication& app, const QString& path) {
             m.key(key);
             session.run(15'000'000);
         }
-    for (auto key : {"MENU",  "B", "F3",    "SIN", "EXE",   "1", "STORE", "A",   "EXE", "2",
-                     "+",     "3", "SHIFT", "0",   "STORE", "B", "EXE",   "B",   "+",   "1",
-                     "STORE", "C", "EXE",   "7",   "STORE", "D", "EXE",   "EXIT"}) {
+    for (auto key :
+         {"MENU",  "B",     "F3",    "SIN",   "EXE",   "1",     "STORE", "A",     "EXE",   "2",
+          "+",     "3",     "SHIFT", "0",     "STORE", "B",     "EXE",   "B",     "+",     "1",
+          "STORE", "C",     "EXE",   "7",     "STORE", "D",     "EXE",   "SHIFT", "*",     "1",
+          ",",     "2",     ",",     "3",     "SHIFT", "/",     "STORE", "SHIFT", "1",     "1",
+          "EXE",   "SHIFT", "+",     "SHIFT", "+",     "2",     "+",     "3",     "SHIFT", "0",
+          ",",     "4",     "SHIFT", "-",     "SHIFT", "+",     "0",     ",",     "NEG",   "5",
+          "SHIFT", "0",     "SHIFT", "-",     "SHIFT", "-",     "STORE", "SHIFT", "2",     "B",
+          "EXE",   "SHIFT", "2",     "B",     "SHIFT", "+",     "1",     ",",     "1",     "SHIFT",
+          "-",     "+",     "SHIFT", "1",     "1",     "SHIFT", "+",     "2",     "SHIFT", "-",
+          "STORE", "E",     "EXE",   "EXIT"}) {
         m.key(key);
         session.run(m.profile.model_ips / 3);
     }
@@ -1005,7 +1014,7 @@ int basic_ui_test(QApplication& app, const QString& path) {
         basic->findChild<QLabel*>(QStringLiteral("debug-basic-current-program"));
     auto* current_line = basic->findChild<QLabel*>(QStringLiteral("debug-basic-current-line"));
     require(source && frames && enable && toggle && into && out && state && current_program &&
-                current_line && wait_for([&] { return source->rowCount() == 4; }),
+                current_line && wait_for([&] { return source->rowCount() == 7; }),
             "Real BASIC source and independent status controls");
     require(source->isColumnHidden(2) && frames->isColumnHidden(2) && !out->isEnabled() &&
                 !into->isEnabled() && !toggle->isEnabled(),
@@ -1078,8 +1087,117 @@ int basic_ui_test(QApplication& app, const QString& path) {
                     return inspect_basic_scalars(guest)[2].complex == BasicComplex{"5.25", "-1.5"};
                 }),
             "Step Into executes native complex arithmetic after editing");
+    // Run the original calculator's array assignments and stop before reading them.
+    window.test_machine([](Machine& guest) {
+        const auto programs = guest.debug_basic_programs();
+        const auto p = std::ranges::find(programs, std::string("D"), &BasicProgram::name);
+        if (p == programs.end() || p->statements.size() != 7)
+            throw Fault("Native Qt array fixture missing");
+        guest.debug_basic_break("D", p->statements[6].offset);
+        guest.debug_basic_resume(false);
+    });
+    window.advance(15'000'000);
+    require(wait_for([&] { return current_line->text() == QStringLiteral("7"); }),
+            "Native array assignments completed");
+    auto* tabs = variables->findChild<QTabWidget*>(QStringLiteral("debug-variable-tabs"));
+    auto* catalog = variables->findChild<QTableWidget*>(QStringLiteral("debug-array-catalog"));
+    auto* grid = variables->findChild<QTableView*>(QStringLiteral("debug-array-grid"));
+    auto* edit_cell = variables->findChild<QPushButton*>(QStringLiteral("debug-array-edit"));
+    require(tabs && catalog && grid && edit_cell && tabs->count() == 2, "Native array controls");
+    tabs->setCurrentIndex(1);
+    require(wait_for([&] { return catalog->rowCount() >= 2; }), "Native array catalog");
+    const auto select_array = [&](const QString& name) {
+        for (int row = 0; row < catalog->rowCount(); ++row) {
+            if (catalog->item(row, 0)->text() == name) {
+                catalog->selectRow(row);
+                return;
+            }
+        }
+        throw Fault("Native array not visible in Qt catalog");
+    };
+    select_array(ui("List %1").arg(1));
+    require(wait_for([&] {
+                return grid->model()->rowCount() == 3 && grid->model()->columnCount() == 1;
+            }),
+            "List grid dimensions");
+    grid->setCurrentIndex(grid->model()->index(1, 0));
+    require(edit_cell->isEnabled(), "List cell is editable");
+    bool cell_dialog_seen = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* real = dialog->findChild<QLineEdit*>(QStringLiteral("debug-array-real"));
+        auto* imaginary = dialog->findChild<QLineEdit*>(QStringLiteral("debug-array-imaginary"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        cell_dialog_seen = real && !imaginary && buttons && real->text() == QStringLiteral("2");
+        if (!cell_dialog_seen) {
+            dialog->reject();
+            return;
+        }
+        real->setText(QStringLiteral("10.25"));
+        buttons->button(QDialogButtonBox::Ok)->click();
+        if (dialog->isVisible()) {
+            cell_dialog_seen = false;
+            dialog->reject();
+        }
+    });
+    edit_cell->click();
+    require(cell_dialog_seen && wait_for([&] {
+                return grid->model()->index(1, 0).data().toString() == QStringLiteral("10.25");
+            }),
+            "List edit through Qt dialog");
+    select_array(ui("Mat %1").arg(QStringLiteral("B")));
+    require(wait_for([&] {
+                return grid->model()->rowCount() == 2 && grid->model()->columnCount() == 2;
+            }),
+            "Matrix grid dimensions");
+    grid->setCurrentIndex(grid->model()->index(0, 0));
+    require(edit_cell->isEnabled(), "Complex matrix cell is editable");
+    cell_dialog_seen = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* real = dialog->findChild<QLineEdit*>(QStringLiteral("debug-array-real"));
+        auto* imaginary = dialog->findChild<QLineEdit*>(QStringLiteral("debug-array-imaginary"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        cell_dialog_seen = real && imaginary && buttons && real->text() == QStringLiteral("2") &&
+                           imaginary->text() == QStringLiteral("3");
+        if (!cell_dialog_seen) {
+            dialog->reject();
+            return;
+        }
+        real->setText(QStringLiteral("4.25"));
+        imaginary->setText(QStringLiteral("-1.5"));
+        buttons->button(QDialogButtonBox::Ok)->click();
+        if (dialog->isVisible()) {
+            cell_dialog_seen = false;
+            dialog->reject();
+        }
+    });
+    edit_cell->click();
+    require(cell_dialog_seen && wait_for([&] {
+                return grid->model()->index(0, 0).data().toString() ==
+                       QStringLiteral("4.25 - 1.5i");
+            }),
+            "Complex matrix edit through Qt dialog");
+    const auto array_capture = qEnvironmentVariable("EMU98_QT_TEST_ARRAY_CAPTURE");
+    if (!array_capture.isEmpty()) {
+        app.processEvents();
+        require(window.grab().save(array_capture), "Capture native array workspace");
+    }
+    into->click();
+    require(wait_for([&] {
+                return !window.observation().running && current_line->text() == QStringLiteral("8");
+            }) &&
+                window.test_machine([](Machine& guest) {
+                    return inspect_basic_scalars(guest)['E' - 'A'].complex ==
+                           BasicComplex{"14.5", "-1.5"};
+                }),
+            "Original BASIC uses Qt-edited array values");
     window.close();
-    std::cout << "PASS native Qt BASIC source, breakpoint, step and complex editing\n";
+    std::cout << "PASS native Qt BASIC source, breakpoint, step, scalar and array editing\n";
     return 0;
 }
 int self_test(QApplication& app, const QString& private_rom = {}) {

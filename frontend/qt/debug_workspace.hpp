@@ -16,12 +16,14 @@ class QPushButton;
 class QCheckBox;
 class QComboBox;
 class QTableWidget;
+class QTableView;
 class QTabWidget;
 class QWidget;
 class QString;
 
 namespace emu98::desktop {
 class CalculatorWindow;
+class ArrayGridModel;
 class DebugWorkspace {
   public:
     explicit DebugWorkspace(CalculatorWindow& window);
@@ -65,6 +67,13 @@ class DebugWorkspace {
     u64 basic_last_stop_cycle_ = 0;
     std::string basic_shown_digest_;
     QTabWidget* port_tabs_ = nullptr;
+    QTabWidget* variable_tabs_ = nullptr;
+    QTableWidget* array_catalog_ = nullptr;
+    QTableView* array_grid_ = nullptr;
+    ArrayGridModel* array_model_ = nullptr;
+    QLabel* array_state_ = nullptr;
+    QPushButton* edit_array_ = nullptr;
+    std::vector<BasicArrayInfo> array_infos_;
     QWidget* freeze_controls_ = nullptr;
     QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr, *script_ = nullptr;
     QCheckBox *capture_ports_ = nullptr, *capture_instructions_ = nullptr,
@@ -83,6 +92,9 @@ class DebugWorkspace {
     void update_basic_actions();
     void update_variable_actions();
     void edit_variable();
+    void refresh_arrays();
+    void update_array_actions();
+    void edit_array_cell();
     bool available() const;
     void set_trace();
     void edit_timer();

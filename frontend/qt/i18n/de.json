@@ -543,5 +543,16 @@
   "SPC": "SPC",
   "R15 (SP)": "R15 (SP)",
   "RTC RCR1": "RTC RCR1",
-  "RTC RCR2": "RTC RCR2"
+  "RTC RCR2": "RTC RCR2",
+  "Scalars": "Skalare",
+  "Lists and matrices": "Listen und Matrizen",
+  "List file": "Listendatei",
+  "Rows": "Zeilen",
+  "Columns": "Spalten",
+  "Edit cell…": "Zelle bearbeiten…",
+  "No recognized lists or matrices": "Keine erkannten Listen oder Matrizen",
+  "List %1": "Liste %1",
+  "Mat %1": "Mat %1",
+  "Row": "Zeile",
+  "Column": "Spalte"
 }

@@ -226,17 +226,51 @@ armed stepping mode and live validated native frames. The last source offset can
 end, which is not an independently selectable source breakpoint. Other
 structural tokens may be consumed internally by the native interpreter.
 
+## Lists and matrices
+
+The System variables dock has separate Scalars and Lists and matrices tabs.
+Select a native object in the catalog, then select a cell in the grid. Double
+click or choose **Edit cell…** while paused. Real and imaginary values have
+separate inputs; the grid preserves selection when values change. The list file,
+row/column counts and numeric storage type are separate catalog columns.
+
+The core resolves the native `main` object group structurally, using the folder
+descriptor count, ordered offsets, object tags, dimensions and exact payload
+lengths. Supported IDs are `1LIST1` through `6LIST26` (file and list number) and
+`MAT_A` through `MAT_Z`. Real arrays contain 12-byte decimal records; complex
+arrays store separate real and imaginary planes. Only the type bit determines
+whether an element is complex; unused imaginary entries may be stale. The
+inspector refuses unrecognized numeric records, never reinterprets their bytes.
+A list is represented by N rows and one column. Matrices are row-major. Row and
+column arguments are 1-based. Edits keep the native dimensions, element type and
+other object metadata unchanged; both components are validated before a write.
+Disconnect links before editing. Overlapping RAM freezes are rejected.
+Creation, resizing, changing numeric types, Ans and other main-memory objects
+are outside this increment; use the original calculator's menus and BASIC for
+those operations. Unknown object layouts are not guessed.
+
+CLI: `basic-arrays`, `basic-array-read 1LIST1`,
+`basic-array-edit 1LIST1 2 1 -10.25`,
+`basic-array-edit MAT_B 1 1 4.25 -1.5`. The read command returns dimensions,
+list-file number (zero for matrices), complex-storage flag and row-major
+cells with `real` and `imaginary` exact decimal strings or null. A null real
+component indicates an unsupported record. A null imaginary component on a
+recognized real value indicates a real cell, even in a complex-backed array.
+
 Local-only integration tests (`-DEMU98_TEST_BASIC_ROMS=...`, a semicolon-separated
 list of complete owned images or stock archive prefixes) generate BASIC programs
 using native keyboard input. Verified firmware: SH4A 02.02 and 02.05; SH3 classic
 02.00 and GII 02.04. Tests cover relocation and edited source identities, native
 arithmetic, true/false If branches, repeated For loops, Prog, nested recursion,
 explicit Return, depth-aware stepping, callee breakpoint priority, real scalar
-and complex scalar inspection and edits, and debugger state replacement.
+and complex scalar inspection and edits, native real and complex array cells,
+row-major matrix indexing, refusal without mutation, original array arithmetic
+after editing, and debugger state replacement.
 The Qt integration tests use these same owned images to exercise actual source
 breakpoints, separate status fields, typed variable inspection, the complex
-edit dialog and native statement stepping.
+edit dialog, the list and matrix grid and exact cell editing, and native statement
+stepping.
 Other firmware revisions, protected/BASE programs, complete token rendering,
-all control-flow tokens, list/matrix inspection and broader GUI interaction
+all control-flow tokens, other native object layouts and broader GUI interaction
 remain unqualified. A program that aborts or finishes without a recognized
 entry may require ordinary Pause; bounded headless runs remain recommended.

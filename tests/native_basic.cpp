@@ -322,6 +322,83 @@ void scalars(const char* path) {
     next(s, "D", p.bytes, 10, true);
     require(inspect_basic_scalars(m)[5].value == "7.75", "Original PRGM arithmetic after edit");
 }
+void aggregate_values(const char* path) {
+    auto s = start(path);
+    auto& m = s.machine();
+    // Native editor creates both real and complex lists/matrices. Use a
+    // rectangular matrix so a column-major interpretation cannot pass.
+    keys(s,
+         {"SHIFT", "*",     "1",     ",",     "NEG",   "2",     ".",     "5",     ",",     "0",
+          "SHIFT", "/",     "STORE", "SHIFT", "1",     "1",     "EXE",   "SHIFT", "*",     "2",
+          "+",     "3",     "SHIFT", "0",     ",",     "0",     ",",     "NEG",   "4",     "SHIFT",
+          "0",     "SHIFT", "/",     "STORE", "SHIFT", "1",     "2",     "EXE",   "SHIFT", "+",
+          "SHIFT", "+",     "1",     ",",     "2",     ",",     "3",     "SHIFT", "-",     "SHIFT",
+          "+",     "4",     ",",     "5",     ",",     "6",     "SHIFT", "-",     "SHIFT", "-",
+          "STORE", "SHIFT", "2",     "A",     "EXE",   "SHIFT", "+",     "SHIFT", "+",     "2",
+          "+",     "3",     "SHIFT", "0",     ",",     "4",     "SHIFT", "-",     "SHIFT", "+",
+          "0",     ",",     "NEG",   "5",     "SHIFT", "0",     "SHIFT", "-",     "SHIFT", "-",
+          "STORE", "SHIFT", "2",     "B",     "EXE",   "SHIFT", "1",     "1",     "SHIFT", "+",
+          "2",     "SHIFT", "-",     "+",     "SHIFT", "2",     "A",     "SHIFT", "+",     "2",
+          ",",     "3",     "SHIFT", "-",     "STORE", "X",     "EXE",   "SHIFT", "1",     "2",
+          "SHIFT", "+",     "1",     "SHIFT", "-",     "+",     "SHIFT", "2",     "B",     "SHIFT",
+          "+",     "1",     ",",     "1",     "SHIFT", "-",     "STORE", "Y",     "EXE",   "EXIT"});
+    const auto p = program(m, "D");
+    require(p.statements.size() == 6 && p.statements[0].text == "{1,-2.5,0}->List 1" &&
+                p.statements[2].text == "[[1,2,3][4,5,6]]->Mat A",
+            "Native array token decoding");
+    m.debug_basic_break("D", p.statements[4].offset);
+    m.key("F1");
+    stop(s, "D", p.statements[4].offset, 5);
+    const auto before = s.save_snapshot();
+    const auto catalog = m.debug_basic_arrays();
+    const auto check = [&](const BasicArrayInfo& expected,
+                           const std::vector<BasicArrayCell>& cells) {
+        require(std::ranges::find(catalog, expected) != catalog.end(), "Native array metadata");
+        const auto array = m.debug_basic_array(expected.id);
+        require(array.info == expected && array.cells == cells, "Native array cell values");
+    };
+    check({"1LIST1", 1, 3, 1, false}, {{"1", {}}, {"-2.5", {}}, {"0", {}}});
+    check({"1LIST2", 1, 3, 1, true}, {{"2", "3"}, {"0", {}}, {"0", "-4"}});
+    check({"MAT_A", 0, 2, 3, false},
+          {{"1", {}}, {"2", {}}, {"3", {}}, {"4", {}}, {"5", {}}, {"6", {}}});
+    check({"MAT_B", 0, 2, 2, true}, {{"2", "3"}, {"4", {}}, {"0", {}}, {"0", "-5"}});
+    require(s.save_snapshot() == before, "Array inspection is read-only");
+    const auto refuses = [&](const auto& action) {
+        bool refused = false;
+        try {
+            action();
+        } catch (const Fault&) {
+            refused = true;
+        }
+        require(refused && s.save_snapshot() == before,
+                "Invalid array edit must leave RAM unchanged");
+    };
+    refuses([&] { m.debug_basic_array_edit("1LIST1", 0, 1, "1"); });
+    refuses([&] { m.debug_basic_array_edit("MAT_A", 1, 4, "1"); });
+    refuses([&] { m.debug_basic_array_edit("MAT_A", 1, 1, "1", "2"); });
+    refuses([&] { m.debug_basic_array_edit("MAT_B", 1, 1, "4.25", "1e100"); });
+    refuses([&] { m.debug_basic_array_edit("MAT_B", 1, 1, "4.25"); });
+    m.debug_basic_array_edit("1LIST1", 2, 1, "-10.25");
+    m.debug_basic_array_edit("MAT_A", 2, 3, "12.75");
+    m.debug_basic_array_edit("1LIST2", 1, 1, "1.25", "2.5");
+    m.debug_basic_array_edit("MAT_B", 1, 1, "4.25", "-1.5");
+    m.debug_basic_array_edit("MAT_B", 2, 1, "7");
+    check({"1LIST1", 1, 3, 1, false}, {{"1", {}}, {"-10.25", {}}, {"0", {}}});
+    check({"1LIST2", 1, 3, 1, true}, {{"1.25", "2.5"}, {"0", {}}, {"0", "-4"}});
+    check({"MAT_A", 0, 2, 3, false},
+          {{"1", {}}, {"2", {}}, {"3", {}}, {"4", {}}, {"5", {}}, {"12.75", {}}});
+    check({"MAT_B", 0, 2, 2, true}, {{"4.25", "-1.5"}, {"4", {}}, {"7", {}}, {"0", "-5"}});
+    next(s, "D", p.statements[5].offset, 6);
+    require(inspect_basic_scalars(m)['X' - 'A'].value == "2.5",
+            "Original array arithmetic uses edited real values");
+    next(s, "D", p.bytes, 7, true);
+    require(inspect_basic_scalars(m)['Y' - 'A'].complex == BasicComplex{"5.5", "1"},
+            "Original array arithmetic uses edited complex values");
+    const auto saved = s.save_snapshot();
+    s.load_snapshot(saved);
+    require(s.machine().debug_basic_array("MAT_B").cells[0] == BasicArrayCell{"4.25", "-1.5"},
+            "Native edited values persist through snapshot restore");
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -333,9 +410,11 @@ int main(int argc, char** argv) {
         loop(argv[1]);
         recursion(argv[1]);
         scalars(argv[1]);
+        aggregate_values(argv[1]);
         std::cout << "PASS native BASIC arithmetic, relocated breakpoints, If true/false, "
                      "statement stepping, native calls, recursion, step over/out, loops, real "
-                     "scalar edits and state replacement\n";
+                     "scalar edits, list and matrix cells, native array arithmetic and state "
+                     "replacement\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

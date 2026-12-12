@@ -485,6 +485,55 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             m.debug_basic_step(BasicStep::out);
         else
             m.debug_basic_resume(cmd == "basic-next");
+    } else if (cmd == "basic-arrays" || cmd == "basic-array-read") {
+        const auto info = [&](const BasicArrayInfo& entry) {
+            out << "{\"id\":" << json_string(entry.id) << ",\"list_file\":" << entry.list_file
+                << ",\"rows\":" << entry.rows << ",\"columns\":" << entry.columns
+                << ",\"complex_storage\":" << (entry.complex_storage ? "true" : "false");
+        };
+        if (cmd == "basic-arrays") {
+            if (in >> a)
+                throw Fault("Unexpected argument");
+            out << "{\"arrays\":[";
+            bool first = true;
+            for (const auto& entry : m.debug_basic_arrays()) {
+                if (!first)
+                    out << ',';
+                first = false;
+                info(entry);
+                out << '}';
+            }
+            out << "]}\n";
+        } else {
+            if (!(in >> a) || (in >> b))
+                throw Fault("basic-array-read requires ID");
+            const auto data = m.debug_basic_array(a);
+            info(data.info);
+            out << ",\"cells\":[";
+            bool first = true;
+            for (const auto& cell : data.cells) {
+                if (!first)
+                    out << ',';
+                first = false;
+                out << "{\"real\":" << (cell.real ? json_string(*cell.real) : "null")
+                    << ",\"imaginary\":" << (cell.imaginary ? json_string(*cell.imaginary) : "null")
+                    << '}';
+            }
+            out << "]}\n";
+        }
+    } else if (cmd == "basic-array-edit") {
+        std::string row, column, real, imaginary, extra;
+        if (!(in >> a >> row >> column >> real))
+            throw Fault("basic-array-edit requires ID ROW COLUMN REAL [IMAGINARY]");
+        const bool complex = bool(in >> imaginary);
+        if (in >> extra)
+            throw Fault("Unexpected argument");
+        const auto r = num(row), c = num(column);
+        if (!r || r > 999 || !c || c > 255)
+            throw Fault("Array indices are 1-based and must be in range");
+        m.debug_basic_array_edit(a, u32(r), u32(c), real,
+                                 complex ? std::optional<std::string_view>(imaginary)
+                                         : std::nullopt);
     } else if (cmd == "basic-scalars") {
         if (in >> a)
             throw Fault("Unexpected argument");
@@ -866,7 +915,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 60> commands{"status",
+    constexpr std::array<std::string_view, 63> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -915,6 +964,9 @@ void agent_session(Session& session) {
                                                         "basic-step-over",
                                                         "basic-step-out",
                                                         "basic-resume",
+                                                        "basic-arrays",
+                                                        "basic-array-read",
+                                                        "basic-array-edit",
                                                         "basic-scalars",
                                                         "basic-scalar-edit",
                                                         "basic-complex-edit",
@@ -926,11 +978,12 @@ void agent_session(Session& session) {
                                                         "port-write",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 15> observational{
-        "status",          "profile",        "snapshot-base",    "peek",
-        "memory-read",     "disassemble",    "break-list",       "storage-list",
-        "call-stack-list", "basic-scalars",  "break-if-list",    "freeze-list",
-        "port-list",       "basic-programs", "basic-debug-state"};
+    constexpr std::array<std::string_view, 17> observational{
+        "status",          "profile",        "snapshot-base",     "peek",
+        "memory-read",     "disassemble",    "break-list",        "storage-list",
+        "call-stack-list", "basic-scalars",  "break-if-list",     "freeze-list",
+        "port-list",       "basic-programs", "basic-debug-state", "basic-arrays",
+        "basic-array-read"};
     bool faulted = false;
     for (;;) {
         std::string line;

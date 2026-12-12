@@ -57,6 +57,9 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.basic.scalars` | native A–Z numeric variables; exact decimal `value` for real scalars, `complex` object with `real` and `imaginary` strings for complex scalars |
 | `debug.basic.edit` | string `name`, exact decimal string `value`; recognized real scalars only |
 | `debug.basic.complex.edit` | string `name`, exact decimal strings `real` and `imaginary`; recognized complex scalars only |
+| `debug.basic.arrays` | recognized native list and matrix catalog, ID, list-file number (0 for matrices), rows, columns and complex-storage flag |
+| `debug.basic.array.read` | string `id` from catalog; metadata and row-major cells with exact `real` and `imaginary` strings or null |
+| `debug.basic.array.edit` | string `id`, 1-based integer `row` and `column`, decimal string `real`, optional decimal string `imaginary` for an existing complex cell; no resizing or type change |
 | `debug.basic.programs` | native program catalog, source digest, byte offsets, lines, text, breakable flag |
 | `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames and source breakpoints |
 | `debug.basic.enable`, `.disable` | bind or release the original BASIC interpreter debugger |

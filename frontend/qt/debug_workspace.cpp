@@ -4,6 +4,7 @@
 #include "emu98/disassembly.hpp"
 
 #include <QAction>
+#include <QAbstractTableModel>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
@@ -34,6 +35,7 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTableView>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -42,6 +44,62 @@
 #include <sstream>
 
 namespace emu98::desktop {
+// A model/view grid keeps large native matrices cheap to inspect. Only cells
+// requested by Qt are formatted, and changes of values preserve selection.
+class ArrayGridModel final : public QAbstractTableModel {
+  public:
+    explicit ArrayGridModel(QObject* parent) : QAbstractTableModel(parent) {}
+    const std::optional<BasicArray>& array() const {
+        return array_;
+    }
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() || !array_ ? 0 : int(array_->info.rows);
+    }
+    int columnCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() || !array_ ? 0 : int(array_->info.columns);
+    }
+    QVariant headerData(int section, Qt::Orientation, int role) const override {
+        return role == Qt::DisplayRole ? QVariant(section + 1) : QVariant{};
+    }
+    const BasicArrayCell* cell(const QModelIndex& index) const {
+        if (!array_ || !index.isValid() || index.row() < 0 || index.column() < 0 ||
+            index.row() >= rowCount() || index.column() >= columnCount())
+            return nullptr;
+        return &array_->cells[std::size_t(index.row()) * array_->info.columns +
+                              std::size_t(index.column())];
+    }
+    QVariant data(const QModelIndex& index, int role) const override {
+        const auto* value = cell(index);
+        if (!value)
+            return {};
+        if (role == Qt::TextAlignmentRole)
+            return int(Qt::AlignRight | Qt::AlignVCenter);
+        if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
+            return {};
+        if (!value->real)
+            return role == Qt::ToolTipRole ? ui("Unsupported record") : QStringLiteral("—");
+        if (!value->imaginary)
+            return QString::fromStdString(*value->real);
+        const auto& imag = *value->imaginary;
+        return QString::fromStdString(
+            *value->real + (imag.starts_with('-') ? " - " + imag.substr(1) : " + " + imag) + "i");
+    }
+    void replace(std::optional<BasicArray> next) {
+        if (array_ == next)
+            return;
+        if (array_ && next && array_->info == next->info) {
+            array_ = std::move(next);
+            emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+        } else {
+            beginResetModel();
+            array_ = std::move(next);
+            endResetModel();
+        }
+    }
+
+  private:
+    std::optional<BasicArray> array_;
+};
 namespace {
 QString hx(u32 value, int width = 8) {
     return QStringLiteral("%1").arg(qulonglong(value), width, 16, QLatin1Char('0')).toUpper();
@@ -344,7 +402,14 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                              freeze_value->setText(value->text());
                      });
     variables_ = dock("System variables", "debug-variables-dock");
-    auto* variable_layout = page(variables_);
+    auto* variable_dock_layout = page(variables_);
+    variable_tabs_ = new QTabWidget;
+    variable_tabs_->setObjectName(QStringLiteral("debug-variable-tabs"));
+    variable_dock_layout->addWidget(variable_tabs_, 1);
+    auto* scalar_page = new QWidget;
+    auto* variable_layout = new QVBoxLayout(scalar_page);
+    variable_layout->setContentsMargins(0, 4, 0, 0);
+    variable_tabs_->addTab(scalar_page, ui("Scalars"));
     variable_state_ = label(variable_layout);
     variable_table_ = table(variable_layout, "debug-variable-table",
                             {ui("Name"), ui("Type"), ui("Value"), ui("Address")});
@@ -364,6 +429,45 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                      [this] { update_variable_actions(); });
     QObject::connect(variable_table_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int, int) { edit_variable(); });
+    auto* array_page = new QWidget;
+    auto* array_layout = new QVBoxLayout(array_page);
+    array_layout->setContentsMargins(0, 4, 0, 0);
+    variable_tabs_->addTab(array_page, ui("Lists and matrices"));
+    array_state_ = label(array_layout);
+    array_state_->hide();
+    auto* array_split = new QSplitter(Qt::Vertical);
+    array_layout->addWidget(array_split, 1);
+    auto* catalog_page = new QWidget;
+    auto* catalog_layout = new QVBoxLayout(catalog_page);
+    catalog_layout->setContentsMargins(0, 0, 0, 0);
+    array_catalog_ = table(catalog_layout, "debug-array-catalog",
+                           {ui("Name"), ui("List file"), ui("Rows"), ui("Columns"), ui("Type")});
+    array_catalog_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    array_catalog_->horizontalHeader()->setStretchLastSection(false);
+    array_split->addWidget(catalog_page);
+    array_grid_ = new QTableView;
+    array_grid_->setObjectName(QStringLiteral("debug-array-grid"));
+    array_model_ = new ArrayGridModel(array_grid_);
+    array_grid_->setModel(array_model_);
+    array_grid_->setAlternatingRowColors(true);
+    array_grid_->setSelectionMode(QAbstractItemView::SingleSelection);
+    array_grid_->setSelectionBehavior(QAbstractItemView::SelectItems);
+    array_grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    array_grid_->horizontalHeader()->setDefaultSectionSize(110);
+    array_grid_->verticalHeader()->setDefaultSectionSize(23);
+    array_split->addWidget(array_grid_);
+    array_split->setStretchFactor(0, 1);
+    array_split->setStretchFactor(1, 2);
+    array_split->setChildrenCollapsible(false);
+    edit_array_ = button(array_layout, "Edit cell…", "debug-array-edit");
+    QObject::connect(edit_array_, &QPushButton::clicked, &window_, [this] { edit_array_cell(); });
+    QObject::connect(array_grid_, &QTableView::doubleClicked, &window_,
+                     [this](const QModelIndex&) { edit_array_cell(); });
+    QObject::connect(array_grid_->selectionModel(), &QItemSelectionModel::currentChanged, &window_,
+                     [this] { update_array_actions(); });
+    QObject::connect(array_catalog_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { refresh(); });
+    QObject::connect(variable_tabs_, &QTabWidget::currentChanged, &window_, [this] { refresh(); });
     basic_ = dock("BASIC debugger", "debug-basic-dock");
     auto* basic_layout = page(basic_);
     auto* session_row = new QHBoxLayout;
@@ -680,6 +784,7 @@ void DebugWorkspace::update_available() {
     freeze_controls_->setEnabled(ready && !window_.observation().running &&
                                  !window_.serial_connected());
     update_variable_actions();
+    update_array_actions();
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
@@ -716,6 +821,11 @@ void DebugWorkspace::retranslate() {
     symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
     variable_table_->setHorizontalHeaderLabels(
         {ui("Name"), ui("Type"), ui("Value"), ui("Address")});
+    variable_tabs_->setTabText(0, ui("Scalars"));
+    variable_tabs_->setTabText(1, ui("Lists and matrices"));
+    array_catalog_->setHorizontalHeaderLabels(
+        {ui("Name"), ui("List file"), ui("Rows"), ui("Columns"), ui("Type")});
+    array_infos_.clear(); // Rebuild translated catalog values on refresh.
     basic_table_->setHorizontalHeaderLabels(
         {ui("Breakpoint"), ui("Line"), ui("Offset"), ui("Source")});
     basic_frames_->setHorizontalHeaderLabels({ui("Program"), ui("Line"), ui("Offset")});
@@ -993,6 +1103,127 @@ void DebugWorkspace::edit_variable() {
         window_.report_error(QString::fromUtf8(e.what()));
     }
 }
+namespace {
+QString array_name(const BasicArrayInfo& info) {
+    return info.list_file ? ui("List %1").arg(QString::fromStdString(info.id.substr(5)))
+                          : ui("Mat %1").arg(QString::fromStdString(info.id.substr(4)));
+}
+} // namespace
+void DebugWorkspace::update_array_actions() {
+    const auto* cell = array_model_->cell(array_grid_->currentIndex());
+    edit_array_->setEnabled(available() && !window_.observation().running &&
+                            !window_.serial_connected() && cell && cell->real.has_value());
+}
+void DebugWorkspace::refresh_arrays() {
+    std::string selected;
+    const auto row = array_catalog_->currentRow();
+    if (row >= 0 && std::size_t(row) < array_infos_.size())
+        selected = array_infos_[std::size_t(row)].id;
+    auto infos = window_.runtime_.call([](Session& s) { return s.machine().debug_basic_arrays(); });
+    if (infos != array_infos_) {
+        const QSignalBlocker blocker(array_catalog_);
+        array_catalog_->setRowCount(int(infos.size()));
+        int next = -1;
+        for (std::size_t i = 0; i < infos.size(); ++i) {
+            const auto& info = infos[i];
+            set_row(array_catalog_, int(i),
+                    {array_name(info), info.list_file ? dec(info.list_file) : QStringLiteral("—"),
+                     dec(info.rows), dec(info.columns),
+                     info.complex_storage ? ui("Complex") : ui("Real")});
+            if (info.id == selected)
+                next = int(i);
+        }
+        array_infos_ = std::move(infos);
+        if (next < 0 && !array_infos_.empty())
+            next = 0;
+        if (next >= 0)
+            array_catalog_->selectRow(next);
+        else
+            array_catalog_->clearSelection();
+    }
+    array_state_->setText(ui("No recognized lists or matrices"));
+    array_state_->setVisible(array_infos_.empty());
+    const auto current = array_catalog_->currentRow();
+    std::optional<BasicArray> data;
+    if (current >= 0 && std::size_t(current) < array_infos_.size()) {
+        const auto id = array_infos_[std::size_t(current)].id;
+        data = window_.runtime_.call([id](Session& s) -> std::optional<BasicArray> {
+            try {
+                return s.machine().debug_basic_array(id);
+            } catch (const Fault&) {
+                return std::nullopt;
+            }
+        });
+    }
+    array_model_->replace(std::move(data));
+    update_array_actions();
+}
+void DebugWorkspace::edit_array_cell() {
+    if (!edit_array_->isEnabled() || !array_model_->array())
+        return;
+    const auto index = array_grid_->currentIndex();
+    const auto* cell = array_model_->cell(index);
+    if (!cell || !cell->real)
+        return;
+    const auto info = array_model_->array()->info;
+    const auto expected = *cell;
+    const auto row = u32(index.row() + 1), column = u32(index.column() + 1);
+    QDialog dialog(&window_);
+    dialog.setObjectName(QStringLiteral("debug-array-editor"));
+    dialog.setWindowTitle(ui("Edit cell…"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* fields = form(layout);
+    field(fields, "Name")->setText(array_name(info));
+    if (info.list_file)
+        field(fields, "List file")->setText(dec(info.list_file));
+    field(fields, "Row")->setText(dec(row));
+    if (!info.list_file)
+        field(fields, "Column")->setText(dec(column));
+    auto* real = new QLineEdit(QString::fromStdString(*expected.real));
+    real->setObjectName(QStringLiteral("debug-array-real"));
+    auto* real_label = caption(new QLabel, expected.imaginary ? "Real part" : "Value");
+    real_label->setBuddy(real);
+    fields->addRow(real_label, real);
+    QLineEdit* imaginary = nullptr;
+    if (expected.imaginary) {
+        imaginary = new QLineEdit(QString::fromStdString(*expected.imaginary));
+        imaginary->setObjectName(QStringLiteral("debug-array-imaginary"));
+        auto* imaginary_label = caption(new QLabel, "Imaginary part");
+        imaginary_label->setBuddy(imaginary);
+        fields->addRow(imaginary_label, imaginary);
+    }
+    auto* error = label(layout);
+    error->hide();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        try {
+            if (!available() || window_.observation().running || window_.serial_connected())
+                throw Fault("Pause and disconnect links before editing");
+            const auto r = real->text().trimmed().toStdString();
+            const auto i =
+                imaginary ? std::optional(imaginary->text().trimmed().toStdString()) : std::nullopt;
+            window_.runtime_.call([info, expected, row, column, r, i](Session& s) {
+                auto& machine = s.machine();
+                const auto current = machine.debug_basic_array(info.id);
+                if (current.info != info ||
+                    current.cells[std::size_t(row - 1) * info.columns + column - 1] != expected)
+                    throw Fault("Native array cell changed; refresh before editing");
+                machine.debug_basic_array_edit(info.id, row, column, r,
+                                               i ? std::optional<std::string_view>(*i)
+                                                 : std::nullopt);
+            });
+            dialog.accept();
+        } catch (const std::exception& e) {
+            error->setText(QString::fromUtf8(e.what()));
+            error->show();
+        }
+    });
+    real->selectAll();
+    dialog.exec();
+    refresh();
+}
 void DebugWorkspace::edit_port() {
     if (!available() || window_.observation().running || window_.serial_connected())
         return;
@@ -1126,6 +1357,7 @@ void DebugWorkspace::refresh() {
     edit_port_->setEnabled(!observed.running && !window_.serial_connected());
     freeze_controls_->setEnabled(!observed.running && !window_.serial_connected());
     update_variable_actions();
+    update_array_actions();
     if (observed.cpu.cycles < cycle_origin_)
         cycle_origin_ = observed.cpu.cycles;
     if (control_->isVisible()) {
@@ -1262,7 +1494,9 @@ void DebugWorkspace::refresh() {
         }
         if (basic_->isVisible())
             refresh_basic();
-        if (variables_->isVisible()) {
+        if (variables_->isVisible() && variable_tabs_->currentIndex() == 1)
+            refresh_arrays();
+        if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
             const auto values = window_.runtime_.call(
                 [](Session& session) { return inspect_basic_scalars(session.machine()); });
             variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")

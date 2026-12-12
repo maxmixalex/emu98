@@ -21,7 +21,7 @@ class UiCatalogTests(unittest.TestCase):
         sources = set()
         for source in QT_DIR.glob("*.cpp"):
             text = source.read_text(encoding="utf-8")
-            patterns = (CALL, BOUND, SINGLE)
+            patterns: tuple[re.Pattern[str], ...] = (CALL, BOUND, SINGLE)
             if source.name == "debug_workspace.cpp":
                 patterns += (DEBUG_BUTTON,)
             for pattern in patterns:

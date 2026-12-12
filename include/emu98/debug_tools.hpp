@@ -93,6 +93,23 @@ void edit_basic_scalar(Machine& machine, char name, std::string_view decimal);
 // Edit both components of an existing validated complex record atomically.
 void edit_basic_complex(Machine& machine, char name, std::string_view real,
                         std::string_view imaginary);
+// Native main-memory arrays. IDs are stable native object names, not RAM addresses.
+// A list has one column; list_file is 1..6, or zero for a matrix.
+struct BasicArrayInfo {
+    std::string id;
+    u32 list_file, rows, columns;
+    bool complex_storage;
+    bool operator==(const BasicArrayInfo&) const = default;
+};
+struct BasicArrayCell {
+    std::optional<std::string> real, imaginary;
+    bool operator==(const BasicArrayCell&) const = default;
+};
+struct BasicArray {
+    BasicArrayInfo info;
+    std::vector<BasicArrayCell> cells; // Row-major, including real cells in complex arrays.
+    bool operator==(const BasicArray&) const = default;
+};
 // Original OS statement entry, not a second BASIC interpreter. Offsets refer
 // to the native token stream; unknown tokens are displayed losslessly as hex.
 struct BasicStatement {
@@ -115,7 +132,7 @@ struct BasicBreakpoint {
     u32 offset;
     bool operator==(const BasicBreakpoint&) const = default;
 };
-enum class BasicStep { resume, into, over, out };
+enum class BasicStep : u8 { resume, into, over, out };
 std::string_view basic_step_name(BasicStep step) noexcept;
 struct BasicFrame {
     std::string program;

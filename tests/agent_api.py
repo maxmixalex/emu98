@@ -24,7 +24,8 @@ def verify(exe: Path, rom: Path) -> None:
             "debug.breakpoint.condition.add", {"address": 0xA0000000, "expression": "R0 != 0"}
         )
         calc.call(
-            "debug.breakpoint.condition.add", {"address": 0xA0000004, "expression": "R0 & 0xff == 5"}
+            "debug.breakpoint.condition.add",
+            {"address": 0xA0000004, "expression": "R0 & 0xff == 5"},
         )
         require(calc.run(10)["cycles"] == 2, "Native conditional breakpoint")
         require(
@@ -42,7 +43,8 @@ def verify(exe: Path, rom: Path) -> None:
         for expression in ("R0 == 5\nwait 100", "M8@0xa44b0000 == 0", "R0 & 0 == 0"):
             try:
                 calc.call(
-                    "debug.breakpoint.condition.add", {"address": 0xA0000004, "expression": expression}
+                    "debug.breakpoint.condition.add",
+                    {"address": 0xA0000004, "expression": expression},
                 )
             except AgentError:
                 pass
@@ -98,6 +100,7 @@ def verify(exe: Path, rom: Path) -> None:
         )
         calc.call("debug.callstack.clear", {})
         require(calc.call("debug.basic.scalars", {}) == {"variables": []}, "Unknown BASIC layout")
+        require(calc.call("debug.basic.arrays", {}) == {"arrays": []}, "Unknown array catalog")
         require(calc.call("debug.basic.programs", {}) == {"programs": []}, "Unknown BASIC catalog")
         require(
             calc.call("debug.basic.state", {})
@@ -138,6 +141,16 @@ def verify(exe: Path, rom: Path) -> None:
             ("debug.port.write", {"address": 0xA405013A, "width": 2, "value": 0}),
             ("debug.port.write", {"address": 0xA405013A, "width": 1, "value": 256}),
             ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
+            ("debug.basic.array.read", {"id": "MAT_A"}),
+            (
+                "debug.basic.array.edit",
+                {"id": "1LIST1", "row": 1, "column": 1, "real": "2.5"},
+            ),
+            (
+                "debug.basic.array.edit",
+                {"id": "MAT_A", "row": 0, "column": 1, "real": "2.5"},
+            ),
+            ("debug.basic.array.read", {"id": "MAT_A\nwait 5"}),
             ("debug.basic.complex.edit", {"name": "A", "real": "1", "imaginary": "2"}),
             ("debug.basic.complex.edit", {"name": "A", "real": "1", "imaginary": "2\nwait 5"}),
             ("debug.basic.enable", {}),

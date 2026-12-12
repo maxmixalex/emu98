@@ -1,7 +1,9 @@
 #include "emu98/machine.hpp"
+#include "basic_decimal.hpp"
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <limits>
 
 namespace emu98 {
@@ -109,6 +111,93 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
     }
     return result;
 }
+// Lists and matrices live in the native "main" group. Object count and
+// relative offsets are independent bounds; require the entire directory to
+// be consistent before using any payload. Other object types remain opaque.
+struct ArrayView {
+    BasicArrayInfo info;
+    u32 data_address;
+    std::span<const u8> data;
+};
+std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t root) {
+    if (!directory_at(ram, base, root))
+        return {};
+    const auto descriptor = root - 2 * descriptor_size;
+    const auto start = std::size_t(word(ram, descriptor + 8) - base);
+    const auto end = std::size_t(word(ram, descriptor + 24) - base);
+    const auto count = std::size_t(half(ram, descriptor + 12));
+    const auto group = ram.subspan(start, end - start);
+    if (!count || count > 512 || count * file_header_size > group.size())
+        return {};
+    std::vector<ArrayView> result;
+    std::size_t expected = count * file_header_size;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto h = i * file_header_size;
+        const auto offset = std::size_t(word(group, h + 8));
+        const auto size = std::size_t(word(group, h + 12));
+        const auto tag = word(group, h + 16);
+        if (offset != expected || offset > group.size() || size > group.size() - offset || size % 4)
+            return {};
+        expected += size;
+        if ((tag != 0x8a000002u && tag != 0x8c000002u) || size < 16)
+            continue;
+        const auto name = group.subspan(h, 8);
+        const auto nul = std::ranges::find(name, u8(0));
+        if (!std::all_of(nul, name.end(), [](u8 c) { return c == 0; }))
+            continue;
+        const std::string id(name.begin(), nul);
+        const auto payload = group.subspan(offset, size);
+        const u32 rows = half(payload, 8);
+        u32 file = 0, columns = 1;
+        if (tag == 0x8a000002u) {
+            // List files 1..6, list numbers 1..26. Do not infer an identity
+            // for Ans, custom/internal objects or unrecognized names.
+            if (id.size() < 6 || id.size() > 7 || id.front() < '1' || id.front() > '6' ||
+                id.substr(1, 4) != "LIST" || id[5] == '0' || !rows || rows > 999)
+                continue;
+            unsigned number = 0;
+            const auto parsed = std::from_chars(id.data() + 5, id.data() + id.size(), number);
+            if (parsed.ec != std::errc{} || parsed.ptr != id.data() + id.size() || number < 1 ||
+                number > 26)
+                continue;
+            file = u32(id.front() - '0');
+        } else {
+            if (id.size() != 5 || !id.starts_with("MAT_") || id.back() < 'A' || id.back() > 'Z' ||
+                !rows || rows > 255)
+                continue;
+            columns = half(payload, 10);
+            if (!columns || columns > 255)
+                continue;
+        }
+        const auto plane = std::size_t(rows) * columns * 12;
+        const auto data = payload.subspan(16);
+        if (data.size() != plane && data.size() != 2 * plane)
+            continue;
+        const bool complex = data.size() == 2 * plane;
+        if (std::ranges::any_of(result, [&](const auto& item) { return item.info.id == id; }))
+            return {};
+        result.push_back(
+            {{id, file, rows, columns, complex}, base + u32(start + offset + 16), data});
+    }
+    if (expected != group.size())
+        return {};
+    return result;
+}
+BasicArrayCell array_cell(const ArrayView& view, std::size_t index) {
+    const auto record = view.data.subspan(index * 12, 12);
+    const bool flagged = (record[0] & 0x80u) != 0;
+    if (flagged && !view.info.complex_storage)
+        return {};
+    const auto real = basic_decimal::decode_basic_decimal(record, flagged);
+    if (!real)
+        return {};
+    if (!flagged)
+        return {real, std::nullopt};
+    const auto plane = std::size_t(view.info.rows) * view.info.columns * 12;
+    const auto imaginary =
+        basic_decimal::decode_basic_decimal(view.data.subspan(plane + index * 12, 12), false);
+    return imaginary ? BasicArrayCell{real, imaginary} : BasicArrayCell{};
+}
 // Match the native statement classifier and the independently observed caller.
 // The branch displacement is decoded; versions need not share absolute PCs.
 struct Dispatch {
@@ -190,7 +279,7 @@ void append_token(std::string& text, u8 c) {
         text += "->";
     else if (c == 0x89)
         text += '+';
-    else if (c == 0x99)
+    else if (c == 0x99 || c == 0x87)
         text += '-';
     else if (c == 0xa9)
         text += '*';
@@ -226,10 +315,18 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
                 text += controls[code[++i]];
                 continue;
             }
-            if (c == 0x7f && code[i + 1] == 0x50) {
-                text += "i";
-                ++i;
-                continue;
+            if (c == 0x7f) {
+                const auto token = code[i + 1];
+                const std::string_view spelling = token == 0x40   ? "Mat "
+                                                  : token == 0x46 ? "Dim "
+                                                  : token == 0x50 ? "i"
+                                                  : token == 0x51 ? "List "
+                                                                  : std::string_view{};
+                if (!spelling.empty()) {
+                    text += spelling;
+                    ++i;
+                    continue;
+                }
             }
             // Unknown paired tokens are emitted as hex, including ASCII-valued
             // trailing bytes, to retain their unambiguous original encoding.
@@ -282,6 +379,71 @@ std::vector<BasicProgram> Machine::debug_basic_programs() const {
         result.push_back({program.name, sha256(program.code), program.address,
                           u32(program.code.size() - 1), statements(program.code)});
     return result;
+}
+std::vector<BasicArrayInfo> Machine::debug_basic_arrays() const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    std::vector<BasicArrayInfo> result;
+    if (root)
+        for (auto& view : arrays(ram, base, *root))
+            result.push_back(std::move(view.info));
+    return result;
+}
+BasicArray Machine::debug_basic_array(std::string_view id) const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    const auto views = root ? arrays(ram, base, *root) : std::vector<ArrayView>{};
+    const auto found = std::ranges::find_if(views, [&](const auto& v) { return v.info.id == id; });
+    if (found == views.end())
+        throw Fault("Native list or matrix not recognized");
+    BasicArray result{found->info, {}};
+    const auto count = std::size_t(result.info.rows) * result.info.columns;
+    result.cells.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        result.cells.push_back(array_cell(*found, i));
+    return result;
+}
+void Machine::debug_basic_array_edit(std::string_view id, u32 row, u32 column,
+                                     std::string_view real,
+                                     std::optional<std::string_view> imaginary) {
+    if (serial_attached() || (usb() && usb()->attached()))
+        throw Fault("Disconnect links before editing native arrays");
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    const auto views = root ? arrays(ram, base, *root) : std::vector<ArrayView>{};
+    const auto found = std::ranges::find_if(views, [&](const auto& v) { return v.info.id == id; });
+    if (found == views.end() || !row || !column || row > found->info.rows ||
+        column > found->info.columns)
+        throw Fault("Native array cell not recognized");
+    const auto index = std::size_t(row - 1) * found->info.columns + column - 1;
+    const auto current = array_cell(*found, index);
+    if (!current.real || current.imaginary.has_value() != imaginary.has_value())
+        throw Fault("Only recognized array cells of the same numeric type can be edited");
+    auto real_payload = basic_decimal::encode_basic_decimal(real);
+    const auto imag_payload =
+        imaginary ? basic_decimal::encode_basic_decimal(*imaginary) : std::array<u8, 9>{};
+    const auto address = found->data_address + u32(index * 12);
+    const auto plane = found->info.rows * found->info.columns * 12;
+    // Validate both components first. Both addresses are in the validated RAM
+    // payload. Do not allow an active memory freeze to overwrite an edit.
+    const auto frozen = [&](u32 target) {
+        const auto physical = target & 0x1fffffffu;
+        return std::ranges::any_of(debug_freezes(), [&](const auto& freeze) {
+            const auto f = freeze.address & 0x1fffffffu;
+            return freeze.memory_width && u64(f) < u64(physical) + 9 &&
+                   u64(physical) < u64(f) + freeze.memory_width;
+        });
+    };
+    if (frozen(address) || (imaginary && frozen(address + plane)))
+        throw Fault("Remove overlapping memory freezes before editing");
+    if (imaginary)
+        real_payload[0] |= 0x80u;
+    debug_write_array(address, real_payload);
+    if (imaginary)
+        debug_write_array(address + plane, imag_payload);
 }
 void Machine::debug_basic_enable() {
     if (serial_attached() || (usb() && usb()->attached()))

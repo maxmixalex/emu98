@@ -370,6 +370,7 @@ class Calculator:
             return self._request(commands[method])
         basic_commands = {
             "debug.basic.programs": "basic-programs",
+            "debug.basic.arrays": "basic-arrays",
             "debug.basic.state": "basic-debug-state",
             "debug.basic.enable": "basic-debug-enable",
             "debug.basic.disable": "basic-debug-disable",
@@ -390,6 +391,17 @@ class Calculator:
             offset = uint(params["offset"], 0xFFFFFFFF)
             verb = method.split(".")[-1]
             return self._request(f"basic-break-{verb} {quoted(name)} {offset}")
+        if method == "debug.basic.array.read":
+            fields({"id"})
+            return self._request(f"basic-array-read {token(params['id'])}")
+        if method == "debug.basic.array.edit":
+            fields({"id", "row", "column", "real"}, {"imaginary"})
+            array_id = token(params["id"])
+            row = uint(params["row"], 999, 1)
+            column = uint(params["column"], 255, 1)
+            real = token(params["real"])
+            imaginary = " " + token(params["imaginary"]) if "imaginary" in params else ""
+            return self._request(f"basic-array-edit {array_id} {row} {column} {real}{imaginary}")
         if method == "debug.basic.complex.edit":
             fields({"name", "real", "imaginary"})
             name = token(params["name"])
@@ -468,6 +480,9 @@ METHODS = [
     "debug.callstack.clear",
     "debug.callstack.list",
     "debug.basic.scalars",
+    "debug.basic.arrays",
+    "debug.basic.array.read",
+    "debug.basic.array.edit",
     "debug.basic.edit",
     "debug.basic.complex.edit",
     "debug.basic.programs",

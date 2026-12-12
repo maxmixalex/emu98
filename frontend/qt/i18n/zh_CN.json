@@ -543,5 +543,16 @@
   "SPC": "SPC",
   "R15 (SP)": "R15 (SP)",
   "RTC RCR1": "RTC RCR1",
-  "RTC RCR2": "RTC RCR2"
+  "RTC RCR2": "RTC RCR2",
+  "Scalars": "标量",
+  "Lists and matrices": "列表与矩阵",
+  "List file": "列表文件",
+  "Rows": "行数",
+  "Columns": "列数",
+  "Edit cell…": "编辑单元格…",
+  "No recognized lists or matrices": "没有可识别的列表或矩阵",
+  "List %1": "列表 %1",
+  "Mat %1": "矩阵 %1",
+  "Row": "行",
+  "Column": "列"
 }

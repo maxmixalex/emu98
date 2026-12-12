@@ -543,5 +543,16 @@
   "SPC": "SPC",
   "R15 (SP)": "R15 (SP)",
   "RTC RCR1": "RTC RCR1",
-  "RTC RCR2": "RTC RCR2"
+  "RTC RCR2": "RTC RCR2",
+  "Scalars": "スカラー",
+  "Lists and matrices": "リストと行列",
+  "List file": "リストファイル",
+  "Rows": "行数",
+  "Columns": "列数",
+  "Edit cell…": "セルを編集…",
+  "No recognized lists or matrices": "認識されたリストや行列がありません",
+  "List %1": "リスト %1",
+  "Mat %1": "行列 %1",
+  "Row": "行",
+  "Column": "列"
 }

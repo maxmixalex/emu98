@@ -164,6 +164,11 @@ class Machine final {
     // Read-only native program catalog; no guessed addresses or firmware patches.
     std::vector<BasicProgram> debug_basic_programs() const;
     BasicDebugInspection debug_basic_inspection() const;
+    std::vector<BasicArrayInfo> debug_basic_arrays() const;
+    BasicArray debug_basic_array(std::string_view id) const;
+    // 1-based indices; preserve object dimensions and existing element type.
+    void debug_basic_array_edit(std::string_view id, u32 row, u32 column, std::string_view real,
+                                std::optional<std::string_view> imaginary = std::nullopt);
     void debug_basic_enable();
     void debug_basic_disable() noexcept;
     void debug_basic_break(std::string_view program, u32 offset);

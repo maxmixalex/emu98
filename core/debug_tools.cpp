@@ -1,5 +1,6 @@
 #include "emu98/debug_tools.hpp"
 #include "emu98/session.hpp"
+#include "basic_decimal.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -477,7 +478,7 @@ std::vector<DebugSymbol> parse_debug_symbols(std::string_view text) {
         throw Fault("No defined symbols in file");
     return result;
 }
-namespace {
+namespace basic_decimal {
 std::optional<std::string> decode_basic_decimal(std::span<const u8> bytes, bool flagged) {
     if (bytes.size() != 12 || !std::ranges::all_of(bytes.subspan(9), [](u8 b) { return b == 0; }))
         return std::nullopt;
@@ -577,7 +578,9 @@ std::array<u8, 9> encode_basic_decimal(std::string_view text) {
     }
     return payload;
 }
-} // namespace
+} // namespace basic_decimal
+using basic_decimal::decode_basic_decimal;
+using basic_decimal::encode_basic_decimal;
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto flash = machine.flash_image();
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
