@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 
 namespace emu98 {
 namespace {
@@ -72,11 +73,33 @@ std::string boot_date(std::span<const u8> image) {
         return {};
     return std::string(date);
 }
-RomRegion board_region(std::span<const u8> image) {
+bool has_boot_descriptor(std::span<const u8> image) {
     constexpr std::string_view marker = "CASIOABS";
-    if (image.size() < 0x338 + marker.size() ||
-        std::string_view(reinterpret_cast<const char*>(image.data() + 0x338), marker.size()) !=
-            marker)
+    return image.size() >= 0x340 &&
+           std::string_view(reinterpret_cast<const char*>(image.data() + 0x338), marker.size()) ==
+               marker;
+}
+RomChecksumStatus checksum_status(std::span<const u8> image, std::size_t offset, u32 sum,
+                                  u32 maximum) {
+    u32 expected = 0;
+    for (const auto byte : image.subspan(offset, 4))
+        expected = (expected << 8) | byte;
+    if (expected == 0 || expected > maximum)
+        return RomChecksumStatus::unknown;
+    return expected == sum ? RomChecksumStatus::valid : RomChecksumStatus::mismatch;
+}
+void inspect_checksums(RomIdentity& identity, std::span<const u8> image) {
+    if (!has_boot_descriptor(image) || identity.boot_date.empty())
+        return;
+    // Native 2.xx check excludes the board descriptor and factory identity slots.
+    const auto boot = std::accumulate(image.begin(), image.begin() + 0x300, u32{0}) +
+                      std::accumulate(image.begin() + 0x340, image.begin() + 0xffc0, u32{0});
+    identity.boot_checksum = checksum_status(image, 0xfffc, boot, (0x300 + 0xffc0 - 0x340) * 255u);
+    const auto os = std::accumulate(image.begin() + 0x10000, image.begin() + 0x24fff8, u32{0});
+    identity.os_checksum = checksum_status(image, 0x24fff8, os, (0x24fff8 - 0x10000) * 255u);
+}
+RomRegion board_region(std::span<const u8> image) {
+    if (!has_boot_descriptor(image))
         return RomRegion::unknown;
     // The native 2.xx GlibGetOSVersionInfo BIOS descriptor uses these
     // region straps. The region is not itself an exact model identifier.
@@ -180,6 +203,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
                 result.profile_id = fx_sh3_gii_boot.id;
         }
         result.boot_date = boot_date(image);
+        inspect_checksums(result, image);
         result.region = board_region(image);
         result.board = identify_board(image);
         if (result.reference_os)

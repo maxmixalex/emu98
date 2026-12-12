@@ -366,6 +366,8 @@
   "&Storage and connectivity": "&Speicher und Verbindungen",
   "Add-in name": "Add-in-Name",
   "Bootcode date": "Bootcode-Datum",
+  "Bootcode checksum": "Bootcode-Prüfsumme",
+  "OS checksum": "OS-Prüfsumme",
   "Build commit": "Build-Commit",
   "Build date": "Build-Datum",
   "Cancel operation": "Vorgang abbrechen",

@@ -562,7 +562,9 @@ int main() {
                         sha256(std::span<const u8>(rom).subspan(0x10000, 0x240000)),
                 "Synthetic image is candidate, not verified reference");
         require(identity.boot_hardware_id.empty() && identity.os_hardware_id.empty() &&
-                    identity.region == RomRegion::unknown && identity.boot_date.empty(),
+                    identity.region == RomRegion::unknown && identity.boot_date.empty() &&
+                    identity.boot_checksum == RomChecksumStatus::unknown &&
+                    identity.os_checksum == RomChecksumStatus::unknown,
                 "Unrecognized ROM has no invented retail identity");
         auto model_rom = rom;
         const auto put = [&](std::size_t offset, std::string_view bytes) {
@@ -579,6 +581,41 @@ int main() {
                     metadata.boot_date == "2011.0525.1010" && metadata.profile_id == gii_sh4a.id &&
                     metadata.region == RomRegion::france && !metadata.known_firmware(),
                 "Structured model records, immutable region, and no admission changes");
+        require(metadata.boot_checksum == RomChecksumStatus::unknown &&
+                    metadata.os_checksum == RomChecksumStatus::unknown,
+                "Erased checksums remain unknown");
+        const auto write_sum = [&](std::size_t offset, u32 sum) {
+            for (unsigned i = 0; i < 4; ++i)
+                model_rom[offset + i] = u8(sum >> ((3 - i) * 8));
+        };
+        u32 boot_sum = 0, os_sum = 0;
+        for (std::size_t i = 0; i < 0xffc0; ++i)
+            if (i < 0x300 || i >= 0x340)
+                boot_sum += model_rom[i];
+        for (std::size_t i = 0x10000; i < 0x24fff8; ++i)
+            os_sum += model_rom[i];
+        write_sum(0xfffc, boot_sum);
+        write_sum(0x24fff8, os_sum);
+        metadata = identify_rom(model_rom);
+        require(metadata.boot_checksum == RomChecksumStatus::valid &&
+                    metadata.os_checksum == RomChecksumStatus::valid,
+                "Independent boot and OS checksums pass");
+        model_rom[0x303] ^= 1;
+        model_rom[0xffd0] ^= 1;
+        model_rom[0x300000] ^= 1;
+        metadata = identify_rom(model_rom);
+        require(metadata.boot_checksum == RomChecksumStatus::valid &&
+                    metadata.os_checksum == RomChecksumStatus::valid,
+                "Board, identity, and storage bytes excluded from native checksums");
+        model_rom[0x3a98] ^= 1;
+        metadata = identify_rom(model_rom);
+        require(metadata.boot_checksum == RomChecksumStatus::mismatch &&
+                    metadata.os_checksum == RomChecksumStatus::valid,
+                "Boot damage detected independently of the OS");
+        model_rom[0x20000] ^= 1;
+        metadata = identify_rom(model_rom);
+        require(metadata.os_checksum == RomChecksumStatus::mismatch,
+                "OS damage detected without rejecting candidate");
         put(0x18100, std::string_view("Gy363007\0\0\0\0RENESAS SH735501", 28));
         metadata = identify_rom(model_rom);
         require(metadata.os_hardware_id.empty(), "Conflicting firmware identities remain unknown");

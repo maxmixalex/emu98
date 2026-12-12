@@ -366,6 +366,8 @@
   "&Storage and connectivity": "&Armazenamento e ligação",
   "Add-in name": "Nome do suplemento",
   "Bootcode date": "Data do bootcode",
+  "Bootcode checksum": "Soma de verificação do bootcode",
+  "OS checksum": "Soma de verificação do SO",
   "Build commit": "Commit da compilação",
   "Build date": "Data da compilação",
   "Cancel operation": "Cancelar operação",

@@ -473,6 +473,18 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("Bootcode date"),
           identity.boot_date.empty() ? ui("Unknown") : from_view(identity.boot_date),
           "rom-boot-date");
+    const auto checksum_text = [](RomChecksumStatus status) {
+        switch (status) {
+        case RomChecksumStatus::valid:
+            return ui("Passed");
+        case RomChecksumStatus::mismatch:
+            return ui("Failed");
+        default:
+            return ui("Unknown");
+        }
+    };
+    field(ui("Bootcode checksum"), checksum_text(identity.boot_checksum), "rom-boot-checksum");
+    field(ui("OS checksum"), checksum_text(identity.os_checksum), "rom-os-checksum");
     field(ui("Source path"), path, "rom-source-path");
     layout->addWidget(firmware);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

@@ -3,7 +3,8 @@
 Direct attachments now use bounded sector I/O against an open host file. The
 controller no longer loads the entire image or caps its nonzero contents at
 128 MiB. Supported logical capacities are powers of two from 16 MiB to 32 GiB;
-actual firmware/controller support for SDHC is still an experimental model.
+native SDHC transfers have now been verified on specific SH4A firmware using
+compatibility NOR; other firmware/controller combinations remain experimental.
 
 - **RAW `.img` is the canonical, platform-independent SD format.** Its bytes
   are the exact guest-visible sectors, with an MBR-partitioned FAT16 (SDSC) or
@@ -40,8 +41,9 @@ actual firmware/controller support for SDHC is still an experimental model.
   disposable machine with SD writes blocked; the existing SD identity and
   sector-count gates still apply. SH3 GII 2.00, 2.01 and 2.04 pass native FAT16 round trips and internal Flash
   import while a file-backed SD image is mounted. See the
-  [SH3 development checkpoint](sh3-parity-checkpoint.md). Other firmware and
-  SDHC remain subject to native regression.
+  [SH3 development checkpoint](sh3-parity-checkpoint.md). SH4A 2.05 and a checksum-valid reconstructed 2.09 test fixture pass native
+  4 GiB FAT32 round trips with compatibility NOR. See the
+  [SD checkpoint](sd-media-checkpoint.md) for remaining strict-NOR limits.
 
 ## Portable image exchange
 

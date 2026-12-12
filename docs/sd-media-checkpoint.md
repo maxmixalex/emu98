@@ -34,3 +34,35 @@ No native calculator firmware, physical SD controller, Qt build or Windows
 runtime was qualified in this checkpoint. SDHC behavior is modeled, not a
 claim that every CASIO firmware supports SDHC. Skin, SH3 and additional exam
 LED qualification remain separate tasks.
+
+## SH4A native 4 GiB FAT32 regression
+
+The original SD 2.09 archive (SHA-256 beginning `5eb6f5dfbc2dff2d`) entered
+OSUpdate even with no card inserted. Native boot tracing showed a Bootcode
+additive checksum mismatch (stored `0x58a781`, computed `0x58a6a5`), while the
+OS checksum passed. A same-date archive with the same stored Bootcode checksum
+has only one different byte in the covered Bootcode ranges. An explicitly
+reconstructed **local test fixture** with that byte restored boots and exposes
+its original SD menu. The emulator does not reconstruct, bypass checks or
+modify the original archive. ROM information and `--identify` now report the
+independent native additive checks for recognized descriptors. These are
+integrity diagnostics, not authenticity or compatibility guarantees.
+
+`EMU98_TEST_SH4A_SDHC_ROMS` enables native MEMORY application round trips on
+local checksum-valid SH4A SD ROMs or archive prefixes (prefix fixtures must
+support the original initialization and diagnostic EXIT flow). Both an owned
+2.05 full ROM and the reconstructed 2.09 test prefix passed 4 GiB file-backed
+FAT32 card detection, native copy into internal storage, cold restart, and
+native copy onto a separate writable card. The 8193-byte payload and both FAT
+copies are checked by an independent sector reader. The source card and
+input ROM remain byte-identical; boot and OS regions of the guest flash are
+unchanged. These tests exercise the normal compatibility NOR backend. They
+do **not** qualify arbitrary SD ROMs, SH7305 DMA or strict MMIO/NOR mode.
+
+With the timed/strict NOR backend, both 2.05 and 2.09 still report an original
+SD driver's unexpected 32-bit write to flash offset `0xc`, after SD card
+negotiation. The compatibility backend ignores the unrecognized command in
+its idle state. The strict backend deliberately rejects it. No NOR command
+validation was relaxed. The driver setup discrepancy remains under
+investigation. Graph E native ON/OFF LED regressions were also rerun; they
+are not evidence of examination-mode exit support.

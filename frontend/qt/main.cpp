@@ -722,7 +722,11 @@ void rom_wizard_test() {
         if (dialog) {
             auto* firmware = dialog->findChild<QLabel*>(QStringLiteral("rom-firmware"));
             auto* filename = dialog->findChild<QLabel*>(QStringLiteral("rom-filename"));
-            information_ok = firmware && firmware->text() == ui("Unknown") && filename &&
+            auto* boot_checksum = dialog->findChild<QLabel*>(QStringLiteral("rom-boot-checksum"));
+            auto* os_checksum = dialog->findChild<QLabel*>(QStringLiteral("rom-os-checksum"));
+            information_ok = boot_checksum && boot_checksum->text() == ui("Unknown") &&
+                             os_checksum && os_checksum->text() == ui("Unknown") && firmware &&
+                             firmware->text() == ui("Unknown") && filename &&
                              filename->text() == QStringLiteral("candidate.bin") &&
                              !dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
             capture_dialog(dialog, "EMU98_QT_TEST_ROM_INFO_CAPTURE");

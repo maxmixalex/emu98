@@ -175,10 +175,22 @@ void print_profiles(std::ostream& out) {
     out << "]}\n";
 }
 void print_identity(std::ostream& out, const RomIdentity& identity) {
+    const auto checksum = [](RomChecksumStatus status) -> std::string_view {
+        switch (status) {
+        case RomChecksumStatus::valid:
+            return "valid";
+        case RomChecksumStatus::mismatch:
+            return "mismatch";
+        default:
+            return "unknown";
+        }
+    };
     out << "{\"profile\":" << json_string(identity.profile_id)
         << ",\"sha256\":" << json_string(identity.sha256)
         << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
         << ",\"os_sha256\":" << json_string(identity.os_sha256)
+        << ",\"boot_checksum\":" << json_string(checksum(identity.boot_checksum))
+        << ",\"os_checksum\":" << json_string(checksum(identity.os_checksum))
         << ",\"reference_bootcode\":" << (identity.reference_bootcode ? "true" : "false")
         << ",\"reference_os\":" << (identity.reference_os ? "true" : "false") << ",\"os_version\":"
         << (identity.os_version.empty() ? "null" : json_string(identity.os_version))

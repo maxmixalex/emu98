@@ -366,6 +366,8 @@
   "&Storage and connectivity": "ストレージと接続(&S)",
   "Add-in name": "アドイン名",
   "Bootcode date": "ブートコードの日付",
+  "Bootcode checksum": "ブートコードのチェックサム",
+  "OS checksum": "OS のチェックサム",
   "Build commit": "ビルドコミット",
   "Build date": "ビルド日時",
   "Cancel operation": "操作をキャンセル",

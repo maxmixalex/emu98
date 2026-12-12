@@ -366,6 +366,8 @@
   "&Storage and connectivity": "存储与连接(&S)",
   "Add-in name": "插件名称",
   "Bootcode date": "Bootcode 日期",
+  "Bootcode checksum": "Bootcode 校验和",
+  "OS checksum": "系统校验和",
   "Build commit": "构建提交",
   "Build date": "构建日期",
   "Cancel operation": "取消操作",

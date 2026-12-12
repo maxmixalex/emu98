@@ -366,6 +366,8 @@
   "&Storage and connectivity": "&Stockage et connexion",
   "Add-in name": "Nom de l’add-in",
   "Bootcode date": "Date du bootcode",
+  "Bootcode checksum": "Somme de contrôle du bootcode",
+  "OS checksum": "Somme de contrôle du système",
   "Build commit": "Commit de compilation",
   "Build date": "Date de compilation",
   "Cancel operation": "Annuler l’opération",
