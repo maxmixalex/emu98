@@ -107,12 +107,41 @@ void terminal() {
             require(m.read(Scif::base + 0x14, 1) == expected, "Physical burst byte order");
         require(link.execution_budget(period, true) == period && !link.stats().dropped,
                 "Acceleration stops after physical buffer drained");
+        // Simulate the owner having nearly a full software input queue when
+        // another physical burst arrives. Consume only the available byte,
+        // leaving the remaining bytes in the OS TTY queue until room exists.
+        std::vector<u8> queued(Scif::host_limit - 1, 0x79);
+        m.serial_inject(queued);
+        constexpr std::array<u8, 4> extra{0x91, 0x92, 0x93, 0x94};
+        require(write(pty.fd, extra.data(), extra.size()) == std::ssize(extra),
+                "Write PTY burst at input queue limit");
+        for (unsigned i = 0; i < 100 && link.stats().received == 9; ++i) {
+            link.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(link.stats().received == 10 && m.serial()->incoming() == Scif::host_limit,
+                "Physical reads are limited by available software queue capacity");
+        link.pump();
+        require(link.stats().received == 10 && m.serial()->incoming() == Scif::host_limit,
+                "Full queue leaves unread bytes with the operating system");
+        m.run(period * extra.size() + 10);
+        for (unsigned i = 0; i < extra.size(); ++i)
+            require(m.read(Scif::base + 0x14, 1) == 0x79, "Existing queued data stays ordered");
+        for (unsigned i = 0; i < 100 && link.stats().received < 13; ++i) {
+            link.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(link.stats().received == 13 && !link.stats().dropped &&
+                    m.serial()->incoming() == Scif::host_limit - 1,
+                "Physical queue resumes reading after guest time advances");
     }
     require(!m.serial_attached() && m.serial()->control() == 0x30, "Unplug preserves SCIF");
     {
         HostSerialLink again(m, name);
         require(again.stats().sent == 0 && again.stats().received == 0,
                 "No stale bytes on reattach");
+        m.serial_inject(std::vector<u8>(Scif::host_limit, 0x55));
+        require(m.serial()->incoming() == Scif::host_limit, "Full queue before peer loss");
         close(pty.fd);
         pty.fd = -1;
         bool disconnected = false;

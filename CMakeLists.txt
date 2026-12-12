@@ -255,6 +255,12 @@ if(BUILD_TESTING)
         COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_sh3_serial.py"
           "$<TARGET_FILE:emu98-cli>" "${sh3_rom}" 8193)
       set_tests_properties(native-sh3-serial-${sh3_storage_index} PROPERTIES TIMEOUT 240)
+      if(UNIX)
+        add_test(NAME native-host-serial-sh3-${sh3_storage_index}
+          COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_host_serial.py"
+            "$<TARGET_FILE:emu98-cli>" "${sh3_rom}" --sh3)
+        set_tests_properties(native-host-serial-sh3-${sh3_storage_index} PROPERTIES TIMEOUT 90)
+      endif()
       if(EMU98_TEST_MIXED_SH4A_ARCHIVE)
         add_test(NAME native-mixed-serial-${sh3_storage_index}
           COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_mixed_serial.py"

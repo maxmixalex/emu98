@@ -141,6 +141,11 @@ and virtual cable replay are unchanged.
 
 The native port is exclusive; it uses bounded I/O and changes settings only
 when old-format output has been submitted and the host output queue is empty.
+Host reads are bounded by the remaining SCIF software input capacity when
+its receiver accepts the current format. A full queue leaves bytes in the
+OS driver rather than consuming an oversized chunk and failing injection;
+zero-capacity polling still checks peer loss. This is not electrical flow
+control: a real driver or guest hardware FIFO can still overrun.
 Each transmitted byte carries its SCIF format at completion. No P7 packets or
 responses are synthesized. Windows COM errors and POSIX unplug/error events
 are reported; parity/framing error reporting depends on the host driver. A
@@ -150,11 +155,24 @@ compatible SB-62/three-pin serial interface. The bridge does not drive modem
 control lines or model cable power, flow control, or electrical signaling.
 
 The public test covers byte framing, live attachment and data transfer via a
-POSIX pseudoterminal. An opt-in owned-ROM test runs the original LINK application
-through that same OS serial backend and verifies the 9600 8N2 -> 115200 8E1
-negotiation, checksummed device response and termination without changing the
-ROM. A PTY does not prove actual physical parity or voltage behavior. The Windows backend requires separate physical validation. Main Memory transfer
-and arbitrary firmware combinations remain unverified.
+POSIX pseudoterminal. The opt-in native host serial test uses the real POSIX
+TTY backend and the original LINK receiver. It checks 9600 8N2 -> 115200 8E1
+negotiation, checksummed device information, a native Protocol 7 upload and
+readback of an 8193-byte storage file (including escaped binary values and a
+one-byte final packet), and normal termination. Independent wire-byte counts
+must match the transport statistics with zero host drops. A separate process
+cold boots the saved flash and exports the file through the native storage path;
+the original ROM and protected boot/OS region must remain byte-identical.
+
+On the local Linux host the test passed with the full owned SH4A 2.05 ROM,
+the stock SH7337 2.00 archive and the SH7355 GII 2.04 archive, with the initial
+SH3 storage setup performed by the original OS. Use `EMU98_TEST_ROM` for the
+owned SH4A reference and `EMU98_TEST_SH3_MATRIX` for local SH3 archive prefixes.
+The test runs in compatibility NOR mode and no firmware or device identifiers
+are printed or distributed. A PTY does not establish physical parity, voltage,
+USB-to-serial adapter latency or real-cable timing. The Windows COM backend
+and physical hardware require separate validation. Main Memory transfer and
+arbitrary firmware combinations remain unverified.
 
 The desktop 3Pin menu also offers Connect physical port. Select a host COM or
 TTY path. Run/Pause controls the attached session; pausing also pauses serial

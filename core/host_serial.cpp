@@ -198,11 +198,14 @@ std::size_t HostSerialPort::read(std::span<u8> bytes) {
         throw Fault("Physical serial read exceeds chunk limit");
 #ifdef _WIN32
     (void)impl_->status();
+    if (bytes.empty())
+        return 0;
     DWORD count = 0;
     if (!ReadFile(impl_->handle, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr))
         port_fault("Read COM port");
 #else
-    if (bytes.empty() || !impl_->readable())
+    // Even an empty read checks for peer loss while the software queue is full.
+    if (!impl_->readable() || bytes.empty())
         return 0;
     const auto count = ::read(impl_->fd, bytes.data(), bytes.size());
     if (count == 0)
@@ -317,9 +320,15 @@ void HostSerialLink::pump() {
             last_write_ = std::chrono::steady_clock::now();
         stats_.sent += written;
     }
-    const auto count = port_.read(buffer);
+    const bool accepting = serial->external_receiver_available() && serial->format() == format_;
+    // Don't consume bytes from the OS that cannot fit in the guest's software
+    // queue. In particular, a full queue is not a disconnect or an overrun of
+    // the emulated hardware FIFO. An empty read still checks the port status.
+    const auto limit =
+        accepting ? std::min(buffer.size(), Scif::host_limit - serial->incoming()) : buffer.size();
+    const auto count = port_.read(std::span(buffer).first(limit));
     if (count) {
-        if (serial->external_receiver_available() && serial->format() == format_) {
+        if (accepting) {
             machine_.serial_inject(std::span<const u8>(buffer).first(count));
             stats_.received += count;
         } else {
