@@ -497,7 +497,11 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             out << "{\"name\":" << json_string(std::string(1, var.name))
                 << ",\"address\":" << var.address
                 << ",\"initialized\":" << (var.initialized ? "true" : "false")
-                << ",\"value\":" << (var.value ? json_string(*var.value) : "null") << '}';
+                << ",\"value\":" << (var.value ? json_string(*var.value) : "null");
+            if (var.complex)
+                out << ",\"complex\":{\"real\":" << json_string(var.complex->real)
+                    << ",\"imaginary\":" << json_string(var.complex->imaginary) << '}';
+            out << '}';
         }
         out << "]}\n";
     } else if (cmd == "basic-scalar-edit") {
@@ -505,6 +509,11 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a >> b) || a.size() != 1 || (in >> extra))
             throw Fault("basic-scalar-edit requires NAME DECIMAL");
         edit_basic_scalar(m, a.front(), b);
+    } else if (cmd == "basic-complex-edit") {
+        std::string imaginary, extra;
+        if (!(in >> a >> b >> imaginary) || a.size() != 1 || (in >> extra))
+            throw Fault("basic-complex-edit requires NAME REAL IMAGINARY");
+        edit_basic_complex(m, a.front(), b, imaginary);
     } else if (cmd == "watch-add") {
         std::string mode, extra;
         if (!(in >> a >> b >> mode) || (in >> extra))
@@ -857,7 +866,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 59> commands{"status",
+    constexpr std::array<std::string_view, 60> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -908,6 +917,7 @@ void agent_session(Session& session) {
                                                         "basic-resume",
                                                         "basic-scalars",
                                                         "basic-scalar-edit",
+                                                        "basic-complex-edit",
                                                         "freeze-set",
                                                         "freeze-remove",
                                                         "freeze-clear",

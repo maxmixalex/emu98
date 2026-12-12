@@ -951,6 +951,137 @@ void debug_workspace_test(QApplication& app) {
     window.close();
     app.processEvents();
 }
+// Opt-in real firmware UI test; all source is created with the stock PRGM editor.
+int basic_ui_test(QApplication& app, const QString& path) {
+    QFile file(path);
+    require(file.open(QIODevice::ReadOnly), "Open native BASIC test ROM");
+    const auto bytes = file.readAll();
+    require(bytes.size() == gii_sh4a.flash_bytes || bytes.size() == 0x250000 ||
+                bytes.size() == 0x270000,
+            "Native BASIC test ROM size");
+    std::vector<u8> image(gii_sh4a.flash_bytes, 0xff);
+    std::copy(bytes.begin(), bytes.end(), image.begin());
+    Session session(Machine::open_image(image, false, NorProfile{}));
+    auto& m = session.machine();
+    session.run(25'000'000);
+    if (m.profile.architecture == CpuArchitecture::sh3)
+        for (auto key : {"F6", "EXE", "MENU"}) {
+            m.key(key);
+            session.run(15'000'000);
+        }
+    for (auto key : {"MENU",  "B", "F3",    "SIN", "EXE",   "1", "STORE", "A",   "EXE", "2",
+                     "+",     "3", "SHIFT", "0",   "STORE", "B", "EXE",   "B",   "+",   "1",
+                     "STORE", "C", "EXE",   "7",   "STORE", "D", "EXE",   "EXIT"}) {
+        m.key(key);
+        session.run(m.profile.model_ips / 3);
+    }
+    CalculatorWindow window(std::move(session), {}, true);
+    window.resize(1120, 760);
+    window.show();
+    const auto wait_for = [&](const auto& predicate) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!predicate() && timer.elapsed() < 5000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            QEventLoop loop;
+            QTimer::singleShot(20, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return predicate();
+    };
+    auto* basic = window.findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
+    auto* variables = window.findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
+    require(basic && variables, "Native debugger docks");
+    basic->show();
+    basic->raise();
+    auto* source = basic->findChild<QTableWidget*>(QStringLiteral("debug-basic-source"));
+    auto* frames = basic->findChild<QTableWidget*>(QStringLiteral("debug-basic-frames"));
+    auto* enable = basic->findChild<QCheckBox*>(QStringLiteral("debug-basic-enable"));
+    auto* toggle = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-toggle"));
+    auto* into = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-next"));
+    auto* out = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-out"));
+    auto* state = basic->findChild<QLabel*>(QStringLiteral("debug-basic-status"));
+    auto* current_program =
+        basic->findChild<QLabel*>(QStringLiteral("debug-basic-current-program"));
+    auto* current_line = basic->findChild<QLabel*>(QStringLiteral("debug-basic-current-line"));
+    require(source && frames && enable && toggle && into && out && state && current_program &&
+                current_line && wait_for([&] { return source->rowCount() == 4; }),
+            "Real BASIC source and independent status controls");
+    require(source->isColumnHidden(2) && frames->isColumnHidden(2) && !out->isEnabled() &&
+                !into->isEnabled() && !toggle->isEnabled(),
+            "Initial control availability");
+    enable->click();
+    require(enable->isChecked() && into->isEnabled() && !out->isEnabled(), "Enable native BASIC");
+    source->selectRow(2);
+    require(toggle->isEnabled(), "Select a source breakpoint");
+    toggle->click();
+    require(window.test_machine([](Machine& guest) {
+        return guest.debug_basic_inspection().breakpoints.size() == 1;
+    }),
+            "Source breakpoint reaches original machine");
+    window.test_machine([](Machine& guest) { guest.key("F1"); });
+    window.advance(15'000'000);
+    require(wait_for([&] {
+                return frames->rowCount() == 1 && current_line->text() == QStringLiteral("3");
+            }) &&
+                current_program->text() == QStringLiteral("D") && state->text() == ui("Paused") &&
+                source->currentRow() == 2 && !out->isEnabled(),
+            "Native stop updates source and status");
+    variables->show();
+    variables->raise();
+    auto* vars = variables->findChild<QTableWidget*>(QStringLiteral("debug-variable-table"));
+    auto* edit = variables->findChild<QPushButton*>(QStringLiteral("debug-edit-variable"));
+    require(vars && edit && wait_for([&] { return vars->rowCount() == 26; }) &&
+                vars->item(1, 1)->text() == ui("Complex") &&
+                vars->item(1, 2)->text() == QStringLiteral("2 + 3i") && vars->isColumnHidden(3) &&
+                !edit->isEnabled(),
+            "Typed native variable view");
+    vars->selectRow(1);
+    require(edit->isEnabled(), "Complex variable is editable");
+    bool dialog_seen = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* real = dialog->findChild<QLineEdit*>(QStringLiteral("debug-variable-real"));
+        auto* imaginary = dialog->findChild<QLineEdit*>(QStringLiteral("debug-variable-imaginary"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        dialog_seen = real && imaginary && buttons && real->text() == QStringLiteral("2") &&
+                      imaginary->text() == QStringLiteral("3");
+        if (!dialog_seen) {
+            dialog->reject();
+            return;
+        }
+        real->setText(QStringLiteral("4.25"));
+        imaginary->setText(QStringLiteral("-1.5"));
+        buttons->button(QDialogButtonBox::Ok)->click();
+        if (dialog->isVisible()) {
+            dialog_seen = false;
+            dialog->reject();
+        }
+    });
+    edit->click();
+    require(dialog_seen &&
+                wait_for([&] { return vars->item(1, 2)->text() == QStringLiteral("4.25 - 1.5i"); }),
+            "Native complex editor has separate inputs and commits exact value");
+    window.splitDockWidget(basic, variables, Qt::Horizontal);
+    window.resizeDocks({basic, variables}, {360, 310}, Qt::Horizontal);
+    app.processEvents();
+    const auto capture = qEnvironmentVariable("EMU98_QT_TEST_BASIC_CAPTURE");
+    if (!capture.isEmpty())
+        require(window.grab().save(capture), "Capture native BASIC debugger workspace");
+    into->click();
+    require(wait_for([&] {
+                return !window.observation().running && current_line->text() == QStringLiteral("4");
+            }) &&
+                window.test_machine([](Machine& guest) {
+                    return inspect_basic_scalars(guest)[2].complex == BasicComplex{"5.25", "-1.5"};
+                }),
+            "Step Into executes native complex arithmetic after editing");
+    window.close();
+    std::cout << "PASS native Qt BASIC source, breakpoint, step and complex editing\n";
+    return 0;
+}
 int self_test(QApplication& app, const QString& private_rom = {}) {
     for (const int size : {16, 32, 64, 128})
         require(app.windowIcon().availableSizes().contains(QSize(size, size)),
@@ -1770,6 +1901,7 @@ int main(int argc, char** argv) {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
+                          args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
                           args.contains(QStringLiteral("--self-test-exam-led"));
         const auto language = test ? QStringLiteral("en") : preferred_language();
@@ -1880,6 +2012,8 @@ int main(int argc, char** argv) {
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")
             return self_test(app, args[2]);
+        if (args.size() == 3 && args[1] == "--self-test-basic-rom")
+            return basic_ui_test(app, args[2]);
         if (args.size() > 2)
             throw Fault("Usage: emu98-qt [owned-flash.bin]");
         QString source = args.size() == 2 ? args[1] : QString{};
@@ -1909,6 +2043,7 @@ int main(int argc, char** argv) {
         std::cerr << e.what() << '\n';
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
+            !app.arguments().contains("--self-test-basic-rom") &&
             !app.arguments().contains("--validate-skin") &&
             !app.arguments().contains("--self-test-exam-led"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));

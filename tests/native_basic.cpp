@@ -277,18 +277,23 @@ void recursion(const char* path) {
 void scalars(const char* path) {
     auto s = start(path);
     auto& m = s.machine();
-    keys(s, {"1",     "STORE", "A",   "EXE",   "2",     "+",   "3",     "SHIFT", "0",
-             "STORE", "B",     "EXE", "9",     "STORE", "C",   "EXE",   "0",     "STORE",
-             "D",     "EXE",   "NEG", "2",     ".",     "5",   "STORE", "E",     "EXE",
-             "C",     "+",     "E",   "STORE", "F",     "EXE", "EXIT"});
+    keys(s, {"1",     "STORE", "A",     "EXE",   "2",     "+",   "3",     "SHIFT", "0",     "STORE",
+             "B",     "EXE",   "9",     "STORE", "C",     "EXE", "0",     "STORE", "D",     "EXE",
+             "NEG",   "2",     ".",     "5",     "STORE", "E",   "EXE",   "NEG",   "3",     "SHIFT",
+             "0",     "STORE", "G",     "EXE",   "NEG",   "2",   "-",     "4",     "SHIFT", "0",
+             "STORE", "H",     "EXE",   "B",     "+",     "H",   "STORE", "I",     "EXE",   "C",
+             "+",     "E",     "STORE", "F",     "EXE",   "EXIT"});
     const auto p = program(m, "D");
-    require(p.statements.size() == 6 && p.statements[1].text == "2+3i->B", "Native i token");
-    m.debug_basic_break("D", p.statements.back().offset);
+    require(p.statements.size() == 9 && p.statements[1].text == "2+3i->B", "Native i token");
+    m.debug_basic_break("D", p.statements[7].offset);
     m.key("F1");
-    stop(s, "D", p.statements.back().offset, 6);
+    stop(s, "D", p.statements[7].offset, 8);
     const auto vars = inspect_basic_scalars(m);
     require(vars.size() == 26 && vars[0].value == "1" && vars[1].initialized && !vars[1].value &&
-                vars[2].value == "9" && vars[3].value == "0" && vars[4].value == "-2.5",
+                vars[2].value == "9" && vars[3].value == "0" && vars[4].value == "-2.5" &&
+                vars[1].complex == BasicComplex{"2", "3"} &&
+                vars[6].complex == BasicComplex{"0", "-3"} &&
+                vars[7].complex == BasicComplex{"-2", "-4"},
             "Native PRGM real and complex records, including stale imaginary payload");
     const auto before = s.save_snapshot();
     bool refused = false;
@@ -297,11 +302,24 @@ void scalars(const char* path) {
     } catch (const Fault&) {
         refused = true;
     }
-    require(refused && s.save_snapshot() == before, "Complex variable edit must refuse unchanged");
+    require(refused && s.save_snapshot() == before, "Real edit must refuse a complex record");
+    refused = false;
+    try {
+        edit_basic_complex(m, 'B', "2.5", "1e100");
+    } catch (const Fault&) {
+        refused = true;
+    }
+    require(refused && s.save_snapshot() == before, "Complex edit is atomic on validation failure");
+    edit_basic_complex(m, 'B', "2.5", "6.75");
+    require(inspect_basic_scalars(m)[1].complex == BasicComplex{"2.5", "6.75"},
+            "Exact complex edit readback");
     const auto tail = debug_read_array(m, vars[2].address + 9, 15);
     edit_basic_scalar(m, 'C', "10.25");
     require(debug_read_array(m, vars[2].address + 9, 15) == tail, "Edit preserves native tail");
-    next(s, "D", p.bytes, 7, true);
+    next(s, "D", p.statements.back().offset, 9);
+    require(inspect_basic_scalars(m)[8].complex == BasicComplex{"0.5", "2.75"},
+            "Original complex arithmetic after edit");
+    next(s, "D", p.bytes, 10, true);
     require(inspect_basic_scalars(m)[5].value == "7.75", "Original PRGM arithmetic after edit");
 }
 } // namespace

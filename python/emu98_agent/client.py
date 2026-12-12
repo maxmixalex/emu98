@@ -390,6 +390,14 @@ class Calculator:
             offset = uint(params["offset"], 0xFFFFFFFF)
             verb = method.split(".")[-1]
             return self._request(f"basic-break-{verb} {quoted(name)} {offset}")
+        if method == "debug.basic.complex.edit":
+            fields({"name", "real", "imaginary"})
+            name = token(params["name"])
+            if len(name) != 1 or not "A" <= name <= "Z":
+                raise AgentError("Expected scalar A..Z")
+            return self._request(
+                f"basic-complex-edit {name} {token(params['real'])} {token(params['imaginary'])}"
+            )
         if method == "debug.basic.edit":
             fields({"name", "value"})
             name = token(params["name"])
@@ -461,6 +469,7 @@ METHODS = [
     "debug.callstack.list",
     "debug.basic.scalars",
     "debug.basic.edit",
+    "debug.basic.complex.edit",
     "debug.basic.programs",
     "debug.basic.state",
     "debug.basic.enable",

@@ -74,17 +74,25 @@ struct DebugSymbol {
 };
 // GNU nm -n output, or NAME HEX_ADDRESS WIDTH (1/2/4 bytes).
 std::vector<DebugSymbol> parse_debug_symbols(std::string_view text);
+struct BasicComplex {
+    std::string real, imaginary;
+    bool operator==(const BasicComplex&) const = default;
+};
 struct BasicScalar {
     char name;
     u32 address;
     bool initialized;
-    std::optional<std::string> value;
+    std::optional<std::string> value; // Real-only, for existing clients.
+    std::optional<BasicComplex> complex;
 };
 // Recognize native OS 2.xx scalar storage via two independent literal-pool
-// structures, then decode only validated real BCD records. No ROM hash gate.
+// structures, then decode only validated real or complex BCD records. No ROM hash gate.
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine);
 // Change only the decimal payload of a validated, initialized real record.
 void edit_basic_scalar(Machine& machine, char name, std::string_view decimal);
+// Edit both components of an existing validated complex record atomically.
+void edit_basic_complex(Machine& machine, char name, std::string_view real,
+                        std::string_view imaginary);
 // Original OS statement entry, not a second BASIC interpreter. Offsets refer
 // to the native token stream; unknown tokens are displayed losslessly as hex.
 struct BasicStatement {

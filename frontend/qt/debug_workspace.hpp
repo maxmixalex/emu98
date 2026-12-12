@@ -42,23 +42,35 @@ class DebugWorkspace {
     QDockWidget *control_ = nullptr, *timers_ = nullptr, *ports_ = nullptr, *stack_ = nullptr,
                 *trace_ = nullptr, *misc_ = nullptr, *symbols_ = nullptr, *tester_ = nullptr,
                 *variables_ = nullptr, *freezes_ = nullptr, *basic_ = nullptr;
-    QLabel *control_state_ = nullptr, *rtc_ = nullptr, *stack_state_ = nullptr,
-           *trace_state_ = nullptr, *port_state_ = nullptr, *misc_state_ = nullptr,
-           *test_result_ = nullptr, *variable_state_ = nullptr, *call_state_ = nullptr,
-           *basic_state_ = nullptr;
+    QLabel *control_pc_ = nullptr, *control_pr_ = nullptr, *control_cycles_ = nullptr,
+           *rtc_control1_ = nullptr, *rtc_control2_ = nullptr, *rtc_deadline_ = nullptr,
+           *stack_sp_ = nullptr, *stack_pr_ = nullptr, *stack_spc_ = nullptr,
+           *trace_count_ = nullptr, *trace_dropped_ = nullptr, *port_count_ = nullptr,
+           *port_dropped_ = nullptr, *misc_state_ = nullptr, *test_result_ = nullptr,
+           *test_line_ = nullptr, *test_assertions_ = nullptr, *test_message_ = nullptr,
+           *variable_state_ = nullptr, *call_count_ = nullptr, *call_discontinuities_ = nullptr,
+           *call_dropped_ = nullptr, *basic_state_ = nullptr, *basic_current_program_ = nullptr,
+           *basic_current_line_ = nullptr;
     QTableWidget *timer_table_ = nullptr, *port_table_ = nullptr, *stack_table_ = nullptr,
                  *symbol_table_ = nullptr, *variable_table_ = nullptr, *call_table_ = nullptr,
                  *editable_port_table_ = nullptr, *freeze_table_ = nullptr, *basic_table_ = nullptr,
-                 *basic_frames_ = nullptr;
+                 *basic_frames_ = nullptr, *hardware_table_ = nullptr, *irq_table_ = nullptr;
     QComboBox* basic_programs_ = nullptr;
     QWidget* basic_controls_ = nullptr;
+    QCheckBox* basic_enable_ = nullptr;
+    QPushButton *basic_continue_ = nullptr, *basic_next_ = nullptr, *basic_over_ = nullptr,
+                *basic_out_ = nullptr, *basic_pause_ = nullptr, *basic_toggle_ = nullptr;
+    bool basic_can_over_ = false, basic_can_out_ = false;
+    std::optional<BasicLocation> basic_last_stop_;
+    u64 basic_last_stop_cycle_ = 0;
+    std::string basic_shown_digest_;
     QTabWidget* port_tabs_ = nullptr;
     QWidget* freeze_controls_ = nullptr;
     QPlainTextEdit *port_log_ = nullptr, *instruction_log_ = nullptr, *script_ = nullptr;
     QCheckBox *capture_ports_ = nullptr, *capture_instructions_ = nullptr,
               *capture_calls_ = nullptr;
     QPushButton *run_test_ = nullptr, *cancel_test_ = nullptr, *edit_timer_ = nullptr,
-                *edit_variable_ = nullptr, *edit_port_ = nullptr;
+                *edit_variable_ = nullptr, *inspect_variable_ = nullptr, *edit_port_ = nullptr;
     u64 cycle_origin_ = 0;
     std::optional<std::future<DebugTestResult>> test_;
     std::shared_ptr<std::atomic_bool> cancelled_;
@@ -68,6 +80,9 @@ class DebugWorkspace {
     void refresh();
     void refresh_basic();
     void basic_action(int action);
+    void update_basic_actions();
+    void update_variable_actions();
+    void edit_variable();
     bool available() const;
     void set_trace();
     void edit_timer();

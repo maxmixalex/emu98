@@ -75,29 +75,31 @@ independent pointer structures in the original OS 2.xx, not from a version
 or hash allowlist. The leading complex flag and packed decimal payload are
 checked independently of the unused imaginary half of a real scalar. PRGM
 may leave stale imaginary or scratch data there, so it is not a type tag.
-The three real-component padding bytes must be zero. Uninitialized
-and unsupported records are identified separately. Real scalars are rendered
-with all 15 mantissa digits and the decimal exponent, without conversion to
-binary floating point. Complex numbers, matrices, lists and other objects
+The three padding bytes of each used component must be zero. Uninitialized
+and unsupported records are identified separately. Real and complex scalars are
+rendered with all 15 mantissa digits and the decimal exponent of each component,
+without conversion to binary floating point. Matrices, lists and other objects
 are not decoded. Pause and disconnect links to edit a recognized initialized
-real scalar. Edits accept exact decimal or scientific notation, up to 15
-significant digits and normalized exponent -99..99, preserving all native
-record bytes outside the nine-byte decimal payload. Double-click a row to
-inspect its raw record. Unknown or ambiguous layouts produce no guessed table. Native tests
-assign A/B/C/D/Z using original RUN-MAT on isolated session forks and verify
-integer, negative fraction, small positive fraction, zero and 15-digit values.
-The same native tests edit A to -2.5 and execute the original OS arithmetic
-A+1→B, then confirm B=-1.5 and unchanged Z. PRGM regressions additionally
-cover real values after complex arithmetic, zero, negative fractions, refusal
-to edit a complex variable, and native arithmetic after a real scalar edit.
+scalar. Edits accept exact decimal or scientific notation, up to 15 significant
+digits and normalized exponent -99..99. The native numeric type is preserved;
+both components of a complex edit are validated before a single record write.
+The desktop table separates name, type and value, with the address column hidden
+by default. Select a variable and choose Edit or View memory. The complex editor
+has separate real and imaginary inputs. Unknown or ambiguous layouts produce
+no guessed table. Native tests cover real and complex inspection, pure imaginary
+values, stale imaginary data in real records, precise editing, invalid edit
+rejection, and subsequent original OS arithmetic.
 
 ## Headless and agent access
 
 Replay supports `call-stack-capture on|off`, `call-stack-list`,
-`call-stack-clear`, `basic-scalars` and `basic-scalar-edit A -2.5`.
+`call-stack-clear`, `basic-scalars`, `basic-scalar-edit A -2.5` and
+`basic-complex-edit B 4.25 -1.5`.
 The Python SDK exposes `debug.callstack.capture` (boolean `enabled`),
 `debug.callstack.list`, `debug.callstack.clear`, `debug.basic.scalars` and
-`debug.basic.edit` (string `name` and `value`). Lists are structured JSON;
+`debug.basic.edit` (string `name` and `value`), and `debug.basic.complex.edit`
+(string `name`, `real` and `imaginary`). Complex entries in `basic-scalars`
+include a `complex` object containing both exact decimal strings. Lists are structured JSON;
 unrecognized BASIC layouts return an empty variable list. Call history is
 ordered oldest to newest. Faulted guest sessions allow observation but not
 mutation until restored or restarted.
@@ -179,9 +181,10 @@ If/Then/Else/IfEnd, For/To/Step/Next, While/WhileEnd, Do/LpWhile,
 Prog, Return, Break, Stop and the imaginary-unit token. A dash marks a structural Then token consumed by the
 original If handler, which cannot have an independent breakpoint.
 
-While paused, select a statement and toggle its breakpoint (or double-click
-it). Start/continue the calculator, then run the program in the original PRGM
-application. **Next statement** resumes execution until the next observed
+While paused, select a statement and toggle its breakpoint, or click its
+breakpoint cell. The current statement is marked separately with an arrow and
+bold source text. Byte-offset columns are hidden by default. Start/continue the calculator, then run the program in the original PRGM
+application. **Step into** resumes execution until the next observed
 native statement entry or end-of-program entry. It follows actual control
 flow, including skipping untaken If branches and repeated loop bodies; it is not a separate interpreter
 or a fixed number of SuperH instructions. A CPU breakpoint, watchpoint, guest
@@ -192,13 +195,13 @@ for input, normal calculator keys and ordinary Pause remain available.
 depth. **Step out** stops at the next entry in a caller. Both require a
 validated current frame; Step out at top level is rejected. Explicit
 source breakpoints inside a callee and ordinary CPU debug stops still apply.
-The stack table shows the original program frames, oldest first, including
+The stack table shows the original program frames, most recent first, including
 recursive calls to the same program. A caller offset is its saved resume
 cursor (often a delimiter), not an invented call-site instruction. SH3 and
 SH4A use different dispatcher and depth registers, with the same validated
 60-byte frame layout. Unrecognized frames are not fabricated; a depth-based
 step stops conservatively at the next recognized entry with an invalid frame.
-**Disable** removes the BASIC binding and all its breakpoints. Disconnect links
+Clearing the Enable checkbox removes the BASIC binding and all its breakpoints. Disconnect links
 before enabling it. BASIC bindings expire on cold restart, snapshot restore or
 machine replacement, and are not copied into isolated forks.
 
@@ -229,8 +232,11 @@ using native keyboard input. Verified firmware: SH4A 02.02 and 02.05; SH3 classi
 02.00 and GII 02.04. Tests cover relocation and edited source identities, native
 arithmetic, true/false If branches, repeated For loops, Prog, nested recursion,
 explicit Return, depth-aware stepping, callee breakpoint priority, real scalar
-inspection and edits, complex edit refusal, and debugger state replacement.
+and complex scalar inspection and edits, and debugger state replacement.
+The Qt integration tests use these same owned images to exercise actual source
+breakpoints, separate status fields, typed variable inspection, the complex
+edit dialog and native statement stepping.
 Other firmware revisions, protected/BASE programs, complete token rendering,
-all control-flow tokens, complex inspection/editing and broader GUI interaction
+all control-flow tokens, list/matrix inspection and broader GUI interaction
 remain unqualified. A program that aborts or finishes without a recognized
 entry may require ordinary Pause; bounded headless runs remain recommended.

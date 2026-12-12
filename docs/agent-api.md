@@ -54,6 +54,9 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.freeze.list`, `.clear` | list or clear frozen values |
 | `debug.port.list` | profile-specific writable MMIO catalog with `address`, `width`, `value`, `name` |
 | `debug.port.write` | numeric `address`, `width` in bytes, `value`; modeled writes only |
+| `debug.basic.scalars` | native A–Z numeric variables; exact decimal `value` for real scalars, `complex` object with `real` and `imaginary` strings for complex scalars |
+| `debug.basic.edit` | string `name`, exact decimal string `value`; recognized real scalars only |
+| `debug.basic.complex.edit` | string `name`, exact decimal strings `real` and `imaginary`; recognized complex scalars only |
 | `debug.basic.programs` | native program catalog, source digest, byte offsets, lines, text, breakable flag |
 | `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames and source breakpoints |
 | `debug.basic.enable`, `.disable` | bind or release the original BASIC interpreter debugger |

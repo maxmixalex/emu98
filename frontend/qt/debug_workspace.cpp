@@ -14,6 +14,10 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QHeaderView>
+#include <QGridLayout>
+#include <QSplitter>
+#include <QStyle>
+#include <QPalette>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
@@ -26,6 +30,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QItemSelectionModel>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -91,6 +96,27 @@ QLabel* label(QBoxLayout* layout, const char* text = nullptr) {
     result->setTextFormat(Qt::PlainText);
     layout->addWidget(result);
     return result;
+}
+// A form keeps labels, values and accessible names independent, so long
+// translations and platform font metrics do not turn a status into a sentence.
+QFormLayout* form(QBoxLayout* layout) {
+    auto* result = new QFormLayout;
+    result->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    result->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    layout->addLayout(result);
+    return result;
+}
+QLabel* field(QFormLayout* form_layout, const char* title, const char* name = nullptr) {
+    auto* key = caption(new QLabel, title);
+    auto* value = new QLabel(QStringLiteral("—"));
+    value->setTextFormat(Qt::PlainText);
+    value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    value->setWordWrap(true);
+    if (name)
+        value->setObjectName(QString::fromLatin1(name));
+    key->setBuddy(value);
+    form_layout->addRow(key, value);
+    return value;
 }
 QPlainTextEdit* text_view(QBoxLayout* layout, const char* name) {
     auto* result = new QPlainTextEdit;
@@ -167,7 +193,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     window_.menuBar()->insertMenu(help ? help->menuAction() : nullptr, menu_);
     control_ = dock("Debug control", "debug-control-dock");
     auto* controls = page(control_);
-    control_state_ = label(controls);
+    auto* cpu_fields = form(controls);
+    control_pc_ = field(cpu_fields, "PC", "debug-control-pc");
+    control_pr_ = field(cpu_fields, "PR", "debug-control-pr");
+    control_cycles_ = field(cpu_fields, "Cycles", "debug-control-cycles");
     auto* row = new QHBoxLayout;
     controls->addLayout(row);
     for (auto* action : {window_.run_action_, window_.step_action_, window_.reset_action_}) {
@@ -205,7 +234,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         menu_->addAction(existing->toggleViewAction());
     timers_ = dock("Timers", "debug-timers-dock");
     auto* timers_layout = page(timers_);
-    rtc_ = label(timers_layout);
+    auto* rtc_fields = form(timers_layout);
+    rtc_control1_ = field(rtc_fields, "RTC RCR1", "debug-rtc-rcr1");
+    rtc_control2_ = field(rtc_fields, "RTC RCR2", "debug-rtc-rcr2");
+    rtc_deadline_ = field(rtc_fields, "Deadline", "debug-rtc-deadline");
     timer_table_ = table(timers_layout, "debug-timer-table",
                          {ui("Timer"), ui("Enabled"), ui("Counter"), ui("Reload"), ui("Control"),
                           ui("Divisor"), ui("Deadline")});
@@ -240,7 +272,9 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_ports_->setObjectName(QStringLiteral("debug-capture-ports"));
     port_controls->addWidget(capture_ports_);
     auto* clear_ports = button(port_controls, "Clear trace");
-    port_state_ = label(trace_layout);
+    auto* port_fields = form(trace_layout);
+    port_count_ = field(port_fields, "Records");
+    port_dropped_ = field(port_fields, "Overwritten");
     port_log_ = text_view(trace_layout, "debug-port-trace");
     tabs->addTab(port_trace, ui("Access trace"));
     QObject::connect(capture_ports_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
@@ -311,84 +345,122 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                      });
     variables_ = dock("System variables", "debug-variables-dock");
     auto* variable_layout = page(variables_);
-    variable_state_ = label(variable_layout, "Native BASIC real scalars (A–Z)");
-    variable_table_ =
-        table(variable_layout, "debug-variable-table", {ui("Name"), ui("Address"), ui("Value")});
-    edit_variable_ = button(variable_layout, "Edit selected variable…", "debug-edit-variable");
-    QObject::connect(edit_variable_, &QPushButton::clicked, &window_, [this] {
-        if (!available() || window_.observation().running || window_.serial_connected())
-            return;
-        const auto row = variable_table_->currentRow();
-        if (row < 0 || row >= 26)
-            return;
-        try {
-            const auto values = window_.runtime_.call(
-                [](Session& session) { return inspect_basic_scalars(session.machine()); });
-            if (values.size() != 26 || !values[std::size_t(row)].value)
-                throw Fault("Only initialized, recognized native real scalars can be edited");
-            const auto& entry = values[std::size_t(row)];
-            bool ok = false;
-            const auto decimal = QInputDialog::getText(
-                &window_, ui("Edit selected variable…"), QString(QChar::fromLatin1(entry.name)),
-                QLineEdit::Normal, QString::fromStdString(*entry.value), &ok);
-            if (!ok)
-                return;
-            window_.runtime_.call([entry, decimal = decimal.toStdString()](Session& session) {
-                auto& machine = session.machine();
-                const auto current = inspect_basic_scalars(machine);
-                if (current.size() != 26 ||
-                    current[std::size_t(entry.name - 'A')].address != entry.address ||
-                    current[std::size_t(entry.name - 'A')].value != entry.value)
-                    throw Fault("Native variable changed; refresh before editing");
-                edit_basic_scalar(machine, entry.name, decimal);
-            });
-            refresh();
-        } catch (const std::exception& error) {
-            window_.report_error(QString::fromUtf8(error.what()));
-        }
+    variable_state_ = label(variable_layout);
+    variable_table_ = table(variable_layout, "debug-variable-table",
+                            {ui("Name"), ui("Type"), ui("Value"), ui("Address")});
+    variable_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    variable_table_->horizontalHeader()->setStretchLastSection(false);
+    variable_table_->setColumnHidden(3, true);
+    auto* variable_actions = new QHBoxLayout;
+    variable_layout->addLayout(variable_actions);
+    edit_variable_ = button(variable_actions, "Edit…", "debug-edit-variable");
+    inspect_variable_ = button(variable_actions, "View memory", "debug-variable-memory");
+    QObject::connect(edit_variable_, &QPushButton::clicked, &window_, [this] { edit_variable(); });
+    QObject::connect(inspect_variable_, &QPushButton::clicked, &window_, [this] {
+        if (const auto* item = variable_table_->item(variable_table_->currentRow(), 3))
+            add_memory(false, address_of(item->text()));
     });
+    QObject::connect(variable_table_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { update_variable_actions(); });
     QObject::connect(variable_table_, &QTableWidget::cellDoubleClicked, &window_,
-                     [this](int row, int) {
-                         if (const auto* item = variable_table_->item(row, 1))
-                             add_memory(false, address_of(item->text()));
-                     });
+                     [this](int, int) { edit_variable(); });
     basic_ = dock("BASIC debugger", "debug-basic-dock");
     auto* basic_layout = page(basic_);
-    basic_state_ = label(basic_layout);
+    auto* session_row = new QHBoxLayout;
+    basic_layout->addLayout(session_row);
+    basic_enable_ = caption(new QCheckBox, "Enable BASIC debugging");
+    basic_enable_->setObjectName(QStringLiteral("debug-basic-enable"));
+    session_row->addWidget(basic_enable_, 1);
+    basic_pause_ = button(session_row, "Pause", "debug-basic-pause");
+    auto* basic_status = form(basic_layout);
+    basic_state_ = field(basic_status, "Status", "debug-basic-status");
+    basic_current_program_ = field(basic_status, "Current program", "debug-basic-current-program");
+    basic_current_line_ = field(basic_status, "Line", "debug-basic-current-line");
+    auto* program_form = form(basic_layout);
     basic_programs_ = new QComboBox;
     basic_programs_->setObjectName(QStringLiteral("debug-basic-program"));
-    basic_layout->addWidget(basic_programs_);
-    basic_table_ = table(basic_layout, "debug-basic-source",
-                         {QStringLiteral("●"), ui("Line"), ui("Offset"), ui("Source")});
+    auto* program_label = caption(new QLabel, "Program");
+    program_label->setBuddy(basic_programs_);
+    program_form->addRow(program_label, basic_programs_);
+    // A user-resizable source/call stack split, with offsets available via
+    // tooltips rather than permanently consuming the narrow dock's width.
+    auto* split = new QSplitter(Qt::Vertical);
+    split->setObjectName(QStringLiteral("debug-basic-splitter"));
+    basic_layout->addWidget(split, 1);
+    auto* source_page = new QWidget;
+    auto* source_layout = new QVBoxLayout(source_page);
+    source_layout->setContentsMargins(0, 0, 0, 0);
+    basic_table_ = table(source_layout, "debug-basic-source",
+                         {ui("Breakpoint"), ui("Line"), ui("Offset"), ui("Source")});
+    basic_table_->setColumnHidden(2, true);
+    basic_table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    basic_table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    basic_table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    basic_table_->setAlternatingRowColors(false);
+    basic_toggle_ = button(source_layout, "Toggle breakpoint", "debug-basic-toggle");
+    split->addWidget(source_page);
+    auto* frame_page = new QWidget;
+    auto* frame_layout = new QVBoxLayout(frame_page);
+    frame_layout->setContentsMargins(0, 0, 0, 0);
+    label(frame_layout, "Call stack");
     basic_frames_ =
-        table(basic_layout, "debug-basic-frames", {ui("Name"), ui("Line"), ui("Offset")});
-    basic_frames_->setMaximumHeight(120);
+        table(frame_layout, "debug-basic-frames", {ui("Program"), ui("Line"), ui("Offset")});
+    basic_frames_->setColumnHidden(2, true);
+    basic_frames_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    basic_frames_->horizontalHeader()->setStretchLastSection(false);
+    split->addWidget(frame_page);
+    split->setStretchFactor(0, 3);
+    split->setStretchFactor(1, 1);
+    split->setChildrenCollapsible(false);
     basic_controls_ = new QWidget;
-    auto* basic_buttons = new QVBoxLayout(basic_controls_);
+    auto* basic_buttons = new QGridLayout(basic_controls_);
     basic_buttons->setContentsMargins(0, 0, 0, 0);
     basic_layout->addWidget(basic_controls_);
-    auto* basic_modes = new QHBoxLayout;
-    basic_buttons->addLayout(basic_modes);
-    auto* basic_enable = button(basic_modes, "Enable", "debug-basic-enable");
-    auto* basic_disable = button(basic_modes, "Disable", "debug-basic-disable");
-    auto* basic_run = new QHBoxLayout;
-    basic_buttons->addLayout(basic_run);
-    auto* basic_continue = button(basic_run, "Continue", "debug-basic-continue");
-    auto* basic_next = button(basic_run, "Next statement", "debug-basic-next");
-    auto* basic_steps = new QHBoxLayout;
-    basic_buttons->addLayout(basic_steps);
-    auto* basic_over = button(basic_steps, "Step over", "debug-basic-over");
-    auto* basic_out = button(basic_steps, "Step out", "debug-basic-out");
-    QObject::connect(basic_over, &QPushButton::clicked, &window_, [this] { basic_action(5); });
-    QObject::connect(basic_out, &QPushButton::clicked, &window_, [this] { basic_action(6); });
-    auto* basic_toggle = button(basic_buttons, "Toggle BASIC breakpoint", "debug-basic-toggle");
-    QObject::connect(basic_enable, &QPushButton::clicked, &window_, [this] { basic_action(0); });
-    QObject::connect(basic_disable, &QPushButton::clicked, &window_, [this] { basic_action(1); });
-    QObject::connect(basic_continue, &QPushButton::clicked, &window_, [this] { basic_action(2); });
-    QObject::connect(basic_next, &QPushButton::clicked, &window_, [this] { basic_action(3); });
-    QObject::connect(basic_toggle, &QPushButton::clicked, &window_, [this] { basic_action(4); });
-    QObject::connect(basic_table_, &QTableWidget::cellDoubleClicked, &window_,
-                     [this](int, int) { basic_action(4); });
+    const auto step_button = [&](const char* text, const char* name, int row, int column,
+                                 int action) {
+        auto* result = caption(new QPushButton, text);
+        result->setObjectName(QString::fromLatin1(name));
+        basic_buttons->addWidget(result, row, column);
+        QObject::connect(result, &QPushButton::clicked, &window_,
+                         [this, action] { basic_action(action); });
+        return result;
+    };
+    basic_continue_ = step_button("Continue", "debug-basic-continue", 0, 0, 2);
+    basic_next_ = step_button("Step into", "debug-basic-next", 0, 1, 3);
+    basic_over_ = step_button("Step over", "debug-basic-over", 1, 0, 5);
+    basic_out_ = step_button("Step out", "debug-basic-out", 1, 1, 6);
+    QObject::connect(basic_enable_, &QCheckBox::clicked, &window_,
+                     [this](bool enabled) { basic_action(enabled ? 0 : 1); });
+    QObject::connect(basic_pause_, &QPushButton::clicked, &window_, [this] {
+        window_.set_running(false);
+        refresh();
+    });
+    QObject::connect(basic_toggle_, &QPushButton::clicked, &window_, [this] { basic_action(4); });
+    QObject::connect(basic_table_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { update_basic_actions(); });
+    QObject::connect(basic_table_, &QTableWidget::cellClicked, &window_, [this](int, int col) {
+        if (col == 0 && basic_toggle_->isEnabled())
+            basic_action(4);
+    });
+    QObject::connect(basic_frames_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int row, int) {
+                         const auto* name = basic_frames_->item(row, 0);
+                         const auto* offset = basic_frames_->item(row, 2);
+                         if (!name || !offset)
+                             return;
+                         const auto source_name = name->text();
+                         const auto source_offset = offset->text().toUInt();
+                         basic_programs_->setCurrentText(source_name);
+                         // Saved caller cursors may point inside a statement. Select its start.
+                         int target = -1;
+                         for (int i = 0; i < basic_table_->rowCount(); ++i)
+                             if (basic_table_->item(i, 2)->text().toUInt() <= source_offset)
+                                 target = i;
+                         if (target >= 0) {
+                             basic_table_->selectRow(target);
+                             basic_table_->scrollToItem(basic_table_->item(target, 3));
+                         }
+                     });
     QObject::connect(basic_programs_, &QComboBox::currentTextChanged, &window_,
                      [this] { refresh(); });
     symbols_ = dock("Symbol watches", "debug-symbols-dock");
@@ -455,7 +527,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                      });
     stack_ = dock("System stack", "debug-stack-dock");
     auto* stack_layout = page(stack_);
-    stack_state_ = label(stack_layout);
+    auto* stack_fields = form(stack_layout);
+    stack_sp_ = field(stack_fields, "R15 (SP)");
+    stack_pr_ = field(stack_fields, "PR");
+    stack_spc_ = field(stack_fields, "SPC");
     auto* stack_tabs = new QTabWidget;
     stack_layout->addWidget(stack_tabs, 1);
     auto* calls = new QWidget;
@@ -466,7 +541,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_calls_->setObjectName(QStringLiteral("debug-capture-calls"));
     call_row->addWidget(capture_calls_);
     auto* clear_calls = button(call_row, "Clear call history");
-    call_state_ = label(calls_layout);
+    auto* call_fields = form(calls_layout);
+    call_count_ = field(call_fields, "Frames");
+    call_discontinuities_ = field(call_fields, "Discontinuities");
+    call_dropped_ = field(call_fields, "Overwritten");
     call_table_ = table(
         calls_layout, "debug-call-table",
         {ui("Type"), ui("Call site"), ui("Target"), ui("Return address"), QStringLiteral("SP")});
@@ -508,7 +586,9 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_instructions_->setObjectName(QStringLiteral("debug-capture-instructions"));
     trace_row->addWidget(capture_instructions_);
     auto* clear_trace = button(trace_row, "Clear trace");
-    trace_state_ = label(execution_layout);
+    auto* trace_fields = form(execution_layout);
+    trace_count_ = field(trace_fields, "Records");
+    trace_dropped_ = field(trace_fields, "Overwritten");
     instruction_log_ = text_view(execution_layout, "debug-instruction-trace");
     QObject::connect(capture_instructions_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
     QObject::connect(clear_trace, &QPushButton::clicked, &window_, [this] {
@@ -519,7 +599,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     misc_ = dock("Hardware state", "debug-hardware-dock");
     auto* misc_layout = page(misc_);
     misc_state_ = label(misc_layout);
-    misc_layout->addStretch();
+    misc_state_->hide();
+    hardware_table_ = table(misc_layout, "debug-hardware-table", {ui("Name"), ui("Value")});
+    label(misc_layout, "Pending interrupts");
+    irq_table_ = table(misc_layout, "debug-irq-table", {ui("Event"), ui("Priority")});
     menu_->addAction(window_.log_dock_->toggleViewAction());
     tester_ = dock("Autotester", "debug-autotester-dock");
     auto* test_layout = page(tester_);
@@ -535,8 +618,11 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     run_test_ = button(test_row, "Run test", "debug-run-test");
     cancel_test_ = button(test_row, "Cancel", "debug-cancel-test");
     cancel_test_->setEnabled(false);
-    test_result_ = label(test_layout);
-    test_result_->setObjectName(QStringLiteral("debug-test-result"));
+    auto* result_fields = form(test_layout);
+    test_result_ = field(result_fields, "Result", "debug-test-result");
+    test_line_ = field(result_fields, "Line");
+    test_assertions_ = field(result_fields, "Assertions");
+    test_message_ = label(test_layout);
     QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
         const auto path = QFileDialog::getOpenFileName(&window_, ui("Open test…"));
         if (path.isEmpty())
@@ -588,14 +674,12 @@ void DebugWorkspace::update_available() {
     for (const auto& panel : extra_)
         if (panel)
             panel->setEnabled(ready);
-    basic_controls_->setEnabled(ready && !window_.observation().running &&
-                                !window_.serial_connected());
+    update_basic_actions();
     edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     edit_port_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     freeze_controls_->setEnabled(ready && !window_.observation().running &&
                                  !window_.serial_connected());
-    edit_variable_->setEnabled(ready && !window_.observation().running &&
-                               !window_.serial_connected() && variable_table_->rowCount() == 26);
+    update_variable_actions();
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
@@ -630,35 +714,80 @@ void DebugWorkspace::retranslate() {
     call_table_->setHorizontalHeaderLabels(
         {ui("Type"), ui("Call site"), ui("Target"), ui("Return address"), QStringLiteral("SP")});
     symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
-    variable_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Value")});
+    variable_table_->setHorizontalHeaderLabels(
+        {ui("Name"), ui("Type"), ui("Value"), ui("Address")});
     basic_table_->setHorizontalHeaderLabels(
-        {QStringLiteral("●"), ui("Line"), ui("Offset"), ui("Source")});
-    basic_frames_->setHorizontalHeaderLabels({ui("Name"), ui("Line"), ui("Offset")});
+        {ui("Breakpoint"), ui("Line"), ui("Offset"), ui("Source")});
+    basic_frames_->setHorizontalHeaderLabels({ui("Program"), ui("Line"), ui("Offset")});
+    hardware_table_->setHorizontalHeaderLabels({ui("Name"), ui("Value")});
+    irq_table_->setHorizontalHeaderLabels({ui("Event"), ui("Priority")});
     refresh();
 }
+void DebugWorkspace::update_basic_actions() {
+    const bool ready = available() && !window_.serial_connected();
+    const bool paused = ready && !window_.observation().running;
+    basic_enable_->setEnabled(paused);
+    basic_pause_->setEnabled(ready && !paused);
+    basic_controls_->setEnabled(paused);
+    const auto enabled = basic_enable_->isChecked();
+    basic_continue_->setEnabled(paused && enabled);
+    basic_next_->setEnabled(paused && enabled);
+    basic_over_->setEnabled(paused && enabled && basic_can_over_);
+    basic_out_->setEnabled(paused && enabled && basic_can_out_);
+    const auto* row = basic_table_->item(basic_table_->currentRow(), 0);
+    basic_toggle_->setEnabled(paused && row && row->data(Qt::UserRole).toBool());
+}
 void DebugWorkspace::refresh_basic() {
-    const bool paused = !window_.observation().running;
-    basic_controls_->setEnabled(paused && !window_.serial_connected());
-    if (!paused)
+    if (window_.observation().running) {
+        basic_state_->setText(ui("Running"));
+        if (basic_last_stop_) {
+            for (int i = 0; i < basic_table_->rowCount(); ++i) {
+                if (auto* line = basic_table_->item(i, 1)) {
+                    line->setIcon(QIcon{});
+                    line->setToolTip(QString{});
+                }
+                if (auto* source = basic_table_->item(i, 3)) {
+                    auto font = source->font();
+                    font.setBold(false);
+                    source->setFont(font);
+                }
+            }
+        }
+        basic_last_stop_.reset();
+        basic_can_over_ = basic_can_out_ = false;
+        basic_current_program_->setText(QStringLiteral("—"));
+        basic_current_line_->setText(QStringLiteral("—"));
+        basic_frames_->setRowCount(0);
+        update_basic_actions();
         return;
+    }
     const auto [programs, state] = window_.runtime_.call([](Session& session) {
         const auto& m = session.machine();
         return std::pair{m.debug_basic_programs(), m.debug_basic_inspection()};
     });
-    auto status = state.enabled ? ui("Enabled") : ui("Disabled");
-    if (programs.empty())
-        status = ui("Native BASIC catalog unavailable");
-    if (state.location) {
-        const auto& loc = *state.location;
-        status = QString::fromStdString(loc.program) + QStringLiteral(" — ") +
-                 (loc.end ? ui("End of program")
-                          : ui("Line") + QStringLiteral(" ") + dec(loc.line) +
-                                QStringLiteral(" @ ") + dec(loc.offset));
+    {
+        const QSignalBlocker blocker(basic_enable_);
+        basic_enable_->setChecked(state.enabled);
     }
-    const bool new_stop = status != basic_state_->text();
-    basic_state_->setText(status);
+    basic_state_->setText(state.location
+                              ? (state.location->end ? ui("End of program") : ui("Paused"))
+                          : state.enabled    ? ui("Waiting for BASIC")
+                          : programs.empty() ? ui("No BASIC programs")
+                                             : ui("Disabled"));
+    basic_current_program_->setText(state.location ? QString::fromStdString(state.location->program)
+                                                   : QStringLiteral("—"));
+    basic_current_line_->setText(state.location ? dec(state.location->line) : QStringLiteral("—"));
+    basic_can_over_ = state.location && !state.frames.empty() &&
+                      (!state.location->end || state.frames.size() > 1);
+    basic_can_out_ = state.frames.size() > 1;
+    const auto cycle = window_.observation().cpu.cycles;
+    const bool new_stop = state.location && (!basic_last_stop_ || basic_last_stop_cycle_ != cycle ||
+                                             basic_last_stop_->program != state.location->program ||
+                                             basic_last_stop_->offset != state.location->offset);
+    basic_last_stop_ = state.location;
+    basic_last_stop_cycle_ = cycle;
     auto selected = basic_programs_->currentText();
-    if (state.location && new_stop)
+    if (new_stop)
         selected = QString::fromStdString(state.location->program);
     {
         const QSignalBlocker blocker(basic_programs_);
@@ -677,7 +806,7 @@ void DebugWorkspace::refresh_basic() {
     }
     basic_frames_->setRowCount(int(state.frames.size()));
     for (std::size_t i = 0; i < state.frames.size(); ++i) {
-        const auto& frame = state.frames[i];
+        const auto& frame = state.frames[state.frames.size() - i - 1];
         set_row(basic_frames_, int(i),
                 {QString::fromStdString(frame.program), dec(frame.line), dec(frame.offset)});
     }
@@ -685,7 +814,17 @@ void DebugWorkspace::refresh_basic() {
     const auto program = std::ranges::find(programs, name, &BasicProgram::name);
     if (program == programs.end()) {
         basic_table_->setRowCount(0);
+        basic_shown_digest_.clear();
+        update_basic_actions();
         return;
+    }
+    // Clear an old selection if the source changes. Avoid resetting the user's
+    // selection/scroll position on every timer tick while inspecting a stop.
+    const auto identity = program->name + ":" + program->digest;
+    if (basic_shown_digest_ != identity) {
+        basic_table_->clearSelection();
+        basic_table_->setCurrentCell(-1, -1);
+        basic_shown_digest_ = identity;
     }
     basic_table_->setRowCount(int(program->statements.size()));
     for (std::size_t i = 0; i < program->statements.size(); ++i) {
@@ -695,18 +834,30 @@ void DebugWorkspace::refresh_basic() {
         const bool stopped = std::ranges::any_of(state.breakpoints, [&](const auto& p) {
             return p.program == name && p.offset == statement.offset && p.digest == program->digest;
         });
-        set_row(basic_table_, int(i),
-                {current                ? QStringLiteral("▶")
-                 : stopped              ? QStringLiteral("●")
-                 : !statement.breakable ? QStringLiteral("—")
-                                        : QString{},
-                 dec(statement.line), dec(statement.offset),
+        const int row = int(i);
+        set_row(basic_table_, row,
+                {stopped ? ui("Set") : QString{}, dec(statement.line), dec(statement.offset),
                  QString::fromStdString(statement.text)});
+        auto* marker = basic_table_->item(row, 0);
+        marker->setData(Qt::UserRole, statement.breakable);
+        marker->setToolTip(!statement.breakable ? ui("Not an executable statement")
+                           : stopped            ? ui("Remove breakpoint")
+                                                : ui("Set breakpoint"));
+        auto* line = basic_table_->item(row, 1);
+        line->setIcon(current ? window_.style()->standardIcon(QStyle::SP_ArrowRight) : QIcon{});
+        line->setToolTip(current ? ui("Current statement") : QString{});
+        auto* source = basic_table_->item(row, 3);
+        source->setToolTip(ui("Offset") + QStringLiteral(": ") + dec(statement.offset) +
+                           QStringLiteral("\n") + source->text());
+        auto font = source->font();
+        font.setBold(current);
+        source->setFont(font);
         if (current && new_stop) {
-            basic_table_->selectRow(int(i));
-            basic_table_->scrollToItem(basic_table_->item(int(i), 0));
+            basic_table_->selectRow(row);
+            basic_table_->scrollToItem(source);
         }
     }
+    update_basic_actions();
 }
 void DebugWorkspace::basic_action(int action) {
     if (!available() || window_.observation().running || window_.serial_connected())
@@ -757,6 +908,89 @@ void DebugWorkspace::basic_action(int action) {
         refresh();
     } catch (const std::exception& error) {
         window_.report_error(QString::fromUtf8(error.what()));
+        refresh();
+    }
+}
+void DebugWorkspace::update_variable_actions() {
+    const bool ready = available();
+    const auto* row = variable_table_->item(variable_table_->currentRow(), 0);
+    inspect_variable_->setEnabled(ready && row);
+    edit_variable_->setEnabled(ready && !window_.observation().running &&
+                               !window_.serial_connected() && row &&
+                               row->data(Qt::UserRole).toBool());
+}
+void DebugWorkspace::edit_variable() {
+    if (!edit_variable_->isEnabled())
+        return;
+    const auto row = variable_table_->currentRow();
+    if (row < 0 || row >= 26)
+        return;
+    try {
+        const auto values = window_.runtime_.call(
+            [](Session& session) { return inspect_basic_scalars(session.machine()); });
+        if (values.size() != 26)
+            throw Fault("Native variable layout not recognized");
+        const auto& entry = values[std::size_t(row)];
+        if (!entry.value && !entry.complex)
+            return;
+        QDialog dialog(&window_);
+        dialog.setObjectName(QStringLiteral("debug-variable-editor"));
+        dialog.setWindowTitle(ui("Edit selected variable…"));
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* fields = form(layout);
+        field(fields, "Name")->setText(QString(QChar::fromLatin1(entry.name)));
+        field(fields, "Type")->setText(entry.complex ? ui("Complex") : ui("Real"));
+        auto* real = new QLineEdit(
+            QString::fromStdString(entry.complex ? entry.complex->real : *entry.value));
+        real->setObjectName(QStringLiteral("debug-variable-real"));
+        auto* real_label = caption(new QLabel, entry.complex ? "Real part" : "Value");
+        real_label->setBuddy(real);
+        fields->addRow(real_label, real);
+        QLineEdit* imaginary = nullptr;
+        if (entry.complex) {
+            imaginary = new QLineEdit(QString::fromStdString(entry.complex->imaginary));
+            imaginary->setObjectName(QStringLiteral("debug-variable-imaginary"));
+            auto* imaginary_label = caption(new QLabel, "Imaginary part");
+            imaginary_label->setBuddy(imaginary);
+            fields->addRow(imaginary_label, imaginary);
+        }
+        auto* error = label(layout);
+        error->hide();
+        auto* buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        layout->addWidget(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            try {
+                if (!available() || window_.observation().running || window_.serial_connected())
+                    throw Fault("Pause and disconnect links before editing");
+                window_.runtime_.call([entry, r = real->text().trimmed().toStdString(),
+                                       i = imaginary ? imaginary->text().trimmed().toStdString()
+                                                     : std::string{}](Session& session) {
+                    auto& machine = session.machine();
+                    const auto current = inspect_basic_scalars(machine);
+                    if (current.size() != 26)
+                        throw Fault("Native variable layout not recognized");
+                    const auto& v = current[std::size_t(entry.name - 'A')];
+                    if (v.address != entry.address || v.value != entry.value ||
+                        v.complex != entry.complex)
+                        throw Fault("Native variable changed; refresh before editing");
+                    if (entry.complex)
+                        edit_basic_complex(machine, entry.name, r, i);
+                    else
+                        edit_basic_scalar(machine, entry.name, r);
+                });
+                dialog.accept();
+            } catch (const std::exception& e) {
+                error->setText(QString::fromUtf8(e.what()));
+                error->show();
+            }
+        });
+        real->selectAll();
+        dialog.exec();
+        refresh();
+    } catch (const std::exception& e) {
+        window_.report_error(QString::fromUtf8(e.what()));
     }
 }
 void DebugWorkspace::edit_port() {
@@ -855,10 +1089,14 @@ void DebugWorkspace::run_test() {
             std::launch::async, [copy = std::move(copy), source, flag = cancelled_]() mutable {
                 return run_debug_test(copy, source, [flag] { return flag->load(); });
             }));
-        test_result_->setText(ui("Running test…"));
+        test_result_->setText(ui("Running"));
+        test_line_->setText(QStringLiteral("—"));
+        test_assertions_->setText(QStringLiteral("—"));
+        test_message_->clear();
         update_available();
     } catch (const std::exception& error) {
-        test_result_->setText(QString::fromUtf8(error.what()));
+        test_result_->setText(ui("Failed"));
+        test_message_->setText(QString::fromUtf8(error.what()));
     }
 }
 void DebugWorkspace::refresh() {
@@ -866,14 +1104,15 @@ void DebugWorkspace::refresh() {
     if (test_ && test_->wait_for(0ms) == std::future_status::ready) {
         try {
             const auto result = test_->get();
-            test_result_->setText(ui("%1 — line %2, %3 assertions\n%4")
-                                      .arg(result.passed      ? ui("Passed")
-                                           : result.cancelled ? ui("Cancelled")
-                                                              : ui("Failed"),
-                                           dec(result.line), dec(result.assertions),
-                                           QString::fromStdString(result.message)));
+            test_result_->setText(result.passed      ? ui("Passed")
+                                  : result.cancelled ? ui("Cancelled")
+                                                     : ui("Failed"));
+            test_line_->setText(dec(result.line));
+            test_assertions_->setText(dec(result.assertions));
+            test_message_->setText(QString::fromStdString(result.message));
         } catch (const std::exception& error) {
-            test_result_->setText(QString::fromUtf8(error.what()));
+            test_result_->setText(ui("Failed"));
+            test_message_->setText(QString::fromUtf8(error.what()));
         }
         test_.reset();
         cancelled_.reset();
@@ -882,18 +1121,18 @@ void DebugWorkspace::refresh() {
     if (!available())
         return;
     const auto observed = window_.observation();
-    basic_controls_->setEnabled(!observed.running && !window_.serial_connected());
+    update_basic_actions();
     edit_timer_->setEnabled(!observed.running && !window_.serial_connected());
     edit_port_->setEnabled(!observed.running && !window_.serial_connected());
     freeze_controls_->setEnabled(!observed.running && !window_.serial_connected());
-    edit_variable_->setEnabled(!observed.running && !window_.serial_connected() &&
-                               variable_table_->rowCount() == 26);
+    update_variable_actions();
     if (observed.cpu.cycles < cycle_origin_)
         cycle_origin_ = observed.cpu.cycles;
-    if (control_->isVisible())
-        control_state_->setText(QStringLiteral("PC  %1    PR  %2\n%3: %4")
-                                    .arg(hx(observed.cpu.pc), hx(observed.cpu.pr), ui("Cycles"),
-                                         dec(observed.cpu.cycles - cycle_origin_)));
+    if (control_->isVisible()) {
+        control_pc_->setText(hx(observed.cpu.pc));
+        control_pr_->setText(hx(observed.cpu.pr));
+        control_cycles_->setText(dec(observed.cpu.cycles - cycle_origin_));
+    }
     try {
         if (freezes_->isVisible()) {
             const auto points = window_.runtime_.call(
@@ -907,9 +1146,9 @@ void DebugWorkspace::refresh() {
             const auto hw = window_.runtime_.call(
                 [](Session& session) { return session.machine().inspect_hardware(); });
             if (timers_->isVisible()) {
-                rtc_->setText(QStringLiteral("RTC  RCR1 %1  RCR2 %2  %3 %4")
-                                  .arg(hx(hw.rtc_control1), hx(hw.rtc_control2), ui("Deadline"),
-                                       dec(hw.rtc_deadline)));
+                rtc_control1_->setText(hx(hw.rtc_control1));
+                rtc_control2_->setText(hx(hw.rtc_control2));
+                rtc_deadline_->setText(dec(hw.rtc_deadline));
                 timer_table_->setRowCount(int(hw.timers.size()));
                 for (std::size_t i = 0; i < hw.timers.size(); ++i) {
                     const auto& t = hw.timers[i];
@@ -935,21 +1174,28 @@ void DebugWorkspace::refresh() {
                             {hx(hw.latched_ports[i].address), hx(hw.latched_ports[i].value)});
             }
             if (misc_->isVisible()) {
-                QString state =
-                    QStringLiteral("%1: %2\nMMU: %3\nLCD: %4\n%5: %6\nADC: %7\nUSB: %8\nSCIF: %9 "
-                                   "baud\nRX: %10   TX: %11\n%12: %13\n%14: %15")
-                        .arg(ui("Deep standby"), observed.deep_standby ? ui("Yes") : ui("No"),
-                             hw.mmu_enabled ? ui("Enabled") : ui("Disabled"),
-                             observed.lcd_enabled ? ui("Enabled") : ui("Disabled"),
-                             ui("LCD writes"), dec(hw.lcd_writes),
-                             hw.adc_pending ? ui("Pending") : ui("Idle"),
-                             hw.usb_attached ? ui("Connected") : ui("Disconnected"),
-                             dec(hw.serial_baud), dec(hw.serial_incoming), dec(hw.serial_outgoing),
-                             ui("Pending interrupts"), dec(hw.pending_interrupts.size()),
-                             ui("Unknown MMIO addresses"), dec(hw.unknown_ports.size()));
-                for (const auto& [event, level] : hw.pending_interrupts)
-                    state += QStringLiteral("\nIRQ %1  %2").arg(hx(event), dec(level));
-                misc_state_->setText(state);
+                const std::array<std::pair<QString, QString>, 11> fields{
+                    {{ui("Deep standby"), observed.deep_standby ? ui("Yes") : ui("No")},
+                     {QStringLiteral("MMU"), hw.mmu_enabled ? ui("Enabled") : ui("Disabled")},
+                     {QStringLiteral("LCD"), observed.lcd_enabled ? ui("Enabled") : ui("Disabled")},
+                     {ui("LCD writes"), dec(hw.lcd_writes)},
+                     {QStringLiteral("ADC"), hw.adc_pending ? ui("Pending") : ui("Idle")},
+                     {QStringLiteral("USB"),
+                      hw.usb_attached ? ui("Connected") : ui("Disconnected")},
+                     {ui("Serial baud rate"), dec(hw.serial_baud)},
+                     {ui("Received bytes"), dec(hw.serial_incoming)},
+                     {ui("Transmitted bytes"), dec(hw.serial_outgoing)},
+                     {ui("Pending interrupts"), dec(hw.pending_interrupts.size())},
+                     {ui("Unknown MMIO addresses"), dec(hw.unknown_ports.size())}}};
+                hardware_table_->setRowCount(int(fields.size()));
+                for (std::size_t i = 0; i < fields.size(); ++i)
+                    set_row(hardware_table_, int(i), {fields[i].first, fields[i].second});
+                irq_table_->setRowCount(int(hw.pending_interrupts.size()));
+                for (std::size_t i = 0; i < hw.pending_interrupts.size(); ++i) {
+                    const auto [event, level] = hw.pending_interrupts[i];
+                    set_row(irq_table_, int(i), {hx(event), dec(level)});
+                }
+                misc_state_->hide();
             }
         }
         if (stack_->isVisible()) {
@@ -961,11 +1207,9 @@ void DebugWorkspace::refresh() {
                 const QSignalBlocker blocker(capture_calls_);
                 capture_calls_->setChecked(calls.enabled);
             }
-            call_state_->setText(calls.enabled
-                                     ? ui("%1 observed frames, %2 discontinuities, %3 dropped")
-                                           .arg(dec(calls.frames.size()),
-                                                dec(calls.discontinuities), dec(calls.dropped))
-                                     : ui("Enable capture to follow native calls and returns."));
+            call_count_->setText(dec(calls.frames.size()));
+            call_discontinuities_->setText(dec(calls.discontinuities));
+            call_dropped_->setText(dec(calls.dropped));
             call_table_->setRowCount(int(calls.frames.size()));
             for (std::size_t i = 0; i < calls.frames.size(); ++i) {
                 const auto& frame = calls.frames[calls.frames.size() - i - 1];
@@ -975,10 +1219,9 @@ void DebugWorkspace::refresh() {
                                                                   : ui("Exception"),
                          hx(frame.site), hx(frame.target), hx(frame.return_pc), hx(frame.sp)});
             }
-            stack_state_->setText(QStringLiteral("R15 (SP)  %1\nPR  %2    SPC  %3\n%4")
-                                      .arg(hx(observed.cpu.r[15]), hx(observed.cpu.pr),
-                                           hx(observed.cpu.spc),
-                                           ui("Call history starts when capture is enabled.")));
+            stack_sp_->setText(hx(observed.cpu.r[15]));
+            stack_pr_->setText(hx(observed.cpu.pr));
+            stack_spc_->setText(hx(observed.cpu.spc));
             stack_table_->setRowCount(int(words.size()));
             for (std::size_t i = 0; i < words.size(); ++i)
                 set_row(stack_table_, int(i), {hx(words[i].address), hx(words[i].value)});
@@ -991,11 +1234,9 @@ void DebugWorkspace::refresh() {
                 capture_instructions_->setChecked(data.instructions_enabled);
                 capture_ports_->setChecked(data.ports_enabled);
             }
-            const auto summary = [](std::size_t size, u64 dropped) {
-                return ui("%1 records, %2 overwritten").arg(dec(size), dec(dropped));
-            };
             if (trace_->isVisible()) {
-                trace_state_->setText(summary(data.instructions.size(), data.instructions_dropped));
+                trace_count_->setText(dec(data.instructions.size()));
+                trace_dropped_->setText(dec(data.instructions_dropped));
                 QString text;
                 for (const auto& t :
                      std::span(data.instructions)
@@ -1007,7 +1248,8 @@ void DebugWorkspace::refresh() {
                 update_text(instruction_log_, text);
             }
             if (ports_->isVisible()) {
-                port_state_->setText(summary(data.ports.size(), data.ports_dropped));
+                port_count_->setText(dec(data.ports.size()));
+                port_dropped_->setText(dec(data.ports_dropped));
                 QString text;
                 for (const auto& t :
                      std::span(data.ports).last(std::min<std::size_t>(512, data.ports.size())))
@@ -1024,18 +1266,34 @@ void DebugWorkspace::refresh() {
             const auto values = window_.runtime_.call(
                 [](Session& session) { return inspect_basic_scalars(session.machine()); });
             variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
-                                                    : ui("Native BASIC real scalars (A–Z)"));
+                                                    : QString{});
+            variable_state_->setVisible(values.empty());
             variable_table_->setRowCount(int(values.size()));
-            edit_variable_->setEnabled(!observed.running && !window_.serial_connected() &&
-                                       values.size() == 26);
             for (std::size_t i = 0; i < values.size(); ++i) {
                 const auto& scalar = values[i];
+                QString value = QStringLiteral("—");
+                if (scalar.value)
+                    value = QString::fromStdString(*scalar.value);
+                else if (scalar.complex) {
+                    const auto& parts = *scalar.complex;
+                    value = QString::fromStdString(parts.real +
+                                                   (parts.imaginary.starts_with('-')
+                                                        ? " - " + parts.imaginary.substr(1)
+                                                        : " + " + parts.imaginary) +
+                                                   "i");
+                }
                 set_row(variable_table_, int(i),
-                        {QString(QChar::fromLatin1(scalar.name)), hx(scalar.address),
-                         scalar.value         ? QString::fromStdString(*scalar.value)
+                        {QString(QChar::fromLatin1(scalar.name)),
+                         scalar.value         ? ui("Real")
+                         : scalar.complex     ? ui("Complex")
                          : scalar.initialized ? ui("Unsupported record")
-                                              : ui("Uninitialized")});
+                                              : ui("Uninitialized"),
+                         value, hx(scalar.address)});
+                variable_table_->item(int(i), 0)->setData(Qt::UserRole,
+                                                          bool(scalar.value || scalar.complex));
+                variable_table_->item(int(i), 2)->setToolTip(value);
             }
+            update_variable_actions();
         }
         if (symbols_->isVisible()) {
             const auto values = window_.runtime_.call([entries = symbol_list_](Session& session) {
@@ -1058,8 +1316,10 @@ void DebugWorkspace::refresh() {
             }
         }
     } catch (const std::exception& error) {
-        if (misc_->isVisible())
+        if (misc_->isVisible()) {
             misc_state_->setText(QString::fromUtf8(error.what()));
+            misc_state_->show();
+        }
     }
 }
 

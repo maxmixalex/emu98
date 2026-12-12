@@ -193,6 +193,25 @@ void native_scalar_layout() {
     vars = inspect_basic_scalars(machine);
     require(vars[1].initialized && !vars[1].value && vars[2].initialized && !vars[2].value,
             "Do not decode malformed BCD or unsupported non-real record");
+    std::array<u8, 24> complex{0x90, 0x02};
+    complex[12] = 0x60;
+    complex[13] = 0x03;
+    machine.debug_write_array(base + 24, complex);
+    vars = inspect_basic_scalars(machine);
+    require(!vars[1].value && vars[1].complex == BasicComplex{"2", "-3"},
+            "Complex flag and signed imaginary payload");
+    rejects([&] { edit_basic_scalar(machine, 'B', "2"); });
+    rejects([&] { edit_basic_complex(machine, 'A', "2", "3"); });
+    rejects([&] { edit_basic_complex(machine, 'B', "2", "1e100"); });
+    require(debug_read_array(machine, base + 24, 24) ==
+                std::vector<u8>(complex.begin(), complex.end()),
+            "Rejected complex edit leaves both components unchanged");
+    edit_basic_complex(machine, 'B', "0", "-1.23456789012345e-99");
+    require(inspect_basic_scalars(machine)[1].complex == BasicComplex{"0", "-1.23456789012345e-99"},
+            "Exact complex components including flagged zero real part");
+    complex[21] = 1;
+    machine.debug_write_array(base + 24, complex);
+    require(!inspect_basic_scalars(machine)[1].complex, "Invalid imaginary padding");
     constexpr u32 other = base + 0x1000;
     put_words(0x40000, {other - 0xd0, other - 0xbc, other + 0x2c8, other - 0x64, other});
     Machine ambiguous(rom);

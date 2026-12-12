@@ -11,7 +11,8 @@ LANGUAGES = {"es", "de", "fr", "pt", "zh_CN", "ja"}
 STRING = r'"(?:[^"\\]|\\.)*"'
 CALL = re.compile(rf"\bui\(\s*((?:{STRING}\s*)+)\)")
 BOUND = re.compile(rf"\b(?:caption|hint|placeholder|action|submenu)\([^\n]*?,\s*({STRING})")
-SINGLE = re.compile(rf"\b(?:menu|link|add_skin)\(\s*({STRING})")
+DEBUG_BUTTON = re.compile(rf"\b(?:button|field)\([^\n]*?,\s*({STRING})")
+SINGLE = re.compile(rf"\b(?:menu|link|add_skin|step_button)\(\s*({STRING})")
 PLACEHOLDER = re.compile(r"%\d+|%n")
 
 
@@ -20,7 +21,10 @@ class UiCatalogTests(unittest.TestCase):
         sources = set()
         for source in QT_DIR.glob("*.cpp"):
             text = source.read_text(encoding="utf-8")
-            for pattern in (CALL, BOUND, SINGLE):
+            patterns = (CALL, BOUND, SINGLE)
+            if source.name == "debug_workspace.cpp":
+                patterns += (DEBUG_BUTTON,)
+            for pattern in patterns:
                 for match in pattern.findall(text):
                     sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
         self.assertGreater(len(sources), 150)

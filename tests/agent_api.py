@@ -138,6 +138,8 @@ def verify(exe: Path, rom: Path) -> None:
             ("debug.port.write", {"address": 0xA405013A, "width": 2, "value": 0}),
             ("debug.port.write", {"address": 0xA405013A, "width": 1, "value": 256}),
             ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
+            ("debug.basic.complex.edit", {"name": "A", "real": "1", "imaginary": "2"}),
+            ("debug.basic.complex.edit", {"name": "A", "real": "1", "imaginary": "2\nwait 5"}),
             ("debug.basic.enable", {}),
             ("debug.basic.next", {}),
             ("debug.basic.step_over", {}),
