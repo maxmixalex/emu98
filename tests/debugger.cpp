@@ -69,6 +69,82 @@ void data_watchpoints() {
     require(session.machine().watchpoints().size() == 1, "Cold restart retains watchpoint");
     session.machine().clear_watchpoints();
 }
+void conditional_breakpoints() {
+    for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
+        std::vector<u8> rom(profile.flash_bytes, 0xff);
+        std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
+        constexpr std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
+        std::ranges::copy(code, rom.begin());
+        if (profile.architecture == CpuArchitecture::sh3) {
+            constexpr std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
+                                                  0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+            std::ranges::copy(literals, rom.begin() + 0x100);
+        }
+        rom[0x600] = 0;
+        rom[0x601] = 9;
+        Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
+        auto& m = session.machine();
+        constexpr u32 start = 0xa0000000, loop = start + 4, ram = 0x88001000;
+        const auto initial = session.save_snapshot();
+        m.add_conditional_breakpoint(start, "R0 != 0");
+        m.add_conditional_breakpoint(loop, "R0 & 0xff == 5");
+        require(session.save_snapshot() == initial, "Conditions are not guest state");
+        require(m.has_debug_stops(), "Conditions disable debug-incompatible shortcuts");
+        session.run(10);
+        require(m.cpu.cycles == 2 && m.cpu.pc == loop && m.at_breakpoint(),
+                "False condition passes and true masked register condition stops");
+        session.step_cycle();
+        require(m.cpu.cycles == 3 && m.at_breakpoint() && m.conditional_breakpoints().size() == 2,
+                "Single step bypasses but preserves conditions");
+        require(describe_breakpoint_condition(m.conditional_breakpoints().back()) ==
+                    "R0 & 0xff == 0x5",
+                "Canonical expression");
+        for (const char* invalid : {"R16 == 0", "R0 = 1", "M16@0x88001001 == 0",
+                                    "M32@0xa44b0000 == 0", "M8@0x88001000 == 256",
+                                    "R0 & 0 == 0", "R0 & 3 == 4", "R0 == 0x0x1",
+                                    "R0 == 4294967296", "R0 == 5 trailing"})
+            rejects([&] { m.add_conditional_breakpoint(loop, invalid); });
+        rejects([&] { m.add_conditional_breakpoint(loop + 1, "R0 == 5"); });
+        require(m.at_breakpoint(), "Rejected replacement leaves old condition active");
+        m.debug_write_array(ram, std::array<u8, 4>{0x12, 0x34, 0x56, 0x78});
+        m.add_conditional_breakpoint(loop, "M8@0x88001000 == 0x12");
+        require(m.at_breakpoint(), "Byte condition");
+        m.add_conditional_breakpoint(loop, "M16@0x88001000 == 0x1234");
+        require(m.at_breakpoint(), "Halfword condition");
+        m.add_conditional_breakpoint(loop, "M32@0x88001000 != 0x12345678");
+        require(!m.at_breakpoint(), "False word condition");
+        m.add_breakpoint(loop);
+        require(m.at_breakpoint(), "Unconditional breakpoint overrides false condition");
+        m.clear_breakpoint();
+        require(!m.at_breakpoint(), "Legacy clear preserves separate conditional set");
+        m.debug_write_array(ram, std::array<u8, 1>{0x99});
+        require(m.at_breakpoint(), "Live RAM condition observes changed value");
+        require(session.fork().machine().conditional_breakpoints().empty(),
+                "Isolated fork does not inherit conditions");
+        session.load_snapshot(initial);
+        require(session.machine().conditional_breakpoints().size() == 2,
+                "Restore retains current condition configuration");
+        session.restart();
+        auto& restarted = session.machine();
+        require(restarted.conditional_breakpoints().size() == 2, "Restart retains conditions");
+        restarted.remove_conditional_breakpoint(loop);
+        require(restarted.conditional_breakpoints().size() == 1, "Remove selected condition");
+        restarted.clear_conditional_breakpoints();
+        require(!restarted.has_debug_stops(), "Clear conditional set");
+        if (profile.architecture == CpuArchitecture::sh4a) {
+            restarted.cpu.vbr = start;
+            restarted.set_sr(MD);
+            restarted.add_conditional_breakpoint(start + 0x600, "PC == 0xa0000600");
+            restarted.raise_irq(0x1000, 8);
+            session.run(1);
+            require(restarted.cpu.pc == start + 0x600 && restarted.cpu.cycles == 0,
+                    "Break before first ISR instruction after interrupt entry");
+            session.step_cycle();
+            require(restarted.cpu.pc == start + 0x602 && restarted.cpu.cycles == 1,
+                    "Step across ISR entry breakpoint");
+        }
+    }
+}
 void native_scalar_layout() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -351,6 +427,7 @@ int main() {
         debugger_tools();
         call_stack_capture();
         timer_editing();
+        conditional_breakpoints();
         native_scalar_layout();
         std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);

@@ -45,7 +45,10 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `memory.read` | numeric `address`, `count` (1–4096 bytes); hex string |
 | `debug.disassemble` | `address`, `count` (1–256 halfwords); row opcode, mnemonic and PC/breakpoint markers |
 | `debug.breakpoint.add`, `.remove` | aligned numeric `address` |
-| `debug.breakpoint.list`, `.clear` | list or clear all breakpoints |
+| `debug.breakpoint.list`, `.clear` | list or clear ordinary instruction breakpoints |
+| `debug.breakpoint.condition.add` | aligned numeric `address`, string `expression` |
+| `debug.breakpoint.condition.remove` | aligned numeric `address` |
+| `debug.breakpoint.condition.list`, `.clear` | list or clear the separate conditional set |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
 | `sd.insert` | `path`, optional `writable` (default false); direct disk image, cold restart |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
@@ -58,7 +61,7 @@ An execution fault locks out further mutations until a successful snapshot resto
 cold restart, rather than blindly continuing. The error code is `guest_fault` when
 applicable. Observation remains available. Memory/disassembly use raw mapped arrays,
 not side-effecting MMIO or TLB-translated access. Delayed branches execute atomically;
-breakpoints on delay slots are not independently stoppable. The preview decoder leaves
+breakpoints on delay slots are not independently stoppable. See [conditional breakpoint syntax](debug-workspace.md#conditional-instruction-breakpoints). The preview decoder leaves
 unrecognized words raw rather than guessing. Virtual USB/SD snapshots use the same
 codec; external SD media must match and restores are only supported between host calls.
 File staging cold boots the new copy, discarding volatile RAM on success.

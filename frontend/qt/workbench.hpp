@@ -190,10 +190,12 @@ class CalculatorWindow final : public QMainWindow {
     QPlainTextEdit* disassembly_ = nullptr;
     QLineEdit* memory_address_ = nullptr;
     QLineEdit* breakpoint_address_ = nullptr;
+    QLineEdit* breakpoint_condition_ = nullptr;
     QLineEdit* disassembly_address_ = nullptr;
     QComboBox* breakpoint_list_ = nullptr;
     QPushButton* follow_pc_ = nullptr;
     std::vector<u32> displayed_breakpoints_;
+    std::vector<ConditionalBreakpoint> displayed_conditional_breakpoints_;
     QSpinBox* memory_count_ = nullptr;
     QComboBox* watch_mode_ = nullptr;
     QComboBox* watch_list_ = nullptr;

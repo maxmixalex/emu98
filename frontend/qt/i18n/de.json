@@ -492,5 +492,6 @@
   "Return address": "Rücksprungadresse",
   "Target": "Ziel",
   "Type": "Typ",
-  "Edit selected variable…": "Ausgewählte Variable bearbeiten…"
+  "Edit selected variable…": "Ausgewählte Variable bearbeiten…",
+  "Condition (optional), e.g. R0 == 5": "Bedingung (optional), z. B. R0 == 5"
 }

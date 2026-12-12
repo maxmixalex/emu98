@@ -492,5 +492,6 @@
   "Return address": "返回地址",
   "Target": "目标地址",
   "Type": "类型",
-  "Edit selected variable…": "编辑所选变量…"
+  "Edit selected variable…": "编辑所选变量…",
+  "Condition (optional), e.g. R0 == 5": "条件（可选），例如 R0 == 5"
 }

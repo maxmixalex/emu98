@@ -21,6 +21,7 @@ struct RuntimeObservation {
     CpuState cpu;
     std::array<u8, 1024> lcd{};
     std::vector<u32> breakpoints;
+    std::vector<ConditionalBreakpoint> conditional_breakpoints;
     std::vector<Watchpoint> watchpoints;
     std::optional<WatchpointHit> watchpoint_hit;
     MachineProfile profile = gii_sh4a;

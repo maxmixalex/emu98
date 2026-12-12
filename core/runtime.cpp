@@ -153,6 +153,7 @@ void SessionRuntime::publish() {
             next.sd_file_backed = sd->file_backed();
         }
         next.breakpoints = m.breakpoints();
+        next.conditional_breakpoints = m.conditional_breakpoints();
         next.watchpoints = m.watchpoints();
         next.watchpoint_hit = m.watchpoint_hit();
         next.breakpoint = m.at_breakpoint();

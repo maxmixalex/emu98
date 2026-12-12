@@ -1595,6 +1595,20 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         remove->click();
         require(window.observation().breakpoints == std::vector<u32>{initial_bp},
                 "Remove breakpoint");
+        auto* condition = window.findChild<QLineEdit*>(QStringLiteral("breakpoint-condition"));
+        require(condition, "Conditional breakpoint input");
+        condition->setText(QStringLiteral("R0 == 5"));
+        bp->setText(QStringLiteral("A0000010"));
+        set->click();
+        require(window.observation().conditional_breakpoints.size() == 1 &&
+                    breakpoints->count() == 2,
+                "GUI adds conditional breakpoint separately");
+        breakpoints->setCurrentIndex(breakpoints->findData(quint32(0xa0000010)));
+        remove->click();
+        require(window.observation().conditional_breakpoints.empty() &&
+                    window.observation().breakpoints == std::vector<u32>{initial_bp},
+                "GUI removes selected condition without changing ordinary breakpoints");
+        condition->clear();
         window.select_lcd_palette(QStringLiteral("white"));
         require(window.rendered().pixel(0, 0) == qRgb(0, 0, 0), "White palette");
         const auto lcd_before = window.observation().lcd;

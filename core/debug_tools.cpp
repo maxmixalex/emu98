@@ -67,7 +67,95 @@ u32 register_value(const CpuState& cpu, std::string_view name) {
     }
     throw Fault("Unknown test register");
 }
+u32 condition_number(std::string_view token) {
+    const bool hex = token.starts_with("0x") || token.starts_with("0X");
+    if (hex)
+        token.remove_prefix(2);
+    if (token.starts_with("0x") || token.starts_with("0X"))
+        throw Fault("Invalid numeric breakpoint argument");
+    const auto value = number(token, hex ? 16 : 10);
+    if (value > std::numeric_limits<u32>::max())
+        throw Fault("Breakpoint condition exceeds 32 bits");
+    return u32(value);
+}
+u32 condition_mask(unsigned width) {
+    return width == 1 ? 0xffu : width == 2 ? 0xffffu : 0xffffffffu;
+}
 } // namespace
+
+std::string describe_breakpoint_condition(const ConditionalBreakpoint& condition) {
+    std::ostringstream out;
+    if (condition.memory_width)
+        out << 'M' << condition.memory_width * 8 << "@0x" << std::hex
+            << condition.memory_address;
+    else
+        out << condition.register_name;
+    if (condition.mask != condition_mask(condition.memory_width))
+        out << " & 0x" << std::hex << condition.mask;
+    out << (condition.equal ? " == 0x" : " != 0x") << std::hex << condition.value;
+    return out.str();
+}
+
+void Machine::add_conditional_breakpoint(u32 address, std::string_view expression) {
+    if ((address & 1u) || expression.empty() || expression.size() > 160)
+        throw Fault("Invalid conditional breakpoint address or expression length");
+    std::istringstream in{std::string(expression)};
+    std::string operand, op, mask, value, extra;
+    if (!(in >> operand >> op))
+        throw Fault("Expected REGISTER or M8/M16/M32@ADDRESS, optional & MASK, then == or != VALUE");
+    ConditionalBreakpoint condition{address, 0, 0xffffffffu, 0, 0, {}, true};
+    if (operand.starts_with("M8@") || operand.starts_with("M16@") ||
+        operand.starts_with("M32@")) {
+        condition.memory_width = operand.starts_with("M8@") ? 1u :
+                                 operand.starts_with("M16@") ? 2u : 4u;
+        condition.memory_address = condition_number(operand.substr(operand.find('@') + 1));
+        if (condition.memory_address % condition.memory_width ||
+            !memory_.peek(condition.memory_address, condition.memory_width))
+            throw Fault("Breakpoint memory must be aligned and mapped array memory");
+        condition.mask = condition_mask(condition.memory_width);
+    } else {
+        (void)register_value(cpu, operand);
+        condition.register_name = std::move(operand);
+    }
+    if (op == "&") {
+        if (!(in >> mask >> op))
+            throw Fault("Expected a mask and comparison operator");
+        condition.mask = condition_number(mask);
+    }
+    if ((op != "==" && op != "!=") || !(in >> value) || (in >> extra))
+        throw Fault("Expected == or != followed by a number");
+    condition.equal = op == "==";
+    condition.value = condition_number(value);
+    if (!condition.mask || (condition.mask & ~condition_mask(condition.memory_width)) ||
+        (condition.value & ~condition.mask))
+        throw Fault("Breakpoint mask or value exceeds the selected bits");
+    const auto it = std::ranges::lower_bound(conditional_breakpoints_, address, {},
+                                            &ConditionalBreakpoint::address);
+    if (it != conditional_breakpoints_.end() && it->address == address) {
+        *it = std::move(condition);
+        return;
+    }
+    if (conditional_breakpoints_.size() >= 256)
+        throw Fault("Conditional breakpoint limit reached (256)");
+    conditional_breakpoints_.insert(it, std::move(condition));
+}
+
+void Machine::remove_conditional_breakpoint(u32 address) {
+    const auto it = std::ranges::lower_bound(conditional_breakpoints_, address, {},
+                                            &ConditionalBreakpoint::address);
+    if (it != conditional_breakpoints_.end() && it->address == address)
+        conditional_breakpoints_.erase(it);
+}
+
+bool Machine::conditional_breakpoint_hit() const {
+    const auto it = std::ranges::lower_bound(conditional_breakpoints_, cpu.pc, {},
+                                            &ConditionalBreakpoint::address);
+    if (it == conditional_breakpoints_.end() || it->address != cpu.pc)
+        return false;
+    const auto value = it->memory_width ? memory_.peek(it->memory_address, it->memory_width)
+                                        : std::optional<u32>(register_value(cpu, it->register_name));
+    return value && (((*value & it->mask) == it->value) == it->equal);
+}
 
 HardwareInspection Machine::inspect_hardware() const {
     HardwareInspection result{};

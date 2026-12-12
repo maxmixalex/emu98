@@ -492,5 +492,6 @@
   "Return address": "Dirección de retorno",
   "Target": "Destino",
   "Type": "Tipo",
-  "Edit selected variable…": "Editar variable seleccionada…"
+  "Edit selected variable…": "Editar variable seleccionada…",
+  "Condition (optional), e.g. R0 == 5": "Condición (opcional), p. ej. R0 == 5"
 }

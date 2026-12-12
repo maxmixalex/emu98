@@ -1011,6 +1011,7 @@ void Machine::serial_disconnect() noexcept {
 }
 bool Machine::storage_transfer_idle() const noexcept {
     return profile.architecture == CpuArchitecture::sh4a && !deep_standby() && !has_breakpoint_ &&
+           conditional_breakpoints_.empty() &&
            cpu.sleeping && !tap_active_ && tap_queue_.empty() && key_down_at_.empty() &&
            key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
@@ -1018,7 +1019,8 @@ bool Machine::storage_transfer_idle() const noexcept {
 }
 bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
-        has_breakpoint_ || !cpu.sleeping || !lcd_display_enabled() || tap_active_ ||
+        has_breakpoint_ || !conditional_breakpoints_.empty() || !cpu.sleeping ||
+        !lcd_display_enabled() || tap_active_ ||
         !tap_queue_.empty() || !key_down_at_.empty() || !key_release_at_.empty() ||
         std::ranges::any_of(keys_, [](u16 key) { return key != 0; }) || serial_attached() ||
         (sd_ && sd_->busy()) || (usb_ && usb_->attached()) ||

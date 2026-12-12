@@ -20,6 +20,38 @@ def verify(exe: Path, rom: Path) -> None:
     with Calculator(rom, executable=exe) as calc:
         initial = calc.status()
         require(calc.info()["id"] == "gii-sh4a-experimental", "Profile")
+        calc.call(
+            "debug.breakpoint.condition.add", {"address": 0xA0000000, "expression": "R0 != 0"}
+        )
+        calc.call(
+            "debug.breakpoint.condition.add", {"address": 0xA0000004, "expression": "R0 & 0xff == 5"}
+        )
+        require(calc.run(10)["cycles"] == 2, "Native conditional breakpoint")
+        require(
+            calc.call("debug.breakpoint.condition.list", {})
+            == {
+                "conditions": [
+                    {"address": 0xA0000000, "expression": "R0 != 0x0"},
+                    {"address": 0xA0000004, "expression": "R0 & 0xff == 0x5"},
+                ]
+            },
+            "Conditional breakpoint list",
+        )
+        calc.call("machine.step", {})
+        require(calc.status()["cycles"] == 3, "Step past conditional breakpoint")
+        for expression in ("R0 == 5\nwait 100", "M8@0xa44b0000 == 0", "R0 & 0 == 0"):
+            try:
+                calc.call(
+                    "debug.breakpoint.condition.add", {"address": 0xA0000004, "expression": expression}
+                )
+            except AgentError:
+                pass
+            else:
+                raise RuntimeError("Expected invalid conditional breakpoint refusal")
+        calc.call("debug.breakpoint.condition.remove", {"address": 0xA0000004})
+        calc.call("debug.breakpoint.condition.clear", {})
+        require(calc.call("debug.breakpoint.condition.list", {}) == {"conditions": []}, "Clear")
+        require(calc.call("machine.restart", {}) == initial, "Restart after conditional test")
         calc.call("debug.breakpoint.add", {"address": 0xA0000000})
         calc.call("debug.breakpoint.add", {"address": 0xA0000004})
         require(calc.run(10)["cycles"] == 0, "First breakpoint")

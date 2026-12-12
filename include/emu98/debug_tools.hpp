@@ -85,6 +85,16 @@ struct BasicScalar {
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine);
 // Change only the decimal payload of a validated, initialized real record.
 void edit_basic_scalar(Machine& machine, char name, std::string_view decimal);
+// Conditions compare a CPU register or raw mapped array value before execution.
+// A zero memory_width denotes a register. Configuration is not guest state.
+struct ConditionalBreakpoint {
+    u32 address, memory_address, mask, value;
+    unsigned memory_width;
+    std::string register_name;
+    bool equal;
+    bool operator==(const ConditionalBreakpoint&) const = default;
+};
+std::string describe_breakpoint_condition(const ConditionalBreakpoint& condition);
 struct StackWord {
     u32 address, value;
 };

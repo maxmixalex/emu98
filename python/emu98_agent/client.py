@@ -313,6 +313,25 @@ class Calculator:
         if method in ("debug.breakpoint.list", "debug.breakpoint.clear"):
             fields(set())
             return self._request("break-list" if method.endswith("list") else "clear-break")
+        if method == "debug.breakpoint.condition.add":
+            fields({"address", "expression"})
+            expression = params["expression"]
+            if (
+                not isinstance(expression, str)
+                or not expression
+                or len(expression) > 160
+                or any(ord(c) < 32 or ord(c) > 126 for c in expression)
+            ):
+                raise AgentError("Expected a printable ASCII breakpoint expression")
+            return self._request(
+                f"break-if-add {uint(params['address'], 0xFFFFFFFF):#x} {expression}"
+            )
+        if method == "debug.breakpoint.condition.remove":
+            fields({"address"})
+            return self._request(f"break-if-remove {uint(params['address'], 0xFFFFFFFF):#x}")
+        if method in ("debug.breakpoint.condition.list", "debug.breakpoint.condition.clear"):
+            fields(set())
+            return self._request("break-if-list" if method.endswith("list") else "break-if-clear")
         if method == "debug.callstack.capture":
             fields({"enabled"})
             if not isinstance(params["enabled"], bool):
@@ -382,6 +401,10 @@ METHODS = [
     "debug.breakpoint.remove",
     "debug.breakpoint.list",
     "debug.breakpoint.clear",
+    "debug.breakpoint.condition.add",
+    "debug.breakpoint.condition.remove",
+    "debug.breakpoint.condition.list",
+    "debug.breakpoint.condition.clear",
     "debug.callstack.capture",
     "debug.callstack.clear",
     "debug.callstack.list",

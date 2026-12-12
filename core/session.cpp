@@ -64,6 +64,7 @@ void Session::adopt_machine(std::unique_ptr<Machine> next) {
     if (machine().serial_attached())
         throw Fault("Disconnect serial transport before replacing machine state");
     next->watchpoints_ = std::move(machine().watchpoints_);
+    next->conditional_breakpoints_ = std::move(machine().conditional_breakpoints_);
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     next->configure_call_stack(machine().trace_calls_);
     machine_ = std::move(next);
@@ -82,23 +83,15 @@ void Session::run(u64 cycles) {
 
 void Session::step_cycle() {
     auto& m = machine();
-    const auto primary = m.breakpoint_address();
-    const auto breakpoints = m.breakpoints();
-    const auto restore = [&] {
-        if (primary)
-            m.set_breakpoint(*primary);
-        for (auto address : breakpoints)
-            m.add_breakpoint(address);
-    };
-    m.clear_breakpoint();
+    m.suppress_instruction_breakpoints_ = true;
     m.clear_watchpoint_hit();
     try {
         m.run(1);
     } catch (...) {
-        restore();
+        m.suppress_instruction_breakpoints_ = false;
         throw;
     }
-    restore();
+    m.suppress_instruction_breakpoints_ = false;
 }
 
 std::vector<u8> Session::read_array(u32 address, std::size_t count) const {

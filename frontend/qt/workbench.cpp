@@ -979,6 +979,12 @@ void CalculatorWindow::build_docks() {
     break_row->addWidget(set);
     break_row->addWidget(clear);
     break_layout->addLayout(break_row);
+    breakpoint_condition_ = new QLineEdit(break_page);
+    breakpoint_condition_->setObjectName(QStringLiteral("breakpoint-condition"));
+    placeholder(breakpoint_condition_, "Condition (optional), e.g. R0 == 5");
+    break_layout->addWidget(breakpoint_condition_);
+    connect(breakpoint_condition_, &QLineEdit::returnPressed, this,
+            [this] { configure_breakpoint(); });
     auto* list_row = new QHBoxLayout;
     breakpoint_list_ = new QComboBox(break_page);
     breakpoint_list_->setObjectName(QStringLiteral("breakpoint-list"));
@@ -991,15 +997,23 @@ void CalculatorWindow::build_docks() {
     connect(remove, &QPushButton::clicked, this, [this] {
         if (observation().loaded && breakpoint_list_->currentIndex() >= 0) {
             const auto address = breakpoint_list_->currentData().toUInt();
-            runtime_.call(
-                [address](Session& session) { session.machine().remove_breakpoint(address); });
+            const bool conditional = breakpoint_list_->currentData(Qt::UserRole + 1).toBool();
+            runtime_.call([address, conditional](Session& session) {
+                if (conditional)
+                    session.machine().remove_conditional_breakpoint(address);
+                else
+                    session.machine().remove_breakpoint(address);
+            });
             refresh();
         }
     });
     connect(set, &QPushButton::clicked, this, [this] { configure_breakpoint(); });
     connect(clear, &QPushButton::clicked, this, [this] {
         if (observation().loaded) {
-            runtime_.call([](Session& session) { session.machine().clear_breakpoint(); });
+            runtime_.call([](Session& session) {
+                session.machine().clear_breakpoint();
+                session.machine().clear_conditional_breakpoints();
+            });
             refresh();
         }
     });
@@ -1215,6 +1229,10 @@ void CalculatorWindow::build_docks() {
                 const auto stops = m.breakpoints();
                 if (std::ranges::find(stops, address) != stops.end())
                     m.remove_breakpoint(address);
+                else if (std::ranges::any_of(m.conditional_breakpoints(), [address](const auto& p) {
+                             return p.address == address;
+                         }))
+                    m.remove_conditional_breakpoint(address);
                 else
                     m.add_breakpoint(address);
             });
@@ -1725,17 +1743,31 @@ void CalculatorWindow::update_watchpoints(const RuntimeObservation& observed) {
 }
 
 void CalculatorWindow::update_breakpoints() {
-    auto current = observation().breakpoints;
-    if (current == displayed_breakpoints_)
+    auto observed = observation();
+    if (observed.breakpoints == displayed_breakpoints_ &&
+        observed.conditional_breakpoints == displayed_conditional_breakpoints_)
         return;
-    displayed_breakpoints_ = std::move(current);
+    displayed_breakpoints_ = std::move(observed.breakpoints);
+    displayed_conditional_breakpoints_ = std::move(observed.conditional_breakpoints);
     const auto previous = breakpoint_list_->currentData();
+    const bool conditional = breakpoint_list_->currentData(Qt::UserRole + 1).toBool();
     breakpoint_list_->clear();
     for (auto address : displayed_breakpoints_)
         breakpoint_list_->addItem(hex32(address), address);
-    const auto index = breakpoint_list_->findData(previous);
-    if (index >= 0)
-        breakpoint_list_->setCurrentIndex(index);
+    for (const auto& point : displayed_conditional_breakpoints_) {
+        breakpoint_list_->addItem(hex32(point.address) + QStringLiteral("  [") +
+                                      QString::fromStdString(describe_breakpoint_condition(point)) +
+                                      QLatin1Char(']'),
+                                  point.address);
+        breakpoint_list_->setItemData(breakpoint_list_->count() - 1, true, Qt::UserRole + 1);
+    }
+    for (int i = 0; i < breakpoint_list_->count(); ++i) {
+        if (breakpoint_list_->itemData(i) == previous &&
+            breakpoint_list_->itemData(i, Qt::UserRole + 1).toBool() == conditional) {
+            breakpoint_list_->setCurrentIndex(i);
+            break;
+        }
+    }
 }
 
 void CalculatorWindow::update_disassembly() {
@@ -1813,7 +1845,13 @@ void CalculatorWindow::configure_breakpoint() {
         if ((address & 1u) != 0)
             throw Fault(
                 ui("SuperH instruction breakpoints must be halfword-aligned").toStdString());
-        runtime_.call([address](Session& session) { session.machine().add_breakpoint(address); });
+        auto expression = breakpoint_condition_->text().trimmed().toStdString();
+        runtime_.call([address, expression = std::move(expression)](Session& session) {
+            if (expression.empty())
+                session.machine().add_breakpoint(address);
+            else
+                session.machine().add_conditional_breakpoint(address, expression);
+        });
         if (observation().breakpoint)
             set_running(false);
         refresh();
@@ -2371,6 +2409,7 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         storage_panel_->invalidate();
         memory_->clear();
         breakpoint_address_->clear();
+        breakpoint_condition_->clear();
         remember_path(path);
         update_actions();
         note(ui("Opened %1.").arg(QFileInfo(path).fileName()));
@@ -2684,6 +2723,7 @@ void CalculatorWindow::load_state_file(const QString& path) {
     const auto bp =
         runtime_.call([](Session& session) { return session.machine().breakpoint_address(); });
     breakpoint_address_->setText(bp ? hex32(*bp) : QString{});
+    breakpoint_condition_->clear();
     refresh();
 }
 
@@ -3086,6 +3126,7 @@ void CalculatorWindow::restart() {
         runtime_.call([](Session& session) { session.restart(); });
         memory_->clear();
         breakpoint_address_->clear();
+        breakpoint_condition_->clear();
         storage_panel_->invalidate();
         note(ui("Cold restart completed."));
         set_running(running);

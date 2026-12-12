@@ -141,6 +141,15 @@ class Machine final {
     std::optional<u32> breakpoint_address() const {
         return has_breakpoint_ ? std::optional<u32>(breakpoint_) : std::nullopt;
     }
+    // Separate from legacy snapshot-persisted instruction breakpoints.
+    void add_conditional_breakpoint(u32 address, std::string_view expression);
+    void remove_conditional_breakpoint(u32 address);
+    void clear_conditional_breakpoints() noexcept {
+        conditional_breakpoints_.clear();
+    }
+    const std::vector<ConditionalBreakpoint>& conditional_breakpoints() const noexcept {
+        return conditional_breakpoints_;
+    }
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -168,13 +177,16 @@ class Machine final {
         return watch_hit_;
     }
     bool has_debug_stops() const noexcept {
-        return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty();
+        return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty() ||
+               !conditional_breakpoints_.empty();
     }
     bool at_breakpoint() const {
         return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
-               (has_breakpoint_ &&
-                (cpu.pc == breakpoint_ ||
-                 std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc)));
+               (!suppress_instruction_breakpoints_ &&
+                ((has_breakpoint_ &&
+                  (cpu.pc == breakpoint_ ||
+                   std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc))) ||
+                 (!conditional_breakpoints_.empty() && conditional_breakpoint_hit())));
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
@@ -204,6 +216,9 @@ class Machine final {
     bool has_breakpoint_ = false;
     std::vector<u32> extra_breakpoints_;
     std::optional<u32> debug_stop_;
+    std::vector<ConditionalBreakpoint> conditional_breakpoints_;
+    bool suppress_instruction_breakpoints_ = false;
+    bool conditional_breakpoint_hit() const;
     std::vector<Watchpoint> watchpoints_;
     std::optional<WatchpointHit> watch_hit_;
     bool trace_instructions_ = false, trace_ports_ = false;

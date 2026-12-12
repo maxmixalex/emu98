@@ -303,6 +303,32 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             out << bp;
         }
         out << "]}\n";
+    } else if (cmd == "break-if-add") {
+        if (!(in >> a))
+            throw Fault("Conditional breakpoint address required");
+        std::getline(in >> std::ws, b);
+        m.add_conditional_breakpoint(address(a), b);
+    } else if (cmd == "break-if-remove") {
+        if (!(in >> a) || (in >> b))
+            throw Fault("Exactly one conditional breakpoint address required");
+        m.remove_conditional_breakpoint(address(a));
+    } else if (cmd == "break-if-clear") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        m.clear_conditional_breakpoints();
+    } else if (cmd == "break-if-list") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"conditions\":[";
+        bool first = true;
+        for (const auto& point : m.conditional_breakpoints()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"address\":" << point.address << ",\"expression\":"
+                << json_string(describe_breakpoint_condition(point)) << '}';
+        }
+        out << "]}\n";
     } else if (cmd == "call-stack-capture") {
         if (!(in >> a) || (a != "on" && a != "off") || (in >> b))
             throw Fault("call-stack-capture requires on or off");
@@ -703,7 +729,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 38> commands{"status",
+    constexpr std::array<std::string_view, 42> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -720,6 +746,10 @@ void agent_session(Session& session) {
                                                         "break-remove",
                                                         "break-list",
                                                         "clear-break",
+                                                        "break-if-add",
+                                                        "break-if-remove",
+                                                        "break-if-clear",
+                                                        "break-if-list",
                                                         "frame",
                                                         "shot",
                                                         "flash-save",
@@ -741,10 +771,10 @@ void agent_session(Session& session) {
                                                         "basic-scalar-edit",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 10> observational{
+    constexpr std::array<std::string_view, 11> observational{
         "status",          "profile",      "snapshot-base", "peek",
         "memory-read",     "disassemble",  "break-list",    "storage-list",
-        "call-stack-list", "basic-scalars"};
+        "call-stack-list", "basic-scalars", "break-if-list"};
     bool faulted = false;
     for (;;) {
         std::string line;

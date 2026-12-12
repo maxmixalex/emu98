@@ -95,3 +95,35 @@ The Python SDK exposes `debug.callstack.capture` (boolean `enabled`),
 unrecognized BASIC layouts return an empty variable list. Call history is
 ordered oldest to newest. Faulted guest sessions allow observation but not
 mutation until restored or restarted.
+
+## Conditional instruction breakpoints
+
+In the desktop Breakpoints dock, enter the hexadecimal instruction address and
+an optional condition before selecting Set. A condition stops only when that
+instruction is about to execute and the comparison is true. Examples:
+
+- `R0 == 5` — equality of a CPU register.
+- `SR & 0x1 != 0` — a masked register comparison.
+- `M32@0x88001000 == 0x12345678` — a mapped memory value.
+
+Use uppercase register names (R0–R15, PC, PR, SR, GBR, VBR, SPC, SSR, MACH,
+MACL), or M8/M16/M32 followed by `@` and a mapped address. Separate the
+operators and values with spaces. Numbers are unsigned decimal or `0x` hex;
+comparisons are `==` and `!=`, optionally with a nonzero bit mask. The mask and
+value must fit the operand width, and the value must fit the selected bits.
+Memory uses aligned raw mapped arrays, never MMIO or translated device access.
+
+There is one conditional breakpoint per address (up to 256). Setting it again
+replaces that condition; ordinary breakpoints at the same address still stop
+unconditionally. The desktop list distinguishes the two kinds and Clear all
+removes both. Headless `break-if-add ADDRESS EXPRESSION`, `break-if-remove
+ADDRESS`, `break-if-list` and `break-if-clear` manage the conditional set;
+legacy breakpoint commands manage only the ordinary set. The agent exposes
+`debug.breakpoint.condition.add` with numeric `address` and string `expression`,
+`.remove` with `address`, and `.list` and `.clear` without arguments.
+
+Conditions are debugger configuration: they survive snapshot restore and cold
+restart within the same session, but are neither encoded in guest snapshots
+nor inherited by isolated forks. Single stepping bypasses instruction
+breakpoints without deleting conditions. Delay slots remain atomic with their
+branches. Interrupt-vector entry is checked before the first handler instruction.

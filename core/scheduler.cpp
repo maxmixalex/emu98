@@ -144,7 +144,8 @@ void Machine::step() {
             cpu.sleeping = false;
         return;
     }
-    accept_irq();
+    if (accept_irq() && at_breakpoint())
+        return;
     if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
         Sh4Executor(cpu, pipeline_, *this).execute_next();
     else {
