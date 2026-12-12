@@ -368,6 +368,26 @@ class Calculator:
                 "debug.basic.scalars": "basic-scalars",
             }
             return self._request(commands[method])
+        basic_commands = {
+            "debug.basic.programs": "basic-programs",
+            "debug.basic.state": "basic-debug-state",
+            "debug.basic.enable": "basic-debug-enable",
+            "debug.basic.disable": "basic-debug-disable",
+            "debug.basic.breakpoint.clear": "basic-break-clear",
+            "debug.basic.next": "basic-next",
+            "debug.basic.resume": "basic-resume",
+        }
+        if method in basic_commands:
+            fields(set())
+            return self._request(basic_commands[method])
+        if method in ("debug.basic.breakpoint.add", "debug.basic.breakpoint.remove"):
+            fields({"program", "offset"})
+            name = token(params["program"])
+            if not 1 <= len(name) <= 8 or any(not 33 <= ord(c) <= 126 for c in name):
+                raise AgentError("Expected native ASCII program name")
+            offset = uint(params["offset"], 0xFFFFFFFF)
+            verb = method.split(".")[-1]
+            return self._request(f"basic-break-{verb} {quoted(name)} {offset}")
         if method == "debug.basic.edit":
             fields({"name", "value"})
             name = token(params["name"])
@@ -439,6 +459,15 @@ METHODS = [
     "debug.callstack.list",
     "debug.basic.scalars",
     "debug.basic.edit",
+    "debug.basic.programs",
+    "debug.basic.state",
+    "debug.basic.enable",
+    "debug.basic.disable",
+    "debug.basic.breakpoint.add",
+    "debug.basic.breakpoint.remove",
+    "debug.basic.breakpoint.clear",
+    "debug.basic.next",
+    "debug.basic.resume",
     "snapshot.save",
     "snapshot.load",
     "sd.insert",

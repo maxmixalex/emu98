@@ -498,5 +498,16 @@
   "Editable registers": "可编辑寄存器",
   "Edit selected port…": "编辑选中的端口…",
   "Hex value": "十六进制值",
-  "Freeze": "冻结"
+  "Freeze": "冻结",
+  "BASIC debugger": "BASIC 调试器",
+  "Enable": "启用",
+  "Disable": "禁用",
+  "Continue": "继续",
+  "Next statement": "下一语句",
+  "Toggle BASIC breakpoint": "切换 BASIC 断点",
+  "Line": "行",
+  "Offset": "偏移",
+  "Source": "源码",
+  "Native BASIC catalog unavailable": "无法识别原厂 BASIC 程序目录",
+  "End of program": "程序结束"
 }

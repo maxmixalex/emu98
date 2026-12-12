@@ -400,6 +400,74 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << '}';
         }
         out << "]}\n";
+    } else if (cmd == "basic-programs") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"programs\":[";
+        bool first = true;
+        for (const auto& program : m.debug_basic_programs()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"name\":" << json_string(program.name) << ",\"digest\":"
+                << json_string(program.digest) << ",\"address\":" << program.address
+                << ",\"bytes\":" << program.bytes << ",\"statements\":[";
+            bool first_statement = true;
+            for (const auto& statement : program.statements) {
+                if (!first_statement)
+                    out << ',';
+                first_statement = false;
+                out << "{\"offset\":" << statement.offset << ",\"line\":" << statement.line
+                    << ",\"text\":" << json_string(statement.text)
+                    << ",\"breakable\":" << (statement.breakable ? "true" : "false") << '}';
+            }
+            out << "]}";
+        }
+        out << "]}\n";
+    } else if (cmd == "basic-debug-state") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        const auto state = m.debug_basic_inspection();
+        out << "{\"enabled\":" << (state.enabled ? "true" : "false")
+            << ",\"next\":" << (state.next ? "true" : "false") << ",\"location\":";
+        if (state.location) {
+            const auto& loc = *state.location;
+            out << "{\"program\":" << json_string(loc.program) << ",\"offset\":" << loc.offset
+                << ",\"line\":" << loc.line << ",\"end\":" << (loc.end ? "true" : "false")
+                << '}';
+        } else
+            out << "null";
+        out << ",\"breakpoints\":[";
+        bool first = true;
+        for (const auto& point : state.breakpoints) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"program\":" << json_string(point.program) << ",\"digest\":"
+                << json_string(point.digest) << ",\"offset\":" << point.offset << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "basic-break-add" || cmd == "basic-break-remove") {
+        std::string extra;
+        if (!(in >> std::quoted(a) >> b) || (in >> extra) || a.empty() || a.size() > 8 ||
+            num(b) > 0xffffffffu)
+            throw Fault("Expected BASIC program name and statement byte offset");
+        if (cmd == "basic-break-add")
+            m.debug_basic_break(a, u32(num(b)));
+        else
+            m.debug_basic_remove(a, u32(num(b)));
+    } else if (cmd == "basic-debug-enable" || cmd == "basic-debug-disable" ||
+               cmd == "basic-break-clear" || cmd == "basic-next" || cmd == "basic-resume") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        if (cmd == "basic-debug-enable")
+            m.debug_basic_enable();
+        else if (cmd == "basic-debug-disable")
+            m.debug_basic_disable();
+        else if (cmd == "basic-break-clear")
+            m.debug_basic_clear();
+        else
+            m.debug_basic_resume(cmd == "basic-next");
     } else if (cmd == "basic-scalars") {
         if (in >> a)
             throw Fault("Unexpected argument");
@@ -772,7 +840,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 48> commands{"status",
+    constexpr std::array<std::string_view, 57> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -810,6 +878,15 @@ void agent_session(Session& session) {
                                                         "call-stack-capture",
                                                         "call-stack-clear",
                                                         "call-stack-list",
+                                                        "basic-programs",
+                                                        "basic-debug-state",
+                                                        "basic-debug-enable",
+                                                        "basic-debug-disable",
+                                                        "basic-break-add",
+                                                        "basic-break-remove",
+                                                        "basic-break-clear",
+                                                        "basic-next",
+                                                        "basic-resume",
                                                         "basic-scalars",
                                                         "basic-scalar-edit",
                                                         "freeze-set",
@@ -820,10 +897,11 @@ void agent_session(Session& session) {
                                                         "port-write",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 13> observational{
+    constexpr std::array<std::string_view, 15> observational{
         "status",          "profile",      "snapshot-base", "peek",
         "memory-read",     "disassemble",  "break-list",    "storage-list",
-        "call-stack-list", "basic-scalars", "break-if-list", "freeze-list", "port-list"};
+        "call-stack-list", "basic-scalars", "break-if-list", "freeze-list", "port-list",
+        "basic-programs", "basic-debug-state"};
     bool faulted = false;
     for (;;) {
         std::string line;

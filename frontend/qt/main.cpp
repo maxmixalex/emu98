@@ -866,6 +866,13 @@ void debug_workspace_test(QApplication& app) {
     require(variable_table && variable_table->rowCount() == 0,
             "Unknown synthetic ROM has no fabricated BASIC variables");
     variables->hide();
+    auto* basic = show_dock("debug-basic-dock");
+    auto* basic_source = basic->findChild<QTableWidget*>(QStringLiteral("debug-basic-source"));
+    require(basic_source && basic_source->rowCount() == 0 &&
+                basic->findChild<QPushButton*>(QStringLiteral("debug-basic-next")) &&
+                basic->findChild<QPushButton*>(QStringLiteral("debug-basic-toggle")),
+            "BASIC source dock does not fabricate programs for a synthetic ROM");
+    basic->hide();
     auto* trace = show_dock("debug-trace-dock");
     auto* capture = trace->findChild<QCheckBox*>(QStringLiteral("debug-capture-instructions"));
     auto* trace_text = trace->findChild<QPlainTextEdit*>(QStringLiteral("debug-instruction-trace"));

@@ -161,6 +161,17 @@ class Machine final {
     // Explicit catalog of modeled writable registers, with side-effect-free values.
     std::vector<EditablePort> debug_editable_ports() const;
     void debug_write_port(u32 address, unsigned width, u32 value);
+    // Read-only native program catalog; no guessed addresses or firmware patches.
+    std::vector<BasicProgram> debug_basic_programs() const;
+    BasicDebugInspection debug_basic_inspection() const;
+    void debug_basic_enable();
+    void debug_basic_disable() noexcept;
+    void debug_basic_break(std::string_view program, u32 offset);
+    void debug_basic_remove(std::string_view program, u32 offset);
+    void debug_basic_clear() noexcept;
+    // Arm the next native entry or resume past the current entry. Execution
+    // is still performed by the ordinary scheduler and honors CPU watchpoints.
+    void debug_basic_resume(bool next);
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -189,7 +200,7 @@ class Machine final {
     }
     bool has_debug_stops() const noexcept {
         return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty() ||
-               !conditional_breakpoints_.empty() || !freezes_.empty();
+               !conditional_breakpoints_.empty() || !freezes_.empty() || basic_binding_.has_value();
     }
     bool at_breakpoint() const {
         return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
@@ -197,7 +208,8 @@ class Machine final {
                 ((has_breakpoint_ &&
                   (cpu.pc == breakpoint_ ||
                    std::binary_search(extra_breakpoints_.begin(), extra_breakpoints_.end(), cpu.pc))) ||
-                 (!conditional_breakpoints_.empty() && conditional_breakpoint_hit())));
+                 (!conditional_breakpoints_.empty() && conditional_breakpoint_hit()) ||
+                 (basic_binding_ && basic_breakpoint_hit())));
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
@@ -230,6 +242,16 @@ class Machine final {
     std::vector<ConditionalBreakpoint> conditional_breakpoints_;
     bool suppress_instruction_breakpoints_ = false;
     bool conditional_breakpoint_hit() const;
+    struct BasicBinding {
+        u32 pc, return_pc;
+        std::size_t directory;
+    };
+    std::optional<BasicBinding> basic_binding_;
+    std::vector<BasicBreakpoint> basic_breakpoints_;
+    bool basic_next_ = false;
+    std::optional<u64> basic_skip_cycle_;
+    bool basic_breakpoint_hit() const;
+    std::optional<BasicLocation> basic_location() const;
     std::vector<DebugFreeze> freezes_;
     void apply_memory_freezes();
     void apply_debug_freezes();

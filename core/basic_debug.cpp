@@ -1,0 +1,342 @@
+#include "emu98/machine.hpp"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+
+namespace emu98 {
+namespace {
+constexpr u32 ram_alias = 0x80000000u;
+constexpr std::size_t descriptor_size = 16, file_header_size = 20, program_prefix = 10;
+constexpr std::size_t max_programs = 512;
+constexpr std::string_view runmat_name{"@RUNMAT\0", 8}, main_name{"main\0\0\0\0", 8},
+    work_name{"@APLWORK", 8};
+
+u32 word(std::span<const u8> bytes, std::size_t offset) {
+    return (u32(bytes[offset]) << 24) | (u32(bytes[offset + 1]) << 16) |
+           (u32(bytes[offset + 2]) << 8) | u32(bytes[offset + 3]);
+}
+u16 half(std::span<const u8> bytes, std::size_t offset) {
+    return u16((u16(bytes[offset]) << 8) | bytes[offset + 1]);
+}
+bool name_at(std::span<const u8> ram, std::size_t pos, std::string_view name) {
+    return pos <= ram.size() && name.size() <= ram.size() - pos &&
+           std::equal(name.begin(), name.end(), ram.begin() + std::ptrdiff_t(pos));
+}
+// The last three entries of the native folder descriptor array are adjacent
+// to the main-memory object groups. Verify independent pointer ordering too.
+bool directory_at(std::span<const u8> ram, u32 base, std::size_t root) {
+    if (root < 3 * descriptor_size || root > ram.size())
+        return false;
+    const auto first = root - 3 * descriptor_size;
+    if (!name_at(ram, first, runmat_name) || !name_at(ram, first + 16, main_name) ||
+        !name_at(ram, first + 32, work_name))
+        return false;
+    const auto a = word(ram, first + 8), b = word(ram, first + 24), c = word(ram, first + 40);
+    return a >= u64(base) + root && a <= b && b <= c && c <= u64(base) + ram.size() &&
+           !(a & 3u) && !(b & 3u) && !(c & 3u);
+}
+std::optional<std::size_t> directory(std::span<const u8> ram, u32 base) {
+    std::optional<std::size_t> result;
+    for (std::size_t i = 3 * descriptor_size; i <= ram.size(); i += 4) {
+        if (!directory_at(ram, base, i))
+            continue;
+        if (result)
+            return std::nullopt;
+        result = i;
+    }
+    return result;
+}
+// Preserve extended tokens as atomic byte pairs even when their spelling is
+// not known. Never interpret a second token byte as a statement delimiter.
+bool extended(u8 c) {
+    return c == 0x7f || c == 0xf7 || c == 0xf9 || c == 0xe5 || c == 0xe6 || c == 0xe7;
+}
+struct ProgramView {
+    std::string name;
+    u32 address;
+    std::span<const u8> code; // includes native NUL terminator
+};
+std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t root) {
+    if (!directory_at(ram, base, root) || ram.size() - root < file_header_size)
+        return {};
+    const auto group = ram.subspan(root);
+    // Program object headers precede the payloads, with offsets relative to
+    // the beginning of their group. The first offset is the header-table size.
+    if (word(group, 16) != 0xc7000093u)
+        return {};
+    const auto headers = std::size_t(word(group, 8));
+    if (!headers || headers % file_header_size || headers > group.size() ||
+        headers / file_header_size > max_programs)
+        return {};
+    std::vector<ProgramView> result;
+    std::size_t expected = headers;
+    const auto limit = std::size_t(word(ram, root - 40) - base) - root;
+    if (headers > limit)
+        return {};
+    for (std::size_t i = 0; i < headers; i += file_header_size) {
+        const auto offset = std::size_t(word(group, i + 8));
+        const auto size = std::size_t(word(group, i + 12));
+        if (word(group, i + 16) != 0xc7000093u || offset != expected ||
+            size < program_prefix + 1 || size % 4 || offset > limit || size > limit - offset)
+            return {};
+        expected += size;
+        // Only expose unprotected, normal BASIC programs with a valid name.
+        // BASE programs and unrecognized name encodings are left untouched.
+        const auto name = group.subspan(i, 8);
+        const auto stop = std::ranges::find(name, u8(0));
+        if (stop == name.begin() ||
+            !std::all_of(name.begin(), stop, [](u8 c) { return c >= 33 && c <= 126; }) ||
+            !std::all_of(stop, name.end(), [](u8 c) { return c == 0; }))
+            continue;
+        const auto payload = group.subspan(offset, size);
+        if (std::ranges::any_of(payload.first(program_prefix), [](u8 c) { return c != 0; }))
+            continue;
+        const auto source = payload.subspan(program_prefix);
+        std::size_t end = 0;
+        while (end < source.size() && source[end]) {
+            if (extended(source[end]) && end + 1 < source.size())
+                ++end;
+            ++end;
+        }
+        if (end == source.size())
+            continue;
+        std::string id(name.begin(), stop);
+        if (std::ranges::any_of(result, [&](const auto& p) { return p.name == id; }))
+            return {};
+        result.push_back({std::move(id), base + u32(root + offset + program_prefix),
+                          source.first(end + 1)});
+    }
+    return result;
+}
+// Match the native statement classifier and the independently observed caller.
+// The branch displacement is decoded; versions need not share absolute PCs.
+struct Dispatch {
+    u32 pc, return_pc;
+};
+std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot) {
+    const auto end = std::min<std::size_t>(flash.size(), 0x250000);
+    constexpr std::array<u16, 5> prefix{0x6442, 0x6240, 0x622c, 0x6023, 0x887f};
+    constexpr std::array<u16, 9> suffix{0x6623, 0x8441, 0x8834, 0x8905, 0x8441,
+                                        0x8835, 0x8902, 0x8441, 0x8836};
+    std::optional<Dispatch> result;
+    const auto match = [&](std::size_t i, auto words) {
+        for (auto op : words) {
+            if (half(flash, i) != op)
+                return false;
+            i += 2;
+        }
+        return true;
+    };
+    for (std::size_t i = std::size_t(boot) + 8; i + 32 <= end; i += 2) {
+        if (!match(i, prefix) || (half(flash, i + 10) & 0xff00u) != 0x8f00u ||
+            !match(i + 12, suffix))
+            continue;
+        const bool first = match(i - 8, std::array<u16, 4>{0x2fe6, 0x4f22, 0x7ffc, 0x6e43});
+        const bool second = match(i - 6, std::array<u16, 3>{0x4f22, 0x7ff8, 0x1f41});
+        if (!first && !second)
+            continue;
+        const auto entry = i - (first ? 8 : 6);
+        // Only nearby direct BSRs can reach this helper. The caller consumes
+        // the classifier result using its particular two-code test.
+        const auto low = std::max<std::size_t>(boot, entry > 4100 ? entry - 4100 : 0);
+        const auto high = std::min(end - 16, entry + 4096);
+        for (std::size_t call = low; call <= high; call += 2) {
+            const auto op = half(flash, call);
+            if ((op & 0xf000u) != 0xb000u)
+                continue;
+            const int disp = (op & 0x800u) ? int(op & 0xfffu) - 4096 : int(op & 0xfffu);
+            if (std::int64_t(call) + 4 + 2 * disp != std::int64_t(entry) ||
+                !match(call + 4, std::array<u16, 5>{0x6e0c, 0x60e3, 0x8802, 0x8901, 0x8837}))
+                continue;
+            if (result)
+                return std::nullopt;
+            result = Dispatch{ram_alias + u32(i + 2), ram_alias + u32(call + 4)};
+        }
+    }
+    return result;
+}
+void append_token(std::string& text, u8 c) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    if (c >= 32 && c < 127)
+        text += char(c);
+    else if (c == 0x0e)
+        text += "->";
+    else if (c == 0x89)
+        text += '+';
+    else if (c == 0x99)
+        text += '-';
+    else if (c == 0xa9)
+        text += '*';
+    else if (c == 0xb9)
+        text += '/';
+    else {
+        text += "\\x";
+        text += digits[c >> 4];
+        text += digits[c & 15];
+    }
+}
+std::vector<BasicStatement> statements(std::span<const u8> code) {
+    std::vector<BasicStatement> result;
+    std::string text;
+    u32 offset = 0, line = 1;
+    bool quoted = false, comment = false;
+    const auto add = [&] {
+        // Then is a structural token consumed by the native If handler,
+        // not a separate statement-entry event.
+        const bool breakable = offset + 1 >= code.size() || code[offset] != 0xf7 ||
+                               code[offset + 1] != 0x01;
+        if (!text.empty())
+            result.push_back({offset, line, std::move(text), breakable});
+        text.clear();
+    };
+    for (std::size_t i = 0; i + 1 < code.size(); ++i) {
+        const auto c = code[i];
+        if (extended(c) && i + 2 < code.size()) {
+            if (c == 0xf7 && code[i + 1] <= 3) {
+                constexpr std::array<std::string_view, 4> controls{"If ", "Then", "Else", "IfEnd"};
+                text += controls[code[++i]];
+                continue;
+            }
+            // Unknown paired tokens are emitted as hex, including ASCII-valued
+            // trailing bytes, to retain their unambiguous original encoding.
+            constexpr char digits[] = "0123456789ABCDEF";
+            for (u8 b : {c, code[++i]}) {
+                text += "\\x";
+                text += digits[b >> 4];
+                text += digits[b & 15];
+            }
+            continue;
+        }
+        if (c == '"' && !comment)
+            quoted = !quoted;
+        if (c == '\'' && !quoted)
+            comment = true;
+        if (c == 0x0d || (!quoted && !comment && (c == ':' || c == 0x0c))) {
+            add();
+            offset = u32(i + 1);
+            if (c == 0x0d) {
+                ++line;
+                quoted = false;
+                comment = false;
+            }
+        } else
+            append_token(text, c);
+    }
+    add();
+    return result;
+}
+u32 source_line(std::span<const u8> code, u32 offset) {
+    u32 line = 1;
+    for (std::size_t i = 0; i < offset; ++i) {
+        if (extended(code[i]) && i + 1 < offset)
+            ++i;
+        else if (code[i] == 0x0d)
+            ++line;
+    }
+    return line;
+}
+} // namespace
+
+std::vector<BasicProgram> Machine::debug_basic_programs() const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    if (!root)
+        return {};
+    std::vector<BasicProgram> result;
+    for (const auto& program : programs(ram, base, *root))
+        result.push_back({program.name, sha256(program.code), program.address,
+                          u32(program.code.size() - 1), statements(program.code)});
+    return result;
+}
+void Machine::debug_basic_enable() {
+    if (serial_attached() || (usb() && usb()->attached()))
+        throw Fault("Disconnect links before enabling BASIC debugging");
+    if (basic_binding_)
+        return;
+    const auto dispatch = resolve_dispatch(flash_image(), profile.boot_bytes);
+    const auto root = directory(memory_.ram_, profile.ram_base | ram_alias);
+    if (!dispatch || !root)
+        throw Fault("Native BASIC dispatcher or program directory not recognized");
+    basic_binding_ = BasicBinding{dispatch->pc, dispatch->return_pc, *root};
+}
+void Machine::debug_basic_disable() noexcept {
+    basic_binding_.reset();
+    debug_basic_clear();
+}
+void Machine::debug_basic_clear() noexcept {
+    basic_breakpoints_.clear();
+    basic_next_ = false;
+    basic_skip_cycle_.reset();
+}
+void Machine::debug_basic_break(std::string_view name, u32 offset) {
+    const auto catalog = debug_basic_programs();
+    const auto program = std::ranges::find(catalog, name, &BasicProgram::name);
+    if (program == catalog.end() ||
+        !std::ranges::any_of(program->statements, [offset](const auto& statement) {
+            return statement.offset == offset && statement.breakable;
+        }))
+        throw Fault("Select a recognized BASIC statement offset");
+    const BasicBreakpoint point{program->name, program->digest, offset};
+    const auto existing = std::ranges::find_if(basic_breakpoints_, [&](const auto& p) {
+        return p.program == name && p.offset == offset;
+    });
+    if (existing != basic_breakpoints_.end()) {
+        *existing = point;
+        return;
+    }
+    if (basic_breakpoints_.size() >= 256)
+        throw Fault("BASIC breakpoint limit reached (256)");
+    debug_basic_enable();
+    basic_breakpoints_.push_back(point);
+}
+void Machine::debug_basic_remove(std::string_view name, u32 offset) {
+    std::erase_if(basic_breakpoints_, [&](const auto& p) {
+        return p.program == name && p.offset == offset;
+    });
+}
+void Machine::debug_basic_resume(bool next) {
+    if (next)
+        debug_basic_enable();
+    const auto location = basic_location();
+    basic_skip_cycle_ = location ? std::optional<u64>(cpu.cycles) : std::nullopt;
+    basic_next_ = next;
+}
+std::optional<BasicLocation> Machine::basic_location() const {
+    if (!basic_binding_ || cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc)
+        return std::nullopt;
+    for (const auto& program : programs(memory_.ram_, profile.ram_base | ram_alias,
+                                         basic_binding_->directory)) {
+        const auto cursor = cpu.r[4];
+        if (cursor >= program.address && u64(cursor - program.address) < program.code.size()) {
+            const auto offset = cursor - program.address;
+            return BasicLocation{program.name, offset, source_line(program.code, offset),
+                                 offset + 1 == program.code.size()};
+        }
+    }
+    return std::nullopt;
+}
+bool Machine::basic_breakpoint_hit() const {
+    if ((!basic_next_ && basic_breakpoints_.empty()) || !basic_binding_ ||
+        cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc ||
+        basic_skip_cycle_ == cpu.cycles)
+        return false;
+    for (const auto& program : programs(memory_.ram_, profile.ram_base | ram_alias,
+                                         basic_binding_->directory)) {
+        const auto cursor = cpu.r[4];
+        if (cursor < program.address || u64(cursor - program.address) >= program.code.size())
+            continue;
+        if (basic_next_)
+            return true;
+        return std::ranges::any_of(basic_breakpoints_, [&](const auto& p) {
+            return p.program == program.name && p.offset == cursor - program.address &&
+                   p.digest == sha256(program.code);
+        });
+    }
+    return false;
+}
+BasicDebugInspection Machine::debug_basic_inspection() const {
+    return {basic_binding_.has_value(), basic_next_, basic_location(), basic_breakpoints_};
+}
+} // namespace emu98

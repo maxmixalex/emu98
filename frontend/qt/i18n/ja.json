@@ -498,5 +498,16 @@
   "Editable registers": "編集可能なレジスタ",
   "Edit selected port…": "選択したポートを編集…",
   "Hex value": "16進数の値",
-  "Freeze": "固定"
+  "Freeze": "固定",
+  "BASIC debugger": "BASIC デバッガー",
+  "Enable": "有効化",
+  "Disable": "無効化",
+  "Continue": "続行",
+  "Next statement": "次の文",
+  "Toggle BASIC breakpoint": "BASIC ブレークポイントを切り替え",
+  "Line": "行",
+  "Offset": "オフセット",
+  "Source": "ソース",
+  "Native BASIC catalog unavailable": "ネイティブ BASIC カタログを認識できません",
+  "End of program": "プログラム終了"
 }

@@ -498,5 +498,16 @@
   "Editable registers": "Registros editables",
   "Edit selected port…": "Editar puerto seleccionado…",
   "Hex value": "Valor hexadecimal",
-  "Freeze": "Congelar"
+  "Freeze": "Congelar",
+  "BASIC debugger": "Depurador BASIC",
+  "Enable": "Activar",
+  "Disable": "Desactivar",
+  "Continue": "Continuar",
+  "Next statement": "Siguiente instrucción",
+  "Toggle BASIC breakpoint": "Alternar punto de interrupción BASIC",
+  "Line": "Línea",
+  "Offset": "Desplazamiento",
+  "Source": "Código fuente",
+  "Native BASIC catalog unavailable": "Catálogo BASIC nativo no disponible",
+  "End of program": "Fin del programa"
 }

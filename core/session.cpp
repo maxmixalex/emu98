@@ -66,7 +66,8 @@ void Session::adopt_machine(std::unique_ptr<Machine> next) {
     next->watchpoints_ = std::move(machine().watchpoints_);
     next->conditional_breakpoints_ = std::move(machine().conditional_breakpoints_);
     // Freeze configuration is deliberately not carried across state replacement:
-    // applying it here would silently alter restored guest RAM or CPU state.
+    // applying it here would silently alter restored guest RAM or CPU state. Native
+    // BASIC debugger bindings also expire, as program storage may have changed.
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     next->configure_call_stack(machine().trace_calls_);
     machine_ = std::move(next);

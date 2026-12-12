@@ -85,6 +85,34 @@ struct BasicScalar {
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine);
 // Change only the decimal payload of a validated, initialized real record.
 void edit_basic_scalar(Machine& machine, char name, std::string_view decimal);
+// Original OS statement entry, not a second BASIC interpreter. Offsets refer
+// to the native token stream; unknown tokens are displayed losslessly as hex.
+struct BasicStatement {
+    u32 offset, line;
+    std::string text;
+    bool breakable;
+};
+struct BasicProgram {
+    std::string name, digest;
+    u32 address, bytes;
+    std::vector<BasicStatement> statements;
+};
+struct BasicLocation {
+    std::string program;
+    u32 offset, line;
+    bool end;
+};
+struct BasicBreakpoint {
+    std::string program, digest;
+    u32 offset;
+    bool operator==(const BasicBreakpoint&) const = default;
+};
+struct BasicDebugInspection {
+    bool enabled, next;
+    std::optional<BasicLocation> location;
+    std::vector<BasicBreakpoint> breakpoints;
+};
+
 // Conditions compare a CPU register or raw mapped array value before execution.
 // A zero memory_width denotes a register. Configuration is not guest state.
 struct ConditionalBreakpoint {

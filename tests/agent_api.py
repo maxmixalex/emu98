@@ -98,6 +98,14 @@ def verify(exe: Path, rom: Path) -> None:
         )
         calc.call("debug.callstack.clear", {})
         require(calc.call("debug.basic.scalars", {}) == {"variables": []}, "Unknown BASIC layout")
+        require(calc.call("debug.basic.programs", {}) == {"programs": []}, "Unknown BASIC catalog")
+        require(
+            calc.call("debug.basic.state", {})
+            == {"enabled": False, "next": False, "location": None, "breakpoints": []},
+            "BASIC debugger starts disabled",
+        )
+        calc.call("debug.basic.disable", {})
+        calc.call("debug.basic.breakpoint.clear", {})
         snapshot = rom.parent / "agent state.e98state"
         calc.save_state(snapshot)
         calc.call("debug.breakpoint.clear", {})
@@ -123,6 +131,10 @@ def verify(exe: Path, rom: Path) -> None:
             ("debug.port.write", {"address": 0xA405013A, "width": 2, "value": 0}),
             ("debug.port.write", {"address": 0xA405013A, "width": 1, "value": 256}),
             ("debug.basic.edit", {"name": "A", "value": "-2.5"}),
+            ("debug.basic.enable", {}),
+            ("debug.basic.next", {}),
+            ("debug.basic.breakpoint.add", {"program": "D", "offset": 0}),
+            ("debug.basic.breakpoint.add", {"program": "D\nwait", "offset": 0}),
             ("keyboard.tap", {"key": "EXE\nwait 1"}),
             ("snapshot.save", {"path": str(snapshot)}),
             ("memory.read", {"address": 0xA44B0000, "count": 2}),

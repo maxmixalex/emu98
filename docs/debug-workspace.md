@@ -161,3 +161,55 @@ Replay: `freeze-set R0 0x2a`, `freeze-set M16@0x88001000 0x1234`,
 `port-write 0xa405013a 1 0x3e`. Replay/Agent values are numeric; freeze memory
 addresses accept decimal or `0x` hexadecimal. Agent methods mirror these
 operations (`debug.freeze.*`, `debug.port.*`).
+
+## Native BASIC statement debugger (experimental)
+
+Open **Debug → BASIC debugger** after the original OS has initialized main
+memory. Select an unprotected program. The table shows its native token-stream
+statements, physical source lines, byte offsets and breakpoint markers. Unknown
+paired tokens appear as explicit hexadecimal escapes, not invented keywords.
+The currently verified token display covers decimal expressions, assignments,
+and If/Then/Else/IfEnd. A dash marks a structural Then token consumed by the
+original If handler, which cannot have an independent breakpoint.
+
+While paused, select a statement and toggle its breakpoint (or double-click
+it). Start/continue the calculator, then run the program in the original PRGM
+application. **Next statement** resumes execution until the next observed
+native statement entry or end-of-program entry. It follows actual control
+flow, including skipping untaken If branches; it is not a separate interpreter
+or a fixed number of SuperH instructions. A CPU breakpoint, watchpoint, guest
+error or manual pause can interrupt execution first. If a program is waiting
+for input, normal calculator keys and ordinary Pause remain available.
+**Disable** removes the BASIC binding and all its breakpoints. Disconnect links
+before enabling it. BASIC bindings expire on cold restart, snapshot restore or
+machine replacement, and are not copied into isolated forks.
+
+The core recognizes a unique native statement classifier, verifies its caller
+and decodes the actual source pointer from the original interpreter. It
+validates the main-memory directory and object headers before resolving the
+pointer to a program. Source breakpoints bind to program name, source digest
+and byte offset, rather than a fixed RAM address: adding another program may
+relocate an existing one without losing its breakpoints. Editing the source
+invalidates the old digest; explicitly rebind a breakpoint to the new source.
+No ROM patches, firmware fingerprint allowlists or guessed fallback addresses
+are used. Unrecognized layouts refuse debugging.
+
+Replay commands: `basic-programs`, `basic-debug-state`, `basic-debug-enable`,
+`basic-debug-disable`, `basic-break-add "D" 8`, `basic-break-remove "D" 8`,
+`basic-break-clear`, `basic-next`, `basic-resume`. `basic-next` arms the next
+native entry and `basic-resume` continues past the current entry; follow either
+with a bounded `wait CYCLES`. Inspect `basic-debug-state` to determine whether
+an actual statement was reached. The last source offset can identify program
+end, which is not an independently selectable source breakpoint. Other
+structural tokens may be consumed internally by the native interpreter.
+
+Local-only integration tests (`-DEMU98_TEST_BASIC_ROMS=...`, a semicolon-separated
+list of privately owned complete images) generate BASIC programs using native
+keyboard input. Tested SH4A versions: 02.02 and 02.05. Tests cover source offsets,
+relocation, edited source identities, native arithmetic, true/false If branches,
+and debugger state replacement. SH3 firmware, other firmware revisions,
+protected/BASE programs, complete token rendering, BASIC call stacks, step-over/
+step-out, and comprehensive control-flow coverage are not yet qualified. The
+existing scalar inspector intentionally refuses unrecognized record metadata;
+some real PRGM assignment records are currently refused even though their BCD
+payload has been verified. No arbitrary scalar edits are enabled for those records.
