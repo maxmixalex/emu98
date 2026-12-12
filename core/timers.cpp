@@ -130,6 +130,34 @@ void Machine::timer_write(u32 a, u32 v) {
     }
     }
 }
+void Machine::debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
+                               bool enabled) {
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    const auto count = extended ? (sh3 ? 1u : unsigned(etmu_.size())) : unsigned(tmu_.size());
+    if (index >= count || control > (extended ? 0xffu : 0xffffu) ||
+        (sh3 && !extended && (control & 7u) > 3u))
+        throw Fault("Invalid or unsupported timer configuration");
+    if (serial_attached() || (usb_ && usb_->attached()))
+        throw Fault("Disconnect communications before editing timers");
+    // SH3 bus aliases use this same timer model, independent of guest MMU state.
+    if (extended) {
+        const u32 base = 0xa44d0030u + index * 0x20;
+        timer_write(base, 0);
+        timer_write(base + 4, reload);
+        timer_write(base + 8, counter);
+        timer_write(base + 12, control);
+        timer_write(base, enabled ? 1 : 0);
+    } else {
+        constexpr u32 start = 0xa4490004u;
+        const u32 base = 0xa4490008u + index * 12;
+        const auto other = timer_read(start) & ~(1u << index);
+        timer_write(start, other);
+        timer_write(base, reload);
+        timer_write(base + 4, counter);
+        timer_write(base + 8, control);
+        timer_write(start, other | (enabled ? 1u << index : 0));
+    }
+}
 void Machine::tick_timers() {
     constexpr std::array<u32, 6> extended_events{0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
     constexpr std::array<u32, 3> standard_events{0x400, 0x420, 0x440};

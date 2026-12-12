@@ -35,6 +35,9 @@ class HostSerialLink {
     HostSerialLink(const HostSerialLink&) = delete;
     HostSerialLink& operator=(const HostSerialLink&) = delete;
     void pump();
+    // A physical peer has its own clock. Only accelerate while there is
+    // input already received from that peer; never accelerate a wire wait.
+    u64 execution_budget(u64 nominal, bool accelerate);
     const HostSerialStats& stats() const noexcept {
         return stats_;
     }

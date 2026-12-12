@@ -391,7 +391,6 @@
   "Use an existing Flash backup on this computer.": "Utilisez une sauvegarde Flash existante sur cet ordinateur.",
   "Version": "Version",
   "Writable SD image": "Image SD inscriptible",
-  "Accelerate virtual link transfers": "Accélérer les transferts virtuels",
   "Run to cursor": "Exécuter jusqu’au curseur",
   "Step over": "Pas à pas principal",
   "Step out": "Sortir de la fonction",
@@ -467,5 +466,16 @@
   "Value": "Valeur",
   "Watchpoints": "Points de surveillance",
   "Write RAM": "Écrire en RAM",
-  "Zero cycle counter": "Réinitialiser le compteur de cycles"
+  "Zero cycle counter": "Réinitialiser le compteur de cycles",
+  "Connect physical port…": "Connecter un port physique…",
+  "Serial port (COM or TTY)": "Port série (COM ou TTY)",
+  "Accelerate link transfers": "Accélérer les transferts de liaison",
+  "Sent: %1; received: %2; dropped: %3": "Envoyés : %1 ; reçus : %2 ; rejetés : %3",
+  "Edit selected timer…": "Modifier le temporisateur sélectionné…",
+  "Import symbols…": "Importer des symboles…",
+  "System variables": "Variables système",
+  "Native BASIC real scalars (A–Z)": "Scalaires BASIC réels natifs (A–Z)",
+  "Native variable layout not recognized": "Disposition des variables natives non reconnue",
+  "Unsupported record": "Enregistrement non pris en charge",
+  "Uninitialized": "Non initialisé"
 }

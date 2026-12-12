@@ -391,7 +391,6 @@
   "Use an existing Flash backup on this computer.": "打开此电脑上的现有 Flash 备份。",
   "Version": "版本",
   "Writable SD image": "可写 SD 镜像",
-  "Accelerate virtual link transfers": "传输时自动高速仿真",
   "Run to cursor": "运行至光标",
   "Step over": "单步跳过",
   "Step out": "单步跳出",
@@ -467,5 +466,16 @@
   "Value": "值",
   "Watchpoints": "观察点",
   "Write RAM": "写入 RAM",
-  "Zero cycle counter": "周期计数归零"
+  "Zero cycle counter": "周期计数归零",
+  "Connect physical port…": "连接实体串口…",
+  "Serial port (COM or TTY)": "串口（COM 或 TTY）",
+  "Accelerate link transfers": "传输时自动高速仿真",
+  "Sent: %1; received: %2; dropped: %3": "已发送：%1；已接收：%2；丢弃：%3",
+  "Edit selected timer…": "编辑所选定时器…",
+  "Import symbols…": "导入符号表…",
+  "System variables": "系统变量",
+  "Native BASIC real scalars (A–Z)": "原厂 BASIC 实数变量（A–Z）",
+  "Native variable layout not recognized": "未识别原厂变量布局",
+  "Unsupported record": "不支持的记录",
+  "Uninitialized": "未初始化"
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/session.hpp"
+#include "emu98/host_serial.hpp"
 #include "emu98/serial_pair.hpp"
 
 #include <atomic>
@@ -28,6 +29,10 @@ struct RuntimeObservation {
     bool sd_file_backed = false, lcd_enabled = false, deep_standby = false;
     u64 sd_capacity = 0;
     u8 exam_led_level = 0;
+    bool physical_serial = false, physical_accelerated = false;
+    u64 physical_boost_cycles = 0;
+    HostSerialStats physical_stats;
+    std::string physical_port;
     double model_rate = 0;
     std::string fault;
 };
@@ -48,6 +53,9 @@ class SessionRuntime {
     void run_to(u32 address, unsigned percent = 100);
     void pause();
     void set_speed(unsigned percent);
+    void connect_host_serial(const std::string& port, bool accelerate);
+    void disconnect_host_serial();
+    void set_host_acceleration(bool enabled);
 
     template <class F> auto submit(F&& fn) -> std::future<std::invoke_result_t<F, Session&>> {
         if (owner_thread_)
@@ -92,6 +100,10 @@ class SessionRuntime {
     static thread_local bool owner_thread_;
     using Clock = std::chrono::steady_clock;
     Session session_;
+    std::unique_ptr<HostSerialLink> host_link_;
+    std::string host_port_;
+    bool host_acceleration_ = false, host_accelerated_ = false;
+    u64 host_boost_cycles_ = 0;
     mutable std::mutex observation_mutex_;
     RuntimeObservation observation_;
     std::mutex execution_mutex_;

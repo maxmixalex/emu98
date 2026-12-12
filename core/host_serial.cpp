@@ -1,8 +1,10 @@
 #include "emu98/host_serial.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
+#include <limits>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -252,6 +254,30 @@ HostSerialLink::HostSerialLink(Machine& machine, const std::string& path)
 }
 HostSerialLink::~HostSerialLink() {
     machine_.serial_disconnect();
+}
+u64 HostSerialLink::execution_budget(u64 nominal, bool accelerate) {
+    if (!accelerate || !nominal || !machine_.serial_attached())
+        return nominal;
+    const auto* serial = machine_.serial();
+    // Bound the extra guest time by bytes already received from the real
+    // wire. Never run ahead while awaiting a response or draining host TX.
+    if (!pending_.empty() || serial->transmit_pending() || serial->format() != format_ ||
+        !serial->external_receiver_available())
+        return nominal;
+    const auto frames = std::min<u64>(serial->incoming(), 256);
+    const auto maximum = nominal > std::numeric_limits<u64>::max() / 4
+                             ? std::numeric_limits<u64>::max()
+                             : nominal * 4;
+    const auto budget = std::clamp(frames * serial->frame_cycles(), nominal, maximum);
+    if (budget == nominal)
+        return nominal;
+    const auto bits = 1u + format_.data_bits + format_.stop_bits +
+                      (format_.parity != SerialParity::none ? 1u : 0u);
+    const auto frame_time =
+        std::chrono::microseconds((u64(bits) * 1'000'000 + format_.baud - 1) / format_.baud);
+    if (std::chrono::steady_clock::now() - last_write_ < frame_time || !port_.output_idle())
+        return nominal;
+    return budget;
 }
 void HostSerialLink::pump() {
     if (!machine_.serial_attached())

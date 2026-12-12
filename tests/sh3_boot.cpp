@@ -1,3 +1,4 @@
+#include "native_scalar.hpp"
 // Synthetic reset-peripheral tests and optional read-only native boot probes.
 #include "emu98/session.hpp"
 #include <algorithm>
@@ -479,6 +480,7 @@ void probe(const char* path, const char* name, std::string_view digest,
                 (gii ? "a44b97429194a0087aa3f9f3379b213c13b780b6c5720f9d7e9a9336e4bde0ef"
                      : "fb1df14044d17bbee78f1651ece38f1e8a56a7a6fed9a807ce3cbe8e3a818fe9"),
             "Original RUN-MAT displays 8/2=4");
+    verify_native_scalars(session);
     press("SHIFT");
     press("AC/ON");
     require(!m.lcd_display_enabled() && m.cpu.sleeping &&

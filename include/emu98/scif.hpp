@@ -68,6 +68,9 @@ class Scif {
     std::size_t incoming() const noexcept {
         return incoming_.size();
     }
+    bool transmit_pending() const noexcept {
+        return !tx_.empty() || !outgoing_.empty();
+    }
     std::size_t outgoing() const noexcept {
         return outgoing_.size();
     }

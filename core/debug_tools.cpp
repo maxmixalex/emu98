@@ -5,6 +5,7 @@
 #include <charconv>
 #include <limits>
 #include <sstream>
+#include <set>
 
 namespace emu98 {
 namespace {
@@ -167,6 +168,151 @@ std::vector<u32> debug_search_array(const Machine& machine, u32 address, std::si
         begin = found + 1;
     }
     return matches;
+}
+std::vector<DebugSymbol> parse_debug_symbols(std::string_view text) {
+    if (text.empty() || text.size() > 1024 * 1024)
+        throw Fault("Symbol file must contain 1 byte to 1 MiB");
+    std::istringstream input{std::string(text)};
+    std::vector<DebugSymbol> result;
+    std::set<std::string> names;
+    for (std::string line; std::getline(input, line);) {
+        if (const auto comment = line.find('#'); comment != std::string::npos)
+            line.resize(comment);
+        std::istringstream fields(line);
+        std::string first, second, third, extra;
+        if (!(fields >> first))
+            continue;
+        if (!(fields >> second))
+            throw Fault("Incomplete symbol entry");
+        if (!(fields >> third)) {
+            if (first == "U" || first == "w" || first == "v")
+                continue;
+            throw Fault("Incomplete symbol entry");
+        }
+        if (fields >> extra)
+            throw Fault("Expected three fields per symbol entry");
+        DebugSymbol symbol;
+        constexpr std::string_view nm_types = "aAbBcCdDgGiInNpPrRsStTuUvVwW?";
+        if (second.size() == 1 && nm_types.find(second[0]) != std::string_view::npos) {
+            symbol = {third, hex_number(first), 4};
+        } else {
+            const auto width = number(third, 10);
+            if (width != 1 && width != 2 && width != 4)
+                throw Fault("Invalid symbol width");
+            symbol = {first, hex_number(second), unsigned(width)};
+        }
+        if (symbol.name.size() > 128 || u64(symbol.address) + symbol.width > (u64{1} << 32))
+            throw Fault("Invalid symbol name or range");
+        if (!names.insert(symbol.name).second)
+            throw Fault("Duplicate symbol name");
+        if (result.size() >= 4096)
+            throw Fault("Symbol table exceeds 4096 entries");
+        result.push_back(std::move(symbol));
+    }
+    if (result.empty())
+        throw Fault("No defined symbols in file");
+    return result;
+}
+std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
+    const auto flash = machine.flash_image();
+    const auto end = std::min<std::size_t>(flash.size(), 0x250000);
+    const auto word = [&](std::size_t offset) {
+        return (u32(flash[offset]) << 24) | (u32(flash[offset + 1]) << 16) |
+               (u32(flash[offset + 2]) << 8) | u32(flash[offset + 3]);
+    };
+    // The two independently observed literal pools describe the variable
+    // table and its adjacent bookkeeping. Addresses may move between OSes.
+    const auto low = machine.profile.ram_base | 0x80000000u;
+    const auto high = u64(low) + machine.profile.ram_bytes;
+    std::set<u32> candidates;
+    for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
+        const auto base = word(i + 16);
+        if (base < low + 0xd0 || u64(base) + 0x2cc > high || (base & 3u))
+            continue;
+        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 8) == base + 0x2c8 &&
+            word(i + 12) == base - 0x64)
+            candidates.insert(base);
+    }
+    if (candidates.size() != 1)
+        return {};
+    const auto base = *candidates.begin();
+    bool descriptor = false;
+    for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4)
+        if (word(i) == base - 0x64 && word(i + 4) == base && word(i + 8) == 0x01000000 &&
+            word(i + 12) == 0 && word(i + 16) == 0) {
+            descriptor = true;
+            break;
+        }
+    if (!descriptor)
+        return {};
+    std::vector<BasicScalar> result;
+    for (unsigned index = 0; index < 26; ++index) {
+        const auto address = base + index * 24;
+        const auto bytes = debug_read_array(machine, address, 24);
+        const bool initialized = std::ranges::any_of(bytes, [](u8 b) { return b != 0; });
+        BasicScalar entry{char('A' + index), address, initialized, std::nullopt};
+        const auto sh3 = machine.profile.architecture == CpuArchitecture::sh3;
+        const auto data_word = [&](std::size_t offset) {
+            return (u32(bytes[offset]) << 24) | (u32(bytes[offset + 1]) << 16) |
+                   (u32(bytes[offset + 2]) << 8) | u32(bytes[offset + 3]);
+        };
+        const auto rom_pointer = [](u32 value) {
+            return value >= 0x80010000u && value < 0x80250000u && !(value & 1u);
+        };
+        const auto tag = data_word(16), tail = data_word(20);
+        // SH7337 classic/Slim and SH7355 use distinct record headers.
+        const bool real_record =
+            sh3 ? ((bytes[15] == 0x38 && tag == 0x15 && tail == 8) ||
+                   ((bytes[15] == 0x15 || bytes[15] == 0) && tag == 8 && rom_pointer(tail)))
+                : bytes[15] == 8 && rom_pointer(tag) && tail == 0x6b;
+        // Do not mislabel complex or unknown record types as real values.
+        if (initialized && real_record &&
+            std::ranges::all_of(std::span(bytes).subspan(9, 6), [](u8 b) { return !b; })) {
+            std::string digits;
+            for (const auto b : std::span(bytes).first(9)) {
+                if ((b >> 4) > 9 || (b & 15u) > 9) {
+                    digits.clear();
+                    break;
+                }
+                digits += char('0' + (b >> 4));
+                digits += char('0' + (b & 15u));
+            }
+            if (!digits.empty()) {
+                auto exponent = (digits[0] - '0') * 100 + (digits[1] - '0') * 10 + digits[2] - '0';
+                auto mantissa = digits.substr(3);
+                if (exponent == 0 && mantissa.find_first_not_of('0') == std::string::npos) {
+                    entry.value = "0";
+                } else {
+                    const bool negative = exponent >= 501 && exponent <= 699;
+                    if (negative)
+                        exponent -= 500;
+                    if (exponent >= 1 && exponent <= 199 && mantissa[0] != '0') {
+                        exponent -= 100;
+                        while (mantissa.size() > 1 && mantissa.back() == '0')
+                            mantissa.pop_back();
+                        std::string value = negative ? "-" : "";
+                        if (exponent >= 0 && exponent < 15) {
+                            const auto point = std::size_t(exponent + 1);
+                            if (point >= mantissa.size())
+                                value += mantissa + std::string(point - mantissa.size(), '0');
+                            else
+                                value += mantissa.substr(0, point) + "." + mantissa.substr(point);
+                        } else if (exponent < 0 && exponent >= -6) {
+                            value += "0." + std::string(std::size_t(-exponent - 1), '0') + mantissa;
+                        } else {
+                            value += mantissa.substr(0, 1);
+                            if (mantissa.size() > 1)
+                                value += "." + mantissa.substr(1);
+                            value += "e" + std::to_string(exponent);
+                        }
+                        entry.value = std::move(value);
+                    }
+                }
+            }
+        }
+        result.push_back(std::move(entry));
+    }
+    return result;
 }
 std::vector<StackWord> debug_stack(const Machine& machine, unsigned words) {
     if (!words || words > 256)

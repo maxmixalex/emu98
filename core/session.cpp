@@ -47,6 +47,8 @@ const Machine& Session::machine() const {
 void Session::replace(std::unique_ptr<Machine> machine) {
     if (!machine)
         throw Fault("Cannot open an empty machine");
+    if (machine_ && machine_->serial_attached())
+        throw Fault("Disconnect serial transport before replacing a machine");
     if (machine_ && machine_->sd())
         machine_->sd()->flush_media();
     prepare_usb(*machine);
@@ -59,11 +61,15 @@ void Session::replace(std::unique_ptr<Machine> machine) {
 }
 
 void Session::adopt_machine(std::unique_ptr<Machine> next) {
+    if (machine().serial_attached())
+        throw Fault("Disconnect serial transport before replacing machine state");
     next->watchpoints_ = std::move(machine().watchpoints_);
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     machine_ = std::move(next);
 }
 void Session::restart(std::optional<CutOutcome> cut) {
+    if (machine().serial_attached())
+        throw Fault("Disconnect serial transport before restarting a machine");
     auto next = machine().cold_restart(cut);
     prepare_usb(*next);
     adopt_machine(std::move(next));

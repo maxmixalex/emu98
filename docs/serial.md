@@ -121,7 +121,7 @@ Configure `EMU98_TEST_MIXED_SH4A_ARCHIVE` with the local archive and
 `EMU98_TEST_SH3_MATRIX` with local SH3 prefixes. No ROM is distributed. The SH4A
 archive is not strict-MMIO-qualified; physical framing is not modeled.
 
-## Physical COM/TTY transport (experimental CLI)
+## Physical COM/TTY transport
 
 ```sh
 emu98-cli --serial-host owned.bin --replay - --nor-compat
@@ -153,7 +153,23 @@ The public test covers byte framing, live attachment and data transfer via a
 POSIX pseudoterminal. An opt-in owned-ROM test runs the original LINK application
 through that same OS serial backend and verifies the 9600 8N2 -> 115200 8E1
 negotiation, checksummed device response and termination without changing the
-ROM. A PTY does not prove actual physical parity or voltage behavior. The
-Windows backend requires separate physical validation. Qt does not yet expose
-physical ports. Main Memory transfer and arbitrary firmware combinations remain
-unverified. Direct FAT mounting is outside project scope.
+ROM. A PTY does not prove actual physical parity or voltage behavior. The Windows backend requires separate physical validation. Main Memory transfer
+and arbitrary firmware combinations remain unverified.
+
+The desktop 3Pin menu also offers Connect physical port. Select a host COM or
+TTY path. Run/Pause controls the attached session; pausing also pauses serial
+pumping, so avoid pausing during a transfer. Reset, snapshots, storage writes
+and independent manual execution require detachment. The port is closed on
+window replacement, shutdown or I/O failure. Status shows the actual port and
+transmitted/received/dropped byte counts.
+
+The existing link acceleration preference now covers physical transports.
+CLI replay accepts `auto-accelerate on` and `auto-accelerate off`. The physical
+scheduler stays at nominal model rate while waiting for a real peer or draining
+guest transmission. It may run up to four times nominal (subject to the normal
+slice cap) only when bytes already received from the OS serial port await guest
+SCIF consumption; extra emulated time is bounded by buffered frame duration.
+Physical baud and framing are unchanged. PTY regressions exercise both direct
+transport and autonomous owner-thread scheduling, including exact byte order,
+acceleration disable, queue drain and disconnection. Real-cable timing remains
+to be measured.

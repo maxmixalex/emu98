@@ -566,6 +566,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
         Machine::open_image(image, has_sh3_boot_layout(image),
                             timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
     std::unique_ptr<HostSerialLink> link;
+    bool accelerate = false;
     std::ifstream file;
     std::istream* input = &std::cin;
     if (script != "-") {
@@ -589,6 +590,10 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
             if (link || !(in >> std::quoted(argument)) || argument.empty() || (in >> extra))
                 throw Fault("connect-port requires an unplugged session and a port path");
             link = std::make_unique<HostSerialLink>(session.machine(), argument);
+        } else if (cmd == "auto-accelerate") {
+            if (!(in >> argument) || (argument != "on" && argument != "off") || (in >> extra))
+                throw Fault("auto-accelerate requires on or off");
+            accelerate = argument == "on";
         } else if (cmd == "disconnect-port") {
             if (in >> extra)
                 throw Fault("disconnect-port takes no arguments");
@@ -622,7 +627,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
             for (u64 tick = 0; tick < duration; ++tick) {
                 if (link)
                     link->pump();
-                session.run(ips / 1000);
+                session.run(link ? link->execution_budget(ips / 1000, accelerate) : ips / 1000);
                 if (link)
                     link->pump();
                 next += 1ms;

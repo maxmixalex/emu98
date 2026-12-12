@@ -1,4 +1,5 @@
 #include "emu98/host_serial.hpp"
+#include "emu98/runtime.hpp"
 
 #include <array>
 #include <chrono>
@@ -85,6 +86,26 @@ void terminal() {
         require(poll(&ready, 1, 1000) == 1 && read(pty.fd, &byte, 1) == 1 && byte == 0x34,
                 "Guest byte reaches PTY peer");
         require(link.stats().sent == 1 && !link.stats().dropped, "Host byte counters");
+        require(link.execution_budget(period, true) == period, "Idle physical link stays nominal");
+        constexpr std::array<u8, 8> burst{1, 2, 3, 4, 5, 6, 7, 8};
+        require(write(pty.fd, burst.data(), burst.size()) == std::ssize(burst), "Write PTY burst");
+        for (unsigned i = 0; i < 100 && link.stats().received < 9; ++i) {
+            link.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        // A just-written physical frame must finish before acceleration starts.
+        for (unsigned i = 0; i < 100 && link.execution_budget(period, true) == period; ++i) {
+            link.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(link.stats().received == 9 && link.execution_budget(period, false) == period &&
+                    link.execution_budget(period, true) == 4 * period,
+                "Only buffered physical input enables bounded acceleration");
+        m.run(period * burst.size() + 10);
+        for (const auto expected : burst)
+            require(m.read(Scif::base + 0x14, 1) == expected, "Physical burst byte order");
+        require(link.execution_budget(period, true) == period && !link.stats().dropped,
+                "Acceleration stops after physical buffer drained");
     }
     require(!m.serial_attached() && m.serial()->control() == 0x30, "Unplug preserves SCIF");
     {
@@ -107,6 +128,78 @@ void terminal() {
     }
     require(!m.serial_attached(), "Physical disconnect releases guest endpoint");
 }
+void paced_runtime() {
+    Terminal pty;
+    require(pty.fd >= 0 && grantpt(pty.fd) == 0 && unlockpt(pty.fd) == 0, "Open runtime PTY");
+    const auto* name = ptsname(pty.fd);
+    require(name != nullptr, "Runtime PTY name");
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+    rom[0] = 0xaf;
+    rom[1] = 0xfe;
+    rom[2] = 0;
+    rom[3] = 9;
+    auto machine = std::make_unique<Machine>(rom);
+    machine->set_sr(MD | IMASK);
+    machine->write(Scif::base, 2, 9);
+    machine->write(Scif::base + 4, 1, 11);
+    machine->write(Scif::base + 8, 2, 0x30);
+    SessionRuntime runtime{Session(std::move(machine))};
+    runtime.connect_host_serial(name, true);
+    require(runtime.observation().physical_serial && !runtime.observation().physical_accelerated,
+            "Physical attachment is published while paused");
+    const auto unchanged = runtime.observation().cpu.cycles;
+    bool refused = false;
+    try {
+        runtime.call([](Session& session) { session.restart(); });
+    } catch (const Fault&) {
+        refused = true;
+    }
+    require(refused && runtime.observation().cpu.cycles == unchanged,
+            "Cannot replace attached machine under host link");
+    constexpr std::array<u8, 8> payload{0xab, 0xcd, 3, 4, 5, 6, 7, 8};
+    require(write(pty.fd, payload.data(), payload.size()) == std::ssize(payload),
+            "Send paced runtime burst");
+    runtime.start(400); // Physical cable remains nominal except received-buffer budget.
+    for (unsigned i = 0; i < 500; ++i) {
+        const auto obs = runtime.observation();
+        if (obs.physical_stats.received == payload.size() && obs.physical_boost_cycles &&
+            !obs.physical_accelerated)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    runtime.pause();
+    const auto result = runtime.observation();
+    require(result.physical_stats.received == payload.size() && result.physical_boost_cycles &&
+                !result.physical_stats.dropped && !result.physical_accelerated,
+            "Real runtime accelerates buffered input and then returns to nominal");
+    const auto actual = runtime.call([](Session& session) {
+        std::array<u8, 8> bytes{};
+        for (auto& byte : bytes)
+            byte = u8(session.machine().read(Scif::base + 0x14, 1));
+        return bytes;
+    });
+    require(actual == payload, "Paced physical runtime exact received bytes");
+    runtime.set_host_acceleration(false);
+    const auto boost = result.physical_boost_cycles;
+    require(write(pty.fd, payload.data(), payload.size()) == std::ssize(payload),
+            "Send nonaccelerated burst");
+    runtime.start();
+    for (unsigned i = 0; i < 500 && runtime.observation().physical_stats.received < 16; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    require(runtime.observation().physical_stats.received == 16 &&
+                runtime.observation().physical_boost_cycles == boost,
+            "Disabled acceleration never boosts incoming data");
+    close(pty.fd);
+    pty.fd = -1;
+    for (unsigned i = 0; i < 500 && runtime.observation().physical_serial; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    require(!runtime.observation().physical_serial && !runtime.observation().running &&
+                !runtime.observation().fault.empty(),
+            "Peer loss pauses and detaches runtime");
+    runtime.call([](Session& session) { session.restart(); });
+}
+
 #endif
 } // namespace
 int main() {
@@ -114,6 +207,7 @@ int main() {
         frames();
 #ifndef _WIN32
         terminal();
+        paced_runtime();
 #endif
         std::cout << "Host serial frame and endpoint tests passed\n";
         return 0;

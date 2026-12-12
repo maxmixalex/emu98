@@ -1,5 +1,6 @@
 // Opt-in regression using local, verified archive prefixes. Never modify input files.
 #include "emu98/session.hpp"
+#include "native_scalar.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -74,40 +75,8 @@ void exam_keys(Machine& m) {
     m.key("", "release-all");
     m.run(3'000'000);
 }
-void graph35(const char* path, bool version210 = false) {
-    const auto image = load_archive(
-        path, version210 ? "7ed0c975de93825fea853f8de12199b5bfc92479080a4e1c23bbd636b62ab539"
-                         : "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
-    std::cout << "Graph35 OS " << (version210 ? "2.10" : "2.05") << '\n';
-    Session session(std::make_unique<Machine>(image, false, NorProfile{}));
+void verify_exam_pulses(Session& session, std::span<const u8> image) {
     auto& m = session.machine();
-    require(m.board == BoardVariant::graph35e, "Graph35 board descriptor");
-    m.enable_gpio_keys();
-    m.run(60'000'000);
-    screen(m, "Graph35 main menu",
-           version210 ? "eb53b5ce9619a49c75dbefa7810c6b3cd808eba0398f1913892c7266d7801f3f"
-                      : "4c1b2d7066edd27385fc5aa2759a502ebbfb33b1fec78d74a36347a03d822948");
-    calculation(m, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
-    request_off(m);
-    require(wait_standby(m, 10'000) && !m.lcd_display_enabled(), "Normal standby and LCD off");
-    const auto normal_executed = m.cpu.cycles - m.cpu.idle;
-    m.run(2 * m.profile.model_ips);
-    require(m.deep_standby() && !m.lcd_display_enabled() &&
-                m.cpu.cycles - m.cpu.idle == normal_executed,
-            "Normal OFF remains asleep for two seconds");
-    tap(m, "1");
-    require(m.deep_standby() && !m.lcd_display_enabled() &&
-                m.cpu.cycles - m.cpu.idle == normal_executed,
-            "Ordinary key does not wake OFF");
-    exam_keys(m);
-    screen(m, "Graph35 examination confirmation",
-           version210 ? "07f1d28d271764d8efa75f2b6064549b2f85c804305c632a49abb47e7686459b"
-                      : "be01de7b1dd5c944e743e8143f601fc85818cc4562f4e1d476eb9be1d3473f60");
-    tap(m, "F1");
-    tap(m, "F2");
-    tap(m, "EXIT");
-    screen(m, "Graph35 examination menu",
-           "cd7795c5d353fc40de95f2fe389bec2f681c405dd0ce456594c645d022d6351f");
     unsigned pulses = 0;
     u8 previous = 0;
     u64 last_rise = 0;
@@ -135,7 +104,7 @@ void graph35(const char* path, bool version210 = false) {
         }
         previous = level;
     }
-    require(pulses >= 4, "Graph35 native examination pulses");
+    require(pulses >= 4, "Graph E native examination pulses");
     request_off(m);
     require(wait_standby(m, 80'000) && !m.lcd_display_enabled(), "Examination OFF enters standby");
     unsigned off_pulses = 0;
@@ -186,9 +155,50 @@ void graph35(const char* path, bool version210 = false) {
     require(!fork.deep_standby() && fork.lcd_display_enabled() && !m.lcd_display_enabled(),
             "AC/ON wakes OFF independently of original session");
     check_firmware(fork, image);
-    std::cout << "Graph35 native OFF pulses=" << off_pulses
+    std::cout << "Graph E native OFF pulses=" << off_pulses
               << "; LCD stays off, snapshot return and AC/ON wake passed\n";
     check_firmware(m, image);
+}
+void graph35(const char* path, bool version210 = false) {
+    const auto image = load_archive(
+        path, version210 ? "7ed0c975de93825fea853f8de12199b5bfc92479080a4e1c23bbd636b62ab539"
+                         : "9ab8edf28d86032c0122abd23f5432103f1cb2b5115fa2d128d1567fd8014a92");
+    std::cout << "Graph35 OS " << (version210 ? "2.10" : "2.05") << '\n';
+    Session session(std::make_unique<Machine>(image, false, NorProfile{}));
+    auto& m = session.machine();
+    require(m.board == BoardVariant::graph35e, "Graph35 board descriptor");
+    m.enable_gpio_keys();
+    m.run(60'000'000);
+    screen(m, "Graph35 main menu",
+           version210 ? "eb53b5ce9619a49c75dbefa7810c6b3cd808eba0398f1913892c7266d7801f3f"
+                      : "4c1b2d7066edd27385fc5aa2759a502ebbfb33b1fec78d74a36347a03d822948");
+    {
+        auto copy = session.fork();
+        tap(copy.machine(), "EXE");
+        verify_native_scalars(copy);
+    }
+    calculation(m, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
+    request_off(m);
+    require(wait_standby(m, 10'000) && !m.lcd_display_enabled(), "Normal standby and LCD off");
+    const auto normal_executed = m.cpu.cycles - m.cpu.idle;
+    m.run(2 * m.profile.model_ips);
+    require(m.deep_standby() && !m.lcd_display_enabled() &&
+                m.cpu.cycles - m.cpu.idle == normal_executed,
+            "Normal OFF remains asleep for two seconds");
+    tap(m, "1");
+    require(m.deep_standby() && !m.lcd_display_enabled() &&
+                m.cpu.cycles - m.cpu.idle == normal_executed,
+            "Ordinary key does not wake OFF");
+    exam_keys(m);
+    screen(m, "Graph35 examination confirmation",
+           version210 ? "07f1d28d271764d8efa75f2b6064549b2f85c804305c632a49abb47e7686459b"
+                      : "be01de7b1dd5c944e743e8143f601fc85818cc4562f4e1d476eb9be1d3473f60");
+    tap(m, "F1");
+    tap(m, "F2");
+    tap(m, "EXIT");
+    screen(m, "Graph35 examination menu",
+           "cd7795c5d353fc40de95f2fe389bec2f681c405dd0ce456594c645d022d6351f");
+    verify_exam_pulses(session, image);
 }
 void graph75(const char* path) {
     const auto image =
@@ -215,9 +225,48 @@ void graph75(const char* path) {
     request_off(m);
     require(wait_standby(m, 10'000), "Graph75 enters standby");
     exam_keys(m);
-    std::cout << "Graph75 exam wake LCD=" << sha256(m.visible_lcd())
-              << " (diagnostic only; examination LED not qualified)\n";
+    screen(m, "Graph75 erased identity examination wake diagnostics",
+           "c21d6eae5831c8b783601b7af429967526ba784c0127b57b5302ef38b1412fd7");
     check_firmware(m, image);
+    // The archived Graph75 has all four factory identity slots erased.
+    // This is not a peripheral bug: the native startup routine refuses to
+    // proceed without a factory record. Create a test-only, clearly synthetic
+    // identity in a disposable copy; never rewrite the source archive or an
+    // executable instruction. Production boot retains the original bytes.
+    auto personalized = image;
+    require(std::ranges::all_of(std::span(image).subspan(0xffd0, 32),
+                                [](u8 byte) { return byte == 0xff; }),
+            "Graph75 archive has erased factory record");
+    std::copy_n("E98TEST0", 8, personalized.begin() + 0xffd0);
+    Session session(std::make_unique<Machine>(personalized, false, NorProfile{}));
+    auto& virtual_board = session.machine();
+    virtual_board.enable_gpio_keys();
+    virtual_board.run(60'000'000);
+    screen(virtual_board, "Graph75 virtual board storage initialization prompt",
+           "923ff0a6c2da55fbae27d1b5d7f4f78c293a0d1dd950b676e888f68e6dea46b0");
+    tap(virtual_board, "F6", 132'000'000);
+    screen(virtual_board, "Graph75 virtual board storage initialized",
+           "d7f228e15aa1c9e43446ddd3810f60eb2780dfa093a6dc0a4460067be0ee5992");
+    tap(virtual_board, "MENU", 20'000'000);
+    screen(virtual_board, "Graph75 virtual board menu",
+           "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77");
+    {
+        auto copy = session.fork();
+        tap(copy.machine(), "EXE");
+        verify_native_scalars(copy);
+    }
+    calculation(virtual_board, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
+    request_off(virtual_board);
+    require(wait_standby(virtual_board, 10'000), "Graph75 virtual board enters standby");
+    exam_keys(virtual_board);
+    screen(virtual_board, "Graph75 examination confirmation",
+           "7087131716b97fd1df33b9a6e9f808e52bd5b6e278abfbf9886c87b08e3c321f");
+    tap(virtual_board, "F1");
+    tap(virtual_board, "F2");
+    tap(virtual_board, "EXIT");
+    screen(virtual_board, "Graph75 examination menu",
+           "cd7795c5d353fc40de95f2fe389bec2f681c405dd0ce456594c645d022d6351f");
+    verify_exam_pulses(session, personalized);
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -228,8 +277,8 @@ int main(int argc, char** argv) {
         if (argc == 4)
             graph35(argv[3], true);
         graph75(argv[2]);
-        std::cout
-            << "Graph35 native ON/OFF examination regression passed; Graph75 exam not qualified\n";
+        std::cout << "Graph E native ON/OFF examination regression passed (Graph75 synthetic "
+                     "identity fixture)\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

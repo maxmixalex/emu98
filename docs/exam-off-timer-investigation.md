@@ -37,6 +37,21 @@ modeled seconds, dark LCD throughout, return to deep standby between pulses,
 independent snapshot/fork completion, ordinary-key rejection and AC/ON wake.
 Boot and OS bytes are checked unchanged. The fixture digest and screen hashes
 identify the test inputs only; runtime behavior has no firmware hash gate.
-Graph 75+E OS 2.05 ordinary boot/storage initialization and calculation are
-covered, but its examination wake remains diagnostic-only. Other models and
-physical ADC/LED timing remain unqualified.
+## Graph 75+E factory identity fixture
+
+The Graph 75+E OS 2.05 archive enters factory diagnostics on both normal wake
+and examination-key wake. Varying the Port Q input changed its reported board
+identifier but did not remove the diagnostics. Native instruction tracing
+identified a bootcode identity-record check: the four eight-byte slots at
+flash offsets 0xffd0–0xffef are erased in this archive. The original firmware
+refuses to continue directly when no factory identity is present.
+
+The regression retains the erased-identity diagnostic test, then initializes
+only a disposable copy with an explicitly synthetic eight-byte test record.
+No original file or executable instruction changes. The native examination
+confirmation, main menu, red indicator while running, six OFF rises over 12
+modeled seconds, dark LCD, deep-standby return, snapshot/fork, ordinary-key
+rejection and AC/ON wake all pass with this fixture. The original erased
+archive is not silently personalized in production. This establishes the
+Graph 75+E peripheral path, not compatibility of every incomplete ROM dump.
+Physical ADC/LED timing and other models remain unqualified.

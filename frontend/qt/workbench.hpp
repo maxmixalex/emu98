@@ -50,9 +50,10 @@ class CalculatorWindow final : public QMainWindow {
     RuntimeObservation observation() const;
     void connect_serial(CalculatorWindow& peer);
     void disconnect_serial();
-    bool serial_connected() const noexcept {
-        return bool(serial_link_);
+    bool serial_connected() const {
+        return bool(serial_link_) || runtime_.observation().physical_serial;
     }
+    void connect_host_serial(const QString& path);
     // Offscreen test injection only, serialized on the owner thread.
     template <class F> auto test_machine(F&& fn) -> std::invoke_result_t<F, Machine&> {
         if (!test_mode_ || observation().running)
@@ -95,6 +96,7 @@ class CalculatorWindow final : public QMainWindow {
     // GUI-thread observer; reciprocal detach runs before either runtime is destroyed.
     CalculatorWindow* serial_peer_ = nullptr;
     QAction* serial_connect_action_ = nullptr;
+    QAction* host_serial_action_ = nullptr;
     QAction* serial_disconnect_action_ = nullptr;
     QLabel* serial_status_ = nullptr;
     unsigned serial_window_id_ = 0;

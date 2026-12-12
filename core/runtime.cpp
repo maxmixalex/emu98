@@ -59,8 +59,8 @@ void SessionRuntime::run_to(u32 address, unsigned percent) {
     if (address & 1u)
         throw Fault("SuperH instruction breakpoints must be halfword-aligned");
     call([this, address, percent](Session& session) {
-        if (serial_linked_)
-            throw Fault("Use the virtual cable to run linked sessions");
+        if (serial_linked_ || host_link_)
+            throw Fault("Disconnect the cable before running to a debug address");
         auto& m = session.machine();
         running_ = false;
         m.debug_stop_.reset();
@@ -101,6 +101,37 @@ void SessionRuntime::set_speed(unsigned percent) {
     });
 }
 
+void SessionRuntime::connect_host_serial(const std::string& port, bool accelerate) {
+    call([this, port, accelerate](Session& session) {
+        if (running_ || serial_linked_ || host_link_ || !session.loaded() ||
+            session.machine().has_debug_stops())
+            throw Fault("Pause an unlinked machine without debug stops before connecting a port");
+        auto link = std::make_unique<HostSerialLink>(session.machine(), port);
+        host_port_ = port;
+        host_link_ = std::move(link);
+        host_acceleration_ = accelerate;
+        host_accelerated_ = false;
+        host_boost_cycles_ = 0;
+        fault_.clear();
+        reset_clock();
+    });
+}
+void SessionRuntime::disconnect_host_serial() {
+    call([this](Session&) {
+        host_link_.reset();
+        host_port_.clear();
+        host_accelerated_ = false;
+        host_boost_cycles_ = 0;
+        reset_clock();
+    });
+}
+void SessionRuntime::set_host_acceleration(bool enabled) {
+    call([this, enabled](Session&) {
+        host_acceleration_ = enabled;
+        if (!enabled)
+            host_accelerated_ = false;
+    });
+}
 void SessionRuntime::publish() {
     RuntimeObservation next;
     next.loaded = session_.loaded();
@@ -134,6 +165,12 @@ void SessionRuntime::publish() {
     if (next.loaded && !running_)
         session_.machine().debug_stop_.reset();
     next.running = running_;
+    next.physical_serial = bool(host_link_);
+    next.physical_port = host_port_;
+    next.physical_accelerated = host_link_ && running_ && host_accelerated_;
+    next.physical_boost_cycles = host_boost_cycles_;
+    if (host_link_)
+        next.physical_stats = host_link_->stats();
     next.model_rate = rate_;
     next.fault = fault_;
     const std::lock_guard lock(observation_mutex_);
@@ -149,9 +186,24 @@ void SessionRuntime::slice() {
     try {
         const auto ips = session_.machine().profile.model_ips;
         // Drop excessive wall-clock debt rather than accumulating a catch-up queue.
-        const auto budget = std::min<u64>(250'000, ips * speed_ * u64(elapsed) / 100'000'000);
+        const auto speed = host_link_ ? 100u : speed_;
+        const auto nominal = std::min<u64>(250'000, ips * speed * u64(elapsed) / 100'000'000);
+        if (host_link_)
+            host_link_->pump();
+        const auto budget =
+            host_link_
+                ? std::min<u64>(250'000, host_link_->execution_budget(nominal, host_acceleration_))
+                : nominal;
+        host_accelerated_ = budget > nominal;
+        const auto before = session_.machine().cpu.cycles;
         session_.run(budget);
         const auto cycles = session_.machine().cpu.cycles;
+        if (host_link_) {
+            host_link_->pump();
+            const auto executed = cycles >= before ? cycles - before : 0;
+            if (host_accelerated_ && executed > nominal)
+                host_boost_cycles_ += executed - nominal;
+        }
         const auto duration = std::chrono::duration<double>(now - sample_time_).count();
         if (cycles < sample_cycles_) {
             reset_clock();
@@ -162,10 +214,16 @@ void SessionRuntime::slice() {
         }
     } catch (const std::exception& e) {
         fault_ = e.what();
+        host_link_.reset();
+        host_port_.clear();
+        host_accelerated_ = false;
         running_ = false;
         rate_ = 0;
     } catch (...) {
         fault_ = "Unknown runtime failure";
+        host_link_.reset();
+        host_port_.clear();
+        host_accelerated_ = false;
         running_ = false;
         rate_ = 0;
     }
@@ -188,6 +246,9 @@ void SessionRuntime::loop() {
                 command = std::move(queue_.front());
                 queue_.pop_front();
             } else if (closing_) {
+                lock.unlock();
+                const std::lock_guard execution(execution_mutex_);
+                host_link_.reset();
                 return;
             }
         }

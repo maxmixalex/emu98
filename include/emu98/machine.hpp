@@ -142,6 +142,9 @@ class Machine final {
         return has_breakpoint_ ? std::optional<u32>(breakpoint_) : std::nullopt;
     }
     HardwareInspection inspect_hardware() const;
+    // Uses normal timer register semantics, including write-zero-to-clear flags.
+    void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
+                          bool enabled);
     void debug_write_array(u32 address, std::span<const u8> bytes);
     DebugTrace inspect_trace() const;
     void configure_trace(bool instructions, bool ports);

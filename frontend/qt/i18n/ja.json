@@ -391,7 +391,6 @@
   "Use an existing Flash backup on this computer.": "このコンピューターにある既存のFlashバックアップを使用します。",
   "Version": "バージョン",
   "Writable SD image": "書き込み可能なSDイメージ",
-  "Accelerate virtual link transfers": "仮想通信を高速化",
   "Run to cursor": "カーソル位置まで実行",
   "Step over": "ステップオーバー",
   "Step out": "ステップアウト",
@@ -467,5 +466,16 @@
   "Value": "値",
   "Watchpoints": "ウォッチポイント",
   "Write RAM": "RAMに書き込む",
-  "Zero cycle counter": "サイクル計数をリセット"
+  "Zero cycle counter": "サイクル計数をリセット",
+  "Connect physical port…": "物理ポートに接続…",
+  "Serial port (COM or TTY)": "シリアルポート（COM または TTY）",
+  "Accelerate link transfers": "通信転送を高速化",
+  "Sent: %1; received: %2; dropped: %3": "送信: %1、受信: %2、破棄: %3",
+  "Edit selected timer…": "選択したタイマーを編集…",
+  "Import symbols…": "シンボルをインポート…",
+  "System variables": "システム変数",
+  "Native BASIC real scalars (A–Z)": "純正 BASIC 実数変数 (A–Z)",
+  "Native variable layout not recognized": "純正変数の配置を認識できません",
+  "Unsupported record": "未対応のレコード",
+  "Uninitialized": "未初期化"
 }

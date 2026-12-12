@@ -3,6 +3,7 @@
 #include "emu98/cpu_state.hpp"
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,6 +56,22 @@ struct DebugTrace {
 std::vector<u8> debug_read_array(const Machine& machine, u32 address, std::size_t count);
 std::vector<u32> debug_search_array(const Machine& machine, u32 address, std::size_t count,
                                     std::span<const u8> pattern, std::size_t limit = 256);
+struct DebugSymbol {
+    std::string name;
+    u32 address;
+    unsigned width = 4;
+};
+// GNU nm -n output, or NAME HEX_ADDRESS WIDTH (1/2/4 bytes).
+std::vector<DebugSymbol> parse_debug_symbols(std::string_view text);
+struct BasicScalar {
+    char name;
+    u32 address;
+    bool initialized;
+    std::optional<std::string> value;
+};
+// Recognize native OS 2.xx scalar storage via two independent literal-pool
+// structures, then decode only validated real BCD records. No ROM hash gate.
+std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine);
 struct StackWord {
     u32 address, value;
 };

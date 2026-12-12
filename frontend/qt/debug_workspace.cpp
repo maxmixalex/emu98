@@ -7,6 +7,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QFile>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -205,6 +208,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     timer_table_ = table(timers_layout, "debug-timer-table",
                          {ui("Timer"), ui("Enabled"), ui("Counter"), ui("Reload"), ui("Control"),
                           ui("Divisor"), ui("Deadline")});
+    edit_timer_ = button(timers_layout, "Edit selected timer…", "debug-edit-timer");
+    QObject::connect(edit_timer_, &QPushButton::clicked, &window_, [this] { edit_timer(); });
+    QObject::connect(timer_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int, int) { edit_timer(); });
     menu_->addAction(window_.breakpoints_dock_->toggleViewAction());
     menu_->addAction(window_.watchpoints_dock_->toggleViewAction());
     ports_ = dock("Port monitor", "debug-ports-dock");
@@ -232,6 +239,16 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
             window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
         refresh();
     });
+    variables_ = dock("System variables", "debug-variables-dock");
+    auto* variable_layout = page(variables_);
+    variable_state_ = label(variable_layout, "Native BASIC real scalars (A–Z)");
+    variable_table_ =
+        table(variable_layout, "debug-variable-table", {ui("Name"), ui("Address"), ui("Value")});
+    QObject::connect(variable_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int row, int) {
+                         if (const auto* item = variable_table_->item(row, 1))
+                             add_memory(false, address_of(item->text()));
+                     });
     symbols_ = dock("Symbol watches", "debug-symbols-dock");
     auto* symbol_layout = page(symbols_);
     auto* symbol_row = new QHBoxLayout;
@@ -247,13 +264,14 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     symbol_row->addWidget(symbol_width);
     auto* add_symbol = button(symbol_row, "Add");
     auto* remove_symbol = button(symbol_row, "Remove");
+    auto* import_symbols = button(symbol_layout, "Import symbols…", "debug-import-symbols");
     symbol_table_ = table(symbol_layout, "debug-symbol-table",
                           {ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
     QObject::connect(add_symbol, &QPushButton::clicked, &window_,
                      [this, symbol_name, symbol_address, symbol_width] {
                          try {
                              const auto name = symbol_name->text().trimmed();
-                             if (name.isEmpty() || name.size() > 128 || symbol_list_.size() >= 256)
+                             if (name.isEmpty() || name.size() > 128 || symbol_list_.size() >= 4096)
                                  throw Fault("Invalid symbol or symbol limit reached");
                              symbol_list_.push_back({name.toStdString(),
                                                      address_of(symbol_address->text()),
@@ -263,6 +281,25 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                              window_.report_error(QString::fromUtf8(error.what()));
                          }
                      });
+    QObject::connect(import_symbols, &QPushButton::clicked, &window_, [this] {
+        if (!available())
+            return;
+        try {
+            const auto path = QFileDialog::getOpenFileName(&window_, ui("Import symbols…"));
+            if (path.isEmpty())
+                return;
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
+                throw Fault("Cannot read symbol file (1 MiB maximum)");
+            const auto bytes = file.readAll();
+            auto symbols =
+                parse_debug_symbols(std::string_view(bytes.constData(), std::size_t(bytes.size())));
+            symbol_list_ = std::move(symbols);
+            refresh();
+        } catch (const std::exception& error) {
+            window_.report_error(QString::fromUtf8(error.what()));
+        }
+    });
     QObject::connect(remove_symbol, &QPushButton::clicked, &window_, [this] {
         const auto index = symbol_table_->currentRow();
         if (index >= 0 && std::size_t(index) < symbol_list_.size())
@@ -365,6 +402,7 @@ void DebugWorkspace::update_available() {
     for (const auto& panel : extra_)
         if (panel)
             panel->setEnabled(ready);
+    edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
@@ -390,7 +428,50 @@ void DebugWorkspace::retranslate() {
     port_table_->setHorizontalHeaderLabels({ui("Address"), ui("Latched value")});
     stack_table_->setHorizontalHeaderLabels({ui("Address"), ui("Value")});
     symbol_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Bytes"), ui("Value")});
+    variable_table_->setHorizontalHeaderLabels({ui("Name"), ui("Address"), ui("Value")});
     refresh();
+}
+void DebugWorkspace::edit_timer() {
+    if (!available() || window_.observation().running || window_.serial_connected())
+        return;
+    try {
+        const auto row = timer_table_->currentRow();
+        const auto state = window_.runtime_.call(
+            [](Session& session) { return session.machine().inspect_hardware(); });
+        if (row < 0 || std::size_t(row) >= state.timers.size())
+            return;
+        const auto& item = state.timers[std::size_t(row)];
+        QDialog dialog(&window_);
+        dialog.setWindowTitle(ui("Edit selected timer…") + QStringLiteral(" — ") +
+                              QString::fromStdString(item.name));
+        auto* form = new QFormLayout(&dialog);
+        auto* reload = new QLineEdit(hx(item.reload), &dialog);
+        auto* counter = new QLineEdit(hx(item.counter), &dialog);
+        auto* control = new QLineEdit(hx(item.control), &dialog);
+        auto* enabled = new QCheckBox(&dialog);
+        enabled->setChecked(item.enabled);
+        form->addRow(ui("Reload"), reload);
+        form->addRow(ui("Counter"), counter);
+        form->addRow(ui("Control"), control);
+        form->addRow(ui("Enabled"), enabled);
+        auto* buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        form->addRow(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted || !available() || window_.observation().running ||
+            window_.serial_connected())
+            return;
+        const auto r = address_of(reload->text()), c = address_of(counter->text()),
+                   flags = address_of(control->text());
+        window_.runtime_.call([row, r, c, flags, on = enabled->isChecked()](Session& session) {
+            const bool ext = row >= 3;
+            session.machine().debug_edit_timer(ext, unsigned(ext ? row - 3 : row), r, c, flags, on);
+        });
+        refresh();
+    } catch (const std::exception& error) {
+        window_.report_error(QString::fromUtf8(error.what()));
+    }
 }
 void DebugWorkspace::set_trace() {
     if (!available() || window_.serial_connected())
@@ -446,6 +527,7 @@ void DebugWorkspace::refresh() {
     if (!available())
         return;
     const auto observed = window_.observation();
+    edit_timer_->setEnabled(!observed.running && !window_.serial_connected());
     if (observed.cpu.cycles < cycle_origin_)
         cycle_origin_ = observed.cpu.cycles;
     if (control_->isVisible())
@@ -539,6 +621,21 @@ void DebugWorkspace::refresh() {
                 update_text(port_log_, text);
             }
         }
+        if (variables_->isVisible()) {
+            const auto values = window_.runtime_.call(
+                [](Session& session) { return inspect_basic_scalars(session.machine()); });
+            variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
+                                                    : ui("Native BASIC real scalars (A–Z)"));
+            variable_table_->setRowCount(int(values.size()));
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                const auto& scalar = values[i];
+                set_row(variable_table_, int(i),
+                        {QString(QChar::fromLatin1(scalar.name)), hx(scalar.address),
+                         scalar.value         ? QString::fromStdString(*scalar.value)
+                         : scalar.initialized ? ui("Unsupported record")
+                                              : ui("Uninitialized")});
+            }
+        }
         if (symbols_->isVisible()) {
             const auto values = window_.runtime_.call([entries = symbol_list_](Session& session) {
                 std::vector<std::optional<u32>> result;
@@ -581,7 +678,7 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
-    extra_.push_back(panel);
+    extra_.emplace_back(panel);
     auto* layout = page(panel);
     auto* fields = new QHBoxLayout;
     layout->addLayout(fields);

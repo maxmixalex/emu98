@@ -17,9 +17,8 @@ entries. Trace contents are debugging observations, not snapshot state.
 
 The system stack panel displays mapped 32-bit words at R15, with PR and SPC
 shown separately; it is not an unwinder. Symbol watches are user-defined
-addresses and widths, not enumeration of CASIO BASIC variables. Native BASIC
-source stepping, native variable decoding and timer/port editing are not yet
-implemented. Memory editing is intentionally restricted to mapped writable RAM;
+addresses and widths. Native BASIC source stepping and arbitrary port editing
+are not yet implemented. Memory editing is intentionally restricted to mapped writable RAM;
 flash and MMIO are never written by the array editor.
 
 ## Isolated autotester
@@ -47,3 +46,32 @@ names. At least one assertion is required. Limits: 64 KiB script, 1024 commands,
 Regression tests cover actual CPU instruction and MMIO tracing, bounded trace
 buffers, side-effect-free observation, search and RAM editing, isolated test
 success/failure/cancellation, and real Qt docks and memory-image pixels.
+
+## Timer editing and symbol import
+
+Pause execution and disconnect links before editing a selected TMU/ETMU.
+The editor applies reload, counter, control and start state through the shared
+modeled hardware registers. Other timer start bits are retained; invalid field
+values are rejected before writes. SH3 aliases are supported, including its
+single extended timer. Underflow status follows write-zero-to-clear semantics.
+
+The symbol watch panel imports GNU `nm -n` records (`HEX_ADDRESS TYPE NAME`)
+or explicit `NAME HEX_ADDRESS WIDTH` records, where width is 1, 2 or 4 bytes.
+Undefined symbols are skipped; duplicate names, overflow, invalid widths and
+malformed input are rejected without replacing the current table. Maximum
+4096 defined symbols and 1 MiB per input. The imported values are raw memory
+watches, not decoded CASIO BASIC variables.
+
+## Native system variables
+
+The System variables dock resolves the native A–Z scalar table from two
+independent pointer structures in the original OS 2.xx, not from a version
+or hash allowlist. Records are interpreted only when the real-number metadata
+and packed decimal digits match the observed SH3/SH4A formats. Uninitialized
+and unsupported records are identified separately. Real scalars are rendered
+with all 15 mantissa digits and the decimal exponent, without conversion to
+binary floating point. Complex numbers, matrices, lists and other objects
+are not decoded. The panel is read-only. Double-click a row to inspect its raw
+record. Unknown or ambiguous layouts produce no guessed table. Native tests
+assign A/B/C/D/Z using original RUN-MAT on isolated session forks and verify
+integer, negative fraction, small positive fraction, zero and 15-digit values.

@@ -55,6 +55,11 @@
 #include <exception>
 #include <iostream>
 #include <utility>
+#ifndef _WIN32
+#include <cstdlib>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 using namespace emu98;
 using namespace emu98::desktop;
@@ -567,6 +572,22 @@ void serial_window_test(QApplication& app) {
     right.close();
     require(!left.serial_connected() && !left.observation().running,
             "Closing a peer releases cable and pauses remaining window");
+#ifndef _WIN32
+    const int pt = posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK);
+    require(pt >= 0 && grantpt(pt) == 0 && unlockpt(pt) == 0, "Desktop physical PTY");
+    const auto* port = ptsname(pt);
+    require(port != nullptr, "Desktop physical PTY path");
+    auto* physical = left.findChild<QAction*>(QStringLiteral("serial-connect-host"));
+    require(physical && physical->isEnabled(), "Physical port menu action");
+    left.connect_host_serial(QString::fromLocal8Bit(port));
+    require(left.serial_connected() && left.observation().physical_serial && !save->isEnabled() &&
+                !storage->isEnabled() && !step->isEnabled(),
+            "Physical port uses runtime and protects attached state");
+    left.disconnect_serial();
+    require(!left.serial_connected() && save->isEnabled() && storage->isEnabled(),
+            "Physical port disconnect restores actions");
+    close(pt);
+#endif
     left.close();
 }
 
@@ -774,7 +795,36 @@ void debug_workspace_test(QApplication& app) {
     auto* timer_table = timers->findChild<QTableWidget*>(QStringLiteral("debug-timer-table"));
     require(timer_table && wait_for([&] { return timer_table->rowCount() == 9; }),
             "Real timer values in dock");
+    auto* edit_timer = timers->findChild<QPushButton*>(QStringLiteral("debug-edit-timer"));
+    require(edit_timer && edit_timer->isEnabled(), "Timer editor available while paused");
+    timer_table->selectRow(0);
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        const auto fields = dialog->findChildren<QLineEdit*>();
+        if (fields.size() == 3) {
+            fields[0]->setText(QStringLiteral("00001234"));
+            fields[1]->setText(QStringLiteral("00001230"));
+            fields[2]->setText(QStringLiteral("00000001"));
+        }
+        if (auto* checkbox = dialog->findChild<QCheckBox*>())
+            checkbox->setChecked(true);
+        dialog->accept();
+    });
+    edit_timer->click();
+    require(window.test_machine([](Machine& m) {
+        const auto timer = m.inspect_hardware().timers[0];
+        return timer.reload == 0x1234 && timer.counter == 0x1230 && timer.enabled;
+    }),
+            "Timer editor changes actual hardware state");
     timers->hide();
+    auto* variables = show_dock("debug-variables-dock");
+    auto* variable_table =
+        variables->findChild<QTableWidget*>(QStringLiteral("debug-variable-table"));
+    require(variable_table && variable_table->rowCount() == 0,
+            "Unknown synthetic ROM has no fabricated BASIC variables");
+    variables->hide();
     auto* trace = show_dock("debug-trace-dock");
     auto* capture = trace->findChild<QCheckBox*>(QStringLiteral("debug-capture-instructions"));
     auto* trace_text = trace->findChild<QPlainTextEdit*>(QStringLiteral("debug-instruction-trace"));

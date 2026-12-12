@@ -69,7 +69,94 @@ void data_watchpoints() {
     require(session.machine().watchpoints().size() == 1, "Cold restart retains watchpoint");
     session.machine().clear_watchpoints();
 }
+void native_scalar_layout() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    constexpr u32 base = 0x88001200;
+    const auto put_words = [&](std::size_t start, std::initializer_list<u32> words) {
+        for (auto word : words)
+            for (int shift : {24, 16, 8, 0})
+                rom[start++] = u8(word >> shift);
+    };
+    put_words(0x20000, {base - 0xd0, base - 0xbc, base + 0x2c8, base - 0x64, base});
+    put_words(0x30000, {base - 0x64, base, 0x01000000, 0, 0});
+    Machine machine(rom);
+    auto vars = inspect_basic_scalars(machine);
+    require(vars.size() == 26 && vars[0].address == base && !vars[0].initialized,
+            "Relocated native scalar layout, no hardcoded table address");
+    std::array<u8, 24> bytes{0x60, 0x01, 0x23};
+    bytes[15] = 8;
+    bytes[16] = 0x80;
+    bytes[17] = 0x01;
+    bytes[23] = 0x6b;
+    machine.debug_write_array(base, bytes);
+    vars = inspect_basic_scalars(machine);
+    require(vars[0].initialized && vars[0].value == "-1.23", "Signed exact decimal scalar");
+    bytes[0] = 0xfa;
+    machine.debug_write_array(base + 24, bytes);
+    bytes[0] = 0x60;
+    bytes[9] = 1;
+    machine.debug_write_array(base + 48, bytes);
+    vars = inspect_basic_scalars(machine);
+    require(vars[1].initialized && !vars[1].value && vars[2].initialized && !vars[2].value,
+            "Do not decode malformed BCD or unsupported non-real record");
+    constexpr u32 other = base + 0x1000;
+    put_words(0x40000, {other - 0xd0, other - 0xbc, other + 0x2c8, other - 0x64, other});
+    Machine ambiguous(rom);
+    require(inspect_basic_scalars(ambiguous).empty(), "Ambiguous scalar table is not guessed");
+}
+void timer_editing() {
+    for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
+        const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+        std::vector<u8> rom(profile.flash_bytes, 0xff);
+        std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
+        rom[0] = 0xaf;
+        rom[1] = 0xfe;
+        rom[2] = 0;
+        rom[3] = 9;
+        if (sh3) {
+            constexpr std::array<u8, 12> literals{0xff, 0xff, 0xff, 0x82, 0xff, 0xff,
+                                                  0xff, 0xec, 0xff, 0xff, 0xfe, 0xc0};
+            std::ranges::copy(literals, rom.begin() + 0x100);
+        }
+        Session session(std::make_unique<Machine>(rom, true, std::nullopt, profile.id));
+        auto& m = session.machine();
+        m.debug_edit_timer(false, 1, 0x2000, 0x1234, 1, true);
+        m.debug_edit_timer(false, 0, 0x3000, 0x2345, 2, false);
+        const auto start = sh3 ? 0xfffffe92u : 0xa4490004u;
+        const auto base = sh3 ? 0xfffffe94u : 0xa4490008u;
+        require(m.read(start, 1) == 2 && m.read(base, 4) == 0x3000 &&
+                    m.read(base + 4, 4) == 0x2345 && m.read(base + 8, 2) == 2,
+                "Timer edit uses native register semantics and preserves other timer");
+        m.debug_edit_timer(true, 0, 1234, 432, 1, true);
+        const auto ext = sh3 ? 0xa44c0030u : 0xa44d0030u;
+        require(m.read(ext, 1) == 1 && m.read(ext + 4, 4) == 1234 && m.read(ext + 8, 4) == 432 &&
+                    m.read(ext + 12, 1) == 1,
+                "Extended timer edits visible through native bus");
+        const auto before = session.save_snapshot();
+        rejects([&] { m.debug_edit_timer(false, 3, 0, 0, 0, false); });
+        rejects([&] { m.debug_edit_timer(true, 0, 0, 0, 0x100, false); });
+        if (sh3) {
+            rejects([&] { m.debug_edit_timer(true, 1, 0, 0, 0, false); });
+            rejects([&] { m.debug_edit_timer(false, 0, 0, 0, 4, false); });
+        }
+        require(session.save_snapshot() == before, "Invalid timer edit is atomic");
+        const auto prior = m.inspect_hardware().timers[1];
+        m.run(prior.divisor * 5);
+        const auto after = m.inspect_hardware().timers[1];
+        require(after.enabled && after.counter == prior.counter - 5,
+                "Edited timer actually counts down");
+    }
+}
 void debugger_tools() {
+    const auto symbols =
+        parse_debug_symbols("88000000 T entry\n        U missing\ncount 88000100 2\n");
+    require(symbols.size() == 2 && symbols[0].name == "entry" && symbols[0].address == 0x88000000 &&
+                symbols[1].width == 2,
+            "Import nm and explicitly typed symbol records");
+    rejects([] { (void)parse_debug_symbols("bad FFFFFFFF 4"); });
+    rejects([] { (void)parse_debug_symbols("x 00 1\nx 04 4"); });
+    rejects([] { (void)parse_debug_symbols("x 00 3"); });
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
     // mov.l r0,@r1; mov.l @r1,r2; bra to self; mov.b r0,@r1 (delay slot).
@@ -145,6 +232,8 @@ void debugger_tools() {
 int main() {
     try {
         debugger_tools();
+        timer_editing();
+        native_scalar_layout();
         std::vector<u8> rom(gii_sh4a.flash_bytes, u8{0xff});
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};

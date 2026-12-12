@@ -899,6 +899,26 @@ void CalculatorWindow::build_actions() {
     serial_connect_action_ =
         action(serial, "Connect virtual cable…", [this] { choose_serial_peer(); });
     serial_connect_action_->setObjectName(QStringLiteral("serial-connect"));
+    host_serial_action_ = action(serial, "Connect physical port…", [this] {
+        bool ok = false;
+#ifdef _WIN32
+        const auto example = QStringLiteral("COM3");
+#else
+        const auto example = QStringLiteral("/dev/ttyUSB0");
+#endif
+        const auto path =
+            QInputDialog::getText(this, ui("Connect physical port…"),
+                                  ui("Serial port (COM or TTY)"), QLineEdit::Normal, example, &ok)
+                .trimmed();
+        if (ok && !path.isEmpty()) {
+            try {
+                connect_host_serial(path);
+            } catch (const std::exception& error) {
+                report_error(QString::fromUtf8(error.what()));
+            }
+        }
+    });
+    host_serial_action_->setObjectName(QStringLiteral("serial-connect-host"));
     serial_disconnect_action_ = action(serial, "Disconnect cable", [this] { disconnect_serial(); });
     serial_disconnect_action_->setObjectName(QStringLiteral("serial-disconnect"));
 
@@ -1309,6 +1329,7 @@ void CalculatorWindow::update_actions() {
         action->setEnabled(loaded && !linked);
     serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
                                        !storage_dialog_active_);
+    host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
     storage_panel_->set_import_allowed(!linked);
     storage_panel_->set_optimization_allowed(true);
@@ -1442,7 +1463,34 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     peer.refresh();
 }
 
+void CalculatorWindow::connect_host_serial(const QString& path) {
+    if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
+        throw Fault("An idle unlinked calculator is required");
+    const bool running = observation().running;
+    set_running(false);
+    try {
+        runtime_.connect_host_serial(path.toStdString(), auto_accelerate_link_);
+    } catch (...) {
+        set_running(running);
+        throw;
+    }
+    storage_panel_->invalidate();
+    update_actions();
+    set_running(running);
+}
+
 void CalculatorWindow::detach_serial(bool update_self) {
+    if (runtime_.observation().physical_serial) {
+        runtime_.pause();
+        runtime_.disconnect_host_serial();
+        if (update_self) {
+            release_inputs();
+            storage_panel_->invalidate();
+            update_actions();
+            refresh();
+        }
+        return;
+    }
     if (!serial_link_)
         return;
     serial_link_->pause();
@@ -1484,6 +1532,16 @@ void CalculatorWindow::update_serial_status() {
     if (!observed.serial_enabled)
         return;
     serial_status_->setText(serial_connected() ? ui("3Pin connected") : ui("3Pin unplugged"));
+    if (observed.physical_serial) {
+        serial_status_->setText(
+            QString::fromStdString(observed.physical_port) +
+            (observed.physical_accelerated ? QStringLiteral("  ↑") : QString{}));
+        serial_status_->setToolTip(ui("Sent: %1; received: %2; dropped: %3")
+                                       .arg(qulonglong(observed.physical_stats.sent))
+                                       .arg(qulonglong(observed.physical_stats.received))
+                                       .arg(qulonglong(observed.physical_stats.dropped)));
+        return;
+    }
     if (serial_link_) {
         const auto link = serial_link_->observation();
         const auto& stats = link.stats;
@@ -1543,6 +1601,8 @@ void CalculatorWindow::advance(u64 cycles) {
             serial_peer_->refresh();
         return;
     }
+    if (runtime_.observation().physical_serial)
+        throw Fault("Disconnect physical serial before manual execution");
     runtime_.pause();
     runtime_.call([cycles](Session& session) { session.run(cycles); });
     refresh();
@@ -1560,8 +1620,10 @@ void CalculatorWindow::tick() {
         reported_fault_ = observed.fault;
         report_error(QString::fromStdString(reported_fault_));
     }
-    if (shown_running_ && !observed.running)
+    if (shown_running_ && !observed.running) {
         release_inputs();
+        update_actions();
+    }
     if (shown_running_ != observed.running)
         note(observed.running ? ui("Execution resumed.") : ui("Execution paused."),
              LogLevel::debug);
@@ -2175,7 +2237,7 @@ void CalculatorWindow::preferences() {
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog, preview_status);
     preview_status();
     auto* connection = page(ui("&Storage and connectivity").remove(QLatin1Char('&')));
-    auto* auto_acceleration = new QCheckBox(ui("Accelerate virtual link transfers"), &dialog);
+    auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
     auto_acceleration->setChecked(auto_accelerate_link_);
     connection->addRow(auto_acceleration);
     auto* storage = page(ui("Storage"));
@@ -2220,6 +2282,7 @@ void CalculatorWindow::preferences() {
             set_split_display(split->isChecked());
             preview_status();
             auto_accelerate_link_ = auto_acceleration->isChecked();
+            runtime_.set_host_acceleration(auto_accelerate_link_);
             if (serial_link_)
                 serial_link_->set_auto_acceleration(
                     auto_accelerate_link_ || (serial_peer_ && serial_peer_->auto_accelerate_link_));
