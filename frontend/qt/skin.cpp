@@ -290,7 +290,8 @@ constexpr Variant variants[] = {
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/9750-sh3", "fx-9750GII 'SH3'", CpuArchitecture::sh3, "fx-9750GII", "Navy"},
+    {{"builtin:variant/9750-sh3", "fx-9750GII 'SH3'", CpuArchitecture::sh3, "fx-9750GII",
+      "Default"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
@@ -357,7 +358,7 @@ constexpr Variant variants[] = {
      Palette::slim,
      false,
      ""},
-    {{"builtin:variant/gii-sh3", "fx-9860GII 'SH3'", CpuArchitecture::sh3, "fx-9860GII", "Silver"},
+    {{"builtin:variant/gii-sh3", "fx-9860GII 'SH3'", CpuArchitecture::sh3, "fx-9860GII", "Default"},
      "fx-9860GII",
      "USB POWER GRAPHIC",
      HousingStyle::gii,
@@ -431,7 +432,8 @@ constexpr Variant variants[] = {
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'", CpuArchitecture::sh4a, "fx-9750GII", "Navy"},
+    {{"builtin:variant/9750-sh4", "fx-9750GII 'SH4'", CpuArchitecture::sh4a, "fx-9750GII",
+      "Default"},
      "fx-9750GII",
      "USB POWER GRAPHIC",
      HousingStyle::compact,
@@ -477,7 +479,7 @@ constexpr Variant variants[] = {
      Palette::teal,
      false,
      ""},
-    {{"builtin:variant/graph35e", "Graph 35+E", CpuArchitecture::sh4a, "Graph 35+E", "Standard"},
+    {{"builtin:variant/graph35e", "Graph 35+E", CpuArchitecture::sh4a, "Graph 35+E", "Default"},
      "GRAPH 35+E",
      "MODE EXAMEN",
      HousingStyle::compact,
@@ -555,8 +557,8 @@ Finish finish(Palette p) {
         return {"#191e35", "#d2d3d5", "#15182a", "#1b1f36", "#20253c", "#f0f0eb",
                 "#b6b8be", "#bdc1c7", "#9a9da8", "#8793c3", "#c5a044", "#c65031"};
     case Palette::entry_pink:
-        return {"#d83282", "#842150", "#ad2b65", "#d63281", "#5e5b62", "#eeece8",
-                "#e9e6e3", "#e3e0e1", "#53529b", "#5451a3", "#d5b92f", "#a82464"};
+        return {"#ce387e", "#94184f", "#8c2455", "#d24484", "#6d5b60", "#e8e5dc",
+                "#d1c8c7", "#e3d9d9", "#59609f", "#646cad", "#cfa348", "#a23861"};
     case Palette::gii_pink:
         return {"#be5576", "#8b3b59", "#28262d", "#be5576", "#343239", "#f0eae1",
                 "#4c4b50", "#525257", "#b2b1ad", "#77a1be", "#423b3b", "#45383e"};
@@ -564,8 +566,8 @@ Finish finish(Palette p) {
         return {"#f2f0e9", "#e5b52b", "#c7c8c5", "#f2f0e9", "#30323a", "#353841",
                 "#a9a9ad", "#969aa1", "#777e8d", "#536bb0", "#c5a13b", "#c75831"};
     case Palette::white:
-        return {"#f4f2ef", "#594575", "#c0c1bf", "#f4f2ef", "#292831", "#2b2934",
-                "#929096", "#a6a3aa", "#625c6b", "#65549b", "#d8ba2b", "#e66b2b"};
+        return {"#eeedeb", "#514365", "#bcbdbb", "#eeedeb", "#303039", "#303039",
+                "#9b9ca3", "#8c8f9a", "#717780", "#5958a0", "#c3a044", "#c4532b"};
     case Palette::graph_white:
         return {"#eee9df", "#14849b", "#c5c2b9", "#eee9df", "#2b3039", "#292d35",
                 "#a9a8a6", "#96989c", "#74777d", "#4969a4", "#c59c43", "#c8542c"};
@@ -617,10 +619,6 @@ void recolor(SkinDefinition& s, Palette palette) {
     s.alpha_ink = upper.second;
     s.lower_shift_ink = lower.first;
     s.lower_alpha_ink = lower.second;
-    if (palette == Palette::entry_pink) {
-        s.shift_ink = s.lower_shift_ink = QColor(250, 223, 141);
-        s.alpha_ink = s.lower_alpha_ink = QColor(255, 197, 209);
-    }
     s.lcd_frame = s.panel.darker(145).rgb();
     for (auto& group : s.groups) {
         for (auto& k : group.keys) {
@@ -648,8 +646,6 @@ void recolor(SkinDefinition& s, Palette palette) {
                 k.ink = QColor(250, 249, 246);
             if (role == QStringLiteral("replay"))
                 k.ink = s.replay.lightness() < 135 ? QColor(210, 209, 205) : s.replay.darker(175);
-            if (palette == Palette::entry_pink && role == QStringLiteral("soft"))
-                k.ink = QColor(48, 45, 49);
             if (palette == Palette::gii_pink && role == QStringLiteral("shift"))
                 k.ink = QColor(224, 182, 91);
             if (palette == Palette::gii_pink && role == QStringLiteral("alpha"))
@@ -730,10 +726,8 @@ void reshape(SkinDefinition& s) {
         s.canvas = {320, 662};
         const bool narrow_glass = s.model == QStringLiteral("fx-7400GII") ||
                                   s.model.startsWith(QStringLiteral("GRAPH 25"));
-        s.display_bounds = s.entry_navy   ? QRect(42, 61, 236, 122)
-                           : narrow_glass ? QRect(50, 72, 220, 119)
-                                          : QRect(44, 65, 232, 132);
-        s.keypad_top = s.entry_navy ? 216 : 235;
+        s.display_bounds = narrow_glass ? QRect(50, 72, 220, 119) : QRect(44, 65, 232, 132);
+        s.keypad_top = 235;
         const bool french_exam = s.model == QStringLiteral("GRAPH 35+E");
         if (french_exam) {
             // 244 x 502 frontal reference: active glass approximately
@@ -741,42 +735,20 @@ void reshape(SkinDefinition& s) {
             s.display_bounds = {46, 66, 228, 129};
             s.keypad_top = 230;
         }
-        // The navy photo has a shorter display cap, near-straight lower
-        // side rails, a broader heel and a closer-spaced upper keyboard.
-        const int upper = s.entry_navy ? -20 : 0;
-        const int lower = s.entry_navy ? -14 : 0;
-        s.replay_bounds = {206, 299 + upper, 82, 70};
+        s.replay_bounds = {206, 299, 82, 70};
         // Each soft cap follows the shallow arc of the display cover seam.
         constexpr std::array<const char*, 6> soft{"F1", "F2", "F3", "F4", "F5", "F6"};
         constexpr std::array arc{-4, 0, 2, 2, 0, -4};
         for (int i = 0; i < 6; ++i)
-            position(soft[std::size_t(i)],
-                     {40 + i * 42, 250 + upper + arc[std::size_t(i)], 29, 34});
-        row(36, 307 + upper, 42, 35, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
-        row(36, 344 + upper, 42, 35, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
-        row(36, 380 + upper, 42, 35, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-        row(36, 415 + upper, 42, 35, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
-        row(36, 455 + lower, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
-        row(36, 498 + lower, 50, 44, 30, {"4", "5", "6", "*", "/"});
-        row(36, 541 + lower, 50, 44, 30, {"1", "2", "3", "+", "-"});
-        row(36, 584 + lower, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
-        if (s.entry_color) {
-            // Pink/white front views have a slightly wider display glass,
-            // compact upper rows, a circular pale rocker and a longer heel.
-            s.display_bounds = {43, 62, 234, 137};
-            s.keypad_top = 238;
-            s.replay_bounds = {209, 300, 80, 67};
-            for (int i = 0; i < 6; ++i)
-                position(soft[std::size_t(i)], {39 + i * 42, 250 + arc[std::size_t(i)], 29, 34});
-            row(34, 309, 42, 35, 23, {"SHIFT", "OPTN", "VARS", "MENU"});
-            row(34, 345, 42, 35, 23, {"ALPHA", "SQUARE", "^", "EXIT"});
-            row(35, 381, 42, 36, 24, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
-            row(35, 417, 42, 36, 24, {"FRAC", "FD", "(", ")", ",", "STORE"});
-            row(35, 460, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
-            row(35, 502, 50, 44, 30, {"4", "5", "6", "*", "/"});
-            row(35, 544, 50, 44, 30, {"1", "2", "3", "+", "-"});
-            row(35, 586, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
-        }
+            position(soft[std::size_t(i)], {40 + i * 42, 250 + arc[std::size_t(i)], 29, 34});
+        row(36, 307, 42, 35, 24, {"SHIFT", "OPTN", "VARS", "MENU"});
+        row(36, 344, 42, 35, 24, {"ALPHA", "SQUARE", "^", "EXIT"});
+        row(36, 380, 42, 35, 25, {"XTT", "LOG", "LN", "SIN", "COS", "TAN"});
+        row(36, 415, 42, 35, 25, {"FRAC", "FD", "(", ")", ",", "STORE"});
+        row(36, 455, 50, 44, 30, {"7", "8", "9", "DEL", "AC/ON"});
+        row(36, 498, 50, 44, 30, {"4", "5", "6", "*", "/"});
+        row(36, 541, 50, 44, 30, {"1", "2", "3", "+", "-"});
+        row(36, 584, 50, 44, 30, {"0", ".", "EXP", "NEG", "EXE"});
         if (french_exam) {
             // The five lower columns are slightly wider than the old
             // entry template; the scientific keys are comparatively low.
@@ -830,7 +802,7 @@ std::span<const BuiltinSkin> builtin_skins() {
     static const auto catalog = [] {
         std::array<BuiltinSkin, std::size(variants) + 2> result{};
         result[0] = {default_skin_path, "fx-9860GII 'SH4'", CpuArchitecture::sh4a, "fx-9860GII",
-                     "Silver"};
+                     "Default"};
         result[1] = {sd_skin_path, "fx-9860GII SD 'SH4'", CpuArchitecture::sh4a, "fx-9860GII SD",
                      ""};
         for (std::size_t i = 0; i < std::size(variants); ++i)
@@ -1037,9 +1009,6 @@ SkinDefinition load_skin(const QString& path) {
                 result.housing = variant.housing;
                 result.exam = result.display_marking == QStringLiteral("MODE EXAMEN");
                 result.exam_top = path == QStringLiteral("builtin:variant/graph35e-exam");
-                result.entry_navy = variant.palette == Palette::navy;
-                result.entry_color =
-                    variant.palette == Palette::entry_pink || variant.palette == Palette::white;
                 recolor(result, variant.palette);
                 reshape(result);
                 printed_legends(result);

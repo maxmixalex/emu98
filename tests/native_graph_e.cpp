@@ -1,5 +1,6 @@
 // Opt-in regression using local, verified archive prefixes. Never modify input files.
 #include "emu98/session.hpp"
+#include "emu98/serial_pair.hpp"
 #include "native_scalar.hpp"
 
 #include <algorithm>
@@ -48,6 +49,97 @@ void calculation(Machine& m, std::string_view expected) {
     screen(m, "RUN-MAT 2+3=5", expected);
     tap(m, "MENU");
 }
+// Store the marker through native RUN-MAT, not by changing an OS record.
+void assign_marker(Machine& m, const char* first, const char* second) {
+    for (const char* key : {"EXE", first, second, "STORE", "A", "EXE"})
+        tap(m, key);
+    const auto expected = std::string(first) + second;
+    require(inspect_basic_scalars(m).at(0).value == expected, "Native exam marker assignment");
+    tap(m, "MENU");
+}
+void verify_exit_prompt(const Machine& m) {
+    const auto digest = sha256(m.visible_lcd());
+    std::cout << "Native exam exit prompt lcd=" << digest << '\n';
+    require(m.lcd_display_enabled() &&
+                (digest == "22446f58e3172f3d94061b21648fa93fac14e99dcb40aae3a74cc426c97ccf4b" ||
+                 digest == "729e8d8616b572c642f9002c3c5965fad75629fd9003f8043d6ce6e4868c9dbb" ||
+                 digest == "bed1061198803b3fe55ee8eff0615767388f75151c1844589ea3cc7fbbe12b62"),
+            "Expected original OS examination exit confirmation");
+}
+void verify_restored_memory(Machine& m, std::string_view normal_menu) {
+    screen(m, "Native examination exit main menu", normal_menu);
+    tap(m, "EXE");
+    require(inspect_basic_scalars(m).at(0).value == "73", "Exam exit restores pre-exam marker");
+    tap(m, "MENU");
+    for (unsigned i = 0; i < 500; ++i) {
+        m.run(300'000);
+        require(!m.exam_led_level(), "Examination LED must remain off after native exit");
+    }
+}
+void verify_usb_exit(Machine& m, std::string_view normal_menu) {
+    // Exercise the ordinary virtual USB controller and Protocol 7 exchange.
+    // No host-side examination flag or firmware mutation is involved.
+    assign_marker(m, "4", "2");
+    m.enable_usb();
+    m.usb_connect(true);
+    m.run(20'000'000);
+    tap(m, "F1", 12'000'000);
+    require(m.usb()->ready(), "Native examination DataTrans connection");
+    auto host = m.usb_host();
+    host.enumerate();
+    require(m.usb()->active(), "Native examination Protocol 7 session");
+    host.end();
+    m.run(20'000'000);
+    verify_exit_prompt(m);
+    m.usb_connect(false);
+    m.run(20'000'000);
+    verify_exit_prompt(m);
+    tap(m, "EXIT", 60'000'000);
+    verify_restored_memory(m, normal_menu);
+    std::cout << "Native examination USB exit: pre-exam memory restored and LED inactive\n";
+}
+void verify_serial_exit(Machine& m, Machine& peer, std::string_view normal_menu,
+                        const char* link_key) {
+    assign_marker(m, "4", "2");
+    // Select the original OS LINK application and three-pin cable on both ends.
+    for (auto* endpoint : {&m, &peer}) {
+        tap(*endpoint, link_key);
+        tap(*endpoint, "F4");
+        tap(*endpoint, "F2");
+    }
+    tap(m, "F2"); // Native receiver initializes its serial controller.
+    m.enable_serial();
+    peer.enable_serial();
+    SerialPairClock clock(m.profile.model_ips, peer.profile.model_ips, m.cpu.cycles,
+                          peer.cpu.cycles);
+    u64 sent = 0, received = 0;
+    const auto advance = [&](u64 cycles) {
+        const auto stats = run_serial_pair(m, peer, cycles, clock);
+        require(!stats.left_dropped && !stats.right_dropped,
+                "Native examination link dropped bytes");
+        sent += stats.left_to_right;
+        received += stats.right_to_left;
+    };
+    peer.key("F3");
+    advance(8'000'000);
+    peer.key("F1");
+    advance(8'000'000);
+    peer.key("F1");
+    for (unsigned i = 0; i < 8; ++i)
+        advance(30'000'000);
+    require(sent > 0 && received > 0, "Native examination link bidirectional traffic");
+    verify_exit_prompt(m);
+    m.key("EXIT");
+    advance(30'000'000);
+    m.serial_disconnect();
+    peer.serial_disconnect();
+    m.run(30'000'000);
+    verify_restored_memory(m, normal_menu);
+    require(inspect_basic_scalars(peer).at(0).value == "73", "Peer memory remains intact");
+    std::cout << "Native examination three-pin exit: " << sent << "/" << received
+              << " bytes, no drops, pre-exam memory restored and LED inactive\n";
+}
+
 void check_firmware(const Machine& m, std::span<const u8> image) {
     require(m.cpu.exceptions == 0 && m.cpu.illegal == 0, "Unexpected CPU fault");
     require(std::equal(image.begin(), image.begin() + protected_size, m.flash_image().begin()),
@@ -75,7 +167,8 @@ void exam_keys(Machine& m) {
     m.key("", "release-all");
     m.run(3'000'000);
 }
-void verify_exam_pulses(Session& session, std::span<const u8> image) {
+void verify_exam_pulses(Session& session, std::span<const u8> image, Session& normal_peer,
+                        std::string_view normal_menu, const char* link_key = "C") {
     auto& m = session.machine();
     unsigned pulses = 0;
     u8 previous = 0;
@@ -154,7 +247,12 @@ void verify_exam_pulses(Session& session, std::span<const u8> image) {
     fork.run(20'000'000);
     require(!fork.deep_standby() && fork.lcd_display_enabled() && !m.lcd_display_enabled(),
             "AC/ON wakes OFF independently of original session");
+    auto serial_fork = off_fork.fork();
+    verify_usb_exit(fork, normal_menu);
     check_firmware(fork, image);
+    verify_serial_exit(serial_fork.machine(), normal_peer.machine(), normal_menu, link_key);
+    check_firmware(serial_fork.machine(), image);
+    check_firmware(normal_peer.machine(), image);
     std::cout << "Graph E native OFF pulses=" << off_pulses
               << "; LCD stays off, snapshot return and AC/ON wake passed\n";
     check_firmware(m, image);
@@ -178,6 +276,8 @@ void graph35(const char* path, bool version210 = false) {
         verify_native_scalars(copy);
     }
     calculation(m, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
+    assign_marker(m, "7", "3");
+    auto normal_peer = session.fork();
     request_off(m);
     require(wait_standby(m, 10'000) && !m.lcd_display_enabled(), "Normal standby and LCD off");
     const auto normal_executed = m.cpu.cycles - m.cpu.idle;
@@ -198,7 +298,11 @@ void graph35(const char* path, bool version210 = false) {
     tap(m, "EXIT");
     screen(m, "Graph35 examination menu",
            "cd7795c5d353fc40de95f2fe389bec2f681c405dd0ce456594c645d022d6351f");
-    verify_exam_pulses(session, image);
+    verify_exam_pulses(session, image, normal_peer,
+                       version210
+                           ? "eb53b5ce9619a49c75dbefa7810c6b3cd808eba0398f1913892c7266d7801f3f"
+                           : "4c1b2d7066edd27385fc5aa2759a502ebbfb33b1fec78d74a36347a03d822948",
+                       version210 ? "D" : "C");
 }
 void graph75(const char* path) {
     const auto image =
@@ -256,6 +360,8 @@ void graph75(const char* path) {
         verify_native_scalars(copy);
     }
     calculation(virtual_board, "83d3e0aff4d7b5b619af59cca1dd587e9f6f4660a19c9f97cb822e6eb1223422");
+    assign_marker(virtual_board, "7", "3");
+    auto normal_peer = session.fork();
     request_off(virtual_board);
     require(wait_standby(virtual_board, 10'000), "Graph75 virtual board enters standby");
     exam_keys(virtual_board);
@@ -266,7 +372,8 @@ void graph75(const char* path) {
     tap(virtual_board, "EXIT");
     screen(virtual_board, "Graph75 examination menu",
            "cd7795c5d353fc40de95f2fe389bec2f681c405dd0ce456594c645d022d6351f");
-    verify_exam_pulses(session, personalized);
+    verify_exam_pulses(session, personalized, normal_peer,
+                       "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77", "E");
 }
 } // namespace
 int main(int argc, char** argv) {

@@ -27,9 +27,7 @@ class UiCatalogTests(unittest.TestCase):
             for pattern in patterns:
                 for match in pattern.findall(text):
                     sources.add("".join(json.loads(part) for part in re.findall(STRING, match)))
-        sources.update(
-            {"Navy", "Pink", "School Property", "White", "Silver", "Standard", "Mode Exam"}
-        )
+        sources.update({"Default", "Pink", "School Property", "White", "Mode Exam"})
         self.assertGreater(len(sources), 150)
         self.assertEqual({p.stem for p in (QT_DIR / "i18n").glob("*.json")}, LANGUAGES)
         for language in sorted(LANGUAGES):

@@ -55,3 +55,18 @@ rejection and AC/ON wake all pass with this fixture. The original erased
 archive is not silently personalized in production. This establishes the
 Graph 75+E peripheral path, not compatibility of every incomplete ROM dump.
 Physical ADC/LED timing and other models remain unqualified.
+
+## Native examination exit regression
+
+The same three firmware fixtures now complete examination exit through both
+existing virtual transports: a native USB Protocol 7 session and a two-machine
+three-pin connection executing the original LINK applications. No firmware flag,
+LED override, new host-side examination command or physical device is involved.
+The native test checks the original exit confirmation and normal menu, restores
+an original RUN-MAT variable from its pre-exam value of 73 (changed to 42 during
+examination), and samples the LED for five modeled seconds after exit. The
+three-pin regression also checks bidirectional traffic without dropped bytes,
+the normal peer's variable, and unchanged boot and OS regions on both endpoints.
+All six exit cases passed locally. The Graph 75+E test still uses the synthetic
+identity fixture described above. Physical-device behavior and additional
+firmware releases are not qualified by these tests.

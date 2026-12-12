@@ -442,77 +442,6 @@ QPainterPath entry_outline() {
     p.closeSubpath();
     return p;
 }
-// The white and raspberry 9750GII have a longer, more evenly tapered
-// lower front, with a distinct narrow wraparound trim. Keep the front
-// and back moulds independent from the navy and 7400-series cases.
-QPainterPath colored_entry_outline(bool front) {
-    QPainterPath p;
-    if (front) {
-        p.moveTo(38, 10);
-        p.cubicTo(88, 5, 232, 5, 282, 10);
-        p.cubicTo(302, 12, 305, 32, 309, 70);
-        p.cubicTo(313, 123, 307, 181, 300, 225);
-        p.cubicTo(295, 260, 293, 327, 293, 403);
-        p.cubicTo(293, 486, 296, 580, 288, 625);
-        p.cubicTo(285, 646, 268, 651, 251, 654);
-        p.quadTo(160, 659, 69, 654);
-        p.cubicTo(52, 651, 35, 646, 32, 625);
-        p.cubicTo(24, 580, 27, 486, 27, 403);
-        p.cubicTo(27, 327, 25, 260, 20, 225);
-        p.cubicTo(13, 181, 7, 123, 11, 70);
-        p.cubicTo(15, 32, 18, 12, 38, 10);
-    } else {
-        p.moveTo(36, 4);
-        p.cubicTo(88, 0, 232, 0, 284, 4);
-        p.cubicTo(309, 6, 314, 29, 317, 68);
-        p.cubicTo(321, 124, 315, 185, 308, 225);
-        p.cubicTo(302, 260, 300, 327, 300, 403);
-        p.cubicTo(300, 486, 303, 580, 295, 628);
-        p.cubicTo(290, 650, 273, 658, 253, 659);
-        p.quadTo(160, 662, 67, 659);
-        p.cubicTo(47, 658, 30, 650, 25, 628);
-        p.cubicTo(17, 580, 20, 486, 20, 403);
-        p.cubicTo(20, 327, 18, 260, 12, 225);
-        p.cubicTo(5, 185, -1, 124, 3, 68);
-        p.cubicTo(6, 29, 11, 6, 36, 4);
-    }
-    p.closeSubpath();
-    return p;
-}
-QPainterPath navy_outline(bool front) {
-    QPainterPath p;
-    if (front) {
-        p.moveTo(43, 9);
-        p.cubicTo(94, 6, 226, 6, 277, 9);
-        p.cubicTo(292, 10, 300, 20, 302, 39);
-        p.cubicTo(309, 84, 307, 158, 302, 201);
-        p.cubicTo(296, 235, 295, 268, 297, 320);
-        p.cubicTo(298, 406, 309, 525, 305, 588);
-        p.cubicTo(303, 630, 291, 644, 266, 648);
-        p.cubicTo(205, 654, 115, 654, 54, 648);
-        p.cubicTo(29, 644, 17, 630, 15, 588);
-        p.cubicTo(11, 525, 22, 406, 23, 320);
-        p.cubicTo(25, 268, 24, 235, 18, 201);
-        p.cubicTo(13, 158, 11, 84, 18, 39);
-        p.cubicTo(20, 20, 28, 10, 43, 9);
-    } else {
-        p.moveTo(41, 3);
-        p.cubicTo(94, 0, 226, 0, 279, 3);
-        p.cubicTo(298, 4, 306, 17, 311, 39);
-        p.cubicTo(319, 84, 315, 158, 310, 201);
-        p.cubicTo(304, 235, 303, 268, 305, 320);
-        p.cubicTo(306, 406, 320, 525, 315, 588);
-        p.cubicTo(313, 634, 299, 654, 270, 658);
-        p.cubicTo(205, 662, 115, 662, 50, 658);
-        p.cubicTo(21, 654, 7, 634, 5, 588);
-        p.cubicTo(0, 525, 14, 406, 15, 320);
-        p.cubicTo(17, 268, 16, 235, 10, 201);
-        p.cubicTo(5, 158, 1, 84, 9, 39);
-        p.cubicTo(14, 17, 22, 4, 41, 3);
-    }
-    p.closeSubpath();
-    return p;
-}
 QPainterPath entry_face() {
     // The thin wraparound rail is a real separate piece. It follows the
     // edge, becoming a little wider around the bottom radius.
@@ -533,21 +462,7 @@ QPainterPath entry_face() {
     p.closeSubpath();
     return p;
 }
-QPainterPath entry_display_cap(bool navy) {
-    if (navy) {
-        QPainterPath cap;
-        cap.moveTo(44, 13);
-        cap.cubicTo(94, 9, 226, 9, 276, 13);
-        cap.cubicTo(294, 15, 299, 28, 302, 47);
-        cap.cubicTo(308, 92, 307, 154, 299, 185);
-        cap.quadTo(294, 205, 279, 208);
-        cap.cubicTo(226, 218, 94, 218, 41, 208);
-        cap.quadTo(26, 205, 21, 185);
-        cap.cubicTo(13, 154, 12, 92, 18, 47);
-        cap.cubicTo(21, 28, 26, 15, 44, 13);
-        cap.closeSubpath();
-        return cap;
-    }
+QPainterPath entry_display_cap() {
     // Raised, same-colour display cover, with the characteristic seam
     // below USB POWER GRAPHIC. No GII inset runs through the keypad.
     QPainterPath p;
@@ -724,12 +639,8 @@ void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& fram
     p.drawLine(lcd.bottomLeft() + QPointF(-2, 4), lcd.bottomRight() + QPointF(2, 4));
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
-    const auto outline = s.entry_navy    ? navy_outline(false)
-                         : s.entry_color ? colored_entry_outline(false)
-                                         : entry_outline();
-    auto face = s.entry_navy    ? navy_outline(true)
-                : s.entry_color ? colored_entry_outline(true)
-                                : entry_face();
+    const auto outline = entry_outline();
+    auto face = entry_face();
     if (s.model == QStringLiteral("GRAPH 35+E")) {
         // The white French shell has a continuous, narrow teal surround
         // and a shallower lower moulding than the dark 9750 shell.
@@ -761,7 +672,7 @@ void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
     face_light.setColorAt(1, QColor(0, 0, 0, 33));
     p.fillRect(QRectF(0, 229, 320, 433), face_light);
     p.restore();
-    paint_satin(p, entry_display_cap(s.entry_navy), s.hood, s.hood.darker(135));
+    paint_satin(p, entry_display_cap(), s.hood, s.hood.darker(135));
     const auto glass = QRectF(s.display_bounds);
     draw_upright_glass(p, s, glass.adjusted(-10, -12, 10, 11), false);
     const auto ink = case_print(s.hood);
@@ -771,8 +682,7 @@ void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
         text_at(p, QRectF(164, 43, 110, 9), s.display_marking, ink, 8,
                 Qt::AlignRight | Qt::AlignVCenter, true);
     else
-        text_at(p, QRectF(55, s.entry_navy ? 193 : 210, 210, 16), s.display_marking, ink, 11,
-                Qt::AlignCenter, true);
+        text_at(p, QRectF(55, 210, 210, 16), s.display_marking, ink, 11, Qt::AlignCenter, true);
     // Side grip ridges are the visible edge of the rear cover. Render as
     // short, low-contrast strokes in the rail, not an extra side panel.
     p.setPen(QPen(s.side_rail.darker(124), 0.65));

@@ -84,7 +84,7 @@ They share a renderer only where the physical case family is shared:
 | Case family | Examples | Geometry |
 | --- | --- | --- |
 | GII | fx-9860GII, AU PLUS, Graph 75/95 | Existing 320 × 656 vector body and dark inset |
-| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, model-specific 220 × 119, 232 × 132 or 236 × 122 glass |
+| Entry | fx-7400GII, fx-9750GII, Graph 25/35 | 320 × 662 independently traced case, near-parallel lower rails, thin perimeter trim, model-specific 220 × 119, 232 × 132 glass |
 | First-generation 9860 | fx-9860G/AU/SD, Graph 85/85SD | 326 × 656 nearly rectangular silver display cap, stepped base junction and curved bottom bumper, 262 × 147 glass |
 | Slim | fx-9860G Slim | 400 × 542 open clamshell, separate lid, hinge, low-profile keypad and four-way control |
 
@@ -170,26 +170,16 @@ Additional frontal reference photographs (not included in the distribution):
 
 ### Independent finish and brand refinement
 
-The navy 9750GII front now has a shorter display cap, a wider rounded heel,
-a separate outer rail and a higher, curved soft-key bank. The 7400GII and
-Graph 25 family have a narrower glass surround. The original 9860G has
-a dark purple-blue base; the AU and SD use their own charcoal and light
-gray finishes. The existing GII and Slim geometry is retained. The rendered
-Emu98 wordmark has been removed from all built-in faceplate paths (including
-the legacy vector fallback); printed model and functional legends remain.
-
-### Pink and white fx-9750GII
-
-Both SH3 and SH4A appearances use the independently traced, narrow-trim
-colour-variant fascia with a 234 × 137 glass pocket and compact upper keypad.
-The raspberry model has ivory function and numeric caps, gray scientific
-keys, dark blue-purple MENU/DEL/AC/ON/EXE caps, and a white rocker. The
-white model has a pale face, purple side rail, gray F keys and rocker, black
-scientific and numeric caps, orange ALPHA and a purple EXE. The geometry
-and finish are estimates from frontal product photographs, not measured CAD.
-Reference photographs (not distributed): [paired pink and white front views](https://m.kkamandol.co.kr/product/%EC%B9%B4%EC%8B%9C%EC%98%A4-%EA%B3%B5%ED%95%99%EC%9A%A9-%EA%B7%B8%EB%9E%98%ED%94%84-%EA%B3%84%EC%82%B0%EA%B8%B0-fx-9750gii/19650/),
-[white front](https://www.manualslib.com/manual/221260/Casio-Fx-9750gii.html), and
-[pink front](https://www.popularmechanics.com/technology/g37453128/best-calculators/).
+All four fx-9750GII finishes (Default, Pink, White and School Property)
+share the 232 × 132 display pocket, curved soft-key bank and physical
+keypad geometry used by the earlier pink, white and yellow-rail artwork.
+The default retains its dark body and light rail; the colour variants
+retain their original finishes and School Property marking. The model
+and generation hierarchy, stable appearance identifiers and saved
+preferences are unchanged. The artwork remains an approximation of
+frontal references, not measured CAD. The 7400GII and Graph 25 family
+retain their narrower glass surround. The original 9860G, AU, SD, GII and
+Slim appearances retain their own geometry and finish.
 
 ### Exam indicator
 

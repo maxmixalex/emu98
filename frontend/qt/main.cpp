@@ -143,7 +143,7 @@ void skin_test(CalculatorWindow& window) {
     // Keep the three reference front views as separate layouts, and never
     // silently turn them into a transformed copy of the GII LCD rectangle.
     require(entry.canvas == QSize(320, 662) && classic.canvas == QSize(326, 656) &&
-                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(42, 61, 236, 122) &&
+                slim.canvas == QSize(400, 542) && entry.display_bounds == QRect(44, 65, 232, 132) &&
                 classic.display_bounds == QRect(32, 66, 262, 147) &&
                 slim.display_bounds == QRect(70, 52, 264, 140) &&
                 key_for(entry, "F1").bounds.height() > key_for(entry, "F1").bounds.width() &&
@@ -154,10 +154,8 @@ void skin_test(CalculatorWindow& window) {
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
     const auto graph_exam = load_skin(QStringLiteral("builtin:variant/graph35e-exam"));
-    require(basic.display_bounds == QRect(50, 72, 220, 119) && entry.entry_navy &&
-                !basic.entry_navy && !school.entry_navy &&
+    require(basic.display_bounds == QRect(50, 72, 220, 119) &&
                 key_for(entry, "F1").bounds.top() < key_for(entry, "F3").bounds.top() &&
-                key_for(entry, "F1").bounds.top() < key_for(basic, "F1").bounds.top() &&
                 key_for(basic, "OPTN").shift_legend.isEmpty() &&
                 key_for(basic, "2").shift_legend.isEmpty() &&
                 school.bottom_marking == QStringLiteral("SCHOOL PROPERTY") &&
@@ -171,18 +169,27 @@ void skin_test(CalculatorWindow& window) {
             load_skin(QStringLiteral("builtin:variant/9750-pink-") + QString::fromLatin1(suffix));
         const auto white =
             load_skin(QStringLiteral("builtin:variant/9750-white-") + QString::fromLatin1(suffix));
-        require(pink.entry_color && white.entry_color && !pink.entry_navy && !white.entry_navy &&
-                    pink.display_bounds == QRect(43, 62, 234, 137) &&
-                    white.display_bounds == pink.display_bounds &&
-                    pink.side_rail != white.side_rail && pink.shell != white.shell &&
-                    key_for(pink, "F1").fill.lightness() > 200 &&
-                    key_for(pink, "F1").ink.lightness() < 100 &&
-                    key_for(pink, "7").fill.lightness() > 200 &&
-                    key_for(white, "7").fill.lightness() < 100 &&
-                    key_for(white, "F1").fill.lightness() < 180 &&
-                    key_for(pink, "ALPHA").fill != key_for(white, "ALPHA").fill &&
-                    key_for(pink, "F1").bounds != key_for(entry, "F1").bounds,
-                "Reference pink and white 9750GII geometry and keycap finishes");
+        const auto normal =
+            load_skin(QStringLiteral("builtin:variant/9750-") + QString::fromLatin1(suffix));
+        const auto yellow =
+            load_skin(QStringLiteral("builtin:variant/9750-school-") + QString::fromLatin1(suffix));
+        for (const auto* variant : {&pink, &white, &yellow}) {
+            require(variant->canvas == normal.canvas &&
+                        variant->display_bounds == normal.display_bounds &&
+                        variant->replay_bounds == normal.replay_bounds &&
+                        variant->keypad_top == normal.keypad_top &&
+                        variant->side_rail != normal.side_rail && variant->shell != normal.shell,
+                    "9750GII variants share the reference fascia and retain distinct finishes");
+            for (const auto& group : normal.groups)
+                for (const auto& key : group.keys)
+                    require(key_for(*variant, key.key.toLatin1().constData()).bounds == key.bounds,
+                            "9750GII variants share the physical keypad geometry");
+        }
+        require(pink.shell != white.shell && yellow.side_rail != white.side_rail &&
+                    yellow.bottom_marking == QStringLiteral("SCHOOL PROPERTY") &&
+                    key_for(pink, "F1").fill != key_for(white, "F1").fill &&
+                    key_for(pink, "ALPHA").fill != key_for(white, "ALPHA").fill,
+                "Reference finishes remain distinct");
     }
     auto* skin_menu = window.findChild<QMenu*>(QStringLiteral("skin-menu"));
     require(skin_menu, "Skin menu");
@@ -206,6 +213,15 @@ void skin_test(CalculatorWindow& window) {
         }
         for (const auto* item : entry_menu->actions())
             require(item->isCheckable() && item->data().isValid(), "Selectable nested variant");
+        const auto default_path = generation == CpuArchitecture::sh3
+                                      ? QStringLiteral("builtin:variant/9750-sh3")
+                                      : QStringLiteral("builtin:variant/9750-sh4");
+        require(std::ranges::any_of(entry_menu->actions(),
+                                    [&](const QAction* item) {
+                                        return item->data().toString() == default_path &&
+                                               item->text() == ui("Default");
+                                    }),
+                "Default finish label");
     }
     const auto skin_captures = qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY");
     int skin_index = 0;

@@ -65,7 +65,8 @@ negotiation. The compatibility backend ignores the unrecognized command in
 its idle state. The strict backend deliberately rejects it. No NOR command
 validation was relaxed. The driver setup discrepancy remains under
 investigation. Graph E native ON/OFF LED regressions were also rerun; they
-are not evidence of examination-mode exit support.
+were not evidence of examination-mode exit support at that checkpoint. See
+`exam-off-timer-investigation.md` for subsequent native exit qualification.
 
 ### Strict NOR SD driver initialization trace
 
@@ -83,3 +84,15 @@ not the sector-addressing protocol or a valid NOR command. Why the table
 initialization is missing is not yet established. Do not initialize the
 pointer by hand, relax flash command validation, or claim strict-mode SDHC
 support on the basis of compatibility-mode success.
+
+Follow-up differential tracing reproduced the same strict-mode write on the
+owned 2.02 and 2.05 full images with both a 16 MiB SDSC and a 4 GiB SDHC card.
+In each case the driver attempts to store its sector count at flash offset
+`0xc` after fifteen SD commands, before the first sector read. The values
+are `0x8000` and `0x800000`, respectively. The 2.02 store is at `0x8020825a`;
+the 2.05 store is at `0x802096f2`. Thus this discrepancy is not specific to
+SDHC addressing. The 2.05 table initialization routine near `0x8020c6fe`
+was not reached during the traced boot and SD selection. That observation
+alone does not establish why it is absent. Strict NOR still rejects the
+unexpected write; neither a guest pointer fix nor a validation exception
+has been introduced.

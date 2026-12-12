@@ -62,11 +62,6 @@ struct SkinDefinition {
     QString bottom_marking;
     bool exam = false;
     bool exam_top = false;
-    // The earlier navy entry fascia has a separate reference silhouette
-    // and shorter upper display pocket; this is a cosmetic selection only.
-    bool entry_navy = false;
-    // Pink and white 9750GII use their own frontal-reference geometry.
-    bool entry_color = false;
     QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
