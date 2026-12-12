@@ -211,6 +211,9 @@ u32 SdController::read(u32 off, unsigned n) {
             read_media(fifo_offset_ + pos_, data);
         const u16 value = u16(u16(data[0]) << 8 | data[1]);
         pos_ += 2;
+        // Count media sectors actually delivered, not commands that may be stopped.
+        if (source_ == TransferSource::media && pos_ % 512 == 0)
+            ++sectors_read_;
         if (pos_ == fifo_size_) {
             clear_transfer();
             info1_ |= 4;
@@ -417,8 +420,6 @@ void SdController::command(u16 word) {
         fifo_offset_ = offset;
         fifo_size_ = count * 512;
         block_size_ = 512;
-        if (!writing)
-            sectors_read_ += count;
         info2_ |= writing ? 0x200 : 0x100;
         response_short(0x900);
         break;

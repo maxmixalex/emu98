@@ -302,6 +302,7 @@ void peripherals() {
     for (unsigned i = 0; i < 530; i += 2)
         require(sd_read(live, 0x30) == (u32(sd_image[512 + i]) << 8 | sd_image[513 + i]),
                 "Initial multiblock read");
+    require(live.sd()->sectors_read() == 1, "Partial read counts only complete sectors");
     const auto usb_write = [](Machine& machine, u32 offset, u16 value) {
         machine.write(UsbController::base + offset, 2, value);
     };
@@ -330,6 +331,8 @@ void peripherals() {
     }
     require((sd_read(live, 0x1c) & 4) && !(sd_read(live, 0x1e) & 0x100),
             "Read completion after restore");
+    require(live.sd()->sectors_read() == 3 && fork.machine().sd()->sectors_read() == 3,
+            "Completed media sector counts survive snapshot continuation");
     usb_write(live, 0x2e, 0x8000);
     usb_write(fork.machine(), 0x2e, 0x8000);
     require(session.save_snapshot() == fork.save_snapshot(), "USB/SD continuation equality");

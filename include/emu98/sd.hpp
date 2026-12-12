@@ -61,6 +61,7 @@ class SdController {
     void read_media(std::uint64_t offset, std::span<std::uint8_t> out) const;
     // Host-side filesystem edits on an idle, writable controller.
     void apply_media_changes(const SdSectorChanges& changes);
+    // Complete media sectors delivered through the FIFO (not SCR or requests).
     std::uint64_t sectors_read() const {
         return sectors_read_;
     }

@@ -188,3 +188,48 @@ menu after first-start initialization and leaving the diagnostic screen.
 That configuration exposed no SD menu and issued no SD commands. It is not
 a positive SDHC fixture. The previous reconstructed 2.09 test sample and
 this stock archive must not be conflated. Strict NOR remains unchanged.
+
+### Controlled driver-initialization experiment (02.02 and 02.05)
+
+The 02.05 selection routine copies the table entry at `0xfd801db4` into
+`0xfd801d80`, the driver context pointer. The original initializer at
+`0x8020c6fe` populates that entry with `0xfd801da4`. The equivalent 02.02
+initializer is at `0x8020b266`. A static scan of five boot/OS images (02.02,
+02.05 full and stock, and two 02.09 archives) found corresponding routines
+but no direct branch or absolute literal reference to their entry addresses.
+This does not rule out indirect calls or alternative initialization paths.
+
+In a disposable research instance, at entry to the native SD power-on
+routine (`0x8020a45c` on 02.05, `0x80208fc4` on 02.02), the probe executes
+that ROM's unmodified initializer, returns to the interrupted entry, and
+restores the caller's register state before resuming. No RAM pointer is
+patched and no ROM or NOR command validation is changed. Invoking the
+initializer after power-on instead is insufficient: it also invokes a
+power-off path, preventing the subsequent transfer. This is an intervention
+in an isolated experiment, not an automatic firmware-specific boot hook.
+
+Both full ROMs, using either 16 MiB SDSC or 4 GiB SDHC, populated the table
+and context with `0xfd801da4` and wrote the correct capacity (`0x8000` or
+`0x800000` sectors) at `0xfd801db0`. The four cases delivered 58 or 2590
+complete media sectors during native selection without strict NOR rejection.
+For each full ROM, a separate 4 GiB experiment then copied an 8193-byte
+file into internal storage, verified the file after a cold boot using the
+independent storage export path, and copied it back to a fresh SD card in
+a separate strict-NOR instance. Independent SD file streaming verified
+all bytes, with 22 complete sectors written and no rejected NOR commands.
+The read-only source media and boot/OS regions were unchanged. Each strict
+instance used the explicit initializer intervention; the cold export used
+compatibility NOR. These observations establish that the missing driver
+context is causal for the failing path and that the existing SD/NOR
+models can execute this transfer when the context is initialized. They do
+not establish why normal startup omits the initializer or prove the
+physical board's behavior. In particular, this is not qualification of
+normal strict-NOR SD selection, the operand cache, or a firmware-specific
+workaround for release. The normal strict-mode rejection remains enabled.
+
+The SD read counter now counts complete 512-byte media sectors delivered
+through the FIFO rather than sectors requested by a command. Interrupted
+single- and multiple-block reads count only completed sectors; SCR reads
+are excluded. Snapshot layout is unchanged, and continuation of a partial
+read preserves the counter. Previously recorded totals in older snapshots
+retain their historical request-count semantics.

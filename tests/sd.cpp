@@ -141,6 +141,20 @@ int main() {
         for (unsigned i = 0; i < 1024; i += 2)
             check(r(0x30) == (u32(u8(i * 17 + 3)) << 8 | u8((i + 1) * 17 + 3)), "multiple sectors");
         check(m.sd()->sectors_read() == 3, "read counts");
+        w(0, 17);
+        check(m.sd()->sectors_read() == 3, "Queued read is not a completed sector");
+        (void)r(0x30);
+        w(0, 12);
+        check(!m.sd()->busy() && m.sd()->sectors_read() == 3,
+              "Stop does not count a partially read sector");
+        w(0xa, 2);
+        w(0, 18);
+        for (unsigned i = 0; i < 257; ++i)
+            (void)r(0x30);
+        check(m.sd()->sectors_read() == 4, "Only the completed sector is counted");
+        w(0, 12);
+        check(!m.sd()->busy() && m.sd()->sectors_read() == 4,
+              "Multiblock stop preserves the completed-sector count");
         w(0, 24);
         check(r(0x1e) & 8, "write rejection");
         fails([&] { w(0x30, 0); });
