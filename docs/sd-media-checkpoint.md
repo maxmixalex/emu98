@@ -109,3 +109,30 @@ that point. The timed backend is therefore not the source of a divergence
 in this execution prefix. The missing context initialization (or the native
 software's treatment of the write) remains unqualified on physical hardware.
 The strict fault remains enabled; do not add a firmware-specific exception.
+
+## SH4A high-LBA qualification and cache diagnostics
+
+The owned 2.05 full ROM completed native SD-to-internal-storage transfers
+from sparse 8, 16 and 32 GiB FAT32 cards. The 8193-byte file was placed in the
+last usable clusters (starting at LBA 16777190, 33554400 and 67108832,
+respectively), above the 32-bit byte-offset limit. The original MEMORY app
+read the file; a separate cold boot exported the internal copy byte for byte.
+The source media identity, input ROM and guest boot/OS region were unchanged.
+These are native reads from read-only cards in compatibility NOR mode, not
+native high-LBA write or physical-controller qualification. Configure
+`EMU98_TEST_SH4A_HIGH_LBA_ROM` with a suitable full owned SD-capable SH4A ROM
+for the three opt-in regressions. No proprietary fixtures are distributed.
+
+SD command history now retains the most recent 1024 commands instead of the
+first 1024. Long FAT scans no longer hide the actual file reads. The existing
+snapshot sequence encoding is unchanged; order and boundedness are tested.
+
+At the strict-mode fault the original SH4A firmware has MMU translation off,
+CCR.OCE set, CCR.WT clear and CCR.CB set. P0 therefore uses copy-back policy.
+The emulator has no operand-cache data model, so a store that real hardware
+can initially retain in a cache line is forwarded directly to the NOR bus.
+Correct the ICI/OCI invalidate-command bits to read back as zero and report
+copy-back context on a rejected untranslated copy-back store. This is register
+semantics and diagnostics only, not operand-cache emulation. The rejection
+is still enforced and the guest flash remains unchanged. The missing
+context initialization and eventual write-back behavior remain open.

@@ -1,0 +1,151 @@
+// Opt-in test using an owned SD-capable SH4A full ROM in compatibility NOR mode.
+#include "emu98/session.hpp"
+#include "emu98/sd_catalog.hpp"
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+using namespace emu98;
+namespace {
+constexpr auto name = "E98HIGH.G1L";
+void check(bool ok, const char* message) {
+    if (!ok)
+        throw Fault(message);
+}
+u32 le(std::span<const u8> bytes, unsigned pos, unsigned n) {
+    u32 value = 0;
+    for (unsigned i = 0; i < n; ++i)
+        value |= u32(bytes[pos + i]) << (8 * i);
+    return value;
+}
+void put(std::span<u8> bytes, unsigned pos, unsigned n, u32 value) {
+    for (unsigned i = 0; i < n; ++i)
+        bytes[pos + i] = u8(value >> (8 * i));
+}
+bool test_entry(const UsbEntry& entry) {
+    auto upper = entry.name;
+    for (auto& c : upper)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    return entry.directory.empty() && upper == name;
+}
+std::vector<u8> read_rom(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    check(bool(in), "Cannot read owned ROM");
+    std::vector<u8> rom((std::istreambuf_iterator<char>(in)), {});
+    check(rom.size() == gii_sh4a.flash_bytes, "Expected full SH4A ROM");
+    return rom;
+}
+void test(const std::vector<u8>& rom, unsigned gib) {
+    auto image = SparseSdImage::formatted(u64(gib) * 1024 * 1024 * 1024);
+    std::array<u8, 512> buf{};
+    image.read(0, buf);
+    const auto start = le(buf, 454, 4), sectors = le(buf, 458, 4);
+    image.read(u64(start) * 512, buf);
+    const u32 cluster = buf[13], reserved = le(buf, 14, 2), fat_size = le(buf, 36, 4);
+    check(le(buf, 44, 4) == 2 && buf[16] == 2, "FAT32 geometry");
+    const u32 data = start + reserved + 2 * fat_size;
+    const u32 count = (sectors - reserved - 2 * fat_size) / cluster;
+    std::vector<u8> payload(8193);
+    for (std::size_t i = 0; i < payload.size(); ++i)
+        payload[i] = u8((i * 53 + 17) % 256);
+    const u32 clusters = u32((payload.size() + cluster * 512 - 1) / (cluster * 512));
+    const u32 first = count + 2 - clusters;
+    const u64 lba = u64(data) + u64(first - 2) * cluster;
+    check(lba + u64(clusters) * cluster <= image.size() / 512 && lba * 512 > 0xffffffffu,
+          "Fixture file must start above 4 GiB");
+    for (unsigned i = 0; i < clusters; ++i) {
+        std::array<u8, 4> entry{};
+        put(entry, 0, 4, i + 1 == clusters ? 0x0fffffffu : first + i + 1);
+        for (unsigned n = 0; n < 2; ++n)
+            check(
+                image.write(u64(start + reserved + n * fat_size) * 512 + u64(first + i) * 4, entry),
+                "FAT entry write");
+    }
+    for (const auto sector : {start + 1, start + 7}) {
+        image.read(u64(sector) * 512, buf);
+        put(buf, 488, 4, count - 1 - clusters);
+        check(image.write(u64(sector) * 512, buf), "FSInfo update");
+    }
+    std::array<u8, 32> entry{};
+    std::copy_n("E98HIGH G1L", 11, entry.begin());
+    entry[11] = 0x20;
+    put(entry, 20, 2, first >> 16);
+    put(entry, 26, 2, first & 0xffff);
+    put(entry, 28, 4, u32(payload.size()));
+    check(image.write(u64(data) * 512, entry), "Directory write");
+    for (std::size_t i = 0; i < payload.size(); i += 512) {
+        const auto n = std::min(std::size_t(512), payload.size() - i);
+        check(image.write(lba * 512 + i, std::span(payload).subspan(i, n)), "Payload write");
+    }
+    SdController independent(image, false);
+    const auto catalog = read_sd_catalog(independent);
+    check(catalog.size() == 1 && catalog[0].name == u"E98HIGH.G1L" &&
+              catalog[0].first_cluster == first,
+          "Fixture catalog");
+    std::vector<u8> checkbuf;
+    const std::array<std::u16string, 1> path{u"E98HIGH.G1L"};
+    stream_sd_file(independent, path, u32(payload.size()), [&](std::span<const u8> bytes) {
+        checkbuf.insert(checkbuf.end(), bytes.begin(), bytes.end());
+    });
+    check(checkbuf == payload, "Fixture contents");
+    const auto digest = image.digest();
+    Session session(Machine::open_image(rom));
+    session.run(30'000'000);
+    check(!std::ranges::any_of(session.storage_catalog().entries, test_entry),
+          "Test filename already exists on input ROM");
+    // Attach before boot, so the native driver sees the initial media state.
+    session = Session(Machine::open_image(rom));
+    session.configure_sparse_sd(std::move(image), false);
+    session.run(30'000'000);
+    auto& m = session.machine();
+    const auto tap = [&](const char* key, u64 wait = 8'000'000) {
+        m.key(key);
+        session.run(wait);
+    };
+    tap("MENU");
+    tap("F", 12'000'000);
+    tap("F3", 1'000'000'000);
+    tap("F1");
+    tap("F2");
+    tap("2", 30'000'000);
+    tap("EXE", 30'000'000);
+    session.run(20'000'000);
+    check(m.cpu.illegal == 0 && m.cpu.exceptions == 0, "Native execution fault");
+    check(m.sd()->media_digest() == digest && !m.sd()->modified() && m.sd()->sectors_written() == 0,
+          "Read-only source changed");
+    const bool read_high =
+        std::ranges::any_of(m.sd()->trace(), [&](const SdController::Command& c) {
+            const auto command = c.word & 63;
+            return !c.app && (command == 17 || command == 18) && c.arg >= lba &&
+                   c.arg < lba + (payload.size() + 511) / 512;
+        });
+    check(read_high, "Recent trace did not record high-LBA reads");
+    check(std::ranges::equal(m.flash_image().first(0x250000), std::span(rom).first(0x250000)),
+          "Firmware changed");
+    Session cold(Machine::open_image(m.flash_image()));
+    cold.run(30'000'000);
+    const auto entries = cold.storage_catalog().entries;
+    const auto it = std::ranges::find_if(entries, test_entry);
+    check(it != entries.end() && cold.export_storage(it->name) == payload,
+          "Cold native high-LBA readback mismatch");
+    std::cout << "PASS " << gib << " GiB; high file LBA=" << lba
+              << ", SD sectors read=" << m.sd()->sectors_read()
+              << "; cold readback byte-identical\n";
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        check(argc == 3, "Pass owned SH4A ROM and capacity in GiB");
+        const auto rom = read_rom(argv[1]);
+        const auto gib = std::stoul(argv[2]);
+        check(gib == 8 || gib == 16 || gib == 32, "Expected 8, 16 or 32 GiB");
+        test(rom, unsigned(gib));
+        check(read_rom(argv[1]) == rom, "Input ROM changed");
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

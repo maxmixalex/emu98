@@ -318,8 +318,9 @@ void SdController::command(u16 word) {
     unsigned cmd = word & 63;
     bool app = app_;
     app_ = false;
-    if (trace_.size() < 1024)
-        trace_.push_back({word, arg, app});
+    if (trace_.size() == 1024)
+        trace_.pop_front();
+    trace_.push_back({word, arg, app});
     response_.fill(0);
     info1_ &= ~5u;
     info2_ &= ~0x37fu;

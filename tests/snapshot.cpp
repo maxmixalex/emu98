@@ -288,7 +288,11 @@ void peripherals() {
     require(session.save_snapshot() == scr.save_snapshot(), "SCR completion identity");
     session.load_snapshot(app_pending);
     auto& live = session.machine();
-    sd_write(live, 0, 13);
+    for (u32 i = 0; i < 1100; ++i) {
+        sd_write(live, 4, u16(i));
+        sd_write(live, 6, 0);
+        sd_write(live, 0, 13);
+    }
     sd_write(live, 4, 512);
     sd_write(live, 6, 0);
     sd_write(live, 0xa, 3);
@@ -314,8 +318,11 @@ void peripherals() {
     require(session.save_snapshot() == saved, "Peripheral serialization is observational");
     auto fork = session.fork();
     require(fork.save_snapshot() == saved && fork.machine().usb()->attached() &&
-                fork.machine().sd()->trace().size() == live.sd()->trace().size(),
-            "Attached controllers, command trace and partial FIFO round trip");
+                live.sd()->trace().size() == 1024 && fork.machine().sd()->trace().size() == 1024 &&
+                live.sd()->trace().front().arg == 77 &&
+                fork.machine().sd()->trace().front().arg == 77 &&
+                fork.machine().sd()->trace().back().arg == 512,
+            "Attached controllers, wrapped command trace and partial FIFO round trip");
     for (unsigned i = 530; i < 1536; i += 2) {
         const auto expected = u32(sd_image[512 + i]) << 8 | sd_image[513 + i];
         require(sd_read(live, 0x30) == expected && sd_read(fork.machine(), 0x30) == expected,

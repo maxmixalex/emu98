@@ -226,7 +226,21 @@ void Machine::write(u32 a, unsigned n, u32 v) {
     }
     const auto p = MemoryBus::physical(a);
     if (p < 0x08000000) {
-        flash_write(p, n, v);
+        try {
+            flash_write(p, n, v);
+        } catch (const Fault& fault) {
+            // Without an operand-cache model a cacheable store goes directly to NOR.
+            // Report this limitation, but never turn a rejected write into a success.
+            const auto ccr = reg(0xff00001c);
+            const bool copy_back = (a < 0x80000000 || (a >= 0xc0000000 && a < 0xe0000000))
+                                       ? !(ccr & 2u)
+                                       : a < 0xa0000000 && (ccr & 4u);
+            if (profile.architecture == CpuArchitecture::sh4a && !mmu_.enabled() && (ccr & 1u) &&
+                copy_back)
+                throw Fault(std::string(fault.what()) + "; SH4A copy-back store at " + hex(a) +
+                            " (CCR=" + hex(ccr & ~0x808u) + "; operand cache not modeled)");
+            throw;
+        }
         return;
     }
     throw Fault("unmapped memory write: " + hex(a));
@@ -630,6 +644,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (b == 0xfe008000 && (o & 15) == 12)
         return reg(a, 2);
     if (b == 0xff000000) {
+        if (o == 0x1c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
+            return reg(a) & ~0x808u;
         if (o == 0x24)
             return reg(a, 0x0a02);
         if (o == 0x30)
@@ -880,6 +896,9 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     }
     if (a == 0xff000010)
         v = mmu_.write_control(v);
+    // ICI and OCI are invalidate commands, not latched cache enable bits.
+    if (a == 0xff00001c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
+        v &= ~0x808u;
     if (a >= 0xf6000000 && a < 0xf8000000) {
         mmu_.write_array(a, v, reg(0xff000010));
         return;

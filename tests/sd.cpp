@@ -148,6 +148,14 @@ int main() {
         w(6, 0xffff);
         w(0, 17);
         check(r(0x1e) & 8, "out of range rejected");
+        for (u32 i = 0; i < 1100; ++i) {
+            w(4, u16(i));
+            w(6, 0);
+            w(0, 13);
+        }
+        check(m.sd()->trace().size() == 1024 && m.sd()->trace().front().arg == 76 &&
+                  m.sd()->trace().back().arg == 1099,
+              "Recent SD history retains final commands after long transfers");
         auto fresh = m.cold_restart();
         check(fresh->sd()->image()[0] == 3 && fresh->sd()->sectors_read() == 0 &&
                   fresh->sd()->trace().empty(),

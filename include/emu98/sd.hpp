@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <span>
+#include <deque>
 #include <vector>
 #include <optional>
 #include <stdexcept>
@@ -79,7 +80,8 @@ class SdController {
         flush_media();
         modified_ = false;
     }
-    const std::vector<Command>& trace() const {
+    // Bounded recent command history, in chronological order.
+    const std::deque<Command>& trace() const {
         return trace_;
     }
 
@@ -106,7 +108,7 @@ class SdController {
     std::uint64_t sectors_read_ = 0, sectors_written_ = 0;
     bool writable_ = false, modified_ = false;
     std::array<std::uint8_t, 512> write_block_{};
-    std::vector<Command> trace_;
+    std::deque<Command> trace_;
     void command(std::uint16_t);
     void response_short(std::uint32_t);
     void response_long(const std::array<std::uint8_t, 16>&);
