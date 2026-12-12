@@ -118,8 +118,20 @@ last usable clusters (starting at LBA 16777190, 33554400 and 67108832,
 respectively), above the 32-bit byte-offset limit. The original MEMORY app
 read the file; a separate cold boot exported the internal copy byte for byte.
 The source media identity, input ROM and guest boot/OS region were unchanged.
-These are native reads from read-only cards in compatibility NOR mode, not
-native high-LBA write or physical-controller qualification. Configure
+The complementary native internal-storage-to-SD transfer now uses a fresh
+writable sparse FAT32 card with all lower data clusters marked bad in both
+FATs. The last 32 usable clusters are left free, so allocation cannot fall
+back below the 32-bit byte-address limit. The original MEMORY application
+writes the 8193-byte file at LBAs 16776958, 33553920 and 67107840 respectively.
+Each case independently verifies the file bytes, the matching FAT copies,
+the allocation chain, selected reserved entries and the observed native
+CMD24/CMD25 high-LBA write. Firmware and input ROM stay unchanged. The native
+allocator scans the FAT rather than immediately honoring the next-free hint;
+the regression waits for a complete directory entry on an idle controller,
+with bounded model-cycle batches and the existing 180-second CTest limit.
+
+These are native high-LBA reads and writes in compatibility NOR mode, not
+strict NOR or physical-controller qualification. Configure
 `EMU98_TEST_SH4A_HIGH_LBA_ROM` with a suitable full owned SD-capable SH4A ROM
 for the three opt-in regressions. No proprietary fixtures are distributed.
 

@@ -38,7 +38,8 @@ std::vector<u8> read_rom(const char* path) {
     return rom;
 }
 void test(const std::vector<u8>& rom, unsigned gib) {
-    auto image = SparseSdImage::formatted(u64(gib) * 1024 * 1024 * 1024);
+    const u64 image_size = u64(gib) * 1024 * 1024 * 1024;
+    auto image = SparseSdImage::formatted(image_size);
     std::array<u8, 512> buf{};
     image.read(0, buf);
     const auto start = le(buf, 454, 4), sectors = le(buf, 458, 4);
@@ -132,7 +133,124 @@ void test(const std::vector<u8>& rom, unsigned gib) {
           "Cold native high-LBA readback mismatch");
     std::cout << "PASS " << gib << " GiB; high file LBA=" << lba
               << ", SD sectors read=" << m.sd()->sectors_read()
-              << "; cold readback byte-identical\n";
+              << "; cold readback byte-identical\n"
+              << std::flush;
+
+    // Only the final usable clusters are free. Reserve the rest as bad clusters
+    // in both FATs rather than relying on the guest to honor an FSInfo hint.
+    // This forces the native allocator to write above the 32-bit byte limit.
+    auto destination = SparseSdImage::formatted(image_size);
+    constexpr u32 free_clusters = 32;
+    const u32 first_free = count + 2 - free_clusters;
+    for (unsigned table = 0; table < 2; ++table) {
+        const u64 fat_offset = u64(start + reserved + table * fat_size) * 512;
+        for (u32 entry_index = 3; entry_index < first_free;) {
+            const u64 offset = fat_offset + u64(entry_index) * 4;
+            const auto entries_in_page =
+                u32((SparseSdImage::page_size - offset % SparseSdImage::page_size) / 4);
+            const u32 n = std::min(entries_in_page, first_free - entry_index);
+            std::array<u8, SparseSdImage::page_size> bytes{};
+            for (u32 j = 0; j < n; ++j)
+                put(bytes, j * 4, 4, 0x0ffffff7u);
+            check(destination.write(offset, std::span(bytes).first(n * 4)), "Reserve low clusters");
+            entry_index += n;
+        }
+    }
+    for (const auto sector : {start + 1, start + 7}) {
+        destination.read(u64(sector) * 512, buf);
+        put(buf, 488, 4, free_clusters);
+        put(buf, 492, 4, first_free);
+        check(destination.write(u64(sector) * 512, buf), "Destination FSInfo update");
+    }
+    // MEMORY lists directories first, then files by case-insensitive name.
+    std::vector<std::pair<bool, std::string>> root;
+    for (const auto& file : entries) {
+        if ((!file.name.empty() && file.directory.empty()) ||
+            (file.name.empty() && file.directory.find('/') == std::string::npos)) {
+            auto label = file.name.empty() ? file.directory : file.name;
+            for (auto& c : label)
+                c = char(std::toupper(static_cast<unsigned char>(c)));
+            root.emplace_back(!file.name.empty(), std::move(label));
+        }
+    }
+    std::ranges::sort(root);
+    const auto row = std::ranges::find(root, std::pair{true, std::string(name)});
+    check(row != root.end(), "Native internal file row");
+    Session writer(Machine::open_image(m.flash_image()));
+    writer.configure_sparse_sd(std::move(destination), true);
+    writer.run(30'000'000);
+    auto& wm = writer.machine();
+    const auto select = [&](const char* key, u64 wait = 8'000'000) {
+        wm.key(key);
+        writer.run(wait);
+    };
+    select("MENU");
+    select("F", 12'000'000);
+    select("F2");
+    for (auto pos = root.begin(); pos != row; ++pos)
+        select("DOWN");
+    select("F1");
+    select("F2");
+    select("2", 1'000'000'000);
+    select("EXE", 30'000'000);
+    // The original allocator scans occupied FAT entries sequentially and can
+    // take several billion model cycles on a nearly full large volume.
+    for (unsigned batch = 0; batch < 20; ++batch) {
+        if (!wm.sd()->busy()) {
+            const auto pending = read_sd_catalog(*wm.sd());
+            if (pending.size() == 1 && pending[0].name == u"E98HIGH.G1L" &&
+                pending[0].size == payload.size())
+                break;
+        }
+        writer.run(1'000'000'000);
+    }
+    check(wm.cpu.illegal == 0 && wm.cpu.exceptions == 0, "Native write execution fault");
+    const auto& card = *wm.sd();
+    check(card.modified() && card.sectors_written() > 0, "Native destination not written");
+    const auto written = read_sd_catalog(card);
+    check(written.size() == 1 && written[0].name == u"E98HIGH.G1L" &&
+              written[0].first_cluster >= first_free && written[0].size == payload.size(),
+          "Native high-LBA destination directory");
+    const u64 written_lba = u64(data) + u64(written[0].first_cluster - 2) * cluster;
+    check(written_lba * 512 > 0xffffffffu, "Destination did not allocate above 4 GiB");
+    std::vector<u8> readback;
+    stream_sd_file(card, path, u32(payload.size()), [&](std::span<const u8> bytes) {
+        readback.insert(readback.end(), bytes.begin(), bytes.end());
+    });
+    check(readback == payload, "High-LBA destination readback mismatch");
+    // Independently verify both FAT copies, including the chain and its EOC.
+    u32 allocated = written[0].first_cluster;
+    for (u32 i = 0; i < clusters; ++i) {
+        check(allocated >= first_free && allocated < count + 2, "High-LBA chain escaped reserve");
+        std::array<u8, 4> primary{}, secondary{};
+        const u64 fat_entry_offset = u64(start + reserved) * 512 + u64(allocated) * 4;
+        card.read_media(fat_entry_offset, primary);
+        card.read_media(fat_entry_offset + u64(fat_size) * 512, secondary);
+        check(primary == secondary, "Native destination FAT copies disagree");
+        allocated = le(primary, 0, 4) & 0x0fffffffu;
+        check((allocated >= 0x0ffffff8u) == (i + 1 == clusters), "Native chain length");
+    }
+    // All pre-reserved clusters must remain untouched. The allocation can
+    // change metadata and free clusters, but never reuse a bad cluster.
+    for (u32 c : {3u, first_free / 2, first_free - 1}) {
+        for (unsigned table = 0; table < 2; ++table) {
+            std::array<u8, 4> value{};
+            card.read_media(u64(start + reserved + table * fat_size) * 512 + u64(c) * 4, value);
+            check((le(value, 0, 4) & 0x0fffffffu) == 0x0ffffff7u, "Reserved cluster changed");
+        }
+    }
+
+    const bool wrote_high = std::ranges::any_of(card.trace(), [&](const SdController::Command& c) {
+        const auto command = c.word & 63;
+        return !c.app && (command == 24 || command == 25) && c.arg >= written_lba &&
+               c.arg < written_lba + (payload.size() + 511) / 512;
+    });
+    check(wrote_high, "Recent trace did not record high-LBA writes");
+    check(std::ranges::equal(wm.flash_image().first(0x250000), std::span(rom).first(0x250000)),
+          "Firmware changed during high-LBA write");
+    std::cout << "PASS " << gib << " GiB; destination LBA=" << written_lba
+              << ", SD sectors written=" << card.sectors_written()
+              << "; independent readback byte-identical\n";
 }
 } // namespace
 int main(int argc, char** argv) {
