@@ -1196,6 +1196,12 @@ int basic_ui_test(QApplication& app, const QString& path) {
                            BasicComplex{"14.5", "-1.5"};
                 }),
             "Original BASIC uses Qt-edited array values");
+    into->click();
+    require(wait_for([&] {
+                return !window.observation().running && state->text() == ui("Program completed");
+            }) &&
+                frames->rowCount() == 0 && !out->isEnabled(),
+            "Native completion clears pending step and updates the workspace");
     window.close();
     std::cout << "PASS native Qt BASIC source, breakpoint, step, scalar and array editing\n";
     return 0;

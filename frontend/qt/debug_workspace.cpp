@@ -478,7 +478,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     basic_pause_ = button(session_row, "Pause", "debug-basic-pause");
     auto* basic_status = form(basic_layout);
     basic_state_ = field(basic_status, "Status", "debug-basic-status");
-    basic_current_program_ = field(basic_status, "Current program", "debug-basic-current-program");
+    basic_current_program_ = field(basic_status, "Program", "debug-basic-current-program");
     basic_current_line_ = field(basic_status, "Line", "debug-basic-current-line");
     auto* program_form = form(basic_layout);
     basic_programs_ = new QComboBox;
@@ -847,9 +847,32 @@ void DebugWorkspace::update_basic_actions() {
     const auto* row = basic_table_->item(basic_table_->currentRow(), 0);
     basic_toggle_->setEnabled(paused && row && row->data(Qt::UserRole).toBool());
 }
+namespace {
+QString completion_label(const BasicCompletion& result) {
+    switch (result.reason) {
+    case BasicEndReason::completed:
+        return ui("Program completed");
+    case BasicEndReason::stopped:
+        return ui("Program stopped");
+    case BasicEndReason::interrupted:
+        return ui("Program interrupted");
+    case BasicEndReason::error:
+        return result.error_code == 3 ? ui("Math error") : ui("Program error");
+    case BasicEndReason::unknown:
+        return ui("Program ended");
+    }
+    return ui("Program ended");
+}
+QString completion_tooltip(const BasicCompletion& result) {
+    return result.error_code ? ui("Native error code: %1").arg(*result.error_code) : QString{};
+}
+} // namespace
 void DebugWorkspace::refresh_basic() {
-    if (window_.observation().running) {
-        basic_state_->setText(ui("Running"));
+    const auto observed = window_.observation();
+    if (observed.running) {
+        const auto& completion = observed.basic_completion;
+        basic_state_->setText(completion ? completion_label(*completion) : ui("Running"));
+        basic_state_->setToolTip(completion ? completion_tooltip(*completion) : QString{});
         if (basic_last_stop_) {
             for (int i = 0; i < basic_table_->rowCount(); ++i) {
                 if (auto* line = basic_table_->item(i, 1)) {
@@ -865,8 +888,10 @@ void DebugWorkspace::refresh_basic() {
         }
         basic_last_stop_.reset();
         basic_can_over_ = basic_can_out_ = false;
-        basic_current_program_->setText(QStringLiteral("—"));
-        basic_current_line_->setText(QStringLiteral("—"));
+        basic_current_program_->setText(
+            completion ? QString::fromStdString(completion->last.program) : QStringLiteral("—"));
+        basic_current_line_->setText(completion ? dec(completion->last.line) : QStringLiteral("—"));
+        basic_current_line_->setToolTip(completion ? ui("Last observed statement") : QString{});
         basic_frames_->setRowCount(0);
         update_basic_actions();
         return;
@@ -881,12 +906,18 @@ void DebugWorkspace::refresh_basic() {
     }
     basic_state_->setText(state.location
                               ? (state.location->end ? ui("End of program") : ui("Paused"))
+                          : state.completion ? completion_label(*state.completion)
                           : state.enabled    ? ui("Waiting for BASIC")
                           : programs.empty() ? ui("No BASIC programs")
                                              : ui("Disabled"));
-    basic_current_program_->setText(state.location ? QString::fromStdString(state.location->program)
-                                                   : QStringLiteral("—"));
-    basic_current_line_->setText(state.location ? dec(state.location->line) : QStringLiteral("—"));
+    basic_state_->setToolTip(state.completion ? completion_tooltip(*state.completion) : QString{});
+    const auto location = state.location     ? state.location
+                          : state.completion ? std::optional<BasicLocation>{state.completion->last}
+                                             : std::nullopt;
+    basic_current_program_->setText(location ? QString::fromStdString(location->program)
+                                             : QStringLiteral("—"));
+    basic_current_line_->setText(location ? dec(location->line) : QStringLiteral("—"));
+    basic_current_line_->setToolTip(state.completion ? ui("Last observed statement") : QString{});
     basic_can_over_ = state.location && !state.frames.empty() &&
                       (!state.location->end || state.frames.size() > 1);
     basic_can_out_ = state.frames.size() > 1;

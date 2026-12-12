@@ -554,5 +554,13 @@
   "List %1": "Liste %1",
   "Mat %1": "Mat %1",
   "Row": "Zeile",
-  "Column": "Spalte"
+  "Column": "Spalte",
+  "Program completed": "Programm abgeschlossen",
+  "Program stopped": "Programm gestoppt",
+  "Program interrupted": "Programm unterbrochen",
+  "Math error": "Mathematikfehler",
+  "Program error": "Programmfehler",
+  "Program ended": "Programm beendet",
+  "Native error code: %1": "Nativer Fehlercode: %1",
+  "Last observed statement": "Zuletzt beobachtete Anweisung"
 }

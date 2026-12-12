@@ -138,12 +138,23 @@ struct BasicFrame {
     std::string program;
     u32 offset, line; // Saved caller cursor, or current statement in the top frame.
 };
+enum class BasicEndReason : u8 { completed, stopped, interrupted, error, unknown };
+std::string_view basic_end_reason_name(BasicEndReason reason) noexcept;
+struct BasicCompletion {
+    BasicEndReason reason;
+    std::string program;
+    BasicLocation last;
+    u32 return_code;
+    std::optional<u32> error_code;
+};
 struct BasicDebugInspection {
     bool enabled, next;
     std::optional<BasicLocation> location;
     std::vector<BasicBreakpoint> breakpoints;
     BasicStep step;
     std::vector<BasicFrame> frames; // Oldest first; empty if native frames cannot be validated.
+    bool lifecycle_supported;
+    std::optional<BasicCompletion> completion;
 };
 
 // Conditions compare a CPU register or raw mapped array value before execution.

@@ -176,10 +176,14 @@ Open **Debug → BASIC debugger** after the original OS has initialized main
 memory. Select an unprotected program. The table shows its native token-stream
 statements, physical source lines, byte offsets and breakpoint markers. Unknown
 paired tokens appear as explicit hexadecimal escapes, not invented keywords.
-The currently verified token display covers decimal expressions, assignments,
-If/Then/Else/IfEnd, For/To/Step/Next, While/WhileEnd, Do/LpWhile,
-Prog, Return, Break, Stop and the imaginary-unit token. A dash marks a structural Then token consumed by the
-original If handler, which cannot have an independent breakpoint.
+Display spellings for 1,135 non-ASCII character codes are generated from the
+public Cahute fx-9860G character table (including operators, math functions,
+commands and glyphs). Common debugger spellings are retained, and the output
+marker is shown instead of silently dropped. Unmapped bytes remain hex escapes;
+this is a display table, not a complete BASIC grammar or an editable source
+round-trip format. A dash marks a structural Then token consumed by the
+original If handler, which cannot have an independent breakpoint. See
+`third_party/cahute/README.md` for attribution and regeneration.
 
 While paused, select a statement and toggle its breakpoint, or click its
 breakpoint cell. The current statement is marked separately with an arrow and
@@ -226,6 +230,20 @@ armed stepping mode and live validated native frames. The last source offset can
 end, which is not an independently selectable source breakpoint. Other
 structural tokens may be consumed internally by the native interpreter.
 
+For recognized native PRGM return paths, `lifecycle_supported` is true.
+`completion` is null until a tracked invocation exits. On normal completion,
+explicit Stop, an error or AC/ON interruption, the debugger records `reason`,
+`program`, `last` (last observed source location), `return_code` and
+`error_code` (the native code, or null). The reason may be `unknown` when
+an exit was observed without a qualified classification. Error code 3 is
+identified as Math error; code 1 was observed for AC/ON interruption. A pending
+step stops at the actual interpreter return/error boundary and is disarmed.
+A freely running program does not pause solely because it ended. Qt shows
+this result in its existing separate status and location fields. The result
+is cleared on the next tracked invocation or debugger/session reset. Enabling
+the debugger partway through an invocation cannot reconstruct its entry.
+This is separate from a source end-marker breakpoint and is not snapshot state.
+
 ## Lists and matrices
 
 The System variables dock has separate Scalars and Lists and matrices tabs.
@@ -270,7 +288,9 @@ The Qt integration tests use these same owned images to exercise actual source
 breakpoints, separate status fields, typed variable inspection, the complex
 edit dialog, the list and matrix grid and exact cell editing, and native statement
 stepping.
-Other firmware revisions, protected/BASE programs, complete token rendering,
-all control-flow tokens, other native object layouts and broader GUI interaction
-remain unqualified. A program that aborts or finishes without a recognized
-entry may require ordinary Pause; bounded headless runs remain recommended.
+The same four ROMs exercise normal completion, explicit Stop, divide-by-zero,
+AC/ON interruption, and source token boundaries. Other firmware revisions,
+protected/BASE programs, exhaustive token rendering and execution semantics,
+other native error codes, other native object layouts and broader GUI
+interaction remain unqualified. Unrecognized return paths may require ordinary
+Pause; bounded headless runs remain recommended.

@@ -172,6 +172,8 @@ void Machine::step() {
     }
     if (!freezes_.empty())
         apply_debug_freezes();
+    if (basic_binding_)
+        observe_basic_execution();
     finish_nor();
 }
 u64 Machine::rtc_period() const {

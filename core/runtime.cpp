@@ -156,6 +156,7 @@ void SessionRuntime::publish() {
         next.conditional_breakpoints = m.conditional_breakpoints();
         next.watchpoints = m.watchpoints();
         next.watchpoint_hit = m.watchpoint_hit();
+        next.basic_completion = m.debug_basic_completion();
         next.breakpoint = m.at_breakpoint();
     }
     if (!next.loaded || next.breakpoint) {

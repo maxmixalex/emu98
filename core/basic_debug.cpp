@@ -1,5 +1,6 @@
 #include "emu98/machine.hpp"
 #include "basic_decimal.hpp"
+#include "basic_tokens.hpp"
 
 #include <algorithm>
 #include <array>
@@ -269,6 +270,78 @@ std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bo
     }
     return result;
 }
+// The PRGM application's native call site receives the result of the entire
+// interpreter invocation (not the inner dispatcher, which returns between
+// statements). Match the caller's result handling, including the error branch
+// and its final code test. Do not assume a firmware version or absolute PC.
+struct Lifecycle {
+    u32 return_pc, error_pc;
+};
+std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3) {
+    const auto end = std::min<std::size_t>(flash.size(), 0x250000);
+    const auto op = [&](std::size_t pos) { return half(flash, pos); };
+    std::optional<Lifecycle> result;
+    for (std::size_t i = std::size_t(boot) + 4; i + 40 <= end; i += 2) {
+        if ((op(i - 4) & 0xf0ffu) != 0x400bu)
+            continue;
+        std::size_t branch = 0;
+        if (sh3) {
+            if (op(i) != 0x6403 || (op(i + 2) & 0xff00u) != 0xd800u ||
+                (op(i + 4) & 0xff00u) != 0x9000u || (op(i + 6) & 0xff00u) != 0xd900u ||
+                op(i + 8) != 0x02fe || (op(i + 10) & 0xff00u) != 0xda00u || op(i + 12) != 0x6043 ||
+                op(i + 14) != 0x1f29 || op(i + 16) != 0x8801 || (op(i + 18) & 0xff00u) != 0x9b00u ||
+                op(i + 20) != 0x3bfc || (op(i + 22) & 0xff00u) != 0x9d00u || op(i + 24) != 0x8d06 ||
+                op(i + 26) != 0x3dfc || op(i + 28) != 0x8800 || op(i + 30) != 0x8b01)
+                continue;
+            branch = i + 32;
+        } else {
+            if (op(i) != 0x6203 || op(i + 2) != 0xe062 || op(i + 4) != 0x4008 ||
+                op(i + 6) != 0x01fe || op(i + 8) != 0x900a || op(i + 10) != 0x0f16 ||
+                op(i + 12) != 0x6023 || op(i + 14) != 0x8801 || (op(i + 16) & 0xff00u) != 0x8900u ||
+                op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
+                continue;
+            branch = i + 22;
+        }
+        const auto bra = op(branch);
+        if ((bra & 0xf000u) != 0xa000u || op(branch + 2) != 0x0009)
+            continue;
+        const int displacement = (bra & 0x800u) ? int(bra & 0xfffu) - 4096 : int(bra & 0xfffu);
+        const auto dest = std::int64_t(branch) + 4 + 2 * displacement;
+        if (dest < boot || u64(dest) + 160 > end)
+            continue;
+        std::optional<std::size_t> error;
+        // SH3 already has the native error code in R4; SH4A loads it from
+        // the application's stack before the same test. Both then branch
+        // on zero and test a second status value on the no-error path.
+        for (std::size_t j = std::size_t(dest); j < std::size_t(dest) + 128; j += 2) {
+            if (op(j) != 0x2448 || (op(j + 2) & 0xff00u) != 0x8b00u)
+                continue;
+            const bool tail =
+                sh3 ? (op(j + 4) & 0xff00u) == 0x9000u && op(j + 6) == 0x00fe && op(j + 8) == 0x8801
+                    : op(j + 4) == 0x6013 && op(j + 6) == 0x8801 &&
+                          (op(j - 4) & 0xff00u) == 0x9000u && op(j - 2) == 0x04fe;
+            if (!tail)
+                continue;
+            if (error)
+                return std::nullopt;
+            error = j;
+        }
+        if (!error)
+            continue;
+        if (result)
+            return std::nullopt;
+        result = Lifecycle{ram_alias + u32(i), ram_alias + u32(*error)};
+    }
+    return result;
+}
+bool append_spelling(std::string& text, u16 code) {
+    const auto entry =
+        std::ranges::lower_bound(basic_tokens::entries, code, {}, &basic_tokens::Entry::code);
+    if (entry == basic_tokens::entries.end() || entry->code != code)
+        return false;
+    text += entry->text;
+    return true;
+}
 void append_token(std::string& text, u8 c) {
     constexpr char digits[] = "0123456789ABCDEF";
     if (c >= 32 && c < 127)
@@ -285,7 +358,7 @@ void append_token(std::string& text, u8 c) {
         text += '*';
     else if (c == 0xb9)
         text += '/';
-    else {
+    else if (!append_spelling(text, c)) {
         text += "\\x";
         text += digits[c >> 4];
         text += digits[c & 15];
@@ -328,6 +401,10 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
                     continue;
                 }
             }
+            if (append_spelling(text, u16((u16(c) << 8) | code[i + 1]))) {
+                ++i;
+                continue;
+            }
             // Unknown paired tokens are emitted as hex, including ASCII-valued
             // trailing bytes, to retain their unambiguous original encoding.
             constexpr char digits[] = "0123456789ABCDEF";
@@ -343,6 +420,8 @@ std::vector<BasicStatement> statements(std::span<const u8> code) {
         if (c == '\'' && !quoted)
             comment = true;
         if (c == 0x0d || (!quoted && !comment && (c == ':' || c == 0x0c))) {
+            if (c == 0x0c)
+                append_token(text, c);
             add();
             offset = u32(i + 1);
             if (c == 0x0d) {
@@ -455,7 +534,12 @@ void Machine::debug_basic_enable() {
     const auto root = directory(memory_.ram_, profile.ram_base | ram_alias);
     if (!dispatch || !root)
         throw Fault("Native BASIC dispatcher or program directory not recognized");
-    basic_binding_ = BasicBinding{dispatch->pc, dispatch->return_pc, *root};
+    const auto lifecycle = resolve_lifecycle(flash_image(), profile.boot_bytes,
+                                             profile.architecture == CpuArchitecture::sh3);
+    basic_binding_ =
+        BasicBinding{dispatch->pc, dispatch->return_pc, *root, lifecycle ? lifecycle->return_pc : 0,
+                     lifecycle ? lifecycle->error_pc : 0};
+    observe_basic_execution();
 }
 void Machine::debug_basic_disable() noexcept {
     basic_binding_.reset();
@@ -466,6 +550,9 @@ void Machine::debug_basic_clear() noexcept {
     basic_step_ = BasicStep::resume;
     basic_step_depth_ = 0;
     basic_skip_cycle_.reset();
+    basic_execution_.reset();
+    basic_completion_.reset();
+    basic_completion_stop_.reset();
 }
 void Machine::debug_basic_break(std::string_view name, u32 offset) {
     const auto catalog = debug_basic_programs();
@@ -518,6 +605,7 @@ void Machine::debug_basic_step(BasicStep step) {
         if (depth == 1 && (step == BasicStep::out || location->end))
             throw Fault("No caller or following statement at this BASIC location");
     }
+    basic_completion_stop_.reset();
     basic_skip_cycle_ = location ? std::optional<u64>(cpu.cycles) : std::nullopt;
     basic_step_ = step;
     basic_step_depth_ = depth;
@@ -583,6 +671,8 @@ std::vector<BasicFrame> Machine::basic_frames(const BasicLocation& location) con
     return frames;
 }
 bool Machine::basic_breakpoint_hit() const {
+    if (basic_completion_stop_ == cpu.cycles)
+        return true;
     if ((basic_step_ == BasicStep::resume && basic_breakpoints_.empty()) || !basic_binding_ ||
         cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc ||
         basic_skip_cycle_ == cpu.cycles)
@@ -611,6 +701,96 @@ bool Machine::basic_breakpoint_hit() const {
     }
     return false;
 }
+std::string_view basic_end_reason_name(BasicEndReason reason) noexcept {
+    switch (reason) {
+    case BasicEndReason::completed:
+        return "completed";
+    case BasicEndReason::stopped:
+        return "stopped";
+    case BasicEndReason::interrupted:
+        return "interrupted";
+    case BasicEndReason::error:
+        return "error";
+    case BasicEndReason::unknown:
+        return "unknown";
+    }
+    return "unknown";
+}
+void Machine::finish_basic_execution(BasicEndReason reason, u32 return_code,
+                                     std::optional<u32> error_code) {
+    if (basic_execution_ && basic_execution_->last) {
+        basic_completion_ =
+            BasicCompletion{reason, std::move(basic_execution_->program),
+                            std::move(*basic_execution_->last), return_code, error_code};
+        if (basic_step_ != BasicStep::resume)
+            basic_completion_stop_ = cpu.cycles;
+        basic_step_ = BasicStep::resume;
+        basic_step_depth_ = 0;
+        basic_skip_cycle_.reset();
+    }
+    basic_execution_.reset();
+}
+void Machine::observe_basic_execution() {
+    if (!basic_binding_ || !basic_binding_->application_return)
+        return;
+    const auto ret = basic_binding_->application_return;
+    if (cpu.pc == ret - 4) {
+        // The caller is observed before its JSR. Bind this invocation to its
+        // stack pointer, and only report a result after a validated program
+        // frame is observed inside it. Idle/menu execution is not a run.
+        basic_execution_ = BasicExecution{cpu.r[15], {}, std::nullopt};
+        basic_completion_.reset();
+        basic_completion_stop_.reset();
+        return;
+    }
+    if (!basic_execution_)
+        return;
+    auto& execution = *basic_execution_;
+    if (cpu.pc == ret && cpu.pr == ret && cpu.r[15] == execution.caller_sp) {
+        if (cpu.r[0] == 0 && execution.last) {
+            execution.awaiting_error = true;
+        } else {
+            const auto reason = cpu.r[0] != 1             ? BasicEndReason::unknown
+                                : execution.explicit_stop ? BasicEndReason::stopped
+                                                          : BasicEndReason::completed;
+            finish_basic_execution(reason, cpu.r[0]);
+        }
+        return;
+    }
+    if (execution.awaiting_error) {
+        if (cpu.pc == basic_binding_->application_error && cpu.pr == ret &&
+            cpu.r[15] == execution.caller_sp) {
+            const auto code = cpu.r[4];
+            finish_basic_execution(code == 1 ? BasicEndReason::interrupted
+                                   : code    ? BasicEndReason::error
+                                             : BasicEndReason::unknown,
+                                   0, code);
+        }
+        return;
+    }
+    if (cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc ||
+        cpu.r[15] >= execution.caller_sp)
+        return;
+    const auto location = basic_location();
+    if (!location)
+        return;
+    const auto frames = basic_frames(*location);
+    if (frames.empty())
+        return;
+    if (execution.program.empty())
+        execution.program = frames.front().program;
+    if (execution.program != frames.front().program)
+        return;
+    // The last entry can be a callee or end marker. Recognize explicit Stop
+    // only at its actual native statement entry, not in skipped source text.
+    const auto cursor = cpu.r[profile.architecture == CpuArchitecture::sh3 ? 0 : 4];
+    const auto base = profile.ram_base | ram_alias;
+    const auto offset = std::size_t(cursor - base);
+    execution.explicit_stop = !location->end && offset < memory_.ram_.size() &&
+                              memory_.ram_.size() - offset >= 2 && memory_.ram_[offset] == 0xf7 &&
+                              memory_.ram_[offset + 1] == 0x0e;
+    execution.last = location;
+}
 BasicDebugInspection Machine::debug_basic_inspection() const {
     const auto location = basic_location();
     return {basic_binding_.has_value(),
@@ -618,6 +798,8 @@ BasicDebugInspection Machine::debug_basic_inspection() const {
             location,
             basic_breakpoints_,
             basic_step_,
-            location ? basic_frames(*location) : std::vector<BasicFrame>{}};
+            location ? basic_frames(*location) : std::vector<BasicFrame>{},
+            basic_binding_ && basic_binding_->application_return != 0,
+            basic_completion_};
 }
 } // namespace emu98

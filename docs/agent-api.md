@@ -90,7 +90,7 @@ File staging cold boots the new copy, discarding volatile RAM on success.
 `display.capture`, CLI `frame`/`shot` and `--frame` capture visible output,
 which is blank with DP cleared even if controller RAM retains pixels.
 
-Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest.
+Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest. `debug.basic.state` also returns `lifecycle_supported` and `completion` (null or a native PRGM exit record with reason, program, last observed source location, return code and optional native error code). A recognized exit disarms a pending step; continuous execution records the exit without stopping. Clients should check `completion` as well as `location` when waiting for a BASIC step.
 
 ## Python SDK
 

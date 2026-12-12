@@ -135,6 +135,9 @@ if(BUILD_TESTING)
     add_test(NAME ui-catalogs COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/ui_catalogs.py")
     set_tests_properties(ui-catalogs PROPERTIES TIMEOUT 10)
+    add_test(NAME basic-tokens COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tools/generate_basic_tokens.py" --check)
+    set_tests_properties(basic-tokens PROPERTIES TIMEOUT 10)
   endif()
   if(TARGET emu98-qt)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)

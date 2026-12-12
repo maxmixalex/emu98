@@ -164,6 +164,9 @@ class Machine final {
     // Read-only native program catalog; no guessed addresses or firmware patches.
     std::vector<BasicProgram> debug_basic_programs() const;
     BasicDebugInspection debug_basic_inspection() const;
+    const std::optional<BasicCompletion>& debug_basic_completion() const noexcept {
+        return basic_completion_;
+    }
     std::vector<BasicArrayInfo> debug_basic_arrays() const;
     BasicArray debug_basic_array(std::string_view id) const;
     // 1-based indices; preserve object dimensions and existing element type.
@@ -251,12 +254,26 @@ class Machine final {
     struct BasicBinding {
         u32 pc, return_pc;
         std::size_t directory;
+        // Zero when a validated native PRGM exit path is unavailable.
+        u32 application_return, application_error;
     };
     std::optional<BasicBinding> basic_binding_;
     std::vector<BasicBreakpoint> basic_breakpoints_;
     BasicStep basic_step_ = BasicStep::resume;
     std::size_t basic_step_depth_ = 0;
     std::optional<u64> basic_skip_cycle_;
+    struct BasicExecution {
+        u32 caller_sp;
+        std::string program;
+        std::optional<BasicLocation> last;
+        bool explicit_stop = false, awaiting_error = false;
+    };
+    std::optional<BasicExecution> basic_execution_;
+    std::optional<BasicCompletion> basic_completion_;
+    std::optional<u64> basic_completion_stop_;
+    void observe_basic_execution();
+    void finish_basic_execution(BasicEndReason reason, u32 return_code,
+                                std::optional<u32> error_code = std::nullopt);
     bool basic_breakpoint_hit() const;
     std::optional<BasicLocation> basic_location() const;
     std::vector<BasicFrame> basic_frames(const BasicLocation& location) const;

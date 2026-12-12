@@ -83,6 +83,26 @@ void arithmetic(const char* path) {
     (void)m.debug_basic_programs();
     require(s.save_snapshot() == checkpoint, "Program inspection modified guest state");
     {
+        // Exercise display-only parsing on an isolated native program object.
+        // Do not execute this deliberately mixed/unknown byte stream.
+        auto edited = s.fork();
+        auto& guest = edited.machine();
+        constexpr std::array<u8, 25> tokens{0x81, '0',  0x0e, 'A',  0x0d, '"',  'x',  ':',  'y',
+                                            '"',  ':',  0x7f, 0x00, 0x10, '1',  0x0c, 0xf7, 0xff,
+                                            0x0d, '\'', 'c',  ':',  'd',  0x0d, 0};
+        guest.debug_write_array(source.address, tokens);
+        const auto decoded = program(guest, "D");
+        const auto& rows = decoded.statements;
+        require(decoded.bytes == 24 && rows.size() == 5 && rows[0].text == "sin 0->A" &&
+                    rows[1].offset == 5 && rows[1].text == "\"x:y\"" && rows[2].offset == 11 &&
+                    rows[2].text == "Xmin\342\211\244"
+                                    "1\342\227\242" &&
+                    rows[3].offset == 16 && rows[3].text == "\\xF7\\xFF" && rows[4].offset == 19 &&
+                    rows[4].line == 3 && rows[4].text == "'c:d",
+                "Expanded spelling must preserve paired tokens, quotes, comments and delimiters");
+    }
+
+    {
         auto edited = s.fork();
         auto& guest = edited.machine();
         guest.debug_basic_break("D", 8);
@@ -118,6 +138,22 @@ void arithmetic(const char* path) {
     require(!s.machine().debug_basic_inspection().enabled &&
                 s.machine().debug_basic_inspection().breakpoints.empty(),
             "Native BASIC debug configuration must not be restored into guest state");
+}
+void token_functions(const char* path) {
+    auto s = start(path);
+    auto& m = s.machine();
+    keys(s, {"SIN", "0", "STORE", "A", "EXE", "COS", "0", "STORE", "B", "EXE", "EXIT"});
+    const auto source = program(m, "D");
+    require(source.statements.size() == 2 && source.statements[0].text == "sin 0->A" &&
+                source.statements[1].text == "cos 0->B",
+            "Decode native trigonometric function tokens");
+    m.debug_basic_resume(true);
+    m.key("F1");
+    stop(s, "D", 0, 1);
+    next(s, "D", 5, 2);
+    next(s, "D", 10, 3, true);
+    bcd(m, 'A', {0, 0, 0, 0, 0, 0, 0, 0, 0});
+    bcd(m, 'B', {0x10, 0x01, 0, 0, 0, 0, 0, 0, 0});
 }
 void branch(const char* path, bool condition) {
     auto s = start(path);
@@ -399,11 +435,93 @@ void aggregate_values(const char* path) {
     require(s.machine().debug_basic_array("MAT_B").cells[0] == BasicArrayCell{"4.25", "-1.5"},
             "Native edited values persist through snapshot restore");
 }
+// PRGM generates every fixture through original editor keys. A completed
+// invocation is distinct from an end-token breakpoint (the OS has not yet
+// returned at the latter). Verify cancellation of a pending source step.
+void lifecycle(const char* path) {
+    const auto check = [](Machine& m, BasicEndReason reason, u32 code, std::optional<u32> error,
+                          bool stopped) {
+        const auto state = m.debug_basic_inspection();
+        require(state.lifecycle_supported && state.completion && !state.location &&
+                    state.completion->program == "D" && state.completion->last.program == "D" &&
+                    state.completion->reason == reason && state.completion->return_code == code &&
+                    state.completion->error_code == error && !state.next &&
+                    state.step == BasicStep::resume && state.frames.empty() &&
+                    m.at_breakpoint() == stopped,
+                "Native program completion and step lifecycle");
+    };
+    {
+        auto s = start(path);
+        auto& m = s.machine();
+        keys(s, {"1", "STORE", "A", "EXE", "2", "STORE", "B", "EXE", "EXIT"});
+        m.debug_basic_resume(true);
+        m.key("F1");
+        stop(s, "D", 0, 1);
+        next(s, "D", 4, 2);
+        next(s, "D", 8, 3, true);
+        m.debug_basic_resume(true);
+        s.run(15'000'000);
+        check(m, BasicEndReason::completed, 1, {}, true);
+        m.debug_basic_resume(false);
+        s.run(15'000'000);
+        check(m, BasicEndReason::completed, 1, {}, false);
+        const auto saved = s.save_snapshot();
+        s.load_snapshot(saved);
+        require(!s.machine().debug_basic_inspection().completion,
+                "Program completion is debug observation, not snapshot state");
+    }
+    {
+        auto s = start(path);
+        auto& m = s.machine();
+        keys(s, {"1", "/", "0", "STORE", "A", "EXE", "9", "STORE", "B", "EXE", "EXIT"});
+        m.debug_basic_resume(true);
+        m.key("F1");
+        stop(s, "D", 0, 1);
+        m.debug_basic_step(BasicStep::over);
+        s.run(15'000'000);
+        check(m, BasicEndReason::error, 0, 3, true);
+        require(m.debug_basic_inspection().completion->last.offset == 0, "Math error location");
+    }
+    {
+        auto s = start(path);
+        auto& m = s.machine();
+        keys(s, {"1", "STORE", "A", "EXE", "SHIFT", "VARS", "F2", "F4", "EXE", "9", "STORE", "B",
+                 "EXE", "EXIT", "EXIT", "EXIT"});
+        m.debug_basic_resume(true);
+        m.key("F1");
+        stop(s, "D", 0, 1);
+        next(s, "D", 4, 2);
+        m.debug_basic_resume(true);
+        s.run(15'000'000);
+        check(m, BasicEndReason::stopped, 1, {}, true);
+        require(m.debug_basic_inspection().completion->last.offset == 4, "Explicit Stop location");
+    }
+    {
+        auto s = start(path);
+        auto& m = s.machine();
+        keys(s, {"1",     "STORE", "A",   "EXE",   "SHIFT", "VARS", "F1",  "F6", "F1",
+                 "1",     "STORE", "B",   "SHIFT", "VARS",  "F1",   "F6",  "F2", "9",
+                 "9",     "9",     "9",   "9",     "9",     "EXE",  "A",   "+",  "1",
+                 "STORE", "A",     "EXE", "SHIFT", "VARS",  "F1",   "F6",  "F4", "EXE",
+                 "9",     "STORE", "C",   "EXE",   "EXIT",  "EXIT", "EXIT"});
+        m.debug_basic_resume(true);
+        m.key("F1");
+        stop(s, "D", 0, 1);
+        m.debug_basic_resume(false);
+        s.run(m.profile.model_ips / 3);
+        require(!m.at_breakpoint() && !m.debug_basic_inspection().completion,
+                "Long native loop is still active");
+        m.key("AC/ON");
+        s.run(m.profile.model_ips * 2);
+        check(m, BasicEndReason::interrupted, 0, 1, false);
+    }
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Usage: emu98-native-basic-tests OWNED_ROM");
         arithmetic(argv[1]);
+        token_functions(argv[1]);
         branch(argv[1], true);
         branch(argv[1], false);
         calls(argv[1]);
@@ -411,10 +529,11 @@ int main(int argc, char** argv) {
         recursion(argv[1]);
         scalars(argv[1]);
         aggregate_values(argv[1]);
+        lifecycle(argv[1]);
         std::cout << "PASS native BASIC arithmetic, relocated breakpoints, If true/false, "
                      "statement stepping, native calls, recursion, step over/out, loops, real "
                      "scalar edits, list and matrix cells, native array arithmetic and state "
-                     "replacement\n";
+                     "replacement and native completion\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

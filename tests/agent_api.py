@@ -108,6 +108,8 @@ def verify(exe: Path, rom: Path) -> None:
                 "enabled": False,
                 "next": False,
                 "step": "resume",
+                "lifecycle_supported": False,
+                "completion": None,
                 "location": None,
                 "frames": [],
                 "breakpoints": [],

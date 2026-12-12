@@ -554,5 +554,13 @@
   "List %1": "Lista %1",
   "Mat %1": "Mat %1",
   "Row": "Linha",
-  "Column": "Coluna"
+  "Column": "Coluna",
+  "Program completed": "Programa concluído",
+  "Program stopped": "Programa parado",
+  "Program interrupted": "Programa interrompido",
+  "Math error": "Erro matemático",
+  "Program error": "Erro de programa",
+  "Program ended": "Programa terminado",
+  "Native error code: %1": "Código de erro nativo: %1",
+  "Last observed statement": "Última instrução observada"
 }

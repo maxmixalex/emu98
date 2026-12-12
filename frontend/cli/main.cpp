@@ -432,7 +432,24 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         const auto state = m.debug_basic_inspection();
         out << "{\"enabled\":" << (state.enabled ? "true" : "false")
             << ",\"next\":" << (state.next ? "true" : "false")
-            << ",\"step\":" << json_string(basic_step_name(state.step)) << ",\"location\":";
+            << ",\"step\":" << json_string(basic_step_name(state.step))
+            << ",\"lifecycle_supported\":" << (state.lifecycle_supported ? "true" : "false")
+            << ",\"completion\":";
+        if (state.completion) {
+            const auto& c = *state.completion;
+            out << "{\"reason\":" << json_string(basic_end_reason_name(c.reason))
+                << ",\"program\":" << json_string(c.program) << ",\"return_code\":" << c.return_code
+                << ",\"error_code\":";
+            if (c.error_code)
+                out << *c.error_code;
+            else
+                out << "null";
+            out << ",\"last\":{\"program\":" << json_string(c.last.program)
+                << ",\"offset\":" << c.last.offset << ",\"line\":" << c.last.line
+                << ",\"end\":" << (c.last.end ? "true" : "false") << "}}";
+        } else
+            out << "null";
+        out << ",\"location\":";
         if (state.location) {
             const auto& loc = *state.location;
             out << "{\"program\":" << json_string(loc.program) << ",\"offset\":" << loc.offset
