@@ -2,7 +2,7 @@
 
 ## Version 5 SVG packages
 
-All 35 distributed appearances are independent XML/SVG source files under
+All 37 distributed appearances are independent XML/SVG source files under
 `resources/skins/`. The build packages them as `data/skins/*.e98skin` beside
 Emu98. User and distributed packages use the same loader. Copy any XML and
 SVG pair to a new basename, edit the SVG in a vector editor (for example
@@ -183,7 +183,7 @@ its own label font.
 
 ## Built-in model appearances
 
-The 35 menu entries are appearances, not 35 independently implemented hardware
+The 37 menu entries are appearances, not 37 independently implemented hardware
 profiles. View > Skin groups them by SH3 and SH4A, then by physical model;
 colour/finish variants are nested under their model (e.g. SH4A > fx-9750GII >
 Pink). All previous built-in paths and per-ROM settings remain compatible. A firmware
@@ -217,7 +217,7 @@ Visual references (for review; these images are not distributed):
 The Qt self-test checks distinct housing/LCD/key geometries, selected printed
 legends, every physical identity, logical non-overlap, widget containment,
 split LCD/keypad switching and preservation of guest state. Set
-`EMU98_QT_TEST_SKIN_DIRECTORY` to an existing directory to capture all 35
+`EMU98_QT_TEST_SKIN_DIRECTORY` to an existing directory to capture all 37
 actual faceplates. `--self-test` uses a synthetic LCD; when running
 `--self-test-rom` with the documented local test ROM the same optional capture
 records the real booted menu. Public CI does not require or distribute that ROM.
@@ -311,7 +311,7 @@ and pressed/hover feedback; the central bridge and gaps are not keys. The propor
 references, including the oblique photograph in [MyCalcs](https://my.calcs.quest/calculators).
 These are not physically measured dimensions. HELP and LIGHT remain artwork,
 not new guest key mappings. Reference photos are not embedded in the skins.
-The existing offscreen test validates all 35 built-ins and their hit regions,
+The existing offscreen test validates all 37 built-ins and their hit regions,
 including representative model-specific legends and shared palettes.
 
 ### Exam indicator

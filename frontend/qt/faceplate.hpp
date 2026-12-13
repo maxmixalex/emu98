@@ -2,6 +2,7 @@
 #include "skin.hpp"
 
 #include <QWidget>
+#include <QImage>
 
 #include <memory>
 #include <utility>
@@ -21,6 +22,7 @@ class Faceplate final : public QWidget {
     ~Faceplate() override;
     void attach_lcd(QWidget* lcd);
     void set_keypad_only(bool enabled);
+    void set_rotation(int degrees);
     void set_exam_led(unsigned level);
     QSize sizeHint() const override;
 
@@ -31,13 +33,16 @@ class Faceplate final : public QWidget {
   private:
     SkinDefinition skin_;
     std::unique_ptr<QSvgRenderer> svg_;
+    QImage svg_cache_;
+    QSize svg_cache_size_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;
+    int rotation_ = 0;
     unsigned exam_led_level_ = 0;
     int font_id_ = -1;
     std::vector<std::pair<QPushButton*, QRect>> buttons_;
     QSize minimum_face_size() const;
-    QRectF drawing_area() const;
+    QTransform drawing_transform() const;
     void position_children();
 };
 } // namespace emu98::desktop

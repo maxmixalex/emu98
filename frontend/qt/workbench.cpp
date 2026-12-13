@@ -44,6 +44,10 @@
 #include <QMenuBar>
 #include <QMimeData>
 #include <QMessageBox>
+#include <QProgressDialog>
+#include <QProgressBar>
+#include <QEventLoop>
+#include <QStyle>
 #include <QPainter>
 #include <QPalette>
 #include <QPlainTextEdit>
@@ -175,6 +179,7 @@ class Screen final : public QWidget {
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setAttribute(Qt::WA_OpaquePaintEvent);
         image_.fill(lcd_off_);
         setAccessibleName(ui("Calculator LCD"));
     }
@@ -192,6 +197,13 @@ class Screen final : public QWidget {
         redraw();
     }
 
+    void set_rotation(int degrees) {
+        rotation_ = degrees;
+        const QSize normal = physical_ ? QSize(128, 64) : QSize(256, 128);
+        setMinimumSize(rotation_ % 180 ? normal.transposed() : normal);
+        update();
+    }
+
     const QImage& image() const {
         return image_;
     }
@@ -202,13 +214,16 @@ class Screen final : public QWidget {
         // Built-in older housings describe the whole visible glass, which
         // can be taller than the active 128:64 bitmap. Fill that margin
         // with the selected liquid-crystal background, not black plastic.
-        const bool glass_margin = physical_ && height() > (width() + 1) / 2 + 1;
+        const QSize logical = rotation_ % 180 ? size().transposed() : size();
+        const bool glass_margin = physical_ && logical.height() > (logical.width() + 1) / 2 + 1;
         painter.fillRect(rect(), QColor(glass_margin ? lcd_off_ : lcd_frame_));
-        const int scale = std::max(1, std::min(width() / 128, height() / 64));
-        const QSize size = physical_ ? QSize(128, 64).scaled(this->size(), Qt::KeepAspectRatio)
-                                     : QSize(128 * scale, 64 * scale);
-        const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
-                           size);
+        const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
+        const QSize target_size = physical_ ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
+                                            : QSize(128 * scale, 64 * scale);
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.rotate(rotation_);
+        const QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0,
+                            target_size.width(), target_size.height());
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
         painter.drawImage(target, image_);
     }
@@ -218,6 +233,7 @@ class Screen final : public QWidget {
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool physical_ = false;
+    int rotation_ = 0;
 
     void redraw() {
         for (int y = 0; y < 64; ++y)
@@ -437,6 +453,7 @@ void CalculatorWindow::select_skin(const QString& path) {
         dock_screen_->present(observed.lcd);
         set_split_display(split_display_);
     }
+    apply_rotations();
     calculator_->setFocus(Qt::OtherFocusReason);
 }
 
@@ -446,7 +463,8 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         return;
     const QScopedValueRollback guard(changing_split_, true);
     release_inputs();
-    if (enabled && !split_display_ && !preserve_placement) {
+    const bool fresh = enabled && !split_display_ && !preserve_placement;
+    if (fresh) {
         // Starting a new split must not inherit a debugger tab group or a
         // hidden dock's stale placement. Explicit saved split layouts can
         // still restore independent user positioning.
@@ -455,7 +473,7 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
             removeDockWidget(dock);
         }
         addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
-        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
+        addDockWidget(Qt::LeftDockWidgetArea, keypad_dock_);
         split_layout_needs_sizing_ = true;
     }
     split_display_ = enabled;
@@ -473,12 +491,53 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
             physical->set_keypad_only(enabled);
     }
     screen_->setVisible(!enabled);
+    if (fresh) {
+        pages_->hide();
+        lcd_dock_->show();
+        keypad_dock_->show();
+        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
+    }
     sync_calculator_docks();
+    apply_rotations();
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
     }
     dock_screen_->present(observation().lcd);
+}
+
+void CalculatorWindow::set_rotation(int target, int degrees) {
+    if (target < 0 || target >= int(rotations_.size()) || degrees < 0 || degrees >= 360 ||
+        degrees % 90 != 0 || (target != 0 && !split_display_))
+        return;
+    release_inputs();
+    rotations_[std::size_t(target)] = degrees;
+    if (target == 0 && split_display_) {
+        rotations_[1] = degrees;
+        rotations_[2] = degrees;
+    }
+    apply_rotations();
+}
+
+void CalculatorWindow::apply_rotations() {
+    auto* face = calculator_ ? dynamic_cast<Faceplate*>(calculator_->findChild<QWidget*>(
+                                   QStringLiteral("calculator-body")))
+                             : nullptr;
+    if (face)
+        face->set_rotation(split_display_ ? rotations_[2] : rotations_[0]);
+    if (screen_)
+        screen_->set_rotation(face ? rotations_[0] : 0);
+    if (dock_screen_) {
+        dock_screen_->set_rotation(rotations_[1]);
+        dock_screen_->setMinimumSize(rotations_[1] % 180 ? QSize(128, 256) : QSize(256, 128));
+    }
+    for (std::size_t i = 0; i < rotation_menus_.size(); ++i) {
+        if (!rotation_menus_[i])
+            continue;
+        rotation_menus_[i]->setEnabled((i == 1 || face) && (i == 0 || split_display_));
+        for (auto* entry : rotation_menus_[i]->actions())
+            entry->setChecked(entry->data().toInt() == rotations_[i]);
+    }
 }
 
 void CalculatorWindow::sync_calculator_docks() {
@@ -787,17 +846,37 @@ void CalculatorWindow::build_actions() {
 
     auto* view = menu("&View");
     view->setObjectName(QStringLiteral("view-menu"));
-    split_action_ = action(view, "Separate LCD and keypad",
-                           [this] { set_split_display(split_action_->isChecked()); });
-    split_action_->setObjectName(QStringLiteral("split-display"));
-    split_action_->setCheckable(true);
-    display_menu_ = submenu(view, "LCD colors");
-    display_menu_->setObjectName(QStringLiteral("lcd-colors-menu"));
-    connect(display_menu_, &QMenu::aboutToShow, this, [this] { rebuild_display_menu(); });
     backlight_action_ = action(view, "Backlight", [this] { toggle_backlight(); });
     backlight_action_->setObjectName(QStringLiteral("backlight-action"));
     backlight_action_->setCheckable(true);
     hint(backlight_action_, "Toggle backlight (SHIFT, then OPTN)");
+    view->addSeparator();
+    split_action_ = action(view, "Separate LCD and keypad",
+                           [this] { set_split_display(split_action_->isChecked()); });
+    split_action_->setObjectName(QStringLiteral("split-display"));
+    split_action_->setCheckable(true);
+    rotation_menus_ = {submenu(view, "Rotation"), submenu(view, "LCD rotation"),
+                       submenu(view, "Keypad rotation")};
+    const std::array<const char*, 3> menu_names{"rotation-menu", "lcd-rotation-menu",
+                                                "keypad-rotation-menu"};
+    for (int target = 0; target < 3; ++target) {
+        auto* rotation_menu = rotation_menus_[std::size_t(target)];
+        rotation_menu->setObjectName(QString::fromLatin1(menu_names[std::size_t(target)]));
+        auto* group = new QActionGroup(rotation_menu);
+        for (int degrees : {0, 90, 180, 270}) {
+            auto* item = rotation_menu->addAction(
+                QStringLiteral("%1°").arg(degrees), this,
+                [this, target, degrees] { set_rotation(target, degrees); });
+            item->setData(degrees);
+            item->setCheckable(true);
+            group->addAction(item);
+        }
+    }
+    apply_rotations();
+    view->addSeparator();
+    display_menu_ = submenu(view, "LCD colors");
+    display_menu_->setObjectName(QStringLiteral("lcd-colors-menu"));
+    connect(display_menu_, &QMenu::aboutToShow, this, [this] { rebuild_display_menu(); });
     auto* skins = submenu(view, "Skin");
     skins->setObjectName(QStringLiteral("skin-menu"));
     auto_skin_action_ = action(skins, "Automatic (match ROM)", [this] {
@@ -1708,7 +1787,7 @@ void CalculatorWindow::update_watchpoints(const RuntimeObservation& observed) {
                               : point.access == WatchAccess::write ? QStringLiteral("W")
                                                                    : QStringLiteral("RW");
             watch_list_->addItem(
-                QStringLiteral("%1 – %2  %3")
+                QStringLiteral("%1 - %2  %3")
                     .arg(hex32(point.address), hex32(point.address + point.size - 1), mode));
         }
         if (index >= 0 && index < watch_list_->count())
@@ -2155,30 +2234,52 @@ void CalculatorWindow::preferences() {
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
-    dialog.resize(720, 530);
+    dialog.resize(790, 560);
     auto* layout = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     auto* nav = new QListWidget(&dialog);
     nav->setObjectName(QStringLiteral("preferences-navigation"));
-    nav->setFixedWidth(160);
-    nav->setSpacing(3);
+    nav->setFixedWidth(188);
+    nav->setSpacing(4);
+    nav->setIconSize(QSize(20, 20));
+    nav->setUniformItemSizes(true);
+    nav->setFrameShape(QFrame::NoFrame);
     nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* stack = new QStackedWidget(&dialog);
     content->addWidget(nav);
     content->addWidget(stack, 1);
     layout->addLayout(content, 1);
-    const auto page = [&](const QString& title) {
-        nav->addItem(title);
+    const auto navigation_item = [&](const QString& title, QStyle::StandardPixmap icon) {
+        auto* item = new QListWidgetItem(style()->standardIcon(icon), title, nav);
+        item->setSizeHint(QSize(178, 36));
+    };
+    const auto page = [&](const QString& title, QStyle::StandardPixmap icon) {
+        navigation_item(title, icon);
         auto* widget = new QWidget(stack);
-        auto* form = new QFormLayout(widget);
-        form->setContentsMargins(16, 12, 12, 12);
+        auto* outer = new QVBoxLayout(widget);
+        outer->setContentsMargins(22, 14, 18, 12);
+        auto* heading = new QLabel(title, widget);
+        QFont font = heading->font();
+        font.setPointSize(font.pointSize() + 4);
+        font.setBold(true);
+        heading->setFont(font);
+        outer->addWidget(heading);
+        auto* rule = new QFrame(widget);
+        rule->setFrameShape(QFrame::HLine);
+        outer->addWidget(rule);
+        outer->addSpacing(10);
+        auto* form = new QFormLayout;
+        form->setContentsMargins(0, 0, 0, 0);
         form->setVerticalSpacing(14);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        outer->addLayout(form);
+        outer->addStretch(1);
         stack->addWidget(widget);
         return form;
     };
     QSettings settings;
-    auto* general = page(ui("General"));
+    auto* general = page(ui("General"), QStyle::SP_FileDialogDetailedView);
     auto* language = new QComboBox(&dialog);
     for (const auto& entry : ui_languages)
         language->addItem(QString::fromUtf8(entry.name), QString::fromLatin1(entry.code));
@@ -2192,11 +2293,11 @@ void CalculatorWindow::preferences() {
     auto_skin->setChecked(automatic_skin_);
     general->addRow(auto_skin);
 
-    nav->addItem(ui("Keyboard shortcuts"));
+    navigation_item(ui("Keyboard shortcuts"), QStyle::SP_ComputerIcon);
     auto* keyboard = host_bindings_editor(stack, bindings_);
     stack->addWidget(keyboard);
 
-    auto* status = page(ui("Status bar"));
+    auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
                             std::pair{rom_status_, ui("ROM file")},
@@ -2248,11 +2349,12 @@ void CalculatorWindow::preferences() {
             [&](QListWidgetItem*) { preview_status(); });
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog, preview_status);
     preview_status();
-    auto* connection = page(ui("&Storage and connectivity").remove(QLatin1Char('&')));
+    auto* connection =
+        page(ui("&Storage and connectivity").remove(QLatin1Char('&')), QStyle::SP_DriveNetIcon);
     auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
     auto_acceleration->setChecked(auto_accelerate_link_);
     connection->addRow(auto_acceleration);
-    auto* storage = page(ui("Storage"));
+    auto* storage = page(ui("Storage"), QStyle::SP_DriveHDIcon);
     auto* sizes = new QComboBox(&dialog);
     sizes->addItems(
         {ui("Binary units (KiB, MiB)"), ui("Decimal units (KB, MB)"), ui("Exact bytes")});
@@ -2263,7 +2365,7 @@ void CalculatorWindow::preferences() {
                         QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
     encoding->setCurrentIndex(filename_encoding_);
     storage->addRow(ui("Filename encoding"), encoding);
-    auto* personalization = page(ui("Personalization"));
+    auto* personalization = page(ui("Personalization"), QStyle::SP_DirHomeIcon);
     auto* personal_path = new QLabel(QDir::toNativeSeparators(personalization_root()), &dialog);
     personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     personal_path->setWordWrap(true);
@@ -2312,7 +2414,26 @@ void CalculatorWindow::preferences() {
                 QMessageBox::Yes)
             return;
         try {
-            stage_personalization(read_resource(path, 96 * 1024 * 1024));
+            QProgressDialog progress(ui("Validating personal data…"), QString{}, 0, 0, &dialog);
+            progress.setWindowTitle(ui("Personalization"));
+            progress.setWindowModality(Qt::WindowModal);
+            progress.setCancelButton(nullptr);
+            progress.setWindowFlag(Qt::WindowCloseButtonHint, false);
+            progress.setMinimumDuration(0);
+            progress.show();
+            auto task = std::async(std::launch::async, [path] {
+                stage_personalization(read_resource(path, 96 * 1024 * 1024));
+            });
+            QEventLoop ready;
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, &ready, [&] {
+                if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                    ready.quit();
+            });
+            poll.start(25);
+            ready.exec();
+            progress.hide();
+            task.get();
             QMessageBox::information(
                 &dialog, ui("Personalization"),
                 ui("Personal data will be restored the next time Emu98 starts."));
@@ -2320,7 +2441,7 @@ void CalculatorWindow::preferences() {
             QMessageBox::warning(&dialog, ui("Personalization"), QString::fromUtf8(e.what()));
         }
     });
-    auto* recording = page(ui("Recording"));
+    auto* recording = page(ui("Recording"), QStyle::SP_MediaPlay);
     auto* fps = new QComboBox(&dialog);
     for (int value : {5, 10, 20, 25})
         fps->addItem(QString::number(value), value);
@@ -2331,7 +2452,7 @@ void CalculatorWindow::preferences() {
     scale->setValue(gif_scale_);
     scale->setSuffix(QStringLiteral("×"));
     recording->addRow(ui("GIF scale"), scale);
-    auto* logging = page(ui("Session log"));
+    auto* logging = page(ui("Session log"), QStyle::SP_FileIcon);
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
     severity->setCurrentIndex(int(log_level_));
@@ -3081,10 +3202,26 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         }
         note(ui("Starting native USB import."), LogLevel::debug);
         resume_after_import_ = running;
-        import_future_.emplace(
-            runtime_.submit([files = std::move(files), directory = std::move(directory)](
-                                Session& session) { session.import_storage(files, directory); }));
+        import_total_ = int(files.size());
+        import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
+        import_future_.emplace(runtime_.submit([files = std::move(files),
+                                                directory = std::move(directory),
+                                                count = import_progress_count_](Session& session) {
+            session.import_storage(files, directory, [count](std::size_t n) { count->store(n); });
+        }));
         set_busy(true);
+        import_progress_ =
+            new QProgressDialog(ui("Importing…"), QString{}, 0, import_total_ + 1, this);
+        import_progress_->setObjectName(QStringLiteral("storage-import-progress"));
+        import_progress_->setWindowTitle(ui("Importing…"));
+        import_progress_->setWindowModality(Qt::WindowModal);
+        import_progress_->setCancelButton(nullptr);
+        import_progress_->setWindowFlag(Qt::WindowCloseButtonHint, false);
+        import_progress_->setMinimumDuration(0);
+        import_progress_->setAutoClose(false);
+        import_progress_->setAutoReset(false);
+        import_progress_->setValue(0);
+        import_progress_->show();
     } catch (const std::exception& e) {
         note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())),
              LogLevel::warning);
@@ -3115,10 +3252,24 @@ void CalculatorWindow::set_busy(bool busy) {
 }
 
 void CalculatorWindow::finish_import() {
+    if (import_progress_) {
+        const int count = int(import_progress_count_->load());
+        import_progress_->setLabelText(
+            count < import_total_ ? ui("Importing file %1 of %2…").arg(count + 1).arg(import_total_)
+                                  : ui("Verifying imported files…"));
+        if (auto* progress_bar = import_progress_->findChild<QProgressBar*>())
+            progress_bar->setValue(count);
+    }
     if (import_future_->wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return;
     auto result = std::move(*import_future_);
     import_future_.reset();
+    if (import_progress_) {
+        import_progress_->hide();
+        import_progress_->deleteLater();
+        import_progress_ = nullptr;
+    }
+    import_progress_count_.reset();
     set_busy(false);
     try {
         result.get();
@@ -3225,6 +3376,10 @@ void CalculatorWindow::restore_preferences() {
     gif_scale_ = std::clamp(settings.value(QStringLiteral("recording/scale"), 1).toInt(), 1, 4);
     log_level_ = LogLevel(std::clamp(settings.value(QStringLiteral("log/level"), 1).toInt(), 0, 3));
     rebuild_log();
+    for (std::size_t i = 0; i < rotations_.size(); ++i) {
+        const int degrees = settings.value(QStringLiteral("window/rotation-%1").arg(i), 0).toInt();
+        rotations_[i] = degrees >= 0 && degrees < 360 && degrees % 90 == 0 ? degrees : 0;
+    }
     set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool(), true);
     apply_status_order(
         settings.value(QStringLiteral("status/order"), status_order_).toStringList());
@@ -3251,6 +3406,8 @@ void CalculatorWindow::store_preferences() {
     settings.setValue(QStringLiteral("window/auto-skin"), automatic_skin_);
     settings.setValue(QStringLiteral("window/skin-revision"), 3);
     settings.setValue(QStringLiteral("window/split-lcd"), split_display_);
+    for (std::size_t i = 0; i < rotations_.size(); ++i)
+        settings.setValue(QStringLiteral("window/rotation-%1").arg(i), rotations_[i]);
     settings.setValue(QStringLiteral("status/order"), status_order_);
     if (observation().loaded && QFileInfo(source_).isFile())
         settings.setValue(QStringLiteral("startup/last-rom"),

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <span>
 
 namespace emu98::desktop {
@@ -314,18 +315,24 @@ class FaceKey final : public QPushButton {
         setToolTip(tip.join(QLatin1Char('\n')).toHtmlEscaped());
     }
 
+    void set_rotation(int degrees) {
+        rotation_ = degrees;
+        update();
+    }
+
   protected:
     bool hitButton(const QPoint& pos) const override {
         if (!rocker_cap_.isEmpty()) {
             const auto shape = artwork_key_ || role_ == QStringLiteral("replay")
                                    ? local_rocker_cap()
-                                   : mapped_cap(QRectF(rect()).adjusted(1, 1, -1, -2));
-            return shape.contains(QPointF(pos));
+                                   : mapped_cap(QRectF(key_rect()).adjusted(1, 1, -1, -2));
+            return shape.contains(key_transform().inverted().map(QPointF(pos)));
         }
         return QPushButton::hitButton(pos);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
+        painter.setTransform(key_transform());
         if (artwork_key_) {
             // The parent artwork supplies the shape and print; only input feedback is live.
             if (isDown() || underMouse()) {
@@ -333,7 +340,7 @@ class FaceKey final : public QPushButton {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(isDown() ? QColor(0, 0, 0, 60) : QColor(255, 255, 255, 40));
                 if (rocker_cap_.isEmpty())
-                    painter.drawRect(rect());
+                    painter.drawRect(key_rect());
                 else
                     painter.drawPath(local_rocker_cap());
             }
@@ -341,20 +348,20 @@ class FaceKey final : public QPushButton {
         }
         if (image_) {
             if (isDown() || underMouse()) {
-                painter.fillRect(rect(),
+                painter.fillRect(key_rect(),
                                  isDown() ? QColor(0, 0, 0, 60) : QColor(255, 255, 255, 40));
             }
             if (labels_) {
                 auto font = printed_font(false, false, false);
                 if (!family_.isEmpty())
                     font.setFamily(family_);
-                font.setPixelSize(std::max(6, height() / 2));
+                font.setPixelSize(std::max(6, key_rect().height() / 2));
                 while (font.pixelSize() > 5 &&
-                       QFontMetrics(font).horizontalAdvance(text()) > width())
+                       QFontMetrics(font).horizontalAdvance(text()) > key_rect().width())
                     font.setPixelSize(font.pixelSize() - 1);
                 painter.setFont(font);
                 painter.setPen(ink_);
-                painter.drawText(rect(), Qt::AlignCenter, text());
+                painter.drawText(key_rect(), Qt::AlignCenter, text());
             }
             return;
         }
@@ -364,7 +371,7 @@ class FaceKey final : public QPushButton {
         key_font.setWeight(QFont::Medium);
         painter.setFont(key_font);
         painter.setRenderHint(QPainter::Antialiasing);
-        const QRectF key_area = QRectF(rect()).adjusted(1, 1, -1, -2);
+        const QRectF key_area = QRectF(key_rect()).adjusted(1, 1, -1, -2);
         if (role_ == QStringLiteral("replay")) {
             if (isDown() || underMouse()) {
                 painter.setPen(Qt::NoPen);
@@ -374,10 +381,11 @@ class FaceKey final : public QPushButton {
                 else
                     painter.drawPath(local_rocker_cap());
             }
-            const int arrow_size = !rocker_cap_.isEmpty()
-                                       ? std::max(6, std::min(width(), height()) * 37 / 100)
-                                   : refined_ ? std::max(6, height() / 3)
-                                              : std::max(8, height() / 2);
+            const int arrow_size =
+                !rocker_cap_.isEmpty()
+                    ? std::max(6, std::min(key_rect().width(), key_rect().height()) * 37 / 100)
+                : refined_ ? std::max(6, key_rect().height() / 3)
+                           : std::max(8, key_rect().height() / 2);
             // Draw the direction glyph directly. The four-way pad must not
             // depend on font support for Unicode triangles.
             if (housing_ != HousingStyle::gii) {
@@ -459,20 +467,21 @@ class FaceKey final : public QPushButton {
                                                ? QStringLiteral("+b/c")
                                                : QStringLiteral("b/c"),
                                            0.72, true}};
-            print_runs(painter, area, ink_, std::max(7, height() * 63 / 100), runs);
+            print_runs(painter, area, ink_, std::max(7, key_rect().height() * 63 / 100), runs);
         } else if (text() == QStringLiteral("AC/ON")) {
             const std::array runs{PrintRun{QStringLiteral("AC"), 1.0},
                                   PrintRun{QStringLiteral("/ON"), 0.62, true, false, true}};
-            print_runs(painter, area, ink_, std::max(7, height() * 67 / 100), runs);
+            print_runs(painter, area, ink_, std::max(7, key_rect().height() * 67 / 100), runs);
         } else if (soft) {
             // Printed F numbers sit above the centre of the tapered cap;
             // low-profile rectangular Slim/oval classic caps stay centred.
             const bool tapered = housing_ == HousingStyle::compact || housing_ == HousingStyle::gii;
             const auto print_area = tapered ? area.adjusted(0, 0, 0, -area.height() * 0.15) : area;
             text_at(painter, print_area, text(), ink_,
-                    std::max(7, height() * (tapered ? 41 : 53) / 100), Qt::AlignCenter, true);
+                    std::max(7, key_rect().height() * (tapered ? 41 : 53) / 100), Qt::AlignCenter,
+                    true);
         } else {
-            text_at(painter, area, text(), ink_, std::max(7, height() * percent / 100),
+            text_at(painter, area, text(), ink_, std::max(7, key_rect().height() * percent / 100),
                     Qt::AlignCenter, !large);
         }
     }
@@ -487,6 +496,18 @@ class FaceKey final : public QPushButton {
     QRect logical_bounds_;
     QPainterPath rocker_cap_;
     bool artwork_key_;
+    int rotation_ = 0;
+    QRect key_rect() const {
+        return QRect(QPoint(), rotation_ % 180 ? QSize(height(), width()) : size());
+    }
+    QTransform key_transform() const {
+        QTransform transform;
+        transform.translate(width() / 2.0, height() / 2.0);
+        transform.rotate(rotation_);
+        const auto logical = key_rect().size();
+        transform.translate(-logical.width() / 2.0, -logical.height() / 2.0);
+        return transform;
+    }
     QPainterPath mapped_cap(const QRectF& area) const {
         QTransform mapping;
         mapping.translate(area.x(), area.y());
@@ -496,7 +517,7 @@ class FaceKey final : public QPushButton {
         return mapping.map(rocker_cap_);
     }
     QPainterPath local_rocker_cap() const {
-        return mapped_cap(QRectF(rect()));
+        return mapped_cap(QRectF(key_rect()));
     }
 };
 
@@ -1044,38 +1065,60 @@ void Faceplate::set_keypad_only(bool enabled) {
     update();
 }
 
+void Faceplate::set_rotation(int degrees) {
+    if (rotation_ == degrees)
+        return;
+    rotation_ = degrees;
+    for (const auto& [button, bounds] : buttons_) {
+        (void)bounds;
+        static_cast<FaceKey*>(button)->set_rotation(degrees);
+    }
+    setMinimumSize(minimum_face_size());
+    updateGeometry();
+    position_children();
+    update();
+}
+
 QSize Faceplate::minimum_face_size() const {
+    QSize result;
     if (skin_.housing == HousingStyle::custom) {
         QSize content(skin_.canvas.width(),
                       skin_.canvas.height() - (keypad_only_ ? skin_.keypad_top : 0));
         content.scale(QSize(304, keypad_only_ ? 334 : 494), Qt::KeepAspectRatio);
-        return content + QSize(16, 16);
+        result = content + QSize(16, 16);
+    } else {
+        result = skin_.housing == HousingStyle::slim
+                     ? (keypad_only_ ? QSize(320, 220) : QSize(320, 450))
+                     : (keypad_only_ ? QSize(248, 334) : QSize(248, 510));
     }
-    return skin_.housing == HousingStyle::slim ? (keypad_only_ ? QSize(320, 220) : QSize(320, 450))
-                                               : (keypad_only_ ? QSize(248, 334) : QSize(248, 510));
+    return rotation_ % 180 ? result.transposed() : result;
 }
 QSize Faceplate::sizeHint() const {
-    return {skin_.canvas.width() + 16,
-            skin_.canvas.height() + 16 - (keypad_only_ ? skin_.keypad_top : 0)};
+    const QSize result(skin_.canvas.width() + 16,
+                       skin_.canvas.height() + 16 - (keypad_only_ ? skin_.keypad_top : 0));
+    return rotation_ % 180 ? result.transposed() : result;
 }
 
-QRectF Faceplate::drawing_area() const {
-    const int top = keypad_only_ ? skin_.keypad_top : 0;
-    const int skin_width = skin_.canvas.width(), skin_height = skin_.canvas.height();
-    const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / skin_width,
-                                                       qreal(height() - 16) / (skin_height - top)));
-    const qreal w = skin_width * scale;
-    const qreal h = skin_height * scale;
-    return {(width() - w) / 2, (height() - (skin_height - top) * scale) / 2 - top * scale, w, h};
+QTransform Faceplate::drawing_transform() const {
+    const QRectF crop(0, keypad_only_ ? skin_.keypad_top : 0, skin_.canvas.width(),
+                      skin_.canvas.height() - (keypad_only_ ? skin_.keypad_top : 0));
+    const QSizeF oriented = rotation_ % 180 ? crop.size().transposed() : crop.size();
+    const qreal scale = std::max(qreal(0.01), std::min(qreal(width() - 16) / oriented.width(),
+                                                       qreal(height() - 16) / oriented.height()));
+    QTransform transform;
+    transform.translate(width() / 2.0, height() / 2.0);
+    transform.rotate(rotation_);
+    transform.scale(scale, scale);
+    transform.translate(-crop.center().x(), -crop.center().y());
+    return transform;
 }
 
 void Faceplate::position_children() {
-    const QRectF area = drawing_area();
-    const qreal scale = area.width() / skin_.canvas.width();
+    const auto transform = drawing_transform();
     const auto place = [&](QWidget* widget, const QRect& bounds) {
-        widget->setGeometry(qRound(area.x() + bounds.x() * scale),
-                            qRound(area.y() + bounds.y() * scale), qRound(bounds.width() * scale),
-                            qRound(bounds.height() * scale));
+        const QRectF mapped = transform.mapRect(QRectF(bounds));
+        widget->setGeometry(qRound(mapped.x()), qRound(mapped.y()), qRound(mapped.width()),
+                            qRound(mapped.height()));
     };
     if (lcd_)
         place(lcd_, skin_.display_bounds);
@@ -1098,9 +1141,8 @@ void Faceplate::set_exam_led(unsigned level) {
 void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto area = drawing_area();
-    painter.translate(area.topLeft());
-    painter.scale(area.width() / skin_.canvas.width(), area.height() / skin_.canvas.height());
+    const auto transform = drawing_transform();
+    painter.setWorldTransform(transform);
     if (keypad_only_)
         painter.setClipRect(QRectF(0, skin_.keypad_top, skin_.canvas.width(),
                                    skin_.canvas.height() - skin_.keypad_top));
@@ -1109,7 +1151,18 @@ void Faceplate::paintEvent(QPaintEvent*) {
         return;
     }
     if (svg_) {
-        svg_->render(&painter, QRectF(QPointF(0, 0), QSizeF(skin_.canvas)));
+        const qreal scale = std::hypot(transform.m11(), transform.m12());
+        const QSize pixel_size = (QSizeF(skin_.canvas) * scale * devicePixelRatioF()).toSize();
+        const QSize bounded_size = pixel_size.boundedTo(QSize(4096, 4096)).expandedTo(QSize(1, 1));
+        if (svg_cache_.isNull() || svg_cache_size_ != bounded_size) {
+            svg_cache_ = QImage(bounded_size, QImage::Format_ARGB32_Premultiplied);
+            svg_cache_.fill(Qt::transparent);
+            QPainter cached(&svg_cache_);
+            cached.setRenderHint(QPainter::Antialiasing);
+            svg_->render(&cached, QRectF(QPointF(0, 0), QSizeF(bounded_size)));
+            svg_cache_size_ = bounded_size;
+        }
+        painter.drawImage(QRectF(QPointF(0, 0), QSizeF(skin_.canvas)), svg_cache_);
         // The SVG contains the unlit lens. Overlay the guest-driven lamp only
         // while illuminated; do not encode its state in the static artwork.
         if (skin_.exam && exam_led_level_ && !keypad_only_) {

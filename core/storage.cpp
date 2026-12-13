@@ -146,7 +146,8 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
 } // namespace
 void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
-                           const NorProfile& nor) {
+                           const NorProfile& nor,
+                           const std::function<void(std::size_t)>& progress) {
     auto host = transaction.copy->usb_host();
     auto expected = catalog_map(host.list());
     const std::string dir(directory);
@@ -175,8 +176,12 @@ void import_native_storage(NativeStorageTransaction& transaction,
     if (!std::equal(transaction.post_boot.begin(), transaction.post_boot.end(),
                     transaction.copy->flash_image().begin()))
         throw Fault("Native storage preflight changed disposable flash");
-    for (const auto& file : files)
+    std::size_t written = 0;
+    for (const auto& file : files) {
         host.put(guest_path(file), file.data);
+        if (progress)
+            progress(++written);
+    }
     for (const auto& file : files)
         if (host.get(guest_path(file)) != file.data)
             throw Fault("Native import readback mismatch");

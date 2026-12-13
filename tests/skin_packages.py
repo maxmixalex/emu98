@@ -109,7 +109,7 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 35
+    assert len(packages) == 37
     for package in packages:
         with zipfile.ZipFile(package) as archive:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}

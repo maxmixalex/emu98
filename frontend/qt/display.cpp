@@ -415,9 +415,30 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         auto& target = channel == 0   ? found->foreground
                        : channel == 1 ? found->background
                                       : found->backlight;
-        const auto color = QColorDialog::getColor(target, &dialog, ui("Select LCD color"));
-        if (!color.isValid())
+        const auto original = target;
+        QColorDialog picker(original, &dialog);
+        picker.setOption(QColorDialog::DontUseNativeDialog);
+        picker.setWindowTitle(ui("Select LCD color"));
+        picker.setObjectName(QStringLiteral("lcd-color-picker"));
+        auto* live_preview = new QLabel(&picker);
+        live_preview->setObjectName(QStringLiteral("lcd-color-live-preview"));
+        live_preview->setAlignment(Qt::AlignCenter);
+        live_preview->setPixmap(preview->pixmap());
+        picker.layout()->addWidget(live_preview);
+        QObject::connect(&picker, &QColorDialog::currentColorChanged, &dialog,
+                         [&](const QColor& color) {
+                             target = color;
+                             update_preview();
+                             live_preview->setPixmap(preview->pixmap());
+                         });
+        if (picker.exec() != QDialog::Accepted) {
+            target = original;
+            update_preview();
             return;
+        }
+        const auto color = picker.selectedColor();
+        target = original;
+        update_preview();
         if ((channel == 0 && (color == found->background || color == found->backlight)) ||
             (channel != 0 && color == found->foreground)) {
             QMessageBox::warning(&dialog, ui("Invalid color scheme"),
@@ -480,7 +501,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                 return p.id != except && p.name.compare(name, Qt::CaseInsensitive) == 0;
             })) {
             QMessageBox::warning(&dialog, ui("Invalid color scheme"),
-                                 ui("Use a unique name of 1–64 characters."));
+                                 ui("Use a unique name of 1-64 characters."));
             return QString{};
         }
         return name;
@@ -516,6 +537,10 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
         const auto found = custom();
         if (found == staged.custom.end())
+            return;
+        if (QMessageBox::question(&dialog, ui("Delete"), ui("Delete %1?").arg(found->name),
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
             return;
         staged.custom.erase(found);
         (void)staged.select(green_id);

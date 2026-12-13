@@ -325,55 +325,127 @@ std::vector<LayoutEntry> builtin_layouts() {
 }
 // Preview the actual selected recipe, using the same screen-size decision as application.
 QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window) {
-    QPixmap image(480, 310);
-    image.fill(QColor(232, 235, 239));
+    // Draw a neutral schematic of the actual recipe, including every tab.
+    constexpr int width = 580, height = 360;
+    QPixmap image(width, height);
+    const auto palette = window.palette();
+    const QColor paper = palette.color(QPalette::Base), frame = palette.color(QPalette::Mid),
+                 chrome = palette.color(QPalette::AlternateBase),
+                 ink = palette.color(QPalette::Text), accent = palette.color(QPalette::Highlight);
+    image.fill(palette.color(QPalette::Window));
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto tile = [&](QRect rect, const QString& text, QColor color) {
-        painter.setPen(QColor(100, 110, 123));
-        painter.setBrush(color);
-        painter.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 5, 5);
-        painter.setPen(QColor(36, 45, 56));
-        painter.drawText(rect.adjusted(6, 4, -6, -4), Qt::AlignCenter | Qt::TextWordWrap, text);
+    painter.setFont(QFont(window.font().family(), 8));
+    const auto panel = [&](QRect box, QColor fill) {
+        painter.setPen(frame);
+        painter.setBrush(fill);
+        painter.drawRoundedRect(box.adjusted(0, 0, -1, -1), 4, 4);
     };
-    QRect remaining(12, 12, 456, 286);
-    const QColor calc(211, 222, 200), tool(224, 237, 249);
+    const auto bar = [&](QRect box, QColor fill) { painter.fillRect(box, fill); };
+    panel(QRect(8, 8, width - 16, height - 16), paper);
+    bar(QRect(10, 10, width - 20, 25), chrome);
+    painter.setPen(ink);
+    painter.drawText(QRect(20, 10, width - 110, 25), Qt::AlignVCenter, QStringLiteral("Emu98"));
+    for (int i = 0; i < 3; ++i) {
+        painter.setPen(frame);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(width - 60 + i * 15, 18, 7, 7);
+    }
+    bar(QRect(10, 35, width - 20, 19), chrome);
+    for (int i = 0; i < 5; ++i)
+        bar(QRect(18 + i * 36, 43, 24, 3), frame);
+    bar(QRect(10, height - 25, width - 20, 15), chrome);
+    QRect remaining(12, 56, width - 24, height - 83);
+    const int total_width = remaining.width(), total_height = remaining.height();
+    const auto draw_group = [&](QRect box, const DockGroupRecipe& group) {
+        box.adjust(2, 2, -2, -2);
+        if (box.width() < 12 || box.height() < 12)
+            return;
+        panel(box, paper);
+        painter.save();
+        painter.setClipRect(box.adjusted(1, 1, -1, -1));
+        int y = box.top() + 3;
+        // Stack narrow tab labels in a compact strip rather than silently omitting them.
+        for (qsizetype i = 0; i < group.docks.size(); ++i) {
+            const auto* dock = window.findChild<QDockWidget*>(group.docks.at(i));
+            const auto label = dock ? dock->windowTitle() : group.docks.at(i);
+            const QRect tab(box.x() + 3, y, box.width() - 6, 17);
+            bar(tab, chrome);
+            if (i == 0)
+                bar(QRect(tab.x(), tab.y(), 3, tab.height()), accent);
+            painter.setPen(ink);
+            painter.drawText(
+                tab.adjusted(7, 0, -3, 0), Qt::AlignVCenter,
+                painter.fontMetrics().elidedText(label, Qt::ElideRight, tab.width() - 10));
+            y += 18;
+        }
+        y += 5;
+        for (int row = 0; y + row * 11 < box.bottom() - 6; ++row) {
+            const int line_width = (box.width() - 18) * (row % 3 == 1 ? 2 : 3) / 4;
+            bar(QRect(box.x() + 8, y + row * 11, line_width, 3), frame.lighter(135));
+        }
+        painter.restore();
+    };
     for (const auto& area : recipe.areas) {
         const bool vertical =
             area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
-        const int extent =
-            vertical ? std::min(remaining.width() / 2, area.extent * 456 / recipe.window.width())
-                     : std::min(remaining.height() / 2, area.extent * 286 / recipe.window.height());
-        QRect panel = remaining;
+        const int desired =
+            area.reserve ? std::clamp((vertical ? recipe.window.width() : recipe.window.height()) -
+                                          area.reserve,
+                                      360, 600)
+                         : area.extent;
+        const int extent = vertical ? std::min(remaining.width() * 3 / 4,
+                                               desired * total_width / recipe.window.width())
+                                    : std::min(remaining.height() * 3 / 4,
+                                               desired * total_height / recipe.window.height());
+        QRect region = remaining;
         if (area.side == Qt::LeftDockWidgetArea) {
-            panel.setWidth(extent);
-            remaining.setLeft(panel.right() + 1);
+            region.setWidth(extent);
+            remaining.setLeft(region.right() + 1);
         } else if (area.side == Qt::RightDockWidgetArea) {
-            panel.setLeft(remaining.right() - extent + 1);
-            remaining.setRight(panel.left() - 1);
+            region.setLeft(remaining.right() - extent + 1);
+            remaining.setRight(region.left() - 1);
         } else if (area.side == Qt::TopDockWidgetArea) {
-            panel.setHeight(extent);
-            remaining.setTop(panel.bottom() + 1);
+            region.setHeight(extent);
+            remaining.setTop(region.bottom() + 1);
         } else {
-            panel.setTop(remaining.bottom() - extent + 1);
-            remaining.setBottom(panel.top() - 1);
+            region.setTop(remaining.bottom() - extent + 1);
+            remaining.setBottom(region.top() - 1);
         }
-        for (std::size_t i = 0; i < area.groups.size(); ++i) {
-            const auto& group = area.groups[i];
-            const int count = int(area.groups.size());
-            QRect piece = panel;
+        int sum = 0;
+        for (const auto& group : area.groups)
+            sum += group.extent ? group.extent : 300;
+        int offset = 0;
+        for (const auto& group : area.groups) {
+            const int next = offset + (group.extent ? group.extent : 300);
+            QRect box = region;
             if (vertical) {
-                piece.setTop(panel.y() + panel.height() * int(i) / count);
-                piece.setBottom(panel.y() + panel.height() * int(i + 1) / count - 1);
+                box.setTop(region.y() + region.height() * offset / sum);
+                box.setBottom(region.y() + region.height() * next / sum - 1);
             } else {
-                piece.setLeft(panel.x() + panel.width() * int(i) / count);
-                piece.setRight(panel.x() + panel.width() * int(i + 1) / count - 1);
+                box.setLeft(region.x() + region.width() * offset / sum);
+                box.setRight(region.x() + region.width() * next / sum - 1);
             }
-            const auto* dock = window.findChild<QDockWidget*>(group.docks.front());
-            tile(piece, dock ? dock->windowTitle() : group.docks.front(), tool);
+            draw_group(box, group);
+            offset = next;
         }
     }
-    tile(remaining, ui("Calculator only"), calc);
+    // Recognizable calculator silhouette, LCD and keys in the central workspace.
+    remaining.adjust(4, 4, -4, -4);
+    const QSize body_size = QSize(128, 256).scaled(remaining.size(), Qt::KeepAspectRatio);
+    const QRect body(remaining.center() - QPoint(body_size.width() / 2, body_size.height() / 2),
+                     body_size);
+    panel(body, chrome);
+    const int inset = body.width() / 9;
+    QRect glass(body.x() + inset, body.y() + inset, body.width() - 2 * inset, body.height() / 4);
+    panel(glass, QColor(211, 220, 196));
+    const int key_width = std::max(1, (body.width() - inset * 2) / 5 - 2);
+    const int key_height = std::max(1, (body.height() - glass.height() - inset * 3) / 7 - 3);
+    for (int row = 0; row < 7; ++row)
+        for (int column = 0; column < 5; ++column)
+            panel(QRect(body.x() + inset + column * (key_width + 2),
+                        glass.bottom() + inset + row * (key_height + 3), key_width, key_height),
+                  paper);
     return image;
 }
 } // namespace
@@ -454,7 +526,7 @@ void CalculatorWindow::manage_skins() {
         const QSignalBlocker block(choices);
         choices->clear();
         for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
-            heading(*choices, ui("Built-in") + QStringLiteral(" — ") +
+            heading(*choices, ui("Built-in") + QStringLiteral(" - ") +
                                   (generation == CpuArchitecture::sh3 ? QStringLiteral("SH3")
                                                                       : QStringLiteral("SH4A")));
             for (const auto& skin : builtin_skins()) {
@@ -503,11 +575,13 @@ void CalculatorWindow::manage_skins() {
     });
     connect(remove_button, &QPushButton::clicked, &dialog, [&] {
         const auto selected = selected_id(*choices);
+        if (!choices->currentItem() || selected.isEmpty() ||
+            QMessageBox::question(
+                &dialog, ui("Delete"), ui("Delete %1?").arg(choices->currentItem()->text()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
         if (selected.startsWith(QStringLiteral("data:user/skins/"))) {
             // Delete only our managed copy, never an externally supplied original.
-            if (QMessageBox::question(&dialog, ui("Delete"), ui("Remove from library")) !=
-                QMessageBox::Yes)
-                return;
             if (!QFile::remove(resource_path(selected))) {
                 QMessageBox::warning(&dialog, ui("Skin refused"),
                                      ui("Could not remove resource file"));
@@ -595,6 +669,12 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
             if (previous)
                 splitDockWidget(previous, anchor, side ? Qt::Vertical : Qt::Horizontal);
             previous = anchor;
+            anchor->show();
+        }
+        // Establish the split geometry before tabifying the groups. Qt treats
+        // splitDockWidget on an existing tab group as another tab operation.
+        for (const auto& group : area.groups) {
+            auto* anchor = findChild<QDockWidget*>(group.docks.front());
             for (qsizetype i = 1; i < group.docks.size(); ++i) {
                 auto* dock = findChild<QDockWidget*>(group.docks.at(i));
                 addDockWidget(area.side, dock);
@@ -636,6 +716,9 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
         resizeDocks(horizontal, widths, Qt::Horizontal);
     if (!vertical.empty())
         resizeDocks(vertical, heights, Qt::Vertical);
+    for (const auto& area : recipe.areas)
+        for (const auto& group : area.groups)
+            findChild<QDockWidget*>(group.docks.front())->raise();
     update_registers();
     return true;
 }
@@ -703,7 +786,7 @@ void CalculatorWindow::manage_layouts() {
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Manage layouts…"));
     dialog.setObjectName(QStringLiteral("layout-manager"));
-    dialog.resize(750, 445);
+    dialog.resize(850, 480);
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -729,7 +812,7 @@ void CalculatorWindow::manage_layouts() {
     auto* preview = new QLabel(&dialog);
     preview->setObjectName(QStringLiteral("layout-manager-preview"));
     preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumSize(480, 310);
+    preview->setMinimumSize(580, 360);
     detail->addWidget(preview, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
@@ -796,7 +879,7 @@ void CalculatorWindow::manage_layouts() {
                                                          name, Qt::CaseInsensitive) == 0);
         if (duplicate) {
             QMessageBox::warning(&dialog, ui("Layouts"),
-                                 ui("Use a unique name of 1–64 characters."));
+                                 ui("Use a unique name of 1-64 characters."));
             return QString{};
         }
         return name;
@@ -826,6 +909,10 @@ void CalculatorWindow::manage_layouts() {
     connect(remove, &QPushButton::clicked, &dialog, [&] {
         const int i = index() - preset_count;
         if (i >= 0 && i < int(library.size())) {
+            if (QMessageBox::question(
+                    &dialog, ui("Delete"), ui("Delete %1?").arg(library[std::size_t(i)].name),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                return;
             library.erase(library.begin() + i);
             save_layouts(library);
             rebuild(0);

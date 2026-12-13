@@ -348,6 +348,7 @@ QString filename_skin(const QString& source) {
         {"graph75", "builtin:variant/graph75-sh4", "builtin:variant/graph75-sh3"},
         {"fx7400gii", "builtin:variant/7400-sh4", "builtin:variant/7400-sh3"},
         {"fx9750gii", "builtin:variant/9750-sh4", "builtin:variant/9750-sh3"},
+        {"fx9860giis", "builtin:variant/giis-sh4", "builtin:variant/giis-sh3"},
         {"fx9860gii", default_skin_path, "builtin:variant/gii-sh3"},
         {"fx9860g", "builtin:variant/9860", "builtin:variant/9860"},
     };

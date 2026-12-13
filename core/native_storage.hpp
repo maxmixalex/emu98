@@ -57,5 +57,6 @@ void validate_storage_import(std::span<const StorageFile> files, std::string_vie
                              std::size_t max_g1a_size);
 void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
-                           const NorProfile& nor = {});
+                           const NorProfile& nor = {},
+                           const std::function<void(std::size_t)>& progress = {});
 } // namespace emu98::detail

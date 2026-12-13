@@ -623,13 +623,17 @@ void StoragePanel::update_capacity() {
     };
     const auto occupied =
         total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
-    const auto reclaimable = !sd && occupied && reclaimable_ && *reclaimable_ <= *occupied
-                                 ? std::optional<u64>(*reclaimable_)
-                                 : std::nullopt;
+    const auto reclaimable = sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
+                                : (occupied && reclaimable_ && *reclaimable_ <= *occupied
+                                       ? std::optional<u64>(*reclaimable_)
+                                       : std::nullopt);
     const auto used =
         occupied ? std::optional<u64>(*occupied - reclaimable.value_or(0)) : std::nullopt;
     for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
-        widget->setVisible(!sd);
+        widget->setVisible(true);
+    reclaim_label_->setToolTip(sd ? ui("FAT releases deleted clusters immediately. Fragmentation "
+                                       "does not consume reclaimable space.")
+                                  : QString{});
     set_value(reclaim_label_, reclaim_size_, reclaimable);
     set_value(used_label_, used_size_, used);
     set_value(capacity_label_, free_size_, free);
@@ -838,14 +842,6 @@ void StoragePanel::reload(bool measure_reclaimable) {
                 result.internal = session.storage_catalog(measure_reclaimable);
             } catch (const std::exception& error) {
                 result.internal_error = error.what();
-                if (measure_reclaimable) {
-                    // Measurement is optional. Do not lose a valid directory
-                    // listing merely because the original optimizer refused.
-                    try {
-                        result.internal = session.storage_catalog();
-                    } catch (const std::exception&) {
-                    }
-                }
             }
             if (const auto* card = session.machine().sd(); card && card->present()) {
                 try {
@@ -1110,7 +1106,7 @@ void StoragePanel::create_directory() {
     bool ok = false;
     const auto name =
         QInputDialog::getText(this, ui("New folder…"),
-                              ui("Folder name (1–8 ASCII letters, digits or underscores)"),
+                              ui("Folder name (1-8 ASCII letters, digits or underscores)"),
                               QLineEdit::Normal, {}, &ok)
             .trimmed()
             .toUpper();
@@ -1350,7 +1346,7 @@ void StoragePanel::poll() {
             capacity_ = catalog.free_bytes;
             reclaimable_ = catalog.reclaimable_bytes;
             catalog_revision_ = runtime_.observation().storage_revision;
-            refresh_pending_ = false;
+            refresh_pending_ = !reclaimable_.has_value();
             catalog_valid_ = true;
             populate();
             on_mutated_();

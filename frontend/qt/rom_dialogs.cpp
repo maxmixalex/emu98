@@ -458,7 +458,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         field(ui("DataTrans family"), QString::fromStdString(acquired), "rom-acquired-family");
     const auto match = match_rom_skin(identity, path, acquired);
     field(ui("Suggested skin"),
-          load_skin(match.path).name + QStringLiteral(" — ") + skin_match_reason(match.evidence),
+          load_skin(match.path).name + QStringLiteral(" - ") + skin_match_reason(match.evidence),
           "rom-suggested-skin");
     field(ui("Flash capacity"), QLocale().formattedDataSize(profile.flash_bytes), "rom-flash-size");
     field(ui("RAM capacity"), QLocale().formattedDataSize(profile.ram_bytes), "rom-ram-size");

@@ -44,16 +44,16 @@
           "groups": [
             {
               "docks": [
-                "disassembly-dock"
+                "disassembly-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
               ],
               "size": 330
             },
             {
               "docks": [
                 "registers-dock",
-                "memory-dock",
-                "breakpoints-dock",
-                "watchpoints-dock"
+                "memory-dock"
               ],
               "size": 300
             }
@@ -126,16 +126,16 @@
           "groups": [
             {
               "docks": [
-                "disassembly-dock"
+                "disassembly-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
               ],
               "size": 330
             },
             {
               "docks": [
                 "registers-dock",
-                "memory-dock",
-                "breakpoints-dock",
-                "watchpoints-dock"
+                "memory-dock"
               ],
               "size": 300
             }

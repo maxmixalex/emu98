@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <QProgressDialog>
 #include "emu98/runtime.hpp"
 #include "display.hpp"
 #include "keybindings.hpp"
@@ -84,6 +86,7 @@ class CalculatorWindow final : public QMainWindow {
     }
     void select_lcd_palette(const QString& id);
     void set_split_display(bool enabled, bool preserve_placement = false);
+    void set_rotation(int target, int degrees);
     void set_host_bindings(HostBindings bindings);
     QString lcd_palette_id() const {
         return display_.selected;
@@ -126,6 +129,9 @@ class CalculatorWindow final : public QMainWindow {
     void sync_calculator_docks();
     bool split_display_ = false;
     QAction* split_action_ = nullptr;
+    std::array<int, 3> rotations_{};
+    std::array<QMenu*, 3> rotation_menus_{};
+    void apply_rotations();
     QListWidget* recent_list_ = nullptr;
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
@@ -234,6 +240,9 @@ class CalculatorWindow final : public QMainWindow {
     StoragePanel* storage_panel_ = nullptr;
     void storage_busy(bool busy, const QString& message = {});
     std::optional<std::future<void>> import_future_;
+    std::shared_ptr<std::atomic<std::size_t>> import_progress_count_;
+    QProgressDialog* import_progress_ = nullptr;
+    int import_total_ = 0;
     bool resume_after_import_ = false;
     void finish_import();
     void set_busy(bool busy);

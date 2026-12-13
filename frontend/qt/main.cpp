@@ -11,6 +11,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QColorDialog>
 #include <QIcon>
 #include <QPixmap>
 #include <QComboBox>
@@ -140,8 +141,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 35 &&
-                resource_files(QStringLiteral("skins"), true).size() == 35,
+    require(builtin_skins().size() == 37 &&
+                resource_files(QStringLiteral("skins"), true).size() == 37,
             "Complete external built-in appearance catalog");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
@@ -743,6 +744,33 @@ void preference_test() {
     require(!manage_display_palettes(nullptr, restored, preview_frame) && restored.selected == id &&
                 preview_ok,
             "Current LCD pixel preview and transactional cancel");
+    bool live_ok = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* color_button =
+            dialog->findChild<QPushButton*>(QStringLiteral("lcd-foreground-color"));
+        auto* preview = dialog->findChild<QLabel*>(QStringLiteral("lcd-palette-preview"));
+        if (color_button && preview && color_button->isEnabled()) {
+            const auto original = preview->pixmap().toImage();
+            QTimer::singleShot(0, [&] {
+                auto* picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+                if (!picker)
+                    return;
+                picker->setCurrentColor(QColor(18, 41, 95));
+                auto* live = picker->findChild<QLabel*>(QStringLiteral("lcd-color-live-preview"));
+                live_ok = live && live->pixmap().toImage().pixel(0, 0) == qRgb(18, 41, 95) &&
+                          preview->pixmap().toImage().pixel(0, 0) == qRgb(18, 41, 95);
+                picker->reject();
+            });
+            color_button->click();
+            live_ok = live_ok && preview->pixmap().toImage() == original;
+        }
+        dialog->reject();
+    });
+    require(!manage_display_palettes(nullptr, restored, preview_frame) && live_ok,
+            "Color picker updates LCD immediately and restores on cancel");
     restored.custom.push_back(custom);
     save_display_preferences(restored, true);
     require(load_display_preferences().custom.size() == 1, "Reject duplicate palette IDs");
@@ -841,7 +869,7 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 35 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->count() >= 37 && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -2304,6 +2332,36 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 window.observation().lcd == raw_ui &&
                 window.test_machine([](Machine& m) { return m.status_json(); }) == before_ui,
             "UI language and layout preserve guest state");
+        // A new split after arbitrary docking must reestablish one vertical column.
+        window.set_split_display(true);
+        app.processEvents();
+        require(window.dockWidgetArea(lcd) == Qt::LeftDockWidgetArea &&
+                    window.dockWidgetArea(keypad) == Qt::LeftDockWidgetArea &&
+                    lcd->geometry().bottom() < keypad->geometry().top() &&
+                    lcd->geometry().left() == keypad->geometry().left(),
+                "Re-entering split restores the vertical column");
+        auto* lcd_rotation = window.findChild<QMenu*>(QStringLiteral("lcd-rotation-menu"));
+        auto* keypad_rotation = window.findChild<QMenu*>(QStringLiteral("keypad-rotation-menu"));
+        require(lcd_rotation && keypad_rotation && lcd_rotation->isEnabled() &&
+                    keypad_rotation->isEnabled(),
+                "Independent rotation menus are enabled only when separated");
+        for (int angle : {90, 180, 270, 0}) {
+            window.set_rotation(1, angle);
+            window.set_rotation(2, angle);
+            app.processEvents();
+            require(window.observation().lcd == raw_ui &&
+                        keypad->findChild<QPushButton*>(QStringLiteral("key-EXE"))->isVisible(),
+                    "Rotated independent LCD and keypad preserve guest pixels and input controls");
+        }
+        window.set_split_display(false);
+        require(!lcd_rotation->isEnabled() && !keypad_rotation->isEnabled(),
+                "Joined calculator disables individual rotation menus");
+        for (int angle : {90, 180, 270, 0}) {
+            window.set_rotation(0, angle);
+            app.processEvents();
+            require(window.observation().lcd == raw_ui,
+                    "Whole calculator rotation preserves guest pixels");
+        }
         auto bindings = default_host_bindings();
         require(valid_host_bindings(bindings), "Valid default host mappings");
         bindings["EXE"] = {QStringLiteral("A")};

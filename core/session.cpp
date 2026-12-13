@@ -281,7 +281,8 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
         throw Fault("SH3 readback modified native flash");
 }
 } // namespace
-void Session::import_storage(std::span<const StorageFile> files, std::string_view directory) {
+void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
+                             const std::function<void(std::size_t)>& progress) {
     detail::validate_storage_import(files, directory, 128 * 1024);
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
@@ -291,6 +292,7 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
         const std::string dir(directory);
         if (!dir.empty() && !storage_index(entries).contains({dir, {}}))
             throw Fault("SH3 import destination not found");
+        std::size_t written = 0;
         for (const auto& file : files) {
             const auto name = detail::uppercase_storage_name(file.name);
             auto path = dir;
@@ -301,6 +303,8 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
                 throw Fault("SH3 destination exists or not enough free space");
             host.put(path, file.data);
             entries.push_back({dir, name, u32(file.data.size())});
+            if (progress)
+                progress(++written);
         }
         host.close();
         verify_sh3_write(*writer, machine(), expected, entries);
@@ -310,7 +314,7 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
         return;
     }
     auto writer = detail::open_live_storage(storage_write_fork());
-    detail::import_native_storage(writer, files, directory);
+    detail::import_native_storage(writer, files, directory, {}, progress);
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
     adopt_machine(std::move(writer.copy));
@@ -572,13 +576,19 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
         if (sha256(reader->flash_image()) != booted)
             throw Fault("SH3 catalog unexpectedly modified flash");
         if (measure_reclaimable) {
-            Sh3Storage optimizer(*reader);
-            optimizer.optimize_storage();
-            const auto free_after = optimizer.free_bytes();
-            if (free_after >= result.free_bytes &&
-                storage_index(optimizer.list()) == storage_index(result.entries))
-                result.reclaimable_bytes = free_after - result.free_bytes;
-            optimizer.close();
+            try {
+                Sh3Storage optimizer(*reader);
+                optimizer.optimize_storage();
+                const auto free_after = optimizer.free_bytes();
+                if (free_after >= result.free_bytes &&
+                    storage_index(optimizer.list()) == storage_index(result.entries))
+                    result.reclaimable_bytes = free_after - result.free_bytes;
+                optimizer.close();
+            } catch (const std::exception&) {
+                // This machine is disposable. Retain the original verified catalog
+                // even when the firmware cannot measure reclaimable space.
+                result.reclaimable_bytes.reset();
+            }
         }
         return result;
     }
@@ -586,13 +596,19 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
     auto host = reader.copy->usb_host();
     StorageCatalog catalog{host.list(), host.free_bytes(), {}};
     if (measure_reclaimable) {
-        host.optimize_storage();
-        const auto free_after = host.free_bytes();
-        if (free_after >= catalog.free_bytes &&
-            storage_index(host.list()) == storage_index(catalog.entries))
-            catalog.reclaimable_bytes = free_after - catalog.free_bytes;
+        try {
+            host.optimize_storage();
+            const auto free_after = host.free_bytes();
+            if (free_after >= catalog.free_bytes &&
+                storage_index(host.list()) == storage_index(catalog.entries))
+                catalog.reclaimable_bytes = free_after - catalog.free_bytes;
+            detail::close_native_storage(reader, false);
+        } catch (const std::exception&) {
+            catalog.reclaimable_bytes.reset();
+        }
+    } else {
+        detail::close_native_storage(reader, true);
     }
-    detail::close_native_storage(reader, !measure_reclaimable);
     return catalog;
 }
 

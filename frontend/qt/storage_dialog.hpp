@@ -41,7 +41,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(bool, const QString&)> on_busy,
                           std::function<void(std::string)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
-    void reload(bool measure_reclaimable = false);
+    void reload(bool measure_reclaimable = true);
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);

@@ -77,7 +77,7 @@ class ArrayGridModel final : public QAbstractTableModel {
         if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
             return {};
         if (!value->real)
-            return role == Qt::ToolTipRole ? ui("Unsupported record") : QStringLiteral("—");
+            return role == Qt::ToolTipRole ? ui("Unsupported record") : QStringLiteral("-");
         if (!value->imaginary)
             return QString::fromStdString(*value->real);
         const auto& imag = *value->imaginary;
@@ -166,7 +166,7 @@ QFormLayout* form(QBoxLayout* layout) {
 }
 QLabel* field(QFormLayout* form_layout, const char* title, const char* name = nullptr) {
     auto* key = caption(new QLabel, title);
-    auto* value = new QLabel(QStringLiteral("—"));
+    auto* value = new QLabel(QStringLiteral("-"));
     value->setTextFormat(Qt::PlainText);
     value->setTextInteractionFlags(Qt::TextSelectableByMouse);
     value->setWordWrap(true);
@@ -901,8 +901,8 @@ void DebugWorkspace::refresh_basic() {
         basic_last_stop_.reset();
         basic_can_over_ = basic_can_out_ = false;
         basic_current_program_->setText(
-            completion ? QString::fromStdString(completion->last.program) : QStringLiteral("—"));
-        basic_current_line_->setText(completion ? dec(completion->last.line) : QStringLiteral("—"));
+            completion ? QString::fromStdString(completion->last.program) : QStringLiteral("-"));
+        basic_current_line_->setText(completion ? dec(completion->last.line) : QStringLiteral("-"));
         basic_current_line_->setToolTip(completion ? ui("Last observed statement") : QString{});
         basic_frames_->setRowCount(0);
         update_basic_actions();
@@ -927,8 +927,8 @@ void DebugWorkspace::refresh_basic() {
                           : state.completion ? std::optional<BasicLocation>{state.completion->last}
                                              : std::nullopt;
     basic_current_program_->setText(location ? QString::fromStdString(location->program)
-                                             : QStringLiteral("—"));
-    basic_current_line_->setText(location ? dec(location->line) : QStringLiteral("—"));
+                                             : QStringLiteral("-"));
+    basic_current_line_->setText(location ? dec(location->line) : QStringLiteral("-"));
     basic_current_line_->setToolTip(state.completion ? ui("Last observed statement") : QString{});
     basic_can_over_ = state.location && !state.frames.empty() &&
                       (!state.location->end || state.frames.size() > 1);
@@ -1170,7 +1170,7 @@ void DebugWorkspace::refresh_arrays() {
         for (std::size_t i = 0; i < infos.size(); ++i) {
             const auto& info = infos[i];
             set_row(array_catalog_, int(i),
-                    {array_name(info), info.list_file ? dec(info.list_file) : QStringLiteral("—"),
+                    {array_name(info), info.list_file ? dec(info.list_file) : QStringLiteral("-"),
                      dec(info.rows), dec(info.columns),
                      info.complex_storage ? ui("Complex") : ui("Real")});
             if (info.id == selected)
@@ -1305,7 +1305,7 @@ void DebugWorkspace::edit_timer() {
             return;
         const auto& item = state.timers[std::size_t(row)];
         QDialog dialog(&window_);
-        dialog.setWindowTitle(ui("Edit selected timer…") + QStringLiteral(" — ") +
+        dialog.setWindowTitle(ui("Edit selected timer…") + QStringLiteral(" - ") +
                               QString::fromStdString(item.name));
         auto* form = new QFormLayout(&dialog);
         auto* reload = new QLineEdit(hx(item.reload), &dialog);
@@ -1364,8 +1364,8 @@ void DebugWorkspace::run_test() {
                 return run_debug_test(copy, source, [flag] { return flag->load(); });
             }));
         test_result_->setText(ui("Running"));
-        test_line_->setText(QStringLiteral("—"));
-        test_assertions_->setText(QStringLiteral("—"));
+        test_line_->setText(QStringLiteral("-"));
+        test_assertions_->setText(QStringLiteral("-"));
         test_message_->clear();
         update_available();
     } catch (const std::exception& error) {
@@ -1430,7 +1430,7 @@ void DebugWorkspace::refresh() {
                     set_row(timer_table_, int(i),
                             {QString::fromStdString(t.name), t.enabled ? ui("Yes") : ui("No"),
                              hx(t.counter), hx(t.reload), hx(t.control), dec(t.divisor),
-                             t.enabled ? dec(t.deadline) : QStringLiteral("—")});
+                             t.enabled ? dec(t.deadline) : QStringLiteral("-")});
                 }
             }
             if (ports_->isVisible()) {
@@ -1548,7 +1548,7 @@ void DebugWorkspace::refresh() {
             variable_table_->setRowCount(int(values.size()));
             for (std::size_t i = 0; i < values.size(); ++i) {
                 const auto& scalar = values[i];
-                QString value = QStringLiteral("—");
+                QString value = QStringLiteral("-");
                 if (scalar.value)
                     value = QString::fromStdString(*scalar.value);
                 else if (scalar.complex) {
@@ -1589,7 +1589,7 @@ void DebugWorkspace::refresh() {
                 const auto& s = symbol_list_[i];
                 set_row(symbol_table_, int(i),
                         {QString::fromStdString(s.name), hx(s.address), dec(s.width),
-                         values[i] ? hx(*values[i], int(s.width * 2)) : QStringLiteral("—")});
+                         values[i] ? hx(*values[i], int(s.width * 2)) : QStringLiteral("-")});
             }
         }
     } catch (const std::exception& error) {
