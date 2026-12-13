@@ -159,7 +159,9 @@ if(BUILD_TESTING)
   endif()
   if(TARGET emu98-qt)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)
-    set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+    # The full frontend scenario includes asynchronous storage, drag/drop and
+    # native dialog/layout checks; leave time for slower Windows CI hosts.
+    set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     add_test(NAME qt-skin-packages COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/skin_packages.py" "$<TARGET_FILE:emu98-qt>"
       "${EMU98_SKIN_PACK_DIR}/fx9860gii.e98skin" "${EMU98_VECTOR_SKIN_DIR}")

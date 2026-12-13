@@ -56,6 +56,7 @@
 #include <QPushButton>
 #include <QMouseEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QScreen>
 #include <QSet>
 #include <QSpinBox>
@@ -2997,6 +2998,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* break_panel = window.findChild<QDockWidget*>(QStringLiteral("breakpoints-dock"));
         auto* watch_panel = window.findChild<QDockWidget*>(QStringLiteral("watchpoints-dock"));
         require(break_panel && watch_panel, "Debugger tab panels");
+        // Reproduce the reported Windows failure independently of host fonts:
+        // a wide debugger form (e.g. a long conditional breakpoint) must be
+        // scrollable without enlarging the maximized main window.
+        auto* debug_scroll = qobject_cast<QScrollArea*>(disassembly_panel->widget());
+        require(debug_scroll && debug_scroll->widget(), "Scrollable disassembly controls");
+        auto* debug_content = debug_scroll->widget();
+        const QSize debug_minimum = debug_content->minimumSize();
+        debug_content->setMinimumWidth(window.windowHandle()->width() + 100);
         const auto break_minimum = break_panel->widget()->minimumSize();
         const auto watch_minimum = watch_panel->widget()->minimumSize();
         const int tab_height = window.windowHandle()->height() * 2 / 5;
@@ -3045,6 +3054,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         if (!fits)
             std::cerr << geometry_report.toStdString() << '\n';
         require(fits, "Maximized layout respects the desktop work area");
+        require(debug_scroll->horizontalScrollBar()->maximum() > 0,
+                "Wide debugger controls remain accessible via horizontal scrolling");
+        debug_content->setMinimumSize(debug_minimum);
         break_panel->widget()->setMinimumSize(break_minimum);
         watch_panel->widget()->setMinimumSize(watch_minimum);
         window.showNormal();

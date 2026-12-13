@@ -111,6 +111,20 @@ QPlainTextEdit* readout(QWidget* parent, const QString& name) {
     return widget;
 }
 
+// Keep a debugger panel's preferred size, but do not let its controls (or a
+// long breakpoint/translated label) dictate the minimum size of the entire
+// workbench. When a dock is too narrow or short, its contents remain reachable
+// through ordinary scrollbars instead of extending past the desktop work area.
+void set_scrollable_debug_page(QDockWidget* dock, QWidget* page) {
+    auto* viewport = new QScrollArea(dock);
+    viewport->setObjectName(dock->objectName() + QStringLiteral("-scroll"));
+    viewport->setFrameShape(QFrame::NoFrame);
+    viewport->setWidgetResizable(true);
+    viewport->setFocusPolicy(Qt::NoFocus);
+    viewport->setWidget(page);
+    dock->setWidget(viewport);
+}
+
 void update_text(QPlainTextEdit* edit, const QString& text) {
     if (edit->toPlainText() != text) {
         auto cursor = edit->textCursor();
@@ -1197,10 +1211,10 @@ void CalculatorWindow::build_docks() {
         }
     });
     break_layout->addStretch();
-    breakpoints_dock_->setWidget(break_page);
+    set_scrollable_debug_page(breakpoints_dock_, break_page);
     addDockWidget(Qt::RightDockWidgetArea, breakpoints_dock_);
     breakpoints_dock_->hide();
-    registers_dock_->setWidget(reg_page);
+    set_scrollable_debug_page(registers_dock_, reg_page);
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
 
     memory_dock_ = caption(new QDockWidget(this), "Memory inspector");
@@ -1269,7 +1283,7 @@ void CalculatorWindow::build_docks() {
     watches->addWidget(watch_clear);
     watch_layout->addLayout(watches);
     watch_layout->addStretch();
-    watchpoints_dock_->setWidget(watch_page);
+    set_scrollable_debug_page(watchpoints_dock_, watch_page);
     addDockWidget(Qt::RightDockWidgetArea, watchpoints_dock_);
     watchpoints_dock_->hide();
     const auto can_edit_watch = [this] {
@@ -1334,7 +1348,7 @@ void CalculatorWindow::build_docks() {
             inspect_memory();
         }
     });
-    memory_dock_->setWidget(mem_page);
+    set_scrollable_debug_page(memory_dock_, mem_page);
     splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
 
     log_dock_ = caption(new QDockWidget(this), "Session log");
@@ -1427,7 +1441,7 @@ void CalculatorWindow::build_docks() {
     connect(go, &QPushButton::clicked, this, jump);
     connect(disassembly_address_, &QLineEdit::returnPressed, this, jump);
     connect(follow_pc_, &QPushButton::toggled, this, [this](bool) { update_disassembly(); });
-    disassembly_dock_->setWidget(code_page);
+    set_scrollable_debug_page(disassembly_dock_, code_page);
     addDockWidget(Qt::RightDockWidgetArea, disassembly_dock_);
     tabifyDockWidget(memory_dock_, disassembly_dock_);
     connect(disassembly_dock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
