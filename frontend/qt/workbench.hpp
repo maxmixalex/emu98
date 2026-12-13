@@ -129,6 +129,11 @@ class CalculatorWindow final : public QMainWindow {
     std::map<QString, int> joined_dock_widths_;
     int joined_calculator_width_ = 0;
     void restore_joined_dock_widths();
+    void queue_fullscreen_sync();
+#ifdef Q_OS_WIN
+    bool fullscreen_sync_pending_ = false;
+    bool fullscreen_shell_marked_ = false;
+#endif
     bool closing_ = false;
     void sync_calculator_docks();
     bool split_display_ = false;

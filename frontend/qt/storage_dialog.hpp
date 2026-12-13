@@ -71,6 +71,8 @@ class StoragePanel final : public QWidget {
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
+    std::optional<QString> drop_status_;
+    QString drop_message_;
     QWidget* capacity_panel_ = nullptr;
     QLabel* capacity_title_ = nullptr;
     QLabel* used_label_ = nullptr;

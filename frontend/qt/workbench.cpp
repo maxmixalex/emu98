@@ -56,6 +56,14 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QScreen>
+#include <QWindow>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shobjidl.h>
+#endif
 #include <QSettings>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -74,6 +82,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <set>
 #include <array>
 #include <limits>
 #include <future>
@@ -502,10 +511,14 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
     if (fresh) {
         joined_dock_widths_.clear();
         joined_calculator_width_ = pages_->width();
+        // Several tabbed/vertically stacked docks share one horizontal
+        // column. Remember a single visible representative for each column.
+        std::set<std::pair<int, int>> columns;
         for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
             const auto area = dockWidgetArea(dock);
-            if (!dock->isHidden() && !dock->isFloating() &&
-                (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea))
+            if (dock->isVisible() && !dock->isFloating() && rect().intersects(dock->geometry()) &&
+                (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) &&
+                columns.emplace(dock->geometry().left(), dock->geometry().right()).second)
                 joined_dock_widths_[dock->objectName()] = dock->width();
         }
         // Starting a new split must not inherit a debugger tab group or a
@@ -549,8 +562,15 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         dockWidgetArea(storage_dock_) == Qt::LeftDockWidgetArea)
         resizeDocks({storage_dock_, lcd_dock_}, {360, 420}, Qt::Horizontal);
     apply_rotations();
-    if (joining)
+    if (joining) {
+        // Remove the now-empty calculator column rather than leave a hidden
+        // nested split influencing the remaining dock area's size hints.
+        removeDockWidget(lcd_dock_);
+        removeDockWidget(keypad_dock_);
         restore_joined_dock_widths();
+    }
+    if (isFullScreen())
+        queue_fullscreen_sync();
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
@@ -583,23 +603,31 @@ void CalculatorWindow::restore_joined_dock_widths() {
         resizeDocks(docks, widths, Qt::Horizontal);
     if (layout())
         layout()->activate();
-    // Also handle a split layout restored from disk or a resized main window.
+    // A remembered joined layout is authoritative: never shrink both sides
+    // by the full center shortage (that used to crush the debugger column).
+    // For a restored split without a snapshot, distribute the shortage once.
     const int target = std::min(width(), std::max(320, joined_calculator_width_));
-    if (pages_->width() < target) {
-        docks.clear();
-        widths.clear();
+    if (docks.empty() && pages_->width() < target) {
         const int shortage = target - pages_->width();
         for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
             QDockWidget* anchor = nullptr;
             for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
-                if (!dock->isHidden() && !dock->isFloating() && dockWidgetArea(dock) == area &&
+                if (dock->isVisible() && !dock->isFloating() && dockWidgetArea(dock) == area &&
+                    rect().intersects(dock->geometry()) &&
                     (!anchor || dock->width() > anchor->width()))
                     anchor = dock;
             if (anchor) {
                 docks.append(anchor);
-                widths.append(
-                    std::max(anchor->minimumSizeHint().width(), anchor->width() - shortage));
+                widths.append(anchor->width());
             }
+        }
+        int remaining = shortage;
+        for (qsizetype i = 0; i < docks.size(); ++i) {
+            const int share = remaining / int(docks.size() - i);
+            const int reduction =
+                std::min(share, std::max(0, widths[i] - docks[i]->minimumSizeHint().width()));
+            widths[i] -= reduction;
+            remaining -= reduction;
         }
         if (!docks.empty())
             resizeDocks(docks, widths, Qt::Horizontal);
@@ -763,11 +791,16 @@ void CalculatorWindow::manage_palettes() {
 
 void CalculatorWindow::select_manual_skin(const QString& path) {
     select_skin(path);
+    automatic_skin_ = false;
+    update_skin_checks();
     // A manually chosen appearance belongs to this backup, not to every ROM.
-    if (!test_mode_ && !rom_identity_.sha256.empty()) {
+    if (!test_mode_) {
         QSettings settings;
-        settings.setValue(
-            QStringLiteral("skins/rom/") + QString::fromStdString(rom_identity_.sha256), path);
+        settings.setValue(QStringLiteral("window/auto-skin"), false);
+        settings.setValue(QStringLiteral("window/skin"), path);
+        if (!rom_identity_.sha256.empty())
+            settings.setValue(
+                QStringLiteral("skins/rom/") + QString::fromStdString(rom_identity_.sha256), path);
     }
 }
 void CalculatorWindow::apply_rom_skin(bool remember) {
@@ -808,6 +841,7 @@ void CalculatorWindow::use_automatic_skin() {
         throw Fault(ui("Storage operation in progress").toStdString());
     apply_rom_skin(false);
     automatic_skin_ = true;
+    update_skin_checks();
     if (!test_mode_) {
         QSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), true);
@@ -817,8 +851,10 @@ void CalculatorWindow::use_automatic_skin() {
     }
 }
 void CalculatorWindow::update_skin_checks() {
-    if (auto_skin_action_)
+    if (auto_skin_action_) {
+        const QSignalBlocker block(auto_skin_action_);
         auto_skin_action_->setChecked(automatic_skin_);
+    }
     if (auto* menu = findChild<QMenu*>(QStringLiteral("skin-menu"))) {
         for (auto* item : menu->findChildren<QAction*>())
             if (item->isCheckable() && item->data().isValid())
@@ -2238,7 +2274,42 @@ void CalculatorWindow::keyReleaseEvent(QKeyEvent* event) {
     QMainWindow::keyReleaseEvent(event);
 }
 
+void CalculatorWindow::queue_fullscreen_sync() {
+#ifdef Q_OS_WIN
+    if (fullscreen_sync_pending_ || QGuiApplication::platformName() != QStringLiteral("windows"))
+        return;
+    fullscreen_sync_pending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        fullscreen_sync_pending_ = false;
+        if (!isVisible() || !windowHandle())
+            return;
+        const bool fullscreen = isFullScreen();
+        if (!fullscreen && !fullscreen_shell_marked_)
+            return;
+        // On Windows Qt fullscreen is an undecorated native window. The Shell's
+        // automatic fullscreen detection can lag after dock/layout changes.
+        // Mark it explicitly, without toggling visibility, topmost or window state.
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(init) && init != RPC_E_CHANGED_MODE)
+            return;
+        ITaskbarList2* taskbar = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_ITaskbarList2, reinterpret_cast<void**>(&taskbar)))) {
+            if (SUCCEEDED(taskbar->HrInit()) &&
+                SUCCEEDED(taskbar->MarkFullscreenWindow(reinterpret_cast<HWND>(winId()),
+                                                        fullscreen ? TRUE : FALSE)))
+                fullscreen_shell_marked_ = fullscreen;
+            taskbar->Release();
+        }
+        if (SUCCEEDED(init))
+            CoUninitialize();
+    });
+#endif
+}
+
 bool CalculatorWindow::event(QEvent* event) {
+    if (event->type() == QEvent::WindowStateChange || event->type() == QEvent::WindowActivate)
+        queue_fullscreen_sync();
     if (event->type() == QEvent::WindowDeactivate)
         release_inputs();
     const auto handled = QMainWindow::event(event);
@@ -3157,13 +3228,19 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
     if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
         kind == DropKind::invalid ||
         (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
-        event.ignore();
+        if (!commit)
+            static_cast<QDragMoveEvent&>(event).ignore(
+                QRect(event.position().toPoint(), QSize(1, 1)));
+        else
+            event.ignore();
         return;
     }
     event.setDropAction(Qt::CopyAction);
-    event.accept();
-    if (!commit)
+    if (!commit) {
+        static_cast<QDragMoveEvent&>(event).accept(QRect(event.position().toPoint(), QSize(1, 1)));
         return;
+    }
+    event.accept();
     switch (kind) {
     case DropKind::flash: {
         const bool running = observation().running;

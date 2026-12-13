@@ -683,6 +683,7 @@
   "Run automated calculator tests.": "電卓の自動テストを実行します。",
   "Inspect or visualize an additional memory range.": "追加のメモリー範囲を確認・可視化します。",
   "Calculator screen and keypad.": "電卓の画面とキーです。",
+  "File name": "ファイル名",
   "Save color scheme…": "配色を保存…",
   "Import files to SD card…": "SD カードにファイルをインポート…",
   "Apply imported %1 now?": "インポートした %1 を今すぐ適用しますか？",

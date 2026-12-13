@@ -121,14 +121,48 @@ class StorageDropTree final : public QTreeWidget {
                 expand(target_);
         });
     }
+    bool highlighting() const {
+        return hovering_;
+    }
+    QList<QTreeWidgetItem*> original_selection() const {
+        QList<QTreeWidgetItem*> rows;
+        for (const auto& index : selected_before_)
+            if (index.isValid())
+                rows.append(itemFromIndex(index));
+        return rows;
+    }
     void highlight(QTreeWidgetItem* item) {
         const auto index = item ? indexFromItem(item) : QModelIndex{};
-        if (index == target_)
+        if (!item && !hovering_)
             return;
+        if (item && hovering_ && index == target_)
+            return;
+        const QSignalBlocker block(this);
+        if (item && !hovering_) {
+            for (const auto& selected : selectionModel()->selectedRows())
+                selected_before_.append(QPersistentModelIndex(selected));
+            current_before_ = currentIndex();
+            hovering_ = true;
+        }
         target_ = index;
         expand_timer_.stop();
-        if (item && item->childCount() && !item->isExpanded())
-            expand_timer_.start();
+        if (item) {
+            setCurrentItem(item, 0,
+                           QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            if (item->childCount() && !item->isExpanded())
+                expand_timer_.start();
+        } else {
+            // A drag is a temporary selection, not a change to the user's
+            // export/delete selection. Restore it even on a rejected drop.
+            clearSelection();
+            selectionModel()->setCurrentIndex(current_before_, QItemSelectionModel::NoUpdate);
+            for (const auto& selected : selected_before_)
+                if (selected.isValid())
+                    itemFromIndex(selected)->setSelected(true);
+            selected_before_.clear();
+            current_before_ = QPersistentModelIndex{};
+            hovering_ = false;
+        }
         viewport()->update();
     }
 
@@ -143,15 +177,17 @@ class StorageDropTree final : public QTreeWidget {
         area.setLeft(0);
         area.setRight(viewport()->width() - 1);
         QPainter painter(viewport());
-        auto color = palette().color(QPalette::Highlight);
-        color.setAlpha(48);
+        auto color = palette().color(QPalette::Active, QPalette::Highlight);
+        color.setAlpha(76);
         painter.fillRect(area, color);
-        painter.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        painter.setPen(QPen(palette().color(QPalette::Active, QPalette::Highlight), 2));
         painter.drawRect(area.adjusted(1, 1, -1, -1));
     }
 
   private:
-    QPersistentModelIndex target_;
+    QPersistentModelIndex target_, current_before_;
+    QList<QPersistentModelIndex> selected_before_;
+    bool hovering_ = false;
     QTimer expand_timer_;
 };
 constexpr int path_role = Qt::UserRole + 1;
@@ -487,6 +523,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     setAcceptDrops(true);
     installEventFilter(this);
     tree_->setDragDropMode(QAbstractItemView::DropOnly);
+    tree_->setAcceptDrops(true);
+    tree_->setMouseTracking(true);
     tree_->viewport()->setAcceptDrops(true);
     tree_->viewport()->installEventFilter(this);
     tree_->setObjectName(QStringLiteral("storage-tree"));
@@ -984,7 +1022,7 @@ bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
         case QEvent::DragLeave:
-            static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
+            clear_file_drop_target();
             event->accept();
             return true;
         default:
@@ -996,13 +1034,23 @@ bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
 
 void StoragePanel::clear_file_drop_target() {
     static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
+    if (drop_status_) {
+        if (status_->text() == drop_message_)
+            status_->setText(*drop_status_);
+        drop_status_.reset();
+        drop_message_.clear();
+    }
 }
 
 void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, bool commit) {
     auto* drop_tree = static_cast<StorageDropTree*>(tree_);
     const auto reject = [&] {
-        drop_tree->highlight(nullptr);
-        event.ignore();
+        clear_file_drop_target();
+        if (commit)
+            event.ignore();
+        else
+            static_cast<QDragMoveEvent&>(event).ignore(
+                QRect(event.position().toPoint(), QSize(1, 1)));
     };
     if (!loaded_ || !available_ || !import_allowed_ || busy() ||
         !(event.possibleActions() & Qt::CopyAction) || !event.mimeData()->hasUrls()) {
@@ -1017,7 +1065,8 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     const auto pos = tree_->viewport()->mapFromGlobal(global);
     auto* item = tree_->viewport()->rect().contains(pos) ? tree_->itemAt(pos) : nullptr;
     if (!item) {
-        const auto items = all_selected_items(*tree_);
+        const auto items = drop_tree->highlighting() ? drop_tree->original_selection()
+                                                     : all_selected_items(*tree_);
         if (items.size() > 1) {
             reject();
             return;
@@ -1068,10 +1117,26 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         paths.append(file.absoluteFilePath());
     }
     event.setDropAction(Qt::CopyAction);
-    event.accept();
-    drop_tree->highlight(commit ? nullptr : item);
-    if (!commit)
+    if (!commit) {
+        // An answer rectangle must not cover another row. Re-evaluate and
+        // visibly select the destination whenever the OS reports motion.
+        static_cast<QDragMoveEvent&>(event).accept(QRect(event.position().toPoint(), QSize(1, 1)));
+        drop_tree->highlight(item);
+        if (!drop_status_)
+            drop_status_ = status_->text();
+        QString destination = sd_target ? ui("SD card") : ui("Storage memory");
+        if (sd_target) {
+            for (const auto& part : *sd_target)
+                destination += QLatin1Char('/') + QString::fromStdU16String(part);
+        } else if (internal && !internal->empty()) {
+            destination += QLatin1Char('/') + QString::fromStdString(*internal);
+        }
+        drop_message_ = ui("Import into %1").arg(destination);
+        status_->setText(drop_message_);
         return;
+    }
+    event.accept();
+    clear_file_drop_target();
     if (sd_target)
         import_sd_paths(*sd_target, paths);
     else
@@ -1445,8 +1510,9 @@ void StoragePanel::start_edit(StorageSelection selection) {
         }));
         status_->setText(message);
         show_sd_progress(message);
-        update_sd_progress(ui("Preparing storage operation…"), 0, 3);
-        sd_progress_bar_->setFormat(ui("Stage %1 of %2").arg(1).arg(3));
+        // The native optimizer has no byte counter. Keep the same busy
+        // progress style as other operations without a measurable total.
+        update_sd_progress(ui("Preparing storage operation…"), 0, 0);
     } catch (const std::exception& e) {
         close_sd_progress();
         cancel_flag_.reset();
@@ -1459,6 +1525,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
 }
 
 void StoragePanel::populate() {
+    clear_file_drop_target();
     const QSignalBlocker block(tree_);
     std::set<QString> selected_paths;
     for (const auto* item : all_selected_items(*tree_))
@@ -1511,9 +1578,7 @@ void StoragePanel::poll() {
             status_->setText(ui("Verifying storage after cold boot…"));
             break;
         }
-        const int stage = int(edit_stage_->load());
-        update_sd_progress(status_->text(), stage, 3);
-        sd_progress_bar_->setFormat(ui("Stage %1 of %2").arg(stage + 1).arg(3));
+        update_sd_progress(status_->text(), 0, 0);
     }
     if (sd_edit_task_ && sd_edit_progress_ && cancel_flag_ && !cancel_flag_->load()) {
         const auto n = sd_edit_progress_->load();
@@ -1670,7 +1735,7 @@ void StoragePanel::poll() {
     // Existing future polling only observes a cheap mutation revision. No
     // catalog read on a clock: schedule once when a changed medium is idle.
     if (!was_busy && !busy() && available_ && loaded_ && isVisible() &&
-        auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle)
+        auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle && !drop_status_)
         reload();
 }
 } // namespace emu98::desktop

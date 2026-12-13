@@ -9,7 +9,9 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QFileDialog>
+#include <QInputDialog>
+#include <QLineEdit>
+#include "localization.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -320,7 +322,7 @@ void write_resource(const QString& path, const QByteArray& bytes) {
           "Cannot save personalization resource");
 }
 QString choose_resource_save_path(QWidget* parent, const QString& category, const QString& name,
-                                  const QString& title, const QString& filter) {
+                                  const QString& title) {
     const auto folder = resource_directory(category);
     check(QDir().mkpath(folder), "Cannot create personalization resource directory");
     // Preserve international names while producing portable filenames.
@@ -335,21 +337,20 @@ QString choose_resource_save_path(QWidget* parent, const QString& category, cons
     auto filename = stem + suffix(category);
     for (int number = 2; QFileInfo::exists(QDir(folder).filePath(filename)); ++number)
         filename = stem + QLatin1Char('-') + QString::number(number) + suffix(category);
-    QFileDialog picker(parent, title, folder, filter);
-    picker.setAcceptMode(QFileDialog::AcceptSave);
-    picker.setFileMode(QFileDialog::AnyFile);
-    picker.setDefaultSuffix(suffix(category).mid(1));
-    picker.setOption(QFileDialog::DontConfirmOverwrite);
-    picker.selectFile(filename);
+    // Resources must remain discoverable in their own user library. Offer
+    // only a filename, not a navigable filesystem picker.
+    QInputDialog picker(parent);
+    picker.setObjectName(QStringLiteral("resource-save-filename"));
+    picker.setWindowTitle(title);
+    picker.setLabelText(ui("File name"));
+    picker.setTextValue(filename);
     if (picker.exec() != QDialog::Accepted)
         return {};
-    const QFileInfo selected(picker.selectedFiles().value(0));
-    check(QDir::cleanPath(selected.absolutePath()) ==
-                  QDir::cleanPath(QDir(folder).absolutePath()) &&
-              valid_name(selected.fileName(), category),
-          "Save the resource in its user data directory with the correct extension");
-    auto reference =
-        QStringLiteral("data:user/") + category + QLatin1Char('/') + selected.fileName();
+    auto selected = picker.textValue().trimmed();
+    if (!selected.endsWith(suffix(category), Qt::CaseInsensitive))
+        selected += suffix(category);
+    check(valid_name(selected, category), "Invalid resource filename");
+    auto reference = QStringLiteral("data:user/") + category + QLatin1Char('/') + selected;
     check(!QFileInfo::exists(resource_path(reference)),
           "A resource with this filename already exists");
     return reference;

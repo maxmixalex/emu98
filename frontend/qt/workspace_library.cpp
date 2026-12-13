@@ -49,6 +49,7 @@
 #include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QHeaderView>
+#include <QTabBar>
 #include <QResizeEvent>
 #include <QSizePolicy>
 
@@ -439,10 +440,36 @@ class PreviewImage final : public QLabel {
     }
     void set_source(const QPixmap& source) {
         source_ = source;
+        highlight_ = {};
+        setProperty("highlightRect", highlight_);
         rescale();
+    }
+    void set_highlight(const QRect& area) {
+        highlight_ = area;
+        setProperty("highlightRect", area);
+        update();
     }
 
   protected:
+    void paintEvent(QPaintEvent* event) override {
+        QLabel::paintEvent(event);
+        if (!highlight_.isValid() || source_.isNull() || pixmap().isNull())
+            return;
+        const QSizeF shown = pixmap().deviceIndependentSize();
+        const QSizeF original = source_.deviceIndependentSize();
+        const auto content = contentsRect();
+        const QPointF origin(content.x() + (content.width() - shown.width()) / 2,
+                             content.y() + (content.height() - shown.height()) / 2);
+        const double sx = shown.width() / original.width();
+        const double sy = shown.height() / original.height();
+        QRectF outline(origin.x() + highlight_.x() * sx, origin.y() + highlight_.y() * sy,
+                       highlight_.width() * sx, highlight_.height() * sy);
+        QPainter painter(this);
+        painter.setClipRect(content);
+        painter.setPen(QPen(QColor(220, 32, 32), 2, Qt::SolidLine));
+        painter.setBrush(QColor(220, 32, 32, 65));
+        painter.drawRect(outline.adjusted(1, 1, -1, -1));
+    }
     void resizeEvent(QResizeEvent* event) override {
         QLabel::resizeEvent(event);
         rescale();
@@ -450,6 +477,7 @@ class PreviewImage final : public QLabel {
 
   private:
     QPixmap source_;
+    QRect highlight_;
     void rescale() {
         if (source_.isNull() || contentsRect().isEmpty()) {
             clear();
@@ -475,9 +503,13 @@ QString dock_position(Qt::DockWidgetArea area) {
         return ui("Floating");
     }
 }
+struct PreviewComponent {
+    QString title, position, description;
+    QRect highlight;
+};
 struct LayoutPreview {
     QPixmap image;
-    QList<QStringList> components;
+    QList<PreviewComponent> components;
 };
 // Reconstruct the actual native Qt layout using independent docks containing
 // captures of the current workbench widgets. No live widgets are reparented
@@ -632,23 +664,47 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
         preview.resizeDocks(edges, heights, Qt::Vertical);
     preview.layout()->activate();
     LayoutPreview result{preview.grab(), {}};
+    const QRect bounds(QPoint{}, preview.size());
     if (!center->isHidden())
-        result.components.append(
-            QStringList{ui("Calculator"), ui("Center"), ui(dock_description({}))});
+        result.components.append({ui("Calculator"), ui("Center"), ui(dock_description({})),
+                                  center->geometry().intersected(bounds)});
     for (auto* dock : docks) {
         if (dock->isHidden())
             continue;
-        auto position =
+        const auto position =
             dock->isFloating() ? ui("Floating") : dock_position(preview.dockWidgetArea(dock));
-        const auto tabs = preview.tabifiedDockWidgets(dock);
-        if (!tabs.isEmpty()) {
-            QStringList names;
-            for (auto* tab : tabs)
-                names.append(tab->windowTitle());
-            position +=
-                QStringLiteral(" / ") + ui("Tabbed with %1").arg(names.join(QStringLiteral(", ")));
+        QRect highlight;
+        if (!dock->isFloating()) {
+            // Inactive dock tabs have geometry outside the workbench. Match
+            // their actual native tab heading instead of highlighting the
+            // currently visible sibling's content.
+            highlight = dock->geometry().intersected(bounds);
+            if (highlight.isEmpty()) {
+                const auto tabs = preview.tabifiedDockWidgets(dock);
+                for (auto* bar : preview.findChildren<QTabBar*>()) {
+                    if (!bar->isVisible())
+                        continue;
+                    const auto has_group = std::any_of(tabs.cbegin(), tabs.cend(), [&](auto* tab) {
+                        for (int i = 0; i < bar->count(); ++i)
+                            if (bar->tabText(i) == tab->windowTitle())
+                                return true;
+                        return false;
+                    });
+                    if (!has_group)
+                        continue;
+                    for (int i = 0; i < bar->count(); ++i)
+                        if (bar->tabText(i) == dock->windowTitle()) {
+                            highlight = bar->tabRect(i)
+                                            .translated(bar->mapTo(&preview, QPoint{}))
+                                            .intersected(bounds);
+                            break;
+                        }
+                    if (highlight.isValid())
+                        break;
+                }
+            }
         }
-        result.components.append(QStringList{dock->windowTitle(), position, dock->toolTip()});
+        result.components.append({dock->windowTitle(), position, dock->toolTip(), highlight});
     }
     return result;
 }
@@ -903,7 +959,11 @@ bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteAr
     if (storage_dialog_active_ || import_future_)
         return false;
     const bool updates = updatesEnabled();
-    const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
+    const auto resume_updates = qScopeGuard([this, updates] {
+        setUpdatesEnabled(updates);
+        if (isFullScreen())
+            queue_fullscreen_sync();
+    });
     setUpdatesEnabled(false);
     DockLayoutTransaction dock_transaction(*layout());
     const auto previous_state = saveState(1);
@@ -955,7 +1015,11 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
                 if (!findChild<QDockWidget*>(name))
                     return false;
     const bool updates = updatesEnabled();
-    const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
+    const auto resume_updates = qScopeGuard([this, updates] {
+        setUpdatesEnabled(updates);
+        if (isFullScreen())
+            queue_fullscreen_sync();
+    });
     setUpdatesEnabled(false);
     DockLayoutTransaction dock_transaction(*layout());
     set_split_display(false, true);
@@ -1146,19 +1210,22 @@ void CalculatorWindow::manage_layouts() {
     detail->addWidget(preview, 1);
     auto* components = new QTreeWidget(&dialog);
     components->setObjectName(QStringLiteral("layout-manager-components"));
-    components->setHeaderLabels({ui("Component"), ui("Position"), ui("Description")});
-    components->setRootIsDecorated(false);
+    components->setHeaderLabels({ui("Component"), ui("Description")});
+    components->setRootIsDecorated(true);
     components->setAlternatingRowColors(true);
     components->setWordWrap(true);
     components->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-    components->header()->setSectionResizeMode(1, QHeaderView::Interactive);
-    components->header()->setSectionResizeMode(2, QHeaderView::Stretch);
-    components->setColumnWidth(0, 170);
-    components->setColumnWidth(1, 120);
+    components->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    components->setColumnWidth(0, 210);
     components->setFixedHeight(160);
     components->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     components->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     detail->addWidget(components);
+    connect(components, &QTreeWidget::currentItemChanged, &dialog,
+            [preview](QTreeWidgetItem* selected) {
+                preview->set_highlight(selected ? selected->data(0, Qt::UserRole).toRect()
+                                                : QRect{});
+            });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
@@ -1185,9 +1252,25 @@ void CalculatorWindow::manage_layouts() {
         const auto rendered =
             render_layout_preview(item, *this, calculator_preview, keypad_preview, available);
         preview->set_source(rendered.image);
-        for (const auto& row : rendered.components) {
-            auto* entry_item = new QTreeWidgetItem(components, row);
-            entry_item->setToolTip(2, row.value(2));
+        for (const auto& position :
+             {ui("Left"), ui("Center"), ui("Right"), ui("Top"), ui("Bottom"), ui("Floating")}) {
+            QTreeWidgetItem* group = nullptr;
+            for (const auto& row : rendered.components) {
+                if (row.position != position)
+                    continue;
+                if (!group) {
+                    group = new QTreeWidgetItem(components, QStringList{position});
+                    auto font = group->font(0);
+                    font.setBold(true);
+                    group->setFont(0, font);
+                    group->setFlags(group->flags() & ~Qt::ItemIsSelectable);
+                }
+                auto* child = new QTreeWidgetItem(group, QStringList{row.title, row.description});
+                child->setToolTip(1, row.description);
+                child->setData(0, Qt::UserRole, row.highlight);
+            }
+            if (group)
+                group->setExpanded(true);
         }
     };
     const auto rebuild = [&](int selected) {
@@ -1234,8 +1317,7 @@ void CalculatorWindow::manage_layouts() {
             return;
         try {
             const auto reference = choose_resource_save_path(&dialog, QStringLiteral("layouts"),
-                                                             name, ui("Save current layout…"),
-                                                             ui("Emu98 layouts (*.e98layout)"));
+                                                             name, ui("Save current layout…"));
             if (reference.isEmpty())
                 return;
             current.name = name;

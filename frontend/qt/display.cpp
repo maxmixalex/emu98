@@ -520,8 +520,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
             palette.backlight = palette.background;
         try {
             palette.resource = choose_resource_save_path(&dialog, QStringLiteral("lcds"), name,
-                                                         ui("Save color scheme…"),
-                                                         ui("Emu98 LCD schemes (*.e98lcd)"));
+                                                         ui("Save color scheme…"));
             if (palette.resource.isEmpty())
                 return;
             write_resource(palette.resource, palette_bytes({palette}));

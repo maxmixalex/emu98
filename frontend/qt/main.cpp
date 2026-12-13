@@ -16,6 +16,8 @@
 #include <QPixmap>
 #include <QComboBox>
 #include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -41,6 +43,7 @@
 #include <QTreeWidget>
 #include <QHeaderView>
 #include <QWindow>
+#include <QStatusBar>
 #include <QTableWidget>
 #include <QTableView>
 #include <QTabWidget>
@@ -674,15 +677,21 @@ void auto_skin_test() {
             if (candidate->data().toString() == white)
                 manual = candidate;
         require(manual, "Manual appearance menu action exists");
+        auto* automatic = real.findChild<QAction*>(QStringLiteral("automatic-skin"));
+        require(automatic && automatic->isChecked(), "Auto match initially selected");
         manual->trigger();
-        require(real.current_skin_path() == white, "Manual appearance override");
+        require(real.current_skin_path() == white && !automatic->isChecked() && manual->isChecked(),
+                "Manual appearance override disables automatic matching");
     }
     {
         CalculatorWindow renamed(std::make_unique<Machine>(rom), QStringLiteral("renamed.bin"));
-        require(renamed.current_skin_path() == white, "Same ROM retains manually chosen finish");
+        auto* automatic = renamed.findChild<QAction*>(QStringLiteral("automatic-skin"));
+        require(renamed.current_skin_path() == white && automatic && !automatic->isChecked(),
+                "Same ROM retains manual appearance mode");
         renamed.use_automatic_skin();
-        require(renamed.current_skin_path() == QString::fromLatin1(default_skin_path),
-                "Clear per-ROM override");
+        require(renamed.current_skin_path() == QString::fromLatin1(default_skin_path) &&
+                    automatic->isChecked(),
+                "Clear per-ROM override and re-enable automatic matching");
     }
     auto different = rom;
     different.at(gii_sh4a.flash_bytes - 1) = 0x5a;
@@ -802,17 +811,18 @@ void preference_test() {
             QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
                 auto* active = QApplication::activeModalWidget();
                 if (auto* input = qobject_cast<QInputDialog*>(active)) {
-                    input->setTextValue(QStringLiteral("新 Test Palette!"));
-                    input->accept();
-                } else if (auto* picker = qobject_cast<QFileDialog*>(active)) {
-                    const QFileInfo selected(picker->selectedFiles().value(0));
-                    picker_ok =
-                        selected.fileName() == QStringLiteral("新-test-palette.e98lcd") &&
-                        selected.absolutePath() == resource_directory(QStringLiteral("lcds"));
-                    if (confirm && picker_ok)
-                        static_cast<QDialog*>(picker)->accept();
-                    else
-                        picker->reject();
+                    if (input->objectName() == QStringLiteral("resource-save-filename")) {
+                        picker_ok =
+                            input->textValue() == QStringLiteral("新-test-palette.e98lcd") &&
+                            !input->findChild<QFileDialog*>();
+                        if (confirm && picker_ok)
+                            input->accept();
+                        else
+                            input->reject();
+                    } else {
+                        input->setTextValue(QStringLiteral("新 Test Palette!"));
+                        input->accept();
+                    }
                 } else if (active != dialog && deadline.elapsed() > 4000) {
                     if (auto* other = qobject_cast<QDialog*>(active))
                         other->reject();
@@ -1025,18 +1035,18 @@ void preference_test() {
                 QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
                     auto* active = QApplication::activeModalWidget();
                     if (auto* input = qobject_cast<QInputDialog*>(active)) {
-                        input->setTextValue(QStringLiteral("My workspace"));
-                        input->accept();
-                    } else if (auto* picker = qobject_cast<QFileDialog*>(active)) {
-                        const QFileInfo selected(picker->selectedFiles().value(0));
-                        picker_ok =
-                            selected.fileName() == QStringLiteral("my-workspace.e98layout") &&
-                            selected.absolutePath() ==
-                                resource_directory(QStringLiteral("layouts"));
-                        if (picker_ok)
-                            static_cast<QDialog*>(picker)->accept();
-                        else
-                            picker->reject();
+                        if (input->objectName() == QStringLiteral("resource-save-filename")) {
+                            picker_ok =
+                                input->textValue() == QStringLiteral("my-workspace.e98layout") &&
+                                !input->findChild<QFileDialog*>();
+                            if (picker_ok)
+                                input->accept();
+                            else
+                                input->reject();
+                        } else {
+                            input->setTextValue(QStringLiteral("My workspace"));
+                            input->accept();
+                        }
                     } else if (active != dialog && deadline.elapsed() > 4000) {
                         if (auto* other = qobject_cast<QDialog*>(active))
                             other->reject();
@@ -1049,10 +1059,47 @@ void preference_test() {
                 layout_ok =
                     picker_ok && components->minimumHeight() == components->maximumHeight() &&
                     components->header()->sectionResizeMode(0) == QHeaderView::Interactive &&
-                    components->header()->sectionResizeMode(1) == QHeaderView::Interactive &&
+                    components->columnCount() == 2 && components->rootIsDecorated() &&
+                    components->header()->sectionResizeMode(1) == QHeaderView::Stretch &&
                     list->currentItem() &&
                     list->currentItem()->text() == QStringLiteral("My workspace") &&
                     !preview->pixmap().isNull() && components->topLevelItemCount() >= 2;
+                // Built-in developer layout contains both active and inactive
+                // native tabs. Selecting a component should paint its region,
+                // including the tab header for a hidden page.
+                const auto saved_item = list->currentItem();
+                const auto developers =
+                    list->findItems(ui("Developer workspace"), Qt::MatchExactly);
+                if (developers.size() == 1) {
+                    list->setCurrentItem(developers.front());
+                    QApplication::processEvents();
+                    const auto unmarked = preview->grab().toImage();
+                    bool marked_page = false, marked_tab = false;
+                    for (int group = 0; group < components->topLevelItemCount(); ++group) {
+                        auto* parent = components->topLevelItem(group);
+                        for (int i = 0; i < parent->childCount(); ++i) {
+                            auto* child = parent->child(i);
+                            const auto area = child->data(0, Qt::UserRole).toRect();
+                            components->setCurrentItem(child);
+                            QApplication::processEvents();
+                            if (area.isValid() &&
+                                preview->property("highlightRect").toRect() == area &&
+                                preview->grab().toImage() != unmarked) {
+                                marked_tab |= area.height() < 64;
+                                marked_page |= area.height() >= 64;
+                            }
+                        }
+                    }
+                    layout_ok = layout_ok && marked_page && marked_tab;
+                    // Capture the interactive developer preview if requested.
+                    const auto capture =
+                        qEnvironmentVariable("EMU98_QT_TEST_LAYOUT_HIGHLIGHT_CAPTURE");
+                    if (!capture.isEmpty())
+                        layout_ok = layout_ok && dialog->grab().save(capture);
+                } else {
+                    layout_ok = false;
+                }
+                list->setCurrentItem(saved_item);
                 const auto initial = preview->pixmap().size();
                 dialog->resize(dialog->width() + 180, dialog->height() + 180);
                 QApplication::processEvents();
@@ -2433,6 +2480,48 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             edit_tree->clearSelection();
             sd_root->setSelected(true);
             QApplication::processEvents();
+            // Move a real Qt drag event between two targets without dropping.
+            // Temporary selection and status must follow the pointer and return
+            // to the previous selection on drag leave.
+            QMimeData hover_mime;
+            hover_mime.setUrls({QUrl::fromLocalFile(input_path)});
+            const auto root_point = edit_tree->visualItemRect(sd_root).center();
+            const auto folder_point = edit_tree->visualItemRect(destination).center();
+            const auto* drop_status =
+                edit_dock->findChild<QLabel*>(QStringLiteral("storage-status"));
+            require(drop_status, "Storage drop status label");
+            const auto old_status = drop_status->text();
+            QDragEnterEvent hover_enter(root_point, Qt::CopyAction, &hover_mime, Qt::LeftButton,
+                                        Qt::NoModifier);
+            QApplication::sendEvent(edit_tree->viewport(), &hover_enter);
+            if (!(hover_enter.isAccepted() && sd_root->isSelected() &&
+                  hover_enter.answerRect().size() == QSize(1, 1)))
+                std::cerr << "Root drag: accepted=" << hover_enter.isAccepted()
+                          << " selected=" << sd_root->isSelected()
+                          << " answer=" << hover_enter.answerRect().width() << "x"
+                          << hover_enter.answerRect().height() << " point=" << root_point.x() << ","
+                          << root_point.y() << " status=" << drop_status->text().toStdString()
+                          << " current="
+                          << (edit_tree->currentItem()
+                                  ? edit_tree->currentItem()->text(0).toStdString()
+                                  : "none")
+                          << '\n';
+            require(hover_enter.isAccepted() && sd_root->isSelected() &&
+                        hover_enter.answerRect().size() == QSize(1, 1),
+                    "Root drag feedback");
+            QDragMoveEvent hover_move(folder_point, Qt::CopyAction, &hover_mime, Qt::LeftButton,
+                                      Qt::NoModifier);
+            QApplication::sendEvent(edit_tree->viewport(), &hover_move);
+            require(hover_move.isAccepted() && destination->isSelected() &&
+                        !sd_root->isSelected() &&
+                        drop_status->text().contains(QStringLiteral("/TARGET")) &&
+                        hover_move.answerRect().size() == QSize(1, 1),
+                    "Drag motion selects and identifies exact SD folder");
+            QDragLeaveEvent hover_leave;
+            QApplication::sendEvent(edit_tree->viewport(), &hover_leave);
+            require(sd_root->isSelected() && !destination->isSelected() &&
+                        drop_status->text() == old_status,
+                    "Drag leave restores original selection");
             const auto send_drop = [&](QTreeWidgetItem* row, const QString& source) {
                 const auto point = edit_tree->visualItemRect(row).center();
                 QMimeData mime;
@@ -2956,6 +3045,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(read->isEnabled(), "Developer workspace storage refresh finished");
         if (work_area.width() >= 1320) {
             const int joined_width = scroll->viewport()->width();
+            const int joined_right = registers_panel->width();
+            const int joined_left = storage_panel->width();
             window.set_split_display(true);
             app.processEvents();
             auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
@@ -2969,8 +3060,19 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     "Wide split developer workspace: storage, calculator, debugger columns");
             window.set_split_display(false);
             app.processEvents();
-            require(scroll->viewport()->width() >= joined_width - 32,
-                    "Joining split calculator restores the center column width");
+            self_test_report(
+                QStringLiteral("Join widths: left %1 -> %2; center %3 -> %4; right %5 -> %6")
+                    .arg(joined_left)
+                    .arg(storage_panel->width())
+                    .arg(joined_width)
+                    .arg(scroll->viewport()->width())
+                    .arg(joined_right)
+                    .arg(registers_panel->width())
+                    .toUtf8());
+            require(scroll->viewport()->width() >= joined_width - 32 &&
+                        registers_panel->width() >= joined_right - 32 &&
+                        storage_panel->width() >= joined_left - 32,
+                    "Joining split calculator restores center and side column widths");
         }
         window.showFullScreen();
         app.processEvents();
@@ -2981,10 +3083,22 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                          [&](Qt::WindowState state) {
                              left_fullscreen = left_fullscreen || state != Qt::WindowFullScreen;
                          });
+        for (int pass = 0; pass < 2; ++pass) {
+            window.calculator_layout();
+            app.processEvents();
+            window.developer_layout();
+            app.processEvents();
+            const auto* status = window.statusBar();
+            const auto screen_bounds = window.screen()->geometry();
+            const auto client_bounds = window.windowHandle()->geometry();
+            const QRect status_bounds(status->mapToGlobal(QPoint{}), status->size());
+            require(window.isFullScreen() && window.size() == fullscreen_size && !left_fullscreen &&
+                        client_bounds == screen_bounds && client_bounds.contains(status_bounds) &&
+                        status->isVisible(),
+                    "Fullscreen layout retains complete visible status bar");
+        }
         window.calculator_layout();
         app.processEvents();
-        require(window.isFullScreen() && window.size() == fullscreen_size && !left_fullscreen,
-                "Layout changes preserve fullscreen geometry without leaving fullscreen");
         window.showNormal();
         window.showMaximized();
         {
