@@ -2328,6 +2328,19 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* read = window.findChild<QPushButton*>(QStringLiteral("memory-read"));
         auto* memory = window.findChild<QPlainTextEdit*>(QStringLiteral("memory-view"));
         require(address && count && read && memory, "Memory inspector widgets");
+        // On wide displays the storage dock becomes visible with the debugger.
+        // A pending automatic catalog read temporarily disables inspection.
+        // Let the real asynchronous operation finish before exercising its controls.
+        QEventLoop developer_ready;
+        QTimer developer_probe;
+        QObject::connect(&developer_probe, &QTimer::timeout, &developer_ready, [&] {
+            if (read->isEnabled())
+                developer_ready.quit();
+        });
+        developer_probe.start(20);
+        QTimer::singleShot(10000, &developer_ready, &QEventLoop::quit);
+        developer_ready.exec();
+        require(read->isEnabled(), "Developer workspace storage refresh finished");
         address->setText(QStringLiteral("A0000000"));
         count->setValue(16);
         const auto state = window.test_machine([](Machine& m) { return m.status_json(); });
