@@ -114,6 +114,7 @@ class CalculatorWindow final : public QMainWindow {
     QDockWidget* lcd_dock_ = nullptr;
     QDockWidget* keypad_dock_ = nullptr;
     bool changing_split_ = false;
+    bool split_layout_needs_sizing_ = true;
     bool closing_ = false;
     void sync_calculator_docks();
     bool split_display_ = false;

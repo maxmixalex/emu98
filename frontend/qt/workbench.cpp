@@ -505,6 +505,12 @@ void CalculatorWindow::sync_calculator_docks() {
         if (dock->isHidden() == separate)
             dock->setVisible(separate);
     }
+    // Give the keypad most of the initial vertical column, leaving enough
+    // room for the 2:1 LCD. Never override a layout the user has rearranged.
+    if (separate && split_layout_needs_sizing_) {
+        split_layout_needs_sizing_ = false;
+        resizeDocks({lcd_dock_, keypad_dock_}, {180, 440}, Qt::Vertical);
+    }
 }
 
 void CalculatorWindow::set_host_bindings(HostBindings bindings) {
@@ -1287,12 +1293,12 @@ void CalculatorWindow::build_docks() {
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);
     lcd_dock_->setWidget(dock_screen_);
-    addDockWidget(Qt::TopDockWidgetArea, lcd_dock_);
-    lcd_dock_->hide();
+    addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
     keypad_dock_ = caption(new QDockWidget(this), "Keypad");
     keypad_dock_->setObjectName(QStringLiteral("keypad-dock"));
     keypad_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
-    addDockWidget(Qt::BottomDockWidgetArea, keypad_dock_);
+    splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
+    lcd_dock_->hide();
     keypad_dock_->hide();
 
     storage_dock_ = caption(new QDockWidget(this), "Storage");
@@ -1385,14 +1391,14 @@ void CalculatorWindow::developer_layout() {
     for (auto* dock : panels) {
         if (dock != registers_dock_ && dock != disassembly_dock_) {
             const auto name = dock->objectName();
-            const bool data = dock == memory_dock_ ||
-                              name == QStringLiteral("debug-variables-dock") ||
-                              name == QStringLiteral("debug-stack-dock") ||
-                              name == QStringLiteral("debug-timers-dock") ||
-                              name == QStringLiteral("debug-ports-dock") ||
-                              name == QStringLiteral("debug-hardware-dock") ||
-                              name.startsWith(QStringLiteral("debug-extra-memory-"));
-            tabifyDockWidget(data ? registers_dock_ : disassembly_dock_, dock);
+            const bool data_panel = dock == memory_dock_ ||
+                                    name == QStringLiteral("debug-variables-dock") ||
+                                    name == QStringLiteral("debug-stack-dock") ||
+                                    name == QStringLiteral("debug-timers-dock") ||
+                                    name == QStringLiteral("debug-ports-dock") ||
+                                    name == QStringLiteral("debug-hardware-dock") ||
+                                    name.startsWith(QStringLiteral("debug-extra-memory-"));
+            tabifyDockWidget(data_panel ? registers_dock_ : disassembly_dock_, dock);
         }
         dock->show();
     }
@@ -3266,7 +3272,17 @@ void CalculatorWindow::restore_preferences() {
         }
     }
     restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
-    restoreState(settings.value(QStringLiteral("window/layout")).toByteArray(), 1);
+    split_layout_needs_sizing_ =
+        !restoreState(settings.value(QStringLiteral("window/layout")).toByteArray(), 1);
+    // Migrate the previous stock top/bottom arrangement only. Other custom
+    // placements, including independently floating docks, are left alone.
+    if (!lcd_dock_->isFloating() && !keypad_dock_->isFloating() &&
+        dockWidgetArea(lcd_dock_) == Qt::TopDockWidgetArea &&
+        dockWidgetArea(keypad_dock_) == Qt::BottomDockWidgetArea) {
+        addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
+        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
+        split_layout_needs_sizing_ = true;
+    }
     const auto index = speed_->findData(settings.value(QStringLiteral("window/speed"), 100));
     if (index >= 0)
         speed_->setCurrentIndex(index);

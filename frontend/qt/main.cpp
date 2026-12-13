@@ -634,6 +634,45 @@ void preference_test() {
     require(load_display_preferences().custom.size() == 1, "Reject duplicate palette IDs");
     QSettings settings;
     settings.clear();
+
+    // Exercise the previous release's saved default layout, without touching
+    // the real user's settings. Independently moved docks must survive reload.
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+    rom[0] = 0xaf;
+    rom[1] = 0xfe;
+    rom[2] = 0;
+    rom[3] = 9;
+    {
+        CalculatorWindow legacy(std::make_unique<Machine>(rom), {}, true);
+        legacy.addDockWidget(Qt::TopDockWidgetArea,
+                             legacy.findChild<QDockWidget*>(QStringLiteral("lcd-dock")));
+        legacy.addDockWidget(Qt::BottomDockWidgetArea,
+                             legacy.findChild<QDockWidget*>(QStringLiteral("keypad-dock")));
+        settings.setValue(QStringLiteral("window/layout"), legacy.saveState(1));
+        settings.setValue(QStringLiteral("window/split-lcd"), true);
+    }
+    {
+        CalculatorWindow migrated(std::make_unique<Machine>(rom), {});
+        migrated.show();
+        QApplication::processEvents();
+        auto* lcd = migrated.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+        auto* keypad = migrated.findChild<QDockWidget*>(QStringLiteral("keypad-dock"));
+        require(lcd->isVisible() && keypad->isVisible() &&
+                    migrated.dockWidgetArea(lcd) == Qt::LeftDockWidgetArea &&
+                    migrated.dockWidgetArea(keypad) == Qt::LeftDockWidgetArea &&
+                    lcd->geometry().bottom() < keypad->geometry().top(),
+                "Previous stock split layout migrates to a vertical column");
+        migrated.addDockWidget(Qt::RightDockWidgetArea, keypad);
+        migrated.close();
+    }
+    {
+        CalculatorWindow custom_layout(std::make_unique<Machine>(rom), {});
+        auto* keypad = custom_layout.findChild<QDockWidget*>(QStringLiteral("keypad-dock"));
+        require(custom_layout.dockWidgetArea(keypad) == Qt::RightDockWidgetArea,
+                "Custom split layout remains unchanged on reload");
+    }
+    settings.clear();
 }
 
 void language_test(QApplication& app) {
@@ -1862,6 +1901,27 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(lcd && lcd->isVisible() && keypad && keypad->isVisible() &&
                     keypad->findChild<QPushButton*>(QStringLiteral("key-EXE")),
                 "Independent LCD and keypad docks");
+        require(window.dockWidgetArea(lcd) == Qt::LeftDockWidgetArea &&
+                    window.dockWidgetArea(keypad) == Qt::LeftDockWidgetArea &&
+                    lcd->geometry().bottom() < keypad->geometry().top() &&
+                    lcd->geometry().left() == keypad->geometry().left() &&
+                    lcd->geometry().width() == keypad->geometry().width(),
+                "Default split workspace stacks LCD above keypad in one column");
+        auto* keypad_scroll = keypad->findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
+        require(keypad_scroll && keypad->height() > lcd->height(),
+                "Default split reserves more space for the keypad");
+        for (const auto* key : {"F1", "F6", "0", "EXE"}) {
+            auto* button =
+                keypad->findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));
+            require(
+                button && button->isVisible() &&
+                    keypad_scroll->viewport()->rect().contains(QRect(
+                        button->mapTo(keypad_scroll->viewport(), QPoint(0, 0)), button->size())),
+                "Default split workspace shows the full keypad");
+        }
+        const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
+        if (!split_capture.isEmpty())
+            require(window.grab().save(split_capture), "Capture default separated workspace");
         keypad->setFloating(true);
         app.processEvents();
         require(keypad->isFloating() && keypad->isVisible(), "Keypad can float independently");
@@ -1880,9 +1940,6 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "LCD can be rearranged");
         const auto* exe = window.findChild<QPushButton*>(QStringLiteral("key-EXE"));
         require(exe && exe->isVisible(), "Separate keypad stays interactive");
-        const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
-        if (!split_capture.isEmpty())
-            require(window.grab().save(split_capture), "Capture separated workspace");
         lcd->close();
         app.processEvents();
         require(

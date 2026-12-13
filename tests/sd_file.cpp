@@ -308,6 +308,9 @@ void round_trip(const std::filesystem::path& path) {
     if (vhd)
         check(host_read(path, size) == footer, "VHD footer never exposed to guest");
     const auto [root, data] = insert_host_file(path);
+    // Inspect the BPB before attachment: Windows denies a second file handle.
+    const auto fat16_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
+    const u64 cluster_bytes = u64(fat16_boot[13]) * 512;
     s.configure_file_sd(FileSdImage::open(path, true));
     rejects([&] { s.load_snapshot(current); });
     const auto before_catalog = s.machine().sd()->media_digest();
@@ -316,8 +319,6 @@ void round_trip(const std::filesystem::path& path) {
               !catalog[0].directory && s.machine().sd()->media_digest() == before_catalog,
           "Read-only FAT16 catalog for RAW/fixed VHD");
     const auto usage = read_sd_volume_usage(*s.machine().sd());
-    const auto fat16_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
-    const u64 cluster_bytes = u64(fat16_boot[13]) * 512;
     check(usage.capacity_bytes > 0 && usage.capacity_bytes < size &&
               usage.capacity_bytes - usage.free_bytes == cluster_bytes &&
               s.machine().sd()->media_digest() == before_catalog,
@@ -418,6 +419,9 @@ void large_media(const std::filesystem::path& path) {
     const auto mbr = host_read(path, 0);
     check(mbr[450] == 0x0c, "Large RAW FAT32 partition");
     const auto [root, file_data] = insert_host_fat32_file(path);
+    // Inspect the BPB before attachment: Windows denies a second file handle.
+    const auto fat32_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
+    const u64 cluster_bytes = u64(fat32_boot[13]) * 512;
     // The old sparse RAM backend could not admit more than 128 MiB of data.
     // Fill 129 MiB through a separate host file handle before insertion.
     const std::vector<u8> data(mib, 0x5a);
@@ -433,8 +437,6 @@ void large_media(const std::filesystem::path& path) {
               !catalog[0].directory && !s.machine().sd()->modified(),
           "Read-only FAT32 catalog");
     const auto usage = read_sd_volume_usage(*s.machine().sd());
-    const auto fat32_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
-    const u64 cluster_bytes = u64(fat32_boot[13]) * 512;
     check(usage.capacity_bytes > 0 && usage.capacity_bytes < size &&
               usage.capacity_bytes - usage.free_bytes == 2 * cluster_bytes &&
               !s.machine().sd()->modified(),

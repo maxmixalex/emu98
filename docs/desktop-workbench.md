@@ -169,8 +169,9 @@ These are design references, not imported source code.
 Settings > Keyboard shortcuts assigns two optional host keys per physical key,
 rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
 Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
-both the screen and keypad into independent movable, floatable docks. They
-share the same session and display palette. Closing either rejoins the calculator.
+both the screen and keypad into independent movable, floatable docks, initially
+stacked in one column with the LCD above the keypad. They share the same session
+and display palette. Closing either rejoins the calculator.
 View contains the Storage window and Debug windows submenu; the Debug menu
 contains execution controls. Calculator only, Storage workspace, BASIC workspace
 and Developer workspace presets reorganize the existing docks without changing
