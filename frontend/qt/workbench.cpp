@@ -28,6 +28,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QInputDialog>
@@ -255,6 +256,9 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     setAcceptDrops(true);
     qApp->installEventFilter(this);
     setObjectName(QStringLiteral("emu98-workbench"));
+    setDockNestingEnabled(true);
+    // Programmatic layout changes must not race an in-flight dock animation.
+    setAnimated(false);
     build_calculator();
     build_actions();
     build_docks();
@@ -469,11 +473,21 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         // hidden dock's stale placement. Explicit saved split layouts can
         // still restore independent user positioning.
         for (auto* dock : {lcd_dock_, keypad_dock_}) {
-            dock->setFloating(false);
+            dock->hide();
+            if (dock->isFloating())
+                dock->setFloating(false);
             removeDockWidget(dock);
         }
         addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
-        addDockWidget(Qt::LeftDockWidgetArea, keypad_dock_);
+        // Build the complete dock tree before making any panel visible. A
+        // native window can otherwise activate an intermediate layout with
+        // stale tab/animation state while a dock is being reparented.
+        const bool left_storage = storage_dock_ && !storage_dock_->isHidden() &&
+                                  !storage_dock_->isFloating() &&
+                                  dockWidgetArea(storage_dock_) == Qt::LeftDockWidgetArea;
+        if (left_storage)
+            splitDockWidget(storage_dock_, lcd_dock_, Qt::Horizontal);
+        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
         split_layout_needs_sizing_ = true;
     }
     split_display_ = enabled;
@@ -491,13 +505,10 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
             physical->set_keypad_only(enabled);
     }
     screen_->setVisible(!enabled);
-    if (fresh) {
-        pages_->hide();
-        lcd_dock_->show();
-        keypad_dock_->show();
-        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
-    }
     sync_calculator_docks();
+    if (fresh && storage_dock_ && !storage_dock_->isHidden() && !storage_dock_->isFloating() &&
+        dockWidgetArea(storage_dock_) == Qt::LeftDockWidgetArea)
+        resizeDocks({storage_dock_, lcd_dock_}, {360, 420}, Qt::Horizontal);
     apply_rotations();
     if (split_action_) {
         const QSignalBlocker block(split_action_);
@@ -582,7 +593,10 @@ void CalculatorWindow::apply_lcd_palette() {
 }
 
 void CalculatorWindow::refresh_backlight() {
-    const auto observed = observation();
+    refresh_backlight(observation());
+}
+
+void CalculatorWindow::refresh_backlight(const RuntimeObservation& observed) {
     const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
     if (powered != last_lcd_powered_) {
         if (!powered) {
@@ -1708,49 +1722,59 @@ void CalculatorWindow::tick() {
              LogLevel::debug);
     if (observed.running || shown_running_ != observed.running ||
         shown_breakpoint_ != observed.breakpoint)
-        refresh();
+        refresh_observation(observed, false);
 }
 
 void CalculatorWindow::refresh() {
     if (storage_dialog_active_ || import_future_)
         return;
-    const auto observed = observation();
+    refresh_observation(observation(), true);
+}
+
+void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, bool force) {
     if (!observed.loaded) {
         statusBar()->showMessage(ui("No ROM"));
         return;
     }
     if (shown_breakpoint_ != observed.breakpoint && observed.breakpoint && !observed.watchpoint_hit)
         note(ui("Breakpoint %1").arg(hex32(observed.cpu.pc)));
-    update_watchpoints(observed);
+    const bool state_changed =
+        shown_running_ != observed.running || shown_breakpoint_ != observed.breakpoint;
     shown_running_ = observed.running;
     shown_breakpoint_ = observed.breakpoint;
-    run_action_->setText(observed.running ? ui("Pause") : ui("Run"));
-    run_action_->setIcon(
-        style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+    if (force || state_changed) {
+        run_action_->setText(observed.running ? ui("Pause") : ui("Run"));
+        run_action_->setIcon(
+            style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+    }
     screen_->present(observed.lcd);
-    refresh_backlight();
+    refresh_backlight(observed);
     if (auto* face = dynamic_cast<Faceplate*>(
             calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))))
         face->set_exam_led(observed.exam_led_level);
     if (dock_screen_ && split_display_)
         dock_screen_->present(observed.lcd);
-    const QString run_state = observed.breakpoint ? ui("Breakpoint")
-                              : observed.running  ? ui("Running")
-                                                  : ui("Paused");
-    statusBar()->showMessage(run_state);
-    pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
-    cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
-                            QStringLiteral(" cyc"));
-    speed_status_->setText(QStringLiteral("%1%").arg(observed.model_rate * 100.0, 0, 'f', 0));
-    update_serial_status();
-    if (!observed.running || !inspector_clock_.isValid() || inspector_clock_.elapsed() >= 125) {
+    // Keep LCD/input updates at 60 Hz, but do not recreate toolbar icons,
+    // reformat status labels, or inspect debug state at the display frame rate.
+    if (force || state_changed || !observed.running || !inspector_clock_.isValid() ||
+        inspector_clock_.elapsed() >= 125) {
         inspector_clock_.start();
+        const QString run_state = observed.breakpoint ? ui("Breakpoint")
+                                  : observed.running  ? ui("Running")
+                                                      : ui("Paused");
+        statusBar()->showMessage(run_state);
+        pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
+        cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
+                                QStringLiteral(" cyc"));
+        speed_status_->setText(QStringLiteral("%1%").arg(observed.model_rate * 100.0, 0, 'f', 0));
+        update_serial_status();
         if (registers_dock_->isVisible())
             update_registers();
         if (disassembly_dock_->isVisible())
             update_disassembly();
+        update_watchpoints(observed);
+        update_breakpoints();
     }
-    update_breakpoints();
 }
 
 void CalculatorWindow::update_registers() {
@@ -2369,20 +2393,34 @@ void CalculatorWindow::preferences() {
     auto* personal_path = new QLabel(QDir::toNativeSeparators(personalization_root()), &dialog);
     personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     personal_path->setWordWrap(true);
-    personalization->addRow(ui("Personal data directory"), personal_path);
+    auto* directory_box = new QGroupBox(ui("Personal data directory"), &dialog);
+    auto* directory_layout = new QVBoxLayout(directory_box);
+    directory_layout->setSpacing(10);
+    directory_layout->addWidget(personal_path);
     auto* open_personal = new QPushButton(ui("Open data directory"), &dialog);
     auto* backup_personal = new QPushButton(ui("Export personal data…"), &dialog);
     auto* restore_personal = new QPushButton(ui("Import personal data…"), &dialog);
     backup_personal->setObjectName(QStringLiteral("personalization-export"));
     restore_personal->setObjectName(QStringLiteral("personalization-import"));
-    personalization->addRow(open_personal);
-    personalization->addRow(backup_personal);
-    personalization->addRow(restore_personal);
+    open_personal->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
+    directory_layout->addWidget(open_personal, 0, Qt::AlignLeft);
+    personalization->addRow(directory_box);
+    auto* transfer_box = new QGroupBox(ui("Personalization"), &dialog);
+    auto* transfer_layout = new QVBoxLayout(transfer_box);
+    transfer_layout->setSpacing(12);
     auto* personal_help = new QLabel(ui("Includes user skins, LCD schemes, layouts, settings and "
                                         "history, but not ROM or save-state files."),
                                      &dialog);
     personal_help->setWordWrap(true);
-    personalization->addRow(personal_help);
+    transfer_layout->addWidget(personal_help);
+    auto* transfer_buttons = new QHBoxLayout;
+    backup_personal->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    restore_personal->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    transfer_buttons->addWidget(backup_personal);
+    transfer_buttons->addWidget(restore_personal);
+    transfer_buttons->addStretch();
+    transfer_layout->addLayout(transfer_buttons);
+    personalization->addRow(transfer_box);
     connect(open_personal, &QPushButton::clicked, &dialog, [] {
         const auto path = personalization_root();
         if (QDir().mkpath(path))
@@ -3342,7 +3380,9 @@ void CalculatorWindow::restore_preferences() {
             note(ui("Skin ignored: %1").arg(QString::fromUtf8(error.what())));
         }
     }
-    restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
+    // Restore docks while the hidden window is still in normal state. Qt 6.8
+    // defers a second layout copy when restoring a maximized/fullscreen hidden
+    // window; immediate dock edits can then resurrect freed layout items.
     split_layout_needs_sizing_ =
         !restoreState(settings.value(QStringLiteral("window/layout")).toByteArray(), 1);
     // Migrate the previous stock top/bottom arrangement only. Other custom
@@ -3381,6 +3421,7 @@ void CalculatorWindow::restore_preferences() {
         rotations_[i] = degrees >= 0 && degrees < 360 && degrees % 90 == 0 ? degrees : 0;
     }
     set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool(), true);
+    restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
     apply_status_order(
         settings.value(QStringLiteral("status/order"), status_order_).toStringList());
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,

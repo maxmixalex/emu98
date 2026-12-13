@@ -16,7 +16,10 @@ experimental model clock, not measured hardware clock speed.
 
 View → Layouts → Developer workspace arranges disassembly above the register and memory tools,
 keeping the complete calculator keypad accessible at the default window size.
-View → Layouts → Calculator only restores a compact calculator window. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
+View → Layouts → Calculator only restores a compact calculator window. Layout
+changes preserve fullscreen or maximized state. On wider developer layouts,
+split LCD and keypad occupy the middle column between Storage and the debugger.
+Layout previews use native Qt docks and tabs. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
 in the register panel. Step uses a model-cycle budget without deleting them.
 Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
 Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
@@ -75,8 +78,10 @@ execution and commands between bounded model-cycle slices. The GUI paints copied
 LCD/register/breakpoint observations, not live machine pointers. Pause is a
 barrier; input, debugger commands, snapshots and flash replacement use the same
 owner queue. Owner callbacks cannot recursively submit commands to any runtime;
-this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target and excessive catch-up debt is
-not accumulated. Ordinary CLI replay runs deterministically without this runtime;
+this avoids self-deadlock and cross-owner wait cycles. Speed is a wall-clock pacing target.
+The independent runtime retains at most 50 ms of overdue work across short execution
+slices, so late host timer wakeups do not silently slow the guest. Physical serial
+pacing is unchanged; excessive catch-up debt is dropped. Ordinary CLI replay runs deterministically without this runtime;
 serial-pair replay uses the shared linked runtime with manual cycle advances.
 
 Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
@@ -238,10 +243,10 @@ counts FAT16/FAT32 data clusters. The yellow segment defaults to allocated
 bytes belonging to deleted Bfile records, read without running the optimizer.
 The bounded parser verifies the sector table, record groups, non-overlapping
 extents and native file sizes. Unsupported metadata reports unknown. The
-explicit Measure reclaimable space command measures the actual free-space gain
-of the original optimizer on a disposable copy; the gain can differ from the
-obsolete allocations, including on SH3. No source flash is changed by
-measurement. FAT releases deleted clusters immediately. Unknown SD filesystems
+actual space recovered by optimization can differ from these obsolete allocations,
+including on SH3. The desktop does not run a separate optimizer measurement.
+Optimize storage shows a cancellable modal progress dialog while the original OS
+performs the operation. FAT releases deleted clusters immediately. Unknown SD filesystems
 show media capacity without guessed usage. SD file edits report the number of
 staged requests and a verification phase in a cancellable modal dialog; streamed
 exports report bytes. Cancellation before media publication preserves the card.

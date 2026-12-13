@@ -420,10 +420,6 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     optimize_ = caption(new QAction(menu), "Optimize storage…");
     optimize_->setObjectName(QStringLiteral("storage-optimize"));
     menu->addAction(optimize_);
-    measure_ = caption(new QAction(menu), "Measure reclaimable space…");
-    measure_->setObjectName(QStringLiteral("storage-measure-reclaimable"));
-    menu->addAction(measure_);
-    connect(measure_, &QAction::triggered, this, [this] { reload(true); });
     connect(optimize_, &QAction::triggered, this,
             [this] { start_edit({StorageEdit::optimize, {}}); });
     manage_->setMenu(menu);
@@ -517,7 +513,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     reclaim_caption_ = row(2, "Reclaimable space", QStringLiteral("storage-reclaimable"),
                            CapacityChart::reclaim_color(), reclaim_label_, reclaim_size_);
     reclaim_caption_->setToolTip(
-        ui("Measure reclaimable space on a disposable copy using the original optimizer."));
+        ui("Deleted allocation bytes; actual space recovered by optimization may differ."));
     auto* separator = new QFrame(capacity_panel_);
     separator->setFrameShape(QFrame::HLine);
     separator->setFrameShadow(QFrame::Sunken);
@@ -627,7 +623,7 @@ void StoragePanel::update_capacity() {
     };
     const auto occupied =
         total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
-    const auto pending = reclaimable_ ? reclaimable_ : obsolete_;
+    const auto pending = obsolete_;
     const auto reclaimable =
         sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
            : (occupied && pending && *pending <= *occupied ? std::optional<u64>(*pending)
@@ -639,10 +635,8 @@ void StoragePanel::update_capacity() {
     const auto explanation =
         sd ? ui("FAT releases deleted clusters immediately. Fragmentation "
                 "does not consume reclaimable space.")
-        : reclaimable_
-            ? ui("Measured space recovered by the original optimizer on a copy.")
-            : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
-    reclaim_caption_->setText(ui(sd || reclaimable_ ? "Reclaimable space" : "Pending cleanup"));
+           : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
+    reclaim_caption_->setText(ui(sd ? "Reclaimable space" : "Pending cleanup"));
     reclaim_caption_->setToolTip(explanation);
     reclaim_label_->setToolTip(explanation);
     set_value(reclaim_label_, reclaim_size_, reclaimable);
@@ -747,7 +741,6 @@ void StoragePanel::invalidate() {
     if (busy())
         return;
     catalog_valid_ = false;
-    reclaimable_.reset();
     obsolete_.reset();
     refresh_pending_ = loaded_;
     capacity_panel_->hide();
@@ -821,7 +814,6 @@ void StoragePanel::update_controls() {
     manage_->setEnabled(editable || edit_sd);
     mkdir_->setEnabled(editable || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
-    measure_->setEnabled(available && catalog_valid_ && !edit_sd);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(sd_entry ||
                         (editable && storage_delete_selection(*tree_, entries_).has_value()));
@@ -834,25 +826,23 @@ void StoragePanel::request_refresh() {
     refresh_pending_ = true;
 }
 
-void StoragePanel::reload(bool measure_reclaimable) {
+void StoragePanel::reload() {
     if (busy() || !loaded_ || !available_)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;
-    reclaimable_.reset();
     obsolete_.reset();
     sd_usage_.reset();
-    on_busy_(true,
-             measure_reclaimable ? ui("Measuring reclaimable space…") : ui("Reading storage…"));
+    on_busy_(true, ui("Reading storage…"));
     // Pause is a barrier; consume the actual revision after pausing, not the
     // earlier one observed while a write might still have been in progress.
     refresh_pending_ = false;
     catalog_revision_ = runtime_.observation().storage_revision;
     try {
-        catalog_.emplace(runtime_.submit([measure_reclaimable](Session& session) {
+        catalog_.emplace(runtime_.submit([](Session& session) {
             Inspection result;
             try {
-                result.internal = session.storage_catalog(measure_reclaimable);
+                result.internal = session.storage_catalog();
             } catch (const std::exception& error) {
                 result.internal_error = error.what();
             }
@@ -1267,8 +1257,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
                        : creating ? ui("New folder…")
                        : renaming ? ui("Rename…")
                                   : ui("Delete…");
-    const auto question = optimizing ? ui("Optimize storage using the original OS? All files will "
-                                          "be verified before committing.")
+    const auto question = optimizing ? ui("Optimize storage using the original OS?")
                           : creating ? ui("Create this folder?")
                           : renaming ? ui("Rename this item (including folder contents)?")
                                      : ui("Delete these items?");
@@ -1299,7 +1288,10 @@ void StoragePanel::start_edit(StorageSelection selection) {
         cancel_->setEnabled(true);
         cancel_->show();
         status_->setText(message);
+        if (optimizing)
+            show_sd_progress(message);
     } catch (const std::exception& e) {
+        close_sd_progress();
         cancel_flag_.reset();
         edit_stage_.reset();
         cancel_->hide();
@@ -1362,6 +1354,7 @@ void StoragePanel::poll() {
             status_->setText(ui("Verifying storage after cold boot…"));
             break;
         }
+        update_sd_progress(status_->text(), 0, 0);
     }
     if (sd_edit_task_ && sd_edit_progress_ && cancel_flag_ && !cancel_flag_->load()) {
         const auto n = sd_edit_progress_->load();
@@ -1424,7 +1417,6 @@ void StoragePanel::poll() {
             if (inspection.internal) {
                 entries_ = std::move(inspection.internal->entries);
                 capacity_ = inspection.internal->free_bytes;
-                reclaimable_ = inspection.internal->reclaimable_bytes;
                 obsolete_ = inspection.internal->obsolete_bytes;
             }
             sd_entries_ = std::move(inspection.sd);
@@ -1446,13 +1438,13 @@ void StoragePanel::poll() {
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*edit_task_);
             edit_task_.reset();
+            close_sd_progress();
             cancel_flag_.reset();
             edit_stage_.reset();
             cancel_->hide();
             auto catalog = task.get();
             entries_ = std::move(catalog.entries);
             capacity_ = catalog.free_bytes;
-            reclaimable_.reset();
             obsolete_ = catalog.obsolete_bytes;
             catalog_revision_ = runtime_.observation().storage_revision;
             refresh_pending_ = false;
@@ -1497,14 +1489,24 @@ void StoragePanel::poll() {
         }
         status_->setText(QString::fromUtf8(e.what()));
     }
-    if (was_busy && !busy())
+    const bool is_busy = busy();
+    if (was_busy && !is_busy)
         on_busy_(false, {});
-    update_controls();
     const auto observed = runtime_.observation();
-    if (observed.storage_revision != catalog_revision_) {
+    const std::array<u64, 4> media{observed.storage_revision, observed.sd_capacity,
+                                   u64(observed.sd_present) | (u64(observed.sd_writable) << 1) |
+                                       (u64(observed.sd_busy) << 2),
+                                   u64(observed.loaded)};
+    const bool media_changed = controls_media_ != media;
+    if (media_changed && observed.storage_revision != catalog_revision_) {
         refresh_pending_ = true;
-        reclaimable_.reset();
         obsolete_.reset();
+    }
+    // The timer polls futures and the media revision, not the entire tree.
+    // Selection, catalog and availability changes already update the controls.
+    if (was_busy != is_busy || media_changed) {
+        controls_media_ = media;
+        update_controls();
     }
     // Existing future polling only observes a cheap mutation revision. No
     // catalog read on a clock: schedule once when a changed medium is idle.

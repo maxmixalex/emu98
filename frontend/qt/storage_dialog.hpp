@@ -43,7 +43,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(bool, const QString&)> on_busy,
                           std::function<void(std::string)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
-    void reload(bool measure_reclaimable = false);
+    void reload();
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
@@ -77,9 +77,9 @@ class StoragePanel final : public QWidget {
     QLabel* reclaim_label_ = nullptr;
     QLabel* reclaim_size_ = nullptr;
     QLabel* reclaim_swatch_ = nullptr;
-    std::optional<u32> reclaimable_, obsolete_;
+    std::optional<u32> obsolete_;
+    std::optional<std::array<u64, 4>> controls_media_;
     QCheckBox* auto_refresh_ = nullptr;
-    QAction* measure_ = nullptr;
     u64 catalog_revision_ = 0;
     bool refresh_pending_ = false;
     CapacityChart* capacity_chart_ = nullptr;

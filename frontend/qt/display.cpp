@@ -420,16 +420,10 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         picker.setOption(QColorDialog::DontUseNativeDialog);
         picker.setWindowTitle(ui("Select LCD color"));
         picker.setObjectName(QStringLiteral("lcd-color-picker"));
-        auto* live_preview = new QLabel(&picker);
-        live_preview->setObjectName(QStringLiteral("lcd-color-live-preview"));
-        live_preview->setAlignment(Qt::AlignCenter);
-        live_preview->setPixmap(preview->pixmap());
-        picker.layout()->addWidget(live_preview);
         QObject::connect(&picker, &QColorDialog::currentColorChanged, &dialog,
                          [&](const QColor& color) {
                              target = color;
                              update_preview();
-                             live_preview->setPixmap(preview->pixmap());
                          });
         if (picker.exec() != QDialog::Accepted) {
             target = original;

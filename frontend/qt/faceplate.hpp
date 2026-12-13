@@ -2,7 +2,7 @@
 #include "skin.hpp"
 
 #include <QWidget>
-#include <QImage>
+#include <QPixmap>
 
 #include <memory>
 #include <utility>
@@ -33,7 +33,7 @@ class Faceplate final : public QWidget {
   private:
     SkinDefinition skin_;
     std::unique_ptr<QSvgRenderer> svg_;
-    QImage svg_cache_;
+    QPixmap svg_cache_;
     QSize svg_cache_size_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;

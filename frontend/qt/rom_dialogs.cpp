@@ -416,10 +416,14 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     dialog.setWindowTitle(ui("ROM information…"));
     auto* layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(20, 20, 20, 16);
-    layout->setSpacing(14);
-    auto* heading = new QHBoxLayout;
-    auto* artwork = new QLabel(&dialog);
-    artwork->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-64.png")));
+    layout->setSpacing(16);
+    auto* header = new QFrame(&dialog);
+    header->setFrameShape(QFrame::StyledPanel);
+    auto* heading = new QHBoxLayout(header);
+    heading->setContentsMargins(14, 12, 14, 12);
+    heading->setSpacing(14);
+    auto* artwork = new QLabel(header);
+    artwork->setPixmap(dialog.style()->standardIcon(QStyle::SP_DriveHDIcon).pixmap(48, 48));
     heading->addWidget(artwork);
     auto* title_box = new QVBoxLayout;
     auto* title = label(&dialog, QFileInfo(path).fileName());
@@ -434,12 +438,15 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
                                                  ? QStringLiteral("SH3")
                                                  : QStringLiteral("SH4A"))));
     heading->addLayout(title_box, 1);
-    layout->addLayout(heading);
+    layout->addWidget(header);
     auto* hardware = new QGroupBox(ui("Hardware"), &dialog);
     auto* firmware = new QGroupBox(ui("Firmware"), &dialog);
     auto* form = new QFormLayout(hardware);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setVerticalSpacing(8);
+    form->setContentsMargins(14, 14, 14, 12);
+    form->setHorizontalSpacing(20);
+    form->setVerticalSpacing(10);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
     const auto field = [&](const QString& field_title, const QString& text, const char* name) {
         auto* value = label(&dialog, text);
         value->setObjectName(QString::fromLatin1(name));
@@ -467,7 +474,10 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     layout->addWidget(hardware);
     form = new QFormLayout(firmware);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setVerticalSpacing(8);
+    form->setContentsMargins(14, 14, 14, 12);
+    form->setHorizontalSpacing(20);
+    form->setVerticalSpacing(10);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
     field(ui("Firmware"),
           identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");
@@ -491,7 +501,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
-    dialog.resize(540, dialog.sizeHint().height());
+    dialog.resize(600, dialog.sizeHint().height());
     dialog.exec();
 }
 

@@ -1155,14 +1155,15 @@ void Faceplate::paintEvent(QPaintEvent*) {
         const QSize pixel_size = (QSizeF(skin_.canvas) * scale * devicePixelRatioF()).toSize();
         const QSize bounded_size = pixel_size.boundedTo(QSize(4096, 4096)).expandedTo(QSize(1, 1));
         if (svg_cache_.isNull() || svg_cache_size_ != bounded_size) {
-            svg_cache_ = QImage(bounded_size, QImage::Format_ARGB32_Premultiplied);
+            svg_cache_ = QPixmap(bounded_size);
             svg_cache_.fill(Qt::transparent);
             QPainter cached(&svg_cache_);
             cached.setRenderHint(QPainter::Antialiasing);
             svg_->render(&cached, QRectF(QPointF(0, 0), QSizeF(bounded_size)));
             svg_cache_size_ = bounded_size;
         }
-        painter.drawImage(QRectF(QPointF(0, 0), QSizeF(skin_.canvas)), svg_cache_);
+        painter.drawPixmap(QRectF(QPointF(0, 0), QSizeF(skin_.canvas)), svg_cache_,
+                           QRectF(QPointF(0, 0), QSizeF(svg_cache_size_)));
         // The SVG contains the unlit lens. Overlay the guest-driven lamp only
         // while illuminated; do not encode its state in the static artwork.
         if (skin_.exam && exam_led_level_ && !keypad_only_) {

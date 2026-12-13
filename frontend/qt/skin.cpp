@@ -288,16 +288,8 @@ std::span<const BuiltinSkin> builtin_skins() {
                 }
             }
             std::ranges::stable_sort(entries, [](const BuiltinSkin& a, const BuiltinSkin& b) {
-                const auto rank = [](const BuiltinSkin& entry) {
-                    const std::string_view path(entry.path);
-                    if (path == default_skin_path)
-                        return 0;
-                    if (path == sd_skin_path)
-                        return 1;
-                    return entry.generation == CpuArchitecture::sh3 ? 2 : 3;
-                };
-                if (rank(a) != rank(b))
-                    return rank(a) < rank(b);
+                if (a.generation != b.generation)
+                    return a.generation == CpuArchitecture::sh3;
                 if (std::string_view(a.menu_model) != b.menu_model)
                     return std::string_view(a.menu_model) < b.menu_model;
                 const bool a_default = std::string_view(a.menu_finish) == "Default";

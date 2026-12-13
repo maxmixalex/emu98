@@ -35,6 +35,7 @@ void SessionRuntime::reset_clock() {
     last_slice_ = sample_time_ = Clock::now();
     sample_cycles_ = session_.loaded() ? session_.machine().cpu.cycles : 0;
     rate_ = 0;
+    cycle_debt_ = 0;
 }
 
 void SessionRuntime::start(unsigned percent) {
@@ -201,9 +202,19 @@ void SessionRuntime::slice() {
     last_slice_ = now;
     try {
         const auto ips = session_.machine().profile.model_ips;
-        // Drop excessive wall-clock debt rather than accumulating a catch-up queue.
         const auto speed = host_link_ ? 100u : speed_;
-        const auto nominal = std::min<u64>(250'000, ips * speed * u64(elapsed) / 100'000'000);
+        const auto due = ips * speed * u64(elapsed) / 100'000'000;
+        // Keep a bounded amount of elapsed time across short execution slices.
+        // A coarse host timer (e.g. 16 ms on Windows) must not silently discard
+        // the portion beyond one 250k-cycle quantum. Still drop prolonged debt
+        // when the host cannot keep up, and leave physical serial pacing alone.
+        if (host_link_)
+            cycle_debt_ = 0;
+        else
+            cycle_debt_ = std::min<u64>(cycle_debt_ + due, ips * speed / 2000);
+        const auto nominal = std::min<u64>(250'000, host_link_ ? due : cycle_debt_);
+        if (!host_link_)
+            cycle_debt_ -= nominal;
         if (host_link_)
             host_link_->pump();
         const auto budget =
@@ -265,7 +276,7 @@ void SessionRuntime::loop() {
         {
             std::unique_lock lock(queue_mutex_);
             if (running_)
-                wake_.wait_until(lock, last_slice_ + 2ms,
+                wake_.wait_until(lock, cycle_debt_ ? Clock::now() : last_slice_ + 2ms,
                                  [this] { return closing_ || !queue_.empty(); });
             else if (host_link_)
                 // Monitor a paused physical cable without running the guest or

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="svg" name="Graph 35+E" profile="gii-sh4a-experimental" model="GRAPH 35+E" generation="SH4A" menu-model="Graph 35+E" finish="Default" housing="compact" face-path="M 36 10 C 85 5 235 5 284 10 C 301 11 309 27 311 61 C 316 115 307 184 300 225 C 295 268 296 341 295 407 C 294 487 295 587 288 628 Q 284 651 251 654 Q 160 659 69 654 Q 36 651 32 628 C 25 587 26 487 25 407 C 24 341 25 268 20 225 C 13 184 4 115 9 61 C 11 27 19 11 36 10 Z" display-marking="MODE EXAMEN" bottom-marking="" exam="true" exam-top="false" width="320" height="662" keypad-top="230">
-    <lcd x="46" y="66" w="228" h="129" on="#161e16" off="#d3dcc4" frame="#828281"/>
+<skin version="5" renderer="svg" name="Graph 35+E" profile="gii-sh4a-experimental" model="GRAPH 35+E" generation="SH4A" menu-model="Graph 35+E" finish="Default" housing="compact" display-marking="MODE EXAMEN" bottom-marking="" exam="true" exam-top="false" width="320" height="662" keypad-top="235">
+    <lcd x="44" y="65" w="232" h="132" on="#161e16" off="#d3dcc4" frame="#828281"/>
     <exam-led x="259" y="3" w="15" h="4" edge="#185e6f" />
     <replay x="206" y="299" w="82" h="70"/>
     <colors shell="#eeedeb" edge="#185e6f" panel="#bcbdbb" panel-ink="#202226" replay="#8c8f9a" shift-ink="#8c661d" alpha-ink="#a5404f" lower-shift-ink="#8c661d" lower-alpha-ink="#a5404f" side-rail="#22839b" hood="#eeedeb"/>
@@ -41,25 +41,25 @@
         <key id="STORE" label="→" role="function" row="1" column="5" x="246" y="415" w="35" h="25" alpha_legend="L" fill="#303039" ink="#f5f5f0"/>
     </group>
     <group rows="4" columns="5">
-        <key id="7" label="7" role="number" row="0" column="0" x="35" y="454" w="45" h="29" shift_legend="CAPTURE" alpha_legend="M" fill="#303039" ink="#f5f5f0"/>
-        <key id="8" label="8" role="number" row="0" column="1" x="85" y="454" w="45" h="29" shift_legend="CLIP" alpha_legend="N" fill="#303039" ink="#f5f5f0"/>
-        <key id="9" label="9" role="number" row="0" column="2" x="135" y="454" w="45" h="29" shift_legend="PASTE" alpha_legend="O" fill="#303039" ink="#f5f5f0"/>
-        <key id="DEL" label="DEL" role="power" row="0" column="3" x="185" y="454" w="45" h="29" shift_legend="INS" alpha_legend="UNDO" fill="#717780" ink="#faf9f6"/>
-        <key id="AC/ON" label="AC/ON" role="power" row="0" column="4" x="235" y="454" w="45" h="29" shift_legend="OFF" fill="#717780" ink="#faf9f6"/>
-        <key id="4" label="4" role="number" row="1" column="0" x="35" y="497" w="45" h="29" shift_legend="CATALOG" alpha_legend="P" fill="#303039" ink="#f5f5f0"/>
-        <key id="5" label="5" role="number" row="1" column="1" x="85" y="497" w="45" h="29" alpha_legend="Q" fill="#303039" ink="#f5f5f0"/>
-        <key id="6" label="6" role="number" row="1" column="2" x="135" y="497" w="45" h="29" alpha_legend="R" fill="#303039" ink="#f5f5f0"/>
-        <key id="*" label="×" role="number" row="1" column="3" x="185" y="497" w="45" h="29" shift_legend="{" alpha_legend="S" fill="#303039" ink="#f5f5f0"/>
-        <key id="/" label="÷" role="number" row="1" column="4" x="235" y="497" w="45" h="29" shift_legend="}" alpha_legend="T" fill="#303039" ink="#f5f5f0"/>
-        <key id="1" label="1" role="number" row="2" column="0" x="35" y="540" w="45" h="29" shift_legend="List" alpha_legend="U" fill="#303039" ink="#f5f5f0"/>
-        <key id="2" label="2" role="number" row="2" column="1" x="85" y="540" w="45" h="29" shift_legend="Mat" alpha_legend="V" fill="#303039" ink="#f5f5f0"/>
-        <key id="3" label="3" role="number" row="2" column="2" x="135" y="540" w="45" h="29" alpha_legend="W" fill="#303039" ink="#f5f5f0"/>
-        <key id="+" label="+" role="number" row="2" column="3" x="185" y="540" w="45" h="29" shift_legend="[" alpha_legend="X" fill="#303039" ink="#f5f5f0"/>
-        <key id="-" label="−" role="number" row="2" column="4" x="235" y="540" w="45" h="29" shift_legend="]" alpha_legend="Y" fill="#303039" ink="#f5f5f0"/>
-        <key id="0" label="0" role="number" row="3" column="0" x="35" y="583" w="45" h="29" shift_legend="i" alpha_legend="Z" fill="#303039" ink="#f5f5f0"/>
-        <key id="." label="•" role="number" row="3" column="1" x="85" y="583" w="45" h="29" shift_legend="=" alpha_legend="SPACE" fill="#303039" ink="#f5f5f0"/>
-        <key id="EXP" label="×10ˣ" role="number" row="3" column="2" x="135" y="583" w="45" h="29" shift_legend="π" alpha_legend="”" fill="#303039" ink="#f5f5f0"/>
-        <key id="NEG" label="(−)" role="number" row="3" column="3" x="185" y="583" w="45" h="29" shift_legend="Ans" fill="#303039" ink="#f5f5f0"/>
-        <key id="EXE" label="EXE" role="execute" row="3" column="4" x="235" y="583" w="45" h="29" shift_legend="↵" fill="#5958a0" ink="#faf9f6"/>
+        <key id="7" label="7" role="number" row="0" column="0" x="36" y="455" w="44" h="30" shift_legend="CAPTURE" alpha_legend="M" fill="#303039" ink="#f5f5f0"/>
+        <key id="8" label="8" role="number" row="0" column="1" x="86" y="455" w="44" h="30" shift_legend="CLIP" alpha_legend="N" fill="#303039" ink="#f5f5f0"/>
+        <key id="9" label="9" role="number" row="0" column="2" x="136" y="455" w="44" h="30" shift_legend="PASTE" alpha_legend="O" fill="#303039" ink="#f5f5f0"/>
+        <key id="DEL" label="DEL" role="power" row="0" column="3" x="186" y="455" w="44" h="30" shift_legend="INS" alpha_legend="UNDO" fill="#717780" ink="#faf9f6"/>
+        <key id="AC/ON" label="AC/ON" role="power" row="0" column="4" x="236" y="455" w="44" h="30" shift_legend="OFF" fill="#717780" ink="#faf9f6"/>
+        <key id="4" label="4" role="number" row="1" column="0" x="36" y="498" w="44" h="30" shift_legend="CATALOG" alpha_legend="P" fill="#303039" ink="#f5f5f0"/>
+        <key id="5" label="5" role="number" row="1" column="1" x="86" y="498" w="44" h="30" alpha_legend="Q" fill="#303039" ink="#f5f5f0"/>
+        <key id="6" label="6" role="number" row="1" column="2" x="136" y="498" w="44" h="30" alpha_legend="R" fill="#303039" ink="#f5f5f0"/>
+        <key id="*" label="×" role="number" row="1" column="3" x="186" y="498" w="44" h="30" shift_legend="{" alpha_legend="S" fill="#303039" ink="#f5f5f0"/>
+        <key id="/" label="÷" role="number" row="1" column="4" x="236" y="498" w="44" h="30" shift_legend="}" alpha_legend="T" fill="#303039" ink="#f5f5f0"/>
+        <key id="1" label="1" role="number" row="2" column="0" x="36" y="541" w="44" h="30" shift_legend="List" alpha_legend="U" fill="#303039" ink="#f5f5f0"/>
+        <key id="2" label="2" role="number" row="2" column="1" x="86" y="541" w="44" h="30" shift_legend="Mat" alpha_legend="V" fill="#303039" ink="#f5f5f0"/>
+        <key id="3" label="3" role="number" row="2" column="2" x="136" y="541" w="44" h="30" alpha_legend="W" fill="#303039" ink="#f5f5f0"/>
+        <key id="+" label="+" role="number" row="2" column="3" x="186" y="541" w="44" h="30" shift_legend="[" alpha_legend="X" fill="#303039" ink="#f5f5f0"/>
+        <key id="-" label="−" role="number" row="2" column="4" x="236" y="541" w="44" h="30" shift_legend="]" alpha_legend="Y" fill="#303039" ink="#f5f5f0"/>
+        <key id="0" label="0" role="number" row="3" column="0" x="36" y="584" w="44" h="30" shift_legend="i" alpha_legend="Z" fill="#303039" ink="#f5f5f0"/>
+        <key id="." label="•" role="number" row="3" column="1" x="86" y="584" w="44" h="30" shift_legend="=" alpha_legend="SPACE" fill="#303039" ink="#f5f5f0"/>
+        <key id="EXP" label="×10ˣ" role="number" row="3" column="2" x="136" y="584" w="44" h="30" shift_legend="π" alpha_legend="”" fill="#303039" ink="#f5f5f0"/>
+        <key id="NEG" label="(−)" role="number" row="3" column="3" x="186" y="584" w="44" h="30" shift_legend="Ans" fill="#303039" ink="#f5f5f0"/>
+        <key id="EXE" label="EXE" role="execute" row="3" column="4" x="236" y="584" w="44" h="30" shift_legend="↵" fill="#5958a0" ink="#faf9f6"/>
     </group>
 </skin>

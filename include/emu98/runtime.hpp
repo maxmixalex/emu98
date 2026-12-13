@@ -127,7 +127,7 @@ class SessionRuntime {
     double rate_ = 0;
     std::string fault_;
     Clock::time_point last_slice_{}, sample_time_{};
-    u64 sample_cycles_ = 0;
+    u64 sample_cycles_ = 0, cycle_debt_ = 0;
     std::thread thread_;
 
     void publish();

@@ -165,6 +165,8 @@ class CalculatorWindow final : public QMainWindow {
     void manage_palettes();
     void toggle_backlight();
     void refresh_backlight();
+    void refresh_backlight(const RuntimeObservation& observed);
+    void refresh_observation(const RuntimeObservation& observed, bool force);
     QLabel* model_status_ = nullptr;
     QLabel* profile_status_ = nullptr;
     QLabel* rom_status_ = nullptr;

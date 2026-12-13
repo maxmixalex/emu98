@@ -310,6 +310,7 @@
   "Internal name: %1 · Built: %2": "Nombre interno: %1 · Compilación: %2",
   "Minimum log level": "Nivel mínimo de registro",
   "Optimize storage using the original OS? All files will be verified before committing.": "¿Optimizar con el sistema original? Se verificarán todos los archivos antes de aplicar.",
+  "Optimize storage using the original OS?": "¿Optimizar el almacenamiento con el sistema operativo original?",
   "Optimize storage…": "Optimizar almacenamiento…",
   "Preferences…": "Preferencias…",
   "ROM saved": "ROM guardada",

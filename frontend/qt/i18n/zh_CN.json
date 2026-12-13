@@ -310,6 +310,7 @@
   "Internal name: %1 · Built: %2": "内部名称：%1 · 构建日期：%2",
   "Minimum log level": "最低日志级别",
   "Optimize storage using the original OS? All files will be verified before committing.": "使用原厂系统整理存储空间？提交前将验证所有文件。",
+  "Optimize storage using the original OS?": "使用原厂系统整理存储空间？",
   "Optimize storage…": "整理存储空间…",
   "Preferences…": "首选项…",
   "ROM saved": "ROM 已保存",

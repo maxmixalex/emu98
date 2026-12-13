@@ -222,7 +222,13 @@ void skin_test(CalculatorWindow& window) {
         QApplication::processEvents();
         const auto sample_lens = [&] {
             const auto frame = exam_face.grab().toImage();
-            const auto point = QPointF(exam_skin.exam_led_bounds.center() + QPoint(8, 8)) *
+            const qreal scale =
+                std::min(qreal(exam_face.width() - 16) / exam_skin.canvas.width(),
+                         qreal(exam_face.height() - 16) / exam_skin.canvas.height());
+            const auto point = (QPointF(exam_face.width(), exam_face.height()) / 2 +
+                                (QPointF(exam_skin.exam_led_bounds.center()) -
+                                 QPointF(exam_skin.canvas.width(), exam_skin.canvas.height()) / 2) *
+                                    scale) *
                                frame.devicePixelRatio();
             return frame.pixelColor(point.toPoint());
         };
@@ -763,8 +769,7 @@ void preference_test() {
                     return;
                 picker->setCurrentColor(QColor(18, 41, 95));
                 auto* live = picker->findChild<QLabel*>(QStringLiteral("lcd-color-live-preview"));
-                live_ok = live && live->pixmap().toImage().pixel(0, 0) == qRgb(18, 41, 95) &&
-                          preview->pixmap().toImage().pixel(0, 0) == qRgb(18, 41, 95);
+                live_ok = !live && preview->pixmap().toImage().pixel(0, 0) == qRgb(18, 41, 95);
                 picker->reject();
             });
             color_button->click();
@@ -809,6 +814,8 @@ void preference_test() {
                     lcd->geometry().bottom() < keypad->geometry().top(),
                 "Previous stock split layout migrates to a vertical column");
         migrated.addDockWidget(Qt::RightDockWidgetArea, keypad);
+        migrated.showMaximized();
+        QApplication::processEvents();
         migrated.close();
     }
     {
@@ -838,6 +845,7 @@ void preference_test() {
                     lcd->geometry().bottom() < keypad->geometry().top(),
                 "Fresh split resets stale right-hand placement");
         custom_layout.set_split_display(false);
+        custom_layout.showNormal();
         custom_layout.calculator_layout();
         require(resource_files(QStringLiteral("layouts"), true).size() == 8,
                 "All eight built-in layouts are distributed resources");
@@ -2667,6 +2675,32 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         QTimer::singleShot(10000, &developer_ready, &QEventLoop::quit);
         developer_ready.exec();
         require(read->isEnabled(), "Developer workspace storage refresh finished");
+        if (work_area.width() >= 1320) {
+            window.set_split_display(true);
+            app.processEvents();
+            auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+            auto* keypad = window.findChild<QDockWidget*>(QStringLiteral("keypad-dock"));
+            require(lcd && keypad && lcd->isVisible() && keypad->isVisible(),
+                    "Split developer calculator docks");
+            require(storage_panel->geometry().right() < lcd->geometry().left() &&
+                        lcd->geometry().right() < registers_panel->geometry().left() &&
+                        lcd->geometry().bottom() < keypad->geometry().top() &&
+                        lcd->geometry().left() == keypad->geometry().left(),
+                    "Wide split developer workspace: storage, calculator, debugger columns");
+            window.set_split_display(false);
+            window.developer_layout();
+            app.processEvents();
+        }
+        window.showFullScreen();
+        app.processEvents();
+        const auto fullscreen_size = window.size();
+        window.calculator_layout();
+        app.processEvents();
+        require(window.isFullScreen() && window.size() == fullscreen_size,
+                "Layout changes preserve fullscreen geometry");
+        window.showNormal();
+        window.developer_layout();
+        app.processEvents();
         address->setText(QStringLiteral("A0000000"));
         count->setValue(16);
         const auto state = window.test_machine([](Machine& m) { return m.status_json(); });

@@ -310,6 +310,7 @@
   "Internal name: %1 · Built: %2": "内部名：%1 · ビルド：%2",
   "Minimum log level": "最小ログレベル",
   "Optimize storage using the original OS? All files will be verified before committing.": "純正 OS でストレージを最適化しますか？反映前にすべてのファイルを検証します。",
+  "Optimize storage using the original OS?": "純正 OS でストレージを最適化しますか？",
   "Optimize storage…": "ストレージを最適化…",
   "Preferences…": "環境設定…",
   "ROM saved": "ROM を保存しました",

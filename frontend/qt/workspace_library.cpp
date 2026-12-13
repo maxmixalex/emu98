@@ -29,6 +29,15 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
+#include <QStatusBar>
+#include <QStyle>
+#include <QToolBar>
+#include <QApplication>
+#include <QLayout>
+#include <QFrame>
+#include <QTreeWidget>
+#include <QPlainTextEdit>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -323,130 +332,111 @@ std::vector<LayoutEntry> builtin_layouts() {
     }
     return result;
 }
-// Preview the actual selected recipe, using the same screen-size decision as application.
-QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window) {
-    // Draw a neutral schematic of the actual recipe, including every tab.
-    constexpr int width = 580, height = 360;
-    QPixmap image(width, height);
-    const auto palette = window.palette();
-    const QColor paper = palette.color(QPalette::Base), frame = palette.color(QPalette::Mid),
-                 chrome = palette.color(QPalette::AlternateBase),
-                 ink = palette.color(QPalette::Text), accent = palette.color(QPalette::Highlight);
-    image.fill(palette.color(QPalette::Window));
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setFont(QFont(window.font().family(), 8));
-    const auto panel = [&](QRect box, QColor fill) {
-        painter.setPen(frame);
-        painter.setBrush(fill);
-        painter.drawRoundedRect(box.adjusted(0, 0, -1, -1), 4, 4);
-    };
-    const auto bar = [&](QRect box, QColor fill) { painter.fillRect(box, fill); };
-    panel(QRect(8, 8, width - 16, height - 16), paper);
-    bar(QRect(10, 10, width - 20, 25), chrome);
-    painter.setPen(ink);
-    painter.drawText(QRect(20, 10, width - 110, 25), Qt::AlignVCenter, QStringLiteral("Emu98"));
-    for (int i = 0; i < 3; ++i) {
-        painter.setPen(frame);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRect(width - 60 + i * 15, 18, 7, 7);
-    }
-    bar(QRect(10, 35, width - 20, 19), chrome);
-    for (int i = 0; i < 5; ++i)
-        bar(QRect(18 + i * 36, 43, 24, 3), frame);
-    bar(QRect(10, height - 25, width - 20, 15), chrome);
-    QRect remaining(12, 56, width - 24, height - 83);
-    const int total_width = remaining.width(), total_height = remaining.height();
-    const auto draw_group = [&](QRect box, const DockGroupRecipe& group) {
-        box.adjust(2, 2, -2, -2);
-        if (box.width() < 12 || box.height() < 12)
-            return;
-        panel(box, paper);
-        painter.save();
-        painter.setClipRect(box.adjusted(1, 1, -1, -1));
-        int y = box.top() + 3;
-        // Stack narrow tab labels in a compact strip rather than silently omitting them.
-        for (qsizetype i = 0; i < group.docks.size(); ++i) {
-            const auto* dock = window.findChild<QDockWidget*>(group.docks.at(i));
-            const auto label = dock ? dock->windowTitle() : group.docks.at(i);
-            const QRect tab(box.x() + 3, y, box.width() - 6, 17);
-            bar(tab, chrome);
-            if (i == 0)
-                bar(QRect(tab.x(), tab.y(), 3, tab.height()), accent);
-            painter.setPen(ink);
-            painter.drawText(
-                tab.adjusted(7, 0, -3, 0), Qt::AlignVCenter,
-                painter.fontMetrics().elidedText(label, Qt::ElideRight, tab.width() - 10));
-            y += 18;
+// Let Qt lay out a disposable workbench using the real platform's dock and
+// tab styles. The preview never reparents or resizes the running calculator.
+QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window,
+                       const QPixmap& calculator) {
+    QMainWindow preview;
+    preview.setAttribute(Qt::WA_DontShowOnScreen);
+    preview.setAttribute(Qt::WA_ShowWithoutActivating);
+    preview.setDockNestingEnabled(true);
+    preview.setPalette(window.palette());
+    preview.setFont(window.font());
+    for (const auto* action : window.menuBar()->actions())
+        preview.menuBar()->addMenu(action->text());
+    auto* tools = preview.addToolBar(QStringLiteral("Preview"));
+    for (auto icon : {QStyle::SP_DialogOpenButton, QStyle::SP_MediaPlay, QStyle::SP_MediaStop,
+                      QStyle::SP_FileDialogDetailedView})
+        tools->addAction(preview.style()->standardIcon(icon), QString{});
+    preview.statusBar()->showMessage(QStringLiteral("Emu98"));
+    auto* center = new QLabel(&preview);
+    center->setAlignment(Qt::AlignCenter);
+    center->setMinimumSize(200, 260);
+    center->setPixmap(calculator.scaled(260, 520, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    preview.setCentralWidget(center);
+    const auto make_dock = [&](const QString& name) {
+        const auto* original = window.findChild<QDockWidget*>(name);
+        auto* dock = new QDockWidget(original ? original->windowTitle() : name, &preview);
+        dock->setObjectName(name);
+        // Neutral content with native input, list, frame and selection chrome.
+        // Do not use a screenshot of potentially private guest/debug state.
+        auto* body = new QWidget(dock);
+        auto* column = new QVBoxLayout(body);
+        column->setContentsMargins(6, 6, 6, 6);
+        auto* line = new QLineEdit(body);
+        line->setReadOnly(true);
+        column->addWidget(line);
+        auto* list = new QListWidget(body);
+        list->setAlternatingRowColors(true);
+        for (int i = 0; i < 9; ++i) {
+            auto* item = new QListWidgetItem(list);
+            item->setSizeHint(QSize(0, 20));
+            auto* row = new QWidget(list);
+            auto* layout = new QHBoxLayout(row);
+            layout->setContentsMargins(6, 5, 6, 5);
+            auto* rule = new QFrame(row);
+            rule->setAutoFillBackground(true);
+            auto palette = rule->palette();
+            palette.setColor(QPalette::Window, palette.color(QPalette::Midlight));
+            rule->setPalette(palette);
+            rule->setFixedHeight(4);
+            layout->addWidget(rule, i % 3 == 1 ? 2 : 3);
+            layout->addStretch(1);
+            list->setItemWidget(item, row);
         }
-        y += 5;
-        for (int row = 0; y + row * 11 < box.bottom() - 6; ++row) {
-            const int line_width = (box.width() - 18) * (row % 3 == 1 ? 2 : 3) / 4;
-            bar(QRect(box.x() + 8, y + row * 11, line_width, 3), frame.lighter(135));
-        }
-        painter.restore();
+        column->addWidget(list, 1);
+        dock->setWidget(body);
+        return dock;
     };
+    QList<QDockWidget*> sides, edges;
+    QList<int> widths, heights;
     for (const auto& area : recipe.areas) {
-        const bool vertical =
+        const bool side =
             area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
-        const int desired =
-            area.reserve ? std::clamp((vertical ? recipe.window.width() : recipe.window.height()) -
-                                          area.reserve,
-                                      360, 600)
-                         : area.extent;
-        const int extent = vertical ? std::min(remaining.width() * 3 / 4,
-                                               desired * total_width / recipe.window.width())
-                                    : std::min(remaining.height() * 3 / 4,
-                                               desired * total_height / recipe.window.height());
-        QRect region = remaining;
-        if (area.side == Qt::LeftDockWidgetArea) {
-            region.setWidth(extent);
-            remaining.setLeft(region.right() + 1);
-        } else if (area.side == Qt::RightDockWidgetArea) {
-            region.setLeft(remaining.right() - extent + 1);
-            remaining.setRight(region.left() - 1);
-        } else if (area.side == Qt::TopDockWidgetArea) {
-            region.setHeight(extent);
-            remaining.setTop(region.bottom() + 1);
-        } else {
-            region.setTop(remaining.bottom() - extent + 1);
-            remaining.setBottom(region.top() - 1);
-        }
-        int sum = 0;
-        for (const auto& group : area.groups)
-            sum += group.extent ? group.extent : 300;
-        int offset = 0;
+        QList<QDockWidget*> anchors;
+        QList<int> extents;
         for (const auto& group : area.groups) {
-            const int next = offset + (group.extent ? group.extent : 300);
-            QRect box = region;
-            if (vertical) {
-                box.setTop(region.y() + region.height() * offset / sum);
-                box.setBottom(region.y() + region.height() * next / sum - 1);
-            } else {
-                box.setLeft(region.x() + region.width() * offset / sum);
-                box.setRight(region.x() + region.width() * next / sum - 1);
+            auto* anchor = make_dock(group.docks.front());
+            preview.addDockWidget(area.side, anchor);
+            if (!anchors.isEmpty())
+                preview.splitDockWidget(anchors.back(), anchor,
+                                        side ? Qt::Vertical : Qt::Horizontal);
+            anchors.append(anchor);
+            extents.append(group.extent ? group.extent : 300);
+        }
+        for (std::size_t index = 0; index < area.groups.size(); ++index) {
+            const auto& group = area.groups.at(index);
+            for (qsizetype i = 1; i < group.docks.size(); ++i) {
+                auto* dock = make_dock(group.docks.at(i));
+                preview.addDockWidget(area.side, dock);
+                preview.tabifyDockWidget(anchors.at(qsizetype(index)), dock);
             }
-            draw_group(box, group);
-            offset = next;
+            anchors.at(qsizetype(index))->raise();
+        }
+        if (anchors.size() > 1)
+            preview.resizeDocks(anchors, extents, side ? Qt::Vertical : Qt::Horizontal);
+        const int extent =
+            area.reserve
+                ? std::clamp((side ? recipe.window.width() : recipe.window.height()) - area.reserve,
+                             360, 600)
+                : area.extent;
+        if (side) {
+            sides.append(anchors.front());
+            widths.append(extent);
+        } else {
+            edges.append(anchors.front());
+            heights.append(extent);
         }
     }
-    // Recognizable calculator silhouette, LCD and keys in the central workspace.
-    remaining.adjust(4, 4, -4, -4);
-    const QSize body_size = QSize(128, 256).scaled(remaining.size(), Qt::KeepAspectRatio);
-    const QRect body(remaining.center() - QPoint(body_size.width() / 2, body_size.height() / 2),
-                     body_size);
-    panel(body, chrome);
-    const int inset = body.width() / 9;
-    QRect glass(body.x() + inset, body.y() + inset, body.width() - 2 * inset, body.height() / 4);
-    panel(glass, QColor(211, 220, 196));
-    const int key_width = std::max(1, (body.width() - inset * 2) / 5 - 2);
-    const int key_height = std::max(1, (body.height() - glass.height() - inset * 3) / 7 - 3);
-    for (int row = 0; row < 7; ++row)
-        for (int column = 0; column < 5; ++column)
-            panel(QRect(body.x() + inset + column * (key_width + 2),
-                        glass.bottom() + inset + row * (key_height + 3), key_width, key_height),
-                  paper);
-    return image;
+    preview.resize(recipe.window);
+    preview.show();
+    preview.layout()->activate();
+    if (!sides.empty())
+        preview.resizeDocks(sides, widths, Qt::Horizontal);
+    if (!edges.empty())
+        preview.resizeDocks(edges, heights, Qt::Vertical);
+    preview.layout()->activate();
+    return preview.grab().scaled(580, 360, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 } // namespace
 
@@ -615,20 +605,29 @@ bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteAr
         return false;
     const auto previous_state = saveState(1);
     const auto previous_geometry = saveGeometry();
+    const auto previous_mode = windowState();
+    const bool preserve_geometry = isFullScreen() || isMaximized();
+    const auto restore_geometry = [&](const QByteArray& bytes) {
+        if (preserve_geometry)
+            return true;
+        const bool restored = restoreGeometry(bytes);
+        setWindowState(previous_mode);
+        return restored;
+    };
     const bool previous_split = split_display_;
     const auto previous_views = debug_workspace_->extra_layout_views();
     if (!debug_workspace_->restore_layout_views(extra_views))
         return false;
     release_inputs();
     set_split_display(split, true);
-    if (restoreGeometry(geometry) && restoreState(state, 1)) {
+    if (restore_geometry(geometry) && restoreState(state, 1)) {
         split_layout_needs_sizing_ = false;
         sync_calculator_docks();
         return true;
     }
     (void)debug_workspace_->restore_layout_views(previous_views);
     set_split_display(previous_split, true);
-    restoreGeometry(previous_geometry);
+    restore_geometry(previous_geometry);
     restoreState(previous_state, 1);
     sync_calculator_docks();
     return false;
@@ -685,7 +684,8 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
             anchor->raise();
         }
     }
-    resize(recipe.window.boundedTo(available));
+    if (!isFullScreen() && !isMaximized())
+        resize(recipe.window.boundedTo(available));
     for (const auto& area : recipe.areas) {
         const bool side =
             area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
@@ -780,6 +780,8 @@ void CalculatorWindow::manage_layouts() {
                         {}, split_display_, debug_workspace_->extra_layout_views(),
                         {}};
     const auto snapshot = grab().scaled(480, 310, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const auto calculator_preview =
+        skin_preview(load_skin(skin_path_), observation().lcd, display_.current());
     QBuffer output(&current.preview);
     output.open(QIODevice::WriteOnly);
     snapshot.save(&output, "PNG");
@@ -838,7 +840,8 @@ void CalculatorWindow::manage_layouts() {
             const auto recipes = parse_layout_recipe(item.recipes);
             const auto size =
                 screen()->availableGeometry().size() - (frameGeometry().size() - this->size());
-            preview->setPixmap(recipe_preview(layout_variant(recipes, size), *this));
+            preview->setPixmap(
+                recipe_preview(layout_variant(recipes, size), *this, calculator_preview));
         } else {
             QPixmap image;
             if (!image.loadFromData(item.preview, "PNG"))
