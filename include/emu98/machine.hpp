@@ -123,6 +123,9 @@ class Machine final {
     u32 read(u32 addr, unsigned bytes);
     void write(u32 addr, unsigned bytes, u32 value);
     u32 peek(u32 addr, unsigned bytes) const; // side-effect-free array reads only
+    u64 flash_change_count() const noexcept {
+        return flash_change_count_;
+    }
     std::span<const u8> flash_image() const {
         return memory_.flash_image();
     }
@@ -243,6 +246,7 @@ class Machine final {
     std::map<u32, u32> regs_;
     std::map<u32, u64> unknown_;
     bool strict_, dirty_ = true;
+    u64 flash_change_count_ = 0;
     CpuPipeline pipeline_;
     u32 breakpoint_ = 0;
     bool has_breakpoint_ = false;

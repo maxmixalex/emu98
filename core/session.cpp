@@ -58,6 +58,7 @@ void Session::replace(std::unique_ptr<Machine> machine) {
     baseline_ = std::move(baseline);
     machine_ = std::move(machine);
     saved_flash_digest_ = std::move(digest);
+    ++media_generation_;
 }
 
 void Session::adopt_machine(std::unique_ptr<Machine> next) {
@@ -71,6 +72,7 @@ void Session::adopt_machine(std::unique_ptr<Machine> next) {
     next->configure_trace(machine().trace_instructions_, machine().trace_ports_);
     next->configure_call_stack(machine().trace_calls_);
     machine_ = std::move(next);
+    ++media_generation_;
 }
 void Session::restart(std::optional<CutOutcome> cut) {
     if (machine().serial_attached())
@@ -521,7 +523,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         }
         for (const auto& file : renamed)
             expected_bytes[file.name] = file.data;
-        StorageCatalog result{host.list(), host.free_bytes()};
+        StorageCatalog result{host.list(), host.free_bytes(), {}};
         host.close();
         stage(StorageEditStage::verifying);
         verify_sh3_write(*writer, machine(), expected_bytes, result.entries, cancelled);
@@ -529,6 +531,8 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
         adopt_machine(std::move(writer));
+        if (edit == StorageEdit::optimize)
+            result.reclaimable_bytes = 0;
         return result;
     }
     auto writer = detail::open_live_storage(storage_write_fork(), cancelled);
@@ -542,7 +546,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     auto reader = detail::open_native_storage(staged, {}, cancelled);
     auto verifier = reader.copy->usb_host();
     verifier.set_cancel_check(cancelled);
-    StorageCatalog catalog{verifier.list(), verifier.free_bytes()};
+    StorageCatalog catalog{verifier.list(), verifier.free_bytes(), {}};
     if (storage_index(catalog.entries) != expected)
         throw Fault("Native storage edit catalog did not survive cold boot");
     for (const auto& file : renamed)
@@ -553,23 +557,42 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
     adopt_machine(std::move(writer.copy));
+    if (edit == StorageEdit::optimize)
+        catalog.reclaimable_bytes = 0;
     return catalog;
 }
 
-StorageCatalog Session::storage_catalog() const {
+StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine());
         const auto booted = sha256(reader->flash_image());
         Sh3Storage host(*reader);
-        StorageCatalog result{host.list(), host.free_bytes()};
+        StorageCatalog result{host.list(), host.free_bytes(), {}};
         host.close();
         if (sha256(reader->flash_image()) != booted)
             throw Fault("SH3 catalog unexpectedly modified flash");
+        if (measure_reclaimable) {
+            Sh3Storage optimizer(*reader);
+            optimizer.optimize_storage();
+            const auto free_after = optimizer.free_bytes();
+            if (free_after >= result.free_bytes &&
+                storage_index(optimizer.list()) == storage_index(result.entries))
+                result.reclaimable_bytes = free_after - result.free_bytes;
+            optimizer.close();
+        }
         return result;
     }
     auto reader = storage_reader(machine());
-    StorageCatalog catalog{reader.copy->usb_host().list(), reader.copy->usb_host().free_bytes()};
-    detail::close_native_storage(reader, true);
+    auto host = reader.copy->usb_host();
+    StorageCatalog catalog{host.list(), host.free_bytes(), {}};
+    if (measure_reclaimable) {
+        host.optimize_storage();
+        const auto free_after = host.free_bytes();
+        if (free_after >= catalog.free_bytes &&
+            storage_index(host.list()) == storage_index(catalog.entries))
+            catalog.reclaimable_bytes = free_after - catalog.free_bytes;
+    }
+    detail::close_native_storage(reader, !measure_reclaimable);
     return catalog;
 }
 

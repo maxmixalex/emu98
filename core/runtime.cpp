@@ -135,6 +135,7 @@ void SessionRuntime::set_host_acceleration(bool enabled) {
 void SessionRuntime::publish() {
     RuntimeObservation next;
     next.loaded = session_.loaded();
+    std::array<u64, 5> stamp{};
     if (next.loaded) {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
@@ -144,6 +145,12 @@ void SessionRuntime::publish() {
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;
+        const auto nor = m.nor_status();
+        stamp = {session_.media_generation(), m.flash_change_count(), nor ? nor->programs : 0,
+                 nor ? nor->erases : 0, m.sd() ? m.sd()->media_change_count() : 0};
+        next.storage_io_idle = (m.cpu.sleeping || !running_) && !m.serial_attached() &&
+                               !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
+                               !(m.sd() && m.sd()->busy());
         if (const auto* sd = m.sd()) {
             next.sd_present = sd->present();
             next.sd_capacity = sd->capacity();
@@ -159,6 +166,11 @@ void SessionRuntime::publish() {
         next.basic_completion = m.debug_basic_completion();
         next.breakpoint = m.at_breakpoint();
     }
+    if (stamp != storage_stamp_) {
+        storage_stamp_ = stamp;
+        ++storage_revision_;
+    }
+    next.storage_revision = storage_revision_;
     if (!next.loaded || next.breakpoint) {
         running_ = false;
         rate_ = 0;

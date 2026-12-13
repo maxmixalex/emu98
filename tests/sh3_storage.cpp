@@ -133,13 +133,20 @@ void verify(const char* filename) {
     session.import_storage(discarded);
     session.edit_storage(StorageEdit::delete_files, std::array<std::string, 1>{"DELETE.TXT"});
     const auto fragmented = session.storage_catalog().free_bytes;
+    const auto original_flash = sha256(session.machine().flash_image());
+    const auto measured = session.storage_catalog(true);
+    require(measured.free_bytes == fragmented && measured.reclaimable_bytes &&
+                sha256(session.machine().flash_image()) == original_flash,
+            "Reclaimable space measured on disposable copy");
     unsigned cancellation_checks = 0;
     rejected_unchanged(session, [&] {
         session.edit_storage(StorageEdit::optimize, {}, [&] { return ++cancellation_checks >= 4; });
     });
     require(cancellation_checks >= 4, "Native storage cancellation not polled");
     const auto optimized = session.edit_storage(StorageEdit::optimize, {});
-    require(optimized.free_bytes >= fragmented, "Native optimization reduced free space");
+    require(optimized.free_bytes >= fragmented && optimized.reclaimable_bytes == 0 &&
+                optimized.free_bytes - fragmented == *measured.reclaimable_bytes,
+            "Native optimization agrees with disposable measurement");
     require(session.export_storage("NATIVE.TXT") == data &&
                 session.export_storage("RENAMED/REN.TXT") == data,
             "Native optimization changed surviving files");

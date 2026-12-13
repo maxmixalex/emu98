@@ -276,8 +276,14 @@ u32 Machine::flash_read(u32 a, unsigned n, bool) {
 void Machine::flash_program(u32 a, unsigned n, u32 v) {
     if (u64(a) + n > memory_.flash_.size())
         return;
-    for (unsigned i = 0; i < n; ++i)
-        memory_.flash_[a + i] &= u8(v >> (8 * (n - i - 1)));
+    for (unsigned i = 0; i < n; ++i) {
+        auto& byte = memory_.flash_[a + i];
+        const auto next = u8(byte & u8(v >> (8 * (n - i - 1))));
+        if (byte != next) {
+            byte = next;
+            ++flash_change_count_;
+        }
+    }
 }
 void Machine::flash_write(u32 a, unsigned n, u32 v) {
     if (timed_nor_) {
@@ -339,10 +345,13 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
             erase_sector_ = a & ~(profile.sector_bytes - 1);
             if (u64(erase_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
                 std::fill_n(memory_.flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
+                ++flash_change_count_;
                 erase_reads_ = 4;
             }
-        } else if (off == 0xaaa && cmd == 0x10)
+        } else if (off == 0xaaa && cmd == 0x10) {
             std::fill(memory_.flash_.begin(), memory_.flash_.end(), u8{0xff});
+            ++flash_change_count_;
+        }
         nor_ = Nor::idle;
         break;
     case Nor::buffer_count:

@@ -249,13 +249,15 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     menu_->setObjectName(QStringLiteral("debug-menu"));
     const auto* view = window_.findChild<QMenu*>(QStringLiteral("view-menu"));
     window_.menuBar()->insertMenu(view->menuAction(), menu_);
-    windows_menu_ = window_.findChild<QMenu*>(QStringLiteral("debug-windows-menu"));
     menu_->addAction(window_.run_action_);
     menu_->addAction(window_.step_action_);
     caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_over(); }),
             "Step over");
     caption(menu_->addAction(QString{}, &window_, [this] { window_.debug_step_out(); }),
             "Step out");
+    menu_->addSeparator();
+    windows_menu_ = caption(menu_->addMenu(QString{}), "Debug windows");
+    windows_menu_->setObjectName(QStringLiteral("debug-windows-menu"));
     control_ = dock("Debug control", "debug-control-dock");
     auto* controls = page(control_);
     auto* cpu_fields = form(controls);
@@ -1598,18 +1600,25 @@ void DebugWorkspace::refresh() {
     }
 }
 
-void DebugWorkspace::add_memory(bool visual, u32 address) {
-    if (!available())
-        return;
+QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
+    const bool restoring = id != 0;
+    if (!restoring && !available())
+        return nullptr;
     if (extra_.size() >= 12) {
         window_.report_error(ui("Close an additional memory view first."));
-        return;
+        return nullptr;
     }
     auto* panel = new QDockWidget(&window_);
     panel->setAttribute(Qt::WA_DeleteOnClose);
-    panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(++next_view_));
+    if (!restoring)
+        id = ++next_view_;
+    else
+        next_view_ = std::max(next_view_, id);
+    panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(id));
+    panel->setProperty("extraViewId", id);
+    panel->setProperty("extraViewVisual", visual);
     panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
-                          QStringLiteral(" %1").arg(next_view_));
+                          QStringLiteral(" %1").arg(id));
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
@@ -1626,6 +1635,7 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
     location->setObjectName(QStringLiteral("debug-extra-address"));
     fields->addWidget(location, 1);
     auto* count = new QSpinBox;
+    count->setObjectName(QStringLiteral("debug-extra-count"));
     count->setRange(1, visual ? 512 : 4096);
     count->setValue(visual ? 128 : 256);
     fields->addWidget(count);
@@ -1633,10 +1643,12 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
     auto* status = label(layout);
     if (visual) {
         auto* height = new QSpinBox;
+        height->setObjectName(QStringLiteral("debug-extra-height"));
         height->setRange(1, 512);
         height->setValue(64);
         fields->insertWidget(2, height);
         auto* format = new QComboBox;
+        format->setObjectName(QStringLiteral("debug-extra-format"));
         format->addItems({QStringLiteral("1 bpp MSB"), QStringLiteral("1 bpp LSB"),
                           QStringLiteral("8 bpp Gray"), QStringLiteral("RGB565 BE")});
         fields->insertWidget(3, format);
@@ -1648,6 +1660,7 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
         scroll->setWidgetResizable(true);
         layout->addWidget(scroll, 1);
         auto* live = caption(new QCheckBox, "Live refresh");
+        live->setObjectName(QStringLiteral("debug-extra-live"));
         layout->addWidget(live);
         const auto render = [this, location, count, height, format, image, status] {
             if (!available())
@@ -1773,8 +1786,73 @@ void DebugWorkspace::add_memory(bool visual, u32 address) {
                 }
             });
     }
-    panel->show();
-    panel->raise();
-    read->click();
+    if (!restoring) {
+        panel->show();
+        panel->raise();
+        read->click();
+    }
+    return panel;
+}
+
+QVariantList DebugWorkspace::extra_layout_views() const {
+    QVariantList result;
+    for (const auto* panel : extra_) {
+        QVariantMap view{
+            {QStringLiteral("id"), panel->property("extraViewId")},
+            {QStringLiteral("visual"), panel->property("extraViewVisual")},
+            {QStringLiteral("address"),
+             panel->findChild<QLineEdit*>(QStringLiteral("debug-extra-address"))->text()},
+            {QStringLiteral("count"),
+             panel->findChild<QSpinBox*>(QStringLiteral("debug-extra-count"))->value()}};
+        if (view.value(QStringLiteral("visual")).toBool()) {
+            view.insert(QStringLiteral("height"),
+                        panel->findChild<QSpinBox*>(QStringLiteral("debug-extra-height"))->value());
+            view.insert(
+                QStringLiteral("format"),
+                panel->findChild<QComboBox*>(QStringLiteral("debug-extra-format"))->currentIndex());
+            view.insert(
+                QStringLiteral("live"),
+                panel->findChild<QCheckBox*>(QStringLiteral("debug-extra-live"))->isChecked());
+        }
+        result.push_back(view);
+    }
+    return result;
+}
+bool DebugWorkspace::restore_layout_views(const QVariantList& views) {
+    if (views.size() > 12)
+        return false;
+    std::vector<unsigned> ids;
+    for (const auto& item : views) {
+        const auto view = item.toMap();
+        const auto id = view.value(QStringLiteral("id")).toUInt();
+        if (!id || id > 1000000 || std::ranges::find(ids, id) != ids.end() ||
+            view.value(QStringLiteral("address")).toString().size() > 64)
+            return false;
+        ids.push_back(id);
+    }
+    while (!extra_.empty()) {
+        auto* panel = extra_.back();
+        extra_.pop_back();
+        delete panel;
+    }
+    for (const auto& item : views) {
+        const auto view = item.toMap();
+        const bool visual = view.value(QStringLiteral("visual")).toBool();
+        auto* panel = add_memory(visual, 0x88000000, view.value(QStringLiteral("id")).toUInt());
+        panel->findChild<QLineEdit*>(QStringLiteral("debug-extra-address"))
+            ->setText(view.value(QStringLiteral("address")).toString());
+        panel->findChild<QSpinBox*>(QStringLiteral("debug-extra-count"))
+            ->setValue(view.value(QStringLiteral("count")).toInt());
+        if (visual) {
+            panel->findChild<QSpinBox*>(QStringLiteral("debug-extra-height"))
+                ->setValue(view.value(QStringLiteral("height")).toInt());
+            panel->findChild<QComboBox*>(QStringLiteral("debug-extra-format"))
+                ->setCurrentIndex(std::clamp(view.value(QStringLiteral("format")).toInt(), 0, 3));
+            panel->findChild<QCheckBox*>(QStringLiteral("debug-extra-live"))
+                ->setChecked(view.value(QStringLiteral("live")).toBool());
+        }
+    }
+    update_available();
+    return true;
 }
 } // namespace emu98::desktop

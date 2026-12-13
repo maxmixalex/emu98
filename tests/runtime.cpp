@@ -248,6 +248,14 @@ int main() {
         std::this_thread::sleep_for(25ms);
         require(runtime.observation().cpu.cycles == cycles, "Pause is a barrier");
         require(independent.observation().cpu.cycles == 0, "Independent runtime");
+        const auto revision = independent.observation().storage_revision;
+        independent.call([](Session& s) { s.run(10); });
+        require(independent.observation().storage_revision == revision,
+                "CPU progress alone does not invalidate storage");
+        independent.call([&rom](Session& s) { s.replace(std::make_unique<Machine>(rom)); });
+        require(independent.observation().storage_revision > revision &&
+                    independent.observation().storage_io_idle,
+                "Media replacement publishes a storage revision");
         runtime.call([](Session& s) {
             auto& m = s.machine();
             m.write(0xb4000000, 1, 7);

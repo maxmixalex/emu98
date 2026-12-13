@@ -1,6 +1,7 @@
 #pragma once
 #include "emu98/debug_tools.hpp"
 #include <QTimer>
+#include <QVariant>
 #include <atomic>
 #include <future>
 #include <memory>
@@ -29,6 +30,8 @@ class DebugWorkspace {
     explicit DebugWorkspace(CalculatorWindow& window);
     ~DebugWorkspace();
     void hide_all();
+    QVariantList extra_layout_views() const;
+    bool restore_layout_views(const QVariantList& views);
     std::vector<QDockWidget*> panels() const;
     void update_available();
     void set_busy(bool busy);
@@ -87,7 +90,7 @@ class DebugWorkspace {
     std::shared_ptr<std::atomic_bool> cancelled_;
     std::vector<DebugSymbol> symbol_list_;
     QDockWidget* dock(const char* label, const char* name);
-    void add_memory(bool visual, u32 address = 0x88000000);
+    QDockWidget* add_memory(bool visual, u32 address = 0x88000000, unsigned id = 0);
     void refresh();
     void refresh_basic();
     void basic_action(int action);

@@ -611,9 +611,16 @@ void preference_test() {
     require(display.current().backlit, "Illuminated palette selected");
     save_display_preferences(display, true);
     auto restored = load_display_preferences();
-    require(restored.selected == QStringLiteral("blue") && restored.unlit == id &&
-                restored.custom.size() == 1,
-            "Persistent palette library and unlit selection");
+    require(restored.selected == id && restored.backlight_enabled && restored.custom.size() == 1,
+            "Persistent palette library and independent backlight");
+    const auto bundle = export_lcd_palettes(restored);
+    DisplayPreferences imported;
+    require(import_lcd_palettes(imported, bundle) && imported.custom.size() == 1 &&
+                imported.custom.front().backlight == custom.backlight &&
+                imported.custom.front().id == id,
+            "LCD library bundle round trip");
+    require(!import_lcd_palettes(imported, QByteArray("{}")) && imported.custom.size() == 1,
+            "Reject invalid LCD bundle without changing library");
     restored.toggle_backlight();
     require(restored.current().foreground == custom.foreground &&
                 restored.current().background == custom.background,
@@ -633,7 +640,9 @@ void preference_test() {
                     if (list->item(i)->data(Qt::UserRole).toString() == QStringLiteral("white"))
                         list->setCurrentRow(i);
                 const auto image = preview->pixmap().toImage();
-                preview_ok = image.size() == QSize(384, 192) &&
+                preview_ok = list->count() == 6 && list->item(0)->flags() == Qt::NoItemFlags &&
+                             list->item(4)->flags() == Qt::NoItemFlags &&
+                             image.size() == QSize(384, 192) &&
                              image.pixel(0, 0) == qRgb(0, 0, 0) &&
                              image.pixel(3, 0) == qRgb(255, 255, 255) &&
                              image.pixel(383, 191) == qRgb(0, 0, 0);
@@ -689,6 +698,85 @@ void preference_test() {
         auto* keypad = custom_layout.findChild<QDockWidget*>(QStringLiteral("keypad-dock"));
         require(custom_layout.dockWidgetArea(keypad) == Qt::RightDockWidgetArea,
                 "Custom split layout remains unchanged on reload");
+        custom_layout.show();
+        custom_layout.set_split_display(false);
+        auto* lcd = custom_layout.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+        custom_layout.addDockWidget(Qt::RightDockWidgetArea, lcd);
+        custom_layout.set_split_display(true);
+        QApplication::processEvents();
+        // Native platform geometry is asynchronous when an actual window manager
+        // has just received show/resize requests. Wait for the layout event.
+        QEventLoop placement;
+        QTimer::singleShot(80, &placement, &QEventLoop::quit);
+        placement.exec();
+        self_test_report(QStringLiteral("Reopened split: LCD area %1 at %2, keypad area %3 at %4")
+                             .arg(int(custom_layout.dockWidgetArea(lcd)))
+                             .arg(lcd->geometry().top())
+                             .arg(int(custom_layout.dockWidgetArea(keypad)))
+                             .arg(keypad->geometry().top())
+                             .toUtf8());
+        require(custom_layout.dockWidgetArea(lcd) == Qt::LeftDockWidgetArea &&
+                    custom_layout.dockWidgetArea(keypad) == Qt::LeftDockWidgetArea &&
+                    lcd->geometry().bottom() < keypad->geometry().top(),
+                "Fresh split resets stale right-hand placement");
+        custom_layout.set_split_display(false);
+        custom_layout.calculator_layout();
+        bool skin_ok = false;
+        QTimer::singleShot(0, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
+            auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
+            skin_ok = list && list->count() >= 35 && preview && !preview->pixmap().isNull();
+            const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
+            if (!capture.isEmpty())
+                skin_ok = skin_ok && dialog->grab().save(capture);
+            dialog->reject();
+        });
+        custom_layout.findChild<QAction*>(QStringLiteral("manage-skins"))->trigger();
+        require(skin_ok, "Skin manager actual rendered preview");
+        custom_layout.findChild<QAction*>(QStringLiteral("debug-add-memory"))->trigger();
+        auto* extra_address =
+            custom_layout.findChild<QLineEdit*>(QStringLiteral("debug-extra-address"));
+        require(extra_address, "Additional memory view created");
+        extra_address->setText(QStringLiteral("A0000000"));
+        bool layout_ok = false;
+        QTimer::singleShot(0, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* save = dialog->findChild<QPushButton*>(QStringLiteral("layout-manager-save"));
+            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("layout-manager-list"));
+            auto* preview = dialog->findChild<QLabel*>(QStringLiteral("layout-manager-preview"));
+            if (save && list && preview) {
+                QTimer::singleShot(0, [&] {
+                    if (auto* input =
+                            qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                        input->setTextValue(QStringLiteral("My workspace"));
+                        input->accept();
+                    }
+                });
+                save->click();
+                layout_ok = list->currentItem() &&
+                            list->currentItem()->text() == QStringLiteral("My workspace") &&
+                            !preview->pixmap().isNull();
+                const auto capture = qEnvironmentVariable("EMU98_QT_TEST_LAYOUT_MANAGER_CAPTURE");
+                if (!capture.isEmpty())
+                    layout_ok = layout_ok && dialog->grab().save(capture);
+            }
+            dialog->accept();
+        });
+        auto* layout_action = custom_layout.findChild<QAction*>(QStringLiteral("manage-layouts"));
+        require(layout_action, "Layout manager action");
+        layout_action->trigger();
+        require(layout_ok, "Save and apply named desktop layout with actual preview");
+        auto* restored_view =
+            custom_layout.findChild<QDockWidget*>(QStringLiteral("debug-extra-memory-1"));
+        require(restored_view && !restored_view->isHidden() &&
+                    restored_view->findChild<QLineEdit*>(QStringLiteral("debug-extra-address"))
+                            ->text() == QStringLiteral("A0000000"),
+                "Saved layout reconstructs additional memory view and its address");
     }
     settings.clear();
 }
@@ -1005,18 +1093,18 @@ void debug_workspace_test(QApplication& app) {
     window.refresh();
     auto* debug = window.findChild<QMenu*>(QStringLiteral("debug-menu"));
     auto* view = window.findChild<QMenu*>(QStringLiteral("view-menu"));
-    auto* menu = view->findChild<QMenu*>(QStringLiteral("debug-windows-menu"));
+    auto* menu = debug->findChild<QMenu*>(QStringLiteral("debug-windows-menu"));
     const auto menus = window.menuBar()->actions();
     require(debug && menu &&
                 menus.indexOf(debug->menuAction()) + 1 == menus.indexOf(view->menuAction()) &&
                 menu->actions().size() >= 15,
-            "Debug commands before View; debug windows in View");
+            "Debug commands before View; debug windows in Debug");
     require(
-        view->actions().contains(window.findChild<QAction*>(QStringLiteral("storage-action"))) &&
-            !window.findChild<QMenu*>(QStringLiteral("storage-menu"))
-                 ->actions()
-                 .contains(window.findChild<QAction*>(QStringLiteral("storage-action"))),
-        "Storage window belongs to View");
+        !view->actions().contains(window.findChild<QAction*>(QStringLiteral("storage-action"))) &&
+            window.findChild<QMenu*>(QStringLiteral("storage-menu"))
+                ->actions()
+                .contains(window.findChild<QAction*>(QStringLiteral("storage-action"))),
+        "Storage window belongs to Storage and connection");
     const auto show_dock = [&](const char* name) {
         auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
         require(dock && menu->actions().contains(dock->toggleViewAction()),
@@ -1617,6 +1705,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     capacity_chart->isVisible() && capacity_panel &&
                     !capacity_panel->findChild<QProgressBar*>(),
                 "Static SD usage panel follows file selection");
+        const auto chart_before = capacity_chart->grab().toImage();
+        auto chart_palette = capacity_chart->palette();
+        chart_palette.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+        chart_palette.setColor(QPalette::Inactive, QPalette::Highlight, Qt::transparent);
+        chart_palette.setCurrentColorGroup(QPalette::Inactive);
+        capacity_chart->setPalette(chart_palette);
+        require(capacity_chart->grab().toImage() == chart_before,
+                "Capacity ring does not use an inactive selection highlight");
         const auto storage_capture = qEnvironmentVariable("EMU98_QT_TEST_STORAGE_CAPTURE");
         if (!storage_capture.isEmpty())
             require(dock->grab().save(storage_capture), "Capture storage properties");
@@ -1800,6 +1896,33 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             run_dialog_action([&] { edit_delete->trigger(); });
             sd_root = root_sd();
             require(sd_root && sd_root->childCount() == 0, "Qt writable SD delete");
+            auto* auto_refresh =
+                edit_dock->findChild<QCheckBox*>(QStringLiteral("storage-auto-refresh"));
+            require(auto_refresh && auto_refresh->isChecked(), "Event-driven refresh defaults on");
+            auto_refresh->setChecked(false);
+            editable_window.test_session([](Session& session) {
+                const std::array<SdEditRequest, 1> files{
+                    {{SdEdit::import_file, {u"EVENT.TXT"}, {}, {1, 2, 3}, std::nullopt}}};
+                session.edit_sd(files);
+            });
+            QEventLoop update_loop;
+            QTimer::singleShot(150, &update_loop, &QEventLoop::quit);
+            update_loop.exec();
+            require(root_sd()->childCount() == 0 && edit_refresh->isEnabled(),
+                    "Disabled auto refresh does not read a changed medium");
+            auto_refresh->setChecked(true);
+            QTimer update_probe;
+            QObject::connect(&update_probe, &QTimer::timeout, &update_loop, [&] {
+                if (edit_refresh->isEnabled() && root_sd()->childCount() == 1)
+                    update_loop.quit();
+            });
+            update_probe.start(20);
+            QTimer::singleShot(6000, &update_loop, &QEventLoop::quit);
+            update_loop.exec();
+            require(root_sd()->childCount() == 1 &&
+                        root_sd()->child(0)->text(0) == QStringLiteral("EVENT.TXT"),
+                    "Re-enabling auto refresh consumes a pending media change");
+
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
             editable_window.close();
         }
@@ -2033,7 +2156,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 8 && pages->count() == 8,
+                require(nav && pages && nav->count() == 7 && pages->count() == 7,
                         "All preferences pages");
                 const auto capture_directory =
                     qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
@@ -2151,12 +2274,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         self_test_report("Developer workspace layout tests");
         window.developer_layout();
         app.processEvents();
-        for (auto* dock : window.findChildren<QDockWidget*>()) {
-            if (dock->objectName().startsWith(QStringLiteral("debug-")) ||
-                dock->objectName() == QStringLiteral("storage-dock"))
-                require(!dock->isHidden(),
-                        "Developer workspace includes all fixed debugger and storage docks");
+        for (const auto* name : {"registers-dock", "disassembly-dock", "memory-dock",
+                                 "breakpoints-dock", "watchpoints-dock"}) {
+            auto* panel = window.findChild<QDockWidget*>(QString::fromLatin1(name));
+            require(panel && !panel->isHidden(), "Developer workspace essential dock");
         }
+        require(window.findChild<QDockWidget*>(QStringLiteral("debug-timers-dock"))->isHidden(),
+                "Specialist tools are available without cluttering the default workspace");
         auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
         require(scroll, "Calculator viewport");
         const auto geometry_capture = qEnvironmentVariable("EMU98_QT_TEST_DEVELOPER_CAPTURE");
@@ -2178,16 +2302,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             window.findChild<QDockWidget*>(QStringLiteral("disassembly-dock"));
         require(storage_panel && registers_panel && disassembly_panel, "Developer workspace docks");
         const QSize work_area = screen_size - (window.frameGeometry().size() - window.size());
-        if (work_area.width() < 1320 || work_area.height() < 900) {
-            const auto tabs = window.tabifiedDockWidgets(registers_panel);
-            require(tabs.contains(storage_panel) && tabs.contains(disassembly_panel),
-                    "Compact developer workspace keeps storage and debugging in one tab group");
+        require(window.dockWidgetArea(registers_panel) == Qt::RightDockWidgetArea &&
+                    window.dockWidgetArea(disassembly_panel) == Qt::RightDockWidgetArea,
+                "Developer workspace debugger column");
+        require(storage_panel->isHidden() == (work_area.width() < 1320),
+                "Storage only occupies a separate column on wide desktops");
+        if (work_area.height() >= 620) {
+            require(!window.tabifiedDockWidgets(registers_panel).contains(disassembly_panel) &&
+                        disassembly_panel->geometry().bottom() < registers_panel->geometry().top(),
+                    "Code above data in the developer workspace");
         } else {
-            require(window.dockWidgetArea(storage_panel) == Qt::LeftDockWidgetArea &&
-                        window.dockWidgetArea(registers_panel) == Qt::RightDockWidgetArea &&
-                        window.dockWidgetArea(disassembly_panel) == Qt::RightDockWidgetArea &&
-                        !window.tabifiedDockWidgets(registers_panel).contains(storage_panel),
-                    "Wide developer workspace keeps separate storage and debugger columns");
+            require(window.tabifiedDockWidgets(registers_panel).contains(disassembly_panel),
+                    "Very short desktops use a single debugger group");
         }
         for (const auto* key : {"F1", "F6", "0", "EXE"}) {
             auto* button =
@@ -2284,31 +2410,36 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* backlight = window.findChild<QAction*>(QStringLiteral("backlight-action"));
         require(backlight, "Backlight action");
         backlight->trigger();
-        require(window.lcd_palette_id() == QStringLiteral("blue") &&
+        require(window.lcd_palette_id() == QStringLiteral("white") && backlight->isChecked() &&
                     window.rendered().pixel(1, 0) ==
                         ((lcd_before[0] & 64) ? qRgb(0, 0, 0) : qRgb(165, 213, 250)),
-                "Blue backlight palette");
+                "Solid backlight without changing palette");
         require(window.observation().lcd == lcd_before &&
                     window.test_machine([](Machine& m) { return m.status_json(); }) == state_before,
                 "LCD palette does not modify guest");
         backlight->trigger();
-        require(window.lcd_palette_id() == QStringLiteral("white"), "Restore previous palette");
+        require(window.lcd_palette_id() == QStringLiteral("white") && !backlight->isChecked(),
+                "Restore unlit colors");
         auto* shift = window.findChild<QPushButton*>(QStringLiteral("key-SHIFT"));
         auto* optn = window.findChild<QPushButton*>(QStringLiteral("key-OPTN"));
         require(shift && optn, "Physical light shortcut");
         shift->click();
         optn->click();
-        require(window.lcd_palette_id() == QStringLiteral("blue"), "SHIFT OPTN toggles light");
+        require(window.lcd_palette_id() == QStringLiteral("white") && backlight->isChecked(),
+                "SHIFT OPTN toggles light");
         shift->click();
         optn->click();
-        require(window.lcd_palette_id() == QStringLiteral("white"), "SHIFT OPTN turns light off");
+        require(window.lcd_palette_id() == QStringLiteral("white") && !backlight->isChecked(),
+                "SHIFT OPTN turns light off");
         for (const auto host_key : {Qt::Key_F7, Qt::Key_F9}) {
             QKeyEvent down(QEvent::KeyPress, host_key, Qt::NoModifier);
             QApplication::sendEvent(&window, &down);
             QKeyEvent up(QEvent::KeyRelease, host_key, Qt::NoModifier);
             QApplication::sendEvent(&window, &up);
         }
-        require(window.lcd_palette_id() == QStringLiteral("blue"), "Host F7 F9 backlight");
+        require(window.lcd_palette_id() == QStringLiteral("white") && backlight->isChecked(),
+                "Host F7 F9 backlight");
+        backlight->trigger();
         window.select_lcd_palette(QStringLiteral("green"));
         window.test_machine([](Machine& m) { m.key("", "release-all"); });
         // Draw a synthetic graph through the emulated LCD controller for faceplate captures.
@@ -2358,7 +2489,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         const auto light_capture = qEnvironmentVariable("EMU98_QT_TEST_BACKLIGHT_CAPTURE");
         if (!light_capture.isEmpty()) {
             window.select_skin(QString::fromLatin1(sd_skin_path));
-            window.select_lcd_palette(QStringLiteral("blue"));
+            auto* light = window.findChild<QAction*>(QStringLiteral("backlight-action"));
+            if (!light->isChecked())
+                light->trigger();
             app.processEvents();
             auto* face = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
             require(face && face->grab().save(light_capture), "Capture simulated backlight");

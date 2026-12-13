@@ -14,9 +14,9 @@ Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
 can execute its slot), Ctrl+R cold-restarts. Speed targets are 25–400% of the
 experimental model clock, not measured hardware clock speed.
 
-View → Developer workspace arranges live register, memory and log panels to the right,
+View → Layouts → Developer workspace arranges disassembly above the register and memory tools,
 keeping the complete calculator keypad accessible at the default window size.
-View → Calculator only restores a compact calculator window. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
+View → Layouts → Calculator only restores a compact calculator window. Panels are dockable. Up to 256 aligned instruction breakpoints can be added, selected and removed
 in the register panel. Step uses a model-cycle budget without deleting them.
 Disassembly follows PC or an entered address; `>` marks PC and `*` a breakpoint.
 Unknown instruction encodings are shown as `.word`. Memory inspection is explicitly side-effect-free array
@@ -98,7 +98,7 @@ ROM opening and host file I/O are not yet fully asynchronous.
 ## Skins
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
-or a local `.e98skin` definition. The two built-in grid skins have been retired;
+or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into application data, and removes references without deleting packs that other sessions may use. The two built-in grid skins have been retired;
 old saved grid selections fall back to the physical skin. See
 [skin format](skins.md). The faceplate preserves the physical GII key positions,
 colored secondary legends, circular REPLAY pad and LCD proportions at different
@@ -110,21 +110,21 @@ not start a console window. Use `emu98-cli.exe` for console and scripted use.
 
 ### LCD colors and backlight
 
-Use **View → LCD colors** to select Classic green, Paper white, Blue backlight,
-Skin colors, or a saved custom scheme. **Manage color schemes…** copies the
-selected scheme into a named editable entry; change its foreground and background,
-rename it, or delete it. The preview uses the current guest LCD bitmap at integer
-scale rather than sample text. Presets are immutable. Changes are committed only with OK.
-Custom schemes (up to 64) and the selected scheme are stored locally in QSettings;
-they are independent of the faceplate and are not part of guest snapshots.
+Use **View → LCD colors** to select Classic green, Paper white, Skin colors,
+or a saved custom scheme. **Manage color schemes…** groups built-in and user
+schemes and edits foreground, background and backlight colors for user entries.
+Export all and Import save or replace the complete user library in a versioned
+`.e98lcd` bundle, validated before replacing the current library. The preview
+uses the current guest LCD bitmap at integer scale. Presets are immutable;
+changes are committed only with OK. Custom schemes and selection live in
+QSettings and are independent of guest snapshots.
 
-**SHIFT then OPTN** (host F7 then F9), or **View → Backlight**, toggles simulated
-blue illumination and restores the previous palette when switched off. This is
-presentation only: the original guest key events still pass to the emulated
-calculator. The displayed blue background has a subtle lighting gradient; PNG
-LCD export uses the selected flat foreground/background colors and the raw 1-bit
-LCD data exposed to the core/CLI/Agent is unchanged. No electrical backlight or
-firmware-controlled timeout is emulated by this effect.
+**SHIFT then OPTN** (host F7 then F9), or **View → Backlight**, toggles the
+selected scheme’s solid backlight color independently of palette selection.
+The old Blue backlight preset is migrated to the previous palette with the
+backlight enabled. This is presentation only: the original guest key events
+still pass to the calculator. Raw LCD data remains unchanged. Display controls
+are in View rather than duplicated in Preferences.
 
 ### Interface language
 
@@ -172,23 +172,28 @@ Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
 both the screen and keypad into independent movable, floatable docks, initially
 stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.
-View contains the Storage window and Debug windows submenu; the Debug menu
-contains execution controls. Calculator only, Storage workspace, BASIC workspace
-and Developer workspace presets reorganize the existing docks without changing
-guest state. Developer workspace includes Storage and all debugger panels.
-On smaller monitor work areas these tools share a single dock tab group to
-reserve enough space for the complete calculator; larger desktops use separate
-storage and debugger columns. Every dock remains independently movable.
-View > Storage opens a tree with toolbar actions rather than a modal window.
-The static capacity panel follows the selected root, including SD descendants.
-Internal storage uses nominal capacity and firmware-reported free space; SD
-usage counts FAT16/FAT32 data clusters, excluding filesystem overhead. Unknown
-filesystems show raw media capacity without guessed used/free values. Read/export remain
-serialized on the owner thread and use the same disposable native storage path.
+Storage and connectivity contains the Storage window; Debug contains the
+execution commands and Debug windows submenu. View > Layouts groups the four
+presets and Manage layouts. The layout manager saves named window geometry,
+dock placement, additional memory view settings, split state and a screenshot of the current desktop.
+Developer workspace shows disassembly above a small group of essential data
+panels, with Storage in a separate column on wider desktops. On very short
+work areas the two debugger groups share tabs. Every tool remains accessible
+from its own menu, and docks remain independently movable.
+Storage and connectivity > Storage opens a tree with toolbar actions. The
+static capacity panel follows the selected volume, including SD descendants,
+and retains its blue used-space segment when the window is inactive. Internal
+storage uses nominal capacity and firmware-reported free space; SD usage
+counts FAT16/FAT32 data clusters. The yellow reclaimable segment is measured
+on a disposable copy using the native optimizer, not inferred from file sizes.
+Unmeasured reclaimable capacity is unknown. No source flash is changed by
+measurement. Unknown SD filesystems show media capacity without guessed usage.
+Auto refresh observes write and media-change events and reads the catalog once
+the relevant devices are idle. Disable it to refresh manually. Read/export
+remain serialized on the owner thread through the native storage path.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
-exist; failed refreshes clear stale entries. A visible storage dock refreshes
-after a successful import. Select multiple files with Ctrl/Shift or select a
+exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a
 folder to include its filtered descendants; duplicates are removed. Export
 uses one isolated Protocol 7 transaction for up to 64 files and 4 MiB total.
 Single-file exports choose a local filename. Multi-file exports create a new

@@ -1,5 +1,6 @@
 #pragma once
 #include <QColor>
+#include <QByteArray>
 #include <QString>
 
 #include <vector>
@@ -15,10 +16,11 @@ struct LcdPalette {
     QColor foreground;
     QColor background;
     bool backlit = false;
+    QColor backlight = QColor(165, 213, 250);
 };
 struct DisplayPreferences {
     QString selected = QStringLiteral("green");
-    QString unlit = QStringLiteral("green");
+    bool backlight_enabled = false;
     std::vector<LcdPalette> custom;
     QColor skin_foreground = QColor(22, 30, 22);
     QColor skin_background = QColor(211, 220, 196);
@@ -28,6 +30,9 @@ struct DisplayPreferences {
     bool select(const QString& id);
     void toggle_backlight();
 };
+QByteArray export_lcd_palettes(const DisplayPreferences& preferences);
+// All-or-nothing import; the bundle replaces the user library, never built-ins.
+bool import_lcd_palettes(DisplayPreferences& preferences, const QByteArray& bytes);
 DisplayPreferences load_display_preferences();
 void save_display_preferences(const DisplayPreferences& preferences, bool save_custom);
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,

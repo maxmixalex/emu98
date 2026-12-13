@@ -2,6 +2,8 @@
 #include "localization.hpp"
 #include "emu98/storage_path.hpp"
 #include <QGridLayout>
+#include <QCheckBox>
+#include <QSettings>
 #include <QPainter>
 #include <QFrame>
 
@@ -53,18 +55,24 @@ class CapacityChart final : public QWidget {
         setFixedHeight(100);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
-    void set_usage(u64 total, u64 used) {
-        if (total_ == total && used_ == used)
+    void set_usage(u64 total, u64 used, u64 reclaimable = 0) {
+        if (total_ == total && used_ == used && reclaimable_ == reclaimable)
             return;
         total_ = total;
         used_ = used;
+        reclaimable_ = reclaimable;
         update();
     }
-    static QColor used_color(const QWidget& widget) {
-        return widget.palette().color(QPalette::Highlight);
+    // Deliberately independent of Active/Inactive QPalette groups. A disk
+    // property chart must not lose its used segment when focus changes.
+    static QColor used_color() {
+        return QColor(30, 157, 210);
     }
-    static QColor free_color(const QWidget& widget) {
-        return widget.palette().color(QPalette::Mid);
+    static QColor free_color() {
+        return QColor(167, 171, 176);
+    }
+    static QColor reclaim_color() {
+        return QColor(225, 173, 55);
     }
 
   protected:
@@ -76,17 +84,23 @@ class CapacityChart final : public QWidget {
         constexpr int diameter = 82, thickness = 16;
         const QRectF circle((width() - diameter) / 2.0, (height() - diameter) / 2.0, diameter,
                             diameter);
-        painter.setPen(QPen(free_color(*this), thickness, Qt::SolidLine, Qt::FlatCap));
+        painter.setPen(QPen(free_color(), thickness, Qt::SolidLine, Qt::FlatCap));
         painter.drawEllipse(circle);
-        painter.setPen(QPen(used_color(*this), thickness, Qt::SolidLine, Qt::FlatCap));
+        painter.setPen(QPen(used_color(), thickness, Qt::SolidLine, Qt::FlatCap));
         if (used_ == total_)
             painter.drawEllipse(circle);
         else if (used_)
             painter.drawArc(circle, 90 * 16, -int(5760.0 * double(used_) / double(total_)));
+        if (reclaimable_) {
+            painter.setPen(QPen(reclaim_color(), thickness, Qt::SolidLine, Qt::FlatCap));
+            const int start = int(5760.0 * double(used_) / double(total_));
+            const int end = int(5760.0 * double(used_ + reclaimable_) / double(total_));
+            painter.drawArc(circle, 90 * 16 - start, start - end);
+        }
     }
 
   private:
-    u64 total_ = 0, used_ = 0;
+    u64 total_ = 0, used_ = 0, reclaimable_ = 0;
 };
 namespace {
 constexpr int path_role = Qt::UserRole + 1;
@@ -375,6 +389,13 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     export_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
     hint(export_, "Export selected files or folders (filtered files only)");
     bar->addWidget(refresh_);
+    auto_refresh_ = caption(new QCheckBox(this), "Auto refresh");
+    auto_refresh_->setObjectName(QStringLiteral("storage-auto-refresh"));
+    auto_refresh_->setChecked(
+        QSettings().value(QStringLiteral("storage/auto-refresh"), true).toBool());
+    connect(auto_refresh_, &QCheckBox::toggled, this, [](bool enabled) {
+        QSettings().setValue(QStringLiteral("storage/auto-refresh"), enabled);
+    });
     bar->addWidget(import_);
     bar->addWidget(export_);
     manage_ = caption(new QPushButton(this), "Manage");
@@ -395,6 +416,10 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     optimize_ = caption(new QAction(menu), "Optimize storage…");
     optimize_->setObjectName(QStringLiteral("storage-optimize"));
     menu->addAction(optimize_);
+    measure_ = caption(new QAction(menu), "Measure reclaimable space…");
+    measure_->setObjectName(QStringLiteral("storage-measure-reclaimable"));
+    menu->addAction(measure_);
+    connect(measure_, &QAction::triggered, this, [this] { reload(true); });
     connect(optimize_, &QAction::triggered, this,
             [this] { start_edit({StorageEdit::optimize, {}}); });
     manage_->setMenu(menu);
@@ -455,6 +480,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     font.setBold(true);
     capacity_title_->setFont(font);
     capacity_layout->addWidget(capacity_title_);
+    layout->addWidget(auto_refresh_);
     auto* capacity_form = new QGridLayout;
     capacity_form->setContentsMargins(0, 0, 0, 0);
     capacity_form->setColumnStretch(1, 1);
@@ -463,6 +489,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         auto* heading = caption(new QLabel(capacity_panel_), title);
         if (color.isValid()) {
             auto* swatch = new QLabel(capacity_panel_);
+            if (line == 2)
+                reclaim_swatch_ = swatch;
             swatch->setFixedSize(12, 12);
             swatch->setStyleSheet(QStringLiteral("background-color: %1").arg(color.name()));
             capacity_form->addWidget(swatch, line, 0, Qt::AlignVCenter);
@@ -478,16 +506,20 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         capacity_form->addWidget(formatted, line, 3);
         return heading;
     };
-    row(0, "Used space", QStringLiteral("storage-used"), CapacityChart::used_color(*this),
-        used_label_, used_size_);
-    row(1, "Free space", QStringLiteral("storage-capacity"), CapacityChart::free_color(*this),
+    row(0, "Used space", QStringLiteral("storage-used"), CapacityChart::used_color(), used_label_,
+        used_size_);
+    row(1, "Free space", QStringLiteral("storage-capacity"), CapacityChart::free_color(),
         capacity_label_, free_size_);
+    reclaim_caption_ = row(2, "Reclaimable space", QStringLiteral("storage-reclaimable"),
+                           CapacityChart::reclaim_color(), reclaim_label_, reclaim_size_);
+    reclaim_caption_->setToolTip(
+        ui("Measure reclaimable space on a disposable copy using the original optimizer."));
     auto* separator = new QFrame(capacity_panel_);
     separator->setFrameShape(QFrame::HLine);
     separator->setFrameShadow(QFrame::Sunken);
-    capacity_form->addWidget(separator, 2, 0, 1, 4);
+    capacity_form->addWidget(separator, 3, 0, 1, 4);
     total_caption_ =
-        row(3, "Capacity", QStringLiteral("storage-total"), QColor{}, nominal_label_, total_size_);
+        row(4, "Capacity", QStringLiteral("storage-total"), QColor{}, nominal_label_, total_size_);
     capacity_layout->addLayout(capacity_form);
     capacity_chart_ = new CapacityChart(capacity_panel_);
     capacity_layout->addWidget(capacity_chart_);
@@ -581,21 +613,28 @@ void StoragePanel::update_capacity() {
         free = capacity_;
         if (*free <= nominal)
             total = nominal;
-        note = ui("Internal capacity is nominal. Used space is an estimate.");
     }
-    total_caption_->setText(ui(sd ? "Capacity" : "Nominal capacity"));
+    total_caption_->setText(ui("Capacity"));
     const auto set_value = [this](QLabel* exact, QLabel* formatted, std::optional<u64> value) {
         exact->setText(value ? QLocale().toString(qulonglong(*value)) + QStringLiteral(" B")
                              : ui("Unknown"));
         formatted->setText(value && size_style_ != 2 ? display_size(*value, size_style_)
                                                      : QString{});
     };
-    const auto used =
+    const auto occupied =
         total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
+    const auto reclaimable = !sd && occupied && reclaimable_ && *reclaimable_ <= *occupied
+                                 ? std::optional<u64>(*reclaimable_)
+                                 : std::nullopt;
+    const auto used =
+        occupied ? std::optional<u64>(*occupied - reclaimable.value_or(0)) : std::nullopt;
+    for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
+        widget->setVisible(!sd);
+    set_value(reclaim_label_, reclaim_size_, reclaimable);
     set_value(used_label_, used_size_, used);
     set_value(capacity_label_, free_size_, free);
     set_value(nominal_label_, total_size_, total);
-    capacity_chart_->set_usage(total.value_or(0), used.value_or(0));
+    capacity_chart_->set_usage(total.value_or(0), used.value_or(0), reclaimable.value_or(0));
     capacity_chart_->setVisible(used.has_value() && total.value_or(0) > 0);
     capacity_note_->setText(note);
     capacity_note_->setVisible(!note.isEmpty());
@@ -693,6 +732,8 @@ void StoragePanel::invalidate() {
     if (busy())
         return;
     catalog_valid_ = false;
+    reclaimable_.reset();
+    refresh_pending_ = loaded_;
     capacity_panel_->hide();
     sd_usage_.reset();
     entries_.clear();
@@ -764,6 +805,7 @@ void StoragePanel::update_controls() {
     manage_->setEnabled(editable || edit_sd);
     mkdir_->setEnabled(editable || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
+    measure_->setEnabled(available && catalog_valid_ && !edit_sd);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(sd_entry ||
                         (editable && storage_delete_selection(*tree_, entries_).has_value()));
@@ -772,20 +814,38 @@ void StoragePanel::update_controls() {
     update_capacity();
 }
 
-void StoragePanel::reload() {
+void StoragePanel::request_refresh() {
+    refresh_pending_ = true;
+}
+
+void StoragePanel::reload(bool measure_reclaimable) {
     if (busy() || !loaded_ || !available_)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;
+    reclaimable_.reset();
     sd_usage_.reset();
-    on_busy_(true, ui("Reading storage…"));
+    on_busy_(true,
+             measure_reclaimable ? ui("Measuring reclaimable space…") : ui("Reading storage…"));
+    // Pause is a barrier; consume the actual revision after pausing, not the
+    // earlier one observed while a write might still have been in progress.
+    refresh_pending_ = false;
+    catalog_revision_ = runtime_.observation().storage_revision;
     try {
-        catalog_.emplace(runtime_.submit([](Session& session) {
+        catalog_.emplace(runtime_.submit([measure_reclaimable](Session& session) {
             Inspection result;
             try {
-                result.internal = session.storage_catalog();
+                result.internal = session.storage_catalog(measure_reclaimable);
             } catch (const std::exception& error) {
                 result.internal_error = error.what();
+                if (measure_reclaimable) {
+                    // Measurement is optional. Do not lose a valid directory
+                    // listing merely because the original optimizer refused.
+                    try {
+                        result.internal = session.storage_catalog();
+                    } catch (const std::exception&) {
+                    }
+                }
             }
             if (const auto* card = session.machine().sd(); card && card->present()) {
                 try {
@@ -1182,8 +1242,10 @@ void StoragePanel::populate() {
             expanded.insert((*it)->data(0, path_role).toString());
     tree_->clear();
     sd_item_ = nullptr;
-    if (catalog_valid_)
+    if (catalog_valid_) {
         render_storage_tree(*tree_, entries_, size_style_, filename_encoding_);
+        tree_->topLevelItem(0)->setText(1, display_size(1536u * 1024u, size_style_));
+    }
     refresh_media();
     render_sd_entries();
     for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
@@ -1235,6 +1297,8 @@ void StoragePanel::poll() {
             sd_entries_ = std::move(result.sd);
             sd_usage_ = result.sd_usage;
             sd_error_ = std::move(result.sd_error);
+            catalog_revision_ = runtime_.observation().storage_revision;
+            refresh_pending_ = false;
             populate();
             on_mutated_();
             status_->setText(sd_error_.empty() ? ui("Storage updated.")
@@ -1257,6 +1321,7 @@ void StoragePanel::poll() {
             if (inspection.internal) {
                 entries_ = std::move(inspection.internal->entries);
                 capacity_ = inspection.internal->free_bytes;
+                reclaimable_ = inspection.internal->reclaimable_bytes;
             }
             sd_entries_ = std::move(inspection.sd);
             sd_usage_ = inspection.sd_usage;
@@ -1283,6 +1348,9 @@ void StoragePanel::poll() {
             auto catalog = task.get();
             entries_ = std::move(catalog.entries);
             capacity_ = catalog.free_bytes;
+            reclaimable_ = catalog.reclaimable_bytes;
+            catalog_revision_ = runtime_.observation().storage_revision;
+            refresh_pending_ = false;
             catalog_valid_ = true;
             populate();
             on_mutated_();
@@ -1327,5 +1395,15 @@ void StoragePanel::poll() {
     if (was_busy && !busy())
         on_busy_(false, {});
     update_controls();
+    const auto observed = runtime_.observation();
+    if (observed.storage_revision != catalog_revision_) {
+        refresh_pending_ = true;
+        reclaimable_.reset();
+    }
+    // Existing future polling only observes a cheap mutation revision. No
+    // catalog read on a clock: schedule once when a changed medium is idle.
+    if (!was_busy && !busy() && available_ && loaded_ && isVisible() &&
+        auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle)
+        reload();
 }
 } // namespace emu98::desktop

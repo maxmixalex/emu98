@@ -8,6 +8,7 @@ namespace emu98 {
 struct StorageCatalog {
     std::vector<UsbEntry> entries;
     u32 free_bytes = 0;
+    std::optional<u32> reclaimable_bytes;
 };
 enum class StorageEdit : u8 {
     create_directory,
@@ -67,7 +68,10 @@ class Session {
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
     // Read-only native storage access on a disposable virtual copy.
-    StorageCatalog storage_catalog() const;
+    StorageCatalog storage_catalog(bool measure_reclaimable = false) const;
+    u64 media_generation() const noexcept {
+        return media_generation_;
+    }
     std::vector<u8> export_storage(const std::string& guest_path) const;
     // One disposable native transaction, with all results returned only after verification.
     static constexpr std::size_t export_file_limit = 64;
@@ -78,6 +82,7 @@ class Session {
     std::unique_ptr<Machine> storage_write_fork() const;
     void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;
+    u64 media_generation_ = 0;
     std::vector<u8> baseline_;
     std::string saved_flash_digest_;
 };

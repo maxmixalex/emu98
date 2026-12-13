@@ -68,6 +68,10 @@ class SdController {
     std::uint64_t sectors_written() const {
         return sectors_written_;
     }
+    // Runtime-only change stamp, including host filesystem transactions.
+    std::uint64_t media_change_count() const noexcept {
+        return media_change_count_;
+    }
     bool writable() const {
         return writable_;
     }
@@ -107,6 +111,7 @@ class SdController {
     std::uint16_t info1_ = 0, info2_ = 0;
     bool app_ = false, ready_ = false, selected_ = false;
     std::uint64_t sectors_read_ = 0, sectors_written_ = 0;
+    std::uint64_t media_change_count_ = 0;
     bool writable_ = false, modified_ = false;
     std::array<std::uint8_t, 512> write_block_{};
     std::deque<Command> trace_;

@@ -173,6 +173,7 @@ void SdController::apply_media_changes(const SdSectorChanges& changes) {
             std::copy(sector.begin(), sector.end(), image_.begin() + std::size_t(lba * 512));
     }
     modified_ = true;
+    ++media_change_count_;
     cached_sector_.reset();
 }
 void SdController::clear_transfer() {
@@ -311,6 +312,7 @@ void SdController::write_fifo(u16 value) {
             throw;
         }
         ++sectors_written_;
+        ++media_change_count_;
         write_block_.fill(0);
         if (pos_ == fifo_size_) {
             clear_transfer();

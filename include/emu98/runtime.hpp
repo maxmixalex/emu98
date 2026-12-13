@@ -30,6 +30,8 @@ struct RuntimeObservation {
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;
     bool sd_file_backed = false, lcd_enabled = false, deep_standby = false;
     u64 sd_capacity = 0;
+    u64 storage_revision = 0;
+    bool storage_io_idle = false;
     u8 exam_led_level = 0;
     bool physical_serial = false, physical_accelerated = false;
     u64 physical_boost_cycles = 0, physical_pending_input = 0;
@@ -102,6 +104,8 @@ class SessionRuntime {
     static thread_local bool owner_thread_;
     using Clock = std::chrono::steady_clock;
     Session session_;
+    std::array<u64, 5> storage_stamp_{};
+    u64 storage_revision_ = 0;
     std::unique_ptr<HostSerialLink> host_link_;
     std::string host_port_;
     bool host_acceleration_ = false, host_accelerated_ = false;

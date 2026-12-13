@@ -36,7 +36,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QCheckBox>
-#include <QLinearGradient>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -44,7 +43,6 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
-#include <QRadialGradient>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -170,8 +168,7 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
-        : QWidget(parent), image_(128, 64, QImage::Format_RGB32),
-          lit_image_(128, 64, QImage::Format_ARGB32_Premultiplied), lcd_on_(skin.lcd_on),
+        : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -188,8 +185,7 @@ class Screen final : public QWidget {
 
     void set_palette(const LcdPalette& palette) {
         lcd_on_ = palette.foreground.rgb();
-        lcd_off_ = palette.background.rgb();
-        backlit_ = palette.backlit;
+        lcd_off_ = (palette.backlit ? palette.backlight : palette.background).rgb();
         redraw();
     }
 
@@ -211,46 +207,21 @@ class Screen final : public QWidget {
         const QRect target(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2),
                            size);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        if (!backlit_) {
-            painter.drawImage(target, image_);
-            return;
-        }
-        // Draw the illumination at display resolution, not at the 128x64 pixel grid.
-        QLinearGradient light(target.topLeft(), target.bottomLeft());
-        light.setColorAt(0, QColor(lcd_off_).darker(112));
-        light.setColorAt(0.18, QColor(lcd_off_).lighter(109));
-        light.setColorAt(0.72, QColor(lcd_off_).lighter(116));
-        light.setColorAt(1, QColor(lcd_off_).darker(109));
-        painter.fillRect(target, light);
-        QRadialGradient glow(QPointF(target.center()), target.width() * 0.62);
-        glow.setColorAt(0, QColor(220, 246, 255, 65));
-        glow.setColorAt(0.7, QColor(220, 246, 255, 16));
-        glow.setColorAt(1, QColor(14, 54, 100, 35));
-        painter.fillRect(target, glow);
-        painter.drawImage(target, lit_image_);
-        painter.setPen(QColor(35, 81, 128, 80));
-        painter.drawLine(target.topLeft(), target.topRight());
-        painter.drawLine(target.topLeft(), target.bottomLeft());
+        painter.drawImage(target, image_);
     }
 
   private:
     QImage image_;
-    QImage lit_image_;
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
-    bool backlit_ = false;
     bool physical_ = false;
 
     void redraw() {
-        if (backlit_)
-            lit_image_.fill(Qt::transparent);
         for (int y = 0; y < 64; ++y)
             for (int x = 0; x < 128; ++x) {
                 const bool pixel =
                     (previous_[std::size_t(y * 16 + x / 8)] & (128u >> (x % 8))) != 0;
                 image_.setPixel(x, y, pixel ? lcd_on_ : lcd_off_);
-                if (backlit_ && pixel)
-                    lit_image_.setPixel(x, y, lcd_on_);
             }
         update();
     }
@@ -467,12 +438,24 @@ void CalculatorWindow::select_skin(const QString& path) {
     calculator_->setFocus(Qt::OtherFocusReason);
 }
 
-void CalculatorWindow::set_split_display(bool enabled) {
+void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) {
     if (!lcd_dock_ || !keypad_dock_ || !dock_screen_ || storage_dialog_active_ || import_future_ ||
         changing_split_)
         return;
     const QScopedValueRollback guard(changing_split_, true);
     release_inputs();
+    if (enabled && !split_display_ && !preserve_placement) {
+        // Starting a new split must not inherit a debugger tab group or a
+        // hidden dock's stale placement. Explicit saved split layouts can
+        // still restore independent user positioning.
+        for (auto* dock : {lcd_dock_, keypad_dock_}) {
+            dock->setFloating(false);
+            removeDockWidget(dock);
+        }
+        addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
+        splitDockWidget(lcd_dock_, keypad_dock_, Qt::Vertical);
+        split_layout_needs_sizing_ = true;
+    }
     split_display_ = enabled;
     if (enabled) {
         if (keypad_dock_->widget() != calculator_scroll_)
@@ -525,12 +508,8 @@ void CalculatorWindow::apply_lcd_palette() {
     auto palette = display_.current();
     const auto observed = observation();
     const bool powered = observed.loaded && observed.lcd_enabled && !observed.deep_standby;
-    if (!powered && palette.backlit) {
-        auto unlit = display_;
-        (void)unlit.select(display_.unlit);
-        palette = unlit.current();
+    if (!powered)
         palette.backlit = false;
-    }
     screen_->set_palette(palette);
     if (dock_screen_)
         dock_screen_->set_palette(palette);
@@ -547,8 +526,7 @@ void CalculatorWindow::refresh_backlight() {
     if (powered != last_lcd_powered_) {
         if (!powered) {
             shift_pending_ = false;
-            if (display_.current().backlit)
-                (void)display_.select(display_.unlit);
+            display_.backlight_enabled = false;
         }
         apply_lcd_palette();
     }
@@ -694,18 +672,6 @@ void CalculatorWindow::apply_status_order(const QStringList& order) {
     status_order_ = actual;
 }
 
-void CalculatorWindow::choose_skin() {
-    const auto path =
-        QFileDialog::getOpenFileName(this, ui("Open skin"), {}, ui("Emu98 skin (*.e98skin)"));
-    if (path.isEmpty())
-        return;
-    try {
-        select_manual_skin(path);
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
-    }
-}
-
 void CalculatorWindow::build_actions() {
     const auto menu = [this](const char* name) {
         return caption(menuBar()->addMenu(QString{}), name);
@@ -793,10 +759,13 @@ void CalculatorWindow::build_actions() {
                               QStyle::SP_DialogOpenButton);
     state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
     state_load_action_->setObjectName(QStringLiteral("state-load"));
-    state_fork_action_ = action(emulation, "Fork state", [this] { fork_window(); });
+    state_fork_action_ = action(emulation, "Clone running calculator", [this] { fork_window(); });
+    hint(state_fork_action_, "Open an independent copy including RAM, CPU and virtual flash.");
     state_fork_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
     state_fork_action_->setObjectName(QStringLiteral("state-fork"));
-    duplicate_action_ = action(emulation, "Duplicate flash", [this] { new_window(true); });
+    duplicate_action_ =
+        action(emulation, "New calculator from current flash", [this] { new_window(true); });
+    hint(duplicate_action_, "Cold boot a new window with a copy of the current virtual flash.");
     toolbar->addSeparator();
     toolbar->addAction(run_action_);
     toolbar->addAction(step_action_);
@@ -826,7 +795,7 @@ void CalculatorWindow::build_actions() {
     backlight_action_ = action(view, "Backlight", [this] { toggle_backlight(); });
     backlight_action_->setObjectName(QStringLiteral("backlight-action"));
     backlight_action_->setCheckable(true);
-    hint(backlight_action_, "Toggle blue backlight (SHIFT, then OPTN)");
+    hint(backlight_action_, "Toggle backlight (SHIFT, then OPTN)");
     auto* skins = submenu(view, "Skin");
     skins->setObjectName(QStringLiteral("skin-menu"));
     auto_skin_action_ = action(skins, "Automatic (match ROM)", [this] {
@@ -882,15 +851,14 @@ void CalculatorWindow::build_actions() {
     }
     connect(skins, &QMenu::aboutToShow, this, [this] { update_skin_checks(); });
     skins->addSeparator();
-    action(skins, "Open skin…", [this] { choose_skin(); });
+    action(skins, "Manage skins…", [this] {
+        manage_skins();
+    })->setObjectName(QStringLiteral("manage-skins"));
     view->addSeparator();
-    action(view, "Calculator only", [this] { calculator_layout(); });
-    action(view, "Storage workspace", [this] { storage_layout(); });
-    action(view, "BASIC workspace", [this] { basic_layout(); });
-    action(view, "Developer workspace", [this] { developer_layout(); });
-    view->addSeparator();
-    auto* windows = submenu(view, "Debug windows");
-    windows->setObjectName(QStringLiteral("debug-windows-menu"));
+    layout_menu_ = submenu(view, "Layouts");
+    layout_menu_->setObjectName(QStringLiteral("layout-menu"));
+    connect(layout_menu_, &QMenu::aboutToShow, this, [this] { rebuild_layout_menu(); });
+    rebuild_layout_menu();
 
     auto* tools = menu("&Tools");
     screenshot_action_ = icon(action(tools, "Save &screenshot…", [this] { save_screen(); }),
@@ -1317,12 +1285,11 @@ void CalculatorWindow::build_docks() {
     storage_dock_->setWidget(storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
-    auto* view = findChild<QMenu*>(QStringLiteral("view-menu"));
+    auto* storage_menu = findChild<QMenu*>(QStringLiteral("storage-menu"));
     storage_action_ = storage_dock_->toggleViewAction();
     storage_action_->setObjectName(QStringLiteral("storage-action"));
     storage_action_->setIcon(style()->standardIcon(QStyle::SP_DirIcon));
-    view->insertAction(view->findChild<QMenu*>(QStringLiteral("debug-windows-menu"))->menuAction(),
-                       storage_action_);
+    storage_menu->insertAction(storage_menu->actions().front(), storage_action_);
     connect(storage_action_, &QAction::triggered, this, [this](bool checked) {
         if (checked)
             browse_storage();
@@ -1378,59 +1345,47 @@ void CalculatorWindow::basic_layout() {
 void CalculatorWindow::developer_layout() {
     if (storage_dialog_active_ || import_future_)
         return;
-    set_split_display(false);
-    // Native window managers may constrain the requested window size to the
-    // monitor's work area. Two wide side columns (or two tall debugger groups)
-    // can otherwise leave too little space for the calculator faceplate.
+    calculator_layout();
     const QSize available =
         screen()->availableGeometry().size() - (frameGeometry().size() - size());
-    const bool compact = available.width() < 1320 || available.height() < 900;
-    auto panels = debug_workspace_->panels();
-    for (auto* dock : panels) {
+    const bool wide = available.width() >= 1320;
+    const bool tall = available.height() >= 620;
+    // A focused debugger, not a dump of every diagnostic panel. Keep code
+    // above data, and expose specialist tools through Debug > Debug windows.
+    for (auto* dock :
+         {disassembly_dock_, registers_dock_, memory_dock_, breakpoints_dock_, watchpoints_dock_}) {
         removeDockWidget(dock);
         dock->setFloating(false);
     }
-    removeDockWidget(storage_dock_);
-    storage_dock_->setFloating(false);
+    addDockWidget(Qt::RightDockWidgetArea, disassembly_dock_);
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
-    if (compact) {
-        // Keep every tool in one dock tab group on smaller desktops. The
-        // calculator remains fully visible, and no tool is removed or disabled.
-        for (auto* dock : panels) {
-            if (dock != registers_dock_)
-                tabifyDockWidget(registers_dock_, dock);
-            dock->show();
-        }
-        tabifyDockWidget(registers_dock_, storage_dock_);
-    } else {
+    if (tall)
+        splitDockWidget(disassembly_dock_, registers_dock_, Qt::Vertical);
+    else
+        tabifyDockWidget(disassembly_dock_, registers_dock_);
+    for (auto* dock : {memory_dock_, breakpoints_dock_, watchpoints_dock_}) {
+        addDockWidget(Qt::RightDockWidgetArea, dock);
+        tabifyDockWidget(registers_dock_, dock);
+        dock->show();
+    }
+    registers_dock_->show();
+    disassembly_dock_->show();
+    if (wide) {
+        removeDockWidget(storage_dock_);
+        storage_dock_->setFloating(false);
         addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
-        splitDockWidget(registers_dock_, disassembly_dock_, Qt::Vertical);
-        for (auto* dock : panels) {
-            if (dock != registers_dock_ && dock != disassembly_dock_) {
-                const auto name = dock->objectName();
-                const bool data_panel = dock == memory_dock_ ||
-                                        name == QStringLiteral("debug-variables-dock") ||
-                                        name == QStringLiteral("debug-stack-dock") ||
-                                        name == QStringLiteral("debug-timers-dock") ||
-                                        name == QStringLiteral("debug-ports-dock") ||
-                                        name == QStringLiteral("debug-hardware-dock") ||
-                                        name.startsWith(QStringLiteral("debug-extra-memory-"));
-                tabifyDockWidget(data_panel ? registers_dock_ : disassembly_dock_, dock);
-            }
-            dock->show();
-        }
-        disassembly_dock_->raise();
+        storage_dock_->show();
     }
-    storage_dock_->show();
     registers_dock_->raise();
-    resize(QSize(std::max(width(), 1440), std::max(height(), 860)).boundedTo(available));
-    if (compact) {
-        resizeDocks({registers_dock_}, {std::clamp(available.width() - 400, 360, 600)},
+    disassembly_dock_->raise();
+    resize(QSize(wide ? 1440 : 1020, 860).boundedTo(available));
+    if (wide)
+        resizeDocks({storage_dock_, disassembly_dock_}, {380, 520}, Qt::Horizontal);
+    else
+        resizeDocks({disassembly_dock_}, {std::clamp(available.width() - 400, 360, 600)},
                     Qt::Horizontal);
-    } else {
-        resizeDocks({storage_dock_, registers_dock_}, {400, 600}, Qt::Horizontal);
-        resizeDocks({registers_dock_, disassembly_dock_}, {350, 400}, Qt::Vertical);
-    }
+    if (tall)
+        resizeDocks({disassembly_dock_, registers_dock_}, {330, 300}, Qt::Vertical);
     update_registers();
 }
 
@@ -2326,30 +2281,6 @@ void CalculatorWindow::preferences() {
     auto* keyboard = host_bindings_editor(stack, bindings_);
     stack->addWidget(keyboard);
 
-    auto* appearance = page(ui("Display"));
-    auto staged_display = display_;
-    auto* palettes = new QComboBox(&dialog);
-    const auto refresh_palettes = [&] {
-        const QSignalBlocker block(palettes);
-        palettes->clear();
-        for (const auto& palette : staged_display.palettes())
-            palettes->addItem(palette.name, palette.id);
-        palettes->setCurrentIndex(palettes->findData(staged_display.selected));
-    };
-    refresh_palettes();
-    appearance->addRow(ui("LCD colors"), palettes);
-    auto* manage = new QPushButton(ui("Manage color schemes…"), &dialog);
-    appearance->addRow(manage);
-    connect(palettes, &QComboBox::currentIndexChanged, &dialog,
-            [&](int) { (void)staged_display.select(palettes->currentData().toString()); });
-    connect(manage, &QPushButton::clicked, &dialog, [&] {
-        if (manage_display_palettes(&dialog, staged_display, observation().lcd))
-            refresh_palettes();
-    });
-    auto* split = new QCheckBox(ui("Separate LCD and keypad"), &dialog);
-    split->setChecked(split_display_);
-    appearance->addRow(split);
-
     auto* status = page(ui("Status bar"));
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
@@ -2443,9 +2374,6 @@ void CalculatorWindow::preferences() {
         try {
             auto next = read_host_bindings_editor(keyboard);
             set_host_bindings(std::move(next));
-            display_ = staged_display;
-            apply_lcd_palette();
-            set_split_display(split->isChecked());
             preview_status();
             auto_accelerate_link_ = auto_acceleration->isChecked();
             runtime_.set_host_acceleration(auto_accelerate_link_);
@@ -2465,7 +2393,6 @@ void CalculatorWindow::preferences() {
                 apply_rom_skin();
             if (!test_mode_) {
                 save_host_bindings(bindings_);
-                save_display_preferences(display_, true);
                 settings.setValue(QStringLiteral("startup/reopen"), reopen->isChecked());
                 settings.setValue(QStringLiteral("storage/size-style"), storage_size_style_);
                 settings.setValue(QStringLiteral("storage/filename-encoding"), filename_encoding_);
@@ -3226,10 +3153,7 @@ void CalculatorWindow::finish_import() {
         memory_->clear();
         note(ui("Files imported."));
         set_running(resume_after_import_);
-        if (storage_dock_->isVisible())
-            storage_panel_->reload();
-        else
-            storage_panel_->invalidate();
+        storage_panel_->request_refresh();
     } catch (const std::exception& e) {
         note(ui("Import refused: %1").arg(QString::fromUtf8(e.what())), LogLevel::warning);
         QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));
@@ -3329,7 +3253,7 @@ void CalculatorWindow::restore_preferences() {
     gif_scale_ = std::clamp(settings.value(QStringLiteral("recording/scale"), 1).toInt(), 1, 4);
     log_level_ = LogLevel(std::clamp(settings.value(QStringLiteral("log/level"), 1).toInt(), 0, 3));
     rebuild_log();
-    set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool());
+    set_split_display(settings.value(QStringLiteral("window/split-lcd"), false).toBool(), true);
     apply_status_order(
         settings.value(QStringLiteral("status/order"), status_order_).toStringList());
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,

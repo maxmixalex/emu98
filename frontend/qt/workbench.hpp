@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMainWindow>
+#include <QVariant>
 #include <QStringList>
 #include <QTimer>
 
@@ -62,6 +63,11 @@ class CalculatorWindow final : public QMainWindow {
             return std::invoke(operation, session.machine());
         });
     }
+    template <class F> auto test_session(F&& fn) -> std::invoke_result_t<F, Session&> {
+        if (!test_mode_ || observation().running)
+            throw Fault("Test access requires a paused test window");
+        return runtime_.call(std::forward<F>(fn));
+    }
     const QImage& rendered() const;
     void advance(u64 cycles);
     void refresh();
@@ -76,7 +82,7 @@ class CalculatorWindow final : public QMainWindow {
         return skin_path_;
     }
     void select_lcd_palette(const QString& id);
-    void set_split_display(bool enabled);
+    void set_split_display(bool enabled, bool preserve_placement = false);
     void set_host_bindings(HostBindings bindings);
     QString lcd_palette_id() const {
         return display_.selected;
@@ -123,6 +129,11 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
     void preferences();
+    void manage_layouts();
+    void rebuild_layout_menu();
+    bool apply_saved_layout(const QByteArray& state, const QByteArray& geometry, bool split,
+                            const QVariantList& extra_views);
+    QMenu* layout_menu_ = nullptr;
     void rom_wizard();
     void rom_information();
     void retranslate();
@@ -228,7 +239,7 @@ class CalculatorWindow final : public QMainWindow {
     std::map<std::string, unsigned> held_;
 
     void build_calculator();
-    void choose_skin();
+    void manage_skins();
     void build_actions();
     void build_docks();
     void update_actions();
