@@ -7,6 +7,8 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/g1a.hpp"
 #include "rom_dialogs.hpp"
+#include "resource_library.hpp"
+#include <QDesktopServices>
 
 #include <QAction>
 #include <QActionGroup>
@@ -21,6 +23,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDir>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFrame>
@@ -2348,6 +2351,63 @@ void CalculatorWindow::preferences() {
                         QStringLiteral("Shift-JIS"), ui("Escaped bytes")});
     encoding->setCurrentIndex(filename_encoding_);
     storage->addRow(ui("Filename encoding"), encoding);
+    auto* personalization = page(ui("Personalization"));
+    auto* personal_path = new QLabel(QDir::toNativeSeparators(personalization_root()), &dialog);
+    personal_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    personal_path->setWordWrap(true);
+    personalization->addRow(ui("Personal data directory"), personal_path);
+    auto* open_personal = new QPushButton(ui("Open data directory"), &dialog);
+    auto* backup_personal = new QPushButton(ui("Export personal data…"), &dialog);
+    auto* restore_personal = new QPushButton(ui("Import personal data…"), &dialog);
+    backup_personal->setObjectName(QStringLiteral("personalization-export"));
+    restore_personal->setObjectName(QStringLiteral("personalization-import"));
+    personalization->addRow(open_personal);
+    personalization->addRow(backup_personal);
+    personalization->addRow(restore_personal);
+    auto* personal_help = new QLabel(ui("Includes user skins, LCD schemes, layouts, settings and "
+                                        "history, but not ROM or save-state files."),
+                                     &dialog);
+    personal_help->setWordWrap(true);
+    personalization->addRow(personal_help);
+    connect(open_personal, &QPushButton::clicked, &dialog, [] {
+        const auto path = personalization_root();
+        if (QDir().mkpath(path))
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    });
+    connect(backup_personal, &QPushButton::clicked, &dialog, [&] {
+        auto path = QFileDialog::getSaveFileName(&dialog, ui("Export personal data…"), {},
+                                                 ui("Emu98 personal data (*.e98data)"));
+        if (path.isEmpty())
+            return;
+        if (!path.endsWith(QStringLiteral(".e98data"), Qt::CaseInsensitive))
+            path += QStringLiteral(".e98data");
+        try {
+            (void)load_display_preferences();
+            migrate_workspace_resources();
+            store_preferences();
+            write_resource(path, export_personalization());
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Personalization"), QString::fromUtf8(e.what()));
+        }
+    });
+    connect(restore_personal, &QPushButton::clicked, &dialog, [&] {
+        const auto path = QFileDialog::getOpenFileName(&dialog, ui("Import personal data…"), {},
+                                                       ui("Emu98 personal data (*.e98data)"));
+        if (path.isEmpty() ||
+            QMessageBox::question(&dialog, ui("Personalization"),
+                                  ui("Replace your personal data and settings on the next startup? "
+                                     "Close all Emu98 windows before restarting.")) !=
+                QMessageBox::Yes)
+            return;
+        try {
+            stage_personalization(read_resource(path, 96 * 1024 * 1024));
+            QMessageBox::information(
+                &dialog, ui("Personalization"),
+                ui("Personal data will be restored the next time Emu98 starts."));
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Personalization"), QString::fromUtf8(e.what()));
+        }
+    });
     auto* recording = page(ui("Recording"));
     auto* fps = new QComboBox(&dialog);
     for (int value : {5, 10, 20, 25})

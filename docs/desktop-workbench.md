@@ -98,7 +98,7 @@ ROM opening and host file I/O are not yet fully asynchronous.
 ## Skins
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
-or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into application data, and removes references without deleting packs that other sessions may use. The two built-in grid skins have been retired;
+or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skins/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
 old saved grid selections fall back to the physical skin. See
 [skin format](skins.md). The faceplate preserves the physical GII key positions,
 colored secondary legends, circular REPLAY pad and LCD proportions at different
@@ -116,8 +116,8 @@ schemes and edits foreground, background and backlight colors for user entries.
 Export all and Import save or replace the complete user library in a versioned
 `.e98lcd` bundle, validated before replacing the current library. The preview
 uses the current guest LCD bitmap at integer scale. Presets are immutable;
-changes are committed only with OK. Custom schemes and selection live in
-QSettings and are independent of guest snapshots.
+changes are committed only with OK. Schemes are independent `.e98lcd` files;
+QSettings stores the selection and backlight preference, not the palette payload.
 
 **SHIFT then OPTN** (host F7 then F9), or **View → Backlight**, toggles the
 selected scheme’s solid backlight color independently of palette selection.
@@ -125,6 +125,37 @@ The old Blue backlight preset is migrated to the previous palette with the
 backlight enabled. This is presentation only: the original guest key events
 still pass to the calculator. Raw LCD data remains unchanged. Display controls
 are in View rather than duplicated in Preferences.
+
+### Personalization resource libraries (0.2.1 migration)
+
+The executable's `data/` directory supplies distributed resources. The user
+configuration directory has a separate `data/` tree. The two locations use the
+same category names and formats: `lcds/*.e98lcd`, `skins/*.e98skin`, and
+`layouts/*.e98layout`. Resource references identify their origin and filename,
+not an installation-specific absolute path. Built-in LCD schemes now ship as
+files; saved layouts and imported skins are individual user resources. The
+remaining built-in skin and layout definitions are still compiled into this
+checkpoint and must be migrated before the resource refactor is complete.
+
+Native QSettings remains the preferences/history store. On Linux, the personal
+`data/` tree is beside the native configuration file; on Windows and macOS it
+is under Qt's application configuration directory, since their native settings
+need not be a file in that directory. **Preferences → Personalization** shows
+the actual location and opens it. Existing valid LCD and layout entries migrate
+out of QSettings. Previously imported skin files are copied, not deleted;
+saved selections are updated to the managed copy when migration succeeds.
+
+Export personal data writes a versioned `.e98data` archive of native application
+settings and regular files in the entire user `data/` tree, including future
+resource categories. The archive preserves typed settings and file bytes, not
+filesystem metadata or empty directories. ROMs and save states located outside
+that tree are not copied; history contains their paths. The archive is not
+encrypted. Import validates paths, sizes and SHA-256 file hashes, then stages
+replacement for the next application startup. Close all Emu98 instances before
+restarting. A recovery archive and the previous data directory are retained.
+Symlinks, unsafe paths and oversized files cause export/import to fail rather
+than silently omitting data. Current bounds are 512 files, 8 MiB per file and
+64 MiB total resource bytes. This is a replacement restore, not a merge.
 
 ### Interface language
 

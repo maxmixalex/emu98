@@ -602,5 +602,15 @@
   "Remove from library": "从库中移除",
   "Replace all user color schemes with this bundle?": "将所有用户配色方案替换为此方案包中的内容？",
   "Save current layout…": "保存当前布局…",
-  "Toggle backlight (SHIFT, then OPTN)": "切换背光（SHIFT，然后 OPTN）"
+  "Toggle backlight (SHIFT, then OPTN)": "切换背光（SHIFT，然后 OPTN）",
+  "Emu98 personal data (*.e98data)": "Emu98 个人数据 (*.e98data)",
+  "Export personal data…": "导出个人数据…",
+  "Import personal data…": "导入个人数据…",
+  "Includes user skins, LCD schemes, layouts, settings and history, but not ROM or save-state files.": "包括用户皮肤、LCD 配色、布局、设置和历史记录，不包括 ROM 或模拟器状态文件。",
+  "Open data directory": "打开数据目录",
+  "Personal data directory": "个人数据目录",
+  "Personal data will be restored the next time Emu98 starts.": "个人数据将在下次启动 Emu98 时恢复。",
+  "Personalization": "个性化",
+  "Replace your personal data and settings on the next startup? Close all Emu98 windows before restarting.": "是否在下次启动时替换个人数据和设置？请关闭所有 Emu98 窗口后重新启动。",
+  "Could not remove resource file": "无法移除资源文件"
 }

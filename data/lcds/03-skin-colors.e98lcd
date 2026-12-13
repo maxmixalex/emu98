@@ -1,0 +1,5 @@
+{
+  "format": "e98lcd",
+  "version": 1,
+  "palettes": [{"id": "skin", "name": "Skin colors", "fg": "#000000", "bg": "#ffffff", "light": "#a5d5fa", "follow_skin": true}]
+}

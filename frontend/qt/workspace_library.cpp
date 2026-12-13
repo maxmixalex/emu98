@@ -3,6 +3,12 @@
 #include "faceplate.hpp"
 #include "localization.hpp"
 #include "skin.hpp"
+#include "resource_library.hpp"
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QImageReader>
+#include <QUuid>
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -98,27 +104,146 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
     face.resize(360, 540);
     return face.grab().scaled(320, 490, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
-QString skin_library_folder() {
-    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return root.isEmpty() ? QString{} : QDir(root).filePath(QStringLiteral("skins"));
+QString save_skin_resource(const QByteArray& bytes) {
+    (void)parse_skin(bytes);
+    const auto id =
+        QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    const auto reference = QStringLiteral("data:user/skins/") + id + QStringLiteral(".e98skin");
+    write_resource(reference, bytes);
+    return reference;
 }
 QStringList skin_library() {
-    auto files = QSettings().value(QStringLiteral("skins/library")).toStringList();
-    files.removeDuplicates();
-    while (files.size() > library_limit)
-        files.removeLast();
-    return files;
+    QSettings settings;
+    const auto key = QStringLiteral("skins/library");
+    auto previous = settings.value(key).toStringList();
+    for (const auto& setting : settings.allKeys()) {
+        if (setting == QStringLiteral("window/skin") ||
+            setting.startsWith(QStringLiteral("skins/rom/"))) {
+            const auto path = settings.value(setting).toString();
+            if (!path.isEmpty() && !path.startsWith(QStringLiteral(":")) &&
+                !path.startsWith(QStringLiteral("builtin:")) &&
+                !path.startsWith(QStringLiteral("data:")) && !previous.contains(path))
+                previous.append(path);
+        }
+    }
+    QStringList failed;
+    for (const auto& path : previous) {
+        try {
+            const auto reference = save_skin_resource(read_resource(path, skin_limit));
+            // All saved per-ROM selections migrate to a relocatable resource ID.
+            for (const auto& setting : settings.allKeys()) {
+                if ((setting == QStringLiteral("window/skin") ||
+                     setting.startsWith(QStringLiteral("skins/rom/"))) &&
+                    settings.value(setting).toString() == path)
+                    settings.setValue(setting, reference);
+            }
+        } catch (const std::exception&) {
+            failed.append(path);
+        }
+    }
+    if (failed.isEmpty())
+        settings.remove(key);
+    else
+        settings.setValue(key, failed);
+    auto result = resource_files(QStringLiteral("skins"));
+    // Keep unreadable legacy entries visible so their owners can recover them.
+    result.append(failed);
+    result.removeDuplicates();
+    while (result.size() > library_limit)
+        result.removeLast();
+    return result;
 }
 struct LayoutEntry {
     QString name;
     QByteArray state, geometry, preview;
     bool split = false;
     QVariantList extra_views;
+    QString resource{};
 };
+bool valid_layout(const LayoutEntry& item) {
+    if (item.name.trimmed().isEmpty() || item.name.size() > 64 || item.state.isEmpty() ||
+        item.state.size() > 256 * 1024 || item.geometry.isEmpty() || item.geometry.size() > 4096 ||
+        item.preview.size() > 512 * 1024 || item.extra_views.size() > 12)
+        return false;
+    if (!item.preview.isEmpty()) {
+        QBuffer buffer;
+        buffer.setData(item.preview);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer, "png");
+        const auto size = reader.size();
+        if (!size.isValid() || size.width() > 480 || size.height() > 310)
+            return false;
+    }
+    return true;
+}
+QByteArray layout_bytes(const LayoutEntry& item) {
+    return QJsonDocument(
+               QJsonObject{
+                   {QStringLiteral("format"), QStringLiteral("e98layout")},
+                   {QStringLiteral("version"), 1},
+                   {QStringLiteral("name"), item.name},
+                   {QStringLiteral("state"), QString::fromLatin1(item.state.toBase64())},
+                   {QStringLiteral("geometry"), QString::fromLatin1(item.geometry.toBase64())},
+                   {QStringLiteral("preview"), QString::fromLatin1(item.preview.toBase64())},
+                   {QStringLiteral("split"), item.split},
+                   {QStringLiteral("extra_views"), QJsonArray::fromVariantList(item.extra_views)}})
+        .toJson(QJsonDocument::Indented);
+}
+LayoutEntry read_layout(const QString& path) {
+    const auto bytes = read_resource(path, 1024 * 1024);
+    QJsonParseError error;
+    const auto object = QJsonDocument::fromJson(bytes, &error).object();
+    if (error.error != QJsonParseError::NoError ||
+        object.value(QStringLiteral("format")).toString() != QStringLiteral("e98layout") ||
+        object.value(QStringLiteral("version")).toInt() != 1 ||
+        !object.value(QStringLiteral("extra_views")).isArray())
+        throw Fault("Invalid layout file");
+    const auto decode = [&](const char* field) {
+        const auto value = object.value(QString::fromLatin1(field));
+        if (!value.isString())
+            throw Fault("Invalid layout encoding");
+        const auto result = QByteArray::fromBase64Encoding(value.toString().toLatin1(),
+                                                           QByteArray::AbortOnBase64DecodingErrors);
+        if (!result)
+            throw Fault("Invalid layout encoding");
+        return result.decoded;
+    };
+    LayoutEntry item{object.value(QStringLiteral("name")).toString(),
+                     decode("state"),
+                     decode("geometry"),
+                     decode("preview"),
+                     object.value(QStringLiteral("split")).toBool(),
+                     object.value(QStringLiteral("extra_views")).toArray().toVariantList(),
+                     path};
+    if (!valid_layout(item))
+        throw Fault("Invalid layout file contents");
+    return item;
+}
+QString new_layout_reference() {
+    return QStringLiteral("data:user/layouts/") +
+           QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".e98layout");
+}
 std::vector<LayoutEntry> layouts() {
     QSettings settings;
     std::vector<LayoutEntry> result;
-    const int count = std::clamp(settings.beginReadArray(QStringLiteral("layouts/library")), 0, 32);
+    const auto append = [&](LayoutEntry item) {
+        if (!valid_layout(item) || result.size() >= 32 ||
+            std::any_of(result.begin(), result.end(), [&](const auto& existing) {
+                return existing.name.compare(item.name, Qt::CaseInsensitive) == 0;
+            }))
+            return false;
+        result.push_back(std::move(item));
+        return true;
+    };
+    for (const auto& path : resource_files(QStringLiteral("layouts"))) {
+        try {
+            (void)append(read_layout(path));
+        } catch (const std::exception&) {
+        }
+    }
+    const auto key = QStringLiteral("layouts/library");
+    const int count = std::clamp(settings.beginReadArray(key), 0, 32);
+    bool complete = true;
     for (int i = 0; i < count; ++i) {
         settings.setArrayIndex(i);
         LayoutEntry item{settings.value(QStringLiteral("name")).toString(),
@@ -126,33 +251,39 @@ std::vector<LayoutEntry> layouts() {
                          settings.value(QStringLiteral("geometry")).toByteArray(),
                          settings.value(QStringLiteral("preview")).toByteArray(),
                          settings.value(QStringLiteral("split")).toBool(),
-                         settings.value(QStringLiteral("extra-views")).toList()};
-        if (!item.name.trimmed().isEmpty() && item.name.size() <= 64 && !item.state.isEmpty() &&
-            item.state.size() <= 256 * 1024 && item.geometry.size() <= 4096 &&
-            item.preview.size() <= 512 * 1024 && item.extra_views.size() <= 12 &&
-            std::none_of(result.begin(), result.end(), [&](const auto& existing) {
-                return existing.name.compare(item.name, Qt::CaseInsensitive) == 0;
+                         settings.value(QStringLiteral("extra-views")).toList(),
+                         new_layout_reference()};
+        if (std::any_of(result.begin(), result.end(), [&](const auto& existing) {
+                return existing.name == item.name && existing.state == item.state &&
+                       existing.geometry == item.geometry &&
+                       existing.extra_views == item.extra_views;
             }))
-            result.push_back(std::move(item));
+            continue;
+        if (append(item))
+            write_resource(item.resource, layout_bytes(item));
+        else
+            complete = false;
     }
     settings.endArray();
+    if (complete)
+        settings.remove(key);
     return result;
 }
-void save_layouts(const std::vector<LayoutEntry>& library) {
-    QSettings settings;
-    settings.remove(QStringLiteral("layouts/library"));
-    settings.beginWriteArray(QStringLiteral("layouts/library"), int(library.size()));
-    for (int i = 0; i < int(library.size()); ++i) {
-        settings.setArrayIndex(i);
-        const auto& item = library[std::size_t(i)];
-        settings.setValue(QStringLiteral("name"), item.name);
-        settings.setValue(QStringLiteral("state"), item.state);
-        settings.setValue(QStringLiteral("geometry"), item.geometry);
-        settings.setValue(QStringLiteral("preview"), item.preview);
-        settings.setValue(QStringLiteral("split"), item.split);
-        settings.setValue(QStringLiteral("extra-views"), item.extra_views);
+void save_layouts(std::vector<LayoutEntry>& library) {
+    for (auto& item : library) {
+        if (item.resource.isEmpty())
+            item.resource = new_layout_reference();
+        if (!valid_layout(item))
+            throw Fault("Invalid saved layout");
     }
-    settings.endArray();
+    const auto old = layouts();
+    for (const auto& item : library)
+        write_resource(item.resource, layout_bytes(item));
+    for (const auto& item : old)
+        if (std::none_of(library.begin(), library.end(),
+                         [&](const auto& e) { return e.resource == item.resource; }))
+            if (!QFile::remove(resource_path(item.resource)))
+                throw Fault("Cannot remove saved layout file");
 }
 constexpr std::array<const char*, 4> preset_names{"Calculator only", "Storage workspace",
                                                   "BASIC workspace", "Developer workspace"};
@@ -191,6 +322,11 @@ QPixmap preset_preview(int preset, bool wide, bool tall) {
     return image;
 }
 } // namespace
+
+void migrate_workspace_resources() {
+    (void)skin_library();
+    (void)layouts();
+}
 
 void CalculatorWindow::manage_skins() {
     if (storage_dialog_active_ || import_future_)
@@ -301,31 +437,34 @@ void CalculatorWindow::manage_skins() {
                 throw Fault("Cannot read skin file");
             const auto bytes = file.read(skin_limit + 1);
             (void)parse_skin(bytes);
-            const auto folder = skin_library_folder();
-            if (folder.isEmpty() || !QDir().mkpath(folder))
-                throw Fault("Cannot create skin library");
-            const auto name = QString::fromLatin1(
-                QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
-            const auto stored = QDir(folder).filePath(name + QStringLiteral(".e98skin"));
-            QSaveFile output(stored);
-            if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() ||
-                !output.commit())
-                throw Fault("Cannot save skin library entry");
+            const auto stored = save_skin_resource(bytes);
             if (!library.contains(stored))
                 library.push_back(stored);
-            QSettings().setValue(QStringLiteral("skins/library"), library);
             rebuild(stored);
         } catch (const std::exception& error) {
             QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
         }
     });
     connect(remove_button, &QPushButton::clicked, &dialog, [&] {
-        // Never delete a file that another window or ROM preference may use.
-        // Remove the library reference, not the original pack on disk.
-        if (library.removeAll(selected_id(*choices))) {
-            QSettings().setValue(QStringLiteral("skins/library"), library);
-            rebuild(skin_path_);
+        const auto selected = selected_id(*choices);
+        if (selected.startsWith(QStringLiteral("data:user/skins/"))) {
+            // Delete only our managed copy, never an externally supplied original.
+            if (QMessageBox::question(&dialog, ui("Delete"), ui("Remove from library")) !=
+                QMessageBox::Yes)
+                return;
+            if (!QFile::remove(resource_path(selected))) {
+                QMessageBox::warning(&dialog, ui("Skin refused"),
+                                     ui("Could not remove resource file"));
+                return;
+            }
+            library.removeAll(selected);
+        } else {
+            auto legacy = QSettings().value(QStringLiteral("skins/library")).toStringList();
+            legacy.removeAll(selected);
+            QSettings().setValue(QStringLiteral("skins/library"), legacy);
+            library.removeAll(selected);
         }
+        rebuild(QString::fromLatin1(default_skin_path));
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -392,7 +531,8 @@ void CalculatorWindow::manage_layouts() {
         return;
     auto library = layouts();
     LayoutEntry current{{}, saveState(1),   saveGeometry(),
-                        {}, split_display_, debug_workspace_->extra_layout_views()};
+                        {}, split_display_, debug_workspace_->extra_layout_views(),
+                        {}};
     const auto snapshot = grab().scaled(480, 310, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QBuffer output(&current.preview);
     output.open(QIODevice::WriteOnly);
@@ -493,6 +633,7 @@ void CalculatorWindow::manage_layouts() {
         if (name.isEmpty() || library.size() >= 32)
             return;
         current.name = name;
+        current.resource = new_layout_reference();
         library.push_back(current);
         save_layouts(library);
         rebuild(int(library.size()) + 3);

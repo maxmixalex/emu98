@@ -145,6 +145,7 @@ jobs:
           Copy-Item tools/rom-dumper -Destination dist/tools -Recurse
           Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A,rom-companion/BUILD.txt -Destination dist/tools/rom-dumper
           Copy-Item docs -Destination dist/docs -Recurse
+          Copy-Item build-qt/Release/data -Destination dist/data -Recurse
           Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
           Copy-Item build-qt/skin-packs/*.e98skin -Destination dist/skins
           Copy-Item tools/pack_skin.py -Destination dist/skins

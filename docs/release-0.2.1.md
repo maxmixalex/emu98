@@ -10,7 +10,9 @@ firmware, with compatibility limited to the tested configurations.
 - Original BASIC source debugger, call stack, conditional breakpoints, and
   scalar, complex, list and matrix inspection/editing in Qt, CLI and Agent.
 - 35 built-in appearances, generation/model/finish selection, seven UI languages,
-  LCD palettes, simulated backlight and Windows GUI subsystem. Keep e98skin v4.
+  LCD palettes, simulated backlight and Windows GUI subsystem.
+  Migrate personalization resources to external files and a declarative skin
+  format while retaining v4 loading compatibility.
 - Native SH3 GII FAT16/DMA regression and SH4A compatibility-NOR SDHC tests up to
   32 GiB, including high-LBA native allocation and readback.
 - Graph E native examination entry/exit, data restoration and LED observation
@@ -36,5 +38,8 @@ not a supported workload. A skin changes appearance only. The original ROM
 is never written; export virtual flash to a separate path. Save states may
 contain private guest data.
 
-Do not treat these limitations as completed release gates. GIII, OS 03.xx
-and a declarative e98skin v5 are deferred to 0.3; they are not 0.2.1 tasks.
+Do not treat these limitations as completed release gates. GIII and OS 03.xx
+remain deferred to 0.3. The declarative e98skin v5 and external built-in resource
+migration are now 0.2.1 tasks, not completed release gates. The resource library
+and `.e98data` backup foundation do not yet replace the compiled skin renderer
+and built-in layout definitions.

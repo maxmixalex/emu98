@@ -602,5 +602,15 @@
   "Remove from library": "ライブラリから削除",
   "Replace all user color schemes with this bundle?": "すべてのユーザー配色をこのセットで置き換えますか？",
   "Save current layout…": "現在のレイアウトを保存…",
-  "Toggle backlight (SHIFT, then OPTN)": "バックライトを切り替え（SHIFT、続けて OPTN）"
+  "Toggle backlight (SHIFT, then OPTN)": "バックライトを切り替え（SHIFT、続けて OPTN）",
+  "Emu98 personal data (*.e98data)": "Emu98 個人データ (*.e98data)",
+  "Export personal data…": "個人データをエクスポート…",
+  "Import personal data…": "個人データをインポート…",
+  "Includes user skins, LCD schemes, layouts, settings and history, but not ROM or save-state files.": "ユーザースキン、LCD 配色、レイアウト、設定、履歴を含みます。ROM や保存状態のファイルは含みません。",
+  "Open data directory": "データフォルダーを開く",
+  "Personal data directory": "個人データのフォルダー",
+  "Personal data will be restored the next time Emu98 starts.": "次回 Emu98 を起動したときに個人データが復元されます。",
+  "Personalization": "個人設定",
+  "Replace your personal data and settings on the next startup? Close all Emu98 windows before restarting.": "次回起動時に個人データと設定を置き換えますか？再起動前にすべての Emu98 ウィンドウを閉じてください。",
+  "Could not remove resource file": "リソースファイルを削除できませんでした"
 }

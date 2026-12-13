@@ -1,4 +1,5 @@
 #include "skin.hpp"
+#include "resource_library.hpp"
 #include "localization.hpp"
 #include "skin_bundle.hpp"
 #include "emu98/keymap.hpp"
@@ -1049,7 +1050,7 @@ SkinDefinition load_skin(const QString& path) {
         }
         throw Fault("Unknown built-in appearance variant");
     }
-    QFile file(path);
+    QFile file(resource_path(path));
     require(file.open(QIODevice::ReadOnly) && file.size() > 0 && file.size() <= max_bundle_bytes,
             "Cannot read skin file");
     const auto bytes = file.read(max_bundle_bytes + 1);

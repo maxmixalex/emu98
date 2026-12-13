@@ -1,0 +1,5 @@
+{
+  "format": "e98lcd",
+  "version": 1,
+  "palettes": [{"id": "white", "name": "Paper white", "fg": "#000000", "bg": "#ffffff", "light": "#a5d5fa"}]
+}

@@ -602,5 +602,15 @@
   "Remove from library": "Quitar de la biblioteca",
   "Replace all user color schemes with this bundle?": "¿Sustituir todos los esquemas de usuario por este paquete?",
   "Save current layout…": "Guardar disposición actual…",
-  "Toggle backlight (SHIFT, then OPTN)": "Activar o desactivar la retroiluminación (SHIFT, luego OPTN)"
+  "Toggle backlight (SHIFT, then OPTN)": "Activar o desactivar la retroiluminación (SHIFT, luego OPTN)",
+  "Emu98 personal data (*.e98data)": "Datos personales de Emu98 (*.e98data)",
+  "Export personal data…": "Exportar datos personales…",
+  "Import personal data…": "Importar datos personales…",
+  "Includes user skins, LCD schemes, layouts, settings and history, but not ROM or save-state files.": "Incluye aspectos, esquemas LCD, diseños, ajustes e historial del usuario, pero no archivos ROM ni estados guardados.",
+  "Open data directory": "Abrir directorio de datos",
+  "Personal data directory": "Directorio de datos personales",
+  "Personal data will be restored the next time Emu98 starts.": "Los datos personales se restaurarán la próxima vez que se inicie Emu98.",
+  "Personalization": "Personalización",
+  "Replace your personal data and settings on the next startup? Close all Emu98 windows before restarting.": "¿Reemplazar los datos personales y los ajustes en el próximo inicio? Cierra todas las ventanas de Emu98 antes de reiniciar.",
+  "Could not remove resource file": "No se pudo eliminar el archivo de recursos"
 }

@@ -1,5 +1,9 @@
 #include "display.hpp"
 #include "localization.hpp"
+#include "resource_library.hpp"
+#include "emu98/types.hpp"
+#include <QFileInfo>
+#include <QMap>
 
 #include <QColorDialog>
 #include <QListWidget>
@@ -39,19 +43,14 @@ const auto green_id = QStringLiteral("green");
 const auto white_id = QStringLiteral("white");
 const auto skin_id = QStringLiteral("skin");
 
-std::vector<LcdPalette> presets() {
-    return {{green_id, ui("Classic green"), QColor(22, 30, 22), QColor(211, 220, 196)},
-            {white_id, ui("Paper white"), Qt::black, Qt::white},
-            {skin_id, ui("Skin colors"), Qt::black, Qt::white}};
-}
-
 bool valid_custom(const LcdPalette& palette, const std::vector<LcdPalette>& existing) {
-    return !QUuid(palette.id).isNull() && !palette.name.trimmed().isEmpty() &&
-           palette.name.size() <= 64 && palette.foreground.isValid() &&
-           palette.background.isValid() && palette.backlight.isValid() &&
-           palette.backlight.alpha() == 255 && palette.foreground != palette.backlight &&
-           palette.foreground.alpha() == 255 && palette.background.alpha() == 255 &&
-           palette.foreground != palette.background &&
+    return (!QUuid(palette.id).isNull() || palette.id == green_id || palette.id == white_id ||
+            palette.id == skin_id) &&
+           !palette.name.trimmed().isEmpty() && palette.name.size() <= 64 &&
+           palette.foreground.isValid() && palette.background.isValid() &&
+           palette.backlight.isValid() && palette.backlight.alpha() == 255 &&
+           palette.foreground != palette.backlight && palette.foreground.alpha() == 255 &&
+           palette.background.alpha() == 255 && palette.foreground != palette.background &&
            std::none_of(existing.begin(), existing.end(), [&palette](const auto& other) {
                return palette.id == other.id ||
                       palette.name.compare(other.name, Qt::CaseInsensitive) == 0;
@@ -64,7 +63,8 @@ QJsonArray encode_custom(const std::vector<LcdPalette>& custom) {
                                    {QStringLiteral("name"), palette.name},
                                    {QStringLiteral("fg"), palette.foreground.name()},
                                    {QStringLiteral("bg"), palette.background.name()},
-                                   {QStringLiteral("light"), palette.backlight.name()}});
+                                   {QStringLiteral("light"), palette.backlight.name()},
+                                   {QStringLiteral("follow_skin"), palette.follow_skin}});
     return entries;
 }
 LcdPalette decode_custom(const QJsonObject& object, bool legacy = false) {
@@ -76,14 +76,100 @@ LcdPalette decode_custom(const QJsonObject& object, bool legacy = false) {
         palette.backlight = QColor(object.value(QStringLiteral("light")).toString());
     else if (palette.foreground == palette.backlight)
         palette.backlight = palette.background;
+    palette.follow_skin = object.value(QStringLiteral("follow_skin")).toBool();
     return palette;
+}
+QByteArray palette_bytes(const std::vector<LcdPalette>& entries) {
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("e98lcd")},
+                                     {QStringLiteral("version"), 1},
+                                     {QStringLiteral("palettes"), encode_custom(entries)}})
+        .toJson(QJsonDocument::Indented);
+}
+std::vector<LcdPalette> decode_bundle(const QByteArray& bytes) {
+    if (bytes.size() > 64 * 1024)
+        throw Fault("LCD scheme file exceeds limit");
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(bytes, &error);
+    const auto root = doc.object();
+    const auto entries = root.value(QStringLiteral("palettes"));
+    if (error.error != QJsonParseError::NoError ||
+        root.value(QStringLiteral("format")).toString() != QStringLiteral("e98lcd") ||
+        root.value(QStringLiteral("version")).toInt() != 1 || !entries.isArray() ||
+        entries.toArray().size() > qsizetype(custom_limit))
+        throw Fault("Invalid LCD scheme bundle");
+    std::vector<LcdPalette> result;
+    for (const auto& item : entries.toArray()) {
+        auto palette = decode_custom(item.toObject());
+        if (!valid_custom(palette, result))
+            throw Fault("Invalid or duplicate LCD scheme");
+        result.push_back(std::move(palette));
+    }
+    return result;
+}
+std::vector<LcdPalette> load_palettes(bool builtin) {
+    std::vector<LcdPalette> result;
+    for (const auto& path : resource_files(QStringLiteral("lcds"), builtin)) {
+        try {
+            auto entries = decode_bundle(read_resource(path, 64 * 1024));
+            // On disk, each scheme is an independent resource. Multi-scheme
+            // bundles remain an explicit import/export format.
+            if (entries.size() != 1)
+                continue;
+            auto palette = std::move(entries.front());
+            if ((!builtin && QUuid(palette.id).isNull()) || !valid_custom(palette, result))
+                continue;
+            palette.resource = path;
+            result.push_back(std::move(palette));
+            if (result.size() >= custom_limit)
+                break;
+        } catch (const std::exception&) {
+            // A malformed hand-installed file cannot prevent valid schemes loading.
+        }
+    }
+    return result;
+}
+std::vector<LcdPalette> presets() {
+    static const auto installed = load_palettes(true);
+    auto result = installed;
+    for (auto& palette : result)
+        palette.name = ui(palette.name.toUtf8().constData());
+    if (result.empty() ||
+        std::none_of(result.begin(), result.end(), [](const auto& p) { return p.id == green_id; }))
+        throw Fault("Missing built-in LCD schemes; reinstall Emu98 data directory");
+    return result;
+}
+QString palette_file(const LcdPalette& p) {
+    return QStringLiteral("data:user/lcds/") + QUuid(p.id).toString(QUuid::WithoutBraces) +
+           QStringLiteral(".e98lcd");
+}
+void save_library(const std::vector<LcdPalette>& requested) {
+    const auto old = load_palettes(false);
+    std::vector<LcdPalette> unique;
+    for (auto p : requested) {
+        if (QUuid(p.id).isNull() || !valid_custom(p, unique))
+            continue;
+        const auto found =
+            std::find_if(old.begin(), old.end(), [&](const auto& e) { return e.id == p.id; });
+        p.resource = found == old.end() ? palette_file(p) : found->resource;
+        unique.push_back(std::move(p));
+    }
+    for (const auto& p : unique)
+        write_resource(p.resource, palette_bytes({p}));
+    for (const auto& p : old)
+        if (std::none_of(unique.begin(), unique.end(),
+                         [&](const auto& e) { return e.resource == p.resource; }))
+            if (!QFile::remove(resource_path(p.resource)))
+                throw Fault("Cannot remove LCD scheme file");
 }
 } // namespace
 
 std::vector<LcdPalette> DisplayPreferences::palettes() const {
     auto list = presets();
-    list.back().foreground = skin_foreground;
-    list.back().background = skin_background;
+    for (auto& palette : list)
+        if (palette.follow_skin) {
+            palette.foreground = skin_foreground;
+            palette.background = skin_background;
+        }
     list.insert(list.end(), custom.begin(), custom.end());
     return list;
 }
@@ -92,7 +178,10 @@ LcdPalette DisplayPreferences::current() const {
     const auto list = palettes();
     const auto found = std::find_if(list.begin(), list.end(),
                                     [this](const auto& palette) { return palette.id == selected; });
-    auto result = found == list.end() ? list.front() : *found;
+    auto result = found == list.end()
+                      ? *std::find_if(list.begin(), list.end(),
+                                      [](const auto& p) { return p.id == green_id; })
+                      : *found;
     result.backlit = backlight_enabled;
     return result;
 }
@@ -110,48 +199,48 @@ void DisplayPreferences::toggle_backlight() {
     backlight_enabled = !backlight_enabled;
 }
 QByteArray export_lcd_palettes(const DisplayPreferences& preferences) {
-    return QJsonDocument(
-               QJsonObject{{QStringLiteral("format"), QStringLiteral("e98lcd")},
-                           {QStringLiteral("version"), 1},
-                           {QStringLiteral("palettes"), encode_custom(preferences.custom)}})
-        .toJson(QJsonDocument::Indented);
+    return palette_bytes(preferences.custom);
 }
 bool import_lcd_palettes(DisplayPreferences& preferences, const QByteArray& bytes) {
-    if (bytes.size() > 64 * 1024)
-        return false;
-    QJsonParseError error;
-    const auto doc = QJsonDocument::fromJson(bytes, &error);
-    const auto object = doc.object();
-    const auto entries = object.value(QStringLiteral("palettes"));
-    if (error.error != QJsonParseError::NoError ||
-        object.value(QStringLiteral("format")).toString() != QStringLiteral("e98lcd") ||
-        object.value(QStringLiteral("version")).toInt() != 1 || !entries.isArray() ||
-        entries.toArray().size() > qsizetype(custom_limit))
-        return false;
-    std::vector<LcdPalette> next;
-    for (const auto& item : entries.toArray()) {
-        auto palette = decode_custom(item.toObject());
-        if (!valid_custom(palette, next))
+    try {
+        auto next = decode_bundle(bytes);
+        if (std::any_of(next.begin(), next.end(),
+                        [](const auto& p) { return QUuid(p.id).isNull(); }))
             return false;
-        next.push_back(std::move(palette));
+        preferences.custom = std::move(next);
+        if (!preferences.select(preferences.selected))
+            (void)preferences.select(green_id);
+        return true;
+    } catch (const std::exception&) {
+        return false;
     }
-    preferences.custom = std::move(next);
-    if (!preferences.select(preferences.selected))
-        (void)preferences.select(green_id);
-    return true;
 }
 DisplayPreferences load_display_preferences() {
     DisplayPreferences preferences;
-    const QSettings settings;
-    const auto json = settings.value(QStringLiteral("display/custom")).toByteArray();
-    if (json.size() <= 64 * 1024) {
-        const auto saved = QJsonDocument::fromJson(json).array();
-        for (const auto& item : saved) {
-            auto palette = decode_custom(item.toObject(), true);
-            if (valid_custom(palette, preferences.custom))
-                preferences.custom.push_back(std::move(palette));
-            if (preferences.custom.size() >= custom_limit)
-                break;
+    QSettings settings;
+    preferences.custom = load_palettes(false);
+    const auto legacy_key = QStringLiteral("display/custom");
+    if (settings.contains(legacy_key)) {
+        const auto bytes = settings.value(legacy_key).toByteArray();
+        QJsonParseError error;
+        const auto old = QJsonDocument::fromJson(bytes, &error);
+        if (bytes.size() <= 64 * 1024 && error.error == QJsonParseError::NoError && old.isArray()) {
+            bool complete = true;
+            for (const auto& item : old.array()) {
+                auto palette = decode_custom(item.toObject(), true);
+                if (std::any_of(preferences.custom.begin(), preferences.custom.end(),
+                                [&](const auto& p) { return p.id == palette.id; }))
+                    continue;
+                if (!QUuid(palette.id).isNull() && valid_custom(palette, preferences.custom) &&
+                    preferences.custom.size() < custom_limit) {
+                    palette.resource = palette_file(palette);
+                    write_resource(palette.resource, palette_bytes({palette}));
+                    preferences.custom.push_back(std::move(palette));
+                } else
+                    complete = false;
+            }
+            if (complete)
+                settings.remove(legacy_key);
         }
     }
     const auto legacy =
@@ -173,10 +262,10 @@ void save_display_preferences(const DisplayPreferences& preferences, bool save_c
     settings.setValue(QStringLiteral("display/selected"), preferences.selected);
     settings.setValue(QStringLiteral("display/backlight"), preferences.backlight_enabled);
     settings.remove(QStringLiteral("display/unlit"));
-    if (save_custom)
-        settings.setValue(
-            QStringLiteral("display/custom"),
-            QJsonDocument(encode_custom(preferences.custom)).toJson(QJsonDocument::Compact));
+    if (save_custom) {
+        save_library(preferences.custom);
+        settings.remove(QStringLiteral("display/custom"));
+    }
 }
 
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
@@ -297,7 +386,8 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         header(ui("Built-in"));
         bool users = false;
         for (const auto& palette : staged.palettes()) {
-            if (!users && !QUuid(palette.id).isNull()) {
+            if (!users && std::any_of(staged.custom.begin(), staged.custom.end(),
+                                      [&](const auto& p) { return p.id == palette.id; })) {
                 header(ui("User"));
                 users = true;
             }
@@ -405,6 +495,8 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         palette.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         palette.name = name;
         palette.backlit = false;
+        palette.follow_skin = false;
+        palette.resource.clear();
         if (palette.foreground == palette.backlight)
             palette.backlight = palette.background;
         staged.custom.push_back(palette);

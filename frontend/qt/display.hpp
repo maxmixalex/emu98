@@ -17,6 +17,8 @@ struct LcdPalette {
     QColor background;
     bool backlit = false;
     QColor backlight = QColor(165, 213, 250);
+    bool follow_skin = false;
+    QString resource{};
 };
 struct DisplayPreferences {
     QString selected = QStringLiteral("green");

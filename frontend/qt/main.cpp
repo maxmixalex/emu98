@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
+#include "resource_library.hpp"
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
@@ -778,6 +779,99 @@ void preference_test() {
                             ->text() == QStringLiteral("A0000000"),
                 "Saved layout reconstructs additional memory view and its address");
     }
+    // Separate resource payloads from the native settings and history. The
+    // test uses the same isolated settings directory as the preference tests.
+    const auto saved_lcds = resource_files(QStringLiteral("lcds"));
+    const auto saved_layouts = resource_files(QStringLiteral("layouts"));
+    require(saved_lcds.size() == 1 && saved_layouts.size() == 1 &&
+                !settings.contains(QStringLiteral("display/custom")) &&
+                !settings.contains(QStringLiteral("layouts/library")),
+            "Personal LCD and layout files, not QSettings payloads");
+    const auto lcd_bytes = read_resource(saved_lcds.front(), 64 * 1024);
+    const auto layout_bytes = read_resource(saved_layouts.front(), 1024 * 1024);
+    // Exercise migration of an independently stored legacy skin and its
+    // current/per-ROM selection without touching the original file.
+    const auto legacy_skin = QDir(settings_dir.path()).filePath(QStringLiteral("old.e98skin"));
+    const auto skin_bytes = read_resource(QString::fromLatin1(default_skin_path), 8 * 1024 * 1024);
+    write_resource(legacy_skin, skin_bytes);
+    const auto rom_key = QStringLiteral("skins/rom/") + QString(64, QLatin1Char('a'));
+    settings.setValue(QStringLiteral("skins/library"), QStringList{legacy_skin});
+    settings.setValue(QStringLiteral("window/skin"), legacy_skin);
+    settings.setValue(rom_key, legacy_skin);
+    migrate_workspace_resources();
+    const auto skin_files = resource_files(QStringLiteral("skins"));
+    require(skin_files.size() == 1 && settings.value(rom_key).toString() == skin_files.front() &&
+                settings.value(QStringLiteral("window/skin")).toString() == skin_files.front() &&
+                !settings.contains(QStringLiteral("skins/library")) &&
+                read_resource(legacy_skin, 8 * 1024 * 1024) == skin_bytes &&
+                load_skin(skin_files.front()).model == QStringLiteral("fx-9860GII"),
+            "Legacy skin library migration keeps the source and relocates selections");
+    const QStringList history{QStringLiteral("/old/a.bin"), QStringLiteral("/old/b.bin")};
+    settings.setValue(QStringLiteral("recentBackups"), history);
+    settings.setValue(QStringLiteral("test/bytes"), QByteArray("\0\xFF", 2));
+    settings.setValue(QStringLiteral("test/bindings"),
+                      QVariantMap{{QStringLiteral("F1"),
+                                   QStringList{QStringLiteral("F1"), QStringLiteral("1")}}});
+    settings.sync();
+    const auto future_data =
+        QDir(personalization_root()).filePath(QStringLiteral("data/future/nested/readme.txt"));
+    write_resource(future_data, QByteArray("Future resource"));
+    const auto archive = export_personalization();
+    const auto pending = QDir(personalization_root()).filePath(QStringLiteral("restore.e98data"));
+    const auto reject_archive = [&](const QByteArray& invalid) {
+        bool rejected = false;
+        try {
+            stage_personalization(invalid);
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        require(rejected && !QFileInfo::exists(pending) &&
+                    read_resource(saved_lcds.front(), 64 * 1024) == lcd_bytes &&
+                    settings.value(QStringLiteral("recentBackups")).toStringList() == history,
+                "Invalid personalization archive leaves current data unchanged");
+    };
+    reject_archive(QByteArray("{}"));
+    auto malformed = QJsonDocument::fromJson(archive).object();
+    auto files = malformed.value(QStringLiteral("files")).toArray();
+    require(files.size() == 4, "Archive includes personal resources and future data categories");
+    auto first_file = files[0].toObject();
+    first_file.insert(QStringLiteral("path"), QStringLiteral("../escape.e98lcd"));
+    files[0] = first_file;
+    malformed.insert(QStringLiteral("files"), files);
+    reject_archive(QJsonDocument(malformed).toJson());
+    malformed = QJsonDocument::fromJson(archive).object();
+    files = malformed.value(QStringLiteral("files")).toArray();
+    first_file = files[0].toObject();
+    first_file.insert(QStringLiteral("sha256"), QString(64, QLatin1Char('0')));
+    files[0] = first_file;
+    malformed.insert(QStringLiteral("files"), files);
+    reject_archive(QJsonDocument(malformed).toJson());
+    stage_personalization(archive);
+    require(settings.value(QStringLiteral("recentBackups")).toStringList() == history &&
+                QFileInfo::exists(pending),
+            "Import is staged until restart");
+    settings.setValue(QStringLiteral("recentBackups"), QStringList{QStringLiteral("/new.bin")});
+    settings.sync();
+    require(QFile::remove(resource_path(saved_layouts.front())) && QFile::remove(future_data),
+            "Delete test resources before restore");
+    require(apply_pending_personalization(), "Restore staged personal archive");
+    settings.sync();
+    require(
+        !QFileInfo::exists(pending) &&
+            QFileInfo::exists(
+                QDir(personalization_root()).filePath(QStringLiteral("before-restore.e98data"))) &&
+            settings.value(QStringLiteral("recentBackups")).toStringList() == history &&
+            settings.value(QStringLiteral("test/bytes")).toByteArray() == QByteArray("\0\xFF", 2) &&
+            settings.value(QStringLiteral("test/bindings"))
+                    .toMap()
+                    .value(QStringLiteral("F1"))
+                    .toStringList()
+                    .size() == 2 &&
+            read_resource(saved_lcds.front(), 64 * 1024) == lcd_bytes &&
+            read_resource(saved_layouts.front(), 1024 * 1024) == layout_bytes &&
+            read_resource(skin_files.front(), 8 * 1024 * 1024) == skin_bytes &&
+            read_resource(future_data, 1024) == QByteArray("Future resource"),
+        "Personalization round trip preserves history, typed settings and exact files");
     settings.clear();
 }
 
@@ -2156,7 +2250,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 7 && pages->count() == 7,
+                require(nav && pages && nav->count() == 8 && pages->count() == 8,
                         "All preferences pages");
                 const auto capture_directory =
                     qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
@@ -2536,6 +2630,12 @@ int main(int argc, char** argv) {
                           args.contains(QStringLiteral("--self-test-exam-led"));
         if (test)
             self_test_report("Qt platform: " + QApplication::platformName().toUtf8());
+        if (!test && !args.contains(QStringLiteral("--version"))) {
+            // Restore before reading any window, history or appearance settings.
+            (void)apply_pending_personalization();
+            (void)load_display_preferences();
+            migrate_workspace_resources();
+        }
         const auto language = test ? QStringLiteral("en") : preferred_language();
         if (!set_ui_language(language, false))
             throw Fault("Unable to load UI catalog");
