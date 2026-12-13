@@ -222,7 +222,7 @@ Personalization parse_archive(const QByteArray& bytes) {
                       object.value(QStringLiteral("sha256")).toString().toLatin1(),
               "Personalization file checksum or size mismatch");
         folded.append(path.toCaseFolded());
-        result.files.insert(path, std::move(content));
+        result.files.insert(path, content);
     }
     return result;
 }
@@ -273,6 +273,14 @@ QStringList resource_files(const QString& category, bool builtin) {
     return result;
 }
 QString resource_path(const QString& reference) {
+    // Pre-v5 selection IDs remain readable after the external resource migration.
+    if (reference.startsWith(QStringLiteral("builtin:variant/")))
+        return resource_path(QStringLiteral("data:built-in/skins/") + reference.mid(16) +
+                             QStringLiteral(".e98skin"));
+    if (reference == QStringLiteral(":/emu98/skins/fx9860gii.e98skin") ||
+        reference == QStringLiteral(":/emu98/skins/fx9860gii-sd.e98skin"))
+        return resource_path(QStringLiteral("data:built-in/skins/") +
+                             QFileInfo(reference).fileName());
     const bool builtin = reference.startsWith(QStringLiteral("data:built-in/"));
     if (!builtin && !reference.startsWith(QStringLiteral("data:user/")))
         return reference;

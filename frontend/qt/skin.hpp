@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QColor>
 #include <QRect>
+#include <QPainterPath>
 #include <QImage>
 #include <QSize>
 #include <QString>
@@ -18,6 +19,7 @@ struct SkinKey {
     QRect bounds;
     QString shift_legend, alpha_legend;
     QColor fill, ink;
+    QPainterPath cap_path{}; // Optional cap outline in absolute canvas coordinates.
 };
 struct SkinGroup {
     int rows = 0, columns = 0;
@@ -56,12 +58,17 @@ struct SkinDefinition {
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
     std::vector<SkinGroup> groups;
+    // Version 5 uses the shared named-key interface, independent of its origin.
+    bool shared_keymap = false;
+    CpuArchitecture generation = CpuArchitecture::sh4a;
+    QString menu_model, menu_finish;
     bool physical = false;
     bool refined = false;
     HousingStyle housing = HousingStyle::gii;
     QString bottom_marking;
     bool exam = false;
     bool exam_top = false;
+    QPainterPath face_outline{}; // Optional compact fascia outline.
     QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};

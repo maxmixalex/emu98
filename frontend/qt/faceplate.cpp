@@ -292,51 +292,13 @@ QPainterPath key_shape(const QRectF& area, bool soft, bool refined, HousingStyle
     return path;
 }
 
-// Independent rounded caps in the Slim's 116 x 72 replay well. The same
-// vector paths are used for drawing, pressed/hover feedback and hit testing.
-QPainterPath slim_rocker_cap(const QString& key) {
-    QPainterPath cap;
-    if (key == QStringLiteral("UP") || key == QStringLiteral("DOWN")) {
-        cap.moveTo(36, 3.5);
-        cap.quadTo(58, 0.5, 80, 3.5);
-        cap.quadTo(83, 4, 82, 8);
-        cap.lineTo(77, 24);
-        cap.quadTo(76, 26, 72, 26);
-        cap.lineTo(44, 26);
-        cap.quadTo(40, 26, 39, 23);
-        cap.lineTo(34, 8);
-        cap.quadTo(33, 4, 36, 3.5);
-        cap.closeSubpath();
-        if (key == QStringLiteral("DOWN"))
-            return QTransform(1, 0, 0, -1, 0, 72).map(cap);
-        return cap;
-    }
-    if (key == QStringLiteral("LEFT") || key == QStringLiteral("RIGHT")) {
-        cap.moveTo(24, 7);
-        cap.quadTo(27.5, 5, 28.5, 9);
-        cap.lineTo(31, 26);
-        cap.quadTo(31.5, 28, 28.5, 30);
-        cap.cubicTo(21, 34, 21, 38, 28.5, 42);
-        cap.quadTo(31.5, 44, 31, 47);
-        cap.lineTo(28.5, 63);
-        cap.quadTo(27, 67, 23.5, 65);
-        cap.cubicTo(-3, 53, -3, 19, 24, 7);
-        cap.closeSubpath();
-        if (key == QStringLiteral("RIGHT"))
-            return QTransform(-1, 0, 0, 1, 116, 0).map(cap);
-    }
-    return cap;
-}
-
 class FaceKey final : public QPushButton {
   public:
     explicit FaceKey(const SkinKey& key, bool refined, HousingStyle housing, QWidget* parent,
                      bool image = false, bool labels = false, const QString& family = {})
         : QPushButton(key.label, parent), fill_(key.fill), ink_(key.ink), role_(key.role),
           refined_(refined), housing_(housing), image_(image), labels_(labels), family_(family),
-          logical_bounds_(key.bounds) {
-        if (!image_ && housing_ == HousingStyle::slim && role_ == QStringLiteral("replay"))
-            rocker_cap_ = slim_rocker_cap(key.key);
+          logical_bounds_(key.bounds), rocker_cap_(key.cap_path) {
         setObjectName(QStringLiteral("key-") + key.key);
         setAccessibleName(key.key);
         setFocusPolicy(Qt::NoFocus);
@@ -506,8 +468,7 @@ class FaceKey final : public QPushButton {
         QTransform transform;
         transform.scale(qreal(width()) / logical_bounds_.width(),
                         qreal(height()) / logical_bounds_.height());
-        transform.translate(slim_replay.x() - logical_bounds_.x(),
-                            slim_replay.y() - logical_bounds_.y());
+        transform.translate(-logical_bounds_.x(), -logical_bounds_.y());
         return transform.map(rocker_cap_);
     }
 };
@@ -853,26 +814,7 @@ void draw_upright_glass(QPainter& p, const SkinDefinition& s, const QRectF& fram
 }
 void draw_entry_housing(QPainter& p, const SkinDefinition& s) {
     const auto outline = entry_outline();
-    auto face = entry_face();
-    if (s.model == QStringLiteral("GRAPH 35+E")) {
-        // The white French shell has a continuous, narrow teal surround
-        // and a shallower lower moulding than the dark 9750 shell.
-        face = QPainterPath();
-        face.moveTo(36, 10);
-        face.cubicTo(85, 5, 235, 5, 284, 10);
-        face.cubicTo(301, 11, 309, 27, 311, 61);
-        face.cubicTo(316, 115, 307, 184, 300, 225);
-        face.cubicTo(295, 268, 296, 341, 295, 407);
-        face.cubicTo(294, 487, 295, 587, 288, 628);
-        face.quadTo(284, 651, 251, 654);
-        face.quadTo(160, 659, 69, 654);
-        face.quadTo(36, 651, 32, 628);
-        face.cubicTo(25, 587, 26, 487, 25, 407);
-        face.cubicTo(24, 341, 25, 268, 20, 225);
-        face.cubicTo(13, 184, 4, 115, 9, 61);
-        face.cubicTo(11, 27, 19, 11, 36, 10);
-        face.closeSubpath();
-    }
+    const auto face = s.face_outline.isEmpty() ? entry_face() : s.face_outline;
     paint_satin(p, outline, s.side_rail, s.edge);
     paint_satin(p, face, s.shell, s.shell.darker(136));
     // Slim border along the perimeter only; no separate dark keypad panel.
@@ -948,7 +890,13 @@ void draw_slim_rocker(QPainter& p, const SkinDefinition& s) {
     p.setPen(QPen(s.shell.darker(123), 0.7));
     p.drawEllipse(QRectF(2, 2, 112, 68));
     for (const auto* key : {"UP", "DOWN", "LEFT", "RIGHT"}) {
-        const auto cap = slim_rocker_cap(QString::fromLatin1(key));
+        QPainterPath cap;
+        for (const auto& group : s.groups)
+            for (const auto& item : group.keys)
+                if (item.key == QString::fromLatin1(key))
+                    cap = item.cap_path.translated(-pad.x(), -pad.y());
+        if (cap.isEmpty())
+            continue;
         p.setPen(Qt::NoPen);
         p.setBrush(s.replay.darker(185));
         p.drawPath(cap.translated(0, 1.6));

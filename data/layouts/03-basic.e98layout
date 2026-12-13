@@ -1,0 +1,59 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "BASIC workspace",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1160,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 700,
+          "groups": [
+            {
+              "docks": [
+                "debug-basic-dock",
+                "debug-variables-dock"
+              ],
+              "size": 0
+            }
+          ],
+          "reserve": 400
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 620,
+      "window": [
+        1160,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 700,
+          "groups": [
+            {
+              "docks": [
+                "debug-basic-dock"
+              ],
+              "size": 420
+            },
+            {
+              "docks": [
+                "debug-variables-dock"
+              ],
+              "size": 330
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include "skin.hpp"
 #include "skin_zip.hpp"
+#include "skin_vector.hpp"
 
 #include <QBuffer>
 #include <QImageReader>
@@ -45,6 +46,10 @@ inline SkinDefinition parse_skin_bundle(const QByteArray& bytes) {
     const auto rect = [&] {
         return QJsonArray{number("x"), number("y"), number("w"), number("h")};
     };
+    if (attr("version") == QStringLiteral("5")) {
+        require(files.size() == 1, "Unexpected vector skin assets");
+        return parse_vector_skin(xml);
+    }
     require(attr("version") == QStringLiteral("4"), "Unsupported skin package version");
     const auto renderer = attr("renderer");
     const bool image = renderer == QStringLiteral("image");

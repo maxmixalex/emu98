@@ -107,5 +107,46 @@ def test(executable: str, builtin: Path) -> None:
         )
 
 
+def test_vector(executable: str, folder: Path) -> None:
+    packages = sorted(folder.glob("*.e98skin"))
+    assert len(packages) == 35
+    for package in packages:
+        with zipfile.ZipFile(package) as archive:
+            assert archive.namelist() == ["skin.xml"]
+            assert archive.testzip() is None
+            xml = ET.fromstring(archive.read("skin.xml"))
+            assert xml.attrib["version"] == "5"
+            assert len(list(xml.iter("key"))) == 50
+    with zipfile.ZipFile(folder / "9860-slim.e98skin") as archive:
+        original = archive.read("skin.xml")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "custom.e98skin"
+
+        def validate(xml: ET.Element, valid: bool) -> None:
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr("skin.xml", ET.tostring(xml, encoding="utf-8"))
+            result = subprocess.run(
+                [executable, "--validate-skin", str(path)], capture_output=True, timeout=10
+            )
+            assert (result.returncode == 0) == valid, (result.returncode, result.stderr)
+
+        xml = ET.fromstring(original)
+        xml.set("name", "User-made v5")
+        colors = xml.find("colors")
+        assert colors is not None
+        colors.set("shell", "#BBAACC")
+        validate(xml, True)
+        up = next(key for key in xml.iter("key") if key.attrib["id"] == "UP")
+        up.set("cap-path", "M 42 407 L 84 407 L 84 430 L 42 430 Z")
+        validate(xml, True)
+        up.set("cap-path", "M 0 0 L 10 0 L 0 10 Z")
+        validate(xml, False)
+        xml = ET.fromstring(original)
+        keys = list(xml.iter("key"))
+        keys[1].set("id", keys[0].attrib["id"])
+        validate(xml, False)
+
+
 if __name__ == "__main__":
     test(sys.argv[1], Path(sys.argv[2]))
+    test_vector(sys.argv[1], Path(sys.argv[3]))

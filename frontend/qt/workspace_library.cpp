@@ -4,6 +4,7 @@
 #include "localization.hpp"
 #include "skin.hpp"
 #include "resource_library.hpp"
+#include "layout_recipe.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -159,11 +160,22 @@ struct LayoutEntry {
     bool split = false;
     QVariantList extra_views;
     QString resource{};
+    QJsonArray recipes{};
 };
 bool valid_layout(const LayoutEntry& item) {
-    if (item.name.trimmed().isEmpty() || item.name.size() > 64 || item.state.isEmpty() ||
-        item.state.size() > 256 * 1024 || item.geometry.isEmpty() || item.geometry.size() > 4096 ||
-        item.preview.size() > 512 * 1024 || item.extra_views.size() > 12)
+    if (item.name.trimmed().isEmpty() || item.name.size() > 64)
+        return false;
+    if (!item.recipes.isEmpty()) {
+        try {
+            (void)parse_layout_recipe(item.recipes);
+            return true;
+        } catch (const Fault&) {
+            return false;
+        }
+    }
+    if (item.state.isEmpty() || item.state.size() > 256 * 1024 || item.geometry.isEmpty() ||
+        item.geometry.size() > 4096 || item.preview.size() > 512 * 1024 ||
+        item.extra_views.size() > 12)
         return false;
     if (!item.preview.isEmpty()) {
         QBuffer buffer;
@@ -177,6 +189,12 @@ bool valid_layout(const LayoutEntry& item) {
     return true;
 }
 QByteArray layout_bytes(const LayoutEntry& item) {
+    if (!item.recipes.isEmpty())
+        return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("e98layout")},
+                                         {QStringLiteral("version"), 2},
+                                         {QStringLiteral("name"), item.name},
+                                         {QStringLiteral("variants"), item.recipes}})
+            .toJson(QJsonDocument::Indented);
     return QJsonDocument(
                QJsonObject{
                    {QStringLiteral("format"), QStringLiteral("e98layout")},
@@ -194,10 +212,20 @@ LayoutEntry read_layout(const QString& path) {
     QJsonParseError error;
     const auto object = QJsonDocument::fromJson(bytes, &error).object();
     if (error.error != QJsonParseError::NoError ||
-        object.value(QStringLiteral("format")).toString() != QStringLiteral("e98layout") ||
-        object.value(QStringLiteral("version")).toInt() != 1 ||
-        !object.value(QStringLiteral("extra_views")).isArray())
+        object.value(QStringLiteral("format")).toString() != QStringLiteral("e98layout"))
         throw Fault("Invalid layout file");
+    if (object.value(QStringLiteral("version")).toInt() == 2) {
+        LayoutEntry item;
+        item.name = object.value(QStringLiteral("name")).toString();
+        item.resource = path;
+        item.recipes = object.value(QStringLiteral("variants")).toArray();
+        if (item.recipes.isEmpty() || !valid_layout(item))
+            throw Fault("Invalid layout recipe");
+        return item;
+    }
+    if (object.value(QStringLiteral("version")).toInt() != 1 ||
+        !object.value(QStringLiteral("extra_views")).isArray())
+        throw Fault("Unsupported layout file");
     const auto decode = [&](const char* field) {
         const auto value = object.value(QString::fromLatin1(field));
         if (!value.isString())
@@ -285,11 +313,18 @@ void save_layouts(std::vector<LayoutEntry>& library) {
             if (!QFile::remove(resource_path(item.resource)))
                 throw Fault("Cannot remove saved layout file");
 }
-constexpr std::array<const char*, 4> preset_names{"Calculator only", "Storage workspace",
-                                                  "BASIC workspace", "Developer workspace"};
-// A schematic preview describes the built-in arrangement; custom entries
-// instead carry a screenshot of their actual saved desktop.
-QPixmap preset_preview(int preset, bool wide, bool tall) {
+std::vector<LayoutEntry> builtin_layouts() {
+    std::vector<LayoutEntry> result;
+    for (const auto& path : resource_files(QStringLiteral("layouts"), true)) {
+        try {
+            result.push_back(read_layout(path));
+        } catch (const std::exception&) {
+        }
+    }
+    return result;
+}
+// Preview the actual selected recipe, using the same screen-size decision as application.
+QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window) {
     QPixmap image(480, 310);
     image.fill(QColor(232, 235, 239));
     QPainter painter(&image);
@@ -297,28 +332,48 @@ QPixmap preset_preview(int preset, bool wide, bool tall) {
     const auto tile = [&](QRect rect, const QString& text, QColor color) {
         painter.setPen(QColor(100, 110, 123));
         painter.setBrush(color);
-        painter.drawRoundedRect(rect, 5, 5);
+        painter.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 5, 5);
         painter.setPen(QColor(36, 45, 56));
         painter.drawText(rect.adjusted(6, 4, -6, -4), Qt::AlignCenter | Qt::TextWordWrap, text);
     };
+    QRect remaining(12, 12, 456, 286);
     const QColor calc(211, 222, 200), tool(224, 237, 249);
-    if (!preset) {
-        tile({160, 12, 160, 286}, ui("Calculator only"), calc);
-    } else if (preset == 1) {
-        tile({12, 12, 270, 286}, ui("Storage"), tool);
-        tile({290, 12, 178, 286}, ui("Calculator only"), calc);
-    } else {
-        const int left = preset == 3 && wide ? 118 : 12;
-        if (left > 12)
-            tile({12, 12, 100, 286}, ui("Storage"), tool);
-        tile({left, 12, 142, 286}, ui("Calculator only"), calc);
-        const int right = left + 150, width = 468 - right;
-        tile({right, 12, width, tall ? 138 : 286},
-             preset == 2 ? ui("BASIC debugger") : ui("Disassembly"), tool);
-        if (tall)
-            tile({right, 158, width, 140},
-                 preset == 2 ? ui("System variables") : ui("CPU registers"), tool);
+    for (const auto& area : recipe.areas) {
+        const bool vertical =
+            area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
+        const int extent =
+            vertical ? std::min(remaining.width() / 2, area.extent * 456 / recipe.window.width())
+                     : std::min(remaining.height() / 2, area.extent * 286 / recipe.window.height());
+        QRect panel = remaining;
+        if (area.side == Qt::LeftDockWidgetArea) {
+            panel.setWidth(extent);
+            remaining.setLeft(panel.right() + 1);
+        } else if (area.side == Qt::RightDockWidgetArea) {
+            panel.setLeft(remaining.right() - extent + 1);
+            remaining.setRight(panel.left() - 1);
+        } else if (area.side == Qt::TopDockWidgetArea) {
+            panel.setHeight(extent);
+            remaining.setTop(panel.bottom() + 1);
+        } else {
+            panel.setTop(remaining.bottom() - extent + 1);
+            remaining.setBottom(panel.top() - 1);
+        }
+        for (std::size_t i = 0; i < area.groups.size(); ++i) {
+            const auto& group = area.groups[i];
+            const int count = int(area.groups.size());
+            QRect piece = panel;
+            if (vertical) {
+                piece.setTop(panel.y() + panel.height() * int(i) / count);
+                piece.setBottom(panel.y() + panel.height() * int(i + 1) / count - 1);
+            } else {
+                piece.setLeft(panel.x() + panel.width() * int(i) / count);
+                piece.setRight(panel.x() + panel.width() * int(i + 1) / count - 1);
+            }
+            const auto* dock = window.findChild<QDockWidget*>(group.docks.front());
+            tile(piece, dock ? dock->windowTitle() : group.docks.front(), tool);
+        }
     }
+    tile(remaining, ui("Calculator only"), calc);
     return image;
 }
 } // namespace
@@ -335,7 +390,8 @@ void CalculatorWindow::manage_skins() {
     auto library = skin_library();
     // Include the legacy externally selected skin without silently moving it.
     if (!skin_path_.startsWith(QStringLiteral(":")) &&
-        !skin_path_.startsWith(QStringLiteral("builtin:")) && !library.contains(skin_path_) &&
+        !skin_path_.startsWith(QStringLiteral("builtin:")) &&
+        !skin_path_.startsWith(QStringLiteral("data:built-in/")) && !library.contains(skin_path_) &&
         library.size() < library_limit)
         library.push_back(skin_path_);
     QDialog dialog(this);
@@ -384,7 +440,7 @@ void CalculatorWindow::manage_skins() {
             preview->setPixmap(skin_preview(skin, observation().lcd, display_.current()));
             const auto profile = observation().profile.id;
             const bool compatible =
-                !library.contains(path) ||
+                skin.shared_keymap ||
                 skin.profile == QString::fromLatin1(profile.data(), qsizetype(profile.size()));
             buttons->button(QDialogButtonBox::Ok)->setEnabled(compatible);
             if (!compatible)
@@ -503,23 +559,128 @@ bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteAr
     sync_calculator_docks();
     return false;
 }
+bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
+    if (storage_dialog_active_ || import_future_)
+        return false;
+    const auto recipes = parse_layout_recipe(variants);
+    const QSize available =
+        screen()->availableGeometry().size() - (frameGeometry().size() - size());
+    const auto& recipe = layout_variant(recipes, available);
+    // Resolve all referenced docks before altering the existing workspace.
+    for (const auto& area : recipe.areas)
+        for (const auto& group : area.groups)
+            for (const auto& name : group.docks)
+                if (!findChild<QDockWidget*>(name))
+                    return false;
+    set_split_display(false);
+    storage_dock_->hide();
+    if (debug_workspace_)
+        debug_workspace_->hide_all();
+    for (const auto& area : recipe.areas)
+        for (const auto& group : area.groups)
+            for (const auto& name : group.docks) {
+                auto* dock = findChild<QDockWidget*>(name);
+                removeDockWidget(dock);
+                dock->setFloating(false);
+            }
+    QList<QDockWidget*> horizontal, vertical;
+    QList<int> widths, heights;
+    for (const auto& area : recipe.areas) {
+        const bool side =
+            area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
+        QDockWidget* previous = nullptr;
+        for (const auto& group : area.groups) {
+            auto* anchor = findChild<QDockWidget*>(group.docks.front());
+            addDockWidget(area.side, anchor);
+            if (previous)
+                splitDockWidget(previous, anchor, side ? Qt::Vertical : Qt::Horizontal);
+            previous = anchor;
+            for (qsizetype i = 1; i < group.docks.size(); ++i) {
+                auto* dock = findChild<QDockWidget*>(group.docks.at(i));
+                addDockWidget(area.side, dock);
+                tabifyDockWidget(anchor, dock);
+                dock->show();
+            }
+            anchor->show();
+            anchor->raise();
+        }
+    }
+    resize(recipe.window.boundedTo(available));
+    for (const auto& area : recipe.areas) {
+        const bool side =
+            area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
+        auto* anchor = findChild<QDockWidget*>(area.groups.front().docks.front());
+        const int extent =
+            area.reserve
+                ? std::clamp((side ? available.width() : available.height()) - area.reserve, 360,
+                             600)
+                : area.extent;
+        if (side) {
+            horizontal.append(anchor);
+            widths.append(extent);
+        } else {
+            vertical.append(anchor);
+            heights.append(extent);
+        }
+        if (area.groups.size() > 1) {
+            QList<QDockWidget*> anchors;
+            QList<int> extents;
+            for (const auto& group : area.groups) {
+                anchors.append(findChild<QDockWidget*>(group.docks.front()));
+                extents.append(group.extent ? group.extent : 300);
+            }
+            resizeDocks(anchors, extents, side ? Qt::Vertical : Qt::Horizontal);
+        }
+    }
+    if (!horizontal.empty())
+        resizeDocks(horizontal, widths, Qt::Horizontal);
+    if (!vertical.empty())
+        resizeDocks(vertical, heights, Qt::Vertical);
+    update_registers();
+    return true;
+}
+void CalculatorWindow::apply_builtin_layout(const char* filename) {
+    try {
+        const auto item = read_layout(QStringLiteral("data:built-in/layouts/") +
+                                      QString::fromLatin1(filename) + QStringLiteral(".e98layout"));
+        (void)apply_layout_recipe(item.recipes);
+    } catch (const std::exception&) {
+        QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
+    }
+}
+void CalculatorWindow::calculator_layout() {
+    apply_builtin_layout("01-calculator");
+}
+void CalculatorWindow::storage_layout() {
+    apply_builtin_layout("02-storage");
+}
+void CalculatorWindow::basic_layout() {
+    apply_builtin_layout("03-basic");
+}
+void CalculatorWindow::developer_layout() {
+    apply_builtin_layout("04-developer");
+}
 void CalculatorWindow::rebuild_layout_menu() {
     layout_menu_->clear();
-    const std::array callbacks{&CalculatorWindow::calculator_layout,
-                               &CalculatorWindow::storage_layout, &CalculatorWindow::basic_layout,
-                               &CalculatorWindow::developer_layout};
-    for (std::size_t i = 0; i < callbacks.size(); ++i)
-        caption(layout_menu_->addAction(QString{}, this,
-                                        [this, method = callbacks[i]] { (this->*method)(); }),
-                preset_names[i]);
+    const auto add = [&](const LayoutEntry& item, bool builtin) {
+        auto* action = layout_menu_->addAction(
+            builtin ? ui(item.name.toUtf8().constData()) : action_label(item.name), this,
+            [this, item] {
+                if (!(item.recipes.isEmpty() ? apply_saved_layout(item.state, item.geometry,
+                                                                  item.split, item.extra_views)
+                                             : apply_layout_recipe(item.recipes)))
+                    QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
+            });
+        if (builtin)
+            caption(action, item.name.toUtf8().constData());
+    };
+    for (const auto& item : builtin_layouts())
+        add(item, true);
     const auto saved = layouts();
     if (!saved.empty()) {
         layout_menu_->addSeparator();
         for (const auto& item : saved)
-            layout_menu_->addAction(action_label(item.name), this, [this, item] {
-                if (!apply_saved_layout(item.state, item.geometry, item.split, item.extra_views))
-                    QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
-            });
+            add(item, false);
     }
     layout_menu_->addSeparator();
     caption(layout_menu_->addAction(QString{}, this, [this] { manage_layouts(); }),
@@ -530,6 +691,8 @@ void CalculatorWindow::manage_layouts() {
     if (storage_dialog_active_ || import_future_)
         return;
     auto library = layouts();
+    const auto presets = builtin_layouts();
+    const int preset_count = int(presets.size());
     LayoutEntry current{{}, saveState(1),   saveGeometry(),
                         {}, split_display_, debug_workspace_->extra_layout_views(),
                         {}};
@@ -575,36 +738,47 @@ void CalculatorWindow::manage_layouts() {
     const auto index = [&] { return selected_id(*choices).toInt(); };
     const auto update_preview = [&] {
         const int selected = index();
-        const bool user = selected >= 4 && selected < 4 + int(library.size());
+        const bool user = selected >= preset_count && selected < preset_count + int(library.size());
+        const bool builtin = selected >= 0 && selected < preset_count;
         rename->setEnabled(user);
         remove->setEnabled(user);
         save->setEnabled(library.size() < 32);
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(!selected_id(*choices).isEmpty());
-        if (user) {
+        buttons->button(QDialogButtonBox::Ok)
+            ->setEnabled(!selected_id(*choices).isEmpty() && (user || builtin));
+        if (!user && !builtin) {
+            preview->clear();
+            return;
+        }
+        const auto& item =
+            user ? library[std::size_t(selected - preset_count)] : presets[std::size_t(selected)];
+        if (!item.recipes.isEmpty()) {
+            const auto recipes = parse_layout_recipe(item.recipes);
+            const auto size =
+                screen()->availableGeometry().size() - (frameGeometry().size() - this->size());
+            preview->setPixmap(recipe_preview(layout_variant(recipes, size), *this));
+        } else {
             QPixmap image;
-            if (!image.loadFromData(library[std::size_t(selected - 4)].preview, "PNG"))
+            if (!image.loadFromData(item.preview, "PNG"))
                 image = snapshot;
             preview->setPixmap(
                 image.scaled(480, 310, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        } else if (selected >= 0 && selected < 4) {
-            const auto size = screen()->availableGeometry().size();
-            preview->setPixmap(
-                preset_preview(selected, size.width() >= 1320, size.height() >= 620));
         }
     };
     const auto rebuild = [&](int selected) {
         const QSignalBlocker block(choices);
         choices->clear();
         heading(*choices, ui("Built-in"));
-        for (int i = 0; i < int(preset_names.size()); ++i) {
-            auto* item = entry(*choices, ui(preset_names[std::size_t(i)]), QString::number(i));
+        for (int i = 0; i < preset_count; ++i) {
+            auto* item = entry(*choices, ui(presets[std::size_t(i)].name.toUtf8().constData()),
+                               QString::number(i));
             if (i == selected)
                 choices->setCurrentItem(item);
         }
         heading(*choices, ui("User"));
         for (int i = 0; i < int(library.size()); ++i) {
-            auto* item = entry(*choices, library[std::size_t(i)].name, QString::number(i + 4));
-            if (i + 4 == selected)
+            auto* item =
+                entry(*choices, library[std::size_t(i)].name, QString::number(i + preset_count));
+            if (i + preset_count == selected)
                 choices->setCurrentItem(item);
         }
         update_preview();
@@ -636,21 +810,21 @@ void CalculatorWindow::manage_layouts() {
         current.resource = new_layout_reference();
         library.push_back(current);
         save_layouts(library);
-        rebuild(int(library.size()) + 3);
+        rebuild(int(library.size()) + preset_count - 1);
     });
     connect(rename, &QPushButton::clicked, &dialog, [&] {
-        const int i = index() - 4;
+        const int i = index() - preset_count;
         if (i < 0 || i >= int(library.size()))
             return;
         const auto name = ask_name(library[std::size_t(i)].name, i);
         if (!name.isEmpty()) {
             library[std::size_t(i)].name = name;
             save_layouts(library);
-            rebuild(i + 4);
+            rebuild(i + preset_count);
         }
     });
     connect(remove, &QPushButton::clicked, &dialog, [&] {
-        const int i = index() - 4;
+        const int i = index() - preset_count;
         if (i >= 0 && i < int(library.size())) {
             library.erase(library.begin() + i);
             save_layouts(library);
@@ -663,26 +837,13 @@ void CalculatorWindow::manage_layouts() {
     if (dialog.exec() != QDialog::Accepted)
         return;
     const int selected = index();
-    switch (selected) {
-    case 0:
-        calculator_layout();
-        break;
-    case 1:
-        storage_layout();
-        break;
-    case 2:
-        basic_layout();
-        break;
-    case 3:
-        developer_layout();
-        break;
-    default:
-        if (selected >= 4 && selected < 4 + int(library.size())) {
-            const auto& item = library[std::size_t(selected - 4)];
-            if (!apply_saved_layout(item.state, item.geometry, item.split, item.extra_views))
-                QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
-        }
-        break;
+    if (selected >= 0 && selected < preset_count + int(library.size())) {
+        const auto& item = selected < preset_count ? presets[std::size_t(selected)]
+                                                   : library[std::size_t(selected - preset_count)];
+        if (!(item.recipes.isEmpty()
+                  ? apply_saved_layout(item.state, item.geometry, item.split, item.extra_views)
+                  : apply_layout_recipe(item.recipes)))
+            QMessageBox::warning(this, ui("Layouts"), ui("Could not restore layout"));
     }
 }
 } // namespace emu98::desktop

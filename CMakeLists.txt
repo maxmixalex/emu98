@@ -47,6 +47,13 @@ if(EMU98_QT)
       execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_skin.py"
         "${skin_dir}" "${EMU98_SKIN_PACK_DIR}/${model}.e98skin" COMMAND_ERROR_IS_FATAL ANY)
     endforeach()
+    # v5 source definitions are text; the distributable is a self-contained STORE ZIP.
+    file(GLOB EMU98_VECTOR_SKIN_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/resources/skins/*.xml")
+    set(EMU98_VECTOR_SKIN_DIR "${CMAKE_CURRENT_BINARY_DIR}/vector-skins")
+    file(REMOVE_RECURSE "${EMU98_VECTOR_SKIN_DIR}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${EMU98_VECTOR_SKIN_SOURCES})
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"
+      "${PROJECT_SOURCE_DIR}/resources/skins" "${EMU98_VECTOR_SKIN_DIR}" --library COMMAND_ERROR_IS_FATAL ANY)
     configure_file(frontend/qt/skins.qrc "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" @ONLY)
     set(EMU98_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/frontend/qt/icons")
     foreach(size 16 32 64 128)
@@ -82,10 +89,12 @@ if(EMU98_QT)
     set_target_properties(emu98-qt PROPERTIES AUTORCC ON)
     target_link_libraries(emu98-qt PRIVATE emu98_core Qt6::Widgets)
     add_custom_target(emu98-data
-      COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:emu98-qt>/data")
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:emu98-qt>/data"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${EMU98_VECTOR_SKIN_DIR}" "$<TARGET_FILE_DIR:emu98-qt>/data/skins")
     add_dependencies(emu98-qt emu98-data)
     install(TARGETS emu98-qt RUNTIME DESTINATION .)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/data" DESTINATION .)
+    install(DIRECTORY "${EMU98_VECTOR_SKIN_DIR}/" DESTINATION data/skins)
     # MSVC /W4 catches shadowing; catch it in the other desktop builds too.
     if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
       target_compile_options(emu98-qt PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wshadow>)
@@ -153,7 +162,7 @@ if(BUILD_TESTING)
     set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     add_test(NAME qt-skin-packages COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/skin_packages.py" "$<TARGET_FILE:emu98-qt>"
-      "${EMU98_SKIN_PACK_DIR}/fx9860gii.e98skin")
+      "${EMU98_SKIN_PACK_DIR}/fx9860gii.e98skin" "${EMU98_VECTOR_SKIN_DIR}")
     set_tests_properties(qt-skin-packages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     add_test(NAME qt-version COMMAND emu98-qt --version)
     set_tests_properties(qt-version PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)

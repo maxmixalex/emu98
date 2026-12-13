@@ -1,22 +1,56 @@
 # Calculator skins (.e98skin)
 
-## Version 4 package
+## Version 5 vector packages
 
-The base GII packages are generated from `frontend/qt/skins/<model>/skin.xml`
-and `style.css`. Built-in model variants extend these definitions in C++
-(`skin.cpp` and `faceplate.cpp`). XML specifies the key rectangles, text and
-roles, not the complete drawing: case outlines, model-specific typography
-and vector marks are currently rendered in Qt code. External version 4
-image packages can instead supply their own fully composed PNG artwork.
-The current format does not expose arbitrary text runs or vector paths. An `.e98skin` is a ZIP32 archive using **STORE** (uncompressed)
+All 35 shipped appearances are generated from independent XML definitions in
+`resources/skins/`. The build packs these into `data/skins/*.e98skin` beside
+Emu98; Manage skins discovers them using the same loader as user resources.
+Copy a source XML, change its name, and pack it:
+
+```sh
+python tools/pack_skin.py resources/skins/9750-sh4.xml my-skin.e98skin
+```
+
+Install through Manage skins or place the package in the user's `data/skins/`.
+The source of a resource determines its built-in/user classification; it does
+not grant special rendering privileges. The shared named-key interface is used
+for every v5 package. Previous built-in paths and saved skin selections remain
+compatible through aliases to the distributed files.
+
+The `skin` root has `version="5"`, `renderer="vector"`, `name`, `profile`,
+`model`, `generation`, `menu-model`, `finish`, `housing`, `display-marking`,
+`bottom-marking`, `exam`, `exam-top`, `width`, `height`, and `keypad-top`.
+Use one of the common housing primitives: `gii` (320×656), `classic`
+(326×656), `compact` (320×662), or `slim` (400×504). These primitives retain
+shared Qt moulding, glass and typography drawing. Arbitrary vector layers,
+text runs and completely independent housing geometry are not yet supported.
+The compact fascia may override `face-path`; the Slim direction keys define
+`cap-path` used for both painting and nonrectangular pointer hit testing.
+Paths use a space-separated absolute-coordinate contour: `M x y`, `L x y`,
+`Q cx cy x y`, `C c1x c1y c2x c2y x y`, and `Z`. The contour must close and
+fit the corresponding canvas or key rectangle. The Slim replay well retains
+its shared geometry.
+
+The root contains `lcd` (position, size, on/off/frame colors), `replay`
+(bounds), `colors` (shell, edge, panel, replay, legends and optional hood/case
+ink), and `group` elements holding all 50 keys. Each key specifies its resolved
+rectangle, role, printed labels, legends, fill and ink. There are no
+model-dependent palette or legend tables in the loader. See the distributed
+XMLs for complete examples. The package contains only `skin.xml`.
+
+## Version 4 package (compatibility)
+
+The legacy GII packages are generated from `frontend/qt/skins/<model>/skin.xml`
+and `style.css` for compatibility tests and authoring examples. External
+version 4 image packages can supply fully composed PNG artwork. An `.e98skin` is a ZIP32 archive using **STORE** (uncompressed)
 entries. Use the standard-library packer to create a deterministic package:
 
 ```sh
 python tools/pack_skin.py frontend/qt/skins/fx9860gii my-gii.e98skin
 ```
 
-The packer refuses an existing output path. Open it via View > Skin > Open skin.
-Building the Qt frontend requires Python 3.11 or newer to create the embedded
+The packer refuses an existing output path. Import it via View > Skin > Manage skins.
+Building the Qt frontend requires Python 3.11 or newer to create the distributed
 packages; Python is not required to run the distributed GUI.
 Legacy JSON versions 1–3 remain readable, but the two grid defaults have been removed.
 
@@ -82,7 +116,7 @@ its own label font.
 The 35 menu entries are appearances, not 35 independently implemented hardware
 profiles. View > Skin groups them by SH3 and SH4A, then by physical model;
 colour/finish variants are nested under their model (e.g. SH4A > fx-9750GII >
-Pink). All previous paths and per-ROM settings remain compatible. A firmware
+Pink). All previous built-in paths and per-ROM settings remain compatible. A firmware
 family cannot identify a physical case colour, so use manual selection when needed. All retain the common 50-key GII input map and unchanged guest LCD.
 They share a renderer only where the physical case family is shared:
 

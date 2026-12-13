@@ -11,8 +11,8 @@ firmware, with compatibility limited to the tested configurations.
   scalar, complex, list and matrix inspection/editing in Qt, CLI and Agent.
 - 35 built-in appearances, generation/model/finish selection, seven UI languages,
   LCD palettes, simulated backlight and Windows GUI subsystem.
-  Migrate personalization resources to external files and a declarative skin
-  format while retaining v4 loading compatibility.
+  Distributed personalization resources, v5 resolved vector skins and
+  declarative workspace presets, retaining v4 loading compatibility.
 - Native SH3 GII FAT16/DMA regression and SH4A compatibility-NOR SDHC tests up to
   32 GiB, including high-LBA native allocation and readback.
 - Graph E native examination entry/exit, data restoration and LED observation
@@ -39,7 +39,9 @@ is never written; export virtual flash to a separate path. Save states may
 contain private guest data.
 
 Do not treat these limitations as completed release gates. GIII and OS 03.xx
-remain deferred to 0.3. The declarative e98skin v5 and external built-in resource
-migration are now 0.2.1 tasks, not completed release gates. The resource library
-and `.e98data` backup foundation do not yet replace the compiled skin renderer
-and built-in layout definitions.
+remain deferred to 0.3. Built-in LCD schemes, all 35 skin definitions and all
+four workspace recipes are external resources. The v5 skin renderer still
+uses shared housing and typography primitives, not a general-purpose vector
+scene engine; arbitrary artwork and text layers remain unimplemented. The
+resource migration and cross-platform qualification are not a release by
+themselves.

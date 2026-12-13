@@ -22,6 +22,7 @@ class QDragEnterEvent;
 class QDropEvent;
 class QKeyEvent;
 class QLabel;
+class QJsonArray;
 class QLineEdit;
 class QListWidget;
 class QMenu;
@@ -131,6 +132,8 @@ class CalculatorWindow final : public QMainWindow {
     void preferences();
     void manage_layouts();
     void rebuild_layout_menu();
+    void apply_builtin_layout(const char* filename);
+    bool apply_layout_recipe(const QJsonArray& variants);
     bool apply_saved_layout(const QByteArray& state, const QByteArray& geometry, bool split,
                             const QVariantList& extra_views);
     QMenu* layout_menu_ = nullptr;

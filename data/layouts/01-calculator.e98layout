@@ -1,0 +1,16 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Calculator only",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        420,
+        760
+      ],
+      "areas": []
+    }
+  ]
+}

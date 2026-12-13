@@ -1,4 +1,4 @@
-"""Pack an Emu98 v4 skin directory into a deterministic ZIP32/STORE archive."""
+"""Pack an Emu98 v4 directory or a resolved v5 XML definition into ZIP32/STORE."""
 
 import argparse
 import re
@@ -9,6 +9,17 @@ LIMIT = 8 * 1024 * 1024
 
 
 def pack(source: Path, output: Path) -> None:
+    if source.is_file():
+        if source.is_symlink():
+            raise ValueError("Symlinked skin definition")
+        data = source.read_bytes()
+        if not data or len(data) > 64 * 1024:
+            raise ValueError("Invalid v5 skin XML size")
+        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
+            info = zipfile.ZipInfo("skin.xml", date_time=(1980, 1, 1, 0, 0, 0))
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data)
+        return
     paths = [source / "skin.xml", source / "style.css"]
     assets = source / "assets"
     if assets.exists():
@@ -48,8 +59,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--library", action="store_true", help="Pack all XMLs in a source folder")
     args = parser.parse_args()
-    pack(args.source, args.output)
+    if args.library:
+        args.output.mkdir(parents=True, exist_ok=True)
+        for definition in sorted(args.source.glob("*.xml")):
+            pack(definition, args.output / (definition.stem + ".e98skin"))
+    else:
+        pack(args.source, args.output)
 
 
 if __name__ == "__main__":

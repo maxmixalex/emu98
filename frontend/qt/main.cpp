@@ -2,6 +2,7 @@
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
 #include "resource_library.hpp"
+#include "layout_recipe.hpp"
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
@@ -138,7 +139,11 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 35, "Complete built-in appearance catalog");
+    require(builtin_skins().size() == 35 &&
+                resource_files(QStringLiteral("skins"), true).size() == 35,
+            "Complete external built-in appearance catalog");
+    for (const auto& reference : resource_files(QStringLiteral("skins"), true))
+        require(load_skin(reference).shared_keymap, "Every shipped skin is a v5 file");
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
         for (const auto& group : skin.groups)
             for (const auto& key : group.keys)
@@ -721,6 +726,32 @@ void preference_test() {
                     lcd->geometry().bottom() < keypad->geometry().top(),
                 "Fresh split resets stale right-hand placement");
         custom_layout.set_split_display(false);
+        custom_layout.calculator_layout();
+        require(resource_files(QStringLiteral("layouts"), true).size() == 4,
+                "All four built-in layouts are distributed resources");
+        // Exercise a user-authored recipe through the same menu/action path.
+        const auto recipe_file = QStringLiteral("data:user/layouts/test-recipe.e98layout");
+        const auto recipe = QByteArray(R"({"format":"e98layout","version":2,
+            "name":"External recipe","variants":[{"min_width":0,"min_height":0,
+            "window":[900,700],"areas":[{"side":"right","size":360,
+            "groups":[{"docks":["memory-dock"],"size":0}]}]}]})");
+        write_resource(recipe_file, recipe);
+        auto* layout_menu = custom_layout.findChild<QMenu*>(QStringLiteral("layout-menu"));
+        require(layout_menu && QMetaObject::invokeMethod(layout_menu, "aboutToShow"),
+                "Discover user layout recipes");
+        QAction* recipe_action = nullptr;
+        for (auto* action : layout_menu->actions())
+            if (action->text() == QStringLiteral("External recipe"))
+                recipe_action = action;
+        require(recipe_action, "User-authored layout appears in menu");
+        recipe_action->trigger();
+        QApplication::processEvents();
+        auto* memory_panel = custom_layout.findChild<QDockWidget*>(QStringLiteral("memory-dock"));
+        require(memory_panel && !memory_panel->isHidden() &&
+                    custom_layout.dockWidgetArea(memory_panel) == Qt::RightDockWidgetArea,
+                "User recipe applies its declared dock placement");
+        require(QFile::remove(resource_path(recipe_file)), "Remove temporary layout recipe");
+        require(QMetaObject::invokeMethod(layout_menu, "aboutToShow"), "Refresh layout menu");
         custom_layout.calculator_layout();
         bool skin_ok = false;
         QTimer::singleShot(0, [&] {

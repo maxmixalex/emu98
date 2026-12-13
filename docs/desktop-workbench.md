@@ -132,10 +132,10 @@ The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
 same category names and formats: `lcds/*.e98lcd`, `skins/*.e98skin`, and
 `layouts/*.e98layout`. Resource references identify their origin and filename,
-not an installation-specific absolute path. Built-in LCD schemes now ship as
-files; saved layouts and imported skins are individual user resources. The
-remaining built-in skin and layout definitions are still compiled into this
-checkpoint and must be migrated before the resource refactor is complete.
+not an installation-specific absolute path. All shipped LCD schemes, 35 skins and four workspace presets now load from
+files. Saved layouts and imported skins are individual user resources. The
+v5 skin format uses shared vector housing primitives; arbitrary vector
+artwork remains a future extension.
 
 Native QSettings remains the preferences/history store. On Linux, the personal
 `data/` tree is beside the native configuration file; on Windows and macOS it
@@ -156,6 +156,23 @@ restarting. A recovery archive and the previous data directory are retained.
 Symlinks, unsafe paths and oversized files cause export/import to fail rather
 than silently omitting data. Current bounds are 512 files, 8 MiB per file and
 64 MiB total resource bytes. This is a replacement restore, not a merge.
+
+### Declarative workspace presets
+
+The four shipped `data/layouts/*.e98layout` files use version 2, with a `name`
+and a `variants` array. Each variant declares minimum usable screen width and
+height (`min_width`, `min_height`), a preferred `window` size, and an `areas`
+array. The first variant must have minimum size 0×0. The last matching variant
+is selected. Each area has `side` (left/right/top/bottom), `size`, optional
+`reserve`, and ordered `groups`. A group contains `docks` (stable dock object
+names) and `size`; multiple groups split the area, and multiple docks in one
+group are tabs. The first dock is selected. `reserve` allows a compact preset
+to leave room for the calculator. See `04-developer.e98layout` for an example.
+
+Users may copy a version 2 preset to their own `data/layouts/` folder and
+change its name, grouping and sizing. The same menu, preview and apply path
+loads both origins. Version 1 layout files captured by Manage layouts still
+restore their original Qt dock state, geometry and extra memory views.
 
 ### Interface language
 

@@ -1,0 +1,29 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Storage workspace",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        900,
+        760
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 460,
+          "groups": [
+            {
+              "docks": [
+                "storage-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -350,9 +350,8 @@ void CalculatorWindow::select_skin(const QString& path) {
     const auto profile = observed.profile.id;
     // Bundled appearances use the shared logical key names. The machine,
     // not the faceplate, maps them to its physical matrix (including Slim).
-    const bool builtin = path.startsWith(QStringLiteral(":/emu98/skins/")) ||
-                         path.startsWith(QStringLiteral("builtin:variant/"));
-    if (!builtin && skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
+    if (!skin.shared_keymap &&
+        skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
         throw Fault(ui("Skin does not match the machine profile").toStdString());
     // Resolve and validate before disturbing the existing keypad or inputs.
     release_inputs();
@@ -1303,93 +1302,6 @@ void CalculatorWindow::build_docks() {
         if (visible)
             update_registers();
     });
-}
-
-void CalculatorWindow::calculator_layout() {
-    if (storage_dialog_active_ || import_future_)
-        return;
-    set_split_display(false);
-    storage_dock_->hide();
-    if (debug_workspace_)
-        debug_workspace_->hide_all();
-    resize(420, 760);
-}
-
-void CalculatorWindow::storage_layout() {
-    if (storage_dialog_active_ || import_future_)
-        return;
-    calculator_layout();
-    storage_dock_->setFloating(false);
-    addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
-    storage_dock_->show();
-    storage_dock_->raise();
-    resize(900, 760);
-    resizeDocks({storage_dock_}, {460}, Qt::Horizontal);
-}
-
-void CalculatorWindow::basic_layout() {
-    if (storage_dialog_active_ || import_future_)
-        return;
-    calculator_layout();
-    auto* basic = findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
-    auto* variables = findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
-    for (auto* dock : {basic, variables}) {
-        removeDockWidget(dock);
-        dock->setFloating(false);
-        addDockWidget(Qt::RightDockWidgetArea, dock);
-        dock->show();
-    }
-    splitDockWidget(basic, variables, Qt::Vertical);
-    resize(1160, 850);
-    resizeDocks({basic}, {700}, Qt::Horizontal);
-    resizeDocks({basic, variables}, {420, 330}, Qt::Vertical);
-}
-
-void CalculatorWindow::developer_layout() {
-    if (storage_dialog_active_ || import_future_)
-        return;
-    calculator_layout();
-    const QSize available =
-        screen()->availableGeometry().size() - (frameGeometry().size() - size());
-    const bool wide = available.width() >= 1320;
-    const bool tall = available.height() >= 620;
-    // A focused debugger, not a dump of every diagnostic panel. Keep code
-    // above data, and expose specialist tools through Debug > Debug windows.
-    for (auto* dock :
-         {disassembly_dock_, registers_dock_, memory_dock_, breakpoints_dock_, watchpoints_dock_}) {
-        removeDockWidget(dock);
-        dock->setFloating(false);
-    }
-    addDockWidget(Qt::RightDockWidgetArea, disassembly_dock_);
-    addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
-    if (tall)
-        splitDockWidget(disassembly_dock_, registers_dock_, Qt::Vertical);
-    else
-        tabifyDockWidget(disassembly_dock_, registers_dock_);
-    for (auto* dock : {memory_dock_, breakpoints_dock_, watchpoints_dock_}) {
-        addDockWidget(Qt::RightDockWidgetArea, dock);
-        tabifyDockWidget(registers_dock_, dock);
-        dock->show();
-    }
-    registers_dock_->show();
-    disassembly_dock_->show();
-    if (wide) {
-        removeDockWidget(storage_dock_);
-        storage_dock_->setFloating(false);
-        addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
-        storage_dock_->show();
-    }
-    registers_dock_->raise();
-    disassembly_dock_->raise();
-    resize(QSize(wide ? 1440 : 1020, 860).boundedTo(available));
-    if (wide)
-        resizeDocks({storage_dock_, disassembly_dock_}, {380, 520}, Qt::Horizontal);
-    else
-        resizeDocks({disassembly_dock_}, {std::clamp(available.width() - 400, 360, 600)},
-                    Qt::Horizontal);
-    if (tall)
-        resizeDocks({disassembly_dock_, registers_dock_}, {330, 300}, Qt::Vertical);
-    update_registers();
 }
 
 void CalculatorWindow::update_actions() {

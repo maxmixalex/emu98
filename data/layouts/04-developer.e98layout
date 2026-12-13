@@ -1,0 +1,147 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Developer workspace",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1020,
+        860
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 520,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock",
+                "registers-dock",
+                "memory-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
+              ],
+              "size": 0
+            }
+          ],
+          "reserve": 400
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 620,
+      "window": [
+        1020,
+        860
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 520,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock"
+              ],
+              "size": 330
+            },
+            {
+              "docks": [
+                "registers-dock",
+                "memory-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
+              ],
+              "size": 300
+            }
+          ],
+          "reserve": 400
+        }
+      ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 0,
+      "window": [
+        1440,
+        860
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "storage-dock"
+              ],
+              "size": 0
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 520,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock",
+                "registers-dock",
+                "memory-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 620,
+      "window": [
+        1440,
+        860
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "storage-dock"
+              ],
+              "size": 0
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 520,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock"
+              ],
+              "size": 330
+            },
+            {
+              "docks": [
+                "registers-dock",
+                "memory-dock",
+                "breakpoints-dock",
+                "watchpoints-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
