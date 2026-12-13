@@ -290,6 +290,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     library->addWidget(choices, 1);
     auto* operations = new QHBoxLayout;
     auto* create = new QPushButton(ui("New…"), &dialog);
+    create->setObjectName(QStringLiteral("lcd-palette-create"));
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
     auto* remove = new QPushButton(ui("Delete"), &dialog);
     operations->addWidget(create);
@@ -514,7 +515,11 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         if (palette.foreground == palette.backlight)
             palette.backlight = palette.background;
         try {
-            palette.resource = palette_file(palette);
+            palette.resource = choose_resource_save_path(&dialog, QStringLiteral("lcds"), name,
+                                                         ui("Save color scheme…"),
+                                                         ui("Emu98 LCD schemes (*.e98lcd)"));
+            if (palette.resource.isEmpty())
+                return;
             write_resource(palette.resource, palette_bytes({palette}));
             staged.custom.push_back(palette);
             (void)staged.select(palette.id);

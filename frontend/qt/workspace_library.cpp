@@ -22,6 +22,8 @@
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QScreen>
+#include <QScopeGuard>
+#include <QWindow>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -174,7 +176,7 @@ QString save_skin_resource(const QByteArray& bytes) {
     return reference;
 }
 QString user_skin_name(const QString& path) {
-    const auto filename = QFileInfo(resource_path(path)).completeBaseName();
+    auto filename = QFileInfo(resource_path(path)).completeBaseName();
     if (filename.size() == 64 && std::all_of(filename.begin(), filename.end(), [](QChar c) {
             return QStringLiteral("0123456789abcdef").contains(c);
         }))
@@ -471,7 +473,7 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
     center->set_source(calculator);
     preview.setCentralWidget(center);
     QMap<QString, QDockWidget*> docks;
-    const auto make_dock = [&](const QString& name, QString title = {}) {
+    const auto make_dock = [&](const QString& name, const QString& title = {}) {
         if (docks.contains(name))
             return docks.value(name);
         auto* original = window.findChild<QDockWidget*>(name);
@@ -811,6 +813,9 @@ bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteAr
                                           bool split, const QVariantList& extra_views) {
     if (storage_dialog_active_ || import_future_)
         return false;
+    const bool updates = updatesEnabled();
+    const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
+    setUpdatesEnabled(false);
     const auto previous_state = saveState(1);
     const auto previous_geometry = saveGeometry();
     const auto previous_mode = windowState();
@@ -855,7 +860,10 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
             for (const auto& name : group.docks)
                 if (!findChild<QDockWidget*>(name))
                     return false;
-    set_split_display(false);
+    const bool updates = updatesEnabled();
+    const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
+    setUpdatesEnabled(false);
+    set_split_display(false, true);
     storage_dock_->hide();
     if (debug_workspace_)
         debug_workspace_->hide_all();
@@ -929,17 +937,17 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     for (const auto& area : recipe.areas)
         for (const auto& group : area.groups)
             findChild<QDockWidget*>(group.docks.front())->raise();
-    // Layout changes can alter native size constraints and Windows may leave
-    // the old maximize/fullscreen bounds after a dock tree is rebuilt.
+    // Never leave and re-enter fullscreen/maximized state just to resize the
+    // native window: doing so briefly exposes the normal window and taskbar.
     if (mode.testFlag(Qt::WindowFullScreen) || mode.testFlag(Qt::WindowMaximized)) {
         if (layout())
             layout()->activate();
         const QRect bounds = mode.testFlag(Qt::WindowFullScreen) ? screen()->geometry()
                                                                  : screen()->availableGeometry();
-        if (!bounds.contains(frameGeometry())) {
-            setWindowState(Qt::WindowNoState);
-            setWindowState(mode);
-        }
+        if (auto* native = windowHandle();
+            native && (mode.testFlag(Qt::WindowFullScreen) ? native->geometry() != bounds
+                                                           : !bounds.contains(native->geometry())))
+            native->setGeometry(bounds);
     }
     update_registers();
     return true;
@@ -1020,7 +1028,7 @@ void CalculatorWindow::manage_layouts() {
     choices->setObjectName(QStringLiteral("layout-manager-list"));
     choices->setMinimumWidth(210);
     left->addWidget(choices, 1);
-    auto* save = new QPushButton(ui("Save"), &dialog);
+    auto* save = new QPushButton(ui("Save current layout…"), &dialog);
     save->setObjectName(QStringLiteral("layout-manager-save"));
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
     auto* remove = new QPushButton(ui("Delete"), &dialog);
@@ -1052,12 +1060,14 @@ void CalculatorWindow::manage_layouts() {
     components->setRootIsDecorated(false);
     components->setAlternatingRowColors(true);
     components->setWordWrap(true);
-    components->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    components->header()->setSectionResizeMode(0, QHeaderView::Interactive);
     components->header()->setSectionResizeMode(1, QHeaderView::Interactive);
     components->header()->setSectionResizeMode(2, QHeaderView::Stretch);
-    components->setColumnWidth(1, 160);
-    components->setMinimumHeight(92);
-    components->setMaximumHeight(200);
+    components->setColumnWidth(0, 170);
+    components->setColumnWidth(1, 120);
+    components->setFixedHeight(160);
+    components->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    components->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     detail->addWidget(components);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
@@ -1089,10 +1099,6 @@ void CalculatorWindow::manage_layouts() {
             auto* entry_item = new QTreeWidgetItem(components, row);
             entry_item->setToolTip(2, row.value(2));
         }
-        int table_height = components->header()->sizeHint().height() + 6;
-        for (int i = 0; i < components->topLevelItemCount(); ++i)
-            table_height += components->sizeHintForRow(i);
-        components->setMaximumHeight(std::clamp(table_height, 92, 200));
     };
     const auto rebuild = [&](int selected) {
         const QSignalBlocker block(choices);
@@ -1136,9 +1142,14 @@ void CalculatorWindow::manage_layouts() {
         const auto name = ask_name({}, -1);
         if (name.isEmpty() || library.size() >= 32)
             return;
-        current.name = name;
-        current.resource = new_layout_reference();
         try {
+            const auto reference = choose_resource_save_path(&dialog, QStringLiteral("layouts"),
+                                                             name, ui("Save current layout…"),
+                                                             ui("Emu98 layouts (*.e98layout)"));
+            if (reference.isEmpty())
+                return;
+            current.name = name;
+            current.resource = reference;
             write_resource(current.resource, layout_bytes(current));
             library.push_back(current);
             rebuild(int(library.size()) + preset_count - 1);

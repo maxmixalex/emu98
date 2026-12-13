@@ -39,6 +39,8 @@
 #include <QLocale>
 #include <QVariant>
 #include <QTreeWidget>
+#include <QHeaderView>
+#include <QWindow>
 #include <QTableWidget>
 #include <QTableView>
 #include <QTabWidget>
@@ -145,6 +147,9 @@ void skin_test(CalculatorWindow& window) {
     require(builtin_skins().size() == 36 &&
                 resource_files(QStringLiteral("skins"), true).size() == 36,
             "Complete external built-in appearance catalog");
+    require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
+                QStringLiteral("fx-9860GIIs"),
+            "Single GIIs model name has no hardware suffix");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
         require(loaded.shared_keymap && !loaded.svg.isEmpty(),
@@ -779,6 +784,60 @@ void preference_test() {
     });
     require(!manage_display_palettes(nullptr, restored, preview_frame) && live_ok,
             "Color picker updates LCD immediately and restores on cancel");
+    const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    // Verify the two-step creation and the normalized suggested filename.
+    for (bool confirm : {false, true}) {
+        bool picker_ok = false;
+        QObject create_scope;
+        QTimer::singleShot(0, &create_scope, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* create = dialog->findChild<QPushButton*>(QStringLiteral("lcd-palette-create"));
+            QTimer picker_timer;
+            QElapsedTimer deadline;
+            deadline.start();
+            QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
+                auto* active = QApplication::activeModalWidget();
+                if (auto* input = qobject_cast<QInputDialog*>(active)) {
+                    input->setTextValue(QStringLiteral("新 Test Palette!"));
+                    input->accept();
+                } else if (auto* picker = qobject_cast<QFileDialog*>(active)) {
+                    const QFileInfo selected(picker->selectedFiles().value(0));
+                    picker_ok =
+                        selected.fileName() == QStringLiteral("新-test-palette.e98lcd") &&
+                        selected.absolutePath() == resource_directory(QStringLiteral("lcds"));
+                    if (confirm && picker_ok)
+                        static_cast<QDialog*>(picker)->accept();
+                    else
+                        picker->reject();
+                } else if (active != dialog && deadline.elapsed() > 4000) {
+                    if (auto* other = qobject_cast<QDialog*>(active))
+                        other->reject();
+                }
+            });
+            if (create) {
+                picker_timer.start(10);
+                create->click();
+                picker_timer.stop();
+            }
+            dialog->reject();
+        });
+        require(!manage_display_palettes(nullptr, restored, preview_frame) && picker_ok,
+                "New LCD palette requests a normalized save filename");
+        const auto saved = QStringLiteral("data:user/lcds/新-test-palette.e98lcd");
+        require(QFileInfo::exists(resource_path(saved)) == confirm,
+                "Cancelling a resource save creates no file");
+        if (confirm) {
+            const auto object = QJsonDocument::fromJson(read_resource(saved, 64 * 1024)).object();
+            require(object.value(QStringLiteral("name")).toString() ==
+                        QStringLiteral("新 Test Palette!"),
+                    "Save one named LCD scheme in the selected file");
+            require(QFile::remove(resource_path(saved)), "Remove temporary test LCD scheme");
+        }
+    }
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialogs);
     restored.custom.push_back(custom);
     save_display_preferences(restored, true);
     require(load_display_preferences().custom.size() == 1, "Reject duplicate palette IDs");
@@ -956,17 +1015,43 @@ void preference_test() {
             auto* components =
                 dialog->findChild<QTreeWidget*>(QStringLiteral("layout-manager-components"));
             if (save && list && preview && components) {
-                QTimer::singleShot(0, dialog, [] {
-                    if (auto* input =
-                            qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                bool picker_ok = false;
+                const bool native_dialog = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+                QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+                QTimer picker_timer;
+                QElapsedTimer deadline;
+                deadline.start();
+                QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
+                    auto* active = QApplication::activeModalWidget();
+                    if (auto* input = qobject_cast<QInputDialog*>(active)) {
                         input->setTextValue(QStringLiteral("My workspace"));
                         input->accept();
+                    } else if (auto* picker = qobject_cast<QFileDialog*>(active)) {
+                        const QFileInfo selected(picker->selectedFiles().value(0));
+                        picker_ok =
+                            selected.fileName() == QStringLiteral("my-workspace.e98layout") &&
+                            selected.absolutePath() ==
+                                resource_directory(QStringLiteral("layouts"));
+                        if (picker_ok)
+                            static_cast<QDialog*>(picker)->accept();
+                        else
+                            picker->reject();
+                    } else if (active != dialog && deadline.elapsed() > 4000) {
+                        if (auto* other = qobject_cast<QDialog*>(active))
+                            other->reject();
                     }
                 });
+                picker_timer.start(10);
                 save->click();
-                layout_ok = list->currentItem() &&
-                            list->currentItem()->text() == QStringLiteral("My workspace") &&
-                            !preview->pixmap().isNull() && components->topLevelItemCount() >= 2;
+                picker_timer.stop();
+                QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native_dialog);
+                layout_ok =
+                    picker_ok && components->minimumHeight() == components->maximumHeight() &&
+                    components->header()->sectionResizeMode(0) == QHeaderView::Interactive &&
+                    components->header()->sectionResizeMode(1) == QHeaderView::Interactive &&
+                    list->currentItem() &&
+                    list->currentItem()->text() == QStringLiteral("My workspace") &&
+                    !preview->pixmap().isNull() && components->topLevelItemCount() >= 2;
                 const auto initial = preview->pixmap().size();
                 dialog->resize(dialog->width() + 180, dialog->height() + 180);
                 QApplication::processEvents();
@@ -2179,11 +2264,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     editable_window.findChild<QDialog*>(QStringLiteral("sd-operation-progress"));
                 require(progress && progress->isVisible() &&
                             progress->windowModality() == Qt::WindowModal &&
-                            progress->findChild<QProgressBar*>(),
-                        "SD edit shows modal progress");
+                            progress->findChild<QProgressBar*>() &&
+                            !progress->findChild<QDialogButtonBox*>() &&
+                            progress->windowFlags().testFlag(Qt::WindowCloseButtonHint),
+                        "SD edit shows close-to-cancel modal progress");
                 wait_edit();
             };
-            run_dialog_action([&] { edit_import->click(); });
+            edit_tree->clearSelection();
+            auto* direct_sd_import =
+                editable_window.findChild<QAction*>(QStringLiteral("sd-import-files"));
+            require(direct_sd_import && direct_sd_import->isEnabled(), "Direct SD import action");
+            run_dialog_action([&] { direct_sd_import->trigger(); });
             sd_root = root_sd();
             require(sd_root && sd_root->childCount() == 1 &&
                         sd_root->child(0)->text(0) == QStringLiteral("EDIT.TXT"),
@@ -2686,6 +2777,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         developer_ready.exec();
         require(read->isEnabled(), "Developer workspace storage refresh finished");
         if (work_area.width() >= 1320) {
+            const int joined_width = scroll->viewport()->width();
             window.set_split_display(true);
             app.processEvents();
             auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
@@ -2698,16 +2790,23 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         lcd->geometry().left() == keypad->geometry().left(),
                     "Wide split developer workspace: storage, calculator, debugger columns");
             window.set_split_display(false);
-            window.developer_layout();
             app.processEvents();
+            require(scroll->viewport()->width() >= joined_width - 32,
+                    "Joining split calculator restores the center column width");
         }
         window.showFullScreen();
         app.processEvents();
         const auto fullscreen_size = window.size();
+        QObject state_scope;
+        bool left_fullscreen = false;
+        QObject::connect(window.windowHandle(), &QWindow::windowStateChanged, &state_scope,
+                         [&](Qt::WindowState state) {
+                             left_fullscreen = left_fullscreen || state != Qt::WindowFullScreen;
+                         });
         window.calculator_layout();
         app.processEvents();
-        require(window.isFullScreen() && window.size() == fullscreen_size,
-                "Layout changes preserve fullscreen geometry");
+        require(window.isFullScreen() && window.size() == fullscreen_size && !left_fullscreen,
+                "Layout changes preserve fullscreen geometry without leaving fullscreen");
         window.showNormal();
         window.showMaximized();
         {

@@ -587,7 +587,7 @@
   "Clone running calculator": "克隆当前计算器状态",
   "Cold boot a new window with a copy of the current virtual flash.": "复制当前虚拟闪存，在新窗口冷启动。",
   "Could not restore layout": "无法恢复布局",
-  "Emu98 LCD schemes (*.e98lcd)": "Emu98 液晶配色方案包 (*.e98lcd)",
+  "Emu98 LCD schemes (*.e98lcd)": "Emu98 液晶配色方案 (*.e98lcd)",
   "Export all…": "全部导出…",
   "Foreground must differ from both background and backlight.": "前景色必须与背景色和背光色不同。",
   "Invalid LCD scheme bundle": "无效的液晶配色方案包",
@@ -682,5 +682,7 @@
   "Inspect hardware and interrupt state.": "查看硬件和中断状态。",
   "Run automated calculator tests.": "运行计算器自动化测试。",
   "Inspect or visualize an additional memory range.": "查看或可视化额外内存范围。",
-  "Calculator screen and keypad.": "计算器屏幕与键盘。"
+  "Calculator screen and keypad.": "计算器屏幕与键盘。",
+  "Save color scheme…": "保存配色方案…",
+  "Import files to SD card…": "导入文件至 SD 卡…"
 }

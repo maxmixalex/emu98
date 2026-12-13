@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="svg" name="fx-9860GIIs 'SH4'" profile="gii-sh4a-experimental" model="fx-9860GIIs" generation="SH4A" menu-model="fx-9860GIIs" finish="" housing="gii" display-marking="USB POWER GRAPHIC 2" bottom-marking="" exam="false" exam-top="false" width="320" height="656" keypad-top="230">
+<skin version="5" renderer="svg" name="fx-9860GIIs" profile="gii-sh4a-experimental" model="fx-9860GIIs" generation="SH4A" menu-model="fx-9860GIIs" finish="" housing="gii" display-marking="USB POWER GRAPHIC 2" bottom-marking="" exam="false" exam-top="false" width="320" height="656" keypad-top="230">
     <lcd x="32" y="80" w="256" h="128" on="#161e16" off="#d3dcc4" frame="#141619"/>
     <replay x="202" y="297" w="74" h="74"/>
     <colors shell="#c8c7c5" edge="#77787a" panel="#292b30" panel-ink="#e0dfdd" replay="#bfc0c4" shift-ink="#d5b16a" alpha-ink="#ce7e6f" lower-shift-ink="#746341" lower-alpha-ink="#a3504a" side-rail="#45474a"/>

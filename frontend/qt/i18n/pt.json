@@ -682,5 +682,7 @@
   "Inspect hardware and interrupt state.": "Inspecionar hardware e interrupções.",
   "Run automated calculator tests.": "Executar testes automatizados.",
   "Inspect or visualize an additional memory range.": "Inspecionar ou visualizar outra região de memória.",
-  "Calculator screen and keypad.": "Tela e teclado da calculadora."
+  "Calculator screen and keypad.": "Tela e teclado da calculadora.",
+  "Save color scheme…": "Guardar esquema de cores…",
+  "Import files to SD card…": "Importar ficheiros para o cartão SD…"
 }

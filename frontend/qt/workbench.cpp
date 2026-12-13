@@ -54,6 +54,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QScreen>
 #include <QSettings>
 #include <QScopedValueRollback>
@@ -470,7 +471,22 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
     const QScopedValueRollback guard(changing_split_, true);
     release_inputs();
     const bool fresh = enabled && !split_display_ && !preserve_placement;
+    const bool joining = !enabled && split_display_ && !preserve_placement;
+    if (joining && joined_calculator_width_ == 0)
+        joined_calculator_width_ = calculator_scroll_->width();
+    if (preserve_placement && enabled != split_display_) {
+        joined_dock_widths_.clear();
+        joined_calculator_width_ = 0;
+    }
     if (fresh) {
+        joined_dock_widths_.clear();
+        joined_calculator_width_ = pages_->width();
+        for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+            const auto area = dockWidgetArea(dock);
+            if (!dock->isHidden() && !dock->isFloating() &&
+                (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea))
+                joined_dock_widths_[dock->objectName()] = dock->width();
+        }
         // Starting a new split must not inherit a debugger tab group or a
         // hidden dock's stale placement. Explicit saved split layouts can
         // still restore independent user positioning.
@@ -512,11 +528,63 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         dockWidgetArea(storage_dock_) == Qt::LeftDockWidgetArea)
         resizeDocks({storage_dock_, lcd_dock_}, {360, 420}, Qt::Horizontal);
     apply_rotations();
+    if (joining)
+        restore_joined_dock_widths();
     if (split_action_) {
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
     }
     dock_screen_->present(observation().lcd);
+}
+
+void CalculatorWindow::restore_joined_dock_widths() {
+    // A hidden nested calculator column can leave the surrounding dock area
+    // with its former combined width. Resize the remaining docks rather than
+    // reapplying the entire preset (which would discard user rearrangements).
+    if (layout())
+        layout()->activate();
+    QList<QDockWidget*> docks;
+    QList<int> widths;
+    for (const auto& [name, width] : joined_dock_widths_) {
+        auto* dock = findChild<QDockWidget*>(name);
+        if (!dock || dock->isHidden() || dock->isFloating())
+            continue;
+        const auto area = dockWidgetArea(dock);
+        const auto tabs = tabifiedDockWidgets(dock);
+        if ((area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) &&
+            std::none_of(docks.cbegin(), docks.cend(),
+                         [&](auto* other) { return tabs.contains(other); })) {
+            docks.append(dock);
+            widths.append(width);
+        }
+    }
+    if (!docks.empty())
+        resizeDocks(docks, widths, Qt::Horizontal);
+    if (layout())
+        layout()->activate();
+    // Also handle a split layout restored from disk or a resized main window.
+    const int target = std::min(width(), std::max(320, joined_calculator_width_));
+    if (pages_->width() < target) {
+        docks.clear();
+        widths.clear();
+        const int shortage = target - pages_->width();
+        for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
+            QDockWidget* anchor = nullptr;
+            for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
+                if (!dock->isHidden() && !dock->isFloating() && dockWidgetArea(dock) == area &&
+                    (!anchor || dock->width() > anchor->width()))
+                    anchor = dock;
+            if (anchor) {
+                docks.append(anchor);
+                widths.append(
+                    std::max(anchor->minimumSizeHint().width(), anchor->width() - shortage));
+            }
+        }
+        if (!docks.empty())
+            resizeDocks(docks, widths, Qt::Horizontal);
+    }
+    joined_dock_widths_.clear();
+    joined_calculator_width_ = 0;
 }
 
 void CalculatorWindow::set_rotation(int target, int degrees) {
@@ -978,6 +1046,9 @@ void CalculatorWindow::build_actions() {
     import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
                           QStyle::SP_DialogOpenButton);
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+    sd_import_action_ =
+        action(storage, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
+    sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
 
     auto* card = submenu(storage, "SD card");
     sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
@@ -1418,6 +1489,8 @@ void CalculatorWindow::update_actions() {
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
+                                  !observed.sd_busy);
     for (auto* action :
          {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
         action->setEnabled(card_available);
@@ -2364,8 +2437,8 @@ void CalculatorWindow::preferences() {
     preview_scroll->setWidgetResizable(true);
     preview_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     preview_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    preview_scroll->setMinimumHeight(54);
-    preview_scroll->setMaximumHeight(66);
+    preview_scroll->setFrameShape(QFrame::NoFrame);
+    preview_scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* preview_bar = new QStatusBar(preview_scroll);
     preview_bar->setSizeGripEnabled(false);
     preview_scroll->setWidget(preview_bar);
@@ -2396,6 +2469,9 @@ void CalculatorWindow::preferences() {
         apply_status_order(order);
         preview_bar->setMinimumWidth(0);
         preview_bar->setMinimumWidth(preview_bar->minimumSizeHint().width());
+        preview_bar->setFixedHeight(preview_bar->sizeHint().height());
+        preview_scroll->setFixedHeight(preview_bar->height() +
+                                       preview_scroll->horizontalScrollBar()->sizeHint().height());
     };
     connect(status_list, &QListWidget::itemChanged, &dialog,
             [&](QListWidgetItem*) { preview_status(); });

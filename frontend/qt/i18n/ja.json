@@ -587,7 +587,7 @@
   "Clone running calculator": "実行中の電卓を複製",
   "Cold boot a new window with a copy of the current virtual flash.": "現在の仮想フラッシュを複製し、新しいウィンドウでコールドブートします。",
   "Could not restore layout": "レイアウトを復元できませんでした",
-  "Emu98 LCD schemes (*.e98lcd)": "Emu98 LCD 配色セット (*.e98lcd)",
+  "Emu98 LCD schemes (*.e98lcd)": "Emu98 LCD 配色 (*.e98lcd)",
   "Export all…": "すべてエクスポート…",
   "Foreground must differ from both background and backlight.": "前景色は背景色とバックライト色の両方と異なる必要があります。",
   "Invalid LCD scheme bundle": "無効な LCD 配色セット",
@@ -682,5 +682,7 @@
   "Inspect hardware and interrupt state.": "ハードウェアと割り込み状態を確認します。",
   "Run automated calculator tests.": "電卓の自動テストを実行します。",
   "Inspect or visualize an additional memory range.": "追加のメモリー範囲を確認・可視化します。",
-  "Calculator screen and keypad.": "電卓の画面とキーです。"
+  "Calculator screen and keypad.": "電卓の画面とキーです。",
+  "Save color scheme…": "配色を保存…",
+  "Import files to SD card…": "SD カードにファイルをインポート…"
 }

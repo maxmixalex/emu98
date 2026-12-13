@@ -9,6 +9,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -318,6 +319,41 @@ void write_resource(const QString& path, const QByteArray& bytes) {
               output.commit(),
           "Cannot save personalization resource");
 }
+QString choose_resource_save_path(QWidget* parent, const QString& category, const QString& name,
+                                  const QString& title, const QString& filter) {
+    const auto folder = resource_directory(category);
+    check(QDir().mkpath(folder), "Cannot create personalization resource directory");
+    // Preserve international names while producing portable filenames.
+    auto stem = name.normalized(QString::NormalizationForm_KC).trimmed().toLower();
+    stem.replace(QRegularExpression(QStringLiteral("[^\\p{L}\\p{N}._-]+"),
+                                    QRegularExpression::UseUnicodePropertiesOption),
+                 QStringLiteral("-"));
+    stem.replace(QRegularExpression(QStringLiteral("^[.\\-]+|[.\\-]+$")), QString{});
+    stem = stem.left(100);
+    if (!safe_component(stem))
+        stem.prepend(QStringLiteral("resource-"));
+    auto filename = stem + suffix(category);
+    for (int number = 2; QFileInfo::exists(QDir(folder).filePath(filename)); ++number)
+        filename = stem + QLatin1Char('-') + QString::number(number) + suffix(category);
+    QFileDialog picker(parent, title, folder, filter);
+    picker.setAcceptMode(QFileDialog::AcceptSave);
+    picker.setFileMode(QFileDialog::AnyFile);
+    picker.setDefaultSuffix(suffix(category).mid(1));
+    picker.setOption(QFileDialog::DontConfirmOverwrite);
+    picker.selectFile(filename);
+    if (picker.exec() != QDialog::Accepted)
+        return {};
+    const QFileInfo selected(picker.selectedFiles().value(0));
+    check(QDir::cleanPath(selected.absolutePath()) ==
+                  QDir::cleanPath(QDir(folder).absolutePath()) &&
+              valid_name(selected.fileName(), category),
+          "Save the resource in its user data directory with the correct extension");
+    auto reference =
+        QStringLiteral("data:user/") + category + QLatin1Char('/') + selected.fileName();
+    check(!QFileInfo::exists(resource_path(reference)),
+          "A resource with this filename already exists");
+    return reference;
+}
 QString import_resource_file(const QString& source, const QString& category) {
     const auto info = QFileInfo(source);
     check(info.isFile() && !info.isSymLink() && valid_name(info.fileName(), category),
@@ -337,7 +373,7 @@ QString rename_resource_file(const QString& reference, const QString& name) {
     const auto category = reference.mid(10).section(QLatin1Char('/'), 0, 0);
     const auto filename = name + suffix(category);
     check(valid_name(filename, category), "Invalid resource filename");
-    const auto target = QStringLiteral("data:user/") + category + QLatin1Char('/') + filename;
+    auto target = QStringLiteral("data:user/") + category + QLatin1Char('/') + filename;
     if (target == reference)
         return reference;
     check(!QFileInfo::exists(resource_path(target)) &&

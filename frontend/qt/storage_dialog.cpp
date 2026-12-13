@@ -8,7 +8,6 @@
 #include <QFrame>
 #include <QDialog>
 #include <QProgressBar>
-#include <QDialogButtonBox>
 #include <QMainWindow>
 
 #include <QAction>
@@ -466,6 +465,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         context.addAction(mkdir_);
         context.addAction(rename_);
         context.addAction(delete_);
+        context.addSeparator();
+        context.addAction(optimize_);
         context.exec(tree_->viewport()->mapToGlobal(pos));
     });
     tree_->setAlternatingRowColors(true);
@@ -884,8 +885,11 @@ std::optional<std::vector<std::u16string>> StoragePanel::sd_destination() const 
         item->path.pop_back();
     return std::move(item->path);
 }
+void StoragePanel::import_sd_root() {
+    import_sd({});
+}
 void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
-    if (!sd_editable() || busy())
+    if (!loaded_ || !available_ || !sd_editable() || busy())
         return;
     const auto sources =
         QFileDialog::getOpenFileNames(this, ui("Import into %1").arg(ui("SD card")));
@@ -912,7 +916,7 @@ void StoragePanel::show_sd_progress(const QString& title) {
     sd_progress_dialog_->setObjectName(QStringLiteral("sd-operation-progress"));
     sd_progress_dialog_->setWindowTitle(title);
     sd_progress_dialog_->setWindowModality(Qt::WindowModal);
-    sd_progress_dialog_->setWindowFlag(Qt::WindowCloseButtonHint, false);
+    sd_progress_dialog_->setWindowFlag(Qt::WindowCloseButtonHint, true);
     auto* layout = new QVBoxLayout(sd_progress_dialog_);
     sd_progress_label_ = new QLabel(title, sd_progress_dialog_);
     sd_progress_label_->setWordWrap(true);
@@ -920,22 +924,13 @@ void StoragePanel::show_sd_progress(const QString& title) {
     sd_progress_bar_ = new QProgressBar(sd_progress_dialog_);
     sd_progress_bar_->setRange(0, 0);
     layout->addWidget(sd_progress_bar_);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, sd_progress_dialog_);
-    sd_progress_cancel_ = buttons->button(QDialogButtonBox::Cancel);
-    sd_progress_cancel_->setText(ui("Cancel operation"));
-    layout->addWidget(buttons);
-    const auto request_cancel = [this] {
+    // Closing the modal (including Escape) requests transactional cancellation.
+    // The main window stays busy until the worker has finished or rolled back.
+    connect(sd_progress_dialog_, &QDialog::rejected, this, [this] {
         if (cancel_flag_)
             cancel_flag_->store(true);
-        if (sd_progress_cancel_)
-            sd_progress_cancel_->setEnabled(false);
-        if (sd_progress_label_)
-            sd_progress_label_->setText(ui("Cancelling storage operation…"));
-    };
-    connect(buttons, &QDialogButtonBox::rejected, this, request_cancel);
-    // Escape may dismiss a QDialog. It also requests cancellation; the main
-    // window stays busy until the worker has finished or rolled back.
-    connect(sd_progress_dialog_, &QDialog::rejected, this, request_cancel);
+        status_->setText(ui("Cancelling storage operation…"));
+    });
     sd_progress_dialog_->setMinimumWidth(380);
     sd_progress_dialog_->show();
 }
@@ -957,7 +952,6 @@ void StoragePanel::close_sd_progress() {
     sd_progress_dialog_ = nullptr;
     sd_progress_label_ = nullptr;
     sd_progress_bar_ = nullptr;
-    sd_progress_cancel_ = nullptr;
     sd_edit_progress_.reset();
 }
 

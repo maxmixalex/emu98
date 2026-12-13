@@ -55,6 +55,7 @@ class StoragePanel final : public QWidget {
     void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* copy,
                         QAction* export_image, QAction* eject);
     void refresh_media();
+    void import_sd_root();
 
   private:
     SessionRuntime& runtime_;
@@ -115,7 +116,6 @@ class StoragePanel final : public QWidget {
     QDialog* sd_progress_dialog_ = nullptr;
     QLabel* sd_progress_label_ = nullptr;
     QProgressBar* sd_progress_bar_ = nullptr;
-    QPushButton* sd_progress_cancel_ = nullptr;
     std::shared_ptr<std::atomic<std::size_t>> sd_edit_progress_;
     std::size_t sd_edit_sources_ = 0, sd_edit_count_ = 0;
     void show_sd_progress(const QString& title);

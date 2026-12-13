@@ -126,6 +126,9 @@ class CalculatorWindow final : public QMainWindow {
     QDockWidget* keypad_dock_ = nullptr;
     bool changing_split_ = false;
     bool split_layout_needs_sizing_ = true;
+    std::map<QString, int> joined_dock_widths_;
+    int joined_calculator_width_ = 0;
+    void restore_joined_dock_widths();
     bool closing_ = false;
     void sync_calculator_docks();
     bool split_display_ = false;
@@ -189,6 +192,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
     QAction* import_action_ = nullptr;
+    QAction* sd_import_action_ = nullptr;
     QAction* storage_action_ = nullptr;
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
