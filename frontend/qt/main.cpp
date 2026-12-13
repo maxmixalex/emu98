@@ -50,6 +50,7 @@
 #include <QPushButton>
 #include <QMouseEvent>
 #include <QScrollArea>
+#include <QScreen>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QProgressBar>
@@ -2158,6 +2159,36 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         }
         auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("calculator-scroll"));
         require(scroll, "Calculator viewport");
+        const auto geometry_capture = qEnvironmentVariable("EMU98_QT_TEST_DEVELOPER_CAPTURE");
+        if (!geometry_capture.isEmpty())
+            require(window.grab().save(geometry_capture), "Capture developer workspace");
+        const auto screen_size = window.screen()->availableGeometry().size();
+        self_test_report(
+            QStringLiteral("Developer workspace: screen %1x%2, window %3x%4, keypad viewport %5x%6")
+                .arg(screen_size.width())
+                .arg(screen_size.height())
+                .arg(window.width())
+                .arg(window.height())
+                .arg(scroll->viewport()->width())
+                .arg(scroll->viewport()->height())
+                .toUtf8());
+        auto* storage_panel = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
+        auto* registers_panel = window.findChild<QDockWidget*>(QStringLiteral("registers-dock"));
+        auto* disassembly_panel =
+            window.findChild<QDockWidget*>(QStringLiteral("disassembly-dock"));
+        require(storage_panel && registers_panel && disassembly_panel, "Developer workspace docks");
+        const QSize work_area = screen_size - (window.frameGeometry().size() - window.size());
+        if (work_area.width() < 1320 || work_area.height() < 900) {
+            const auto tabs = window.tabifiedDockWidgets(registers_panel);
+            require(tabs.contains(storage_panel) && tabs.contains(disassembly_panel),
+                    "Compact developer workspace keeps storage and debugging in one tab group");
+        } else {
+            require(window.dockWidgetArea(storage_panel) == Qt::LeftDockWidgetArea &&
+                        window.dockWidgetArea(registers_panel) == Qt::RightDockWidgetArea &&
+                        window.dockWidgetArea(disassembly_panel) == Qt::RightDockWidgetArea &&
+                        !window.tabifiedDockWidgets(registers_panel).contains(storage_panel),
+                    "Wide developer workspace keeps separate storage and debugger columns");
+        }
         for (const auto* key : {"F1", "F6", "0", "EXE"}) {
             auto* button =
                 window.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));

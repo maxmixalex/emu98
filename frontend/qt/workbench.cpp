@@ -48,6 +48,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScreen>
 #include <QSettings>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
@@ -1378,35 +1379,58 @@ void CalculatorWindow::developer_layout() {
     if (storage_dialog_active_ || import_future_)
         return;
     set_split_display(false);
+    // Native window managers may constrain the requested window size to the
+    // monitor's work area. Two wide side columns (or two tall debugger groups)
+    // can otherwise leave too little space for the calculator faceplate.
+    const QSize available =
+        screen()->availableGeometry().size() - (frameGeometry().size() - size());
+    const bool compact = available.width() < 1320 || available.height() < 900;
     auto panels = debug_workspace_->panels();
     for (auto* dock : panels) {
         removeDockWidget(dock);
         dock->setFloating(false);
     }
+    removeDockWidget(storage_dock_);
     storage_dock_->setFloating(false);
-    addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
-    storage_dock_->show();
     addDockWidget(Qt::RightDockWidgetArea, registers_dock_);
-    splitDockWidget(registers_dock_, disassembly_dock_, Qt::Vertical);
-    for (auto* dock : panels) {
-        if (dock != registers_dock_ && dock != disassembly_dock_) {
-            const auto name = dock->objectName();
-            const bool data_panel = dock == memory_dock_ ||
-                                    name == QStringLiteral("debug-variables-dock") ||
-                                    name == QStringLiteral("debug-stack-dock") ||
-                                    name == QStringLiteral("debug-timers-dock") ||
-                                    name == QStringLiteral("debug-ports-dock") ||
-                                    name == QStringLiteral("debug-hardware-dock") ||
-                                    name.startsWith(QStringLiteral("debug-extra-memory-"));
-            tabifyDockWidget(data_panel ? registers_dock_ : disassembly_dock_, dock);
+    if (compact) {
+        // Keep every tool in one dock tab group on smaller desktops. The
+        // calculator remains fully visible, and no tool is removed or disabled.
+        for (auto* dock : panels) {
+            if (dock != registers_dock_)
+                tabifyDockWidget(registers_dock_, dock);
+            dock->show();
         }
-        dock->show();
+        tabifyDockWidget(registers_dock_, storage_dock_);
+    } else {
+        addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
+        splitDockWidget(registers_dock_, disassembly_dock_, Qt::Vertical);
+        for (auto* dock : panels) {
+            if (dock != registers_dock_ && dock != disassembly_dock_) {
+                const auto name = dock->objectName();
+                const bool data_panel = dock == memory_dock_ ||
+                                        name == QStringLiteral("debug-variables-dock") ||
+                                        name == QStringLiteral("debug-stack-dock") ||
+                                        name == QStringLiteral("debug-timers-dock") ||
+                                        name == QStringLiteral("debug-ports-dock") ||
+                                        name == QStringLiteral("debug-hardware-dock") ||
+                                        name.startsWith(QStringLiteral("debug-extra-memory-"));
+                tabifyDockWidget(data_panel ? registers_dock_ : disassembly_dock_, dock);
+            }
+            dock->show();
+        }
+        disassembly_dock_->raise();
     }
+    storage_dock_->show();
     registers_dock_->raise();
-    disassembly_dock_->raise();
-    resize(std::max(width(), 1440), std::max(height(), 860));
-    resizeDocks({storage_dock_, registers_dock_}, {400, 600}, Qt::Horizontal);
-    resizeDocks({registers_dock_, disassembly_dock_}, {350, 400}, Qt::Vertical);
+    resize(QSize(std::max(width(), 1440), std::max(height(), 860)).boundedTo(available));
+    if (compact) {
+        resizeDocks({registers_dock_}, {std::clamp(available.width() - 400, 360, 600)},
+                    Qt::Horizontal);
+    } else {
+        resizeDocks({storage_dock_, registers_dock_}, {400, 600}, Qt::Horizontal);
+        resizeDocks({registers_dock_, disassembly_dock_}, {350, 400}, Qt::Vertical);
+    }
     update_registers();
 }
 

@@ -176,6 +176,9 @@ View contains the Storage window and Debug windows submenu; the Debug menu
 contains execution controls. Calculator only, Storage workspace, BASIC workspace
 and Developer workspace presets reorganize the existing docks without changing
 guest state. Developer workspace includes Storage and all debugger panels.
+On smaller monitor work areas these tools share a single dock tab group to
+reserve enough space for the complete calculator; larger desktops use separate
+storage and debugger columns. Every dock remains independently movable.
 View > Storage opens a tree with toolbar actions rather than a modal window.
 The static capacity panel follows the selected root, including SD descendants.
 Internal storage uses nominal capacity and firmware-reported free space; SD
