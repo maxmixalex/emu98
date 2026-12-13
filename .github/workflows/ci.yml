@@ -184,12 +184,19 @@ jobs:
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
           Push-Location dist
           try {
-            $env:QT_QPA_PLATFORM = "offscreen"
-            $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "Packaged offscreen Qt test failed" }
-            $env:QT_QPA_PLATFORM = "windows"
-            $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "Packaged native Windows Qt test failed" }
+            foreach ($platform in @("offscreen", "windows")) {
+              $env:QT_QPA_PLATFORM = $platform
+              $env:EMU98_QT_TEST_LOG = Join-Path $env:RUNNER_TEMP "emu98-$platform-self-test.log"
+              $stdout = Join-Path $env:RUNNER_TEMP "emu98-$platform-stdout.log"
+              $stderr = Join-Path $env:RUNNER_TEMP "emu98-$platform-stderr.log"
+              Remove-Item $env:EMU98_QT_TEST_LOG,$stdout,$stderr -ErrorAction SilentlyContinue
+              $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--self-test' -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              foreach ($log in @($env:EMU98_QT_TEST_LOG, $stdout, $stderr)) {
+                if (Test-Path $log) { Get-Content $log }
+              }
+              if ($p.ExitCode -ne 0) { throw "Packaged $platform Qt test failed (exit $($p.ExitCode))" }
+            }
+            Remove-Item Env:EMU98_QT_TEST_LOG
             if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.1" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
             $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--version' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Qt version launch failed" }

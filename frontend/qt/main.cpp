@@ -58,6 +58,7 @@
 #include <algorithm>
 #include <exception>
 #include <iostream>
+#include <source_location>
 #include <utility>
 #ifndef _WIN32
 #include <cstdlib>
@@ -68,9 +69,25 @@
 using namespace emu98;
 using namespace emu98::desktop;
 namespace {
-void require(bool value, const char* message) {
-    if (!value)
+// GUI-subsystem executables may not have a usable console on Windows. Keep
+// the diagnostic file opt-in and flush each checkpoint before continuing.
+void self_test_report(const QByteArray& message) {
+    const auto path = qEnvironmentVariable("EMU98_QT_TEST_LOG");
+    if (path.isEmpty())
+        return;
+    QFile report(path);
+    if (report.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        report.write(message);
+        report.write("\n");
+    }
+}
+void require(bool value, const char* message,
+             const std::source_location location = std::source_location::current()) {
+    if (!value) {
+        self_test_report(QByteArray("FAIL at main.cpp:") + QByteArray::number(location.line()) +
+                         ": " + message);
         throw Fault(message);
+    }
 }
 void skin_test(CalculatorWindow& window) {
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
@@ -1454,12 +1471,19 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "Native application icon resolution missing");
     std::unique_ptr<Machine> machine;
     if (private_rom.isEmpty()) {
+        self_test_report("Preference and layout migration tests");
         preference_test();
+        self_test_report("Debugger tests");
         debug_workspace_test(app);
+        self_test_report("Automatic skin tests");
         auto_skin_test();
+        self_test_report("Language tests");
         language_test(app);
+        self_test_report("Serial window tests");
         serial_window_test(app);
+        self_test_report("ROM wizard and About tests");
         rom_wizard_test();
+        self_test_report("Main workbench tests");
         CalculatorWindow welcome(std::unique_ptr<Machine>{}, {}, true);
         welcome.show();
         app.processEvents();
@@ -1894,6 +1918,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         }
         require(set_ui_language(QStringLiteral("en"), false), "Restore English");
         app.processEvents();
+        self_test_report("Independent LCD and keypad layout tests");
         window.set_split_display(true);
         app.processEvents();
         auto* lcd = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
@@ -2122,6 +2147,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     QApplication::sendEvent(&window, &remote_enter);
     require(!remote_enter.isAccepted(), "Refuse remote file drop");
     if (private_rom.isEmpty()) {
+        self_test_report("Developer workspace layout tests");
         window.developer_layout();
         app.processEvents();
         for (auto* dock : window.findChildren<QDockWidget*>()) {
@@ -2309,7 +2335,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     }
     window.close();
     app.processEvents();
-    std::cout << "Qt offscreen frontend self-test passed\n";
+    self_test_report("PASS Qt frontend self-test");
+    std::cout << "Qt frontend self-test passed\n";
     return 0;
 }
 } // namespace
@@ -2330,6 +2357,8 @@ int main(int argc, char** argv) {
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
                           args.contains(QStringLiteral("--self-test-exam-led"));
+        if (test)
+            self_test_report("Qt platform: " + QApplication::platformName().toUtf8());
         const auto language = test ? QStringLiteral("en") : preferred_language();
         if (!set_ui_language(language, false))
             throw Fault("Unable to load UI catalog");
@@ -2467,6 +2496,7 @@ int main(int argc, char** argv) {
         return app.exec();
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
+        self_test_report(QByteArray("Exception: ") + e.what());
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
