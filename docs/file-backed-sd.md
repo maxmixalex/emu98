@@ -25,7 +25,7 @@ compatibility NOR; other firmware/controller combinations remain experimental.
   sharing; POSIX uses an exclusive advisory `flock` and checks file timestamps.
   These do not replace correct host unmounting. Never mount the same image in
   an OS and Emu98 simultaneously; an uncooperative POSIX mount can ignore locks.
-- Eject is an idle, cold-restart operation. Complete sectors are flushed and
+- Eject is an idle, hot-plug operation. Complete sectors are flushed and
   the backing handle is released. Finish guest file operations before ejecting.
   Interrupted incomplete FIFO sectors are not committed; host I/O failures may
   still leave a partially written sector. This is not a journaled filesystem.
@@ -167,9 +167,10 @@ deleting directories requires them to be empty. Existing filenames are not
 silently overwritten. Read-only attachments remain read-only. The editor
 supports FAT16/FAT32, VFAT long names, short aliases and directory expansion.
 
-Unlike internal Flash editing, a successful SD edit cold-restarts the calculator
-so cached guest FAT data cannot overwrite host changes. Save unsaved calculator
-work and exit any file operations before confirming. Edits stage changed sectors,
+A successful SD edit preserves the running calculator and simulates a physical
+card removal and reinsertion. Close guest SD file operations before confirming;
+reopen the guest file browser to let its driver detect and initialize the card.
+Edits stage changed sectors,
 check allocation chains and mirrored FAT entries, and honor cancellation before
 commit. A failed batch does not publish partial edits. File-backed RAW/VHD writes
 are flushed and read back; recoverable host I/O errors trigger sector rollback.

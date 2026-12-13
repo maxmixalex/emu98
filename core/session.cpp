@@ -123,29 +123,23 @@ void Session::configure_sd(std::span<const u8> image, bool writable) {
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
-    auto next = machine().cold_restart();
-    next->configure_sd(image, writable);
-    prepare_usb(*next);
-    adopt_machine(std::move(next));
+    machine().configure_sd(image, writable);
+    ++media_generation_;
 }
 
 void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
-    auto next = machine().cold_restart();
-    next->configure_sparse_sd(std::move(image), writable);
-    prepare_usb(*next);
-    adopt_machine(std::move(next));
+    machine().configure_sparse_sd(std::move(image), writable);
+    ++media_generation_;
 }
 void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
-    auto next = machine().cold_restart();
-    next->configure_file_sd(std::move(image));
-    prepare_usb(*next);
-    adopt_machine(std::move(next));
+    machine().configure_file_sd(std::move(image));
+    ++media_generation_;
 }
 void Session::edit_sd(std::span<const SdEditRequest> requests,
                       const std::function<bool()>& cancelled,
@@ -157,10 +151,16 @@ void Session::edit_sd(std::span<const SdEditRequest> requests,
         throw Fault("SD editing requires idle writable media and disconnected links");
     if (requests.empty())
         return;
-    auto next = machine().cold_restart();
-    prepare_usb(*next);
-    edit_sd_files(*next->sd_, requests, cancelled, staged);
-    adopt_machine(std::move(next));
+    auto& m = machine();
+    edit_sd_files(*m.sd_, requests, cancelled, staged);
+    ++media_generation_;
+    try {
+        m.reinsert_sd();
+    } catch (const Fault& error) {
+        throw Fault(
+            std::string("SD files updated, but guest execution stopped during reinsertion: ") +
+            error.what());
+    }
 }
 std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);

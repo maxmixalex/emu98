@@ -1161,10 +1161,11 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
             name += QStringLiteral(" → ") + QString::fromStdU16String(request.new_name);
         names.append(name);
     }
-    // Like changing media, restart to invalidate the guest filesystem cache.
+    // The host transaction is followed by simulated removal and reinsertion.
     QMessageBox confirm(
         QMessageBox::Question, ui("SD card"),
-        ui("Editing SD files restarts the calculator. Save your work first. Continue?"),
+        ui("Editing SD files temporarily removes and reinserts the card. Close any guest SD "
+           "file operations first. Continue?"),
         QMessageBox::Yes | QMessageBox::Cancel, this);
     confirm.setInformativeText(names.mid(0, 5).join(QLatin1Char('\n')));
     confirm.setDetailedText(names.join(QLatin1Char('\n')));

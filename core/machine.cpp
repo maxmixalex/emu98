@@ -539,8 +539,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         sync_serial_irq();
         return value;
     }
-    if (sd_ && a >= SdController::base && a < SdController::base + 0x100)
+    if (a >= SdController::base && a < SdController::base + 0x100) {
+        if (!sd_)
+            sd_ = std::make_unique<SdController>(std::span<const u8>{});
         return sd_->read(a - SdController::base, n);
+    }
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
         return usb_->read(a - UsbController::base, n);
     const u32 b = a & ~0xfffu, o = a & 0xfff;
@@ -755,15 +758,27 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         sync_usb_irq();
         return;
     }
-    if (usb_ && b == 0xa4140000 && n == 1 && (o == 0x44 || o == 0x64)) {
-        if (o == 0x44)
-            regs_[b + 0x44] |= v;
-        else
-            regs_[b + 0x44] &= ~v;
+    if (usb_ && b == 0xa4140000 &&
+        ((n == 1 && (o == 0x24 || o == 0x44 || o == 0x64)) || (n == 2 && o == 0x1c) ||
+         (n == 4 && o == 0x10))) {
+        if (n == 1 && (o == 0x44 || o == 0x64)) {
+            if (o == 0x44)
+                regs_[b + 0x44] |= v;
+            else
+                regs_[b + 0x44] &= ~v;
+        } else if (o == 0x24 && n == 1) {
+            regs_[a] &= v;
+        } else {
+            if (o == 0x1c && ((reg(a) ^ v) & 0x3000u))
+                regs_[b + 0x24] &= ~0x40u;
+            regs_[a] = v;
+        }
         sync_usb_irq();
         return;
     }
-    if (sd_ && a >= SdController::base && a < SdController::base + 0x100) {
+    if (a >= SdController::base && a < SdController::base + 0x100) {
+        if (!sd_)
+            sd_ = std::make_unique<SdController>(std::span<const u8>{});
         if (a == SdController::base + 0xd8 && v)
             throw Fault("SH7305 SDHI DMA not yet modeled");
         sd_->write(a - SdController::base, n, v);
@@ -1108,7 +1123,9 @@ void Machine::usb_connect(bool on) {
     usb_->connect(on);
     if (profile.architecture == CpuArchitecture::sh4a && old != on) {
         auto sense = (reg(0xa414001c) >> 12) & 3;
-        if (sense == 3 || (sense == 2 && on) || (sense == 1 && !on) || (sense == 0 && !on))
+        // SH4A INTC ICR1: falling edge, rising edge, low level, high level.
+        // The level modes are evaluated continuously, not only on a cable edge.
+        if ((sense == 0 && !on) || (sense == 1 && on))
             regs_[0xa4140024] |= 0x40;
     }
     sync_usb_irq();
@@ -1132,11 +1149,11 @@ void Machine::sync_usb_irq() {
         return;
     }
     auto sense = (reg(0xa414001c) >> 12) & 3;
-    if (!sense) {
-        if (usb_->attached())
-            regs_[0xa4140024] &= ~0x40u;
+    if (sense >= 2) {
+        if (usb_->attached() == (sense == 3))
+            regs_[0xa4140024] |= 0x40u;
         else
-            regs_[0xa4140024] |= 0x40;
+            regs_[0xa4140024] &= ~0x40u;
     }
     clear(0x620);
     auto level = (reg(0xa4140010) >> 24) & 15;
@@ -1149,9 +1166,7 @@ void Machine::attach_sd(std::span<const u8> image, bool writable) {
     configure_sd(image, writable);
 }
 void Machine::configure_sd(std::span<const u8> image, bool writable) {
-    if (cpu.cycles)
-        throw Fault("SD card changes require a cold restart");
-    sd_ = std::make_unique<SdController>(image, writable);
+    replace_sd(std::make_unique<SdController>(image, writable));
 }
 void Machine::attach_sparse_sd(SparseSdImage image, bool writable) {
     if (sd_)
@@ -1159,14 +1174,42 @@ void Machine::attach_sparse_sd(SparseSdImage image, bool writable) {
     configure_sparse_sd(std::move(image), writable);
 }
 void Machine::configure_sparse_sd(SparseSdImage image, bool writable) {
-    if (cpu.cycles)
-        throw Fault("SD card changes require a cold restart");
-    sd_ = std::make_unique<SdController>(std::move(image), writable);
+    replace_sd(std::make_unique<SdController>(std::move(image), writable));
 }
 void Machine::configure_file_sd(std::shared_ptr<FileSdImage> image) {
-    if (cpu.cycles)
-        throw Fault("SD card changes require a cold restart");
-    sd_ = std::make_unique<SdController>(std::move(image));
+    replace_sd(std::make_unique<SdController>(std::move(image)));
+}
+void Machine::replace_sd(std::unique_ptr<SdController> next) {
+    if (sd_ && sd_->busy())
+        throw Fault("Finish SD transfers before changing the card");
+    if (sd_) {
+        sd_->flush_media();
+        if (sd_->present())
+            sd_->set_inserted(false);
+        next->regs_ = sd_->regs_;
+        next->info1_ = sd_->info1_;
+        next->info2_ = sd_->info2_;
+    }
+    if (cpu.cycles && next->present()) {
+        next->inserted_ = false;
+        next->set_inserted(true);
+    }
+    sd_ = std::move(next);
+}
+void Machine::reinsert_sd() {
+    if (!sd_ || !sd_->present() || sd_->busy())
+        throw Fault("SD card is unavailable or transferring");
+    sd_->set_inserted(false);
+    // Keep the removal visible for a polling driver, not merely two events in
+    // the same scheduler cycle. A breakpoint still stops execution normally.
+    try {
+        if (cpu.cycles)
+            run(profile.model_ips / 5);
+    } catch (...) {
+        sd_->set_inserted(true);
+        throw;
+    }
+    sd_->set_inserted(true);
 }
 void Machine::mark_sd_saved() {
     if (!sd_ || sd_->busy())

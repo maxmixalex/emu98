@@ -43,6 +43,18 @@ class DebugWorkspace;
 const char* dock_description(const QString& name);
 std::unique_ptr<Machine> open_image(const QString& path);
 
+// Shared native widget construction for the live memory inspector and layout preview.
+struct MemoryInspectorWidgets {
+    QLineEdit* address;
+    QSpinBox* count;
+    QPushButton* read;
+    QPushButton* pc;
+    QComboBox* watch_mode;
+    QPushButton* watch_add;
+    QPlainTextEdit* memory;
+};
+MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock);
+
 class CalculatorWindow final : public QMainWindow {
   public:
     explicit CalculatorWindow(std::unique_ptr<Machine> machine = {}, const QString& source = {},

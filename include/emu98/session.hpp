@@ -50,7 +50,7 @@ class Session {
     void configure_sparse_sd(SparseSdImage image, bool writable = true);
     void configure_file_sd(std::shared_ptr<FileSdImage> image);
 
-    // Cold restart prevents the guest from using stale FAT cache entries.
+    // Simulate card removal and insertion after committing host filesystem edits.
     void edit_sd(std::span<const SdEditRequest> requests,
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(std::size_t)>& staged = {});

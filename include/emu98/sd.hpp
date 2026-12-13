@@ -52,7 +52,7 @@ class SdController {
     void flush_media() const;
     void export_file_image(const std::filesystem::path& path) const;
     bool present() const noexcept {
-        return capacity() != 0;
+        return inserted_ && capacity() != 0;
     }
     bool high_capacity() const noexcept {
         return capacity() > 2ull * 1024 * 1024 * 1024;
@@ -113,6 +113,8 @@ class SdController {
     std::uint64_t sectors_read_ = 0, sectors_written_ = 0;
     std::uint64_t media_change_count_ = 0;
     bool writable_ = false, modified_ = false;
+    bool inserted_ = true; // transient card-detect state during an atomic host operation
+    void set_inserted(bool inserted);
     std::array<std::uint8_t, 512> write_block_{};
     std::deque<Command> trace_;
     void command(std::uint16_t);

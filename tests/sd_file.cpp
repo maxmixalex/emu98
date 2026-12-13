@@ -551,8 +551,14 @@ void file_edits(const std::filesystem::path& path, u64 size) {
 }
 void session_sd_edit() {
     auto rom = fixture();
+    // BRA -2; NOP: an ordinary running guest that does not modify RAM.
+    std::copy_n(std::array<u8, 4>{0xaf, 0xfe, 0, 9}.begin(), 4, rom.begin());
     Session session(std::make_unique<Machine>(rom));
     session.configure_sd(make_sd_image(), true);
+    auto& m = session.machine();
+    session.run(100);
+    m.write(0x88001000, 4, 0x12345678);
+    const auto cycles = m.cpu.cycles;
     const auto flash = sha256(session.machine().flash_image());
     const auto before = session.save_snapshot();
     const std::array<SdEditRequest, 1> request{
@@ -560,9 +566,21 @@ void session_sd_edit() {
     rejects([&] { session.edit_sd(request, [] { return true; }); });
     check(session.save_snapshot() == before, "Cancelled session SD edit preserves full snapshot");
     session.edit_sd(request);
-    check(session.machine().cpu.cycles == 0 && sha256(session.machine().flash_image()) == flash &&
-              extract(*session.machine().sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
-          "SD editing cold controller and preserves internal flash");
+    check(&session.machine() == &m && m.cpu.cycles >= cycles &&
+              m.read(0x88001000, 4) == 0x12345678 && sha256(m.flash_image()) == flash &&
+              extract(*m.sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
+          "SD editing preserves running machine, RAM and internal flash");
+    check((m.read(SdController::base + 0x1c, 2) & 0x38u) == 0x38u,
+          "Both card-detect events are latched and card is present");
+    m.write(SdController::base + 0x1c, 2, 0);
+    session.configure_sd({}, false);
+    check((m.read(SdController::base + 0x1c, 2) & 0x38u) == 8u,
+          "Eject latches removal and clears card detect");
+    m.write(SdController::base + 0x1c, 2, 0);
+    session.configure_sd(make_sd_image(), true);
+    check((m.read(SdController::base + 0x1c, 2) & 0x38u) == 0x30u &&
+              m.read(0x88001000, 4) == 0x12345678,
+          "Insertion latches detection without resetting RAM");
 }
 #ifndef _WIN32
 // POSIX advisory locks cannot prevent an unrelated program from truncating a

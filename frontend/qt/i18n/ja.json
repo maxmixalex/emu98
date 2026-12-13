@@ -1,5 +1,5 @@
 {
-  "Editing SD files restarts the calculator. Save your work first. Continue?": "SDファイルを編集すると電卓が再起動します。先に作業を保存してください。続行しますか？",
+  "Editing SD files temporarily removes and reinserts the card. Close any guest SD file operations first. Continue?": "SD ファイルの編集時にカードの取り外しと再挿入をシミュレートします。先に電卓内の SD ファイル操作を終了してください。続行しますか？",
   "Calculator LCD": "電卓の液晶画面",
   "ROM opened.": "ROM を開きました。",
   "Emu98": "Emu98",
@@ -331,7 +331,7 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "Changing the SD card restarts the calculator. Save guest work first. Continue?": "SD カードを変更すると電卓が再起動します。先に作業を保存してください。続行しますか？",
+  "Change the SD card without restarting the calculator? Close any guest SD file operations first.": "電卓を再起動せずに SD カードを交換しますか？先に電卓内の SD ファイル操作を終了してください。",
   "Create formatted SD card": "フォーマット済み SD カードを作成",
   "Eject SD card": "SD カードを取り出す",
   "Export SD image…": "SD イメージをエクスポート…",

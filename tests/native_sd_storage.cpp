@@ -1,8 +1,63 @@
 #include "emu98/session.hpp"
+#include "emu98/sd_catalog.hpp"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 using namespace emu98;
+namespace {
+// Real guest SD filesystem operations: reopen the SD browser after host editing,
+// copy the newly introduced file into internal flash, and independently read it.
+void hotplug_guest(const std::vector<u8>& rom) {
+    Session session(Machine::open_image(rom));
+    session.configure_sd(make_sd_image(), true);
+    session.run(30'000'000);
+    auto& machine = session.machine();
+    const auto tap = [&](const char* key, u64 cycles = 12'000'000) {
+        machine.key(key);
+        session.run(cycles);
+    };
+    const std::array<SdEditRequest, 1> initial{
+        {{SdEdit::import_file, {u"E98HT1.G1L"}, {}, {1, 2, 3}, {}}}};
+    session.edit_sd(initial);
+    tap("MENU");
+    tap("F");
+    tap("F3", 40'000'000);
+    const auto first_reads = machine.sd()->sectors_read();
+    if (!first_reads)
+        throw Fault("Guest did not read the initial SD catalog");
+    tap("EXIT");
+    const std::vector<u8> payload{0x45, 0x39, 0x38, 0x21};
+    const std::array<SdEditRequest, 2> edits{{
+        {SdEdit::remove, {u"E98HT1.G1L"}, {}, {}, 3},
+        {SdEdit::import_file, {u"E98HT2.G1L"}, {}, payload, {}},
+    }};
+    const auto cycles = machine.cpu.cycles;
+    session.edit_sd(edits);
+    if (&session.machine() != &machine || machine.cpu.cycles < cycles)
+        throw Fault("Host SD edits reset guest execution");
+    tap("F3", 40'000'000);
+    if (machine.sd()->sectors_read() <= first_reads)
+        throw Fault("Guest did not reread SD after simulated insertion");
+    for (const auto* key : {"F1", "F2", "2", "EXE"})
+        tap(key);
+    Session cold(Machine::open_image(machine.flash_image()));
+    cold.run(30'000'000);
+    const auto catalog = cold.storage_catalog();
+    const auto entry = std::ranges::find_if(catalog.entries, [](const auto& e) {
+        auto name = e.name;
+        for (auto& c : name)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        return e.directory.empty() && name == "E98HT2.G1L";
+    });
+    if (entry == catalog.entries.end() || cold.export_storage(entry->name) != payload ||
+        machine.cpu.illegal || machine.cpu.exceptions)
+        throw Fault("Guest SD copy after hotplug did not preserve file bytes");
+    std::cout << "PASS SD host edit, guest re-enumeration and cold byte readback without reset\n"
+              << std::flush;
+}
+} // namespace
 int main(int argc, char** argv) {
     try {
         if (argc != 2)
@@ -32,6 +87,8 @@ int main(int argc, char** argv) {
                       << " 16 MiB SD with native internal storage import/export/delete\n"
                       << std::flush;
         }
+        if (identify_rom(rom).exact_reference)
+            hotplug_guest(rom);
         return 0;
     } catch (std::exception& e) {
         std::cerr << e.what() << '\n';

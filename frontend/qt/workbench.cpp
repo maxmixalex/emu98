@@ -200,6 +200,47 @@ class WaitCursor {
 };
 } // namespace
 
+MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
+    auto* mem_page = new QWidget(dock);
+    auto* mem_layout = new QVBoxLayout(mem_page);
+    auto* row = new QHBoxLayout;
+    auto* address = new QLineEdit(QStringLiteral("A0000000"), mem_page);
+    address->setObjectName(QStringLiteral("memory-address"));
+    auto* count = new QSpinBox(mem_page);
+    count->setObjectName(QStringLiteral("memory-count"));
+    count->setRange(1, 4096);
+    count->setSingleStep(16);
+    count->setValue(128);
+    auto* read = caption(new QPushButton(mem_page), "Read");
+    read->setObjectName(QStringLiteral("memory-read"));
+    auto* pc = caption(new QPushButton(mem_page), "PC");
+    row->addWidget(caption(new QLabel(mem_page), "Address"));
+    row->addWidget(address);
+    row->addWidget(count);
+    row->addWidget(read);
+    row->addWidget(pc);
+    mem_layout->addLayout(row);
+    auto* watch_row = new QHBoxLayout;
+    auto* watch_mode = new QComboBox(mem_page);
+    watch_mode->setObjectName(QStringLiteral("watch-mode"));
+    watch_mode->addItem(ui("Read"), int(WatchAccess::read));
+    watch_mode->addItem(ui("Write"), int(WatchAccess::write));
+    watch_mode->addItem(ui("Read / write"), int(WatchAccess::access));
+    watch_mode->setCurrentIndex(2);
+    auto* watch_add = caption(new QPushButton(mem_page), "Watch range");
+    watch_add->setObjectName(QStringLiteral("watch-add"));
+    hint(watch_add, "Stop on CPU data access within the entered address and byte count.");
+    watch_row->addWidget(watch_mode, 1);
+    watch_row->addWidget(watch_add);
+    mem_layout->addLayout(watch_row);
+    hint(read, "Read-only mapped array memory; no MMIO or TLB translation.");
+    hint(address, "Read-only mapped array memory; no MMIO or TLB translation.");
+    auto* memory = readout(mem_page, QStringLiteral("memory-view"));
+    mem_layout->addWidget(memory);
+    set_scrollable_debug_page(dock, mem_page);
+    return {address, count, read, pc, watch_mode, watch_add, memory};
+}
+
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
     return Machine::open_image(image);
@@ -1267,38 +1308,14 @@ void CalculatorWindow::build_docks() {
 
     memory_dock_ = caption(new QDockWidget(this), "Memory inspector");
     memory_dock_->setObjectName(QStringLiteral("memory-dock"));
-    auto* mem_page = new QWidget(memory_dock_);
-    auto* mem_layout = new QVBoxLayout(mem_page);
-    auto* row = new QHBoxLayout;
-    memory_address_ = new QLineEdit(QStringLiteral("A0000000"), mem_page);
-    memory_address_->setObjectName(QStringLiteral("memory-address"));
-    memory_count_ = new QSpinBox(mem_page);
-    memory_count_->setObjectName(QStringLiteral("memory-count"));
-    memory_count_->setRange(1, 4096);
-    memory_count_->setSingleStep(16);
-    memory_count_->setValue(128);
-    auto* read = caption(new QPushButton(mem_page), "Read");
-    read->setObjectName(QStringLiteral("memory-read"));
-    auto* pc = caption(new QPushButton(mem_page), "PC");
-    row->addWidget(caption(new QLabel(mem_page), "Address"));
-    row->addWidget(memory_address_);
-    row->addWidget(memory_count_);
-    row->addWidget(read);
-    row->addWidget(pc);
-    mem_layout->addLayout(row);
-    auto* watch_row = new QHBoxLayout;
-    watch_mode_ = new QComboBox(mem_page);
-    watch_mode_->setObjectName(QStringLiteral("watch-mode"));
-    watch_mode_->addItem(ui("Read"), int(WatchAccess::read));
-    watch_mode_->addItem(ui("Write"), int(WatchAccess::write));
-    watch_mode_->addItem(ui("Read / write"), int(WatchAccess::access));
-    watch_mode_->setCurrentIndex(2);
-    auto* watch_add = caption(new QPushButton(mem_page), "Watch range");
-    watch_add->setObjectName(QStringLiteral("watch-add"));
-    hint(watch_add, "Stop on CPU data access within the entered address and byte count.");
-    watch_row->addWidget(watch_mode_, 1);
-    watch_row->addWidget(watch_add);
-    mem_layout->addLayout(watch_row);
+    const auto inspector = build_memory_inspector(memory_dock_);
+    memory_address_ = inspector.address;
+    memory_count_ = inspector.count;
+    memory_ = inspector.memory;
+    watch_mode_ = inspector.watch_mode;
+    auto* read = inspector.read;
+    auto* pc = inspector.pc;
+    auto* watch_add = inspector.watch_add;
     watchpoints_dock_ = caption(new QDockWidget(this), "Watchpoints");
     watchpoints_dock_->setObjectName(QStringLiteral("watchpoints-dock"));
     auto* watch_page = new QWidget(watchpoints_dock_);
@@ -1384,10 +1401,6 @@ void CalculatorWindow::build_docks() {
             refresh();
         }
     });
-    hint(read, "Read-only mapped array memory; no MMIO or TLB translation.");
-    hint(memory_address_, "Read-only mapped array memory; no MMIO or TLB translation.");
-    memory_ = readout(mem_page, QStringLiteral("memory-view"));
-    mem_layout->addWidget(memory_);
     connect(read, &QPushButton::clicked, this, [this] { inspect_memory(); });
     connect(memory_address_, &QLineEdit::returnPressed, this, [this] { inspect_memory(); });
     connect(pc, &QPushButton::clicked, this, [this] {
@@ -1396,7 +1409,6 @@ void CalculatorWindow::build_docks() {
             inspect_memory();
         }
     });
-    set_scrollable_debug_page(memory_dock_, mem_page);
     splitDockWidget(registers_dock_, memory_dock_, Qt::Vertical);
 
     log_dock_ = caption(new QDockWidget(this), "Session log");
@@ -3058,8 +3070,9 @@ void CalculatorWindow::change_sd(int mode) {
                 backing_path = std::filesystem::path(path.toStdU16String());
             }
         }
-        QString message = ui("Changing the SD card restarts the calculator. Save guest "
-                             "work first. Continue?");
+        QString message =
+            ui("Change the SD card without restarting the calculator? Close any guest SD "
+               "file operations first.");
         if (mode == 0 || mode == 1)
             message += QStringLiteral("\n\n") +
                        ui("Guest writes are saved directly to this image. Detach it from the PC "

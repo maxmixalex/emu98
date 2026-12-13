@@ -176,6 +176,19 @@ void SdController::apply_media_changes(const SdSectorChanges& changes) {
     ++media_change_count_;
     cached_sector_.reset();
 }
+void SdController::set_inserted(bool inserted) {
+    if (inserted_ == inserted)
+        return;
+    inserted_ = inserted;
+    clear_transfer();
+    response_.fill(0);
+    app_ = ready_ = selected_ = false;
+    info1_ &= ~5u;
+    info2_ &= ~0x37fu;
+    // SDHI INFO1 card-remove and card-insert are latched status bits. Keep
+    // unacknowledged card events even when the physical detect level changes.
+    info1_ |= inserted ? 0x10u : 0x08u;
+}
 void SdController::clear_transfer() {
     source_ = TransferSource::none;
     fifo_offset_ = 0;
@@ -188,7 +201,7 @@ u32 SdController::read(u32 off, unsigned n) {
     width(off, n);
     switch (off) {
     case 0x1c:
-        return info1_ | (present() ? 0x20 : 0) | (writable_ ? 0x80 : 0);
+        return info1_ | (present() ? 0x20 : 0) | (present() && writable_ ? 0x80 : 0);
     case 0x1e:
         return info2_ | 0x2080;
     case 0x30: {

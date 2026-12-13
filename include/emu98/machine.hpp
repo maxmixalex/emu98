@@ -57,6 +57,7 @@ class Machine final {
     void configure_sparse_sd(SparseSdImage image, bool writable);
     void configure_file_sd(std::shared_ptr<FileSdImage> image);
     void mark_sd_saved();
+    void reinsert_sd();
     static std::vector<u8> stage_files(std::span<const u8> image,
                                        std::span<const StorageFile> files,
                                        const NorProfile& nor = {},
@@ -240,6 +241,7 @@ class Machine final {
     bool gpio_keys_ = false, audit_boot_ = false;
     u64 boot_fetches_ = 0;
     std::optional<u32> boot_outside_;
+    void replace_sd(std::unique_ptr<SdController> next);
     void sync_usb_irq();
     void sync_serial_irq();
     u64 exam_led_until_ = 0;

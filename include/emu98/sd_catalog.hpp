@@ -35,7 +35,7 @@ struct SdEditRequest {
     std::vector<std::uint8_t> bytes;
     std::optional<std::uint32_t> expected_size;
 };
-// Stage filesystem edits on a quiescent card; Session restarts its controller/OS.
+// Stage filesystem edits on a quiescent card; Session simulates card removal and reinsertion.
 // Progress counts staged requests, not committed files. The last callback
 // precedes verification and publication; cancellation remains transactional.
 void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,

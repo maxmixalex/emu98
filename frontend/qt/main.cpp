@@ -1057,6 +1057,17 @@ void preference_test() {
                 // Built-in developer layout contains both active and inactive
                 // native tabs. Selecting a component should paint its region,
                 // including the tab header for a hidden page.
+                // Preview memory inspector is an independent native widget,
+                // not a scaled capture of the currently hidden live dock.
+                QDockWidget preview_memory;
+                preview_memory.setAttribute(Qt::WA_DontShowOnScreen);
+                const auto inspector = build_memory_inspector(&preview_memory);
+                preview_memory.resize(520, 380);
+                preview_memory.show();
+                QApplication::processEvents();
+                layout_ok = layout_ok && inspector.memory->height() > 180 &&
+                            inspector.memory->width() > 300;
+                preview_memory.hide();
                 const auto saved_item = list->currentItem();
                 const auto developers =
                     list->findItems(ui("Developer workspace"), Qt::MatchExactly);

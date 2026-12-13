@@ -68,7 +68,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.basic.next`, `.resume` | arm next native statement or resume past current statement; then call `machine.run` |
 | `debug.basic.step_over`, `.step_out` | arm a depth-aware step from a validated paused BASIC frame; then call `machine.run` |
 | `snapshot.save`, `.load` | `path`, exact baseline required, no overwrite |
-| `sd.insert` | `path`, optional `writable` (default false); direct disk image, cold restart |
+| `sd.insert` | `path`, optional `writable` (default false); direct disk image, hot insertion |
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |

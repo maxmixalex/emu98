@@ -182,7 +182,7 @@ int main() {
         std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
         Machine m(image, false, NorProfile{});
         m.enable_usb();
-        m.write(0xa414001c, 2, 3 << 12);
+        m.write(0xa414001c, 2, 1 << 12);
         m.write(0xa4140010, 4, 13 << 24);
         m.write(0xa4140044, 1, 0x40);
         m.usb_connect(true);
@@ -200,7 +200,26 @@ int main() {
         m.usb_connect(true);
         check(!(m.read(0xa4140024, 1) & 0x40), "no duplicate edge");
         m.usb_connect(false);
-        check(m.read(0xa4140024, 1) & 0x40, "detach edge");
+        check(!(m.read(0xa4140024, 1) & 0x40), "rising edge ignores detach");
+        m.write(0xa414001c, 2, 0);
+        m.usb_connect(true);
+        check(!(m.read(0xa4140024, 1) & 0x40), "falling edge ignores attach");
+        m.usb_connect(false);
+        check(m.read(0xa4140024, 1) & 0x40, "falling edge on detach");
+        m.write(0xa4140024, 1, 0xbf);
+        check(!(m.read(0xa4140024, 1) & 0x40), "edge acknowledgement clears request");
+        m.write(0xa414001c, 2, 2 << 12);
+        check(m.read(0xa4140024, 1) & 0x40, "low level asserted on detach");
+        m.write(0xa4140024, 1, 0xbf);
+        check(m.read(0xa4140024, 1) & 0x40, "low level reasserts after acknowledgement");
+        m.usb_connect(true);
+        check(!(m.read(0xa4140024, 1) & 0x40), "low level clears on attach");
+        m.write(0xa414001c, 2, 3 << 12);
+        check(m.read(0xa4140024, 1) & 0x40, "high level asserted on attach");
+        m.write(0xa4140024, 1, 0xbf);
+        check(m.read(0xa4140024, 1) & 0x40, "high level reasserts after acknowledgement");
+        m.usb_connect(false);
+        check(!(m.read(0xa4140024, 1) & 0x40), "high level clears on detach");
         check(sha256({}) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
               "SHA empty");
         std::array<u8, 3> abc{'a', 'b', 'c'};

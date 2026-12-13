@@ -41,6 +41,8 @@
 #include <QFrame>
 #include <QTreeWidget>
 #include <QPlainTextEdit>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
@@ -594,13 +596,32 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
                                      &preview);
         dock->setObjectName(name);
         dock->setAttribute(Qt::WA_DontShowOnScreen);
-        auto* body = new PreviewImage(dock);
-        body->setMinimumSize(100, 55);
-        if (name == QStringLiteral("keypad-dock"))
-            body->set_source(keypad);
-        else if (original && original->widget())
-            body->set_source(original->widget()->grab(), true);
-        dock->setWidget(body);
+        if (name == QStringLiteral("memory-dock")) {
+            // Render the same native controls at the target dock geometry.
+            // A hidden/tabified live inspector can have a tiny viewport, so
+            // its screenshot is not a useful source for this preview.
+            const auto inspector = build_memory_inspector(dock);
+            if (original) {
+                if (auto* address =
+                        original->findChild<QLineEdit*>(QStringLiteral("memory-address")))
+                    inspector.address->setText(address->text());
+                if (auto* count = original->findChild<QSpinBox*>(QStringLiteral("memory-count")))
+                    inspector.count->setValue(count->value());
+                if (auto* mode = original->findChild<QComboBox*>(QStringLiteral("watch-mode")))
+                    inspector.watch_mode->setCurrentIndex(mode->currentIndex());
+                if (auto* memory =
+                        original->findChild<QPlainTextEdit*>(QStringLiteral("memory-view")))
+                    inspector.memory->setPlainText(memory->toPlainText());
+            }
+        } else {
+            auto* body = new PreviewImage(dock);
+            body->setMinimumSize(100, 55);
+            if (name == QStringLiteral("keypad-dock"))
+                body->set_source(keypad);
+            else if (original && original->widget())
+                body->set_source(original->widget()->grab(), true);
+            dock->setWidget(body);
+        }
         dock->setToolTip(ui(dock_description(name)));
         docks.insert(name, dock);
         return dock;

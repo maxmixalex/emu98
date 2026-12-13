@@ -44,8 +44,8 @@ int main(int argc, char** argv) {
             auto expected = entries(native.edit_storage(StorageEdit::optimize, {}));
             if (expected.erase({"", "RDSTAR.g1a"}) + expected.erase({"", "RDSTAR.G1A"}) != 1)
                 throw Fault("Missing reference add-in before native deletion");
-            for (const auto* key : {"MENU", "RIGHT", "EXE", "F2", "DOWN", "DOWN", "DOWN",
-                                    "F1", "F6", "F1"}) {
+            for (const auto* key :
+                 {"MENU", "RIGHT", "EXE", "F2", "DOWN", "DOWN", "DOWN", "F1", "F6", "F1"}) {
                 native.machine().key(key);
                 native.run(12'000'000);
             }

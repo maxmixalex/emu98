@@ -1,5 +1,5 @@
 {
-  "Editing SD files restarts the calculator. Save your work first. Continue?": "Das Bearbeiten von SD-Dateien startet den Rechner neu. Speichern Sie zuerst Ihre Arbeit. Fortfahren?",
+  "Editing SD files temporarily removes and reinserts the card. Close any guest SD file operations first. Continue?": "Beim Bearbeiten von SD-Dateien wird die Karte kurz entfernt und erneut eingesetzt. Beenden Sie zuerst alle SD-Dateivorgänge im Rechner. Fortfahren?",
   "Calculator LCD": "Rechner-LCD",
   "ROM opened.": "ROM geöffnet.",
   "Emu98": "Emu98",
@@ -331,7 +331,7 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "Changing the SD card restarts the calculator. Save guest work first. Continue?": "Beim Wechsel der SD-Karte wird der Rechner neu gestartet. Speichern Sie zuerst Ihre Arbeit. Fortfahren?",
+  "Change the SD card without restarting the calculator? Close any guest SD file operations first.": "SD-Karte ohne Neustart des Rechners wechseln? Beenden Sie zuerst alle SD-Dateivorgänge im Rechner.",
   "Create formatted SD card": "Formatierte SD-Karte erstellen",
   "Eject SD card": "SD-Karte auswerfen",
   "Export SD image…": "SD-Abbild exportieren…",
