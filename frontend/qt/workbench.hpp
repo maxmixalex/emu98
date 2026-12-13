@@ -40,6 +40,7 @@ namespace emu98::desktop {
 class Screen;
 class StoragePanel;
 class DebugWorkspace;
+const char* dock_description(const QString& name);
 std::unique_ptr<Machine> open_image(const QString& path);
 
 class CalculatorWindow final : public QMainWindow {

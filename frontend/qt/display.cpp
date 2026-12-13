@@ -80,6 +80,13 @@ LcdPalette decode_custom(const QJsonObject& object, bool legacy = false) {
     return palette;
 }
 QByteArray palette_bytes(const std::vector<LcdPalette>& entries) {
+    if (entries.size() == 1) {
+        auto object = encode_custom(entries).first().toObject();
+        object.insert(QStringLiteral("format"), QStringLiteral("e98lcd"));
+        object.insert(QStringLiteral("version"), 2);
+        return QJsonDocument(object).toJson(QJsonDocument::Indented);
+    }
+    // Legacy programmatic bundle support for migration, not exposed as a resource.
     return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("e98lcd")},
                                      {QStringLiteral("version"), 1},
                                      {QStringLiteral("palettes"), encode_custom(entries)}})
@@ -91,14 +98,17 @@ std::vector<LcdPalette> decode_bundle(const QByteArray& bytes) {
     QJsonParseError error;
     const auto doc = QJsonDocument::fromJson(bytes, &error);
     const auto root = doc.object();
-    const auto entries = root.value(QStringLiteral("palettes"));
+    const int version = root.value(QStringLiteral("version")).toInt();
     if (error.error != QJsonParseError::NoError ||
         root.value(QStringLiteral("format")).toString() != QStringLiteral("e98lcd") ||
-        root.value(QStringLiteral("version")).toInt() != 1 || !entries.isArray() ||
-        entries.toArray().size() > qsizetype(custom_limit))
-        throw Fault("Invalid LCD scheme bundle");
+        (version != 1 && version != 2))
+        throw Fault("Invalid LCD scheme file");
+    const auto value = root.value(QStringLiteral("palettes"));
+    const auto entries = version == 2 ? QJsonArray{root} : value.toArray();
+    if ((version == 1 && !value.isArray()) || entries.size() > qsizetype(custom_limit))
+        throw Fault("Invalid LCD scheme file");
     std::vector<LcdPalette> result;
-    for (const auto& item : entries.toArray()) {
+    for (const auto& item : entries) {
         auto palette = decode_custom(item.toObject());
         if (!valid_custom(palette, result))
             throw Fault("Invalid or duplicate LCD scheme");
@@ -111,8 +121,7 @@ std::vector<LcdPalette> load_palettes(bool builtin) {
     for (const auto& path : resource_files(QStringLiteral("lcds"), builtin)) {
         try {
             auto entries = decode_bundle(read_resource(path, 64 * 1024));
-            // On disk, each scheme is an independent resource. Multi-scheme
-            // bundles remain an explicit import/export format.
+            // Each independently managed resource contains one scheme.
             if (entries.size() != 1)
                 continue;
             auto palette = std::move(entries.front());
@@ -151,15 +160,10 @@ void save_library(const std::vector<LcdPalette>& requested) {
         const auto found =
             std::find_if(old.begin(), old.end(), [&](const auto& e) { return e.id == p.id; });
         p.resource = found == old.end() ? palette_file(p) : found->resource;
+        if (found == old.end() || palette_bytes({*found}) != palette_bytes({p}))
+            write_resource(p.resource, palette_bytes({p}));
         unique.push_back(std::move(p));
     }
-    for (const auto& p : unique)
-        write_resource(p.resource, palette_bytes({p}));
-    for (const auto& p : old)
-        if (std::none_of(unique.begin(), unique.end(),
-                         [&](const auto& e) { return e.resource == p.resource; }))
-            if (!QFile::remove(resource_path(p.resource)))
-                throw Fault("Cannot remove LCD scheme file");
 }
 } // namespace
 
@@ -294,9 +298,9 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     library->addLayout(operations);
     auto* transfer = new QHBoxLayout;
     auto* import = new QPushButton(ui("Import…"), &dialog);
-    auto* export_all = new QPushButton(ui("Export all…"), &dialog);
+    auto* directory = new QPushButton(ui("Open color schemes directory"), &dialog);
     transfer->addWidget(import);
-    transfer->addWidget(export_all);
+    transfer->addWidget(directory);
     library->addLayout(transfer);
     auto* details = new QVBoxLayout;
     content->addLayout(details, 1);
@@ -368,7 +372,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         foreground->setEnabled(editable);
         background->setEnabled(editable);
         light->setEnabled(editable);
-        export_all->setEnabled(!staged.custom.empty());
+        import->setEnabled(staged.custom.size() < custom_limit);
         rename->setEnabled(editable);
         remove->setEnabled(editable);
         create->setEnabled(staged.custom.size() < custom_limit);
@@ -449,37 +453,32 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         staged.backlight_enabled = enabled;
         update_preview();
     });
-    QObject::connect(export_all, &QPushButton::clicked, &dialog, [&] {
-        auto path = QFileDialog::getSaveFileName(&dialog, ui("Export all…"), {},
-                                                 ui("Emu98 LCD schemes (*.e98lcd)"));
-        if (path.isEmpty())
-            return;
-        if (!path.endsWith(QStringLiteral(".e98lcd"), Qt::CaseInsensitive))
-            path += QStringLiteral(".e98lcd");
-        QSaveFile file(path);
-        const auto bytes = export_lcd_palettes(staged);
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
-            QMessageBox::warning(&dialog, ui("Invalid color scheme"), ui("Export write failed"));
+    QObject::connect(directory, &QPushButton::clicked, &dialog, [&] {
+        try {
+            open_resource_directory(QStringLiteral("lcds"));
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("LCD color schemes"), QString::fromUtf8(e.what()));
+        }
     });
     QObject::connect(import, &QPushButton::clicked, &dialog, [&] {
-        const auto path = QFileDialog::getOpenFileName(&dialog, ui("Import…"), {},
-                                                       ui("Emu98 LCD schemes (*.e98lcd)"));
-        if (path.isEmpty())
-            return;
-        QFile file(path);
-        auto next = staged;
-        if (!file.open(QIODevice::ReadOnly) || file.size() > 64 * 1024 ||
-            !import_lcd_palettes(next, file.readAll())) {
-            QMessageBox::warning(&dialog, ui("Invalid color scheme"),
-                                 ui("Invalid LCD scheme bundle"));
-            return;
+        const auto paths = QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {},
+                                                         ui("Emu98 LCD schemes (*.e98lcd)"));
+        for (const auto& path : paths) {
+            try {
+                auto entries = decode_bundle(read_resource(path, 64 * 1024));
+                if (entries.size() != 1 || QUuid(entries.front().id).isNull() ||
+                    !valid_custom(entries.front(), staged.palettes()) ||
+                    staged.custom.size() >= custom_limit)
+                    throw Fault("Import one unique user LCD scheme per file");
+                auto palette = std::move(entries.front());
+                palette.resource = import_resource_file(path, QStringLiteral("lcds"));
+                staged.custom.push_back(palette);
+                (void)staged.select(palette.id);
+            } catch (const std::exception& e) {
+                QMessageBox::warning(&dialog, ui("Invalid color scheme"),
+                                     QString::fromUtf8(e.what()));
+            }
         }
-        if (!staged.custom.empty() &&
-            QMessageBox::question(&dialog, ui("Import…"),
-                                  ui("Replace all user color schemes with this bundle?")) !=
-                QMessageBox::Yes)
-            return;
-        staged = std::move(next);
         rebuild();
     });
     const auto name_for = [&](const QString& initial, const QString& except) {
@@ -514,9 +513,15 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         palette.resource.clear();
         if (palette.foreground == palette.backlight)
             palette.backlight = palette.background;
-        staged.custom.push_back(palette);
-        (void)staged.select(palette.id);
-        rebuild();
+        try {
+            palette.resource = palette_file(palette);
+            write_resource(palette.resource, palette_bytes({palette}));
+            staged.custom.push_back(palette);
+            (void)staged.select(palette.id);
+            rebuild();
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Invalid color scheme"), QString::fromUtf8(e.what()));
+        }
     });
     QObject::connect(rename, &QPushButton::clicked, &dialog, [&] {
         const auto found = custom();
@@ -524,8 +529,17 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
             return;
         const auto name = name_for(found->name, found->id);
         if (!name.isEmpty()) {
-            found->name = name;
-            rebuild();
+            try {
+                // Rename metadata only; other unapplied color edits stay staged.
+                auto stored = decode_bundle(read_resource(found->resource, 64 * 1024)).front();
+                stored.name = name;
+                write_resource(found->resource, palette_bytes({stored}));
+                found->name = name;
+                rebuild();
+            } catch (const std::exception& e) {
+                QMessageBox::warning(&dialog, ui("Invalid color scheme"),
+                                     QString::fromUtf8(e.what()));
+            }
         }
     });
     QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
@@ -536,6 +550,12 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) != QMessageBox::Yes)
             return;
+        try {
+            trash_resource(found->resource);
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Invalid color scheme"), QString::fromUtf8(e.what()));
+            return;
+        }
         staged.custom.erase(found);
         (void)staged.select(green_id);
         rebuild();

@@ -30,6 +30,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMap>
 #include <QStatusBar>
 #include <QStyle>
 #include <QToolBar>
@@ -45,11 +46,59 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+#include <QHeaderView>
+#include <QResizeEvent>
+#include <QSizePolicy>
 
 #include <algorithm>
 #include <array>
 
 namespace emu98::desktop {
+const char* dock_description(const QString& name) {
+    if (name == QStringLiteral("lcd-dock"))
+        return "Display the calculator LCD separately.";
+    if (name == QStringLiteral("keypad-dock"))
+        return "Operate the calculator keyboard separately.";
+    if (name == QStringLiteral("storage-dock"))
+        return "Browse and manage internal storage and SD files.";
+    if (name == QStringLiteral("registers-dock"))
+        return "Inspect and edit CPU registers.";
+    if (name == QStringLiteral("memory-dock"))
+        return "Inspect RAM and ROM at a selected address.";
+    if (name == QStringLiteral("log-dock"))
+        return "Review session messages and errors.";
+    if (name == QStringLiteral("disassembly-dock"))
+        return "Inspect instructions and the current program counter.";
+    if (name == QStringLiteral("breakpoints-dock"))
+        return "Manage instruction and conditional breakpoints.";
+    if (name == QStringLiteral("watchpoints-dock"))
+        return "Stop when monitored memory is accessed.";
+    if (name == QStringLiteral("debug-control-dock"))
+        return "Control execution and inspect current CPU state.";
+    if (name == QStringLiteral("debug-timers-dock"))
+        return "Inspect hardware timers and RTC.";
+    if (name == QStringLiteral("debug-ports-dock"))
+        return "Monitor peripheral ports and register accesses.";
+    if (name == QStringLiteral("debug-freezes-dock"))
+        return "Maintain selected memory values while running.";
+    if (name == QStringLiteral("debug-variables-dock"))
+        return "Inspect BASIC variables, lists and matrices.";
+    if (name == QStringLiteral("debug-basic-dock"))
+        return "Inspect and step through BASIC programs.";
+    if (name == QStringLiteral("debug-symbols-dock"))
+        return "Monitor named symbols and expressions.";
+    if (name == QStringLiteral("debug-stack-dock"))
+        return "Inspect the stack and return addresses.";
+    if (name == QStringLiteral("debug-trace-dock"))
+        return "Review recorded instructions and execution events.";
+    if (name == QStringLiteral("debug-hardware-dock"))
+        return "Inspect hardware and interrupt state.";
+    if (name == QStringLiteral("debug-autotester-dock"))
+        return "Run automated calculator tests.";
+    if (name.startsWith(QStringLiteral("debug-extra-memory-")))
+        return "Inspect or visualize an additional memory range.";
+    return "Calculator screen and keypad.";
+}
 namespace {
 constexpr int library_limit = 64;
 constexpr qint64 skin_limit = 8 * 1024 * 1024;
@@ -74,7 +123,7 @@ QString action_label(QString value) {
 // Render the same housing and keys that the desktop uses, without a live
 // Machine, timers or input bindings. The source bitmap is the current LCD.
 QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
-                     LcdPalette colors) {
+                     LcdPalette colors, bool keypad_only = false, QSize maximum = QSize(320, 490)) {
     if (colors.id == QStringLiteral("skin")) {
         colors.foreground = QColor(skin.lcd_on);
         colors.background = QColor(skin.lcd_off);
@@ -92,8 +141,10 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
         display->setPixmap(QPixmap::fromImage(lcd));
         display->setScaledContents(true);
         face.attach_lcd(display);
+        face.set_keypad_only(keypad_only);
+        display->setVisible(!keypad_only);
         face.resize(face.sizeHint());
-        return face.grab().scaled(320, 490, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        return face.grab().scaled(maximum, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
     QWidget face;
     face.setObjectName(QStringLiteral("calculator-body"));
@@ -112,7 +163,7 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
         }
     }
     face.resize(360, 540);
-    return face.grab().scaled(320, 490, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return face.grab().scaled(maximum, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 QString save_skin_resource(const QByteArray& bytes) {
     (void)parse_skin(bytes);
@@ -121,6 +172,14 @@ QString save_skin_resource(const QByteArray& bytes) {
     const auto reference = QStringLiteral("data:user/skins/") + id + QStringLiteral(".e98skin");
     write_resource(reference, bytes);
     return reference;
+}
+QString user_skin_name(const QString& path) {
+    const auto filename = QFileInfo(resource_path(path)).completeBaseName();
+    if (filename.size() == 64 && std::all_of(filename.begin(), filename.end(), [](QChar c) {
+            return QStringLiteral("0123456789abcdef").contains(c);
+        }))
+        return load_skin(path).name;
+    return filename;
 }
 QStringList skin_library() {
     QSettings settings;
@@ -306,22 +365,6 @@ std::vector<LayoutEntry> layouts() {
         settings.remove(key);
     return result;
 }
-void save_layouts(std::vector<LayoutEntry>& library) {
-    for (auto& item : library) {
-        if (item.resource.isEmpty())
-            item.resource = new_layout_reference();
-        if (!valid_layout(item))
-            throw Fault("Invalid saved layout");
-    }
-    const auto old = layouts();
-    for (const auto& item : library)
-        write_resource(item.resource, layout_bytes(item));
-    for (const auto& item : old)
-        if (std::none_of(library.begin(), library.end(),
-                         [&](const auto& e) { return e.resource == item.resource; }))
-            if (!QFile::remove(resource_path(item.resource)))
-                throw Fault("Cannot remove saved layout file");
-}
 std::vector<LayoutEntry> builtin_layouts() {
     std::vector<LayoutEntry> result;
     for (const auto& path : resource_files(QStringLiteral("layouts"), true)) {
@@ -330,105 +373,208 @@ std::vector<LayoutEntry> builtin_layouts() {
         } catch (const std::exception&) {
         }
     }
+    const auto developer = std::find_if(result.begin(), result.end(), [](const auto& item) {
+        return item.resource.endsWith(QStringLiteral("04-developer.e98layout"));
+    });
+    if (developer != result.end() && developer != result.begin())
+        std::rotate(result.begin() + 1, developer, developer + 1);
     return result;
 }
-// Let Qt lay out a disposable workbench using the real platform's dock and
-// tab styles. The preview never reparents or resizes the running calculator.
-QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window,
-                       const QPixmap& calculator) {
+// A preview retains its native-resolution capture and scales from that source
+// rather than repeatedly resampling a fixed thumbnail.
+class PreviewImage final : public QLabel {
+  public:
+    explicit PreviewImage(QWidget* parent = nullptr) : QLabel(parent) {
+        setAlignment(Qt::AlignCenter);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    }
+    void set_source(const QPixmap& source) {
+        source_ = source;
+        rescale();
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        rescale();
+    }
+
+  private:
+    QPixmap source_;
+    void rescale() {
+        if (source_.isNull() || contentsRect().isEmpty()) {
+            clear();
+            return;
+        }
+        auto image = source_.scaled(contentsRect().size() * devicePixelRatioF(),
+                                    Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        image.setDevicePixelRatio(devicePixelRatioF());
+        setPixmap(image);
+    }
+};
+QString dock_position(Qt::DockWidgetArea area) {
+    switch (area) {
+    case Qt::LeftDockWidgetArea:
+        return ui("Left");
+    case Qt::RightDockWidgetArea:
+        return ui("Right");
+    case Qt::TopDockWidgetArea:
+        return ui("Top");
+    case Qt::BottomDockWidgetArea:
+        return ui("Bottom");
+    default:
+        return ui("Floating");
+    }
+}
+struct LayoutPreview {
+    QPixmap image;
+    QList<QStringList> components;
+};
+// Reconstruct the actual native Qt layout using independent docks containing
+// captures of the current workbench widgets. No live widgets are reparented
+// and saved layouts do not serialize guest/debug data as screenshots.
+LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& window,
+                                    const QPixmap& calculator, const QPixmap& keypad,
+                                    QSize available) {
     QMainWindow preview;
     preview.setAttribute(Qt::WA_DontShowOnScreen);
     preview.setAttribute(Qt::WA_ShowWithoutActivating);
     preview.setDockNestingEnabled(true);
+    preview.setAnimated(false);
     preview.setPalette(window.palette());
     preview.setFont(window.font());
     for (const auto* action : window.menuBar()->actions())
         preview.menuBar()->addMenu(action->text());
-    auto* tools = preview.addToolBar(QStringLiteral("Preview"));
-    for (auto icon : {QStyle::SP_DialogOpenButton, QStyle::SP_MediaPlay, QStyle::SP_MediaStop,
-                      QStyle::SP_FileDialogDetailedView})
-        tools->addAction(preview.style()->standardIcon(icon), QString{});
-    preview.statusBar()->showMessage(QStringLiteral("Emu98"));
-    auto* center = new QLabel(&preview);
-    center->setAlignment(Qt::AlignCenter);
-    center->setMinimumSize(200, 260);
-    center->setPixmap(calculator.scaled(260, 520, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    preview.setCentralWidget(center);
-    const auto make_dock = [&](const QString& name) {
-        const auto* original = window.findChild<QDockWidget*>(name);
-        auto* dock = new QDockWidget(original ? original->windowTitle() : name, &preview);
-        dock->setObjectName(name);
-        // Neutral content with native input, list, frame and selection chrome.
-        // Do not use a screenshot of potentially private guest/debug state.
-        auto* body = new QWidget(dock);
-        auto* column = new QVBoxLayout(body);
-        column->setContentsMargins(6, 6, 6, 6);
-        auto* line = new QLineEdit(body);
-        line->setReadOnly(true);
-        column->addWidget(line);
-        auto* list = new QListWidget(body);
-        list->setAlternatingRowColors(true);
-        for (int i = 0; i < 9; ++i) {
-            auto* item = new QListWidgetItem(list);
-            item->setSizeHint(QSize(0, 20));
-            auto* row = new QWidget(list);
-            auto* layout = new QHBoxLayout(row);
-            layout->setContentsMargins(6, 5, 6, 5);
-            auto* rule = new QFrame(row);
-            rule->setAutoFillBackground(true);
-            auto palette = rule->palette();
-            palette.setColor(QPalette::Window, palette.color(QPalette::Midlight));
-            rule->setPalette(palette);
-            rule->setFixedHeight(4);
-            layout->addWidget(rule, i % 3 == 1 ? 2 : 3);
-            layout->addStretch(1);
-            list->setItemWidget(item, row);
+    for (const auto* original :
+         window.findChildren<QToolBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+        if (original->isHidden())
+            continue;
+        auto* tools = preview.addToolBar(original->windowTitle());
+        tools->setObjectName(original->objectName());
+        tools->setIconSize(original->iconSize());
+        for (const auto* action : original->actions()) {
+            if (!action->isVisible())
+                continue;
+            if (action->isSeparator())
+                tools->addSeparator();
+            else
+                tools->addAction(action->icon(), action->text())->setEnabled(action->isEnabled());
         }
-        column->addWidget(list, 1);
+    }
+    for (auto* original :
+         window.statusBar()->findChildren<QLabel*>(QString{}, Qt::FindDirectChildrenOnly)) {
+        if (!original->isHidden())
+            preview.statusBar()->addPermanentWidget(new QLabel(original->text(), &preview));
+    }
+    auto* center = new PreviewImage(&preview);
+    center->setMinimumSize(100, 140);
+    center->set_source(calculator);
+    preview.setCentralWidget(center);
+    QMap<QString, QDockWidget*> docks;
+    const auto make_dock = [&](const QString& name, QString title = {}) {
+        if (docks.contains(name))
+            return docks.value(name);
+        auto* original = window.findChild<QDockWidget*>(name);
+        auto* dock = new QDockWidget(original          ? original->windowTitle()
+                                     : title.isEmpty() ? name
+                                                       : title,
+                                     &preview);
+        dock->setObjectName(name);
+        dock->setAttribute(Qt::WA_DontShowOnScreen);
+        auto* body = new PreviewImage(dock);
+        body->setMinimumSize(100, 55);
+        if (name == QStringLiteral("keypad-dock"))
+            body->set_source(keypad);
+        else if (original && original->widget())
+            body->set_source(original->widget()->grab());
         dock->setWidget(body);
+        dock->setToolTip(ui(dock_description(name)));
+        docks.insert(name, dock);
         return dock;
     };
     QList<QDockWidget*> sides, edges;
     QList<int> widths, heights;
-    for (const auto& area : recipe.areas) {
-        const bool side =
-            area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
-        QList<QDockWidget*> anchors;
-        QList<int> extents;
-        for (const auto& group : area.groups) {
-            auto* anchor = make_dock(group.docks.front());
-            preview.addDockWidget(area.side, anchor);
-            if (!anchors.isEmpty())
-                preview.splitDockWidget(anchors.back(), anchor,
-                                        side ? Qt::Vertical : Qt::Horizontal);
-            anchors.append(anchor);
-            extents.append(group.extent ? group.extent : 300);
-        }
-        for (std::size_t index = 0; index < area.groups.size(); ++index) {
-            const auto& group = area.groups.at(index);
-            for (qsizetype i = 1; i < group.docks.size(); ++i) {
-                auto* dock = make_dock(group.docks.at(i));
-                preview.addDockWidget(area.side, dock);
-                preview.tabifyDockWidget(anchors.at(qsizetype(index)), dock);
+    QSize target = window.size();
+    if (!item.recipes.isEmpty()) {
+        const auto recipes = parse_layout_recipe(item.recipes);
+        const auto& recipe = layout_variant(recipes, available);
+        target = recipe.window;
+        for (const auto& area : recipe.areas) {
+            const bool side =
+                area.side == Qt::LeftDockWidgetArea || area.side == Qt::RightDockWidgetArea;
+            QList<QDockWidget*> anchors;
+            QList<int> extents;
+            for (const auto& group : area.groups) {
+                auto* anchor = make_dock(group.docks.front());
+                if (anchors.isEmpty())
+                    preview.addDockWidget(area.side, anchor);
+                else
+                    preview.splitDockWidget(anchors.back(), anchor,
+                                            side ? Qt::Vertical : Qt::Horizontal);
+                anchors.append(anchor);
+                extents.append(group.extent ? group.extent : 300);
             }
-            anchors.at(qsizetype(index))->raise();
+            for (std::size_t index = 0; index < area.groups.size(); ++index) {
+                const auto& group = area.groups.at(index);
+                for (qsizetype i = 1; i < group.docks.size(); ++i) {
+                    auto* dock = make_dock(group.docks.at(i));
+                    preview.tabifyDockWidget(anchors.at(qsizetype(index)), dock);
+                }
+                anchors.at(qsizetype(index))->raise();
+            }
+            if (anchors.size() > 1)
+                preview.resizeDocks(anchors, extents, side ? Qt::Vertical : Qt::Horizontal);
+            const int extent =
+                area.reserve
+                    ? std::clamp((side ? available.width() : available.height()) - area.reserve,
+                                 360, 600)
+                    : area.extent;
+            if (side) {
+                sides.append(anchors.front());
+                widths.append(extent);
+            } else {
+                edges.append(anchors.front());
+                heights.append(extent);
+            }
         }
-        if (anchors.size() > 1)
-            preview.resizeDocks(anchors, extents, side ? Qt::Vertical : Qt::Horizontal);
-        const int extent =
-            area.reserve
-                ? std::clamp((side ? recipe.window.width() : recipe.window.height()) - area.reserve,
-                             360, 600)
-                : area.extent;
-        if (side) {
-            sides.append(anchors.front());
-            widths.append(extent);
-        } else {
-            edges.append(anchors.front());
-            heights.append(extent);
+    } else {
+        for (const auto* original :
+             window.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+            if (original->property("extraViewId").isValid())
+                continue;
+            auto* dock = make_dock(original->objectName());
+            preview.addDockWidget(Qt::RightDockWidgetArea, dock);
+            dock->hide();
         }
+        for (const auto& view : item.extra_views) {
+            const auto map = view.toMap();
+            const auto id = map.value(QStringLiteral("id")).toUInt();
+            const auto name = QStringLiteral("debug-extra-memory-%1").arg(id);
+            auto* dock = make_dock(name, ui(map.value(QStringLiteral("visual")).toBool()
+                                                ? "Memory visualizer"
+                                                : "Memory view") +
+                                             QStringLiteral(" %1").arg(id));
+            if (!window.findChild<QDockWidget*>(name)) {
+                auto* content = new QWidget(dock);
+                auto* form = new QVBoxLayout(content);
+                auto* address =
+                    new QLineEdit(map.value(QStringLiteral("address")).toString(), content);
+                address->setReadOnly(true);
+                form->addWidget(address);
+                form->addWidget(new QPlainTextEdit(content), 1);
+                dock->setWidget(content);
+            }
+            preview.addDockWidget(Qt::RightDockWidgetArea, dock);
+            dock->hide();
+        }
+        if (!preview.restoreState(item.state, 1))
+            return {};
+        center->setVisible(!item.split);
+        QWidget geometry_probe;
+        if (geometry_probe.restoreGeometry(item.geometry))
+            target = geometry_probe.normalGeometry().size();
     }
-    preview.resize(recipe.window);
+    preview.resize(target.expandedTo(QSize(400, 300)).boundedTo(QSize(2560, 1600)));
     preview.show();
     preview.layout()->activate();
     if (!sides.empty())
@@ -436,7 +582,26 @@ QPixmap recipe_preview(const LayoutRecipe& recipe, const QMainWindow& window,
     if (!edges.empty())
         preview.resizeDocks(edges, heights, Qt::Vertical);
     preview.layout()->activate();
-    return preview.grab().scaled(580, 360, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    LayoutPreview result{preview.grab(), {}};
+    if (!center->isHidden())
+        result.components.append(
+            QStringList{ui("Calculator"), ui("Center"), ui(dock_description({}))});
+    for (auto* dock : docks) {
+        if (dock->isHidden())
+            continue;
+        auto position =
+            dock->isFloating() ? ui("Floating") : dock_position(preview.dockWidgetArea(dock));
+        const auto tabs = preview.tabifiedDockWidgets(dock);
+        if (!tabs.isEmpty()) {
+            QStringList names;
+            for (auto* tab : tabs)
+                names.append(tab->windowTitle());
+            position +=
+                QStringLiteral(" / ") + ui("Tabbed with %1").arg(names.join(QStringLiteral(", ")));
+        }
+        result.components.append(QStringList{dock->windowTitle(), position, dock->toolTip()});
+    }
+    return result;
 }
 } // namespace
 
@@ -470,11 +635,17 @@ void CalculatorWindow::manage_skins() {
     choices->setMinimumWidth(245);
     left->addWidget(choices, 1);
     auto* operations = new QHBoxLayout;
-    auto* import_button = new QPushButton(ui("Import…"), &dialog);
-    auto* remove_button = new QPushButton(ui("Remove from library"), &dialog);
-    operations->addWidget(import_button);
+    auto* rename_button = new QPushButton(ui("Rename…"), &dialog);
+    auto* remove_button = new QPushButton(ui("Delete"), &dialog);
+    operations->addWidget(rename_button);
     operations->addWidget(remove_button);
     left->addLayout(operations);
+    auto* transfer = new QHBoxLayout;
+    auto* import_button = new QPushButton(ui("Import…"), &dialog);
+    auto* directory = new QPushButton(ui("Open skins directory"), &dialog);
+    transfer->addWidget(import_button);
+    transfer->addWidget(directory);
+    left->addLayout(transfer);
     auto* detail = new QVBoxLayout;
     content->addLayout(detail, 1);
     auto* title = new QLabel(&dialog);
@@ -492,7 +663,10 @@ void CalculatorWindow::manage_skins() {
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
     const auto refresh = [&] {
         const auto path = selected_id(*choices);
-        remove_button->setEnabled(library.contains(path));
+        const bool managed =
+            library.contains(path) && path.startsWith(QStringLiteral("data:user/skins/"));
+        remove_button->setEnabled(managed);
+        rename_button->setEnabled(managed);
         import_button->setEnabled(library.size() < library_limit);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         preview->clear();
@@ -532,7 +706,7 @@ void CalculatorWindow::manage_skins() {
         for (const auto& path : library) {
             QString name = QFileInfo(path).fileName();
             try {
-                name = load_skin(path).name;
+                name = user_skin_name(path);
             } catch (const std::exception&) {
             }
             auto* item = entry(*choices, name, path);
@@ -544,47 +718,81 @@ void CalculatorWindow::manage_skins() {
         refresh();
     };
     connect(choices, &QListWidget::currentItemChanged, &dialog, refresh);
+    connect(directory, &QPushButton::clicked, &dialog, [&] {
+        try {
+            open_resource_directory(QStringLiteral("skins"));
+        } catch (const std::exception& error) {
+            QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+        }
+    });
     connect(import_button, &QPushButton::clicked, &dialog, [&] {
-        const auto path =
-            QFileDialog::getOpenFileName(&dialog, ui("Import…"), {}, ui("Emu98 skin (*.e98skin)"));
-        if (path.isEmpty())
+        const auto paths =
+            QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {}, ui("Emu98 skin (*.e98skin)"));
+        QString selected = selected_id(*choices);
+        for (const auto& path : paths) {
+            if (library.size() >= library_limit)
+                break;
+            try {
+                (void)parse_skin(read_resource(path, skin_limit));
+                const auto stored = import_resource_file(path, QStringLiteral("skins"));
+                if (!library.contains(stored))
+                    library.push_back(stored);
+                selected = stored;
+            } catch (const std::exception& error) {
+                QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+            }
+        }
+        rebuild(selected);
+    });
+    const auto replace_selection = [&](const QString& old_path, const QString& new_path) {
+        QSettings settings;
+        for (const auto& key : settings.allKeys()) {
+            if ((key == QStringLiteral("window/skin") ||
+                 key.startsWith(QStringLiteral("skins/rom/"))) &&
+                settings.value(key).toString() == old_path)
+                settings.setValue(key, new_path);
+        }
+        if (skin_path_ == old_path) {
+            select_skin(new_path);
+            update_skin_checks();
+        }
+    };
+    connect(rename_button, &QPushButton::clicked, &dialog, [&] {
+        const auto selected = selected_id(*choices);
+        if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem())
+            return;
+        bool accepted = false;
+        const auto name =
+            QInputDialog::getText(&dialog, ui("Rename…"), ui("Name"), QLineEdit::Normal,
+                                  choices->currentItem()->text(), &accepted)
+                .trimmed();
+        if (!accepted || name.isEmpty())
             return;
         try {
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > skin_limit)
-                throw Fault("Cannot read skin file");
-            const auto bytes = file.read(skin_limit + 1);
-            (void)parse_skin(bytes);
-            const auto stored = save_skin_resource(bytes);
-            if (!library.contains(stored))
-                library.push_back(stored);
-            rebuild(stored);
+            const auto target = rename_resource_file(selected, name);
+            library[library.indexOf(selected)] = target;
+            replace_selection(selected, target);
+            rebuild(target);
         } catch (const std::exception& error) {
             QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
         }
     });
     connect(remove_button, &QPushButton::clicked, &dialog, [&] {
         const auto selected = selected_id(*choices);
-        if (!choices->currentItem() || selected.isEmpty() ||
+        if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem() ||
             QMessageBox::question(
                 &dialog, ui("Delete"), ui("Delete %1?").arg(choices->currentItem()->text()),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
             return;
-        if (selected.startsWith(QStringLiteral("data:user/skins/"))) {
-            // Delete only our managed copy, never an externally supplied original.
-            if (!QFile::remove(resource_path(selected))) {
-                QMessageBox::warning(&dialog, ui("Skin refused"),
-                                     ui("Could not remove resource file"));
-                return;
-            }
+        try {
+            trash_resource(selected);
             library.removeAll(selected);
-        } else {
-            auto legacy = QSettings().value(QStringLiteral("skins/library")).toStringList();
-            legacy.removeAll(selected);
-            QSettings().setValue(QStringLiteral("skins/library"), legacy);
-            library.removeAll(selected);
+            const auto fallback = QString::fromLatin1(default_skin_path);
+            replace_selection(selected, fallback);
+            rebuild(fallback);
+        } catch (const std::exception& error) {
+            QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
         }
-        rebuild(QString::fromLatin1(default_skin_path));
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -636,8 +844,10 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     if (storage_dialog_active_ || import_future_)
         return false;
     const auto recipes = parse_layout_recipe(variants);
+    const auto mode = windowState();
+    const auto target = isFullScreen() ? screen()->geometry() : screen()->availableGeometry();
     const QSize available =
-        screen()->availableGeometry().size() - (frameGeometry().size() - size());
+        target.size() - (isFullScreen() ? QSize{} : frameGeometry().size() - size());
     const auto& recipe = layout_variant(recipes, available);
     // Resolve all referenced docks before altering the existing workspace.
     for (const auto& area : recipe.areas)
@@ -719,6 +929,18 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     for (const auto& area : recipe.areas)
         for (const auto& group : area.groups)
             findChild<QDockWidget*>(group.docks.front())->raise();
+    // Layout changes can alter native size constraints and Windows may leave
+    // the old maximize/fullscreen bounds after a dock tree is rebuilt.
+    if (mode.testFlag(Qt::WindowFullScreen) || mode.testFlag(Qt::WindowMaximized)) {
+        if (layout())
+            layout()->activate();
+        const QRect bounds = mode.testFlag(Qt::WindowFullScreen) ? screen()->geometry()
+                                                                 : screen()->availableGeometry();
+        if (!bounds.contains(frameGeometry())) {
+            setWindowState(Qt::WindowNoState);
+            setWindowState(mode);
+        }
+    }
     update_registers();
     return true;
 }
@@ -779,16 +1001,16 @@ void CalculatorWindow::manage_layouts() {
     LayoutEntry current{{}, saveState(1),   saveGeometry(),
                         {}, split_display_, debug_workspace_->extra_layout_views(),
                         {}};
-    const auto snapshot = grab().scaled(480, 310, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const auto skin = load_skin(skin_path_);
+    const auto lcd = observation().lcd;
     const auto calculator_preview =
-        skin_preview(load_skin(skin_path_), observation().lcd, display_.current());
-    QBuffer output(&current.preview);
-    output.open(QIODevice::WriteOnly);
-    snapshot.save(&output, "PNG");
+        skin_preview(skin, lcd, display_.current(), false, QSize(640, 1000));
+    const auto keypad_preview = skin_preview(skin, lcd, display_.current(), true, QSize(640, 1000));
+    update_registers();
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Manage layouts…"));
     dialog.setObjectName(QStringLiteral("layout-manager"));
-    dialog.resize(850, 480);
+    dialog.resize(1040, 780);
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -798,24 +1020,45 @@ void CalculatorWindow::manage_layouts() {
     choices->setObjectName(QStringLiteral("layout-manager-list"));
     choices->setMinimumWidth(210);
     left->addWidget(choices, 1);
-    auto* save = new QPushButton(ui("Save current layout…"), &dialog);
+    auto* save = new QPushButton(ui("Save"), &dialog);
     save->setObjectName(QStringLiteral("layout-manager-save"));
     auto* rename = new QPushButton(ui("Rename…"), &dialog);
     auto* remove = new QPushButton(ui("Delete"), &dialog);
-    left->addWidget(save);
     auto* actions = new QHBoxLayout;
+    actions->addWidget(save);
     actions->addWidget(rename);
     actions->addWidget(remove);
     left->addLayout(actions);
+    auto* transfer = new QHBoxLayout;
+    auto* import_button = new QPushButton(ui("Import…"), &dialog);
+    auto* directory = new QPushButton(ui("Open layouts directory"), &dialog);
+    transfer->addWidget(import_button);
+    transfer->addWidget(directory);
+    left->addLayout(transfer);
     auto* detail = new QVBoxLayout;
     content->addLayout(detail, 1);
     auto* preview_title = new QLabel(ui("Preview"), &dialog);
     detail->addWidget(preview_title);
-    auto* preview = new QLabel(&dialog);
+    auto* preview = new PreviewImage(&dialog);
     preview->setObjectName(QStringLiteral("layout-manager-preview"));
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumSize(580, 360);
+    preview->setMinimumSize(360, 220);
+    preview->setFrameShape(QFrame::StyledPanel);
+    preview->setBackgroundRole(QPalette::Base);
+    preview->setAutoFillBackground(true);
     detail->addWidget(preview, 1);
+    auto* components = new QTreeWidget(&dialog);
+    components->setObjectName(QStringLiteral("layout-manager-components"));
+    components->setHeaderLabels({ui("Component"), ui("Position"), ui("Description")});
+    components->setRootIsDecorated(false);
+    components->setAlternatingRowColors(true);
+    components->setWordWrap(true);
+    components->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    components->header()->setSectionResizeMode(1, QHeaderView::Interactive);
+    components->header()->setSectionResizeMode(2, QHeaderView::Stretch);
+    components->setColumnWidth(1, 160);
+    components->setMinimumHeight(92);
+    components->setMaximumHeight(200);
+    detail->addWidget(components);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
@@ -828,27 +1071,28 @@ void CalculatorWindow::manage_layouts() {
         rename->setEnabled(user);
         remove->setEnabled(user);
         save->setEnabled(library.size() < 32);
+        import_button->setEnabled(library.size() < 32);
         buttons->button(QDialogButtonBox::Ok)
             ->setEnabled(!selected_id(*choices).isEmpty() && (user || builtin));
+        components->clear();
         if (!user && !builtin) {
-            preview->clear();
+            preview->set_source({});
             return;
         }
         const auto& item =
             user ? library[std::size_t(selected - preset_count)] : presets[std::size_t(selected)];
-        if (!item.recipes.isEmpty()) {
-            const auto recipes = parse_layout_recipe(item.recipes);
-            const auto size =
-                screen()->availableGeometry().size() - (frameGeometry().size() - this->size());
-            preview->setPixmap(
-                recipe_preview(layout_variant(recipes, size), *this, calculator_preview));
-        } else {
-            QPixmap image;
-            if (!image.loadFromData(item.preview, "PNG"))
-                image = snapshot;
-            preview->setPixmap(
-                image.scaled(480, 310, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        const auto available = screen()->availableGeometry().size();
+        const auto rendered =
+            render_layout_preview(item, *this, calculator_preview, keypad_preview, available);
+        preview->set_source(rendered.image);
+        for (const auto& row : rendered.components) {
+            auto* entry_item = new QTreeWidgetItem(components, row);
+            entry_item->setToolTip(2, row.value(2));
         }
+        int table_height = components->header()->sizeHint().height() + 6;
+        for (int i = 0; i < components->topLevelItemCount(); ++i)
+            table_height += components->sizeHintForRow(i);
+        components->setMaximumHeight(std::clamp(table_height, 92, 200));
     };
     const auto rebuild = [&](int selected) {
         const QSignalBlocker block(choices);
@@ -894,9 +1138,13 @@ void CalculatorWindow::manage_layouts() {
             return;
         current.name = name;
         current.resource = new_layout_reference();
-        library.push_back(current);
-        save_layouts(library);
-        rebuild(int(library.size()) + preset_count - 1);
+        try {
+            write_resource(current.resource, layout_bytes(current));
+            library.push_back(current);
+            rebuild(int(library.size()) + preset_count - 1);
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+        }
     });
     connect(rename, &QPushButton::clicked, &dialog, [&] {
         const int i = index() - preset_count;
@@ -904,9 +1152,15 @@ void CalculatorWindow::manage_layouts() {
             return;
         const auto name = ask_name(library[std::size_t(i)].name, i);
         if (!name.isEmpty()) {
-            library[std::size_t(i)].name = name;
-            save_layouts(library);
-            rebuild(i + preset_count);
+            try {
+                auto renamed = library[std::size_t(i)];
+                renamed.name = name;
+                write_resource(renamed.resource, layout_bytes(renamed));
+                library[std::size_t(i)] = std::move(renamed);
+                rebuild(i + preset_count);
+            } catch (const std::exception& e) {
+                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+            }
         }
     });
     connect(remove, &QPushButton::clicked, &dialog, [&] {
@@ -916,10 +1170,43 @@ void CalculatorWindow::manage_layouts() {
                     &dialog, ui("Delete"), ui("Delete %1?").arg(library[std::size_t(i)].name),
                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
                 return;
-            library.erase(library.begin() + i);
-            save_layouts(library);
-            rebuild(0);
+            try {
+                trash_resource(library[std::size_t(i)].resource);
+                library.erase(library.begin() + i);
+                rebuild(0);
+            } catch (const std::exception& e) {
+                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+            }
         }
+    });
+    connect(directory, &QPushButton::clicked, &dialog, [&] {
+        try {
+            open_resource_directory(QStringLiteral("layouts"));
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+        }
+    });
+    connect(import_button, &QPushButton::clicked, &dialog, [&] {
+        const auto paths = QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {},
+                                                         ui("Emu98 layouts (*.e98layout)"));
+        int selected = index();
+        for (const auto& path : paths) {
+            if (library.size() >= 32)
+                break;
+            try {
+                auto item = read_layout(path);
+                if (std::any_of(library.begin(), library.end(), [&](const auto& other) {
+                        return other.name.compare(item.name, Qt::CaseInsensitive) == 0;
+                    }))
+                    throw Fault("A layout with this name already exists");
+                item.resource = import_resource_file(path, QStringLiteral("layouts"));
+                library.push_back(std::move(item));
+                selected = preset_count + int(library.size()) - 1;
+            } catch (const std::exception& e) {
+                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+            }
+        }
+        rebuild(selected);
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

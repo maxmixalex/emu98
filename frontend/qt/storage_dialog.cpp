@@ -533,17 +533,6 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     status_->setWordWrap(true);
     status_->setTextFormat(Qt::PlainText);
     layout->addWidget(status_);
-    cancel_ = caption(new QPushButton(this), "Cancel operation");
-    cancel_->setObjectName(QStringLiteral("storage-cancel"));
-    cancel_->hide();
-    layout->addWidget(cancel_);
-    connect(cancel_, &QPushButton::clicked, this, [this] {
-        if (cancel_flag_) {
-            *cancel_flag_ = true;
-            cancel_->setEnabled(false);
-            status_->setText(ui("Cancelling storage operation…"));
-        }
-    });
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
     connect(mkdir_, &QAction::triggered, this, [this] { create_directory(); });
@@ -1042,7 +1031,7 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
-        cancel_->hide();
+
         on_busy_(false, {});
         status_->setText(QString::fromUtf8(error.what()));
     }
@@ -1118,7 +1107,7 @@ void StoragePanel::export_sd(SdSelection selection) {
         close_sd_progress();
         cancel_flag_.reset();
         sd_export_progress_.reset();
-        cancel_->hide();
+
         on_busy_(false, {});
         status_->setText(QString::fromUtf8(error.what()));
     }
@@ -1285,16 +1274,15 @@ void StoragePanel::start_edit(StorageSelection selection) {
                 request.edit, request.paths, [flag] { return flag->load(); },
                 [stage](StorageEditStage value) { stage->store(value); });
         }));
-        cancel_->setEnabled(true);
-        cancel_->show();
         status_->setText(message);
-        if (optimizing)
-            show_sd_progress(message);
+        show_sd_progress(message);
+        update_sd_progress(ui("Preparing storage operation…"), 0, 3);
+        sd_progress_bar_->setFormat(ui("Stage %1 of %2").arg(1).arg(3));
     } catch (const std::exception& e) {
         close_sd_progress();
         cancel_flag_.reset();
         edit_stage_.reset();
-        cancel_->hide();
+
         on_busy_(false, {});
         status_->setText(QString::fromUtf8(e.what()));
     }
@@ -1354,7 +1342,9 @@ void StoragePanel::poll() {
             status_->setText(ui("Verifying storage after cold boot…"));
             break;
         }
-        update_sd_progress(status_->text(), 0, 0);
+        const int stage = int(edit_stage_->load());
+        update_sd_progress(status_->text(), stage, 3);
+        sd_progress_bar_->setFormat(ui("Stage %1 of %2").arg(stage + 1).arg(3));
     }
     if (sd_edit_task_ && sd_edit_progress_ && cancel_flag_ && !cancel_flag_->load()) {
         const auto n = sd_edit_progress_->load();
@@ -1387,7 +1377,7 @@ void StoragePanel::poll() {
             sd_edit_task_.reset();
             close_sd_progress();
             cancel_flag_.reset();
-            cancel_->hide();
+
             auto result = task.get();
             sd_entries_ = std::move(result.sd);
             sd_usage_ = result.sd_usage;
@@ -1405,7 +1395,7 @@ void StoragePanel::poll() {
             close_sd_progress();
             sd_export_progress_.reset();
             cancel_flag_.reset();
-            cancel_->hide();
+
             status_->setText(ui("Exported %1 bytes").arg(qulonglong(task.get())));
         }
         if (catalog_ && catalog_->wait_for(0ms) == std::future_status::ready) {
@@ -1441,7 +1431,7 @@ void StoragePanel::poll() {
             close_sd_progress();
             cancel_flag_.reset();
             edit_stage_.reset();
-            cancel_->hide();
+
             auto catalog = task.get();
             entries_ = std::move(catalog.entries);
             capacity_ = catalog.free_bytes;

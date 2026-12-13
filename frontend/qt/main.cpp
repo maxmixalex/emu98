@@ -142,8 +142,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 37 &&
-                resource_files(QStringLiteral("skins"), true).size() == 37,
+    require(builtin_skins().size() == 36 &&
+                resource_files(QStringLiteral("skins"), true).size() == 36,
             "Complete external built-in appearance catalog");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
@@ -304,7 +304,7 @@ void skin_test(CalculatorWindow& window) {
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
     const auto graph_exam = load_skin(QStringLiteral("builtin:variant/graph35e-exam"));
-    require(basic.display_bounds == QRect(50, 72, 220, 119) &&
+    require(basic.display_bounds == entry.display_bounds &&
                 key_for(entry, "F1").bounds.top() < key_for(entry, "F3").bounds.top() &&
                 key_for(basic, "OPTN").shift_legend.isEmpty() &&
                 key_for(basic, "2").shift_legend.isEmpty() &&
@@ -853,6 +853,10 @@ void preference_test() {
         // compact and tall work areas. Verify the actual action and dock groups.
         auto* presets_menu = custom_layout.findChild<QMenu*>(QStringLiteral("layout-menu"));
         require(presets_menu, "Built-in layout menu");
+        require(QMetaObject::invokeMethod(presets_menu, "aboutToShow") &&
+                    presets_menu->actions().size() >= 2 &&
+                    presets_menu->actions().at(1)->text() == ui("Developer workspace"),
+                "Developer workspace is the second preset");
         QSet<QString> covered;
         for (const auto& path : resource_files(QStringLiteral("layouts"), true)) {
             const auto definition =
@@ -928,7 +932,7 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 37 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->count() >= 36 && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -949,7 +953,9 @@ void preference_test() {
             auto* save = dialog->findChild<QPushButton*>(QStringLiteral("layout-manager-save"));
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("layout-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("layout-manager-preview"));
-            if (save && list && preview) {
+            auto* components =
+                dialog->findChild<QTreeWidget*>(QStringLiteral("layout-manager-components"));
+            if (save && list && preview && components) {
                 QTimer::singleShot(0, dialog, [] {
                     if (auto* input =
                             qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
@@ -960,7 +966,11 @@ void preference_test() {
                 save->click();
                 layout_ok = list->currentItem() &&
                             list->currentItem()->text() == QStringLiteral("My workspace") &&
-                            !preview->pixmap().isNull();
+                            !preview->pixmap().isNull() && components->topLevelItemCount() >= 2;
+                const auto initial = preview->pixmap().size();
+                dialog->resize(dialog->width() + 180, dialog->height() + 180);
+                QApplication::processEvents();
+                layout_ok = layout_ok && preview->pixmap().size() != initial;
                 const auto capture = qEnvironmentVariable("EMU98_QT_TEST_LAYOUT_MANAGER_CAPTURE");
                 if (!capture.isEmpty())
                     layout_ok = layout_ok && dialog->grab().save(capture);
@@ -2698,6 +2708,22 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         app.processEvents();
         require(window.isFullScreen() && window.size() == fullscreen_size,
                 "Layout changes preserve fullscreen geometry");
+        window.showNormal();
+        window.showMaximized();
+        {
+            QEventLoop resize_events;
+            QTimer::singleShot(100, &resize_events, &QEventLoop::quit);
+            resize_events.exec();
+        }
+        window.developer_layout();
+        {
+            QEventLoop resize_events;
+            QTimer::singleShot(100, &resize_events, &QEventLoop::quit);
+            resize_events.exec();
+        }
+        require(window.isMaximized() && window.screen()->availableGeometry().contains(
+                                            QRect(window.mapToGlobal(QPoint(0, 0)), window.size())),
+                "Maximized layout respects the desktop work area");
         window.showNormal();
         window.developer_layout();
         app.processEvents();

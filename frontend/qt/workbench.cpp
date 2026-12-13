@@ -263,6 +263,8 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     build_actions();
     build_docks();
     debug_workspace_ = std::make_unique<DebugWorkspace>(*this);
+    for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
+        hint(dock, dock_description(dock->objectName()));
     update_identity();
     if (!test_mode_ && QFileInfo(source_).isFile())
         remember_path(source_);
@@ -655,8 +657,15 @@ void CalculatorWindow::manage_palettes() {
         if (!staged.select(display_.selected))
             (void)staged.select(QStringLiteral("green"));
     }
-    if (!manage_display_palettes(this, staged, observation().lcd))
+    if (!manage_display_palettes(this, staged, observation().lcd)) {
+        if (!test_mode_) {
+            display_.custom = load_display_preferences().custom;
+            if (!display_.select(display_.selected))
+                (void)display_.select(QStringLiteral("green"));
+            apply_lcd_palette();
+        }
         return;
+    }
     display_ = std::move(staged);
     apply_lcd_palette();
     if (!test_mode_)
@@ -2351,23 +2360,42 @@ void CalculatorWindow::preferences() {
     status_help->setWordWrap(true);
     status->addRow(status_help);
     status->addRow(status_list);
-    auto* preview_bar = new QLabel(&dialog);
-    preview_bar->setFrameShape(QFrame::StyledPanel);
-    preview_bar->setWordWrap(true);
-    status->addRow(ui("Preview"), preview_bar);
+    auto* preview_scroll = new QScrollArea(&dialog);
+    preview_scroll->setWidgetResizable(true);
+    preview_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    preview_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    preview_scroll->setMinimumHeight(54);
+    preview_scroll->setMaximumHeight(66);
+    auto* preview_bar = new QStatusBar(preview_scroll);
+    preview_bar->setSizeGripEnabled(false);
+    preview_scroll->setWidget(preview_bar);
+    status->addRow(new QLabel(ui("Preview"), &dialog));
+    status->addRow(preview_scroll);
+    QList<QLabel*> preview_fields;
     const auto preview_status = [&] {
-        QStringList order, labels;
+        for (auto* field : preview_fields)
+            delete field;
+        preview_fields.clear();
+        QStringList order;
         for (int i = 0; i < status_list->count(); ++i) {
             const auto* item = status_list->item(i);
             const auto name = item->data(Qt::UserRole).toString();
             order.push_back(name);
             if (auto* field = findChild<QLabel*>(name))
                 field->setVisible(item->checkState() == Qt::Checked);
-            if (item->checkState() == Qt::Checked)
-                labels.push_back(item->text());
+            if (item->checkState() == Qt::Checked) {
+                const auto* actual = findChild<QLabel*>(name);
+                auto* sample =
+                    new QLabel(actual && !actual->text().isEmpty() ? actual->text() : item->text(),
+                               preview_bar);
+                sample->setToolTip(item->text());
+                preview_bar->addPermanentWidget(sample);
+                preview_fields.append(sample);
+            }
         }
         apply_status_order(order);
-        preview_bar->setText(labels.join(QStringLiteral("    ")));
+        preview_bar->setMinimumWidth(0);
+        preview_bar->setMinimumWidth(preview_bar->minimumSizeHint().width());
     };
     connect(status_list, &QListWidget::itemChanged, &dialog,
             [&](QListWidgetItem*) { preview_status(); });

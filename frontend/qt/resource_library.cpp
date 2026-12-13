@@ -1,4 +1,6 @@
 #include "resource_library.hpp"
+#include <QDesktopServices>
+#include <QUrl>
 #include "emu98/types.hpp"
 
 #include <QCoreApplication>
@@ -273,6 +275,9 @@ QStringList resource_files(const QString& category, bool builtin) {
     return result;
 }
 QString resource_path(const QString& reference) {
+    if (reference == QStringLiteral("builtin:variant/giis-sh3") ||
+        reference == QStringLiteral("data:built-in/skins/giis-sh3.e98skin"))
+        return resource_path(QStringLiteral("builtin:variant/gii-sh3"));
     // Pre-v5 selection IDs remain readable after the external resource migration.
     if (reference.startsWith(QStringLiteral("builtin:variant/")))
         return resource_path(QStringLiteral("data:built-in/skins/") + reference.mid(16) +
@@ -312,6 +317,44 @@ void write_resource(const QString& path, const QByteArray& bytes) {
     check(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size() &&
               output.commit(),
           "Cannot save personalization resource");
+}
+QString import_resource_file(const QString& source, const QString& category) {
+    const auto info = QFileInfo(source);
+    check(info.isFile() && !info.isSymLink() && valid_name(info.fileName(), category),
+          "Invalid personalization resource file");
+    const auto reference =
+        QStringLiteral("data:user/") + category + QLatin1Char('/') + info.fileName();
+    const auto path = resource_path(reference);
+    if (info.absoluteFilePath() == QFileInfo(path).absoluteFilePath())
+        return reference;
+    check(QDir().mkpath(QFileInfo(path).absolutePath()) && !QFileInfo::exists(path),
+          "A resource with this filename already exists");
+    check(QFile::copy(source, path), "Cannot copy personalization resource");
+    return reference;
+}
+QString rename_resource_file(const QString& reference, const QString& name) {
+    check(reference.startsWith(QStringLiteral("data:user/")), "Cannot rename a built-in resource");
+    const auto category = reference.mid(10).section(QLatin1Char('/'), 0, 0);
+    const auto filename = name + suffix(category);
+    check(valid_name(filename, category), "Invalid resource filename");
+    const auto target = QStringLiteral("data:user/") + category + QLatin1Char('/') + filename;
+    if (target == reference)
+        return reference;
+    check(!QFileInfo::exists(resource_path(target)) &&
+              QFile::rename(resource_path(reference), resource_path(target)),
+          "Cannot rename personalization resource");
+    return target;
+}
+void trash_resource(const QString& reference) {
+    check(reference.startsWith(QStringLiteral("data:user/")), "Cannot delete a built-in resource");
+    const auto path = resource_path(reference);
+    check(QFile::moveToTrash(path), "Cannot move resource to the recycle bin");
+}
+void open_resource_directory(const QString& category) {
+    const auto folder = resource_directory(category);
+    check(!QFileInfo(data_root(false)).isSymLink() && !QFileInfo(folder).isSymLink() &&
+              QDir().mkpath(folder) && QDesktopServices::openUrl(QUrl::fromLocalFile(folder)),
+          "Cannot open resource directory");
 }
 QByteArray export_personalization() {
     QJsonObject settings;

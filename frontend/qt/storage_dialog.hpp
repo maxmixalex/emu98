@@ -86,7 +86,6 @@ class StoragePanel final : public QWidget {
     std::optional<SdVolumeUsage> sd_usage_;
     QTreeWidgetItem* sd_item_ = nullptr;
     std::vector<QAction*> sd_actions_;
-    QPushButton* cancel_ = nullptr;
     std::shared_ptr<std::atomic_bool> cancel_flag_;
     std::shared_ptr<std::atomic<StorageEditStage>> edit_stage_;
     QPushButton* refresh_ = nullptr;

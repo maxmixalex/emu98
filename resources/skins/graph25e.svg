@@ -87,7 +87,7 @@
       <stop offset="0.97" stop-color="#0087a4" stop-opacity="1" />
       <stop offset="1" stop-color="#00718a" stop-opacity="1" />
     </linearGradient>
-    <linearGradient gradientUnits="userSpaceOnUse" x1="40" y1="60" x2="40" y2="202" id="gradient7">
+    <linearGradient gradientUnits="userSpaceOnUse" x1="34" y1="53" x2="34" y2="208" id="gradient7">
       <stop offset="0" stop-color="#003948" stop-opacity="1" />
       <stop offset="0.19" stop-color="#00485a" stop-opacity="1" />
       <stop offset="0.82" stop-color="#006079" stop-opacity="1" />
@@ -354,13 +354,13 @@
       <path vector-effect="none" fill-rule="evenodd" d="M42,13 C94,9 226,9 278,13 C294,15 298,26 301,45 C308,94 306,167 297,207 C295,217.667 288.333,224 277,226 C224,236 96,236 43,226 C31.6667,224 25,217.667 23,207 C14,167 12,94 19,45 C22,26 26,15 42,13 " />
     </g>
     <g fill="url(#gradient7)" stroke="#00667c" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
-      <path vector-effect="none" fill-rule="evenodd" d="M40,64 C40,61.7909 41.7909,60 44,60 L276,60 C278.209,60 280,61.7909 280,64 L280,198 C280,200.209 278.209,202 276,202 L44,202 C41.7909,202 40,200.209 40,198 L40,64" />
+      <path vector-effect="none" fill-rule="evenodd" d="M34,57 C34,54.7909 35.7909,53 38,53 L282,53 C284.209,53 286,54.7909 286,57 L286,204 C286,206.209 284.209,208 282,208 L38,208 C35.7909,208 34,206.209 34,204 L34,57" />
     </g>
     <g fill="#003847" fill-opacity="1" stroke="#003340" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel">
-      <path vector-effect="none" fill-rule="evenodd" d="M47,71 C47,69.8954 47.8954,69 49,69 L271,69 C272.105,69 273,69.8954 273,71 L273,192 C273,193.105 272.105,194 271,194 L49,194 C47.8954,194 47,193.105 47,192 L47,71" />
+      <path vector-effect="none" fill-rule="evenodd" d="M41,64 C41,62.8954 41.8954,62 43,62 L277,62 C278.105,62 279,62.8954 279,64 L279,198 C279,199.105 278.105,200 277,200 L43,200 C41.8954,200 41,199.105 41,198 L41,64" />
     </g>
     <g fill="#003847" fill-opacity="1" stroke="#008cb1" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
-      <polyline fill="none" vector-effect="none" points="48,195 272,195 " />
+      <polyline fill="none" vector-effect="none" points="42,201 278,201 " />
     </g>
     <g clip-path="url(#clipPath2)" />
     <g clip-path="url(#clipPath2)">

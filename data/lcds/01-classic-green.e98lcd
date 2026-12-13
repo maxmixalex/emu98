@@ -1,5 +1,9 @@
 {
   "format": "e98lcd",
-  "version": 1,
-  "palettes": [{"id": "green", "name": "Classic green", "fg": "#161e16", "bg": "#d3dcc4", "light": "#a5d5fa"}]
+  "version": 2,
+  "id": "green",
+  "name": "Classic green",
+  "fg": "#161e16",
+  "bg": "#d3dcc4",
+  "light": "#a5d5fa"
 }
