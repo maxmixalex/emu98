@@ -471,9 +471,9 @@ void CalculatorWindow::manage_layouts() {
     };
     const auto ask_name = [&](const QString& initial, int except) {
         bool accepted = false;
-        const auto name = QInputDialog::getText(&dialog, ui("Layouts"), ui("Name"),
-                                                QLineEdit::Normal, initial, &accepted)
-                              .trimmed();
+        auto name = QInputDialog::getText(&dialog, ui("Layouts"), ui("Name"), QLineEdit::Normal,
+                                          initial, &accepted)
+                        .trimmed();
         if (!accepted)
             return QString{};
         bool duplicate = name.isEmpty() || name.size() > 64;

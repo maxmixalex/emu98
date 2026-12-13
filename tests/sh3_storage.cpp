@@ -144,7 +144,7 @@ void verify(const char* filename) {
     });
     require(cancellation_checks >= 4, "Native storage cancellation not polled");
     const auto optimized = session.edit_storage(StorageEdit::optimize, {});
-    require(optimized.free_bytes >= fragmented && optimized.reclaimable_bytes == 0 &&
+    require(optimized.free_bytes >= fragmented && optimized.reclaimable_bytes == u32{0} &&
                 optimized.free_bytes - fragmented == *measured.reclaimable_bytes,
             "Native optimization agrees with disposable measurement");
     require(session.export_storage("NATIVE.TXT") == data &&
