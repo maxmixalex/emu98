@@ -331,6 +331,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
 }
 
 CalculatorWindow::~CalculatorWindow() {
+    clear_desktop_window(*this);
     gif_timer_.stop();
     timer_.stop();
     debug_workspace_.reset();
@@ -1046,9 +1047,6 @@ void CalculatorWindow::build_actions() {
     });
     auto_skin_action_->setObjectName(QStringLiteral("automatic-skin"));
     auto_skin_action_->setCheckable(true);
-    auto* skin_choices = new QActionGroup(skins);
-    skin_choices->setExclusive(true);
-    skin_choices->addAction(auto_skin_action_);
     skins->addSeparator();
     auto* sh3_skins = skins->addMenu(QStringLiteral("SH3"));
     auto* sh4_skins = skins->addMenu(QStringLiteral("SH4A"));
@@ -1064,7 +1062,6 @@ void CalculatorWindow::build_actions() {
         });
         item->setCheckable(true);
         item->setData(QString::fromLatin1(path));
-        skin_choices->addAction(item);
     };
     const auto presets = builtin_skins();
     for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {

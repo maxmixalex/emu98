@@ -94,6 +94,66 @@ void initialize_desktop_shell() {
 #endif
 }
 
+// A portable executable may have no Start-menu shortcut carrying its AppID.
+// Give its native window the relaunch metadata Explorer otherwise obtains from
+// that shortcut. The string resource is in emu98.rc.in.
+void configure_desktop_window(QWidget& window) {
+#ifdef Q_OS_WIN
+    if (!shell_initialized)
+        return;
+    const ComApartment apartment;
+    if (!apartment.available())
+        return;
+    IPropertyStore* raw = nullptr;
+    if (FAILED(SHGetPropertyStoreForWindow(reinterpret_cast<HWND>(window.winId()),
+                                           IID_IPropertyStore, reinterpret_cast<void**>(&raw))))
+        return;
+    const ComPtr<IPropertyStore> store(raw);
+    const auto set_string = [&](REFPROPERTYKEY key, const QString& value) {
+        PROPVARIANT property{};
+        if (FAILED(InitPropVariantFromString(value.toStdWString().c_str(), &property)))
+            return false;
+        const auto result = store->SetValue(key, property);
+        PropVariantClear(&property);
+        return SUCCEEDED(result);
+    };
+    const auto exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    if (set_string(PKEY_AppUserModel_RelaunchCommand, quoted_path(exe)) &&
+        set_string(PKEY_AppUserModel_RelaunchDisplayNameResource,
+                   QStringLiteral("@%1,-101").arg(exe)) &&
+        set_string(PKEY_AppUserModel_RelaunchIconResource, QStringLiteral("%1,0").arg(exe))) {
+        // Publish the window AppID after the other properties are ready.
+        (void)set_string(PKEY_AppUserModel_ID, QString::fromWCharArray(app_id));
+        (void)store->Commit();
+    }
+#else
+    Q_UNUSED(window);
+#endif
+}
+
+void clear_desktop_window(QWidget& window) {
+#ifdef Q_OS_WIN
+    if (!shell_initialized || !window.internalWinId())
+        return;
+    const ComApartment apartment;
+    if (!apartment.available())
+        return;
+    IPropertyStore* raw = nullptr;
+    if (FAILED(SHGetPropertyStoreForWindow(reinterpret_cast<HWND>(window.internalWinId()),
+                                           IID_IPropertyStore, reinterpret_cast<void**>(&raw))))
+        return;
+    const ComPtr<IPropertyStore> store(raw);
+    PROPVARIANT empty{};
+    for (const auto* key :
+         {&PKEY_AppUserModel_ID, &PKEY_AppUserModel_RelaunchCommand,
+          &PKEY_AppUserModel_RelaunchDisplayNameResource, &PKEY_AppUserModel_RelaunchIconResource})
+        (void)store->SetValue(*key, empty);
+    (void)store->Commit();
+#else
+    Q_UNUSED(window);
+#endif
+}
+
 void publish_recent_roms(const QStringList& paths, const QString& opened) {
 #ifdef Q_OS_WIN
     if (!shell_initialized)
@@ -186,7 +246,7 @@ void publish_recent_roms(const QStringList& paths, const QString& opened) {
             ++count;
     }
     // Do not bypass Explorer's privacy or policy restrictions on recent items.
-    if (count && FAILED(destinations->AppendCategory(ui("Recent ROMs").toStdWString().c_str(),
+    if (count && FAILED(destinations->AppendCategory(ui("Recent").toStdWString().c_str(),
                                                      collection.get()))) {
         (void)destinations->AbortList();
         return;

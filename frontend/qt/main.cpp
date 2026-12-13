@@ -682,6 +682,8 @@ void auto_skin_test() {
         require(manual, "Manual appearance menu action exists");
         auto* automatic = real.findChild<QAction*>(QStringLiteral("automatic-skin"));
         require(automatic && automatic->isChecked(), "Auto match initially selected");
+        require(!manual->actionGroup() && !automatic->actionGroup(),
+                "Skin selection uses ordinary check marks rather than exclusive radio marks");
         manual->trigger();
         require(real.current_skin_path() == white && !automatic->isChecked() && manual->isChecked(),
                 "Manual appearance override disables automatic matching");
@@ -3545,6 +3547,7 @@ int main(int argc, char** argv) {
             }
         }
         auto* window = new CalculatorWindow(std::move(machine), source);
+        configure_desktop_window(*window);
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         if (!source.isEmpty())

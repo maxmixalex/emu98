@@ -461,7 +461,9 @@ class PreviewImage final : public QLabel {
         setAlignment(Qt::AlignCenter);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     }
-    void set_source(const QPixmap& source) {
+    void set_source(const QPixmap& source, bool native_scale = false) {
+        native_scale_ = native_scale;
+        setAlignment(native_scale ? Qt::AlignLeft | Qt::AlignTop : Qt::AlignCenter);
         source_ = source;
         highlight_ = {};
         setProperty("highlightRect", highlight_);
@@ -501,9 +503,16 @@ class PreviewImage final : public QLabel {
   private:
     QPixmap source_;
     QRect highlight_;
+    bool native_scale_ = false;
     void rescale() {
         if (source_.isNull() || contentsRect().isEmpty()) {
             clear();
+            return;
+        }
+        // Real widget captures already use the correct logical font and control sizes.
+        // Clip them to the dock viewport rather than enlarging a small capture.
+        if (native_scale_) {
+            setPixmap(source_);
             return;
         }
         auto image = source_.scaled(contentsRect().size() * devicePixelRatioF(),
@@ -590,7 +599,7 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
         if (name == QStringLiteral("keypad-dock"))
             body->set_source(keypad);
         else if (original && original->widget())
-            body->set_source(original->widget()->grab());
+            body->set_source(original->widget()->grab(), true);
         dock->setWidget(body);
         dock->setToolTip(ui(dock_description(name)));
         docks.insert(name, dock);
