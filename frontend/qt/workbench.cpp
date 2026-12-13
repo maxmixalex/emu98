@@ -2553,8 +2553,8 @@ void CalculatorWindow::rebuild_recent() {
         if (!recent.isEmpty()) {
             recent_menu_->addSeparator();
             recent_menu_->addAction(ui("Clear recent backups"), this, [this] {
-                QSettings settings;
-                settings.remove(QStringLiteral("recentBackups"));
+                QSettings recent_settings;
+                recent_settings.remove(QStringLiteral("recentBackups"));
                 refresh_recent_list();
                 rebuild_recent();
             });

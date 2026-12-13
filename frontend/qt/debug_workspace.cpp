@@ -262,29 +262,29 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     control_pc_ = field(cpu_fields, "PC", "debug-control-pc");
     control_pr_ = field(cpu_fields, "PR", "debug-control-pr");
     control_cycles_ = field(cpu_fields, "Cycles", "debug-control-cycles");
-    auto* row = new QHBoxLayout;
-    controls->addLayout(row);
+    auto* action_row = new QHBoxLayout;
+    controls->addLayout(action_row);
     for (auto* action : {window_.run_action_, window_.step_action_, window_.reset_action_}) {
         auto* item = new QToolButton;
         item->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         item->setDefaultAction(action);
-        row->addWidget(item);
+        action_row->addWidget(item);
     }
-    auto* over = button(row, "Step over");
-    auto* out = button(row, "Step out");
+    auto* over = button(action_row, "Step over");
+    auto* out = button(action_row, "Step out");
     QObject::connect(over, &QPushButton::clicked, &window_, [this] { window_.debug_step_over(); });
     QObject::connect(out, &QPushButton::clicked, &window_, [this] { window_.debug_step_out(); });
     auto* target_row = new QHBoxLayout;
     controls->addLayout(target_row);
-    auto* target = new QLineEdit(QStringLiteral("A0000000"));
-    target_row->addWidget(target, 1);
+    auto* address_input = new QLineEdit(QStringLiteral("A0000000"));
+    target_row->addWidget(address_input, 1);
     auto* run = button(target_row, "Run to address");
     auto* zero = button(target_row, "Zero cycle counter");
-    QObject::connect(run, &QPushButton::clicked, &window_, [this, target] {
+    QObject::connect(run, &QPushButton::clicked, &window_, [this, address_input] {
         if (!available())
             return;
         try {
-            window_.debug_run_to(address_of(target->text()));
+            window_.debug_run_to(address_of(address_input->text()));
         } catch (const std::exception& error) {
             window_.report_error(QString::fromUtf8(error.what()));
         }

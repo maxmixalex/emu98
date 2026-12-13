@@ -440,11 +440,11 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     auto* form = new QFormLayout(hardware);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setVerticalSpacing(8);
-    const auto field = [&](const QString& title, const QString& text, const char* name) {
+    const auto field = [&](const QString& field_title, const QString& text, const char* name) {
         auto* value = label(&dialog, text);
         value->setObjectName(QString::fromLatin1(name));
         value->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        form->addRow(title, value);
+        form->addRow(field_title, value);
     };
     field(ui("ROM file"), QFileInfo(path).fileName(), "rom-filename");
     field(ui("Machine profile"), from_view(identity.profile_id), "rom-profile");

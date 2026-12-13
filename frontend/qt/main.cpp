@@ -1911,13 +1911,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(keypad_scroll && keypad->height() > lcd->height(),
                 "Default split reserves more space for the keypad");
         for (const auto* key : {"F1", "F6", "0", "EXE"}) {
-            auto* button =
+            auto* keypad_button =
                 keypad->findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));
-            require(
-                button && button->isVisible() &&
-                    keypad_scroll->viewport()->rect().contains(QRect(
-                        button->mapTo(keypad_scroll->viewport(), QPoint(0, 0)), button->size())),
-                "Default split workspace shows the full keypad");
+            require(keypad_button && keypad_button->isVisible() &&
+                        keypad_scroll->viewport()->rect().contains(
+                            QRect(keypad_button->mapTo(keypad_scroll->viewport(), QPoint(0, 0)),
+                                  keypad_button->size())),
+                    "Default split workspace shows the full keypad");
         }
         const auto split_capture = qEnvironmentVariable("EMU98_QT_TEST_SPLIT_CAPTURE");
         if (!split_capture.isEmpty())
@@ -2009,15 +2009,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* pages = dialog->findChild<QStackedWidget*>();
                 require(nav && pages && nav->count() == 8 && pages->count() == 8,
                         "All preferences pages");
-                const auto folder = qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
+                const auto capture_directory =
+                    qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
                 for (int i = 0; i < nav->count(); ++i) {
                     nav->setCurrentRow(i);
                     QApplication::processEvents();
                     require(pages->currentIndex() == i, "Preference navigation");
-                    if (!folder.isEmpty())
-                        require(dialog->grab().save(
-                                    QDir(folder).filePath(QStringLiteral("%1.png").arg(i))),
-                                "Capture preferences page");
+                    if (!capture_directory.isEmpty())
+                        require(
+                            dialog->grab().save(
+                                QDir(capture_directory).filePath(QStringLiteral("%1.png").arg(i))),
+                            "Capture preferences page");
                 }
                 inspected = true;
             } catch (...) {

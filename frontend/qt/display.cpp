@@ -184,11 +184,11 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    const auto swatch = [](const QColor& foreground, const QColor& background) {
+    const auto swatch = [](const QColor& ink_color, const QColor& paper_color) {
         QPixmap icon(24, 16);
-        icon.fill(background);
+        icon.fill(paper_color);
         QPainter painter(&icon);
-        painter.fillRect(4, 4, 16, 8, foreground);
+        painter.fillRect(4, 4, 16, 8, ink_color);
         painter.setPen(QColor(0, 0, 0, 100));
         painter.drawRect(icon.rect().adjusted(0, 0, -1, -1));
         return QIcon(icon);
