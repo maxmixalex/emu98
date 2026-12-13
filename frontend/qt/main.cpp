@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
 #include "skin_svg.hpp"
@@ -34,6 +35,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QLabel>
+#include <QLayout>
 #include <QMenuBar>
 #include <QMenu>
 #include <QSettings>
@@ -646,7 +648,8 @@ void auto_skin_test() {
             "Startup applies automatic appearance");
     window.select_skin(QString::fromLatin1(default_skin_path));
     auto* action = window.findChild<QAction*>(QStringLiteral("automatic-skin"));
-    require(action && action->isEnabled(), "Automatic selection action available");
+    require(action && action->isEnabled() && !action->isChecked(),
+            "Direct manual skin selection disables automatic mode");
     const auto before = window.observation().lcd;
     action->trigger();
     require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-sh4") &&
@@ -796,7 +799,7 @@ void preference_test() {
             "Color picker updates LCD immediately and restores on cancel");
     const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
-    // Verify the two-step creation and the normalized suggested filename.
+    // Verify single-step creation and automatic normalized filenames.
     for (bool confirm : {false, true}) {
         bool picker_ok = false;
         QObject create_scope;
@@ -811,18 +814,12 @@ void preference_test() {
             QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
                 auto* active = QApplication::activeModalWidget();
                 if (auto* input = qobject_cast<QInputDialog*>(active)) {
-                    if (input->objectName() == QStringLiteral("resource-save-filename")) {
-                        picker_ok =
-                            input->textValue() == QStringLiteral("新-test-palette.e98lcd") &&
-                            !input->findChild<QFileDialog*>();
-                        if (confirm && picker_ok)
-                            input->accept();
-                        else
-                            input->reject();
-                    } else {
-                        input->setTextValue(QStringLiteral("新 Test Palette!"));
+                    picker_ok = input->objectName() != QStringLiteral("resource-save-filename");
+                    input->setTextValue(QStringLiteral("新 Test Palette!"));
+                    if (confirm)
                         input->accept();
-                    }
+                    else
+                        input->reject();
                 } else if (active != dialog && deadline.elapsed() > 4000) {
                     if (auto* other = qobject_cast<QDialog*>(active))
                         other->reject();
@@ -836,7 +833,7 @@ void preference_test() {
             dialog->reject();
         });
         require(!manage_display_palettes(nullptr, restored, preview_frame) && picker_ok,
-                "New LCD palette requests a normalized save filename");
+                "New LCD palette uses one display-name dialog");
         const auto saved = QStringLiteral("data:user/lcds/新-test-palette.e98lcd");
         require(QFileInfo::exists(resource_path(saved)) == confirm,
                 "Cancelling a resource save creates no file");
@@ -1035,18 +1032,9 @@ void preference_test() {
                 QObject::connect(&picker_timer, &QTimer::timeout, dialog, [&] {
                     auto* active = QApplication::activeModalWidget();
                     if (auto* input = qobject_cast<QInputDialog*>(active)) {
-                        if (input->objectName() == QStringLiteral("resource-save-filename")) {
-                            picker_ok =
-                                input->textValue() == QStringLiteral("my-workspace.e98layout") &&
-                                !input->findChild<QFileDialog*>();
-                            if (picker_ok)
-                                input->accept();
-                            else
-                                input->reject();
-                        } else {
-                            input->setTextValue(QStringLiteral("My workspace"));
-                            input->accept();
-                        }
+                        picker_ok = input->objectName() != QStringLiteral("resource-save-filename");
+                        input->setTextValue(QStringLiteral("My workspace"));
+                        input->accept();
                     } else if (active != dialog && deadline.elapsed() > 4000) {
                         if (auto* other = qobject_cast<QDialog*>(active))
                             other->reject();
@@ -1080,7 +1068,13 @@ void preference_test() {
                         for (int i = 0; i < parent->childCount(); ++i) {
                             auto* child = parent->child(i);
                             const auto area = child->data(0, Qt::UserRole).toRect();
-                            components->setCurrentItem(child);
+                            components->scrollToItem(child);
+                            QApplication::processEvents();
+                            const auto point = components->visualItemRect(child).center();
+                            QMouseEvent hover(QEvent::MouseMove, QPointF(point),
+                                              QPointF(components->viewport()->mapToGlobal(point)),
+                                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                            QApplication::sendEvent(components->viewport(), &hover);
                             QApplication::processEvents();
                             if (area.isValid() &&
                                 preview->property("highlightRect").toRect() == area &&
@@ -1091,6 +1085,9 @@ void preference_test() {
                         }
                     }
                     layout_ok = layout_ok && marked_page && marked_tab;
+                    QEvent leave(QEvent::Leave);
+                    QApplication::sendEvent(components->viewport(), &leave);
+                    layout_ok = layout_ok && !preview->property("highlightRect").toRect().isValid();
                     // Capture the interactive developer preview if requested.
                     const auto capture =
                         qEnvironmentVariable("EMU98_QT_TEST_LAYOUT_HIGHLIGHT_CAPTURE");
@@ -2101,6 +2098,46 @@ int basic_ui_test(QApplication& app, const QString& path) {
     return 0;
 }
 int self_test(QApplication& app, const QString& private_rom = {}) {
+    require(set_ui_language(QStringLiteral("zh_CN"), false) &&
+                localized_error("storage operation cancelled") ==
+                    QStringLiteral("存储操作已取消") &&
+                localized_error("SD edit cancelled") == QStringLiteral("存储操作已取消"),
+            "Storage cancellation uses the active UI catalog");
+    require(set_ui_language(QStringLiteral("en"), false), "Restore self-test language");
+    // Native taskbar geometry may differ from the Qt screen work area.
+    const QRect screen_area(1920, 0, 1920, 1080);
+    require(fullscreen_overlap_margins(screen_area, QRect(1920, 1020, 1920, 60), 1.5) ==
+                    QMargins(0, 0, 0, 40) &&
+                fullscreen_overlap_margins(screen_area, QRect(1920, 0, 48, 1080), 1.0) ==
+                    QMargins(48, 0, 0, 0) &&
+                fullscreen_overlap_margins(screen_area, QRect(0, 1040, 1920, 40), 1.0).isNull() &&
+                fullscreen_overlap_margins(screen_area, QRect(2300, 300, 900, 400), 1.0).isNull(),
+            "Native taskbar overlap, DPI and multimonitor geometry");
+    {
+        QMainWindow shell;
+        shell.setCentralWidget(new QWidget(&shell));
+        shell.statusBar()->showMessage(QStringLiteral("Status"));
+        shell.showFullScreen();
+        // A native WM acknowledges fullscreen asynchronously; capture the
+        // settled client geometry, not the pre-fullscreen configure event.
+        QElapsedTimer fullscreen_wait;
+        fullscreen_wait.start();
+        while (shell.windowHandle()->geometry() != shell.screen()->geometry() &&
+               fullscreen_wait.elapsed() < 2000) {
+            QEventLoop events;
+            QTimer::singleShot(20, &events, &QEventLoop::quit);
+            events.exec();
+        }
+        const auto native = shell.windowHandle()->geometry();
+        require(native == shell.screen()->geometry(), "Native fullscreen geometry settled");
+        shell.setContentsMargins(0, 0, 0, 48);
+        shell.layout()->activate();
+        app.processEvents();
+        require(shell.isFullScreen() && shell.windowHandle()->geometry() == native &&
+                    shell.contentsRect().contains(shell.statusBar()->geometry()),
+                "Taskbar-safe margin keeps status bar visible without resizing fullscreen");
+        shell.close();
+    }
     for (const int size : {16, 32, 64, 128})
         require(app.windowIcon().availableSizes().contains(QSize(size, size)),
                 "Native application icon resolution missing");
@@ -2481,8 +2518,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             sd_root->setSelected(true);
             QApplication::processEvents();
             // Move a real Qt drag event between two targets without dropping.
-            // Temporary selection and status must follow the pointer and return
-            // to the previous selection on drag leave.
+            // Native hover and status follow the pointer without disturbing
+            // the existing selection.
             QMimeData hover_mime;
             hover_mime.setUrls({QUrl::fromLocalFile(input_path)});
             const auto root_point = edit_tree->visualItemRect(sd_root).center();
@@ -2512,11 +2549,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             QDragMoveEvent hover_move(folder_point, Qt::CopyAction, &hover_mime, Qt::LeftButton,
                                       Qt::NoModifier);
             QApplication::sendEvent(edit_tree->viewport(), &hover_move);
-            require(hover_move.isAccepted() && destination->isSelected() &&
-                        !sd_root->isSelected() &&
+            require(hover_move.isAccepted() && !destination->isSelected() &&
+                        sd_root->isSelected() &&
                         drop_status->text().contains(QStringLiteral("/TARGET")) &&
                         hover_move.answerRect().size() == QSize(1, 1),
-                    "Drag motion selects and identifies exact SD folder");
+                    "Drag motion identifies exact SD folder without changing selection");
             QDragLeaveEvent hover_leave;
             QApplication::sendEvent(edit_tree->viewport(), &hover_leave);
             require(sd_root->isSelected() && !destination->isSelected() &&
@@ -3489,6 +3526,7 @@ int main(int argc, char** argv) {
             return basic_ui_test(app, args[2]);
         if (args.size() > 2)
             throw Fault("Usage: emu98-qt [owned-flash.bin]");
+        initialize_desktop_shell();
         QString source = args.size() == 2 ? args[1] : QString{};
         std::unique_ptr<Machine> machine;
         if (!source.isEmpty()) {

@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "desktop_shell.hpp"
 #include "debug_workspace.hpp"
 #include "storage_dialog.hpp"
 #include "skin.hpp"
@@ -300,6 +301,12 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     if (!test_mode_ && QFileInfo(source_).isFile())
         remember_path(source_);
     refresh_recent_list();
+    if (!test_mode_ && !QFileInfo(source_).isFile())
+        publish_recent_roms(QSettings().value(QStringLiteral("recentBackups")).toStringList());
+#ifdef Q_OS_WIN
+    fullscreen_guard_.setInterval(200);
+    connect(&fullscreen_guard_, &QTimer::timeout, this, [this] { refresh_fullscreen_taskbar(); });
+#endif
     gif_timer_.setTimerType(Qt::PreciseTimer);
     connect(&gif_timer_, &QTimer::timeout, this, [this] { sample_gif(); });
     timer_.setTimerType(Qt::PreciseTimer);
@@ -391,11 +398,15 @@ void CalculatorWindow::build_calculator() {
     calculator_scroll_->setFocusPolicy(Qt::NoFocus);
     calculator_split_->addWidget(calculator_scroll_);
     pages_->addWidget(calculator_split_);
-    select_skin(QString::fromLatin1(default_skin_path));
+    install_skin(QString::fromLatin1(default_skin_path));
     pages_->setCurrentIndex(observation().loaded ? 1 : 0);
 }
 
 void CalculatorWindow::select_skin(const QString& path) {
+    select_manual_skin(path);
+}
+
+void CalculatorWindow::install_skin(const QString& path) {
     if (import_future_ || storage_dialog_active_)
         throw Fault(ui("Storage operation in progress").toStdString());
     const auto skin = load_skin(path);
@@ -790,7 +801,7 @@ void CalculatorWindow::manage_palettes() {
 }
 
 void CalculatorWindow::select_manual_skin(const QString& path) {
-    select_skin(path);
+    install_skin(path);
     automatic_skin_ = false;
     update_skin_checks();
     // A manually chosen appearance belongs to this backup, not to every ROM.
@@ -824,13 +835,13 @@ void CalculatorWindow::apply_rom_skin(bool remember) {
     }
     try {
         if (selected != skin_path_)
-            select_skin(selected);
+            install_skin(selected);
     } catch (const std::exception& error) {
-        note(ui("Skin ignored: %1").arg(QString::fromUtf8(error.what())), LogLevel::warning);
+        note(ui("Skin ignored: %1").arg(localized_error(error.what())), LogLevel::warning);
         selected = match.path;
         remembered = false;
         if (selected != skin_path_)
-            select_skin(selected);
+            install_skin(selected);
     }
     note(ui("Skin matched: %1 (%2).")
              .arg(load_skin(selected).name,
@@ -851,15 +862,13 @@ void CalculatorWindow::use_automatic_skin() {
     }
 }
 void CalculatorWindow::update_skin_checks() {
-    if (auto_skin_action_) {
-        const QSignalBlocker block(auto_skin_action_);
-        auto_skin_action_->setChecked(automatic_skin_);
-    }
     if (auto* menu = findChild<QMenu*>(QStringLiteral("skin-menu"))) {
         for (auto* item : menu->findChildren<QAction*>())
-            if (item->isCheckable() && item->data().isValid())
-                item->setChecked(item->data().toString() == skin_path_);
+            if (item != auto_skin_action_ && item->isCheckable() && item->data().isValid())
+                item->setChecked(!automatic_skin_ && item->data().toString() == skin_path_);
     }
+    if (auto_skin_action_)
+        auto_skin_action_->setChecked(automatic_skin_);
 }
 
 void CalculatorWindow::apply_status_order(const QStringList& order) {
@@ -1031,11 +1040,15 @@ void CalculatorWindow::build_actions() {
         try {
             use_automatic_skin();
         } catch (const std::exception& error) {
-            QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
+            QMessageBox::critical(this, ui("Skin refused"), localized_error(error.what()));
+            update_skin_checks();
         }
     });
     auto_skin_action_->setObjectName(QStringLiteral("automatic-skin"));
     auto_skin_action_->setCheckable(true);
+    auto* skin_choices = new QActionGroup(skins);
+    skin_choices->setExclusive(true);
+    skin_choices->addAction(auto_skin_action_);
     skins->addSeparator();
     auto* sh3_skins = skins->addMenu(QStringLiteral("SH3"));
     auto* sh4_skins = skins->addMenu(QStringLiteral("SH4A"));
@@ -1045,11 +1058,13 @@ void CalculatorWindow::build_actions() {
                 select_manual_skin(QString::fromLatin1(path));
                 update_skin_checks();
             } catch (const std::exception& error) {
-                QMessageBox::critical(this, ui("Skin refused"), QString::fromUtf8(error.what()));
+                QMessageBox::critical(this, ui("Skin refused"), localized_error(error.what()));
+                update_skin_checks();
             }
         });
         item->setCheckable(true);
         item->setData(QString::fromLatin1(path));
+        skin_choices->addAction(item);
     };
     const auto presets = builtin_skins();
     for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
@@ -1143,7 +1158,7 @@ void CalculatorWindow::build_actions() {
             try {
                 connect_host_serial(path);
             } catch (const std::exception& error) {
-                report_error(QString::fromUtf8(error.what()));
+                report_error(localized_error(error.what()));
             }
         }
     });
@@ -1336,7 +1351,7 @@ void CalculatorWindow::build_docks() {
             runtime_.call([point](Session& session) { session.machine().add_watchpoint(point); });
             refresh();
         } catch (const std::exception& error) {
-            report_error(QString::fromUtf8(error.what()));
+            report_error(localized_error(error.what()));
         }
     });
     connect(watch_insert, &QPushButton::clicked, this,
@@ -1351,7 +1366,7 @@ void CalculatorWindow::build_docks() {
                         [point](Session& session) { session.machine().add_watchpoint(point); });
                     refresh();
                 } catch (const std::exception& error) {
-                    report_error(QString::fromUtf8(error.what()));
+                    report_error(localized_error(error.what()));
                 }
             });
     connect(watch_remove, &QPushButton::clicked, this, [this, can_edit_watch] {
@@ -1363,7 +1378,7 @@ void CalculatorWindow::build_docks() {
                 [index](Session& session) { session.machine().remove_watchpoint(index); });
             refresh();
         } catch (const std::exception& error) {
-            report_error(QString::fromUtf8(error.what()));
+            report_error(localized_error(error.what()));
         }
     });
     connect(watch_clear, &QPushButton::clicked, this, [this, can_edit_watch] {
@@ -1443,7 +1458,7 @@ void CalculatorWindow::build_docks() {
         try {
             debug_run_to(cursor_address());
         } catch (const std::exception& e) {
-            report_error(QString::fromUtf8(e.what()));
+            report_error(localized_error(e.what()));
         }
     });
     connect(toggle, &QPushButton::clicked, this, [this, cursor_address] {
@@ -1467,7 +1482,7 @@ void CalculatorWindow::build_docks() {
             });
             refresh();
         } catch (const std::exception& e) {
-            report_error(QString::fromUtf8(e.what()));
+            report_error(localized_error(e.what()));
         }
     });
     const auto jump = [this] {
@@ -1588,7 +1603,9 @@ void CalculatorWindow::update_actions() {
     static unsigned next_serial_window = 0;
     if (loaded && !serial_window_id_)
         serial_window_id_ = ++next_serial_window;
-    setWindowTitle(loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98"));
+    const auto title = loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98");
+    if (windowTitle() != title)
+        setWindowTitle(title);
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
     profile_status_->setText(loaded ? (sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
@@ -1662,7 +1679,7 @@ void CalculatorWindow::choose_serial_peer() {
         }
         throw Fault("Serial peer no longer available");
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, ui("Serial link refused"), QString::fromUtf8(e.what()));
+        QMessageBox::critical(this, ui("Serial link refused"), localized_error(e.what()));
     }
 }
 
@@ -1818,7 +1835,7 @@ void CalculatorWindow::set_running(bool running) {
             runtime_.start(speed_->currentData().toUInt());
             reported_fault_.clear();
         } catch (const std::exception& e) {
-            note(QString::fromUtf8(e.what()));
+            note(localized_error(e.what()));
         }
     } else {
         runtime_.pause();
@@ -2030,7 +2047,7 @@ void CalculatorWindow::update_disassembly() {
         }
         update_text(disassembly_, text);
     } catch (const std::exception& e) {
-        update_text(disassembly_, ui("Unavailable: %1").arg(QString::fromUtf8(e.what())));
+        update_text(disassembly_, ui("Unavailable: %1").arg(localized_error(e.what())));
     }
 }
 
@@ -2062,7 +2079,7 @@ void CalculatorWindow::inspect_memory() {
         }
         memory_->setPlainText(text);
     } catch (const std::exception& e) {
-        memory_->setPlainText(ui("Inspection refused: %1").arg(QString::fromUtf8(e.what())));
+        memory_->setPlainText(ui("Inspection refused: %1").arg(localized_error(e.what())));
     }
 }
 
@@ -2086,8 +2103,8 @@ void CalculatorWindow::configure_breakpoint() {
         refresh();
         note(ui("Set breakpoint at %1.").arg(hex32(address)));
     } catch (const std::exception& e) {
-        note(QString::fromUtf8(e.what()));
-        statusBar()->showMessage(QString::fromUtf8(e.what()));
+        note(localized_error(e.what()));
+        statusBar()->showMessage(localized_error(e.what()));
     }
 }
 
@@ -2099,7 +2116,7 @@ void CalculatorWindow::step_once() {
         runtime_.call([](Session& session) { session.step_cycle(); });
         refresh();
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2112,7 +2129,7 @@ void CalculatorWindow::debug_run_to(u32 target) {
         reported_fault_.clear();
         refresh();
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2134,7 +2151,7 @@ void CalculatorWindow::debug_step_over() {
         else
             step_once();
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2197,7 +2214,7 @@ void CalculatorWindow::debug_edit_register() {
         });
         refresh();
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2217,7 +2234,7 @@ void CalculatorWindow::press(const std::string& key) {
             }
         }
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2231,7 +2248,7 @@ void CalculatorWindow::release(const std::string& key) {
             runtime_.call([key](Session& session) { session.machine().key(key, "up"); });
         }
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -2274,6 +2291,18 @@ void CalculatorWindow::keyReleaseEvent(QKeyEvent* event) {
     QMainWindow::keyReleaseEvent(event);
 }
 
+#ifdef Q_OS_WIN
+void CalculatorWindow::refresh_fullscreen_taskbar() {
+    const auto margins = fullscreen_taskbar_margins(*this);
+    if (contentsMargins() != margins) {
+        setContentsMargins(margins);
+        layout()->activate();
+    }
+    if (!isFullScreen())
+        fullscreen_guard_.stop();
+}
+#endif
+
 void CalculatorWindow::queue_fullscreen_sync() {
 #ifdef Q_OS_WIN
     if (fullscreen_sync_pending_ || QGuiApplication::platformName() != QStringLiteral("windows"))
@@ -2284,6 +2313,9 @@ void CalculatorWindow::queue_fullscreen_sync() {
         if (!isVisible() || !windowHandle())
             return;
         const bool fullscreen = isFullScreen();
+        if (fullscreen && !fullscreen_guard_.isActive())
+            fullscreen_guard_.start();
+        refresh_fullscreen_taskbar();
         if (!fullscreen && !fullscreen_shell_marked_)
             return;
         // On Windows Qt fullscreen is an undecorated native window. The Shell's
@@ -2661,7 +2693,7 @@ void CalculatorWindow::preferences() {
             store_preferences();
             write_resource(path, export_personalization());
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Personalization"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Personalization"), localized_error(e.what()));
         }
     });
     connect(restore_personal, &QPushButton::clicked, &dialog, [&] {
@@ -2698,7 +2730,7 @@ void CalculatorWindow::preferences() {
                 &dialog, ui("Personalization"),
                 ui("Personal data will be restored the next time Emu98 starts."));
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Personalization"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Personalization"), localized_error(e.what()));
         }
     });
     auto* recording = page(ui("Recording"), QStyle::SP_MediaPlay);
@@ -2743,7 +2775,8 @@ void CalculatorWindow::preferences() {
             const bool changed_auto = automatic_skin_ != auto_skin->isChecked();
             automatic_skin_ = auto_skin->isChecked();
             if (automatic_skin_ && changed_auto)
-                apply_rom_skin();
+                use_automatic_skin();
+            update_skin_checks();
             if (!test_mode_) {
                 save_host_bindings(bindings_);
                 settings.setValue(QStringLiteral("startup/reopen"), reopen->isChecked());
@@ -2758,7 +2791,7 @@ void CalculatorWindow::preferences() {
             dialog.accept();
         } catch (const std::exception& error) {
             nav->setCurrentRow(1);
-            QMessageBox::warning(&dialog, ui("Preferences…"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Preferences…"), localized_error(error.what()));
         }
     });
     if (dialog.exec() != QDialog::Accepted) {
@@ -2823,8 +2856,8 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         calculator_->setFocus(Qt::OtherFocusReason);
         set_running(true);
     } catch (const std::exception& e) {
-        note(QString::fromUtf8(e.what()));
-        QMessageBox::critical(this, ui("Unable to open flash"), QString::fromUtf8(e.what()));
+        note(localized_error(e.what()));
+        QMessageBox::critical(this, ui("Unable to open flash"), localized_error(e.what()));
         set_running(running);
     }
 }
@@ -2840,6 +2873,7 @@ void CalculatorWindow::remember_path(const QString& path) {
     while (recent.size() > 8)
         recent.removeLast();
     settings.setValue(QStringLiteral("recentBackups"), recent);
+    publish_recent_roms(recent, absolute);
     refresh_recent_list();
 }
 
@@ -2859,6 +2893,7 @@ void CalculatorWindow::rebuild_recent() {
             recent_menu_->addAction(ui("Clear recent backups"), this, [this] {
                 QSettings recent_settings;
                 recent_settings.remove(QStringLiteral("recentBackups"));
+                publish_recent_roms({});
                 refresh_recent_list();
                 rebuild_recent();
             });
@@ -2899,7 +2934,7 @@ void CalculatorWindow::convert_sd_image() {
         note(ui("SD image converted and verified."));
         QMessageBox::information(this, ui("SD card"), ui("SD image converted and verified."));
     } catch (const std::exception& error) {
-        QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+        QMessageBox::warning(this, ui("SD card"), localized_error(error.what()));
     }
 }
 
@@ -2930,7 +2965,7 @@ bool CalculatorWindow::save_sd() {
             note(ui("Exported a new SD image."));
             ok = true;
         } catch (const std::exception& error) {
-            QMessageBox::warning(this, ui("Export refused"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(this, ui("Export refused"), localized_error(error.what()));
         }
     }
     set_running(running);
@@ -2945,7 +2980,7 @@ bool CalculatorWindow::confirm_sd_discard() {
             });
             return true;
         } catch (const std::exception& error) {
-            QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(this, ui("SD card"), localized_error(error.what()));
             return false;
         }
     }
@@ -3060,7 +3095,7 @@ void CalculatorWindow::change_sd(int mode) {
         update_actions();
         refresh();
     } catch (const std::exception& error) {
-        QMessageBox::warning(this, ui("SD card"), QString::fromUtf8(error.what()));
+        QMessageBox::warning(this, ui("SD card"), localized_error(error.what()));
     }
     set_running(running);
 }
@@ -3100,7 +3135,7 @@ bool CalculatorWindow::save_flash() {
             note(ui("Exported a new virtual flash copy."));
             ok = true;
         } catch (const std::exception& e) {
-            QMessageBox::critical(this, ui("Export refused"), QString::fromUtf8(e.what()));
+            QMessageBox::critical(this, ui("Export refused"), localized_error(e.what()));
         }
     }
     if (running)
@@ -3148,7 +3183,7 @@ void CalculatorWindow::save_state() {
             save_state_file(dialog.selectedFiles().front());
             note(ui("State saved."));
         } catch (const std::exception& e) {
-            QMessageBox::critical(this, ui("State save refused"), QString::fromUtf8(e.what()));
+            QMessageBox::critical(this, ui("State save refused"), localized_error(e.what()));
         }
     }
     set_running(running);
@@ -3180,8 +3215,8 @@ void CalculatorWindow::load_state(const QString& selected) {
         note(ui("State restored."));
         calculator_->setFocus(Qt::OtherFocusReason);
     } catch (const std::exception& e) {
-        note(ui("Restore refused: %1").arg(QString::fromUtf8(e.what())));
-        QMessageBox::critical(this, ui("State restore refused"), QString::fromUtf8(e.what()));
+        note(ui("Restore refused: %1").arg(localized_error(e.what())));
+        QMessageBox::critical(this, ui("State restore refused"), localized_error(e.what()));
         set_running(running);
     }
 }
@@ -3199,7 +3234,7 @@ void CalculatorWindow::fork_window() {
         window->show();
         note(ui("State forked."));
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, ui("State fork refused"), QString::fromUtf8(e.what()));
+        QMessageBox::critical(this, ui("State fork refused"), localized_error(e.what()));
     }
     set_running(running);
 }
@@ -3348,7 +3383,7 @@ void CalculatorWindow::stop_gif() {
         write_new(gif_path_, recording.finish());
         note(ui("GIF saved."));
     } catch (const std::exception& error) {
-        QMessageBox::critical(this, ui("Export failed"), QString::fromUtf8(error.what()));
+        QMessageBox::critical(this, ui("Export failed"), localized_error(error.what()));
     }
     gif_path_.clear();
 }
@@ -3507,9 +3542,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         import_progress_->setValue(0);
         import_progress_->show();
     } catch (const std::exception& e) {
-        note(ui("Import refused; existing session preserved: %1").arg(QString::fromUtf8(e.what())),
+        note(ui("Import refused; existing session preserved: %1").arg(localized_error(e.what())),
              LogLevel::warning);
-        QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));
+        QMessageBox::critical(this, ui("Import refused"), localized_error(e.what()));
         set_running(running);
     }
 }
@@ -3562,8 +3597,8 @@ void CalculatorWindow::finish_import() {
         set_running(resume_after_import_);
         storage_panel_->request_refresh();
     } catch (const std::exception& e) {
-        note(ui("Import refused: %1").arg(QString::fromUtf8(e.what())), LogLevel::warning);
-        QMessageBox::critical(this, ui("Import refused"), QString::fromUtf8(e.what()));
+        note(ui("Import refused: %1").arg(localized_error(e.what())), LogLevel::warning);
+        QMessageBox::critical(this, ui("Import refused"), localized_error(e.what()));
         set_running(resume_after_import_);
     }
 }
@@ -3589,7 +3624,7 @@ void CalculatorWindow::restart() {
         note(ui("Cold restart completed."));
         set_running(running);
     } catch (const std::exception& e) {
-        report_error(QString::fromUtf8(e.what()));
+        report_error(localized_error(e.what()));
     }
 }
 
@@ -3608,7 +3643,7 @@ void CalculatorWindow::new_window(bool duplicate) {
         if (duplicate)
             window->set_running(true);
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, ui("New window refused"), QString::fromUtf8(e.what()));
+        QMessageBox::critical(this, ui("New window refused"), localized_error(e.what()));
     }
 }
 
@@ -3621,9 +3656,9 @@ void CalculatorWindow::restore_preferences() {
                                 saved_skin == QString::fromLatin1(light_skin_path);
     if (!saved_skin.isEmpty() && !legacy_default) {
         try {
-            select_skin(saved_skin);
+            install_skin(saved_skin);
         } catch (const std::exception& error) {
-            note(ui("Skin ignored: %1").arg(QString::fromUtf8(error.what())));
+            note(ui("Skin ignored: %1").arg(localized_error(error.what())));
         }
     }
     // Restore docks while the hidden window is still in normal state. Qt 6.8

@@ -71,6 +71,25 @@ void allocation_usage_test() {
     catalog.free_bytes = capacity - 8992;
     require(detail::obsolete_storage_bytes(image, catalog) == u32{8208},
             "Deleted record and reused file ID counted independently");
+    // Map the original native catalog path, not just its length, to the
+    // occupied physical block. Dead records can reuse the live file ID.
+    constexpr std::string_view filename = "LIVE.BIN";
+    for (std::size_t i = 0; i < filename.size(); ++i)
+        put16(first + 64 + 8 + i * 2, u8(filename[i]));
+    std::vector<u8> payload(777);
+    for (std::size_t i = 0; i < payload.size(); ++i)
+        payload[i] = u8(i * 37);
+    std::ranges::copy(payload, image.begin() + base + 65536 + 8208);
+    const auto contents = detail::storage_contents(image, catalog);
+    require(contents && contents->at("LIVE.BIN") == payload,
+            "Exact native file contents mapped to its physical extent");
+    catalog.entries.front().name = "WRONG.BIN";
+    require(!detail::storage_contents(image, catalog), "Reject mismatched native filename");
+    catalog.entries.front().name = "LIVE.BIN";
+    image[base + 65536 + 8208] ^= 1;
+    const auto changed = detail::storage_contents(image, catalog);
+    require(changed && *changed != *contents, "Detect same-size payload changes");
+    image[base + 65536 + 8208] ^= 1;
     ++catalog.entries.front().size;
     require(!detail::obsolete_storage_bytes(image, catalog), "Reject inconsistent native sizes");
     --catalog.entries.front().size;

@@ -176,6 +176,7 @@
   "Cannot create output (existing files are never overwritten)": "无法创建输出文件（不会覆盖已有文件）",
   "Output write failed": "写入输出文件失败",
   "Storage operation in progress": "正在进行存储操作",
+  "Storage operation cancelled": "存储操作已取消",
   "Skin does not match the machine profile": "皮肤与机器配置不匹配",
   "SuperH instruction breakpoints must be halfword-aligned": "SuperH 指令断点必须按 2 字节对齐",
   "Pause emulation before saving a state": "请在保存状态前暂停仿真",

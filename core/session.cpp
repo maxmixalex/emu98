@@ -338,7 +338,8 @@ struct EditResult {
     std::vector<StorageFile> renamed;
 };
 template <class Host>
-EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string> paths) {
+EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string> paths,
+                       bool capture_optimization_contents = true) {
     using Catalog = std::map<std::pair<std::string, std::string>, u32>;
     const auto index = [](const std::vector<UsbEntry>& entries) {
         Catalog result;
@@ -435,18 +436,21 @@ EditResult edit_native(Host& host, StorageEdit edit, std::span<const std::string
         // contents on an independent cold boot before adopting the writer. An
         // additional live readback would repeat the same large USB transfers
         // without establishing persistence.
-        std::size_t total = 0;
-        for (const auto& [path, size] : expected) {
-            if (path.second.empty())
-                continue;
-            if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
-                throw Fault("Cannot safely verify all storage files for optimization");
-            const auto guest = path.first.empty() ? path.second : path.first + "/" + path.second;
-            auto bytes = host.get(guest);
-            if (bytes.size() != size)
-                throw Fault("Optimization source size mismatch");
-            total += size;
-            renamed.push_back({guest, std::move(bytes)});
+        if (capture_optimization_contents) {
+            std::size_t total = 0;
+            for (const auto& [path, size] : expected) {
+                if (path.second.empty())
+                    continue;
+                if (!size || size > 768 * 1024 || size > Session::export_byte_limit - total)
+                    throw Fault("Cannot safely verify all storage files for optimization");
+                const auto guest =
+                    path.first.empty() ? path.second : path.first + "/" + path.second;
+                auto bytes = host.get(guest);
+                if (bytes.size() != size)
+                    throw Fault("Optimization source size mismatch");
+                total += size;
+                renamed.push_back({guest, std::move(bytes)});
+            }
         }
         host.optimize_storage();
     } else if (edit == StorageEdit::create_directory) {
@@ -514,7 +518,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         host.set_cancel_check(cancelled);
         auto expected_bytes = sh3_file_contents(host);
         stage(StorageEditStage::editing);
-        const auto [expected, renamed] = edit_native(host, edit, paths);
+        const auto [expected, renamed] = edit_native(host, edit, paths, false);
         // All unchanged source files must retain their original bytes. Renamed
         // files have already been checked by the generic native copy routine.
         for (auto it = expected_bytes.begin(); it != expected_bytes.end();) {
@@ -546,7 +550,16 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     auto host = writer.copy->usb_host();
     host.set_cancel_check(cancelled);
     stage(StorageEditStage::editing);
-    auto [expected, renamed] = edit_native(host, edit, paths);
+    // Avoid transferring the entire storage twice over simulated USB when the
+    // validated Bfile allocation table can identify every native catalog path.
+    // Native optimization, cold boot/catalog verification and boot/OS/SD guards
+    // remain unchanged. Unrecognized layouts retain the original USB path.
+    std::optional<detail::StorageContents> before_contents;
+    if (edit == StorageEdit::optimize) {
+        const StorageCatalog before{host.list(), host.free_bytes(), {}};
+        before_contents = detail::storage_contents(writer.post_boot, before);
+    }
+    auto [expected, renamed] = edit_native(host, edit, paths, !before_contents);
     detail::close_native_storage(writer, false, cancelled);
     stage(StorageEditStage::verifying);
     const auto staged = writer.copy->flash_image();
@@ -556,6 +569,28 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     StorageCatalog catalog{verifier.list(), verifier.free_bytes(), {}};
     if (storage_index(catalog.entries) != expected)
         throw Fault("Native storage edit catalog did not survive cold boot");
+    if (before_contents) {
+        const auto after_contents = detail::storage_contents(reader.copy->flash_image(), catalog);
+        if (!after_contents || *after_contents != *before_contents) {
+            // The fast parser could not establish equality. Verify every byte
+            // using the native protocol against a fresh fork of the unchanged
+            // source session before permitting any commit.
+            auto source = detail::open_live_storage(storage_write_fork(), cancelled);
+            auto original = source.copy->usb_host();
+            original.set_cancel_check(cancelled);
+            if (storage_index(original.list()) != expected)
+                throw Fault("Native optimization source catalog mismatch");
+            for (const auto& entry : catalog.entries) {
+                if (entry.name.empty())
+                    continue;
+                const auto path = guest_path(entry);
+                const auto bytes = original.get(path);
+                if (bytes.size() != entry.size || verifier.get(path) != bytes)
+                    throw Fault("Native storage edit cold readback mismatch");
+            }
+            detail::close_native_storage(source, true, cancelled);
+        }
+    }
     for (const auto& file : renamed)
         if (verifier.get(file.name) != file.data)
             throw Fault("Native storage edit cold readback mismatch");

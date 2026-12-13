@@ -131,6 +131,8 @@ class CalculatorWindow final : public QMainWindow {
     void restore_joined_dock_widths();
     void queue_fullscreen_sync();
 #ifdef Q_OS_WIN
+    QTimer fullscreen_guard_;
+    void refresh_fullscreen_taskbar();
     bool fullscreen_sync_pending_ = false;
     bool fullscreen_shell_marked_ = false;
 #endif
@@ -167,6 +169,7 @@ class CalculatorWindow final : public QMainWindow {
     bool automatic_skin_ = true;
     QAction* auto_skin_action_ = nullptr;
     void select_manual_skin(const QString& path);
+    void install_skin(const QString& path);
     void apply_rom_skin(bool remember = true);
     DisplayPreferences display_;
     bool shift_pending_ = false, last_lcd_powered_ = false;

@@ -51,6 +51,7 @@
 #include <QHeaderView>
 #include <QTabBar>
 #include <QResizeEvent>
+#include <QMouseEvent>
 #include <QSizePolicy>
 
 #include <algorithm>
@@ -432,6 +433,28 @@ std::vector<LayoutEntry> builtin_layouts() {
 }
 // A preview retains its native-resolution capture and scales from that source
 // rather than repeatedly resampling a fixed thumbnail.
+class ComponentHoverTree final : public QTreeWidget {
+  public:
+    explicit ComponentHoverTree(QWidget* parent) : QTreeWidget(parent) {
+        setMouseTracking(true);
+        viewport()->setMouseTracking(true);
+    }
+    std::function<void(QTreeWidgetItem*)> hovered;
+
+  protected:
+    bool viewportEvent(QEvent* event) override {
+        if (hovered) {
+            if (event->type() == QEvent::MouseMove) {
+                auto* mouse = static_cast<QMouseEvent*>(event);
+                hovered(itemAt(mouse->position().toPoint()));
+            } else if (event->type() == QEvent::Leave) {
+                hovered(nullptr);
+            }
+        }
+        return QTreeWidget::viewportEvent(event);
+    }
+};
+
 class PreviewImage final : public QLabel {
   public:
     explicit PreviewImage(QWidget* parent = nullptr) : QLabel(parent) {
@@ -1208,7 +1231,7 @@ void CalculatorWindow::manage_layouts() {
     preview->setBackgroundRole(QPalette::Base);
     preview->setAutoFillBackground(true);
     detail->addWidget(preview, 1);
-    auto* components = new QTreeWidget(&dialog);
+    auto* components = new ComponentHoverTree(&dialog);
     components->setObjectName(QStringLiteral("layout-manager-components"));
     components->setHeaderLabels({ui("Component"), ui("Description")});
     components->setRootIsDecorated(true);
@@ -1221,11 +1244,9 @@ void CalculatorWindow::manage_layouts() {
     components->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     components->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     detail->addWidget(components);
-    connect(components, &QTreeWidget::currentItemChanged, &dialog,
-            [preview](QTreeWidgetItem* selected) {
-                preview->set_highlight(selected ? selected->data(0, Qt::UserRole).toRect()
-                                                : QRect{});
-            });
+    components->hovered = [preview](QTreeWidgetItem* item) {
+        preview->set_highlight(item ? item->data(0, Qt::UserRole).toRect() : QRect{});
+    };
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
     buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
@@ -1316,10 +1337,7 @@ void CalculatorWindow::manage_layouts() {
         if (name.isEmpty() || library.size() >= 32)
             return;
         try {
-            const auto reference = choose_resource_save_path(&dialog, QStringLiteral("layouts"),
-                                                             name, ui("Save current layout…"));
-            if (reference.isEmpty())
-                return;
+            const auto reference = new_resource_path(QStringLiteral("layouts"), name);
             current.name = name;
             current.resource = reference;
             write_resource(current.resource, layout_bytes(current));

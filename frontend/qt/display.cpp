@@ -519,10 +519,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         if (palette.foreground == palette.backlight)
             palette.backlight = palette.background;
         try {
-            palette.resource = choose_resource_save_path(&dialog, QStringLiteral("lcds"), name,
-                                                         ui("Save color scheme…"));
-            if (palette.resource.isEmpty())
-                return;
+            palette.resource = new_resource_path(QStringLiteral("lcds"), name);
             write_resource(palette.resource, palette_bytes({palette}));
             staged.custom.push_back(palette);
             (void)staged.select(palette.id);

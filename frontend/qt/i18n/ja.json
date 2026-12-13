@@ -176,6 +176,7 @@
   "Cannot create output (existing files are never overwritten)": "出力を作成できません（既存ファイルは上書きしません）",
   "Output write failed": "出力の書き込みに失敗しました",
   "Storage operation in progress": "ストレージ操作中です",
+  "Storage operation cancelled": "ストレージ操作をキャンセルしました",
   "Skin does not match the machine profile": "スキンがマシンプロファイルに対応していません",
   "SuperH instruction breakpoints must be halfword-aligned": "SuperH の命令ブレークポイントは 2 バイト境界に合わせてください",
   "Pause emulation before saving a state": "状態を保存する前にエミュレーションを一時停止してください",

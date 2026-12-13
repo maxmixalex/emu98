@@ -1,4 +1,5 @@
 #include "storage_usage.hpp"
+#include "emu98/storage_path.hpp"
 #include <algorithm>
 #include <array>
 #include <set>
@@ -122,5 +123,141 @@ std::optional<u32> obsolete_storage_bytes(std::span<const u8> flash,
         if (extents[i - 1].block == extents[i].block && extents[i - 1].end > extents[i].start)
             return std::nullopt;
     return obsolete;
+}
+
+std::optional<StorageContents> storage_contents(std::span<const u8> flash,
+                                                const StorageCatalog& catalog) {
+    if (!obsolete_storage_bytes(flash, catalog))
+        return std::nullopt;
+    constexpr u32 base = 0x270000, sector = 65536, sectors = 25, record = 32;
+    const auto table = flash.subspan(base, sector);
+    const auto word = [](std::span<const u8> item, std::size_t offset) {
+        return u32(item[offset]) * 256u + item[offset + 1];
+    };
+    // In the admitted format, sector headers map allocation block IDs to
+    // physical flash offsets. Names are big-endian 16-bit byte values, padded
+    // with 0xffff. Compare against the original protocol's escaped raw names.
+    std::map<u32, u32> offsets;
+    for (u32 i = 1; i < sectors; ++i) {
+        const auto header = table.subspan(i * record, record);
+        if (word(header, 8) == 0 && word(header, 10) != 0xffff)
+            offsets.emplace(word(header, 10), base + i * sector);
+    }
+    const auto raw_name = [&](std::span<const u8> item, u32 limit) -> std::optional<std::string> {
+        std::string name;
+        bool ended = false;
+        for (u32 pos = 8; pos < record; pos += 2) {
+            const auto ch = word(item, pos);
+            if (ch == 0xffff) {
+                ended = true;
+                continue;
+            }
+            if (ended || ch < 32 || ch > 255 || name.size() == limit)
+                return std::nullopt;
+            name.push_back(char(u8(ch)));
+        }
+        if (name.empty())
+            return std::nullopt;
+        return name;
+    };
+    using Path = std::pair<std::string, std::string>;
+    struct CatalogFile {
+        std::string escaped_path;
+        u32 size;
+    };
+    std::map<Path, CatalogFile> expected;
+    std::set<std::string> expected_dirs;
+    for (const auto& entry : catalog.entries) {
+        std::string dir;
+        if (!entry.directory.empty()) {
+            const auto decoded = decode_storage_component(entry.directory, 8);
+            if (!decoded)
+                return std::nullopt;
+            dir = *decoded;
+        }
+        if (entry.name.empty()) {
+            if (dir.empty() || !expected_dirs.insert(dir).second)
+                return std::nullopt;
+            continue;
+        }
+        const auto name = decode_storage_component(entry.name, 12);
+        if (!name || !entry.size || entry.size > 768u * 1024u ||
+            !expected
+                 .emplace(Path{dir, *name},
+                          CatalogFile{entry.directory.empty() ? entry.name
+                                                              : entry.directory + "/" + entry.name,
+                                      entry.size})
+                 .second)
+            return std::nullopt;
+    }
+    std::map<u32, std::string> dirs;
+    for (u32 pos = sectors * record; pos < sector - record; pos += record) {
+        const auto item = table.subspan(pos, record);
+        if (word(item, 0) == 0xffff)
+            break;
+        if (word(item, 0) != 0x5110)
+            continue;
+        const auto name = raw_name(item, 8);
+        if (!name || word(item, 4) != 0xffff || word(item, 6) != 0xffff ||
+            expected_dirs.erase(*name) != 1 || !dirs.emplace(word(item, 2), *name).second)
+            return std::nullopt;
+    }
+    if (!expected_dirs.empty())
+        return std::nullopt;
+    StorageContents result;
+    const CatalogFile* current = nullptr;
+    std::vector<u8> contents;
+    const auto finish = [&] {
+        if (!current)
+            return true;
+        if (contents.size() != current->size ||
+            !result.emplace(current->escaped_path, std::move(contents)).second)
+            return false;
+        current = nullptr;
+        contents.clear();
+        return true;
+    };
+    for (u32 pos = sectors * record; pos < sector - record; pos += record) {
+        const auto item = table.subspan(pos, record);
+        const auto type = word(item, 0);
+        if (type == 0x5130 || type == 0x0130) {
+            if (!current)
+                continue;
+            const auto block = offsets.find(word(item, 14));
+            const u32 start = word(item, 16), length = word(item, 18) + 1;
+            if (type != 0x5130 || block == offsets.end() || start + length > sector ||
+                contents.size() + length > current->size)
+                return std::nullopt;
+            const auto bytes = flash.subspan(block->second + start, length);
+            contents.insert(contents.end(), bytes.begin(), bytes.end());
+            continue;
+        }
+        if (!finish())
+            return std::nullopt;
+        if (type == 0xffff)
+            break;
+        if (type != 0x5120)
+            continue;
+        const auto name = raw_name(item, 12);
+        if (!name)
+            return std::nullopt;
+        std::string dir;
+        if (word(item, 4) == 0x0110) {
+            const auto found = dirs.find(word(item, 6));
+            if (found == dirs.end())
+                return std::nullopt;
+            dir = found->second;
+        } else if (word(item, 4) != 0xffff || word(item, 6) != 0xffff) {
+            return std::nullopt;
+        }
+        const auto found = expected.find({dir, *name});
+        if (found == expected.end())
+            return std::nullopt;
+        current = &found->second;
+        contents.reserve(current->size);
+    }
+    if (!finish() || result.size() != expected.size())
+        return std::nullopt;
+    return result;
 }
 } // namespace emu98::detail

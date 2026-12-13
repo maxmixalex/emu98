@@ -22,6 +22,7 @@ inline constexpr std::array<UiLanguage, 7> ui_languages{{
     {"ja", "日本語"},
 }};
 QString ui(const char* text);
+QString localized_error(const char* message);
 QString preferred_language();
 QString active_language();
 void save_language(const QString& code);

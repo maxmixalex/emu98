@@ -176,6 +176,7 @@
   "Cannot create output (existing files are never overwritten)": "Impossible de créer la sortie (aucun écrasement de fichier existant)",
   "Output write failed": "Échec de l’écriture",
   "Storage operation in progress": "Opération de stockage en cours",
+  "Storage operation cancelled": "Opération de stockage annulée",
   "Skin does not match the machine profile": "Apparence incompatible avec le profil de machine",
   "SuperH instruction breakpoints must be halfword-aligned": "Les points d’arrêt SuperH doivent être alignés sur 2 octets",
   "Pause emulation before saving a state": "Mettez l’émulation en pause avant d’enregistrer",

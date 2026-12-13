@@ -40,6 +40,7 @@
 #include <QTemporaryFile>
 #include <QFileInfo>
 #include <QDropEvent>
+#include <QHoverEvent>
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QPersistentModelIndex>
@@ -121,72 +122,28 @@ class StorageDropTree final : public QTreeWidget {
                 expand(target_);
         });
     }
-    bool highlighting() const {
-        return hovering_;
-    }
-    QList<QTreeWidgetItem*> original_selection() const {
-        QList<QTreeWidgetItem*> rows;
-        for (const auto& index : selected_before_)
-            if (index.isValid())
-                rows.append(itemFromIndex(index));
-        return rows;
-    }
     void highlight(QTreeWidgetItem* item) {
         const auto index = item ? indexFromItem(item) : QModelIndex{};
-        if (!item && !hovering_)
+        if (index == target_ && (item || !hovering_))
             return;
-        if (item && hovering_ && index == target_)
-            return;
-        const QSignalBlocker block(this);
-        if (item && !hovering_) {
-            for (const auto& selected : selectionModel()->selectedRows())
-                selected_before_.append(QPersistentModelIndex(selected));
-            current_before_ = currentIndex();
-            hovering_ = true;
-        }
         target_ = index;
         expand_timer_.stop();
-        if (item) {
-            setCurrentItem(item, 0,
-                           QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-            if (item->childCount() && !item->isExpanded())
-                expand_timer_.start();
-        } else {
-            // A drag is a temporary selection, not a change to the user's
-            // export/delete selection. Restore it even on a rejected drop.
-            clearSelection();
-            selectionModel()->setCurrentIndex(current_before_, QItemSelectionModel::NoUpdate);
-            for (const auto& selected : selected_before_)
-                if (selected.isValid())
-                    itemFromIndex(selected)->setSelected(true);
-            selected_before_.clear();
-            current_before_ = QPersistentModelIndex{};
-            hovering_ = false;
-        }
-        viewport()->update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent* event) override {
-        QTreeWidget::paintEvent(event);
-        if (!target_.isValid())
-            return;
-        auto area = visualRect(target_);
-        if (!area.isValid())
-            return;
-        area.setLeft(0);
-        area.setRight(viewport()->width() - 1);
-        QPainter painter(viewport());
-        auto color = palette().color(QPalette::Active, QPalette::Highlight);
-        color.setAlpha(76);
-        painter.fillRect(area, color);
-        painter.setPen(QPen(palette().color(QPalette::Active, QPalette::Highlight), 2));
-        painter.drawRect(area.adjusted(1, 1, -1, -1));
+        // Use the same hover-index machinery as normal mouse movement. A
+        // native selection is not a hover and can obscure the platform style's
+        // MouseOver feedback. Do not alter the user's export/delete selection.
+        const auto pos = item ? visualItemRect(item).center() : QPoint(-1, -1);
+        QHoverEvent event(item ? QEvent::HoverMove : QEvent::HoverLeave, QPointF(pos),
+                          QPointF(viewport()->mapToGlobal(pos)), QPointF(previous_hover_));
+        QTreeWidget::viewportEvent(&event);
+        previous_hover_ = pos;
+        hovering_ = item != nullptr;
+        if (item && item->childCount() && !item->isExpanded())
+            expand_timer_.start();
     }
 
   private:
-    QPersistentModelIndex target_, current_before_;
-    QList<QPersistentModelIndex> selected_before_;
+    QPersistentModelIndex target_;
+    QPoint previous_hover_{-1, -1};
     bool hovering_ = false;
     QTimer expand_timer_;
 };
@@ -798,7 +755,7 @@ void StoragePanel::render_sd_entries() {
     };
     render(render, sd_item_, sd_entries_);
     if (!sd_error_.empty())
-        sd_item_->setToolTip(0, QString::fromStdString(sd_error_));
+        sd_item_->setToolTip(0, localized_error(sd_error_.c_str()));
 }
 
 void StoragePanel::set_loaded(bool loaded) {
@@ -949,7 +906,7 @@ void StoragePanel::reload() {
         tree_->clear();
         refresh_media();
         on_busy_(false, {});
-        status_->setText(QString::fromUtf8(e.what()));
+        status_->setText(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1065,8 +1022,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     const auto pos = tree_->viewport()->mapFromGlobal(global);
     auto* item = tree_->viewport()->rect().contains(pos) ? tree_->itemAt(pos) : nullptr;
     if (!item) {
-        const auto items = drop_tree->highlighting() ? drop_tree->original_selection()
-                                                     : all_selected_items(*tree_);
+        const auto items = all_selected_items(*tree_);
         if (items.size() > 1) {
             reject();
             return;
@@ -1119,7 +1075,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     event.setDropAction(Qt::CopyAction);
     if (!commit) {
         // An answer rectangle must not cover another row. Re-evaluate and
-        // visibly select the destination whenever the OS reports motion.
+        // show native hover feedback whenever the OS reports motion.
         static_cast<QDragMoveEvent&>(event).accept(QRect(event.position().toPoint(), QSize(1, 1)));
         drop_tree->highlight(item);
         if (!drop_status_)
@@ -1267,7 +1223,7 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
         cancel_flag_.reset();
 
         on_busy_(false, {});
-        status_->setText(QString::fromUtf8(error.what()));
+        status_->setText(localized_error(error.what()));
     }
     update_controls();
 }
@@ -1343,7 +1299,7 @@ void StoragePanel::export_sd(SdSelection selection) {
         sd_export_progress_.reset();
 
         on_busy_(false, {});
-        status_->setText(QString::fromUtf8(error.what()));
+        status_->setText(localized_error(error.what()));
     }
     update_controls();
 }
@@ -1381,7 +1337,7 @@ void StoragePanel::export_selected() {
         status_->setText(ui("Exporting…"));
     } catch (const std::exception& e) {
         on_busy_(false, {});
-        status_->setText(QString::fromUtf8(e.what()));
+        status_->setText(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1519,7 +1475,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
         edit_stage_.reset();
 
         on_busy_(false, {});
-        status_->setText(QString::fromUtf8(e.what()));
+        status_->setText(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1621,7 +1577,7 @@ void StoragePanel::poll() {
             populate();
             on_mutated_();
             status_->setText(sd_error_.empty() ? ui("Storage updated.")
-                                               : QString::fromStdString(sd_error_));
+                                               : localized_error(sd_error_.c_str()));
         }
         if (sd_export_task_ && sd_export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_export_task_);
@@ -1650,11 +1606,11 @@ void StoragePanel::poll() {
             QString errors;
             if (!inspection.internal_error.empty())
                 errors = ui("Storage memory") + QStringLiteral(": ") +
-                         QString::fromStdString(inspection.internal_error);
+                         localized_error(inspection.internal_error.c_str());
             if (!sd_error_.empty()) {
                 if (!errors.isEmpty())
                     errors += QLatin1Char('\n');
-                errors += ui("SD card") + QStringLiteral(": ") + QString::fromStdString(sd_error_);
+                errors += ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str());
             }
             status_->setText(errors);
             update_capacity();
@@ -1711,7 +1667,7 @@ void StoragePanel::poll() {
             entries_.clear();
             populate();
         }
-        status_->setText(QString::fromUtf8(e.what()));
+        status_->setText(localized_error(e.what()));
     }
     const bool is_busy = busy();
     if (was_busy && !is_busy)

@@ -30,6 +30,15 @@ QString ui(const char* text) {
     return QCoreApplication::translate("Emu98", text);
 }
 
+QString localized_error(const char* message) {
+    const auto text = QString::fromUtf8(message);
+    if (text.compare(QStringLiteral("Storage operation cancelled"), Qt::CaseInsensitive) == 0 ||
+        text.compare(QStringLiteral("SD edit cancelled"), Qt::CaseInsensitive) == 0 ||
+        text.compare(QStringLiteral("SD export cancelled"), Qt::CaseInsensitive) == 0)
+        return ui("Storage operation cancelled");
+    return ui(message);
+}
+
 QString preferred_language() {
     const QSettings settings;
     auto saved = settings.value(QStringLiteral("ui/language")).toString();
