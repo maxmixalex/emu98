@@ -1,4 +1,5 @@
 #include "faceplate.hpp"
+#include "skin_artwork.hpp"
 
 #include <QFontMetrics>
 #include <QFontDatabase>
@@ -61,13 +62,6 @@ void text_at(QPainter& painter, const QRectF& area, const QString& text, const Q
 
 // Compose independent print runs on one typographic line. Align each run by
 // its actual font metrics instead of shrinking an entire compound label.
-struct PrintRun {
-    QString text;
-    qreal relative_size;
-    bool bold = false;
-    bool italic = false;
-    bool top = false;
-};
 void print_runs(QPainter& p, const QRectF& area, const QColor& ink, int pixels,
                 std::span<const PrintRun> runs) {
     std::vector<QFont> fonts;
@@ -298,7 +292,7 @@ class FaceKey final : public QPushButton {
                      bool image = false, bool labels = false, const QString& family = {})
         : QPushButton(key.label, parent), fill_(key.fill), ink_(key.ink), role_(key.role),
           refined_(refined), housing_(housing), image_(image), labels_(labels), family_(family),
-          logical_bounds_(key.bounds), rocker_cap_(key.cap_path) {
+          logical_bounds_(key.bounds), rocker_cap_(key.cap_path), artwork_key_(key.artwork_key) {
         setObjectName(QStringLiteral("key-") + key.key);
         setAccessibleName(key.key);
         setFocusPolicy(Qt::NoFocus);
@@ -315,12 +309,29 @@ class FaceKey final : public QPushButton {
 
   protected:
     bool hitButton(const QPoint& pos) const override {
-        if (!rocker_cap_.isEmpty())
-            return local_rocker_cap().contains(QPointF(pos));
+        if (!rocker_cap_.isEmpty()) {
+            const auto shape = artwork_key_ || role_ == QStringLiteral("replay")
+                                   ? local_rocker_cap()
+                                   : mapped_cap(QRectF(rect()).adjusted(1, 1, -1, -2));
+            return shape.contains(QPointF(pos));
+        }
         return QPushButton::hitButton(pos);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
+        if (artwork_key_) {
+            // The parent artwork supplies the shape and print; only input feedback is live.
+            if (isDown() || underMouse()) {
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(isDown() ? QColor(0, 0, 0, 60) : QColor(255, 255, 255, 40));
+                if (rocker_cap_.isEmpty())
+                    painter.drawRect(rect());
+                else
+                    painter.drawPath(local_rocker_cap());
+            }
+            return;
+        }
         if (image_) {
             if (isDown() || underMouse()) {
                 painter.fillRect(rect(),
@@ -394,8 +405,12 @@ class FaceKey final : public QPushButton {
         const bool upright = housing_ != HousingStyle::gii;
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0, 0, 0, 95));
-        painter.drawPath(
-            key_shape(key_area.translated(0, 1), soft, refined_, housing_, soft_slant));
+        const auto cap_shape = [&](const QRectF& area) {
+            if (rocker_cap_.isEmpty())
+                return key_shape(area, soft, refined_, housing_, soft_slant);
+            return mapped_cap(area);
+        };
+        painter.drawPath(cap_shape(key_area.translated(0, 1)));
         const QColor tone = isDown()       ? fill_.darker(120)
                             : underMouse() ? fill_.lighter(110)
                                            : fill_;
@@ -417,7 +432,7 @@ class FaceKey final : public QPushButton {
                                                    : 150),
                             refined_ ? 0.65 : 0.8));
         painter.setBrush(gradient);
-        painter.drawPath(key_shape(surface, soft, refined_, housing_, soft_slant));
+        painter.drawPath(cap_shape(surface));
         const qreal inset = surface.width() * 0.18;
         painter.setPen(QPen(QColor(255, 255, 255, refined_ ? 80 : 100), 0.7));
         painter.drawLine(surface.topLeft() + QPointF(inset, 1),
@@ -464,12 +479,17 @@ class FaceKey final : public QPushButton {
     QString family_;
     QRect logical_bounds_;
     QPainterPath rocker_cap_;
+    bool artwork_key_;
+    QPainterPath mapped_cap(const QRectF& area) const {
+        QTransform mapping;
+        mapping.translate(area.x(), area.y());
+        mapping.scale(area.width() / logical_bounds_.width(),
+                      area.height() / logical_bounds_.height());
+        mapping.translate(-logical_bounds_.x(), -logical_bounds_.y());
+        return mapping.map(rocker_cap_);
+    }
     QPainterPath local_rocker_cap() const {
-        QTransform transform;
-        transform.scale(qreal(width()) / logical_bounds_.width(),
-                        qreal(height()) / logical_bounds_.height());
-        transform.translate(-logical_bounds_.x(), -logical_bounds_.y());
-        return transform.map(rocker_cap_);
+        return mapped_cap(QRectF(rect()));
     }
 };
 
@@ -976,11 +996,76 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
     draw_sun(p, QRectF(140, 457, 13, 13), QColor(114, 206, 199));
 }
 
+void paint_artwork(QPainter& painter, const SkinArtwork& art, unsigned level) {
+    painter.save();
+    for (const auto& cmd : art.commands) {
+        switch (cmd.op) {
+        case ArtworkOp::save:
+            painter.save();
+            break;
+        case ArtworkOp::restore:
+            painter.restore();
+            break;
+        case ArtworkOp::transform:
+            painter.setWorldTransform(cmd.transform, true);
+            break;
+        case ArtworkOp::clip:
+            painter.setClipPath(cmd.path, Qt::IntersectClip);
+            break;
+        case ArtworkOp::pen:
+            painter.setPen(cmd.pen);
+            break;
+        case ArtworkOp::brush:
+            painter.setBrush(cmd.brush);
+            break;
+        case ArtworkOp::path:
+            painter.drawPath(cmd.path);
+            break;
+        case ArtworkOp::rect:
+            painter.drawRect(cmd.rect);
+            break;
+        case ArtworkOp::rounded_rect:
+            painter.drawRoundedRect(cmd.rect, cmd.radius_x, cmd.radius_y);
+            break;
+        case ArtworkOp::ellipse:
+            painter.drawEllipse(cmd.rect);
+            break;
+        case ArtworkOp::line:
+            painter.drawLine(cmd.rect.topLeft(), cmd.rect.bottomRight());
+            break;
+        case ArtworkOp::fill:
+            painter.fillRect(cmd.rect, cmd.brush);
+            break;
+        case ArtworkOp::text:
+            text_at(painter, cmd.rect, cmd.text, cmd.ink, cmd.pixels, cmd.alignment, cmd.bold,
+                    cmd.italic, cmd.serif);
+            break;
+        case ArtworkOp::runs:
+            print_runs(painter, cmd.rect, cmd.ink, cmd.pixels, cmd.runs);
+            break;
+        case ArtworkOp::lamp: {
+            if (level) {
+                const QColor halo(255, 40, 28, 55 + int(level) * 35);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(halo);
+                painter.drawRoundedRect(cmd.rect.adjusted(-2, -1, 2, 1), 3, 3);
+            }
+            painter.setPen(QPen(cmd.ink, 0.5));
+            painter.setBrush(level ? QColor(180 + int(level) * 25, 20 + int(level) * 12, 16)
+                                   : QColor(146, 151, 151));
+            painter.drawRoundedRect(cmd.rect, 1.5, 1.5);
+            break;
+        }
+        }
+    }
+    painter.restore();
+}
+
 } // namespace
 
 Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(parent), skin_(skin) {
     setObjectName(QStringLiteral("calculator-body"));
-    setMinimumSize(skin_.housing == HousingStyle::slim ? QSize(320, 450) : QSize(248, 510));
+    setMinimumSize(minimum_face_size());
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     QString family;
     if (!skin_.font_data.isEmpty()) {
@@ -1009,14 +1094,22 @@ void Faceplate::attach_lcd(QWidget* lcd) {
 
 void Faceplate::set_keypad_only(bool enabled) {
     keypad_only_ = enabled;
-    setMinimumSize(skin_.housing == HousingStyle::slim
-                       ? (enabled ? QSize(320, 220) : QSize(320, 450))
-                       : (enabled ? QSize(248, 334) : QSize(248, 510)));
+    setMinimumSize(minimum_face_size());
     updateGeometry();
     position_children();
     update();
 }
 
+QSize Faceplate::minimum_face_size() const {
+    if (skin_.housing == HousingStyle::custom) {
+        QSize content(skin_.canvas.width(),
+                      skin_.canvas.height() - (keypad_only_ ? skin_.keypad_top : 0));
+        content.scale(QSize(304, keypad_only_ ? 334 : 494), Qt::KeepAspectRatio);
+        return content + QSize(16, 16);
+    }
+    return skin_.housing == HousingStyle::slim ? (keypad_only_ ? QSize(320, 220) : QSize(320, 450))
+                                               : (keypad_only_ ? QSize(248, 334) : QSize(248, 510));
+}
 QSize Faceplate::sizeHint() const {
     return {skin_.canvas.width() + 16,
             skin_.canvas.height() + 16 - (keypad_only_ ? skin_.keypad_top : 0)};
@@ -1069,6 +1162,10 @@ void Faceplate::paintEvent(QPaintEvent*) {
                                    skin_.canvas.height() - skin_.keypad_top));
     if (!skin_.background.isNull()) {
         painter.drawImage(QPoint(0, 0), skin_.background);
+        return;
+    }
+    if (skin_.artwork) {
+        paint_artwork(painter, *skin_.artwork, exam_led_level_);
         return;
     }
     if (skin_.housing == HousingStyle::compact) {

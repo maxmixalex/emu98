@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
+#include "skin_artwork.hpp"
 #include "resource_library.hpp"
 #include "layout_recipe.hpp"
 #include "faceplate.hpp"
@@ -142,8 +143,11 @@ void skin_test(CalculatorWindow& window) {
     require(builtin_skins().size() == 35 &&
                 resource_files(QStringLiteral("skins"), true).size() == 35,
             "Complete external built-in appearance catalog");
-    for (const auto& reference : resource_files(QStringLiteral("skins"), true))
-        require(load_skin(reference).shared_keymap, "Every shipped skin is a v5 file");
+    for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
+        const auto loaded = load_skin(reference);
+        require(loaded.shared_keymap && loaded.artwork && !loaded.artwork->commands.empty(),
+                "Every shipped skin uses the common artwork renderer");
+    }
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
         for (const auto& group : skin.groups)
             for (const auto& key : group.keys)
@@ -151,6 +155,60 @@ void skin_test(CalculatorWindow& window) {
                     return key;
         throw Fault("Skin physical identity missing");
     };
+    {
+        auto custom = standard;
+        custom.housing = HousingStyle::custom;
+        custom.canvas.setWidth(360);
+        custom.artwork = parse_skin_artwork(R"json({"format":"e98artwork","version":1,"commands":[
+            {"op":"fill","rect":[0,0,360,656],"value":"#426984"},
+            {"op":"fill","rect":[0,230,360,426],"value":"#6b7280"}
+        ]})json");
+        for (auto& group : custom.groups)
+            for (auto& item : group.keys) {
+                item.artwork_key = true;
+                if (item.key == QStringLiteral("F1")) {
+                    const QRectF r(item.bounds);
+                    item.cap_path.moveTo(r.topLeft());
+                    item.cap_path.lineTo(r.topRight());
+                    item.cap_path.lineTo(r.center().x(), r.bottom());
+                    item.cap_path.closeSubpath();
+                }
+            }
+        Faceplate face(custom);
+        face.resize(736, 1328);
+        face.show();
+        QApplication::processEvents();
+        auto* custom_key = face.findChild<QPushButton*>(QStringLiteral("key-F1"));
+        require(custom_key && custom_key->isVisible(), "Custom artwork key exists");
+        const auto image = face.grab().toImage();
+        const qreal scale = std::min(qreal(face.width() - 16) / custom.canvas.width(),
+                                     qreal(face.height() - 16) / custom.canvas.height());
+        const qreal ratio = image.devicePixelRatio();
+        const auto sample_y = (face.height() - custom.canvas.height() * scale) / 2 + 100 * scale;
+        require(image.pixelColor(image.width() / 2, qRound(sample_y * ratio)) ==
+                    QColor(66, 105, 132),
+                "Custom artwork is painted independently of the legacy housing");
+        int presses = 0;
+        QObject::connect(custom_key, &QPushButton::clicked, &face, [&] { ++presses; });
+        const auto click_artwork = [&](QPoint position) {
+            const auto global = QPointF(custom_key->mapToGlobal(position));
+            QMouseEvent press(QEvent::MouseButtonPress, QPointF(position), global, Qt::LeftButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(custom_key, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(position), global,
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(custom_key, &release);
+        };
+        click_artwork(QPoint(1, custom_key->height() - 2));
+        require(presses == 0, "Artwork cap corner excludes pointer input");
+        click_artwork(custom_key->rect().center());
+        require(presses == 1, "Artwork cap accepts interior input");
+        face.set_keypad_only(true);
+        face.resize(736, 868);
+        QApplication::processEvents();
+        require(custom_key->isVisible() && face.rect().contains(custom_key->geometry()),
+                "Custom artwork works with separated keypad");
+    }
     const auto entry = load_skin(QStringLiteral("builtin:variant/9750-sh4"));
     const auto classic = load_skin(QStringLiteral("builtin:variant/9860"));
     const auto slim = load_skin(QStringLiteral("builtin:variant/9860-slim"));

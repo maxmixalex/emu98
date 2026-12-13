@@ -40,8 +40,9 @@ contain private guest data.
 
 Do not treat these limitations as completed release gates. GIII and OS 03.xx
 remain deferred to 0.3. Built-in LCD schemes, all 35 skin definitions and all
-four workspace recipes are external resources. The v5 skin renderer still
-uses shared housing and typography primitives, not a general-purpose vector
-scene engine; arbitrary artwork and text layers remain unimplemented. The
-resource migration and cross-platform qualification are not a release by
-themselves.
+four workspace recipes are external resources. Shipped v5 skins now use
+validated layered artwork, including paths, gradients, text runs and dynamic
+lamp placement, while retaining shared dynamic keycap primitives. Authors can
+also supply completely independent housing and key artwork with contour-based
+input. Legacy template packages remain loadable. The resource migration and
+cross-platform qualification are not a release by themselves.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="vector" name="Graph 95 'SH4'" profile="gii-sh4a-experimental" model="GRAPH 95" generation="SH4A" menu-model="Graph 95" finish="" housing="gii" display-marking="GRAPHIQUE USB 2" bottom-marking="" exam="false" exam-top="false" width="320" height="656" keypad-top="230">
+<skin version="5" renderer="layered" name="Graph 95 'SH4'" profile="gii-sh4a-experimental" model="GRAPH 95" generation="SH4A" menu-model="Graph 95" finish="" housing="gii" display-marking="GRAPHIQUE USB 2" bottom-marking="" exam="false" exam-top="false" width="320" height="656" keypad-top="230">
     <lcd x="32" y="80" w="256" h="128" on="#161e16" off="#d3dcc4" frame="#10162c"/>
     <replay x="202" y="297" w="74" h="74"/>
     <colors shell="#d3d2ce" edge="#85858b" panel="#242948" panel-ink="#e0dfdd" replay="#c5c5c8" shift-ink="#d9bd79" alpha-ink="#d58d7a" lower-shift-ink="#75664c" lower-alpha-ink="#a3504a" side-rail="#343b60"/>

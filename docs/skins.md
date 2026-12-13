@@ -2,41 +2,101 @@
 
 ## Version 5 vector packages
 
-All 35 shipped appearances are generated from independent XML definitions in
-`resources/skins/`. The build packs these into `data/skins/*.e98skin` beside
-Emu98; Manage skins discovers them using the same loader as user resources.
-Copy a source XML, change its name, and pack it:
+All 35 shipped appearances are generated from independent XML and artwork JSON
+files in `resources/skins/`. The build packs these into `data/skins/*.e98skin`
+beside Emu98; Manage skins discovers them using the same loader as user
+resources. Copy the two source files with the same new basename, edit their
+contents, and pack the XML:
 
 ```sh
-python tools/pack_skin.py resources/skins/9750-sh4.xml my-skin.e98skin
+python tools/pack_skin.py my-skin.xml my-skin.e98skin
 ```
 
+The packer includes `my-skin.artwork.json` as `artwork.json` when present.
 Install through Manage skins or place the package in the user's `data/skins/`.
 The source of a resource determines its built-in/user classification; it does
 not grant special rendering privileges. The shared named-key interface is used
 for every v5 package. Previous built-in paths and saved skin selections remain
 compatible through aliases to the distributed files.
 
-The `skin` root has `version="5"`, `renderer="vector"`, `name`, `profile`,
+### Geometry and live input (`skin.xml`)
+
+The `skin` root has `version="5"`, `renderer="layered"`, `name`, `profile`,
 `model`, `generation`, `menu-model`, `finish`, `housing`, `display-marking`,
 `bottom-marking`, `exam`, `exam-top`, `width`, `height`, and `keypad-top`.
-Use one of the common housing primitives: `gii` (320×656), `classic`
-(326×656), `compact` (320×662), or `slim` (400×504). These primitives retain
-shared Qt moulding, glass and typography drawing. Arbitrary vector layers,
-text runs and completely independent housing geometry are not yet supported.
-The compact fascia may override `face-path`; the Slim direction keys define
-`cap-path` used for both painting and nonrectangular pointer hit testing.
-Paths use a space-separated absolute-coordinate contour: `M x y`, `L x y`,
-`Q cx cy x y`, `C c1x c1y c2x c2y x y`, and `Z`. The contour must close and
-fit the corresponding canvas or key rectangle. The Slim replay well retains
-its shared geometry.
-
+With layered artwork, the canvas is freely sized (128–2048 logical pixels in
+each dimension). The `housing` value selects a standard live keycap style
+(`gii`, `classic`, `compact`, `slim`), or `custom` for fully authored key art.
 The root contains `lcd` (position, size, on/off/frame colors), `replay`
-(bounds), `colors` (shell, edge, panel, replay, legends and optional hood/case
-ink), and `group` elements holding all 50 keys. Each key specifies its resolved
-rectangle, role, printed labels, legends, fill and ink. There are no
-model-dependent palette or legend tables in the loader. See the distributed
-XMLs for complete examples. The package contains only `skin.xml`.
+(bounds), `colors` (legacy/standard cap colors), and `group` elements holding
+all 50 named keys. Each key specifies its rectangle, role, accessible label,
+legends, fill and ink. Standard keycap outlines may be overridden by
+`cap-path`. A key with `paint="artwork"` is drawn by the authored artwork and
+its live Qt button supplies pointer input and hover/press feedback only. All
+keys in `housing="custom"` must use this mode. The directional keys and their
+optional hit contours remain independent of any hardware model.
+
+`cap-path` uses a space-separated closed absolute-coordinate contour:
+`M x y`, `L x y`, `Q cx cy x y`, `C c1x c1y c2x c2y x y`, and `Z`. It must
+fit its key rectangle. These contours control both input and visual feedback.
+The original v5 `renderer="vector"` template-only packages (only `skin.xml`)
+remain readable, with their original geometry requirements.
+
+### Layered artwork (`artwork.json`)
+
+All shipped housings, static printed legends and exam-lamp positions now use
+the same bounded, non-executable drawing language. The JSON root contains
+`"format": "e98artwork"`, `"version": 1`, and an ordered `commands` array.
+Coordinates are in logical skin pixels. For example:
+
+```json
+{
+  "format": "e98artwork",
+  "version": 1,
+  "commands": [
+    {"op": "fill", "rect": [0, 0, 360, 656], "value": "#426984"},
+    {"op": "pen", "value": null},
+    {"op": "brush", "value": "#202530"},
+    {"op": "rounded-rect", "rect": [12, 20, 336, 170], "radii": [12, 12]},
+    {"op": "text", "rect": [20, 8, 320, 25], "text": "My calculator",
+     "color": "#FFFFFF", "pixels": 13, "bold": true, "align": "right"}
+  ]
+}
+```
+
+Supported operations:
+
+| Operation | Fields (besides `op`) |
+| --- | --- |
+| `save`, `restore` | Balanced painter state stack. |
+| `transform` | `matrix`: six affine values `[m11,m12,m21,m22,dx,dy]`. |
+| `clip`, `path` | `d`: arrays `['M',x,y]`, `['L',x,y]`, `['Q',cx,cy,x,y]`, `['C',c1x,c1y,c2x,c2y,x,y]`, `['Z']`; optional `winding` boolean. Clipping intersects the current clip. |
+| `pen` | `value`: null (no stroke), or object with `color`, `width`, optional `cap` (`flat`, `square`, `round`) and `join` (`miter`, `bevel`, `round`). |
+| `brush` | `value`: null, solid color or gradient. |
+| `rect`, `ellipse` | `rect`: `[x,y,width,height]`. |
+| `rounded-rect` | `rect`, `radii`: `[rx,ry]`. |
+| `line` | `points`: `[x1,y1,x2,y2]`. |
+| `fill` | `rect`, `value` brush. |
+| `text` | `rect`, `text`, `color`, `pixels`; optional `align` (`left`, `center`, `right`) and `bold`, `italic`, `serif`. |
+| `runs` | `rect`, `color`, `pixels`, `runs`: independent objects with `text`, `scale`, optional `bold`, `italic`, `top`. |
+| `lamp` | `rect`, `edge` color. Must occur exactly once for a skin with `exam="true"`; reflects the actual guest lamp, never changes it. |
+
+A color is `#RRGGBB`, `#AARRGGBB`, or a 16-bit `[red,green,blue,alpha]`
+array. A gradient brush is an object with `type` (`linear` or `radial`),
+`points` (`[x1,y1,x2,y2]` or `[cx,cy,r,fx,fy,fr]`), and `stops` (ascending
+`[position,color]` pairs between 0 and 1). The ordered drawing operations
+can use any combination of shapes and text without machine-specific drawing
+code. Body and legend colors in `artwork.json` are literal; edit them there
+when recoloring a layered skin. The XML still controls the LCD colors and
+standard dynamic keycaps. Fully custom key art uses the same drawing language.
+
+The artwork is limited to 512 KiB, 1,024 operations, a 16-level state stack,
+256 path segments and 32 gradient stops per shape; no scripts, network
+resources, arbitrary Qt object deserialization, or external file references
+are allowed. The renderer parses and validates once on loading the skin.
+Legacy housing code remains available only to earlier template skins; shipped
+layered skins use the data-driven faceplate renderer, with shared dynamic
+keycap primitives. The v5 package contains `skin.xml` and `artwork.json`.
 
 ## Version 4 package (compatibility)
 

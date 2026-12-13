@@ -1,4 +1,4 @@
-"""Pack an Emu98 v4 directory or a resolved v5 XML definition into ZIP32/STORE."""
+"""Pack a v4 directory or a v5 XML definition and optional artwork into ZIP32/STORE."""
 
 import argparse
 import re
@@ -15,10 +15,19 @@ def pack(source: Path, output: Path) -> None:
         data = source.read_bytes()
         if not data or len(data) > 64 * 1024:
             raise ValueError("Invalid v5 skin XML size")
-        with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
+        with zipfile.ZipFile(
+            output, "x", compression=zipfile.ZIP_STORED, allowZip64=False
+        ) as archive:
             info = zipfile.ZipInfo("skin.xml", date_time=(1980, 1, 1, 0, 0, 0))
             info.external_attr = 0o100644 << 16
             archive.writestr(info, data)
+            artwork = source.with_suffix(".artwork.json")
+            if artwork.exists():
+                if artwork.is_symlink() or not 0 < artwork.stat().st_size <= 512 * 1024:
+                    raise ValueError("Invalid v5 artwork")
+                art_info = zipfile.ZipInfo("artwork.json", date_time=(1980, 1, 1, 0, 0, 0))
+                art_info.external_attr = 0o100644 << 16
+                archive.writestr(art_info, artwork.read_bytes())
         return
     paths = [source / "skin.xml", source / "style.css"]
     assets = source / "assets"

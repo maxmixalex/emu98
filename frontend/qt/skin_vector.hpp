@@ -12,7 +12,7 @@
 namespace emu98::desktop {
 // Version 5 stores resolved geometry and colors, not a model-specific lookup.
 // The four shared vector primitives remain available to every skin author.
-inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
+inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool layered = false) {
     const auto check = [](bool valid, const char* error) {
         if (!valid)
             throw Fault(error);
@@ -77,7 +77,7 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
               "Vector outline must start with M");
         bool closed = false;
         while (cursor < tokens.size()) {
-            const auto command = tokens.at(cursor++);
+            const auto& command = tokens.at(cursor++);
             check(!closed, "Vector outline must have one closed contour");
             if (command == QStringLiteral("M")) {
                 check(outline.elementCount() == 0, "Unexpected move in outline");
@@ -114,7 +114,8 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
         check(!reader.readNextStartElement(), "Expected empty skin element");
     };
     element("skin");
-    check(attr("version") == QStringLiteral("5") && attr("renderer") == QStringLiteral("vector"),
+    check(attr("version") == QStringLiteral("5") &&
+              attr("renderer") == (layered ? QStringLiteral("layered") : QStringLiteral("vector")),
           "Invalid vector skin version or renderer");
     SkinDefinition skin;
     skin.physical = true;
@@ -139,17 +140,20 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
     const std::array templates{std::pair{QStringLiteral("gii"), QSize(320, 656)},
                                std::pair{QStringLiteral("classic"), QSize(326, 656)},
                                std::pair{QStringLiteral("compact"), QSize(320, 662)},
-                               std::pair{QStringLiteral("slim"), QSize(400, 504)}};
+                               std::pair{QStringLiteral("slim"), QSize(400, 504)},
+                               std::pair{QStringLiteral("custom"), QSize{}}};
     const auto shape = std::ranges::find_if(
         templates, [&](const auto& candidate) { return candidate.first == housing; });
-    check(shape != templates.end(), "Unknown vector housing primitive");
+    check(shape != templates.end() && (layered || shape->first != QStringLiteral("custom")),
+          "Unknown vector housing primitive");
     skin.housing = static_cast<HousingStyle>(std::distance(templates.begin(), shape));
     skin.canvas = QSize(integer("width", 128, 2048), integer("height", 128, 2048));
-    check(skin.canvas == shape->second, "Canvas must match the vector housing primitive");
+    check(layered || skin.canvas == shape->second,
+          "Canvas must match the vector housing primitive");
     skin.keypad_top = integer("keypad-top", 1, skin.canvas.height() - 20);
     const QRect canvas(QPoint(0, 0), skin.canvas);
     skin.face_outline = path("face-path", QRectF(canvas));
-    check(skin.face_outline.isEmpty() || skin.housing == HousingStyle::compact,
+    check(layered || skin.face_outline.isEmpty() || skin.housing == HousingStyle::compact,
           "Face path requires compact housing");
     const QRect keypad(0, skin.keypad_top, skin.canvas.width(),
                        skin.canvas.height() - skin.keypad_top);
@@ -166,7 +170,7 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
     element("replay");
     skin.replay_bounds = rectangle();
     check(keypad.contains(skin.replay_bounds), "Replay geometry outside keypad");
-    if (skin.housing == HousingStyle::slim)
+    if (!layered && skin.housing == HousingStyle::slim)
         check(skin.replay_bounds == slim_replay,
               "Slim rocker primitive requires its original bounds");
     empty();
@@ -221,8 +225,16 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml) {
             const bool direction =
                 key.key == QStringLiteral("UP") || key.key == QStringLiteral("DOWN") ||
                 key.key == QStringLiteral("LEFT") || key.key == QStringLiteral("RIGHT");
+            const auto paint = attr("paint");
+            check(paint.isEmpty() || (layered && (paint == QStringLiteral("artwork") ||
+                                                  paint == QStringLiteral("standard"))),
+                  "Invalid skin key paint mode");
+            key.artwork_key = paint == QStringLiteral("artwork");
+            check(skin.housing != HousingStyle::custom || key.artwork_key,
+                  "Custom housing requires artwork-painted keys");
             key.cap_path = path("cap-path", QRectF(key.bounds));
-            check((skin.housing == HousingStyle::slim && direction) == !key.cap_path.isEmpty(),
+            check(layered ||
+                      (skin.housing == HousingStyle::slim && direction) == !key.cap_path.isEmpty(),
                   "Slim direction keys require an explicit cap path");
             const int cell = key.row * group.columns + key.column;
             check(

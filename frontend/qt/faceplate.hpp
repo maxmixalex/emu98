@@ -33,6 +33,7 @@ class Faceplate final : public QWidget {
     unsigned exam_led_level_ = 0;
     int font_id_ = -1;
     std::vector<std::pair<QPushButton*, QRect>> buttons_;
+    QSize minimum_face_size() const;
     QRectF drawing_area() const;
     void position_children();
 };

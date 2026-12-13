@@ -27,7 +27,7 @@ inline std::vector<LayoutRecipe> parse_layout_recipe(const QJsonArray& variants)
         if (!valid)
             throw Fault("Invalid declarative layout recipe");
     };
-    const auto number = [&](QJsonValue value, int lo, int hi) {
+    const auto number = [&](const QJsonValue& value, int lo, int hi) {
         const int n = value.toInt(-1);
         check(value.isDouble() && value.toDouble() == double(n) && n >= lo && n <= hi);
         return n;

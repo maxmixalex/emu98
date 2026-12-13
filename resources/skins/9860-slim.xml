@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="vector" name="fx-9860G Slim" profile="gii-sh4a-experimental" model="fx-9860G Slim" generation="SH3" menu-model="fx-9860G Slim" finish="" housing="slim" display-marking="Graphing Calculator" bottom-marking="" exam="false" exam-top="false" width="400" height="504" keypad-top="258">
+<skin version="5" renderer="layered" name="fx-9860G Slim" profile="gii-sh4a-experimental" model="fx-9860G Slim" generation="SH3" menu-model="fx-9860G Slim" finish="" housing="slim" display-marking="Graphing Calculator" bottom-marking="" exam="false" exam-top="false" width="400" height="504" keypad-top="258">
     <lcd x="61" y="44" w="278" h="138" on="#161e16" off="#d3dcc4" frame="#76787b"/>
     <replay x="10" y="406" w="116" h="72"/>
     <colors shell="#d6d5d7" edge="#222042" panel="#abaeb2" panel-ink="#202226" replay="#a2a0a6" shift-ink="#8c661d" alpha-ink="#a5404f" lower-shift-ink="#8c661d" lower-alpha-ink="#a5404f" side-rail="#302d5d" hood="#d6d5d7"/>

@@ -9,6 +9,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include <span>
 
@@ -19,13 +20,14 @@ struct SkinKey {
     QRect bounds;
     QString shift_legend, alpha_legend;
     QColor fill, ink;
-    QPainterPath cap_path{}; // Optional cap outline in absolute canvas coordinates.
+    bool artwork_key = false; // Drawn in the artwork; button supplies input and feedback.
+    QPainterPath cap_path{};  // Optional cap outline in absolute canvas coordinates.
 };
 struct SkinGroup {
     int rows = 0, columns = 0;
     std::vector<SkinKey> keys;
 };
-enum class HousingStyle : std::uint8_t { gii, classic, compact, slim };
+enum class HousingStyle : std::uint8_t { gii, classic, compact, slim, custom };
 struct BuiltinSkin {
     const char* path;
     const char* name;
@@ -53,7 +55,9 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
 void remember_acquired_rom_family(std::string_view digest, std::string_view family);
 std::string acquired_rom_family(std::string_view digest);
 QString skin_match_reason(SkinMatchEvidence evidence);
+struct SkinArtwork;
 struct SkinDefinition {
+    std::shared_ptr<const SkinArtwork> artwork;
     QString name, profile;
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;

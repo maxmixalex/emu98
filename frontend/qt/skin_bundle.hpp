@@ -2,6 +2,7 @@
 #include "skin.hpp"
 #include "skin_zip.hpp"
 #include "skin_vector.hpp"
+#include "skin_artwork.hpp"
 
 #include <QBuffer>
 #include <QImageReader>
@@ -47,8 +48,14 @@ inline SkinDefinition parse_skin_bundle(const QByteArray& bytes) {
         return QJsonArray{number("x"), number("y"), number("w"), number("h")};
     };
     if (attr("version") == QStringLiteral("5")) {
-        require(files.size() == 1, "Unexpected vector skin assets");
-        return parse_vector_skin(xml);
+        const bool layered = attr("renderer") == QStringLiteral("layered");
+        require(files.size() == (layered ? 2 : 1), "Unexpected vector skin assets");
+        auto skin = parse_vector_skin(xml, layered);
+        if (layered) {
+            skin.artwork = parse_skin_artwork(asset(QStringLiteral("artwork.json"), 512 * 1024));
+            require(skin.artwork->has_lamp == skin.exam, "Artwork exam lamp does not match skin");
+        }
+        return skin;
     }
     require(attr("version") == QStringLiteral("4"), "Unsupported skin package version");
     const auto renderer = attr("renderer");
