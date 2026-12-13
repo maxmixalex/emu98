@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 
 using namespace emu98;
 namespace {
@@ -29,6 +30,34 @@ int main(int argc, char** argv) {
             std::cout << phase << " (" << elapsed.count() << " ms)\n" << std::flush;
         };
         const auto rom = read_rom(argv[1]);
+        // The reference fixture's native MEMORY menu contains a known add-in.
+        // Exercise deletion inside the guest, not via the host storage API.
+        if (identify_rom(rom).exact_reference) {
+            Session native(std::make_unique<Machine>(rom));
+            native.run(25'000'000);
+            const auto entries = [](const StorageCatalog& catalog) {
+                std::map<std::pair<std::string, std::string>, u32> result;
+                for (const auto& entry : catalog.entries)
+                    result.emplace(std::pair{entry.directory, entry.name}, entry.size);
+                return result;
+            };
+            auto expected = entries(native.edit_storage(StorageEdit::optimize, {}));
+            if (expected.erase({"", "RDSTAR.g1a"}) + expected.erase({"", "RDSTAR.G1A"}) != 1)
+                throw Fault("Missing reference add-in before native deletion");
+            for (const auto* key : {"MENU", "RIGHT", "EXE", "F2", "DOWN", "DOWN", "DOWN",
+                                    "F1", "F6", "F1"}) {
+                native.machine().key(key);
+                native.run(12'000'000);
+            }
+            const auto deleted = native.storage_catalog();
+            if (entries(deleted) != expected)
+                throw Fault("Native MEMORY did not delete the expected add-in");
+            const auto optimized = native.edit_storage(StorageEdit::optimize, {});
+            if (entries(optimized) != expected || optimized.free_bytes < deleted.free_bytes ||
+                native.machine().usb()->attached())
+                throw Fault("Optimization after native MEMORY deletion failed");
+            progress("Native MEMORY deletion followed by optimization verified");
+        }
         Session session(std::make_unique<Machine>(rom));
         session.run(25'000'000);
         const auto catalog = session.storage_catalog();

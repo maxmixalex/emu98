@@ -67,22 +67,20 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
                     "reopen a legacy state before writing");
     const auto flash = copy->flash_image();
     std::vector<u8> before(flash.begin(), flash.end());
-    const auto screen = copy->lcd;
     const auto* card = copy->sd();
     const auto card_digest = card ? card->media_digest() : std::string{};
     const bool card_writable = card && card->writable(), card_modified = card && card->modified();
     const u64 card_writes = card ? card->sectors_written() : 0;
-    copy->usb_connect(true);
-    storage_run(*copy, 20'000'000, cancelled);
-    if (!copy->usb()->ready()) {
-        // The original OS opens the connection-mode dialog on attach. In LINK's
-        // communication menu, it instead expects RECV (F2). No OS memory is patched.
-        // These key actions are confined to the disposable running-state fork;
-        // an unsuccessful enumeration never touches the original session.
+    const auto disconnected = SnapshotCodec::save(*copy, before);
+    const auto attach = [&] {
+        const auto screen = copy->lcd;
+        copy->usb_connect(true);
+        storage_run(*copy, 20'000'000, cancelled);
+        if (copy->usb()->ready())
+            return;
+        // A cable dialog expects F1; the LINK communication menu expects F2.
+        // Restore the pre-key fork before attempting the alternative action.
         const bool unchanged = copy->lcd == screen;
-        // A cursor blink or an animation can change the screen without opening
-        // the cable dialog. Retry the other native action on the exact pre-key
-        // fork, never on a guest already altered by the failed action.
         const auto checkpoint = SnapshotCodec::save(*copy, before);
         copy->key(unchanged ? "F2" : "F1");
         storage_run(*copy, 12'000'000, cancelled);
@@ -92,6 +90,21 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
             copy->key(unchanged ? "F1" : "F2");
             storage_run(*copy, 12'000'000, cancelled);
         }
+    };
+    attach();
+    // After native MEMORY deletes an add-in, the 2.05 reference OS may no
+    // longer accept the connection dialog in other applications. Entering its
+    // normal LINK application (main-menu shortcut E) reinitializes USB. Only
+    // use this menu shortcut on the OS for which it has been verified; other
+    // firmware retains the existing generic attach path.
+    if (!copy->usb()->ready() && identify_rom(before).reference_os) {
+        const auto* retry_card = copy->sd();
+        copy = SnapshotCodec::load_with_card(disconnected, before, retry_card);
+        copy->key("MENU");
+        storage_run(*copy, 12'000'000, cancelled);
+        copy->key("E");
+        storage_run(*copy, 12'000'000, cancelled);
+        attach();
     }
     auto host = copy->usb_host();
     host.set_cancel_check(cancelled);
