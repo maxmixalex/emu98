@@ -112,9 +112,9 @@ void publish_recent_roms(const QStringList& paths, const QString& opened) {
         (void)destinations->DeleteList(app_id);
         return;
     }
-    UINT slots = 0;
+    UINT destination_slots = 0;
     IObjectArray* removed_raw = nullptr;
-    if (FAILED(destinations->BeginList(&slots, IID_IObjectArray,
+    if (FAILED(destinations->BeginList(&destination_slots, IID_IObjectArray,
                                        reinterpret_cast<void**>(&removed_raw))))
         return;
     const ComPtr<IObjectArray> removed(removed_raw);
@@ -156,7 +156,7 @@ void publish_recent_roms(const QStringList& paths, const QString& opened) {
         QDir::toNativeSeparators(QCoreApplication::applicationFilePath()).toStdWString();
     UINT count = 0;
     for (const auto& path : paths) {
-        if (count >= slots)
+        if (count >= destination_slots)
             break;
         if (!QFileInfo(path).isFile())
             continue;
