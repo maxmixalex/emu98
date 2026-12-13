@@ -324,8 +324,10 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
 std::optional<RomSelection> open_rom_file(QWidget* parent) {
     const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), {},
                                                    ui("Flash (*.bin *.BIN);;All files (*)"));
-    if (path.isEmpty())
-        return std::nullopt;
+    return path.isEmpty() ? std::nullopt : open_rom_path(parent, path);
+}
+
+std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
     try {
         auto capture =
             decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));

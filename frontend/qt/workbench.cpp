@@ -122,7 +122,7 @@ void update_text(QPlainTextEdit* edit, const QString& text) {
     }
 }
 
-enum class DropKind : u8 { invalid, flash, state, storage };
+enum class DropKind : u8 { invalid, flash, state, storage, resource };
 
 DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
     if (!mime.hasUrls())
@@ -139,8 +139,15 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
             return DropKind::invalid;
         const auto suffix = file.suffix().toLower();
         DropKind next = DropKind::invalid;
-        if (suffix == QStringLiteral("bin") && urls.size() == 1)
+        if (urls.size() == 1 &&
+            (suffix == QStringLiteral("bin") || suffix == QStringLiteral("rom") ||
+             suffix == QStringLiteral("raw") || suffix == QStringLiteral("flash") ||
+             suffix == QStringLiteral("dump") || suffix == QStringLiteral("img") ||
+             suffix == QStringLiteral("e98rom")))
             next = DropKind::flash;
+        else if (suffix == QStringLiteral("e98skin") || suffix == QStringLiteral("e98layout") ||
+                 suffix == QStringLiteral("e98lcd"))
+            next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
             next = DropKind::state;
         else if (loaded && (suffix == QStringLiteral("g1a") || suffix == QStringLiteral("g1l") ||
@@ -1449,7 +1456,12 @@ void CalculatorWindow::build_docks() {
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
     storage_panel_ = new StoragePanel(
         runtime_, [this](bool busy, const QString& message) { storage_busy(busy, message); },
-        [this](std::string directory) { import_files(std::move(directory)); },
+        [this](const QStringList& paths, std::string directory) {
+            if (paths.empty())
+                import_files(std::move(directory));
+            else
+                import_paths(paths, std::move(directory));
+        },
         [this] {
             memory_->clear();
             note(ui("Storage updated."));
@@ -2222,6 +2234,27 @@ bool CalculatorWindow::event(QEvent* event) {
 }
 
 bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
+    const auto type = event->type();
+    if (storage_panel_ && (type == QEvent::DragEnter || type == QEvent::DragMove ||
+                           type == QEvent::Drop || type == QEvent::DragLeave)) {
+        auto* widget = qobject_cast<QWidget*>(watched);
+        // Ignore other top-level windows and all dialog controls. A floating
+        // dock belongs to this workbench even though it has a native window.
+        auto* top = widget ? widget->window() : nullptr;
+        const bool owned = top == this || (qobject_cast<QDockWidget*>(top) && isAncestorOf(top));
+        if (owned && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
+            if (type == QEvent::DragLeave) {
+                storage_panel_->clear_file_drop_target();
+            } else {
+                auto* drop = static_cast<QDropEvent*>(event);
+                if (drop->mimeData()->hasUrls()) {
+                    dispatch_file_drop(*drop, widget->mapToGlobal(drop->position().toPoint()),
+                                       type == QEvent::Drop);
+                    return true;
+                }
+            }
+        }
+    }
     // Floating and redocking can temporarily hide a dock. Only a genuine close
     // should rejoin the calculator, not visibilityChanged during a layout change.
     if (event->type() == QEvent::Close && split_display_ && !changing_split_ && !closing_ &&
@@ -3086,37 +3119,55 @@ void CalculatorWindow::fork_window() {
     set_running(running);
 }
 
+bool CalculatorWindow::storage_drop_at(const QPoint& global) const {
+    return storage_dock_ && storage_dock_->isVisible() &&
+           storage_dock_->rect().contains(storage_dock_->mapFromGlobal(global));
+}
+
 void CalculatorWindow::dragEnterEvent(QDragEnterEvent* event) {
-    QStringList paths;
-    const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
-    if (!import_future_ && (event->possibleActions() & Qt::CopyAction) &&
-        kind != DropKind::invalid && (!serial_connected() || kind == DropKind::flash)) {
-        event->setDropAction(Qt::CopyAction);
-        event->accept();
-    } else {
-        event->ignore();
-    }
+    dispatch_file_drop(*event, mapToGlobal(event->position().toPoint()), false);
 }
 
 void CalculatorWindow::dropEvent(QDropEvent* event) {
-    QStringList paths;
-    const auto kind = classify_drop(*event->mimeData(), observation().loaded, paths);
-    if (import_future_ || !(event->possibleActions() & Qt::CopyAction) ||
-        kind == DropKind::invalid || (serial_connected() && kind != DropKind::flash)) {
-        event->ignore();
+    dispatch_file_drop(*event, mapToGlobal(event->position().toPoint()), true);
+}
+
+void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& global, bool commit) {
+    if (storage_drop_at(global)) {
+        storage_panel_->handle_file_drop(event, global, commit);
         return;
     }
-    event->setDropAction(Qt::CopyAction);
-    event->accept();
+    storage_panel_->clear_file_drop_target();
+    QStringList paths;
+    const auto kind = classify_drop(*event.mimeData(), observation().loaded, paths);
+    if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
+        kind == DropKind::invalid ||
+        (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
+        event.ignore();
+        return;
+    }
+    event.setDropAction(Qt::CopyAction);
+    event.accept();
+    if (!commit)
+        return;
     switch (kind) {
-    case DropKind::flash:
-        load_path(paths.front());
+    case DropKind::flash: {
+        const bool running = observation().running;
+        set_running(false);
+        auto selected = open_rom_path(this, paths.front());
+        set_running(running);
+        if (selected)
+            load_path(selected->path, std::move(selected->machine));
         break;
+    }
     case DropKind::state:
         load_state(paths.front());
         break;
     case DropKind::storage:
         import_paths(paths);
+        break;
+    case DropKind::resource:
+        import_dropped_resources(paths);
         break;
     case DropKind::invalid:
         break;

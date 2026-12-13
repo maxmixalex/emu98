@@ -684,5 +684,7 @@
   "Inspect or visualize an additional memory range.": "追加のメモリー範囲を確認・可視化します。",
   "Calculator screen and keypad.": "電卓の画面とキーです。",
   "Save color scheme…": "配色を保存…",
-  "Import files to SD card…": "SD カードにファイルをインポート…"
+  "Import files to SD card…": "SD カードにファイルをインポート…",
+  "Apply imported %1 now?": "インポートした %1 を今すぐ適用しますか？",
+  "Imported %1.": "%1 をインポートしました。"
 }

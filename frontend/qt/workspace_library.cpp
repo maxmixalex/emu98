@@ -224,6 +224,12 @@ QStringList skin_library() {
         result.removeLast();
     return result;
 }
+QString import_skin_resource(const QString& path, const QStringList& library) {
+    if (library.size() >= library_limit)
+        throw Fault("Skin library is full");
+    (void)parse_skin(read_resource(path, skin_limit));
+    return import_resource_file(path, QStringLiteral("skins"));
+}
 struct LayoutEntry {
     QString name;
     QByteArray state, geometry, preview;
@@ -315,6 +321,15 @@ LayoutEntry read_layout(const QString& path) {
                      path};
     if (!valid_layout(item))
         throw Fault("Invalid layout file contents");
+    return item;
+}
+LayoutEntry import_layout_resource(const QString& path, const std::vector<LayoutEntry>& library) {
+    auto item = read_layout(path);
+    if (library.size() >= 32 || std::any_of(library.begin(), library.end(), [&](const auto& other) {
+            return other.name.compare(item.name, Qt::CaseInsensitive) == 0;
+        }))
+        throw Fault("Layout library is full or a layout with this name already exists");
+    item.resource = import_resource_file(path, QStringLiteral("layouts"));
     return item;
 }
 QString new_layout_reference() {
@@ -612,6 +627,49 @@ void migrate_workspace_resources() {
     (void)layouts();
 }
 
+void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
+    QStringList errors;
+    for (const auto& path : paths) {
+        try {
+            const auto apply_now = [this](const QString& filename) {
+                return QMessageBox::question(
+                           this, ui("Import files"), ui("Apply imported %1 now?").arg(filename),
+                           QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+            };
+            const auto extension = QFileInfo(path).suffix().toLower();
+            if (extension == QStringLiteral("e98skin")) {
+                const auto stored = import_skin_resource(path, skin_library());
+                if (apply_now(QFileInfo(path).fileName()))
+                    select_manual_skin(stored);
+            } else if (extension == QStringLiteral("e98layout")) {
+                const auto item = import_layout_resource(path, layouts());
+                if (apply_now(item.name) &&
+                    !(item.recipes.isEmpty() ? apply_saved_layout(item.state, item.geometry,
+                                                                  item.split, item.extra_views)
+                                             : apply_layout_recipe(item.recipes)))
+                    throw Fault(ui("Could not restore layout").toStdString());
+            } else if (extension == QStringLiteral("e98lcd")) {
+                display_.custom = load_display_preferences().custom;
+                const auto palette = import_lcd_resource(display_, path);
+                if (apply_now(palette.name))
+                    select_lcd_palette(palette.id);
+            }
+            note(ui("Imported %1.").arg(QFileInfo(path).fileName()));
+        } catch (const std::exception& error) {
+            errors.push_back(QFileInfo(path).fileName() + QStringLiteral(": ") +
+                             QString::fromUtf8(error.what()));
+        }
+    }
+    rebuild_display_menu();
+    rebuild_layout_menu();
+    if (!errors.empty()) {
+        QMessageBox box(QMessageBox::Warning, ui("Import files"), errors.join(QLatin1Char('\n')),
+                        QMessageBox::Ok, this);
+        box.setTextFormat(Qt::PlainText);
+        box.exec();
+    }
+}
+
 void CalculatorWindow::manage_skins() {
     if (storage_dialog_active_ || import_future_)
         return;
@@ -735,8 +793,7 @@ void CalculatorWindow::manage_skins() {
             if (library.size() >= library_limit)
                 break;
             try {
-                (void)parse_skin(read_resource(path, skin_limit));
-                const auto stored = import_resource_file(path, QStringLiteral("skins"));
+                const auto stored = import_skin_resource(path, library);
                 if (!library.contains(stored))
                     library.push_back(stored);
                 selected = stored;
@@ -1205,12 +1262,7 @@ void CalculatorWindow::manage_layouts() {
             if (library.size() >= 32)
                 break;
             try {
-                auto item = read_layout(path);
-                if (std::any_of(library.begin(), library.end(), [&](const auto& other) {
-                        return other.name.compare(item.name, Qt::CaseInsensitive) == 0;
-                    }))
-                    throw Fault("A layout with this name already exists");
-                item.resource = import_resource_file(path, QStringLiteral("layouts"));
+                auto item = import_layout_resource(path, library);
                 library.push_back(std::move(item));
                 selected = preset_count + int(library.size()) - 1;
             } catch (const std::exception& e) {

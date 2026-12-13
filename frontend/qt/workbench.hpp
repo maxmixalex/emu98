@@ -141,6 +141,9 @@ class CalculatorWindow final : public QMainWindow {
     HostBindings bindings_ = default_host_bindings();
     void preferences();
     void manage_layouts();
+    void import_dropped_resources(const QStringList& paths);
+    bool storage_drop_at(const QPoint& global) const;
+    void dispatch_file_drop(QDropEvent& event, const QPoint& global, bool commit);
     void rebuild_layout_menu();
     void apply_builtin_layout(const char* filename);
     bool apply_layout_recipe(const QJsonArray& variants);

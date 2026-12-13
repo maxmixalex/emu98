@@ -1166,6 +1166,116 @@ void preference_test() {
             read_resource(skin_files.front(), 8 * 1024 * 1024) == skin_bytes &&
             read_resource(future_data, 1024) == QByteArray("Future resource"),
         "Personalization round trip preserves history, typed settings and exact files");
+    // Drag-drop resources use the same import library, without forcing application.
+    {
+        const QTemporaryDir sources;
+        require(sources.isValid(), "Drop resource source directory");
+        const auto drop_skin = sources.filePath(QStringLiteral("New skin.E98SKIN"));
+        const auto drop_layout = sources.filePath(QStringLiteral("New layout.E98LAYOUT"));
+        const auto drop_lcd = sources.filePath(QStringLiteral("New colors.E98LCD"));
+        write_resource(drop_skin, skin_bytes);
+        const QByteArray recipe(R"({"format":"e98layout","version":2,
+            "name":"Dropped layout","variants":[{"min_width":0,"min_height":0,
+            "window":[900,700],"areas":[{"side":"right","size":360,
+            "groups":[{"docks":["memory-dock"],"size":0}]}]}]})");
+        write_resource(drop_layout, recipe);
+        DisplayPreferences dropped_palette;
+        const auto drop_id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        dropped_palette.custom.push_back(
+            {drop_id, QStringLiteral("Dropped colors"), QColor(12, 34, 56), QColor(222, 233, 244)});
+        const auto scheme_bytes = export_lcd_palettes(dropped_palette);
+        write_resource(drop_lcd, scheme_bytes);
+        std::vector<u8> drop_rom(gii_sh4a.flash_bytes, 0xff);
+        std::copy_n("CASIOWIN", 8, drop_rom.begin() + 0x10000);
+        drop_rom[0] = 0xaf;
+        drop_rom[1] = 0xfe;
+        drop_rom[2] = 0;
+        drop_rom[3] = 9;
+        CalculatorWindow drop_window(std::make_unique<Machine>(drop_rom), {}, true);
+        drop_window.show();
+        QApplication::processEvents();
+        const auto previous_skin = drop_window.current_skin_path();
+        const auto previous_palette = drop_window.lcd_palette_id();
+        // The welcome/calculator window and its child receivers use one dispatcher.
+        int prompts = 0;
+        bool invalid_prompt = false;
+        QTimer responder;
+        responder.setInterval(5);
+        QObject::connect(&responder, &QTimer::timeout, &drop_window, [&] {
+            if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++prompts;
+                auto* button = message->button(prompts == 2 ? QMessageBox::Yes : QMessageBox::No);
+                if (button)
+                    button->click();
+                else {
+                    invalid_prompt = true;
+                    message->reject();
+                }
+            }
+        });
+        QMimeData resources;
+        resources.setUrls({QUrl::fromLocalFile(drop_skin), QUrl::fromLocalFile(drop_lcd),
+                           QUrl::fromLocalFile(drop_layout)});
+        QDragEnterEvent enter_resources(QPoint(10, 10), Qt::CopyAction, &resources, Qt::LeftButton,
+                                        Qt::NoModifier);
+        QApplication::sendEvent(&drop_window, &enter_resources);
+        require(enter_resources.isAccepted(), "Mixed case-insensitive personalization file drop");
+        responder.start();
+        QDropEvent drop_resources(QPointF(10, 10), Qt::CopyAction, &resources, Qt::LeftButton,
+                                  Qt::NoModifier);
+        QApplication::sendEvent(&drop_window, &drop_resources);
+        responder.stop();
+        require(drop_resources.isAccepted() && prompts == 3 && !invalid_prompt &&
+                    drop_window.current_skin_path() == previous_skin &&
+                    drop_window.lcd_palette_id() == drop_id && previous_palette != drop_id &&
+                    read_resource(QStringLiteral("data:user/skins/New skin.E98SKIN"),
+                                  8 * 1024 * 1024) == skin_bytes &&
+                    read_resource(QStringLiteral("data:user/layouts/New layout.E98LAYOUT"),
+                                  1024 * 1024) == recipe &&
+                    read_resource(QStringLiteral("data:user/lcds/New colors.E98LCD"), 64 * 1024) ==
+                        scheme_bytes,
+                "Dropped resources persist; only confirmed palette applies");
+        require(read_resource(drop_skin, 8 * 1024 * 1024) == skin_bytes &&
+                    read_resource(drop_layout, 1024 * 1024) == recipe &&
+                    read_resource(drop_lcd, 64 * 1024) == scheme_bytes,
+                "Drop never moves or changes host source files");
+        // Native ROM suffixes and G1 resource extensions are case-insensitive.
+        const auto raw_path = sources.filePath(QStringLiteral("TEST.ROM"));
+        QFile raw(raw_path);
+        require(raw.open(QIODevice::WriteOnly) &&
+                    raw.write(reinterpret_cast<const char*>(drop_rom.data()),
+                              qsizetype(drop_rom.size())) == qsizetype(drop_rom.size()),
+                "ROM drop fixture");
+        raw.close();
+        QMimeData rom_mime;
+        rom_mime.setUrls({QUrl::fromLocalFile(raw_path)});
+        QDragEnterEvent enter_rom(QPoint(10, 10), Qt::CopyAction, &rom_mime, Qt::LeftButton,
+                                  Qt::NoModifier);
+        QApplication::sendEvent(&drop_window, &enter_rom);
+        require(enter_rom.isAccepted(), "ROM extension alias accepted");
+        const auto g1_path = sources.filePath(QStringLiteral("TEST.G1L"));
+        write_resource(g1_path, QByteArray("fixture"));
+        QMimeData g1_mime;
+        g1_mime.setUrls({QUrl::fromLocalFile(g1_path)});
+        QDragEnterEvent enter_g1(QPoint(10, 10), Qt::CopyAction, &g1_mime, Qt::LeftButton,
+                                 Qt::NoModifier);
+        QApplication::sendEvent(&drop_window, &enter_g1);
+        require(enter_g1.isAccepted(), "Uppercase G1L drop accepted");
+        bool root_target = false;
+        QTimer::singleShot(0, &drop_window, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                for (auto* label : dialog->findChildren<QLabel*>())
+                    root_target |= label->text() == ui("Import into %1").arg(ui("Storage memory"));
+                dialog->reject();
+            }
+        });
+        QDropEvent drop_g1(QPointF(10, 10), Qt::CopyAction, &g1_mime, Qt::LeftButton,
+                           Qt::NoModifier);
+        QApplication::sendEvent(&drop_window, &drop_g1);
+        require(drop_g1.isAccepted() && root_target && QFileInfo::exists(g1_path),
+                "Native file drop uses root import preview");
+        drop_window.close();
+    }
     settings.clear();
 }
 
@@ -2301,6 +2411,73 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             run_dialog_action([&] { edit_delete->trigger(); });
             sd_root = root_sd();
             require(sd_root && sd_root->childCount() == 0, "Qt writable SD delete");
+            // Put a directory and a file into the card, then use real viewport
+            // drag events on the folder and its file. Selection deliberately
+            // stays on the SD root, so a selection-based import would fail.
+            editable_window.test_session([](Session& session) {
+                const std::array<SdEditRequest, 2> entries{
+                    {{SdEdit::create_directory, {u"TARGET"}, {}, {}, std::nullopt},
+                     {SdEdit::import_file, {u"TARGET", u"EXIST.TXT"}, {}, {9}, std::nullopt}}};
+                session.edit_sd(entries);
+            });
+            edit_refresh->click();
+            wait_edit();
+            sd_root = root_sd();
+            require(sd_root && sd_root->childCount() == 1 &&
+                        sd_root->child(0)->text(0) == QStringLiteral("TARGET"),
+                    "SD target folder fixture");
+            sd_root->setExpanded(true);
+            auto* destination = sd_root->child(0);
+            destination->setExpanded(true);
+            edit_tree->clearSelection();
+            sd_root->setSelected(true);
+            QApplication::processEvents();
+            const auto send_drop = [&](QTreeWidgetItem* row, const QString& source) {
+                const auto point = edit_tree->visualItemRect(row).center();
+                QMimeData mime;
+                mime.setUrls({QUrl::fromLocalFile(source)});
+                QDragEnterEvent enter_file(point, Qt::CopyAction, &mime, Qt::LeftButton,
+                                           Qt::NoModifier);
+                QApplication::sendEvent(edit_tree->viewport(), &enter_file);
+                require(enter_file.isAccepted() && enter_file.dropAction() == Qt::CopyAction,
+                        "Storage tree accepts a copy onto a concrete row");
+                QDropEvent drop_file(QPointF(point), Qt::CopyAction, &mime, Qt::LeftButton,
+                                     Qt::NoModifier);
+                run_dialog_action(
+                    [&] { QApplication::sendEvent(edit_tree->viewport(), &drop_file); });
+                require(drop_file.isAccepted() && QFileInfo::exists(source),
+                        "SD drag-and-drop retains host file");
+            };
+            send_drop(destination, input_path);
+            const auto second_path = sd_output.filePath(QStringLiteral("SECOND.TXT"));
+            write_resource(second_path, QByteArray("NEXT"));
+            sd_root = root_sd();
+            destination = sd_root->child(0);
+            sd_root->setExpanded(true);
+            destination->setExpanded(true);
+            QApplication::processEvents();
+            require(destination->childCount() == 2, "Folder receives dropped file, not root");
+            send_drop(destination->child(0), second_path);
+            editable_window.test_machine([](Machine& m) {
+                const std::array<std::u16string, 2> path{u"TARGET", u"SECOND.TXT"};
+                std::vector<u8> bytes;
+                stream_sd_file(*m.sd(), path, 4, [&](std::span<const u8> chunk) {
+                    bytes.insert(bytes.end(), chunk.begin(), chunk.end());
+                });
+                require(bytes == std::vector<u8>({'N', 'E', 'X', 'T'}),
+                        "Drop onto a file imports into its parent directory");
+            });
+            editable_window.test_session([](Session& session) {
+                const std::array<SdEditRequest, 4> removals{
+                    {{SdEdit::remove, {u"TARGET", u"EXIST.TXT"}, {}, {}, 1},
+                     {SdEdit::remove, {u"TARGET", u"EDIT.TXT"}, {}, {}, 4},
+                     {SdEdit::remove, {u"TARGET", u"SECOND.TXT"}, {}, {}, 4},
+                     {SdEdit::remove, {u"TARGET"}, {}, {}, std::nullopt}}};
+                session.edit_sd(removals);
+            });
+            edit_refresh->click();
+            wait_edit();
+            require(root_sd()->childCount() == 0, "Targeted drop fixture cleanup");
             auto* auto_refresh =
                 edit_dock->findChild<QCheckBox*>(QStringLiteral("storage-auto-refresh"));
             require(auto_refresh && auto_refresh->isChecked(), "Event-driven refresh defaults on");

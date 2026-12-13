@@ -684,5 +684,7 @@
   "Inspect or visualize an additional memory range.": "Inspecionar ou visualizar outra região de memória.",
   "Calculator screen and keypad.": "Tela e teclado da calculadora.",
   "Save color scheme…": "Guardar esquema de cores…",
-  "Import files to SD card…": "Importar ficheiros para o cartão SD…"
+  "Import files to SD card…": "Importar ficheiros para o cartão SD…",
+  "Apply imported %1 now?": "Aplicar agora o recurso importado %1?",
+  "Imported %1.": "%1 importado."
 }

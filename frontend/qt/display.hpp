@@ -35,6 +35,7 @@ struct DisplayPreferences {
 QByteArray export_lcd_palettes(const DisplayPreferences& preferences);
 // All-or-nothing import; the bundle replaces the user library, never built-ins.
 bool import_lcd_palettes(DisplayPreferences& preferences, const QByteArray& bytes);
+LcdPalette import_lcd_resource(DisplayPreferences& preferences, const QString& path);
 DisplayPreferences load_display_preferences();
 void save_display_preferences(const DisplayPreferences& preferences, bool save_custom);
 bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,

@@ -39,6 +39,11 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QFileInfo>
+#include <QDropEvent>
+#include <QDragEnterEvent>
+#include <QMimeData>
+#include <QPersistentModelIndex>
+#include <QUrl>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
@@ -106,6 +111,49 @@ class CapacityChart final : public QWidget {
     u64 total_ = 0, used_ = 0, reclaimable_ = 0;
 };
 namespace {
+class StorageDropTree final : public QTreeWidget {
+  public:
+    explicit StorageDropTree(QWidget* parent) : QTreeWidget(parent) {
+        expand_timer_.setSingleShot(true);
+        expand_timer_.setInterval(650);
+        connect(&expand_timer_, &QTimer::timeout, this, [this] {
+            if (target_.isValid())
+                expand(target_);
+        });
+    }
+    void highlight(QTreeWidgetItem* item) {
+        const auto index = item ? indexFromItem(item) : QModelIndex{};
+        if (index == target_)
+            return;
+        target_ = index;
+        expand_timer_.stop();
+        if (item && item->childCount() && !item->isExpanded())
+            expand_timer_.start();
+        viewport()->update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* event) override {
+        QTreeWidget::paintEvent(event);
+        if (!target_.isValid())
+            return;
+        auto area = visualRect(target_);
+        if (!area.isValid())
+            return;
+        area.setLeft(0);
+        area.setRight(viewport()->width() - 1);
+        QPainter painter(viewport());
+        auto color = palette().color(QPalette::Highlight);
+        color.setAlpha(48);
+        painter.fillRect(area, color);
+        painter.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        painter.drawRect(area.adjusted(1, 1, -1, -1));
+    }
+
+  private:
+    QPersistentModelIndex target_;
+    QTimer expand_timer_;
+};
 constexpr int path_role = Qt::UserRole + 1;
 constexpr int sd_size_role = Qt::UserRole + 2;
 bool sd_row(const QTreeWidgetItem* item) {
@@ -322,14 +370,10 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
     return result;
 }
 
-std::optional<std::string> storage_import_directory(QTreeWidget& tree,
-                                                    std::span<const UsbEntry> entries) {
-    const auto selected = all_selected_items(tree);
-    if (selected.isEmpty())
-        return std::string{};
-    if (selected.size() != 1 || selected.front()->isHidden())
+static std::optional<std::string> storage_item_directory(const QTreeWidgetItem* item,
+                                                         std::span<const UsbEntry> entries) {
+    if (!item || item->isHidden() || sd_row(item))
         return std::nullopt;
-    const auto* item = selected.front();
     if (!item->parent())
         return std::string{};
     bool ok = false;
@@ -343,6 +387,16 @@ std::optional<std::string> storage_import_directory(QTreeWidget& tree,
          })))
         return directory;
     return std::nullopt;
+}
+
+std::optional<std::string> storage_import_directory(QTreeWidget& tree,
+                                                    std::span<const UsbEntry> entries) {
+    const auto selected = all_selected_items(tree);
+    if (selected.isEmpty())
+        return std::string{};
+    if (selected.size() != 1)
+        return std::nullopt;
+    return storage_item_directory(selected.front(), entries);
 }
 
 std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
@@ -372,10 +426,10 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
 
 StoragePanel::StoragePanel(SessionRuntime& runtime,
                            std::function<void(bool, const QString&)> on_busy,
-                           std::function<void(std::string)> on_import,
+                           std::function<void(const QStringList&, std::string)> on_import,
                            std::function<void()> on_mutated, QWidget* parent)
     : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
-      on_mutated_(std::move(on_mutated)) {
+      on_import_(std::move(on_import)), on_mutated_(std::move(on_mutated)) {
     setObjectName(QStringLiteral("storage-panel"));
     setMinimumWidth(360);
     auto* layout = new QVBoxLayout(this);
@@ -429,7 +483,12 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     filter_->setObjectName(QStringLiteral("storage-filter"));
     filter_->setClearButtonEnabled(true);
     layout->addWidget(filter_);
-    tree_ = new QTreeWidget(this);
+    tree_ = new StorageDropTree(this);
+    setAcceptDrops(true);
+    installEventFilter(this);
+    tree_->setDragDropMode(QAbstractItemView::DropOnly);
+    tree_->viewport()->setAcceptDrops(true);
+    tree_->viewport()->installEventFilter(this);
     tree_->setObjectName(QStringLiteral("storage-tree"));
     tree_->setColumnCount(2);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -539,11 +598,11 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     connect(mkdir_, &QAction::triggered, this, [this] { create_directory(); });
     connect(delete_, &QAction::triggered, this, [this] { delete_selected(); });
     connect(rename_, &QAction::triggered, this, [this] { rename_selected(); });
-    connect(import_, &QPushButton::clicked, this, [this, callback = std::move(on_import)] {
+    connect(import_, &QPushButton::clicked, this, [this] {
         if (auto target = sd_destination())
             import_sd(*target);
         else if (auto directory = import_directory())
-            callback(std::move(*directory));
+            on_import_({}, std::move(*directory));
     });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { apply_filter(); });
@@ -864,15 +923,20 @@ bool StoragePanel::sd_editable() const {
 }
 std::optional<StoragePanel::SdItemSelection> StoragePanel::sd_item_selection() const {
     const auto items = all_selected_items(*tree_);
-    if (items.size() != 1 || !sd_row(items.front()) || items.front()->isHidden() ||
-        !runtime_.observation().sd_present)
+    if (items.size() != 1)
+        return std::nullopt;
+    return sd_item_at(items.front());
+}
+std::optional<StoragePanel::SdItemSelection>
+StoragePanel::sd_item_at(const QTreeWidgetItem* row) const {
+    if (!sd_row(row) || row->isHidden() || !runtime_.observation().sd_present)
         return std::nullopt;
     SdItemSelection result;
     bool valid = false;
-    const auto size = items.front()->data(0, sd_size_role).toUInt(&valid);
+    const auto size = row->data(0, sd_size_role).toUInt(&valid);
     if (valid)
         result.size = size;
-    for (auto* item = items.front(); item && item->parent(); item = item->parent())
+    for (auto* item = row; item && item->parent(); item = item->parent())
         result.path.push_back(item->text(0).toStdU16String());
     std::ranges::reverse(result.path);
     return result;
@@ -893,7 +957,11 @@ void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
         return;
     const auto sources =
         QFileDialog::getOpenFileNames(this, ui("Import into %1").arg(ui("SD card")));
-    if (sources.empty())
+    import_sd_paths(directory, sources);
+}
+void StoragePanel::import_sd_paths(const std::vector<std::u16string>& directory,
+                                   const QStringList& sources) {
+    if (sources.empty() || !loaded_ || !available_ || !sd_editable() || busy())
         return;
     std::vector<SdEditRequest> requests;
     for (const auto& source : sources) {
@@ -903,6 +971,113 @@ void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
     }
     start_sd_edit(std::move(requests), sources);
 }
+bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == this || watched == tree_->viewport()) {
+        switch (event->type()) {
+        case QEvent::DragEnter:
+        case QEvent::DragMove:
+        case QEvent::Drop: {
+            auto* drop = static_cast<QDropEvent*>(event);
+            handle_file_drop(
+                *drop, static_cast<QWidget*>(watched)->mapToGlobal(drop->position().toPoint()),
+                event->type() == QEvent::Drop);
+            return true;
+        }
+        case QEvent::DragLeave:
+            static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
+            event->accept();
+            return true;
+        default:
+            break;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void StoragePanel::clear_file_drop_target() {
+    static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
+}
+
+void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, bool commit) {
+    auto* drop_tree = static_cast<StorageDropTree*>(tree_);
+    const auto reject = [&] {
+        drop_tree->highlight(nullptr);
+        event.ignore();
+    };
+    if (!loaded_ || !available_ || !import_allowed_ || busy() ||
+        !(event.possibleActions() & Qt::CopyAction) || !event.mimeData()->hasUrls()) {
+        reject();
+        return;
+    }
+    const auto urls = event.mimeData()->urls();
+    if (urls.empty()) {
+        reject();
+        return;
+    }
+    const auto pos = tree_->viewport()->mapFromGlobal(global);
+    auto* item = tree_->viewport()->rect().contains(pos) ? tree_->itemAt(pos) : nullptr;
+    if (!item) {
+        const auto items = all_selected_items(*tree_);
+        if (items.size() > 1) {
+            reject();
+            return;
+        }
+        if (!items.empty())
+            item = items.front();
+        else if (tree_->topLevelItemCount() && !sd_row(tree_->topLevelItem(0)))
+            item = tree_->topLevelItem(0);
+    }
+    if (item && item->isHidden()) {
+        reject();
+        return;
+    }
+    const bool sd = sd_row(item);
+    std::optional<std::vector<std::u16string>> sd_target;
+    std::optional<std::string> internal;
+    if (sd) {
+        if (!sd_editable()) {
+            reject();
+            return;
+        }
+        if (auto selected = sd_item_at(item)) {
+            if (selected->size) {
+                selected->path.pop_back();
+                item = item->parent();
+            }
+            sd_target = std::move(selected->path);
+        }
+    } else if (catalog_valid_ || !item || !item->parent()) {
+        internal = item ? storage_item_directory(item, entries_)
+                        : std::optional<std::string>{std::string{}};
+        if (item && item->parent() && item->data(0, Qt::UserRole).isValid())
+            item = item->parent();
+    }
+    if ((!sd_target && !internal) || (!sd && urls.size() > 16)) {
+        reject();
+        return;
+    }
+    QStringList paths;
+    for (const auto& url : urls) {
+        const QFileInfo file(url.toLocalFile());
+        if (!url.isLocalFile() || !file.isFile()) {
+            reject();
+            return;
+        }
+        // The chosen volume, not the suffix, determines the import path.
+        // Reuse the same native filename/size checks as the file picker.
+        paths.append(file.absoluteFilePath());
+    }
+    event.setDropAction(Qt::CopyAction);
+    event.accept();
+    drop_tree->highlight(commit ? nullptr : item);
+    if (!commit)
+        return;
+    if (sd_target)
+        import_sd_paths(*sd_target, paths);
+    else
+        on_import_(paths, std::move(*internal));
+}
+
 void StoragePanel::show_sd_progress(const QString& title) {
     // Use the main window even when the storage dock is floating.
     QWidget* owner = this;

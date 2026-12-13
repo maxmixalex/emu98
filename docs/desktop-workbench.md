@@ -68,8 +68,16 @@ remains local.
 ## Save states and drag-and-drop
 
 See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
-keyboard release, and desktop/CLI workflow. Drop local backups, state files or supported
-native resource batches onto the window. The original flash file stays read-only.
+keyboard release, and desktop/CLI workflow. Drop a local ROM backup (`.bin`, `.rom`, `.raw`,
+`.flash`, `.dump`, `.img`, `.e98rom`; raw or checksummed capture content must pass the normal
+ROM loader) or an `.e98state` onto the main window. Native `.g1a`, `.g1l`, `.g1n` batches import
+into internal storage. `.e98skin`, `.e98layout`, and `.e98lcd` files import into the user resource
+library and offer immediate application. Extensions are case-insensitive. Mixed personalization
+files can be imported together; ROM and state drops must be single files. In the storage tree,
+hover over a folder to highlight and expand it, drop onto a file to use its parent, or drop on
+empty space to use the current selection. A writable SD card accepts ordinary files; internal
+storage uses the same native file validation as the import dialog. Drops always copy files and use the existing import
+confirmation and transaction paths. The original flash and host files stay read-only.
 
 ## Desktop runtime and storage (0.2 development)
 

@@ -219,6 +219,17 @@ bool import_lcd_palettes(DisplayPreferences& preferences, const QByteArray& byte
         return false;
     }
 }
+LcdPalette import_lcd_resource(DisplayPreferences& preferences, const QString& path) {
+    auto entries = decode_bundle(read_resource(path, 64 * 1024));
+    if (entries.size() != 1 || QUuid(entries.front().id).isNull() ||
+        !valid_custom(entries.front(), preferences.palettes()) ||
+        preferences.custom.size() >= custom_limit)
+        throw Fault("Import one unique user LCD scheme per file");
+    auto palette = std::move(entries.front());
+    palette.resource = import_resource_file(path, QStringLiteral("lcds"));
+    preferences.custom.push_back(palette);
+    return palette;
+}
 DisplayPreferences load_display_preferences() {
     DisplayPreferences preferences;
     QSettings settings;
@@ -466,14 +477,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                                                          ui("Emu98 LCD schemes (*.e98lcd)"));
         for (const auto& path : paths) {
             try {
-                auto entries = decode_bundle(read_resource(path, 64 * 1024));
-                if (entries.size() != 1 || QUuid(entries.front().id).isNull() ||
-                    !valid_custom(entries.front(), staged.palettes()) ||
-                    staged.custom.size() >= custom_limit)
-                    throw Fault("Import one unique user LCD scheme per file");
-                auto palette = std::move(entries.front());
-                palette.resource = import_resource_file(path, QStringLiteral("lcds"));
-                staged.custom.push_back(palette);
+                const auto palette = import_lcd_resource(staged, path);
                 (void)staged.select(palette.id);
             } catch (const std::exception& e) {
                 QMessageBox::warning(&dialog, ui("Invalid color scheme"),

@@ -9,6 +9,7 @@
 #include <atomic>
 
 class QAction;
+class QDropEvent;
 class QCheckBox;
 class QDialog;
 class QProgressBar;
@@ -41,7 +42,7 @@ class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime,
                           std::function<void(bool, const QString&)> on_busy,
-                          std::function<void(std::string)> on_import,
+                          std::function<void(const QStringList&, std::string)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
     void reload();
     void request_refresh();
@@ -56,10 +57,16 @@ class StoragePanel final : public QWidget {
                         QAction* export_image, QAction* eject);
     void refresh_media();
     void import_sd_root();
+    void handle_file_drop(QDropEvent& event, const QPoint& global, bool commit);
+    void clear_file_drop_target();
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
   private:
     SessionRuntime& runtime_;
     std::function<void(bool, const QString&)> on_busy_;
+    std::function<void(const QStringList&, std::string)> on_import_;
     std::function<void()> on_mutated_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
@@ -131,9 +138,11 @@ class StoragePanel final : public QWidget {
         std::optional<u32> size;
     };
     std::optional<SdItemSelection> sd_item_selection() const;
+    std::optional<SdItemSelection> sd_item_at(const QTreeWidgetItem* item) const;
     std::optional<std::vector<std::u16string>> sd_destination() const;
     bool sd_editable() const;
     void import_sd(const std::vector<std::u16string>& directory);
+    void import_sd_paths(const std::vector<std::u16string>& directory, const QStringList& sources);
     void start_sd_edit(std::vector<SdEditRequest> requests, const QStringList& sources = {});
     std::optional<std::future<Inspection>> sd_edit_task_;
     void export_sd(SdSelection selection);
