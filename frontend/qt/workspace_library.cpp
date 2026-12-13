@@ -102,6 +102,38 @@ const char* dock_description(const QString& name) {
     return "Calculator screen and keypad.";
 }
 namespace {
+// Rebuild the dock tree as one layout transaction. Hidden/floating docks and
+// groups that will become tabs can briefly have a combined minimum size larger
+// than the screen. Activating that intermediate layout may resize QWidget past
+// its maximized QWindow (and even obscure the taskbar on a native desktop).
+class DockLayoutTransaction {
+  public:
+    explicit DockLayoutTransaction(QLayout& layout)
+        : layout_(layout), was_enabled_(layout.isEnabled()) {
+        layout_.setEnabled(false);
+    }
+    DockLayoutTransaction(const DockLayoutTransaction&) = delete;
+    DockLayoutTransaction& operator=(const DockLayoutTransaction&) = delete;
+    ~DockLayoutTransaction() {
+        finish();
+    }
+    void finish() {
+        if (finished_)
+            return;
+        finished_ = true;
+        layout_.setEnabled(was_enabled_);
+        if (was_enabled_) {
+            layout_.invalidate();
+            layout_.activate();
+        }
+    }
+
+  private:
+    QLayout& layout_;
+    bool was_enabled_;
+    bool finished_ = false;
+};
+
 constexpr int library_limit = 64;
 constexpr qint64 skin_limit = 8 * 1024 * 1024;
 void heading(QListWidget& list, const QString& text) {
@@ -873,6 +905,7 @@ bool CalculatorWindow::apply_saved_layout(const QByteArray& state, const QByteAr
     const bool updates = updatesEnabled();
     const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
     setUpdatesEnabled(false);
+    DockLayoutTransaction dock_transaction(*layout());
     const auto previous_state = saveState(1);
     const auto previous_geometry = saveGeometry();
     const auto previous_mode = windowState();
@@ -906,10 +939,14 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     if (storage_dialog_active_ || import_future_)
         return false;
     const auto recipes = parse_layout_recipe(variants);
-    const auto mode = windowState();
+    const bool screen_filling = isFullScreen() || isMaximized();
     const auto target = isFullScreen() ? screen()->geometry() : screen()->availableGeometry();
-    const QSize available =
-        target.size() - (isFullScreen() ? QSize{} : frameGeometry().size() - size());
+    // In a maximized/fullscreen window the window manager already chose the
+    // client size, including platform-specific frame and work-area offsets.
+    // Normal windows still use the available screen minus their frame.
+    const QSize available = screen_filling && windowHandle()
+                                ? windowHandle()->size()
+                                : target.size() - (frameGeometry().size() - size());
     const auto& recipe = layout_variant(recipes, available);
     // Resolve all referenced docks before altering the existing workspace.
     for (const auto& area : recipe.areas)
@@ -920,6 +957,7 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     const bool updates = updatesEnabled();
     const auto resume_updates = qScopeGuard([this, updates] { setUpdatesEnabled(updates); });
     setUpdatesEnabled(false);
+    DockLayoutTransaction dock_transaction(*layout());
     set_split_display(false, true);
     storage_dock_->hide();
     if (debug_workspace_)
@@ -928,8 +966,10 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
         for (const auto& group : area.groups)
             for (const auto& name : group.docks) {
                 auto* dock = findChild<QDockWidget*>(name);
+                dock->hide();
+                if (dock->isFloating())
+                    dock->setFloating(false);
                 removeDockWidget(dock);
-                dock->setFloating(false);
             }
     QList<QDockWidget*> horizontal, vertical;
     QList<int> widths, heights;
@@ -939,11 +979,11 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
         QDockWidget* previous = nullptr;
         for (const auto& group : area.groups) {
             auto* anchor = findChild<QDockWidget*>(group.docks.front());
-            addDockWidget(area.side, anchor);
             if (previous)
                 splitDockWidget(previous, anchor, side ? Qt::Vertical : Qt::Horizontal);
+            else
+                addDockWidget(area.side, anchor);
             previous = anchor;
-            anchor->show();
         }
         // Establish the split geometry before tabifying the groups. Qt treats
         // splitDockWidget on an existing tab group as another tab operation.
@@ -951,15 +991,17 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
             auto* anchor = findChild<QDockWidget*>(group.docks.front());
             for (qsizetype i = 1; i < group.docks.size(); ++i) {
                 auto* dock = findChild<QDockWidget*>(group.docks.at(i));
-                addDockWidget(area.side, dock);
                 tabifyDockWidget(anchor, dock);
-                dock->show();
             }
-            anchor->show();
-            anchor->raise();
         }
     }
-    if (!isFullScreen() && !isMaximized())
+    // Only expose dock widgets after every split and tab is established.
+    for (const auto& area : recipe.areas)
+        for (const auto& group : area.groups)
+            for (const auto& name : group.docks)
+                findChild<QDockWidget*>(name)->show();
+    dock_transaction.finish();
+    if (!screen_filling)
         resize(recipe.window.boundedTo(available));
     for (const auto& area : recipe.areas) {
         const bool side =
@@ -994,18 +1036,9 @@ bool CalculatorWindow::apply_layout_recipe(const QJsonArray& variants) {
     for (const auto& area : recipe.areas)
         for (const auto& group : area.groups)
             findChild<QDockWidget*>(group.docks.front())->raise();
-    // Never leave and re-enter fullscreen/maximized state just to resize the
-    // native window: doing so briefly exposes the normal window and taskbar.
-    if (mode.testFlag(Qt::WindowFullScreen) || mode.testFlag(Qt::WindowMaximized)) {
-        if (layout())
-            layout()->activate();
-        const QRect bounds = mode.testFlag(Qt::WindowFullScreen) ? screen()->geometry()
-                                                                 : screen()->availableGeometry();
-        if (auto* native = windowHandle();
-            native && (mode.testFlag(Qt::WindowFullScreen) ? native->geometry() != bounds
-                                                           : !bounds.contains(native->geometry())))
-            native->setGeometry(bounds);
-    }
+    // Do not set top-level geometry while maximized/fullscreen. The native
+    // window manager owns it, and QWidget and QWindow can otherwise disagree.
+    layout()->activate();
     update_registers();
     return true;
 }

@@ -2991,15 +2991,62 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             QTimer::singleShot(100, &resize_events, &QEventLoop::quit);
             resize_events.exec();
         }
+        // Stress the layout transaction: these two docks belong to one tab
+        // group. Their temporary stacked minimum height must never resize
+        // the maximized client beyond the work area.
+        auto* break_panel = window.findChild<QDockWidget*>(QStringLiteral("breakpoints-dock"));
+        auto* watch_panel = window.findChild<QDockWidget*>(QStringLiteral("watchpoints-dock"));
+        require(break_panel && watch_panel, "Debugger tab panels");
+        const auto break_minimum = break_panel->widget()->minimumSize();
+        const auto watch_minimum = watch_panel->widget()->minimumSize();
+        const int tab_height = window.windowHandle()->height() * 2 / 5;
+        break_panel->widget()->setMinimumHeight(std::max(break_minimum.height(), tab_height));
+        watch_panel->widget()->setMinimumHeight(std::max(watch_minimum.height(), tab_height));
         window.developer_layout();
         {
             QEventLoop resize_events;
             QTimer::singleShot(100, &resize_events, &QEventLoop::quit);
             resize_events.exec();
         }
-        require(window.isMaximized() && window.screen()->availableGeometry().contains(
-                                            QRect(window.mapToGlobal(QPoint(0, 0)), window.size())),
-                "Maximized layout respects the desktop work area");
+        const auto client = QRect(window.mapToGlobal(QPoint(0, 0)), window.size());
+        const auto bounds = window.screen()->availableGeometry();
+        const auto native = window.windowHandle()->geometry();
+        const auto outer_frame = window.frameGeometry();
+        const auto minimum = window.minimumSize();
+        const auto hint = window.minimumSizeHint();
+        const auto geometry_report =
+            QStringLiteral("Maximized: available %1,%2 %3x%4; client %5,%6 %7x%8; "
+                           "native %9,%10 %11x%12; frame %13,%14 %15x%16; "
+                           "minimum %17x%18; hint %19x%20; state %21")
+                .arg(bounds.x())
+                .arg(bounds.y())
+                .arg(bounds.width())
+                .arg(bounds.height())
+                .arg(client.x())
+                .arg(client.y())
+                .arg(client.width())
+                .arg(client.height())
+                .arg(native.x())
+                .arg(native.y())
+                .arg(native.width())
+                .arg(native.height())
+                .arg(outer_frame.x())
+                .arg(outer_frame.y())
+                .arg(outer_frame.width())
+                .arg(outer_frame.height())
+                .arg(minimum.width())
+                .arg(minimum.height())
+                .arg(hint.width())
+                .arg(hint.height())
+                .arg(int(window.windowState()));
+        self_test_report(geometry_report.toUtf8());
+        const bool fits = window.isMaximized() && bounds.contains(client) &&
+                          bounds.contains(native) && client.size() == native.size();
+        if (!fits)
+            std::cerr << geometry_report.toStdString() << '\n';
+        require(fits, "Maximized layout respects the desktop work area");
+        break_panel->widget()->setMinimumSize(break_minimum);
+        watch_panel->widget()->setMinimumSize(watch_minimum);
         window.showNormal();
         window.developer_layout();
         app.processEvents();
