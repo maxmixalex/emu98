@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="layered" name="Graph 75+E" profile="gii-sh4a-experimental" model="GRAPH 75+E" generation="SH4A" menu-model="Graph 75+E" finish="" housing="gii" display-marking="MODE EXAMEN" bottom-marking="" exam="true" exam-top="false" width="320" height="656" keypad-top="230">
+<skin version="5" renderer="svg" name="Graph 75+E" profile="gii-sh4a-experimental" model="GRAPH 75+E" generation="SH4A" menu-model="Graph 75+E" finish="" housing="gii" display-marking="MODE EXAMEN" bottom-marking="" exam="true" exam-top="false" width="320" height="656" keypad-top="230">
     <lcd x="32" y="80" w="256" h="128" on="#161e16" off="#d3dcc4" frame="#141619"/>
+    <exam-led x="259" y="3" w="15" h="4" edge="#77787a" />
     <replay x="202" y="297" w="74" h="74"/>
     <colors shell="#c8c7c5" edge="#77787a" panel="#292b30" panel-ink="#e0dfdd" replay="#bfc0c4" shift-ink="#d5b16a" alpha-ink="#ce7e6f" lower-shift-ink="#746341" lower-alpha-ink="#a3504a" side-rail="#45474a"/>
     <group rows="1" columns="6">

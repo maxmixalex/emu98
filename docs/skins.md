@@ -1,102 +1,112 @@
 # Calculator skins (.e98skin)
 
-## Version 5 vector packages
+## Version 5 SVG packages
 
-All 35 shipped appearances are generated from independent XML and artwork JSON
-files in `resources/skins/`. The build packs these into `data/skins/*.e98skin`
-beside Emu98; Manage skins discovers them using the same loader as user
-resources. Copy the two source files with the same new basename, edit their
-contents, and pack the XML:
+All 35 distributed appearances are independent XML/SVG source files under
+`resources/skins/`. The build packages them as `data/skins/*.e98skin` beside
+Emu98. User and distributed packages use the same loader. Copy any XML and
+SVG pair to a new basename, edit the SVG in a vector editor (for example
+Inkscape), adjust the XML coordinates if needed, and pack it:
 
 ```sh
 python tools/pack_skin.py my-skin.xml my-skin.e98skin
 ```
 
-The packer includes `my-skin.artwork.json` as `artwork.json` when present.
-Install through Manage skins or place the package in the user's `data/skins/`.
-The source of a resource determines its built-in/user classification; it does
-not grant special rendering privileges. The shared named-key interface is used
-for every v5 package. Previous built-in paths and saved skin selections remain
-compatible through aliases to the distributed files.
+The packer reads `my-skin.svg` next to the XML, with optional `my-skin.css`.
+Alternatively unpack a skin into a directory and pass that directory to
+`pack_skin.py`. The package is ZIP32 STORE, with no executable content:
+
+```text
+my-skin.e98skin
+  skin.xml
+  faceplate.svg
+  style.css        # optional, shared color variables only
+```
+
+Install through Manage skins or copy the package into the personal
+`data/skins/` directory. Earlier built-in selection IDs remain compatible
+through aliases to the distributed files. This replaces the experimental,
+unreleased `artwork.json` renderer; those intermediate development packages
+are not supported by the final v5 format. Released JSON v1–3, XML/CSS v4 and
+original template-only v5 `renderer="vector"` skins remain readable.
 
 ### Geometry and live input (`skin.xml`)
 
-The `skin` root has `version="5"`, `renderer="layered"`, `name`, `profile`,
-`model`, `generation`, `menu-model`, `finish`, `housing`, `display-marking`,
-`bottom-marking`, `exam`, `exam-top`, `width`, `height`, and `keypad-top`.
-With layered artwork, the canvas is freely sized (128–2048 logical pixels in
-each dimension). The `housing` value selects a standard live keycap style
-(`gii`, `classic`, `compact`, `slim`), or `custom` for fully authored key art.
-The root contains `lcd` (position, size, on/off/frame colors), `replay`
-(bounds), `colors` (legacy/standard cap colors), and `group` elements holding
-all 50 named keys. Each key specifies its rectangle, role, accessible label,
-legends, fill and ink. Standard keycap outlines may be overridden by
-`cap-path`. A key with `paint="artwork"` is drawn by the authored artwork and
-its live Qt button supplies pointer input and hover/press feedback only. All
-keys in `housing="custom"` must use this mode. The directional keys and their
-optional hit contours remain independent of any hardware model.
+Use the shipped XML as a starting point. Set `version="5"`, `renderer="svg"`,
+`name`, `profile`, `model`, `generation`, `menu-model`, `finish`, `housing`,
+`display-marking`, `bottom-marking`, `exam`, `exam-top`, `width`, `height`, and
+`keypad-top`. Canvas dimensions are 128–2048 logical pixels. `housing` selects
+one of the shared dynamic keycap styles (`gii`, `classic`, `compact`, `slim`)
+or `custom` for entirely authored artwork.
 
-`cap-path` uses a space-separated closed absolute-coordinate contour:
-`M x y`, `L x y`, `Q cx cy x y`, `C c1x c1y c2x c2y x y`, and `Z`. It must
-fit its key rectangle. These contours control both input and visual feedback.
-The original v5 `renderer="vector"` template-only packages (only `skin.xml`)
-remain readable, with their original geometry requirements.
+The children are `lcd` (rectangle and on/off/frame colors), `exam-led` (only
+if `exam="true"`, with rectangle and `edge` color), `replay`, `colors`, and
+`group` elements containing all 50 named keys. The LED rectangle must be above
+`keypad-top`; its lit state comes from guest hardware, never from the SVG.
+Each key defines its rectangle, role, accessible label, legends, fill and ink.
+`paint="artwork"` means that the SVG draws the keycap and label, and the live
+Qt button supplies pointer/keyboard input and hover/press feedback. Every key
+in `housing="custom"` uses that mode. Otherwise Qt draws the dynamic keycap.
 
-### Layered artwork (`artwork.json`)
+`cap-path` is an optional absolute-coordinate closed contour, expressed as
+space-separated `M x y`, `L x y`, `Q cx cy x y`, `C c1x c1y c2x c2y x y`, `Z`.
+It must fit the key rectangle. The same contour controls both the hit area
+and feedback. The Slim rocker uses four separate curved hit regions. LCD
+pixels and hit regions are not inferred from SVG element positions.
 
-All shipped housings, static printed legends and exam-lamp positions now use
-the same bounded, non-executable drawing language. The JSON root contains
-`"format": "e98artwork"`, `"version": 1`, and an ordered `commands` array.
-Coordinates are in logical skin pixels. For example:
+### Static drawing (`faceplate.svg`)
 
-```json
-{
-  "format": "e98artwork",
-  "version": 1,
-  "commands": [
-    {"op": "fill", "rect": [0, 0, 360, 656], "value": "#426984"},
-    {"op": "pen", "value": null},
-    {"op": "brush", "value": "#202530"},
-    {"op": "rounded-rect", "rect": [12, 20, 336, 170], "radii": [12, 12]},
-    {"op": "text", "rect": [20, 8, 320, 25], "text": "My calculator",
-     "color": "#FFFFFF", "pixels": 13, "bold": true, "align": "right"}
-  ]
+Use a self-contained SVG document with the same integer pixel `width` and
+`height` as the XML and a `viewBox="0 0 W H"`. For example:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="656"
+     viewBox="0 0 360 656">
+  <rect width="360" height="656" rx="18" fill="#426984"/>
+  <rect x="20" y="50" width="320" height="160" rx="8" fill="#202530"/>
+  <text x="340" y="34" text-anchor="end" fill="#ffffff" font-size="13">My calculator</text>
+</svg>
+```
+
+The Qt SVG renderer draws the static housing, silk-screen print and decorative
+geometry; native widgets overlay the LCD and keys, including separated keypad
+mode. Supported elements include groups, paths, basic shapes, text/tspan,
+linear and radial gradients, and local clip definitions. Safe presentation
+attributes and inline `style` declarations are accepted. For broad Qt
+compatibility, keep the SVG within the static SVG 1.1 subset; the exact
+appearance of clipping and fonts depends on the Qt version and installed fonts.
+Convert critical text to paths if host-independent lettering is important.
+The shipped SVGs contain only vector geometry and text, not embedded pictures
+or font files.
+
+Save a plain SVG without editor-specific metadata, linked assets, scripts,
+animations, filters, `<use>`/recursive references, imported style sheets,
+foreign objects or external images. Paint-server references must refer to
+local gradient/clip IDs. The loader validates the XML and SVG before calling
+QtSvg. Limits include 1 MiB SVG, 12,000 elements, 48 levels of nesting,
+bounded numeric geometry, and the existing 8 MiB package limit. These are
+supported-format constraints, not a guarantee of identical rendering by
+all SVG viewers.
+
+### Optional CSS palette (`style.css`)
+
+Literal colors are valid and make the SVG directly editable in a vector
+editor. To share colors between the live keys and static art, optionally add
+one restricted CSS root palette:
+
+```css
+:root {
+  --shell: #426984;
+  --key-ink: #253044;
 }
 ```
 
-Supported operations:
-
-| Operation | Fields (besides `op`) |
-| --- | --- |
-| `save`, `restore` | Balanced painter state stack. |
-| `transform` | `matrix`: six affine values `[m11,m12,m21,m22,dx,dy]`. |
-| `clip`, `path` | `d`: arrays `['M',x,y]`, `['L',x,y]`, `['Q',cx,cy,x,y]`, `['C',c1x,c1y,c2x,c2y,x,y]`, `['Z']`; optional `winding` boolean. Clipping intersects the current clip. |
-| `pen` | `value`: null (no stroke), or object with `color`, `width`, optional `cap` (`flat`, `square`, `round`) and `join` (`miter`, `bevel`, `round`). |
-| `brush` | `value`: null, solid color or gradient. |
-| `rect`, `ellipse` | `rect`: `[x,y,width,height]`. |
-| `rounded-rect` | `rect`, `radii`: `[rx,ry]`. |
-| `line` | `points`: `[x1,y1,x2,y2]`. |
-| `fill` | `rect`, `value` brush. |
-| `text` | `rect`, `text`, `color`, `pixels`; optional `align` (`left`, `center`, `right`) and `bold`, `italic`, `serif`. |
-| `runs` | `rect`, `color`, `pixels`, `runs`: independent objects with `text`, `scale`, optional `bold`, `italic`, `top`. |
-| `lamp` | `rect`, `edge` color. Must occur exactly once for a skin with `exam="true"`; reflects the actual guest lamp, never changes it. |
-
-A color is `#RRGGBB`, `#AARRGGBB`, or a 16-bit `[red,green,blue,alpha]`
-array. A gradient brush is an object with `type` (`linear` or `radial`),
-`points` (`[x1,y1,x2,y2]` or `[cx,cy,r,fx,fy,fr]`), and `stops` (ascending
-`[position,color]` pairs between 0 and 1). The ordered drawing operations
-can use any combination of shapes and text without machine-specific drawing
-code. Body and legend colors in `artwork.json` are literal; edit them there
-when recoloring a layered skin. The XML still controls the LCD colors and
-standard dynamic keycaps. Fully custom key art uses the same drawing language.
-
-The artwork is limited to 512 KiB, 1,024 operations, a 16-level state stack,
-256 path segments and 32 gradient stops per shape; no scripts, network
-resources, arbitrary Qt object deserialization, or external file references
-are allowed. The renderer parses and validates once on loading the skin.
-Legacy housing code remains available only to earlier template skins; shipped
-layered skins use the data-driven faceplate renderer, with shared dynamic
-keycap primitives. The v5 package contains `skin.xml` and `artwork.json`.
+Use `var(--shell)` in color attributes of `skin.xml` or `faceplate.svg`,
+including inline SVG style declarations. Emu98 resolves these color-only
+variables before parsing; no browser stylesheet engine, external references,
+selectors or scripts are evaluated. Missing or duplicate variables and
+non-hex colors in the palette are errors. Standalone SVG viewers may not
+resolve an external palette, so literal-color SVGs remain supported.
 
 ## Version 4 package (compatibility)
 
@@ -306,12 +316,10 @@ including representative model-specific legends and shared palettes.
 
 ### Exam indicator
 
-Graph 25+E, 35+E and 75+E have a physical exam LED. The lens is artwork only
-at present, and stays unlit. Exam mode must be entered and exited by the
-guest firmware. Do not derive a blinking lamp from the skin name, a host
-timer, or a guessed firmware flag. A future hardware observation should
-follow the validated board output and preserve its emulated-clock timing,
-including when the guest display is off. The Roadstar 2.05 ROM was tested
+Graph 25+E, 35+E and 75+E have a physical exam LED. The unlit lens is static artwork. The live red overlay follows the core's
+cycle-timed hardware LED output, using the position defined in `skin.xml`.
+Exam mode must be entered and exited by the guest firmware; no host timer
+or skin-name heuristic creates pulses. The Roadstar 2.05 ROM was tested
 using the native power-off and exam-entry key sequence; it did not enter
 the exam dialog in the current machine configuration. A verified exam-model
 ROM/board trace is required to establish the output mapping and regress the

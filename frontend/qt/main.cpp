@@ -1,7 +1,7 @@
 #include "workbench.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
-#include "skin_artwork.hpp"
+#include "skin_svg.hpp"
 #include "resource_library.hpp"
 #include "layout_recipe.hpp"
 #include "faceplate.hpp"
@@ -145,8 +145,8 @@ void skin_test(CalculatorWindow& window) {
             "Complete external built-in appearance catalog");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
-        require(loaded.shared_keymap && loaded.artwork && !loaded.artwork->commands.empty(),
-                "Every shipped skin uses the common artwork renderer");
+        require(loaded.shared_keymap && !loaded.svg.isEmpty(),
+                "Every shipped skin uses the common SVG renderer");
     }
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
         for (const auto& group : skin.groups)
@@ -159,10 +159,12 @@ void skin_test(CalculatorWindow& window) {
         auto custom = standard;
         custom.housing = HousingStyle::custom;
         custom.canvas.setWidth(360);
-        custom.artwork = parse_skin_artwork(R"json({"format":"e98artwork","version":1,"commands":[
-            {"op":"fill","rect":[0,0,360,656],"value":"#426984"},
-            {"op":"fill","rect":[0,230,360,426],"value":"#6b7280"}
-        ]})json");
+        custom.svg =
+            R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="360" height="656" viewBox="0 0 360 656">
+          <rect width="360" height="656" fill="#426984"/>
+          <rect y="230" width="360" height="426" fill="#6b7280"/>
+        </svg>)svg";
+        validate_skin_svg(custom.svg, custom.canvas);
         for (auto& group : custom.groups)
             for (auto& item : group.keys) {
                 item.artwork_key = true;
@@ -208,6 +210,27 @@ void skin_test(CalculatorWindow& window) {
         QApplication::processEvents();
         require(custom_key->isVisible() && face.rect().contains(custom_key->geometry()),
                 "Custom artwork works with separated keypad");
+    }
+    {
+        const auto exam_skin = load_skin(QStringLiteral("builtin:variant/graph35e"));
+        require(exam_skin.exam && !exam_skin.exam_led_bounds.isEmpty(), "SVG exam lamp metadata");
+        Faceplate exam_face(exam_skin);
+        exam_face.resize(exam_skin.canvas + QSize(16, 16));
+        exam_face.show();
+        QApplication::processEvents();
+        const auto sample_lens = [&] {
+            const auto frame = exam_face.grab().toImage();
+            const auto point = QPointF(exam_skin.exam_led_bounds.center() + QPoint(8, 8)) *
+                               frame.devicePixelRatio();
+            return frame.pixelColor(point.toPoint());
+        };
+        const auto unlit = sample_lens();
+        exam_face.set_exam_led(2);
+        const auto illuminated = sample_lens();
+        require(illuminated.red() > unlit.red() && illuminated.green() < unlit.green(),
+                "Guest exam LED illuminates the SVG lens");
+        exam_face.set_exam_led(0);
+        require(sample_lens() == unlit, "Exam LED returns to the static SVG lens");
     }
     const auto entry = load_skin(QStringLiteral("builtin:variant/9750-sh4"));
     const auto classic = load_skin(QStringLiteral("builtin:variant/9860"));

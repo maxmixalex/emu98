@@ -1,7 +1,8 @@
-"""Pack a v4 directory or a v5 XML definition and optional artwork into ZIP32/STORE."""
+"""Pack a v4 directory or a v5 XML definition and SVG faceplate into ZIP32/STORE."""
 
 import argparse
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -9,26 +10,42 @@ LIMIT = 8 * 1024 * 1024
 
 
 def pack(source: Path, output: Path) -> None:
-    if source.is_file():
-        if source.is_symlink():
-            raise ValueError("Symlinked skin definition")
-        data = source.read_bytes()
-        if not data or len(data) > 64 * 1024:
-            raise ValueError("Invalid v5 skin XML size")
+    definition = source if source.is_file() else source / "skin.xml"
+    if definition.is_symlink():
+        raise ValueError("Symlinked skin definition")
+    data = definition.read_bytes()
+    if not data or len(data) > 64 * 1024 or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        raise ValueError("Invalid skin XML")
+    root = ET.fromstring(data)
+    if root.get("version") == "5":
+        members = [("skin.xml", data)]
+        renderer = root.get("renderer")
+        faceplate = source.with_suffix(".svg") if source.is_file() else source / "faceplate.svg"
+        style = source.with_suffix(".css") if source.is_file() else source / "style.css"
+        if renderer == "svg":
+            if (
+                faceplate.is_symlink()
+                or not faceplate.is_file()
+                or not 0 < faceplate.stat().st_size <= 1024 * 1024
+            ):
+                raise ValueError("Invalid or missing v5 SVG faceplate")
+            members.append(("faceplate.svg", faceplate.read_bytes()))
+            if style.exists():
+                if style.is_symlink() or not 0 < style.stat().st_size <= 16 * 1024:
+                    raise ValueError("Invalid v5 CSS palette")
+                members.append(("style.css", style.read_bytes()))
+        elif renderer != "vector" or faceplate.exists() or style.exists():
+            raise ValueError("Unsupported v5 renderer or assets")
         with zipfile.ZipFile(
             output, "x", compression=zipfile.ZIP_STORED, allowZip64=False
         ) as archive:
-            info = zipfile.ZipInfo("skin.xml", date_time=(1980, 1, 1, 0, 0, 0))
-            info.external_attr = 0o100644 << 16
-            archive.writestr(info, data)
-            artwork = source.with_suffix(".artwork.json")
-            if artwork.exists():
-                if artwork.is_symlink() or not 0 < artwork.stat().st_size <= 512 * 1024:
-                    raise ValueError("Invalid v5 artwork")
-                art_info = zipfile.ZipInfo("artwork.json", date_time=(1980, 1, 1, 0, 0, 0))
-                art_info.external_attr = 0o100644 << 16
-                archive.writestr(art_info, artwork.read_bytes())
+            for name, content in members:
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.external_attr = 0o100644 << 16
+                archive.writestr(info, content)
         return
+    if source.is_file():
+        raise ValueError("Legacy skins must be packed from a directory")
     paths = [source / "skin.xml", source / "style.css"]
     assets = source / "assets"
     if assets.exists():

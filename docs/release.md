@@ -28,7 +28,7 @@ and e98skin v5 are 0.3 work. See [platform validation](platform-validation.md).
 The release assembler takes artifacts from the tag's own successful CI run,
 checks their build identities and archives, and emits SHA-256 digests. The draft
 contains a portable Windows Qt+CLI ZIP, Linux and macOS CLI archives labelled
-with runner architectures (macOS 15 ARM64), tracked source ZIP, matching QtBase 6.8.3 source
+with runner architectures (macOS 15 ARM64), tracked source ZIP, matching QtBase and QtSvg 6.8.3 sources
 archive and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
 this release. Windows builds are unsigned and require a compatible VC++ runtime.
 Keep the Qt corresponding source with the binaries in the published release,

@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libusb-1.0-0-dev
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-svg-dev libusb-1.0-0-dev
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
       - uses: actions/download-artifact@v4
@@ -103,15 +103,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - name: Install Qt 6.8.3 binaries and matching QtBase source (MSVC x64)
+      - name: Install Qt 6.8.3 binaries and matching QtBase and QtSvg sources (MSVC x64)
         timeout-minutes: 12
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
-          archives: qtbase
+          archives: qtbase qtsvg
           source: true
-          src-archives: qtbase
+          src-archives: qtbase qtsvg
           cache: true
       - name: Prepare verified native USB SDK
         timeout-minutes: 5
@@ -154,12 +154,13 @@ jobs:
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist/platforms/qwindows.dll)) { throw "Missing Windows platform plugin" }
+          if (!(Test-Path dist/Qt6Svg.dll)) { throw "Missing Qt SVG runtime" }
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
           "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
           @'
           Emu98 0.2.1 Windows x64
           Extract all files into one directory. Run emu98-qt.exe and choose your own
-          full 4 MiB SH7305 flash backup. No ROM is supplied. The original is read-only.
+          compatible complete flash backup. No ROM is supplied. The original is read-only.
           Ctrl+S saves a new running state; Ctrl+L restores it with the same open backup.
           State files contain private RAM/storage; keep them with your original backup.
           emu98-cli.exe is the headless frontend; use --help and see README.md.
@@ -174,9 +175,9 @@ jobs:
           Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs
           with compatible modified versions; reverse engineering for debugging those
           modifications is permitted. Qt license texts and source information are in
-          qt-licenses/. The corresponding QtBase source archive is provided as a
-          separate qtbase-source-6.8.3 artifact in the same workflow run or as a
-          release asset alongside the published Windows ZIP.
+          qt-licenses/. Corresponding QtBase and QtSvg sources are provided as
+          qtbase-source-6.8.3 and qtsvg-source-6.8.3 artifacts in this run,
+          or as release assets alongside the published Windows ZIP.
           '@ | Set-Content -Encoding utf8 dist/START-HERE.txt
           "Commit: ${{ github.sha }}`nVersion: 0.2.1`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
@@ -206,40 +207,55 @@ jobs:
           } finally { Pop-Location }
       - name: Verify deployed PE subsystem identities
         run: python tests/windows_subsystems.py dist/emu98-qt.exe dist/emu98-cli.exe
-      - name: Collect matching QtBase source and notices from the Qt installer
+      - name: Collect matching QtBase and QtSvg sources and notices from the Qt installer
         timeout-minutes: 5
         run: |
-          $src = Join-Path (Split-Path $env:QT_ROOT_DIR -Parent) "Src/qtbase"
-          if (!(Test-Path "$src/CMakeLists.txt") -or !(Test-Path "$src/LICENSES/LGPL-3.0-only.txt")) {
-            throw "Matching QtBase source was not installed"
-          }
-          Copy-Item "$src/LICENSES" -Destination dist/qt-licenses -Recurse
-          $root = (Resolve-Path $src).Path
-          $files = Get-ChildItem $root -Recurse -File | Where-Object {
-            $_.Name -eq "qt_attribution.json" -or $_.Name -match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE)([._-].*)?$'
-          }
-          foreach ($entry in $files) {
-            $relative = $entry.FullName.Substring($root.Length + 1)
-            $target = Join-Path "dist/qt-licenses/source-notices" $relative
-            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-            Copy-Item $entry.FullName $target
+          foreach ($module in @("qtbase", "qtsvg")) {
+            $src = Join-Path (Split-Path $env:QT_ROOT_DIR -Parent) "Src/$module"
+            if (!(Test-Path "$src/CMakeLists.txt") -or !(Test-Path "$src/LICENSES/LGPL-3.0-only.txt")) {
+              throw "Matching $module source was not installed"
+            }
+            if ($module -eq "qtbase") {
+              Copy-Item "$src/LICENSES" -Destination dist/qt-licenses -Recurse
+            } else {
+              Copy-Item "$src/LICENSES" -Destination dist/qt-licenses/qtsvg -Recurse
+            }
+            $root = (Resolve-Path $src).Path
+            $files = Get-ChildItem $root -Recurse -File | Where-Object {
+              $_.Name -eq "qt_attribution.json" -or $_.Name -match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE)([._-].*)?$'
+            }
+            foreach ($entry in $files) {
+              $relative = $entry.FullName.Substring($root.Length + 1)
+              $target = Join-Path "dist/qt-licenses/source-notices/$module" $relative
+              New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+              Copy-Item $entry.FullName $target
+            }
+            tar -czf "$module-source-6.8.3.tar.gz" -C (Split-Path $root -Parent) $module
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path "$module-source-6.8.3.tar.gz")) {
+              throw "$module source archive creation failed"
+            }
           }
           @'
-          QtBase 6.8.3 source, obtained from the Qt online installer by aqtinstall.
-          Matching source is distributed in the qtbase-source-6.8.3 artifact in this run
-          or as qtbase-source-6.8.3.tar.gz alongside the published Windows ZIP.
+          QtBase and QtSvg 6.8.3 source, obtained from the Qt online installer by aqtinstall.
+          Matching source is distributed in qtbase-source-6.8.3 and qtsvg-source-6.8.3
+          artifacts in this run or as corresponding .tar.gz files alongside the Windows ZIP.
           Upstream release source:
           https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz
+          https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtsvg-everywhere-src-6.8.3.tar.xz
           '@ | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
-          tar -czf qtbase-source-6.8.3.tar.gz -C (Split-Path $root -Parent) qtbase
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path qtbase-source-6.8.3.tar.gz)) {
-            throw "QtBase source archive creation failed"
-          }
       - name: Upload corresponding QtBase source
         uses: actions/upload-artifact@v4
         with:
           name: qtbase-source-6.8.3
           path: qtbase-source-6.8.3.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Upload corresponding QtSvg source
+        uses: actions/upload-artifact@v4
+        with:
+          name: qtsvg-source-6.8.3
+          path: qtsvg-source-6.8.3.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -262,7 +278,7 @@ jobs:
       - name: Install LLVM and Qt development tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev libusb-1.0-0-dev
+          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev qt6-svg-dev libusb-1.0-0-dev
       - name: Configure strict native build
         run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting

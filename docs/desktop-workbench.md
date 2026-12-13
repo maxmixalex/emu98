@@ -134,8 +134,8 @@ same category names and formats: `lcds/*.e98lcd`, `skins/*.e98skin`, and
 `layouts/*.e98layout`. Resource references identify their origin and filename,
 not an installation-specific absolute path. All shipped LCD schemes, 35 skins and four workspace presets now load from
 files. Saved layouts and imported skins are individual user resources. The
-v5 skin format uses shared vector housing primitives; arbitrary vector
-artwork remains a future extension.
+v5 skin format uses standard SVG faceplates with live Qt input and optional
+CSS color variables; legacy template packages remain supported.
 
 Native QSettings remains the preferences/history store. On Linux, the personal
 `data/` tree is beside the native configuration file; on Windows and macOS it

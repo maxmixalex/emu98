@@ -11,7 +11,7 @@ firmware, with compatibility limited to the tested configurations.
   scalar, complex, list and matrix inspection/editing in Qt, CLI and Agent.
 - 35 built-in appearances, generation/model/finish selection, seven UI languages,
   LCD palettes, simulated backlight and Windows GUI subsystem.
-  Distributed personalization resources, v5 resolved vector skins and
+  Distributed personalization resources, v5 SVG skins and
   declarative workspace presets, retaining v4 loading compatibility.
 - Native SH3 GII FAT16/DMA regression and SH4A compatibility-NOR SDHC tests up to
   32 GiB, including high-LBA native allocation and readback.
@@ -22,8 +22,8 @@ firmware, with compatibility limited to the tested configurations.
 
 The unsigned Windows x64 package contains the Qt desktop and CLI. Linux x64
 and macOS ARM64 packages contain the CLI. The source archive, corresponding
-QtBase source and SHA-256 checksums accompany the builds. Supply your own
-compatible complete 4 MiB flash backup; no ROM is bundled. See
+QtBase and QtSvg sources and SHA-256 checksums accompany the builds. Supply your own
+compatible complete flash backup; no ROM is bundled. See
 [acceptance checklist](acceptance-0.2.1.md) and [release procedure](release.md).
 
 ### Compatibility limits and scope
@@ -41,8 +41,8 @@ contain private guest data.
 Do not treat these limitations as completed release gates. GIII and OS 03.xx
 remain deferred to 0.3. Built-in LCD schemes, all 35 skin definitions and all
 four workspace recipes are external resources. Shipped v5 skins now use
-validated layered artwork, including paths, gradients, text runs and dynamic
-lamp placement, while retaining shared dynamic keycap primitives. Authors can
+standard SVG faceplates, XML input and LED geometry, and optional CSS color
+variables, with shared dynamic keycap primitives. Authors can
 also supply completely independent housing and key artwork with contour-based
 input. Legacy template packages remain loadable. The resource migration and
 cross-platform qualification are not a release by themselves.

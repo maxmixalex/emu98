@@ -53,18 +53,25 @@ def assemble(source: Path, destination: Path, commit: str, version: str) -> None
         "Qt6Core.dll",
         "Qt6Gui.dll",
         "Qt6Widgets.dll",
+        "Qt6Svg.dll",
         "README.md",
         "python/emu98_agent/client.py",
         "LICENSE",
         "pyproject.toml",
         "qt-licenses/LGPL-3.0-only.txt",
+        "qt-licenses/qtsvg/LGPL-3.0-only.txt",
         "qt-licenses/SOURCE.txt",
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")
-    qt_source = source / "qtbase-source-6.8.3" / "qtbase-source-6.8.3.tar.gz"
-    with tarfile.open(qt_source, "r:gz") as tar:
-        require(tar.getmember("qtbase/LICENSES/LGPL-3.0-only.txt").isfile(), "Missing Qt license")
-        require(tar.getmember("qtbase/CMakeLists.txt").isfile(), "Missing QtBase source")
+    qt_sources = []
+    for module in ("qtbase", "qtsvg"):
+        qt_source = source / f"{module}-source-6.8.3" / f"{module}-source-6.8.3.tar.gz"
+        with tarfile.open(qt_source, "r:gz") as tar:
+            require(
+                tar.getmember(f"{module}/LICENSES/LGPL-3.0-only.txt").isfile(), "Missing Qt license"
+            )
+            require(tar.getmember(f"{module}/CMakeLists.txt").isfile(), f"Missing {module} source")
+        qt_sources.append(qt_source)
     cli_archives = []
     for host in ("Linux", "macOS"):
         matches = sorted(source.glob(f"{prefix}-CLI-{host}-*/{prefix}-CLI-{host}-*.tar.gz"))
@@ -74,7 +81,8 @@ def assemble(source: Path, destination: Path, commit: str, version: str) -> None
 
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(archive, destination / f"{prefix}-source.zip")
-    shutil.copyfile(qt_source, destination / qt_source.name)
+    for qt_source in qt_sources:
+        shutil.copyfile(qt_source, destination / qt_source.name)
     for path in cli_archives:
         shutil.copyfile(path, destination / path.name)
     with zipfile.ZipFile(

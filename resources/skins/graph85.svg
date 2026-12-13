@@ -1,0 +1,839 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="326" height="656" viewBox="0 0 326 656" version="1.1">
+  <title>graph85</title>
+  <desc>Generated with Qt</desc>
+  <defs>
+    <linearGradient gradientUnits="userSpaceOnUse" x1="0.0639167" y1="1" x2="325.936" y2="1" id="gradient1">
+      <stop offset="0" stop-color="#1b182f" stop-opacity="1" />
+      <stop offset="0.055" stop-color="#231f3d" stop-opacity="1" />
+      <stop offset="0.22" stop-color="#211d3a" stop-opacity="1" />
+      <stop offset="0.5" stop-color="#201c38" stop-opacity="1" />
+      <stop offset="0.88" stop-color="#211d3a" stop-opacity="1" />
+      <stop offset="0.97" stop-color="#1e1a35" stop-opacity="1" />
+      <stop offset="1" stop-color="#19162c" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient gradientUnits="userSpaceOnUse" x1="24.9375" y1="246" x2="301.063" y2="246" id="gradient2">
+      <stop offset="0" stop-color="#322d4c" stop-opacity="1" />
+      <stop offset="0.055" stop-color="#403b63" stop-opacity="1" />
+      <stop offset="0.22" stop-color="#3d385e" stop-opacity="1" />
+      <stop offset="0.5" stop-color="#3b365b" stop-opacity="1" />
+      <stop offset="0.88" stop-color="#3d385e" stop-opacity="1" />
+      <stop offset="0.97" stop-color="#383356" stop-opacity="1" />
+      <stop offset="1" stop-color="#2f2b48" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient gradientUnits="userSpaceOnUse" x1="2.09006" y1="2" x2="323.91" y2="2" id="gradient4">
+      <stop offset="0" stop-color="#a9a9ab" stop-opacity="1" />
+      <stop offset="0.055" stop-color="#e9e9eb" stop-opacity="1" />
+      <stop offset="0.22" stop-color="#cfcfd1" stop-opacity="1" />
+      <stop offset="0.5" stop-color="#c9c9cb" stop-opacity="1" />
+      <stop offset="0.88" stop-color="#cfcfd1" stop-opacity="1" />
+      <stop offset="0.97" stop-color="#bebec0" stop-opacity="1" />
+      <stop offset="1" stop-color="#a0a0a1" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient gradientUnits="userSpaceOnUse" x1="19" y1="48" x2="19" y2="224" id="gradient5">
+      <stop offset="0" stop-color="#161525" stop-opacity="1" />
+      <stop offset="0.19" stop-color="#1c1b2e" stop-opacity="1" />
+      <stop offset="0.82" stop-color="#25243e" stop-opacity="1" />
+      <stop offset="1" stop-color="#2f2e4f" stop-opacity="1" />
+    </linearGradient>
+    <clipPath id="clipPath1">
+      <path vector-effect="none" fill-rule="evenodd" d="M156,20 L289,20 L289,39 L156,39 L156,20" />
+    </clipPath>
+    <clipPath id="clipPath2">
+      <path vector-effect="none" fill-rule="evenodd" d="M30,226 L296,226 L296,246 L30,246 L30,226" />
+    </clipPath>
+    <linearGradient gradientUnits="userSpaceOnUse" x1="208" y1="306" x2="290" y2="373" id="gradient6">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="0.43" stop-color="#cfd1dc" stop-opacity="1" />
+      <stop offset="0.75" stop-color="#b9bbc4" stop-opacity="1" />
+      <stop offset="1" stop-color="#808187" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" cx="249" cy="341.5" r="43.32" fx="241" fy="344.5" id="gradient7">
+      <stop offset="0" stop-color="#a2a4ac" stop-opacity="1" />
+      <stop offset="0.65" stop-color="#b9bbc4" stop-opacity="1" />
+      <stop offset="1" stop-color="#dcdfe9" stop-opacity="1" />
+    </radialGradient>
+    <clipPath id="clipPath3">
+      <path vector-effect="none" fill-rule="evenodd" d="M226,333.5 L272,333.5 L272,345.5 L226,345.5 L226,333.5" />
+    </clipPath>
+    <clipPath id="clipPath4">
+      <path vector-effect="none" fill-rule="evenodd" d="M42,260 L77,260 L77,271 L42,271 L42,260" />
+    </clipPath>
+    <clipPath id="clipPath5">
+      <path vector-effect="none" fill-rule="evenodd" d="M82,260 L117,260 L117,271 L82,271 L82,260" />
+    </clipPath>
+    <clipPath id="clipPath6">
+      <path vector-effect="none" fill-rule="evenodd" d="M122,260 L157,260 L157,271 L122,271 L122,260" />
+    </clipPath>
+    <clipPath id="clipPath7">
+      <path vector-effect="none" fill-rule="evenodd" d="M122,260 L156.83,260 L156.83,271 L122,271 L122,260" />
+    </clipPath>
+    <clipPath id="clipPath8">
+      <path vector-effect="none" fill-rule="evenodd" d="M162,260 L197,260 L197,271 L162,271 L162,260" />
+    </clipPath>
+    <clipPath id="clipPath9">
+      <path vector-effect="none" fill-rule="evenodd" d="M202,260 L237,260 L237,271 L202,271 L202,260" />
+    </clipPath>
+    <clipPath id="clipPath10">
+      <path vector-effect="none" fill-rule="evenodd" d="M242,260 L277,260 L277,271 L242,271 L242,260" />
+    </clipPath>
+    <clipPath id="clipPath11">
+      <path vector-effect="none" fill-rule="evenodd" d="M121,299 L156,299 L156,310 L121,310 L121,299" />
+    </clipPath>
+    <clipPath id="clipPath12">
+      <path vector-effect="none" fill-rule="evenodd" d="M161,299 L196,299 L196,310 L161,310 L161,299" />
+    </clipPath>
+    <clipPath id="clipPath13">
+      <path vector-effect="none" fill-rule="evenodd" d="M41.5,336.25 L49.005,336.25 L49.005,344.75 L41.5,344.75 L41.5,336.25" />
+    </clipPath>
+    <clipPath id="clipPath14">
+      <path vector-effect="none" fill-rule="evenodd" d="M41.5,336.25 L49.5,336.25 L49.5,345.25 L41.5,345.25 L41.5,336.25" />
+    </clipPath>
+    <clipPath id="clipPath15">
+      <path vector-effect="none" fill-rule="evenodd" d="M48.79,335.75 L76,335.75 L76,345.25 L48.79,345.25 L48.79,335.75" />
+    </clipPath>
+    <clipPath id="clipPath16">
+      <path vector-effect="none" fill-rule="evenodd" d="M48.79,335.75 L76.39,335.75 L76.39,345.75 L48.79,345.75 L48.79,335.75" />
+    </clipPath>
+    <clipPath id="clipPath17">
+      <path vector-effect="none" fill-rule="evenodd" d="M81,335 L106,335 L106,346 L81,346 L81,335" />
+    </clipPath>
+    <clipPath id="clipPath18">
+      <path vector-effect="none" fill-rule="evenodd" d="M107,335 L116,335 L116,346 L107,346 L107,335" />
+    </clipPath>
+    <clipPath id="clipPath19">
+      <path vector-effect="none" fill-rule="evenodd" d="M121,335 L146,335 L146,346 L121,346 L121,335" />
+    </clipPath>
+    <clipPath id="clipPath20">
+      <path vector-effect="none" fill-rule="evenodd" d="M147,335 L156,335 L156,346 L147,346 L147,335" />
+    </clipPath>
+    <clipPath id="clipPath21">
+      <path vector-effect="none" fill-rule="evenodd" d="M161,335 L196,335 L196,346 L161,346 L161,335" />
+    </clipPath>
+    <clipPath id="clipPath22">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,371 L66,371 L66,382 L41,382 L41,371" />
+    </clipPath>
+    <clipPath id="clipPath23">
+      <path vector-effect="none" fill-rule="evenodd" d="M67,371 L76,371 L76,382 L67,382 L67,371" />
+    </clipPath>
+    <clipPath id="clipPath24">
+      <path vector-effect="none" fill-rule="evenodd" d="M81,371 L106,371 L106,382 L81,382 L81,371" />
+    </clipPath>
+    <clipPath id="clipPath25">
+      <path vector-effect="none" fill-rule="evenodd" d="M107,371 L116,371 L116,382 L107,382 L107,371" />
+    </clipPath>
+    <clipPath id="clipPath26">
+      <path vector-effect="none" fill-rule="evenodd" d="M121,371 L146,371 L146,382 L121,382 L121,371" />
+    </clipPath>
+    <clipPath id="clipPath27">
+      <path vector-effect="none" fill-rule="evenodd" d="M147,371 L156,371 L156,382 L147,382 L147,371" />
+    </clipPath>
+    <clipPath id="clipPath28">
+      <path vector-effect="none" fill-rule="evenodd" d="M161,371 L186,371 L186,382 L161,382 L161,371" />
+    </clipPath>
+    <clipPath id="clipPath29">
+      <path vector-effect="none" fill-rule="evenodd" d="M187,371 L196,371 L196,382 L187,382 L187,371" />
+    </clipPath>
+    <clipPath id="clipPath30">
+      <path vector-effect="none" fill-rule="evenodd" d="M201,371 L226,371 L226,382 L201,382 L201,371" />
+    </clipPath>
+    <clipPath id="clipPath31">
+      <path vector-effect="none" fill-rule="evenodd" d="M227,371 L236,371 L236,382 L227,382 L227,371" />
+    </clipPath>
+    <clipPath id="clipPath32">
+      <path vector-effect="none" fill-rule="evenodd" d="M241,371 L266,371 L266,382 L241,382 L241,371" />
+    </clipPath>
+    <clipPath id="clipPath33">
+      <path vector-effect="none" fill-rule="evenodd" d="M267,371 L276,371 L276,382 L267,382 L267,371" />
+    </clipPath>
+    <clipPath id="clipPath34">
+      <path vector-effect="none" fill-rule="evenodd" d="M67,406 L76,406 L76,417 L67,417 L67,406" />
+    </clipPath>
+    <clipPath id="clipPath35">
+      <path vector-effect="none" fill-rule="evenodd" d="M81,407.571 L88.5,407.571 L88.5,415.429 L81,415.429 L81,407.571" />
+    </clipPath>
+    <clipPath id="clipPath36">
+      <path vector-effect="none" fill-rule="evenodd" d="M88.6429,407.214 L93.6429,407.214 L93.6429,411.5 L88.6429,411.5 L88.6429,407.214" />
+    </clipPath>
+    <clipPath id="clipPath38">
+      <path vector-effect="none" fill-rule="evenodd" d="M88.6429,411.5 L93.6429,411.5 L93.6429,415.786 L88.6429,415.786 L88.6429,411.5" />
+    </clipPath>
+    <clipPath id="clipPath40">
+      <path vector-effect="none" fill-rule="evenodd" d="M100.571,407.214 L105.571,407.214 L105.571,411.5 L100.571,411.5 L100.571,407.214" />
+    </clipPath>
+    <clipPath id="clipPath42">
+      <path vector-effect="none" fill-rule="evenodd" d="M100.571,411.5 L105.571,411.5 L105.571,415.786 L100.571,415.786 L100.571,411.5" />
+    </clipPath>
+    <clipPath id="clipPath44">
+      <path vector-effect="none" fill-rule="evenodd" d="M107,406 L116,406 L116,417 L107,417 L107,406" />
+    </clipPath>
+    <clipPath id="clipPath45">
+      <path vector-effect="none" fill-rule="evenodd" d="M121,406 L146,406 L146,417 L121,417 L121,406" />
+    </clipPath>
+    <clipPath id="clipPath46">
+      <path vector-effect="none" fill-rule="evenodd" d="M147,406 L156,406 L156,417 L147,417 L147,406" />
+    </clipPath>
+    <clipPath id="clipPath47">
+      <path vector-effect="none" fill-rule="evenodd" d="M161,406 L186,406 L186,417 L161,417 L161,406" />
+    </clipPath>
+    <clipPath id="clipPath48">
+      <path vector-effect="none" fill-rule="evenodd" d="M187,406 L196,406 L196,417 L187,417 L187,406" />
+    </clipPath>
+    <clipPath id="clipPath49">
+      <path vector-effect="none" fill-rule="evenodd" d="M201,406 L226,406 L226,417 L201,417 L201,406" />
+    </clipPath>
+    <clipPath id="clipPath50">
+      <path vector-effect="none" fill-rule="evenodd" d="M227,406 L236,406 L236,417 L227,417 L227,406" />
+    </clipPath>
+    <clipPath id="clipPath51">
+      <path vector-effect="none" fill-rule="evenodd" d="M241,406 L266,406 L266,417 L241,417 L241,406" />
+    </clipPath>
+    <clipPath id="clipPath52">
+      <path vector-effect="none" fill-rule="evenodd" d="M267,406 L276,406 L276,417 L267,417 L267,406" />
+    </clipPath>
+    <clipPath id="clipPath53">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,444 L75,444 L75,455 L41,455 L41,444" />
+    </clipPath>
+    <clipPath id="clipPath54">
+      <path vector-effect="none" fill-rule="evenodd" d="M76,444 L85,444 L85,455 L76,455 L76,444" />
+    </clipPath>
+    <clipPath id="clipPath55">
+      <path vector-effect="none" fill-rule="evenodd" d="M90,444 L124,444 L124,455 L90,455 L90,444" />
+    </clipPath>
+    <clipPath id="clipPath56">
+      <path vector-effect="none" fill-rule="evenodd" d="M125,444 L134,444 L134,455 L125,455 L125,444" />
+    </clipPath>
+    <clipPath id="clipPath57">
+      <path vector-effect="none" fill-rule="evenodd" d="M139,444 L173,444 L173,455 L139,455 L139,444" />
+    </clipPath>
+    <clipPath id="clipPath58">
+      <path vector-effect="none" fill-rule="evenodd" d="M174,444 L183,444 L183,455 L174,455 L174,444" />
+    </clipPath>
+    <clipPath id="clipPath59">
+      <path vector-effect="none" fill-rule="evenodd" d="M188,444 L232,444 L232,455 L188,455 L188,444" />
+    </clipPath>
+    <clipPath id="clipPath60">
+      <path vector-effect="none" fill-rule="evenodd" d="M237,444 L281,444 L281,455 L237,455 L237,444" />
+    </clipPath>
+    <clipPath id="clipPath61">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,486 L75,486 L75,497 L41,497 L41,486" />
+    </clipPath>
+    <clipPath id="clipPath62">
+      <path vector-effect="none" fill-rule="evenodd" d="M76,486 L85,486 L85,497 L76,497 L76,486" />
+    </clipPath>
+    <clipPath id="clipPath63">
+      <path vector-effect="none" fill-rule="evenodd" d="M90,486 L134,486 L134,497 L90,497 L90,486" />
+    </clipPath>
+    <clipPath id="clipPath64">
+      <path vector-effect="none" fill-rule="evenodd" d="M139,486 L183,486 L183,497 L139,497 L139,486" />
+    </clipPath>
+    <clipPath id="clipPath65">
+      <path vector-effect="none" fill-rule="evenodd" d="M188,486 L222,486 L222,497 L188,497 L188,486" />
+    </clipPath>
+    <clipPath id="clipPath66">
+      <path vector-effect="none" fill-rule="evenodd" d="M223,486 L232,486 L232,497 L223,497 L223,486" />
+    </clipPath>
+    <clipPath id="clipPath67">
+      <path vector-effect="none" fill-rule="evenodd" d="M237,486 L271,486 L271,497 L237,497 L237,486" />
+    </clipPath>
+    <clipPath id="clipPath68">
+      <path vector-effect="none" fill-rule="evenodd" d="M272,486 L281,486 L281,497 L272,497 L272,486" />
+    </clipPath>
+    <clipPath id="clipPath69">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,528 L75,528 L75,539 L41,539 L41,528" />
+    </clipPath>
+    <clipPath id="clipPath70">
+      <path vector-effect="none" fill-rule="evenodd" d="M76,528 L85,528 L85,539 L76,539 L76,528" />
+    </clipPath>
+    <clipPath id="clipPath71">
+      <path vector-effect="none" fill-rule="evenodd" d="M90,528 L124,528 L124,539 L90,539 L90,528" />
+    </clipPath>
+    <clipPath id="clipPath72">
+      <path vector-effect="none" fill-rule="evenodd" d="M125,528 L134,528 L134,539 L125,539 L125,528" />
+    </clipPath>
+    <clipPath id="clipPath73">
+      <path vector-effect="none" fill-rule="evenodd" d="M139,528 L183,528 L183,539 L139,539 L139,528" />
+    </clipPath>
+    <clipPath id="clipPath74">
+      <path vector-effect="none" fill-rule="evenodd" d="M188,528 L222,528 L222,539 L188,539 L188,528" />
+    </clipPath>
+    <clipPath id="clipPath75">
+      <path vector-effect="none" fill-rule="evenodd" d="M223,528 L232,528 L232,539 L223,539 L223,528" />
+    </clipPath>
+    <clipPath id="clipPath76">
+      <path vector-effect="none" fill-rule="evenodd" d="M237,528 L271,528 L271,539 L237,539 L237,528" />
+    </clipPath>
+    <clipPath id="clipPath77">
+      <path vector-effect="none" fill-rule="evenodd" d="M272,528 L281,528 L281,539 L272,539 L272,528" />
+    </clipPath>
+    <clipPath id="clipPath78">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,570 L75,570 L75,581 L41,581 L41,570" />
+    </clipPath>
+    <clipPath id="clipPath79">
+      <path vector-effect="none" fill-rule="evenodd" d="M76,570 L85,570 L85,581 L76,581 L76,570" />
+    </clipPath>
+    <clipPath id="clipPath80">
+      <path vector-effect="none" fill-rule="evenodd" d="M90,570 L113,570 L113,581 L90,581 L90,570" />
+    </clipPath>
+    <clipPath id="clipPath81">
+      <path vector-effect="none" fill-rule="evenodd" d="M114,570 L134,570 L134,581 L114,581 L114,570" />
+    </clipPath>
+    <clipPath id="clipPath82">
+      <path vector-effect="none" fill-rule="evenodd" d="M139,570 L173,570 L173,581 L139,581 L139,570" />
+    </clipPath>
+    <clipPath id="clipPath83">
+      <path vector-effect="none" fill-rule="evenodd" d="M174,570 L183,570 L183,581 L174,581 L174,570" />
+    </clipPath>
+    <clipPath id="clipPath84">
+      <path vector-effect="none" fill-rule="evenodd" d="M188,570 L232,570 L232,581 L188,581 L188,570" />
+    </clipPath>
+    <clipPath id="clipPath85">
+      <path vector-effect="none" fill-rule="evenodd" d="M237,570 L281,570 L281,581 L237,581 L237,570" />
+    </clipPath>
+  </defs>
+  <g fill="none" stroke="black" stroke-width="1" fill-rule="evenodd" stroke-linecap="square" stroke-linejoin="bevel">
+    <g fill="url(#gradient1)" stroke="#171428" stroke-opacity="1" stroke-width="0.85" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M28,4 C77,0 249,0 298,4 C318,5 324,17 325,37 C327,88 326,154 320,209 C317,246 314,285 313,331 C310,415 311,526 307,607 C306,631 299,642 278,648 C219,658 107,658 48,648 C27,642 20,631 19,607 C15,526 16,415 13,331 C12,285 9,246 6,209 C0,154 -1,88 1,37 C2,17 8,5 28,4 " />
+    </g>
+    <g fill="url(#gradient2)" stroke="#27243c" stroke-opacity="1" stroke-width="0.85" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M26,246 C117.333,250.667 208.667,250.667 300,246 C303,324 299,482 296,599 C295,617 288,624 266,628 C217,638 109,638 60,628 C38,624 31,617 30,599 C27,482 23,324 26,246 " />
+    </g>
+    <g fill="url(#gradient2)" stroke="#494371" stroke-opacity="1" stroke-width="0.75" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M41,620 C95,638 231,638 285,620 " />
+    </g>
+    <g fill="url(#gradient4)" stroke="#9d9d9f" stroke-opacity="1" stroke-width="0.85" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M28,5 C80,1 246,1 298,5 C317,7 321,17 323,35 C325,83 324,160 317,216 C315,230 308,234 304,241 C303.333,245.667 301.333,248.667 298,250 C208,254 118,254 28,250 C24.6667,248.667 22.6667,245.667 22,241 C18,234 11,230 9,216 C2,160 1,83 3,35 C5,17 9,7 28,5 " />
+    </g>
+    <g fill="url(#gradient5)" stroke="#909091" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M19,55 C19,51.134 22.134,48 26,48 L300,48 C303.866,48 307,51.134 307,55 L307,217 C307,220.866 303.866,224 300,224 L26,224 C22.134,224 19,220.866 19,217 L19,55" />
+    </g>
+    <g fill="#161524" fill-opacity="1" stroke="#131321" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel">
+      <path vector-effect="none" fill-rule="evenodd" d="M29,65 C29,63.8954 29.8954,63 31,63 L295,63 C296.105,63 297,63.8954 297,65 L297,214 C297,215.105 296.105,216 295,216 L31,216 C29.8954,216 29,215.105 29,214 L29,65" />
+    </g>
+    <g fill="#161524" fill-opacity="1" stroke="#36355b" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
+      <polyline fill="none" vector-effect="none" points="30,217 296,217 " />
+    </g>
+    <g clip-path="url(#clipPath1)" />
+    <g clip-path="url(#clipPath1)">
+      <g fill="#161524" fill-opacity="1" stroke="#272a2f" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,156,20)" font-family="Tinos" font-size="14" font-weight="600" font-style="italic">
+        <text fill="#272a2f" fill-opacity="1" stroke="none" xml:space="preserve" x="67.3125" y="14.2188" font-family="Tinos" font-size="14" font-weight="600" font-style="italic">GRAPH 85</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath2)" />
+    <g clip-path="url(#clipPath2)">
+      <g fill="#161524" fill-opacity="1" stroke="#272a2f" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,163,236)" font-family="Arimo" font-size="11" font-weight="600" font-style="normal">
+        <text fill="#272a2f" fill-opacity="1" stroke="none" xml:space="preserve" x="-49.5625" y="3.8125" font-family="Arimo" font-size="11" font-weight="600" font-style="normal">GRAPHIQUE </text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath2)">
+      <g fill="#161524" fill-opacity="1" stroke="#272a2f" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,163,236)" font-family="Arimo" font-size="14" font-weight="600" font-style="italic">
+        <text fill="#272a2f" fill-opacity="1" stroke="none" xml:space="preserve" x="20.0156" y="4.85156" font-family="Arimo" font-size="14" font-weight="600" font-style="italic">USB</text>
+      </g>
+    </g>
+    <g fill="#221f35" fill-opacity="1" stroke="none">
+      <ellipse cx="249" cy="340.5" rx="43" ry="35.5" />
+    </g>
+    <g fill="url(#gradient6)" stroke="#6d6e73" stroke-opacity="1" stroke-width="0.85" stroke-linecap="square" stroke-linejoin="bevel">
+      <ellipse cx="249" cy="339.5" rx="41" ry="33.5" />
+    </g>
+    <g fill="url(#gradient7)" stroke="#9fa1a9" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel">
+      <ellipse cx="249" cy="339.5" rx="38" ry="30.5" />
+    </g>
+    <g clip-path="url(#clipPath3)" />
+    <g clip-path="url(#clipPath3)">
+      <g fill="url(#gradient7)" stroke="#808187" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,226,333.5)" font-family="Arimo" font-size="9" font-weight="400" font-style="normal">
+        <text fill="#808187" fill-opacity="1" stroke="none" xml:space="preserve" x="7.59375" y="9.10938" font-family="Arimo" font-size="9" font-weight="400" font-style="normal">REPLAY</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath4)" />
+    <g clip-path="url(#clipPath4)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,42,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="7.26563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Trace</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath5)" />
+    <g clip-path="url(#clipPath5)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,82,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="6.78125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Zoom</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath6)" />
+    <g clip-path="url(#clipPath6)" />
+    <g clip-path="url(#clipPath7)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.81,0,0,1,122,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0.171875" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">V-Window</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath7)" />
+    <g clip-path="url(#clipPath8)" />
+    <g clip-path="url(#clipPath8)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,162,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="4.28125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Sketch</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath9)" />
+    <g clip-path="url(#clipPath9)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,202,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="4.53125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">G-Solv</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath10)" />
+    <g clip-path="url(#clipPath10)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,242,260)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="8.26563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">G↔T</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath11)" />
+    <g clip-path="url(#clipPath11)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,121,299)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="5.53125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">PRGM</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath12)" />
+    <g clip-path="url(#clipPath12)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,161,299)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="2.78125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">SET UP</text>
+      </g>
+    </g>
+    <g fill="none" stroke="#e7c06c" stroke-opacity="1" stroke-width="0.65" stroke-linecap="square" stroke-linejoin="bevel">
+      <rect x="41.5" y="336.25" width="7.505" height="8.5" />
+    </g>
+    <g clip-path="url(#clipPath13)" />
+    <g clip-path="url(#clipPath13)" />
+    <g clip-path="url(#clipPath14)">
+      <g fill="none" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,41.5,336.25)" font-family="Arimo" font-size="8" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0.859375" y="7.03125" font-family="Arimo" font-size="8" font-weight="600" font-style="normal">A</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath14)" />
+    <g clip-path="url(#clipPath15)" />
+    <g clip-path="url(#clipPath15)" />
+    <g clip-path="url(#clipPath16)">
+      <g fill="none" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,48.79,335.75)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="7.875" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">-LOCK</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath16)" />
+    <g clip-path="url(#clipPath17)" />
+    <g clip-path="url(#clipPath17)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,81,335)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">√</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath18)" />
+    <g clip-path="url(#clipPath18)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,107,335)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="5.5" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">r</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath19)" />
+    <g clip-path="url(#clipPath19)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,121,335)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">ˣ√</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath20)" />
+    <g clip-path="url(#clipPath20)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,147,335)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="4.14063" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">θ</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath21)" />
+    <g clip-path="url(#clipPath21)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,161,335)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="8.28125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">QUIT</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath22)" />
+    <g clip-path="url(#clipPath22)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,41,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">∠</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath23)" />
+    <g clip-path="url(#clipPath23)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,67,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">A</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath24)" />
+    <g clip-path="url(#clipPath24)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,81,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">10ˣ</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath25)" />
+    <g clip-path="url(#clipPath25)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,107,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">B</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath26)" />
+    <g clip-path="url(#clipPath26)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,121,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">eˣ</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath27)" />
+    <g clip-path="url(#clipPath27)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,147,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">C</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath28)" />
+    <g clip-path="url(#clipPath28)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,161,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Asn</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath29)" />
+    <g clip-path="url(#clipPath29)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,187,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">D</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath30)" />
+    <g clip-path="url(#clipPath30)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,201,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Acs</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath31)" />
+    <g clip-path="url(#clipPath31)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,227,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">E</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath32)" />
+    <g clip-path="url(#clipPath32)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,241,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Atn</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath33)" />
+    <g clip-path="url(#clipPath33)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,267,371)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">F</text>
+      </g>
+    </g>
+    <g fill="none" stroke="#e7c06c" stroke-opacity="1" stroke-width="0.9" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.916667,0,0,0.916667,53.5,411.5)">
+      <rect x="-0.1" y="-5" width="5.2" height="3.2" />
+      <polyline fill="none" vector-effect="none" points="-1.3,0 6.3,0 " />
+      <rect x="-0.1" y="1.8" width="5.2" height="3.2" />
+    </g>
+    <g fill="#e7c06c" fill-opacity="1" stroke="none" transform="matrix(0.916667,0,0,0.916667,53.5,411.5)">
+      <rect x="-6.2" y="-1.9" width="3.8" height="3.8" />
+    </g>
+    <g clip-path="url(#clipPath34)" />
+    <g clip-path="url(#clipPath34)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,67,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">G</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath35)" />
+    <g clip-path="url(#clipPath35)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.657143,0,0,0.714286,81,407.571)" font-family="Arimo" font-size="8" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="1.14063" y="8.26563" font-family="Arimo" font-size="8" font-weight="600" font-style="normal">a+</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath36)" />
+    <g clip-path="url(#clipPath36)" />
+    <g clip-path="url(#clipPath36)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,88.6429,407.214)" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="1.67188" y="5.09375" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">b</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath36)" />
+    <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,94.9286,411.5)">
+      <polyline fill="none" vector-effect="none" points="-8.7,0 -1.9,0 " />
+    </g>
+    <g clip-path="url(#clipPath38)" />
+    <g clip-path="url(#clipPath38)" />
+    <g clip-path="url(#clipPath38)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,88.6429,411.5)" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="1.82813" y="5.09375" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">c</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath38)" />
+    <g clip-path="url(#clipPath40)" />
+    <g clip-path="url(#clipPath40)" />
+    <g clip-path="url(#clipPath40)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,100.571,407.214)" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="1.67188" y="5.09375" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">d</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath40)" />
+    <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,94.9286,411.5)">
+      <polyline fill="none" vector-effect="none" points="8,0 14.8,0 " />
+    </g>
+    <g clip-path="url(#clipPath42)" />
+    <g clip-path="url(#clipPath42)" />
+    <g clip-path="url(#clipPath42)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.714286,0,0,0.714286,100.571,411.5)" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="1.82813" y="5.09375" font-family="Arimo" font-size="6" font-weight="600" font-style="normal">c</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath42)" />
+    <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" transform="matrix(0.714286,0,0,0.714286,94.9286,411.5)">
+      <polyline fill="none" vector-effect="none" points="-0.6,0 6.7,0 " />
+      <polyline fill="none" vector-effect="none" points="-0.6,0 1.3,-1.7 " />
+      <polyline fill="none" vector-effect="none" points="6.7,0 4.8,-1.7 " />
+      <polyline fill="none" vector-effect="none" points="-0.6,0 1.3,1.7 " />
+      <polyline fill="none" vector-effect="none" points="6.7,0 4.8,1.7 " />
+    </g>
+    <g clip-path="url(#clipPath44)" />
+    <g clip-path="url(#clipPath44)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,107,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">H</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath45)" />
+    <g clip-path="url(#clipPath45)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,121,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">³√</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath46)" />
+    <g clip-path="url(#clipPath46)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,147,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="6.5" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">I</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath47)" />
+    <g clip-path="url(#clipPath47)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,161,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">x⁻¹</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath48)" />
+    <g clip-path="url(#clipPath48)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,187,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="4" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">J</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath49)" />
+    <g clip-path="url(#clipPath49)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,201,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">↶</text>
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="7.53125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">□</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath50)" />
+    <g clip-path="url(#clipPath50)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,227,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">K</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath51)" />
+    <g clip-path="url(#clipPath51)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,241,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">↷</text>
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="7.53125" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">□</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath52)" />
+    <g clip-path="url(#clipPath52)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,267,406)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">L</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath53)" />
+    <g clip-path="url(#clipPath53)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.78,0,0,1,41,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">CAPTURE</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath54)" />
+    <g clip-path="url(#clipPath54)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,76,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="1.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">M</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath55)" />
+    <g clip-path="url(#clipPath55)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,90,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">CLIP</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath56)" />
+    <g clip-path="url(#clipPath56)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,125,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">N</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath57)" />
+    <g clip-path="url(#clipPath57)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,139,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">PASTE</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath58)" />
+    <g clip-path="url(#clipPath58)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,174,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">O</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath59)" />
+    <g clip-path="url(#clipPath59)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,188,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="16.4063" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">INS</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath60)" />
+    <g clip-path="url(#clipPath60)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,237,444)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="14.9219" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">OFF</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath61)" />
+    <g clip-path="url(#clipPath61)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.78,0,0,1,41,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">CATALOG</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath62)" />
+    <g clip-path="url(#clipPath62)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,76,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">P</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath63)" />
+    <g clip-path="url(#clipPath63)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,90,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="37" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Q</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath64)" />
+    <g clip-path="url(#clipPath64)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,139,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="37.5156" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">R</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath65)" />
+    <g clip-path="url(#clipPath65)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,188,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">{</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath66)" />
+    <g clip-path="url(#clipPath66)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,223,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">S</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath67)" />
+    <g clip-path="url(#clipPath67)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,237,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">}</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath68)" />
+    <g clip-path="url(#clipPath68)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,272,486)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">T</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath69)" />
+    <g clip-path="url(#clipPath69)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,41,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">List</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath70)" />
+    <g clip-path="url(#clipPath70)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,76,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="2.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">U</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath71)" />
+    <g clip-path="url(#clipPath71)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,90,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Mat</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath72)" />
+    <g clip-path="url(#clipPath72)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,125,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">V</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath73)" />
+    <g clip-path="url(#clipPath73)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,139,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="35.5156" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">W</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath74)" />
+    <g clip-path="url(#clipPath74)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,188,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">[</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath75)" />
+    <g clip-path="url(#clipPath75)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,223,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">X</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath76)" />
+    <g clip-path="url(#clipPath76)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,237,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">]</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath77)" />
+    <g clip-path="url(#clipPath77)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,272,528)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Y</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath78)" />
+    <g clip-path="url(#clipPath78)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,41,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">i</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath79)" />
+    <g clip-path="url(#clipPath79)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,76,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3.51563" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Z</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath80)" />
+    <g clip-path="url(#clipPath80)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,90,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">=</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath81)" />
+    <g clip-path="url(#clipPath81)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.75,0,0,1,114,570)" font-family="Arimo" font-size="7" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="3.10938" y="7.92188" font-family="Arimo" font-size="7" font-weight="600" font-style="normal">SPACE</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath82)" />
+    <g clip-path="url(#clipPath82)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,139,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="0" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">π</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath83)" />
+    <g clip-path="url(#clipPath83)">
+      <g fill="url(#gradient7)" stroke="#ee8b96" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,174,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#ee8b96" fill-opacity="1" stroke="none" xml:space="preserve" x="4.5" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">”</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath84)" />
+    <g clip-path="url(#clipPath84)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(0.92,0,0,1,188,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="15.4219" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">Ans</text>
+      </g>
+    </g>
+    <g clip-path="url(#clipPath85)" />
+    <g clip-path="url(#clipPath85)">
+      <g fill="url(#gradient7)" stroke="#e7c06c" stroke-opacity="1" stroke-width="1" stroke-linecap="square" stroke-linejoin="bevel" transform="matrix(1,0,0,1,237,570)" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">
+        <text fill="#e7c06c" fill-opacity="1" stroke="none" xml:space="preserve" x="18.2344" y="8.60938" font-family="Arimo" font-size="9" font-weight="600" font-style="normal">↵</text>
+      </g>
+    </g>
+  </g>
+</svg>

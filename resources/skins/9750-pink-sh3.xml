@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<skin version="5" renderer="layered" name="fx-9750GII 'SH3' (Pink)" profile="gii-sh4a-experimental" model="fx-9750GII" generation="SH3" menu-model="fx-9750GII" finish="Pink" housing="compact" display-marking="USB POWER GRAPHIC" bottom-marking="" exam="false" exam-top="false" width="320" height="662" keypad-top="235">
+<skin version="5" renderer="svg" name="fx-9750GII 'SH3' (Pink)" profile="gii-sh4a-experimental" model="fx-9750GII" generation="SH3" menu-model="fx-9750GII" finish="Pink" housing="compact" display-marking="USB POWER GRAPHIC" bottom-marking="" exam="false" exam-top="false" width="320" height="662" keypad-top="235">
     <lcd x="44" y="65" w="232" h="132" on="#161e16" off="#d3dcc4" frame="#771c4a"/>
     <replay x="206" y="299" w="82" h="70"/>
     <colors shell="#d23b87" edge="#6a1138" panel="#ad286b" panel-ink="#f8f6f3" replay="#d2cbd1" shift-ink="#f6d57d" alpha-ink="#6f1b4c" lower-shift-ink="#f6d57d" lower-alpha-ink="#6f1b4c" side-rail="#94184f" hood="#d23b87" case-ink="#f8f6f3"/>

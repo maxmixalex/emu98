@@ -1,7 +1,5 @@
 """Exercise the real Qt skin loader with valid and adversarial ZIP packages."""
 
-import copy
-import json
 import struct
 import subprocess
 import sys
@@ -11,7 +9,6 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Any
 
 
 def png(width: int, height: int) -> bytes:
@@ -115,24 +112,29 @@ def test_vector(executable: str, folder: Path) -> None:
     assert len(packages) == 35
     for package in packages:
         with zipfile.ZipFile(package) as archive:
-            assert set(archive.namelist()) == {"skin.xml", "artwork.json"}
+            assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
             assert archive.testzip() is None
             xml = ET.fromstring(archive.read("skin.xml"))
-            assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "layered"
+            assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
             assert len(list(xml.iter("key"))) == 50
-            art = json.loads(archive.read("artwork.json"))
-            assert art["format"] == "e98artwork" and art["version"] == 1
+            svg = ET.fromstring(archive.read("faceplate.svg"))
+            assert svg.tag == "{http://www.w3.org/2000/svg}svg"
+            assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
     with zipfile.ZipFile(folder / "9860-slim.e98skin") as archive:
         original = archive.read("skin.xml")
-        artwork = json.loads(archive.read("artwork.json"))
+        artwork = archive.read("faceplate.svg")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "custom.e98skin"
 
-        def validate(xml: ET.Element, valid: bool, art: dict[str, Any] | None = artwork) -> None:
+        def validate(
+            xml: ET.Element, valid: bool, art: bytes | None = artwork, css: bytes | None = None
+        ) -> None:
             with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
                 archive.writestr("skin.xml", ET.tostring(xml, encoding="utf-8"))
                 if art is not None:
-                    archive.writestr("artwork.json", json.dumps(art, ensure_ascii=False))
+                    archive.writestr("faceplate.svg", art)
+                if css is not None:
+                    archive.writestr("style.css", css)
             result = subprocess.run(
                 [executable, "--validate-skin", str(path)], capture_output=True, timeout=10
             )
@@ -154,66 +156,83 @@ def test_vector(executable: str, folder: Path) -> None:
         keys[1].set("id", keys[0].attrib["id"])
         validate(xml, False)
         xml = ET.fromstring(original)
-        # The original v5 template-only format remains loadable.
         xml.set("renderer", "vector")
         validate(xml, True, None)
-        xml.set("renderer", "layered")
+        xml.set("renderer", "svg")
         validate(xml, False, None)
-        # Completely independent housing and labels, without a built-in primitive.
         xml.set("housing", "custom")
         xml.set("width", "420")
         for key in xml.iter("key"):
             key.set("paint", "artwork")
-        custom: dict[str, Any] = {
-            "format": "e98artwork",
-            "version": 1,
-            "commands": [
-                {"op": "fill", "rect": [0, 0, 420, 504], "value": "#BBAACC"},
-                {"op": "pen", "value": None},
-                {"op": "brush", "value": "#253044"},
-                {"op": "path", "d": [["M", 66, 278], ["L", 106, 278], ["L", 86, 298], ["Z"]]},
-                {
-                    "op": "runs",
-                    "rect": [66, 278, 40, 20],
-                    "color": "#FFFFFF",
-                    "pixels": 10,
-                    "runs": [{"text": "F", "scale": 1}, {"text": "1", "scale": 0.6, "top": True}],
-                },
-            ],
-        }
+        prefix = b'<svg xmlns="http://www.w3.org/2000/svg" width="420" height="504" viewBox="0 0 420 504">'
+        custom = (
+            prefix
+            + b'<rect width="420" height="504" fill="#BBAACC"/>'
+            + b'<path fill="#253044" d="M 66 278 L 106 278 L 86 298 Z"/>'
+            + b'<text x="76" y="287" font-size="10">F1</text></svg>'
+        )
         first = next(xml.iter("key"))
         first.set("cap-path", "M 66 278 L 106 278 L 86 298 Z")
         validate(xml, True, custom)
         first.set("paint", "standard")
         validate(xml, False, custom)
         first.set("paint", "artwork")
-        for invalid_command in (
-            {"op": "exec", "command": "ignored"},
-            {"op": "restore"},
-            {"op": "save"},
-            {"op": "transform", "matrix": [0, 0, 0, 0, 0, 0]},
-            {"op": "path", "d": [["M", 0, 0], ["C", 1, 2]]},
-            {"op": "fill", "rect": [0, 0, 99999, 1], "value": "#112233"},
-            {
-                "op": "text",
-                "rect": [0, 0, 10, 10],
-                "text": "bad",
-                "pixels": 1000,
-                "color": "#112233",
-            },
-            {
-                "op": "brush",
-                "value": {
-                    "type": "linear",
-                    "points": [0, 0, 10, 10],
-                    "stops": [[1, "#000000"], [0, "#FFFFFF"]],
-                },
-            },
-            {"op": "lamp", "rect": [0, 0, 15, 4], "edge": "#111111"},
+        palette = b":root { --shell: #BBAACC; --key-ink: #253044; }"
+        styled = (
+            prefix
+            + b'<rect width="420" height="504" style="fill:var(--shell);stroke:var(--key-ink);stroke-width:1"/></svg>'
+        )
+        colors = xml.find("colors")
+        assert colors is not None
+        colors.set("shell", "var(--shell)")
+        validate(xml, True, styled, palette)
+        validate(xml, False, styled)
+        validate(xml, False, styled, b":root { --shell: url(file:///secret); }")
+        validate(xml, False, styled, b":root { --shell:#BBAACC; --shell:#FFFFFF; }")
+        colors.set("shell", "#BBAACC")
+        # Standard inline SVG presentation CSS is allowed, without remote URLs.
+        validate(
+            xml,
+            True,
+            prefix + b'<rect width="420" height="504" style="fill:#BBAACC;stroke:none"/></svg>',
+        )
+        # Reject active content, external references, malformed dimensions,
+        # recursive paint definitions and excessive geometry before Qt sees it.
+        for invalid in (
+            b"<script>alert(1)</script>",
+            b'<image href="file:///private.png" width="40" height="40"/>',
+            b'<use href="#recurse" id="recurse"/>',
+            b'<rect width="10" height="10" fill="url(https://example.com/a)"/>',
+            b'<rect width="10" height="10" fill="url(#missing)"/>',
+            b'<rect width="10" height="10" onclick="hello()"/>',
+            b'<rect width="10" height="10" style="fill:url(file:///secret)"/>',
+            b'<rect width="10" height="10" style="filter:url(#bad)"/>',
+            b'<rect width="1e300" height="10"/>',
+            b'<path d="M 1 1 L 999999999 0"/>',
+            b'<clipPath id="loop"><path clip-path="url(#loop)" d="M 0 0 L 1 1 Z"/></clipPath>',
+            b'<g id="duplicate"/><g id="duplicate"/>',
+            b"<g>" * 49 + b"</g>" * 49,
         ):
-            malformed = copy.deepcopy(custom)
-            malformed["commands"].append(invalid_command)
-            validate(xml, False, malformed)
+            validate(xml, False, prefix + invalid + b"</svg>")
+        validate(xml, False, custom.replace(b'width="420"', b'width="99999"', 1))
+        validate(xml, False, b'<!DOCTYPE svg [<!ENTITY x "x">]>' + custom)
+        validate(xml, False, b'<?xml-stylesheet href="https://example.com/remote.css"?>' + custom)
+        # A valid local gradient and clip path remain usable by third-party authors.
+        validate(
+            xml,
+            True,
+            prefix
+            + b'<defs><linearGradient id="a"><stop offset="0" stop-color="#112233"/><stop offset="1" stop-color="#AABBCC"/></linearGradient><clipPath id="c"><rect width="420" height="504"/></clipPath></defs><rect width="420" height="504" clip-path="url(#c)" fill="url(#a)"/></svg>',
+        )
+        # Exam-lamp metadata is required only for exam skins and stays on canvas.
+        with zipfile.ZipFile(folder / "graph35e.e98skin") as archive:
+            exam = ET.fromstring(archive.read("skin.xml"))
+            exam_svg = archive.read("faceplate.svg")
+        validate(exam, True, exam_svg)
+        lamp = exam.find("exam-led")
+        assert lamp is not None
+        lamp.set("x", "999")
+        validate(exam, False, exam_svg)
 
 
 if __name__ == "__main__":

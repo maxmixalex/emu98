@@ -55,9 +55,8 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
 void remember_acquired_rom_family(std::string_view digest, std::string_view family);
 std::string acquired_rom_family(std::string_view digest);
 QString skin_match_reason(SkinMatchEvidence evidence);
-struct SkinArtwork;
 struct SkinDefinition {
-    std::shared_ptr<const SkinArtwork> artwork;
+    QByteArray svg; // Validated static faceplate, in logical canvas coordinates.
     QString name, profile;
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
@@ -72,6 +71,8 @@ struct SkinDefinition {
     QString bottom_marking;
     bool exam = false;
     bool exam_top = false;
+    QRect exam_led_bounds;
+    QColor exam_led_edge;
     QPainterPath face_outline{}; // Optional compact fascia outline.
     QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");

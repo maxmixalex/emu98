@@ -3,12 +3,14 @@
 
 #include <QWidget>
 
+#include <memory>
 #include <utility>
 #include <vector>
 
 class QPushButton;
 class QPaintEvent;
 class QResizeEvent;
+class QSvgRenderer;
 
 namespace emu98::desktop {
 // This widget owns the original vector housing and real, accessible Qt buttons.
@@ -28,6 +30,7 @@ class Faceplate final : public QWidget {
 
   private:
     SkinDefinition skin_;
+    std::unique_ptr<QSvgRenderer> svg_;
     QWidget* lcd_ = nullptr;
     bool keypad_only_ = false;
     unsigned exam_led_level_ = 0;

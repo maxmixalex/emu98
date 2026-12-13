@@ -1,5 +1,5 @@
 #include "faceplate.hpp"
-#include "skin_artwork.hpp"
+#include <QSvgRenderer>
 
 #include <QFontMetrics>
 #include <QFontDatabase>
@@ -18,6 +18,13 @@
 
 namespace emu98::desktop {
 namespace {
+struct PrintRun {
+    QString text;
+    qreal relative_size;
+    bool bold = false;
+    bool italic = false;
+    bool top = false;
+};
 // Restrict font choices to the printed faceplate, not the host UI or guest LCD.
 // These are installed-font preferences; no proprietary font data is bundled.
 QFont printed_font(bool serif, bool bold, bool italic) {
@@ -996,74 +1003,11 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
     draw_sun(p, QRectF(140, 457, 13, 13), QColor(114, 206, 199));
 }
 
-void paint_artwork(QPainter& painter, const SkinArtwork& art, unsigned level) {
-    painter.save();
-    for (const auto& cmd : art.commands) {
-        switch (cmd.op) {
-        case ArtworkOp::save:
-            painter.save();
-            break;
-        case ArtworkOp::restore:
-            painter.restore();
-            break;
-        case ArtworkOp::transform:
-            painter.setWorldTransform(cmd.transform, true);
-            break;
-        case ArtworkOp::clip:
-            painter.setClipPath(cmd.path, Qt::IntersectClip);
-            break;
-        case ArtworkOp::pen:
-            painter.setPen(cmd.pen);
-            break;
-        case ArtworkOp::brush:
-            painter.setBrush(cmd.brush);
-            break;
-        case ArtworkOp::path:
-            painter.drawPath(cmd.path);
-            break;
-        case ArtworkOp::rect:
-            painter.drawRect(cmd.rect);
-            break;
-        case ArtworkOp::rounded_rect:
-            painter.drawRoundedRect(cmd.rect, cmd.radius_x, cmd.radius_y);
-            break;
-        case ArtworkOp::ellipse:
-            painter.drawEllipse(cmd.rect);
-            break;
-        case ArtworkOp::line:
-            painter.drawLine(cmd.rect.topLeft(), cmd.rect.bottomRight());
-            break;
-        case ArtworkOp::fill:
-            painter.fillRect(cmd.rect, cmd.brush);
-            break;
-        case ArtworkOp::text:
-            text_at(painter, cmd.rect, cmd.text, cmd.ink, cmd.pixels, cmd.alignment, cmd.bold,
-                    cmd.italic, cmd.serif);
-            break;
-        case ArtworkOp::runs:
-            print_runs(painter, cmd.rect, cmd.ink, cmd.pixels, cmd.runs);
-            break;
-        case ArtworkOp::lamp: {
-            if (level) {
-                const QColor halo(255, 40, 28, 55 + int(level) * 35);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(halo);
-                painter.drawRoundedRect(cmd.rect.adjusted(-2, -1, 2, 1), 3, 3);
-            }
-            painter.setPen(QPen(cmd.ink, 0.5));
-            painter.setBrush(level ? QColor(180 + int(level) * 25, 20 + int(level) * 12, 16)
-                                   : QColor(146, 151, 151));
-            painter.drawRoundedRect(cmd.rect, 1.5, 1.5);
-            break;
-        }
-        }
-    }
-    painter.restore();
-}
-
 } // namespace
 
 Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(parent), skin_(skin) {
+    if (!skin_.svg.isEmpty())
+        svg_ = std::make_unique<QSvgRenderer>(skin_.svg);
     setObjectName(QStringLiteral("calculator-body"));
     setMinimumSize(minimum_face_size());
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1164,8 +1108,20 @@ void Faceplate::paintEvent(QPaintEvent*) {
         painter.drawImage(QPoint(0, 0), skin_.background);
         return;
     }
-    if (skin_.artwork) {
-        paint_artwork(painter, *skin_.artwork, exam_led_level_);
+    if (svg_) {
+        svg_->render(&painter, QRectF(QPointF(0, 0), QSizeF(skin_.canvas)));
+        // The SVG contains the unlit lens. Overlay the guest-driven lamp only
+        // while illuminated; do not encode its state in the static artwork.
+        if (skin_.exam && exam_led_level_ && !keypad_only_) {
+            const QRectF lens(skin_.exam_led_bounds);
+            const int level = int(std::min(exam_led_level_, 3u));
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(255, 40, 28, 55 + level * 35));
+            painter.drawRoundedRect(lens.adjusted(-2, -1, 2, 1), 3, 3);
+            painter.setPen(QPen(skin_.exam_led_edge, 0.5));
+            painter.setBrush(QColor(180 + level * 25, 20 + level * 12, 16));
+            painter.drawRoundedRect(lens, 1.5, 1.5);
+        }
         return;
     }
     if (skin_.housing == HousingStyle::compact) {

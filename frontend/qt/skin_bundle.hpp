@@ -2,7 +2,7 @@
 #include "skin.hpp"
 #include "skin_zip.hpp"
 #include "skin_vector.hpp"
-#include "skin_artwork.hpp"
+#include "skin_svg.hpp"
 
 #include <QBuffer>
 #include <QImageReader>
@@ -48,12 +48,56 @@ inline SkinDefinition parse_skin_bundle(const QByteArray& bytes) {
         return QJsonArray{number("x"), number("y"), number("w"), number("h")};
     };
     if (attr("version") == QStringLiteral("5")) {
-        const bool layered = attr("renderer") == QStringLiteral("layered");
-        require(files.size() == (layered ? 2 : 1), "Unexpected vector skin assets");
-        auto skin = parse_vector_skin(xml, layered);
-        if (layered) {
-            skin.artwork = parse_skin_artwork(asset(QStringLiteral("artwork.json"), 512 * 1024));
-            require(skin.artwork->has_lamp == skin.exam, "Artwork exam lamp does not match skin");
+        const bool svg = attr("renderer") == QStringLiteral("svg");
+        const bool styled = svg && files.contains(QStringLiteral("style.css"));
+        require(files.size() == (svg ? 2 : 1) + int(styled), "Unexpected vector skin assets");
+        QMap<QString, QString> palette;
+        if (styled) {
+            const auto css =
+                QString::fromUtf8(asset(QStringLiteral("style.css"), 16 * 1024)).trimmed();
+            const QRegularExpression block(QStringLiteral(R"(\A:root\s*\{([^{}]*)\}\z)"));
+            const auto matched = block.match(css);
+            require(matched.hasMatch(), "Skin CSS must contain one :root palette");
+            const QRegularExpression property(
+                QStringLiteral(R"(\A--([a-z][a-z0-9_-]{0,63}):\s*(#[0-9a-fA-F]{6})\z)"));
+            for (const auto& declaration :
+                 matched.captured(1).split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+                if (declaration.trimmed().isEmpty())
+                    continue;
+                const auto field = property.match(declaration.trimmed());
+                require(field.hasMatch() && !palette.contains(field.captured(1)) &&
+                            palette.size() < 128,
+                        "Invalid or duplicate SVG skin color variable");
+                palette.insert(field.captured(1), field.captured(2));
+            }
+        }
+        const auto resolve_colors = [&](const QByteArray& input) {
+            // Color values cannot introduce XML syntax or reference external
+            // assets. Resolve CSS custom properties before native SVG parsing.
+            if (!input.contains("var("))
+                return input;
+            const auto text = QString::fromUtf8(input);
+            static const QRegularExpression variable(
+                QStringLiteral(R"(var\(--([a-z][a-z0-9_-]{0,63})\))"));
+            QString resolved;
+            qsizetype offset = 0;
+            auto matches = variable.globalMatch(text);
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                const auto name = match.captured(1);
+                require(palette.contains(name), "Undefined SVG skin color variable");
+                resolved += text.mid(offset, match.capturedStart() - offset);
+                resolved += palette.value(name);
+                offset = match.capturedEnd();
+            }
+            resolved += text.mid(offset);
+            require(!resolved.contains(QStringLiteral("var(")), "Invalid SVG skin color variable");
+            return resolved.toUtf8();
+        };
+        auto skin = parse_vector_skin(svg ? resolve_colors(xml) : xml, svg);
+        if (svg) {
+            skin.svg = resolve_colors(asset(QStringLiteral("faceplate.svg"), 1024 * 1024));
+            validate_skin_svg(skin.svg, skin.canvas);
         }
         return skin;
     }

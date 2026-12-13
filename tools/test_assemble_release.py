@@ -47,21 +47,27 @@ class ReleaseAssemblyTest(unittest.TestCase):
             "Qt6Core.dll",
             "Qt6Gui.dll",
             "Qt6Widgets.dll",
+            "Qt6Svg.dll",
             "LICENSE",
             "README.md",
             "pyproject.toml",
             "python/emu98_agent/client.py",
             "qt-licenses/LGPL-3.0-only.txt",
+            "qt-licenses/qtsvg/LGPL-3.0-only.txt",
             "qt-licenses/SOURCE.txt",
             "BUILD.txt",
         ):
             file = self.windows / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(BUILD_INFO if name == "BUILD.txt" else "fixture", encoding="ascii")
-        tar_fixture(
-            self.source / "qtbase-source-6.8.3" / "qtbase-source-6.8.3.tar.gz",
-            {"qtbase/LICENSES/LGPL-3.0-only.txt": b"license", "qtbase/CMakeLists.txt": b"source"},
-        )
+        for module in ("qtbase", "qtsvg"):
+            tar_fixture(
+                self.source / f"{module}-source-6.8.3" / f"{module}-source-6.8.3.tar.gz",
+                {
+                    f"{module}/LICENSES/LGPL-3.0-only.txt": b"license",
+                    f"{module}/CMakeLists.txt": b"source",
+                },
+            )
         for host, arch in (("Linux", "X64"), ("macOS", "ARM64")):
             name = f"{PREFIX}-CLI-{host}-{arch}"
             tar_fixture(
@@ -78,9 +84,9 @@ class ReleaseAssemblyTest(unittest.TestCase):
 
     def test_assembly(self) -> None:
         assemble(self.source, self.output, COMMIT, VERSION)
-        self.assertEqual(len(list(self.output.iterdir())), 6)
+        self.assertEqual(len(list(self.output.iterdir())), 7)
         checksums = (self.output / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
-        self.assertEqual(len(checksums), 5)
+        self.assertEqual(len(checksums), 6)
         for line in checksums:
             digest, name = line.split("  ", 1)
             self.assertEqual(digest, hashlib.sha256((self.output / name).read_bytes()).hexdigest())
