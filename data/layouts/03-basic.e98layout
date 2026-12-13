@@ -18,7 +18,9 @@
             {
               "docks": [
                 "debug-basic-dock",
-                "debug-variables-dock"
+                "debug-variables-dock",
+                "debug-stack-dock",
+                "debug-symbols-dock"
               ],
               "size": 0
             }
@@ -47,7 +49,9 @@
             },
             {
               "docks": [
-                "debug-variables-dock"
+                "debug-variables-dock",
+                "debug-stack-dock",
+                "debug-symbols-dock"
               ],
               "size": 330
             }

@@ -2,6 +2,7 @@
 #include "native_storage.hpp"
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
+#include "storage_usage.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -147,7 +148,8 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     adopt_machine(std::move(next));
 }
 void Session::edit_sd(std::span<const SdEditRequest> requests,
-                      const std::function<bool()>& cancelled) {
+                      const std::function<bool()>& cancelled,
+                      const std::function<void(std::size_t)>& staged) {
     const auto& current = machine();
     if (!current.sd() || !current.sd()->present() || !current.sd()->writable() ||
         current.sd()->busy() || current.serial_attached() ||
@@ -157,7 +159,7 @@ void Session::edit_sd(std::span<const SdEditRequest> requests,
         return;
     auto next = machine().cold_restart();
     prepare_usb(*next);
-    edit_sd_files(*next->sd_, requests, cancelled);
+    edit_sd_files(*next->sd_, requests, cancelled, staged);
     adopt_machine(std::move(next));
 }
 std::vector<u8> Session::save_snapshot() const {
@@ -534,6 +536,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
         check_cancelled();
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
+        result.obsolete_bytes = detail::obsolete_storage_bytes(writer->flash_image(), result);
         adopt_machine(std::move(writer));
         if (edit == StorageEdit::optimize)
             result.reclaimable_bytes = 0;
@@ -560,6 +563,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
+    catalog.obsolete_bytes = detail::obsolete_storage_bytes(writer.copy->flash_image(), catalog);
     adopt_machine(std::move(writer.copy));
     if (edit == StorageEdit::optimize)
         catalog.reclaimable_bytes = 0;
@@ -575,6 +579,7 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
         host.close();
         if (sha256(reader->flash_image()) != booted)
             throw Fault("SH3 catalog unexpectedly modified flash");
+        result.obsolete_bytes = detail::obsolete_storage_bytes(reader->flash_image(), result);
         if (measure_reclaimable) {
             try {
                 Sh3Storage optimizer(*reader);
@@ -595,6 +600,7 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
     auto reader = storage_reader(machine());
     auto host = reader.copy->usb_host();
     StorageCatalog catalog{host.list(), host.free_bytes(), {}};
+    catalog.obsolete_bytes = detail::obsolete_storage_bytes(reader.copy->flash_image(), catalog);
     if (measure_reclaimable) {
         try {
             host.optimize_storage();

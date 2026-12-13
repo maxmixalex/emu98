@@ -633,5 +633,15 @@
   "Bl&ue:": "A&zul:",
   "A&lpha channel:": "Canal &alfa:",
   "&HTML:": "&HTML:",
-  "Select Color": "Seleccionar color"
+  "Select Color": "Seleccionar color",
+  "CPU debugging": "Depuración de CPU",
+  "Hardware analysis": "Análisis de hardware",
+  "Memory and variables": "Memoria y variables",
+  "Tracing and testing": "Trazado y pruebas",
+  "Deleted allocation bytes; actual space recovered by optimization may differ.": "Bytes asignados a registros eliminados; el espacio recuperado al optimizar puede variar.",
+  "Measured space recovered by the original optimizer on a copy.": "Espacio recuperado medido con el optimizador original en una copia.",
+  "Reading file %1 of %2…": "Leyendo archivo %1 de %2…",
+  "Staging operation %1 of %2…": "Preparando operación %1 de %2…",
+  "Verifying storage…": "Verificando almacenamiento…",
+  "Pending cleanup": "Espacio pendiente de liberar"
 }

@@ -36,6 +36,9 @@ struct SdEditRequest {
     std::optional<std::uint32_t> expected_size;
 };
 // Stage filesystem edits on a quiescent card; Session restarts its controller/OS.
+// Progress counts staged requests, not committed files. The last callback
+// precedes verification and publication; cancellation remains transactional.
 void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,
-                   const std::function<bool()>& cancelled = {});
+                   const std::function<bool()>& cancelled = {},
+                   const std::function<void(std::size_t)>& staged = {});
 } // namespace emu98

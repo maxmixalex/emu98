@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
         Session session(std::make_unique<Machine>(rom));
         session.run(25'000'000);
         const auto catalog = session.storage_catalog();
+        if (!catalog.obsolete_bytes || catalog.reclaimable_bytes)
+            throw Fault("Expected read-only Bfile allocation accounting");
         std::size_t exported = 0;
         for (const auto& entry : catalog.entries) {
             if (entry.name.empty() || !entry.size || entry.size > 768u * 1024u ||
@@ -70,8 +72,17 @@ int main(int argc, char** argv) {
         if (!cancelled || session.save_snapshot() != baseline)
             throw Fault("Cancellation did not preserve the complete original state");
         progress("Cancelled optimization preserved snapshot");
-        const auto before = session.storage_catalog().free_bytes;
-        const auto after = session.edit_storage(StorageEdit::optimize, {}).free_bytes;
+        const auto pending = session.storage_catalog();
+        if (!pending.obsolete_bytes || *pending.obsolete_bytes < 1568u || pending.reclaimable_bytes)
+            throw Fault("Deleted allocations were not reported by the read-only parser");
+        const auto before = pending.free_bytes;
+        const auto measured = session.storage_catalog(true);
+        if (!measured.reclaimable_bytes || session.save_snapshot() != baseline)
+            throw Fault("Explicit optimizer measurement changed the live session");
+        const auto optimized = session.edit_storage(StorageEdit::optimize, {});
+        const auto after = optimized.free_bytes;
+        if (after - before != *measured.reclaimable_bytes)
+            throw Fault("Measured gain differs from native optimization");
         progress("Cold-verified optimization complete");
         if (after < before || session.export_storage(survivor[0].name) != survivor[0].data)
             throw Fault("Optimization failed to preserve surviving data");

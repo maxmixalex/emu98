@@ -55,6 +55,7 @@
 #include <QMouseEvent>
 #include <QScrollArea>
 #include <QScreen>
+#include <QSet>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QProgressBar>
@@ -718,7 +719,8 @@ void preference_test() {
     preview_frame[0] = 0x80;
     preview_frame[1023] = 1;
     bool preview_ok = false;
-    QTimer::singleShot(0, [&] {
+    QObject preview_scope;
+    QTimer::singleShot(0, &preview_scope, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog) {
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("lcd-palette-list"));
@@ -745,7 +747,8 @@ void preference_test() {
                 preview_ok,
             "Current LCD pixel preview and transactional cancel");
     bool live_ok = false;
-    QTimer::singleShot(0, [&] {
+    QObject live_scope;
+    QTimer::singleShot(0, &live_scope, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (!dialog)
             return;
@@ -754,7 +757,7 @@ void preference_test() {
         auto* preview = dialog->findChild<QLabel*>(QStringLiteral("lcd-palette-preview"));
         if (color_button && preview && color_button->isEnabled()) {
             const auto original = preview->pixmap().toImage();
-            QTimer::singleShot(0, [&] {
+            QTimer::singleShot(0, dialog, [preview, &live_ok] {
                 auto* picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
                 if (!picker)
                     return;
@@ -836,8 +839,56 @@ void preference_test() {
                 "Fresh split resets stale right-hand placement");
         custom_layout.set_split_display(false);
         custom_layout.calculator_layout();
-        require(resource_files(QStringLiteral("layouts"), true).size() == 4,
-                "All four built-in layouts are distributed resources");
+        require(resource_files(QStringLiteral("layouts"), true).size() == 8,
+                "All eight built-in layouts are distributed resources");
+        // Every debugger panel must appear in a built-in workflow, on both
+        // compact and tall work areas. Verify the actual action and dock groups.
+        auto* presets_menu = custom_layout.findChild<QMenu*>(QStringLiteral("layout-menu"));
+        require(presets_menu, "Built-in layout menu");
+        QSet<QString> covered;
+        for (const auto& path : resource_files(QStringLiteral("layouts"), true)) {
+            const auto definition =
+                QJsonDocument::fromJson(read_resource(path, 64 * 1024)).object();
+            const auto recipes =
+                parse_layout_recipe(definition.value(QStringLiteral("variants")).toArray());
+            for (const auto& variant : recipes)
+                for (const auto& area : variant.areas)
+                    for (const auto& group : area.groups)
+                        for (const auto& name : group.docks)
+                            covered.insert(name);
+            const auto name = definition.value(QStringLiteral("name")).toString();
+            if (name != QStringLiteral("CPU debugging") &&
+                name != QStringLiteral("Hardware analysis") &&
+                name != QStringLiteral("Memory and variables") &&
+                name != QStringLiteral("Tracing and testing"))
+                continue;
+            require(QMetaObject::invokeMethod(presets_menu, "aboutToShow"), "Reload preset menu");
+            const auto label = ui(name.toUtf8().constData());
+            auto actions = presets_menu->actions();
+            const auto action = std::ranges::find_if(
+                actions, [&](const auto* item) { return item->text() == label; });
+            require(action != actions.end(), "New debugging preset is discoverable");
+            (*action)->trigger();
+            QEventLoop layout_events;
+            QTimer::singleShot(50, &layout_events, &QEventLoop::quit);
+            layout_events.exec();
+            const QSize available = custom_layout.screen()->availableGeometry().size() -
+                                    (custom_layout.frameGeometry().size() - custom_layout.size());
+            const auto& selected = layout_variant(recipes, available);
+            for (const auto& area : selected.areas) {
+                for (const auto& group : area.groups) {
+                    auto* anchor = custom_layout.findChild<QDockWidget*>(group.docks.front());
+                    require(anchor && !anchor->isHidden(), "Preset shows its primary panel");
+                    for (qsizetype i = 1; i < group.docks.size(); ++i) {
+                        auto* panel = custom_layout.findChild<QDockWidget*>(group.docks.at(i));
+                        require(panel && custom_layout.tabifiedDockWidgets(anchor).contains(panel),
+                                "Preset contains all declared tabs");
+                    }
+                }
+            }
+        }
+        require(covered.size() == 18, "Built-in workflows cover every standard dock");
+        custom_layout.calculator_layout();
         // Exercise a user-authored recipe through the same menu/action path.
         const auto recipe_file = QStringLiteral("data:user/layouts/test-recipe.e98layout");
         const auto recipe = QByteArray(R"({"format":"e98layout","version":2,
@@ -863,7 +914,7 @@ void preference_test() {
         require(QMetaObject::invokeMethod(layout_menu, "aboutToShow"), "Refresh layout menu");
         custom_layout.calculator_layout();
         bool skin_ok = false;
-        QTimer::singleShot(0, [&] {
+        QTimer::singleShot(0, &custom_layout, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
@@ -883,7 +934,7 @@ void preference_test() {
         require(extra_address, "Additional memory view created");
         extra_address->setText(QStringLiteral("A0000000"));
         bool layout_ok = false;
-        QTimer::singleShot(0, [&] {
+        QTimer::singleShot(0, &custom_layout, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
@@ -891,7 +942,7 @@ void preference_test() {
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("layout-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("layout-manager-preview"));
             if (save && list && preview) {
-                QTimer::singleShot(0, [&] {
+                QTimer::singleShot(0, dialog, [] {
                     if (auto* input =
                             qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
                         input->setTextValue(QStringLiteral("My workspace"));
@@ -1980,6 +2031,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             picker_timer.start(5);
             export_button->click();
             picker_timer.stop();
+            auto* progress = window.findChild<QDialog*>(QStringLiteral("sd-operation-progress"));
+            require(progress && progress->isVisible() &&
+                        progress->windowModality() == Qt::WindowModal &&
+                        progress->findChild<QProgressBar*>(),
+                    "SD export shows a modal progress dialog");
             QTimer finish;
             QObject::connect(&finish, &QTimer::timeout, &events, [&] {
                 if (refresh->isEnabled())
@@ -2101,6 +2157,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 action();
                 dialogs.stop();
                 require(!dialog_timeout, "SD edit modal did not accept the fixture");
+                auto* progress =
+                    editable_window.findChild<QDialog*>(QStringLiteral("sd-operation-progress"));
+                require(progress && progress->isVisible() &&
+                            progress->windowModality() == Qt::WindowModal &&
+                            progress->findChild<QProgressBar*>(),
+                        "SD edit shows modal progress");
                 wait_edit();
             };
             run_dialog_action([&] { edit_import->click(); });

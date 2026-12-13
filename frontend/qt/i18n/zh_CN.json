@@ -633,5 +633,15 @@
   "Bl&ue:": "蓝色(&U)：",
   "A&lpha channel:": "透明度(&L)：",
   "&HTML:": "HTML(&H)：",
-  "Select Color": "选择颜色"
+  "Select Color": "选择颜色",
+  "CPU debugging": "CPU 调试",
+  "Hardware analysis": "硬件分析",
+  "Memory and variables": "内存与变量",
+  "Tracing and testing": "追踪与测试",
+  "Deleted allocation bytes; actual space recovered by optimization may differ.": "已删除记录占用的分配空间；实际整理后释放的容量可能不同。",
+  "Measured space recovered by the original optimizer on a copy.": "在副本上由原厂整理程序测得的可回收容量。",
+  "Reading file %1 of %2…": "正在读取第 %1/%2 个文件…",
+  "Staging operation %1 of %2…": "正在暂存第 %1/%2 项操作…",
+  "Verifying storage…": "正在验证存储…",
+  "Pending cleanup": "待整理空间"
 }

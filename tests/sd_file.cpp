@@ -481,7 +481,17 @@ void edit_files(SdController& card) {
     rejects([&] { edit_sd_files(card, create, [&] { return ++checks >= 10; }); });
     check(checks == 10 && card.media_digest() == original,
           "Mid-stage SD cancellation preserves original media");
-    edit_sd_files(card, create);
+    std::vector<std::size_t> stages;
+    rejects([&] {
+        edit_sd_files(
+            card, create, [&] { return stages.size() == create.size(); },
+            [&](std::size_t n) { stages.push_back(n); });
+    });
+    check(stages == std::vector<std::size_t>({1, 2, 3, 4}) && card.media_digest() == original,
+          "Cancelling after all staging preserves SD media");
+    stages.clear();
+    edit_sd_files(card, create, {}, [&](std::size_t n) { stages.push_back(n); });
+    check(stages == std::vector<std::size_t>({1, 2, 3, 4}), "SD edit progress is monotonic");
     check(extract(card, {u"Study notes", u"数学 数据.bin"}, u32(bytes.size())) == bytes,
           "SD long-name nested import");
     check(extract(card, {u"EMPTY.TXT"}, 0).empty(), "SD empty import");

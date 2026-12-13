@@ -1,0 +1,68 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Memory and variables",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "memory-dock",
+                "debug-variables-dock",
+                "debug-symbols-dock",
+                "watchpoints-dock",
+                "debug-freezes-dock",
+                "debug-stack-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 720,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "memory-dock",
+                "debug-variables-dock",
+                "debug-symbols-dock"
+              ],
+              "size": 360
+            },
+            {
+              "docks": [
+                "watchpoints-dock",
+                "debug-freezes-dock",
+                "debug-stack-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

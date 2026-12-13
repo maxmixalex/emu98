@@ -8,7 +8,11 @@ namespace emu98 {
 struct StorageCatalog {
     std::vector<UsbEntry> entries;
     u32 free_bytes = 0;
+    // Exact native optimizer delta, requested explicitly on a disposable copy.
     std::optional<u32> reclaimable_bytes;
+    // Allocated extents belonging to deleted records in validated Bfile metadata.
+    // This is not a promise about the actual gain of the native optimizer.
+    std::optional<u32> obsolete_bytes = std::nullopt;
 };
 enum class StorageEdit : u8 {
     create_directory,
@@ -48,7 +52,8 @@ class Session {
 
     // Cold restart prevents the guest from using stale FAT cache entries.
     void edit_sd(std::span<const SdEditRequest> requests,
-                 const std::function<bool()>& cancelled = {});
+                 const std::function<bool()>& cancelled = {},
+                 const std::function<void(std::size_t)>& staged = {});
 
     // Snapshots require the same original flash baseline and supported profile.
     // Restore is transactional; fork creates an independent running-state copy.

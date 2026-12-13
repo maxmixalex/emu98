@@ -10,6 +10,8 @@
 
 class QAction;
 class QCheckBox;
+class QDialog;
+class QProgressBar;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -41,7 +43,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(bool, const QString&)> on_busy,
                           std::function<void(std::string)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
-    void reload(bool measure_reclaimable = true);
+    void reload(bool measure_reclaimable = false);
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
@@ -75,7 +77,7 @@ class StoragePanel final : public QWidget {
     QLabel* reclaim_label_ = nullptr;
     QLabel* reclaim_size_ = nullptr;
     QLabel* reclaim_swatch_ = nullptr;
-    std::optional<u32> reclaimable_;
+    std::optional<u32> reclaimable_, obsolete_;
     QCheckBox* auto_refresh_ = nullptr;
     QAction* measure_ = nullptr;
     u64 catalog_revision_ = 0;
@@ -111,6 +113,15 @@ class StoragePanel final : public QWidget {
     std::optional<std::future<u64>> sd_export_task_;
     std::shared_ptr<std::atomic<u64>> sd_export_progress_;
     u64 sd_export_size_ = 0;
+    QDialog* sd_progress_dialog_ = nullptr;
+    QLabel* sd_progress_label_ = nullptr;
+    QProgressBar* sd_progress_bar_ = nullptr;
+    QPushButton* sd_progress_cancel_ = nullptr;
+    std::shared_ptr<std::atomic<std::size_t>> sd_edit_progress_;
+    std::size_t sd_edit_sources_ = 0, sd_edit_count_ = 0;
+    void show_sd_progress(const QString& title);
+    void update_sd_progress(const QString& message, int value, int maximum);
+    void close_sd_progress();
     struct SdSelection {
         std::vector<std::u16string> path;
         u32 size;

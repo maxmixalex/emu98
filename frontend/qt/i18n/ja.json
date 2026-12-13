@@ -633,5 +633,15 @@
   "Bl&ue:": "青(&U):",
   "A&lpha channel:": "アルファ(&L):",
   "&HTML:": "HTML(&H):",
-  "Select Color": "色を選択"
+  "Select Color": "色を選択",
+  "CPU debugging": "CPU デバッグ",
+  "Hardware analysis": "ハードウェア解析",
+  "Memory and variables": "メモリと変数",
+  "Tracing and testing": "トレースとテスト",
+  "Deleted allocation bytes; actual space recovered by optimization may differ.": "削除済みレコードの割り当て容量です。最適化で実際に解放される容量とは異なる場合があります。",
+  "Measured space recovered by the original optimizer on a copy.": "複製上で純正の最適化処理により測定した解放容量です。",
+  "Reading file %1 of %2…": "ファイル %1/%2 を読み込み中…",
+  "Staging operation %1 of %2…": "操作 %1/%2 を準備中…",
+  "Verifying storage…": "ストレージを検証中…",
+  "Pending cleanup": "整理待ち容量"
 }

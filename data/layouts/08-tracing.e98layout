@@ -1,0 +1,68 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Tracing and testing",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "debug-trace-dock",
+                "debug-autotester-dock",
+                "log-dock",
+                "debug-control-dock",
+                "disassembly-dock",
+                "registers-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 720,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "debug-trace-dock",
+                "debug-autotester-dock",
+                "log-dock"
+              ],
+              "size": 360
+            },
+            {
+              "docks": [
+                "debug-control-dock",
+                "disassembly-dock",
+                "registers-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

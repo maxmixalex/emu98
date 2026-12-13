@@ -6,6 +6,10 @@
 #include <QSettings>
 #include <QPainter>
 #include <QFrame>
+#include <QDialog>
+#include <QProgressBar>
+#include <QDialogButtonBox>
+#include <QMainWindow>
 
 #include <QAction>
 #include <QDir>
@@ -623,17 +627,24 @@ void StoragePanel::update_capacity() {
     };
     const auto occupied =
         total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
-    const auto reclaimable = sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
-                                : (occupied && reclaimable_ && *reclaimable_ <= *occupied
-                                       ? std::optional<u64>(*reclaimable_)
-                                       : std::nullopt);
+    const auto pending = reclaimable_ ? reclaimable_ : obsolete_;
+    const auto reclaimable =
+        sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
+           : (occupied && pending && *pending <= *occupied ? std::optional<u64>(*pending)
+                                                           : std::nullopt);
     const auto used =
         occupied ? std::optional<u64>(*occupied - reclaimable.value_or(0)) : std::nullopt;
     for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
         widget->setVisible(true);
-    reclaim_label_->setToolTip(sd ? ui("FAT releases deleted clusters immediately. Fragmentation "
-                                       "does not consume reclaimable space.")
-                                  : QString{});
+    const auto explanation =
+        sd ? ui("FAT releases deleted clusters immediately. Fragmentation "
+                "does not consume reclaimable space.")
+        : reclaimable_
+            ? ui("Measured space recovered by the original optimizer on a copy.")
+            : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
+    reclaim_caption_->setText(ui(sd || reclaimable_ ? "Reclaimable space" : "Pending cleanup"));
+    reclaim_caption_->setToolTip(explanation);
+    reclaim_label_->setToolTip(explanation);
     set_value(reclaim_label_, reclaim_size_, reclaimable);
     set_value(used_label_, used_size_, used);
     set_value(capacity_label_, free_size_, free);
@@ -737,6 +748,7 @@ void StoragePanel::invalidate() {
         return;
     catalog_valid_ = false;
     reclaimable_.reset();
+    obsolete_.reset();
     refresh_pending_ = loaded_;
     capacity_panel_->hide();
     sd_usage_.reset();
@@ -828,6 +840,7 @@ void StoragePanel::reload(bool measure_reclaimable) {
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;
     reclaimable_.reset();
+    obsolete_.reset();
     sd_usage_.reset();
     on_busy_(true,
              measure_reclaimable ? ui("Measuring reclaimable space…") : ui("Reading storage…"));
@@ -907,6 +920,68 @@ void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
     }
     start_sd_edit(std::move(requests), sources);
 }
+void StoragePanel::show_sd_progress(const QString& title) {
+    // Use the main window even when the storage dock is floating.
+    QWidget* owner = this;
+    for (auto* ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
+        if (qobject_cast<QMainWindow*>(ancestor)) {
+            owner = ancestor;
+            break;
+        }
+    }
+    sd_progress_dialog_ = new QDialog(owner);
+    sd_progress_dialog_->setObjectName(QStringLiteral("sd-operation-progress"));
+    sd_progress_dialog_->setWindowTitle(title);
+    sd_progress_dialog_->setWindowModality(Qt::WindowModal);
+    sd_progress_dialog_->setWindowFlag(Qt::WindowCloseButtonHint, false);
+    auto* layout = new QVBoxLayout(sd_progress_dialog_);
+    sd_progress_label_ = new QLabel(title, sd_progress_dialog_);
+    sd_progress_label_->setWordWrap(true);
+    layout->addWidget(sd_progress_label_);
+    sd_progress_bar_ = new QProgressBar(sd_progress_dialog_);
+    sd_progress_bar_->setRange(0, 0);
+    layout->addWidget(sd_progress_bar_);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, sd_progress_dialog_);
+    sd_progress_cancel_ = buttons->button(QDialogButtonBox::Cancel);
+    sd_progress_cancel_->setText(ui("Cancel operation"));
+    layout->addWidget(buttons);
+    const auto request_cancel = [this] {
+        if (cancel_flag_)
+            cancel_flag_->store(true);
+        if (sd_progress_cancel_)
+            sd_progress_cancel_->setEnabled(false);
+        if (sd_progress_label_)
+            sd_progress_label_->setText(ui("Cancelling storage operation…"));
+    };
+    connect(buttons, &QDialogButtonBox::rejected, this, request_cancel);
+    // Escape may dismiss a QDialog. It also requests cancellation; the main
+    // window stays busy until the worker has finished or rolled back.
+    connect(sd_progress_dialog_, &QDialog::rejected, this, request_cancel);
+    sd_progress_dialog_->setMinimumWidth(380);
+    sd_progress_dialog_->show();
+}
+
+void StoragePanel::update_sd_progress(const QString& message, int value, int maximum) {
+    if (!sd_progress_dialog_)
+        return;
+    sd_progress_label_->setText(message);
+    sd_progress_bar_->setRange(0, maximum);
+    sd_progress_bar_->setValue(value);
+}
+
+void StoragePanel::close_sd_progress() {
+    if (sd_progress_dialog_) {
+        sd_progress_dialog_->hide();
+        sd_progress_dialog_->setObjectName(QString{});
+        sd_progress_dialog_->deleteLater();
+    }
+    sd_progress_dialog_ = nullptr;
+    sd_progress_label_ = nullptr;
+    sd_progress_bar_ = nullptr;
+    sd_progress_cancel_ = nullptr;
+    sd_edit_progress_.reset();
+}
+
 void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStringList& sources) {
     if (!loaded_ || !available_ || !sd_editable() || busy() || requests.empty())
         return;
@@ -931,8 +1006,12 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
     on_busy_(true, ui("Updating storage…"));
     try {
         cancel_flag_ = std::make_shared<std::atomic_bool>(false);
+        sd_edit_sources_ = std::size_t(sources.size());
+        sd_edit_count_ = requests.size();
+        sd_edit_progress_ = std::make_shared<std::atomic<std::size_t>>(0);
         sd_edit_task_.emplace(runtime_.submit([requests = std::move(requests), sources,
-                                               flag = cancel_flag_](Session& session) mutable {
+                                               flag = cancel_flag_, progress = sd_edit_progress_](
+                                                  Session& session) mutable {
             for (qsizetype i = 0; i < sources.size(); ++i) {
                 QFile file(sources[i]);
                 if (!file.open(QIODevice::ReadOnly) || file.size() < 0 ||
@@ -952,8 +1031,13 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
                 }
                 if (file.size() != qint64(bytes.size()))
                     throw Fault("SD import file changed during read");
+                progress->store(std::size_t(i) + 1);
             }
-            session.edit_sd(requests, [flag] { return flag->load(); });
+            session.edit_sd(
+                requests, [flag] { return flag->load(); },
+                [progress, initial = std::size_t(sources.size())](std::size_t n) {
+                    progress->store(initial + n);
+                });
             Inspection result;
             try {
                 result.sd = read_sd_catalog(*session.machine().sd());
@@ -963,10 +1047,10 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
             }
             return result;
         }));
-        cancel_->setEnabled(true);
-        cancel_->show();
+        show_sd_progress(ui("Updating storage…"));
         status_->setText(ui("Updating storage…"));
     } catch (const std::exception& error) {
+        close_sd_progress();
         cancel_flag_.reset();
         cancel_->hide();
         on_busy_(false, {});
@@ -1038,10 +1122,10 @@ void StoragePanel::export_sd(SdSelection selection) {
                 file.setAutoRemove(false);
                 return u64(selection.size);
             }));
-        cancel_->setEnabled(true);
-        cancel_->show();
+        show_sd_progress(ui("Exporting…"));
         status_->setText(ui("Exporting…"));
     } catch (const std::exception& error) {
+        close_sd_progress();
         cancel_flag_.reset();
         sd_export_progress_.reset();
         cancel_->hide();
@@ -1279,14 +1363,36 @@ void StoragePanel::poll() {
             break;
         }
     }
-    if (sd_export_task_ && sd_export_progress_ && cancel_flag_ && !cancel_flag_->load())
-        status_->setText(ui("Exporting %1 / %2")
-                             .arg(display_size(sd_export_progress_->load(), size_style_),
-                                  display_size(sd_export_size_, size_style_)));
+    if (sd_edit_task_ && sd_edit_progress_ && cancel_flag_ && !cancel_flag_->load()) {
+        const auto n = sd_edit_progress_->load();
+        const auto maximum = sd_edit_sources_ + sd_edit_count_ + 1;
+        const auto message = n < sd_edit_sources_ ? ui("Reading file %1 of %2…")
+                                                        .arg(qulonglong(n + 1))
+                                                        .arg(qulonglong(sd_edit_sources_))
+                             : n < sd_edit_sources_ + sd_edit_count_
+                                 ? ui("Staging operation %1 of %2…")
+                                       .arg(qulonglong(n - sd_edit_sources_ + 1))
+                                       .arg(qulonglong(sd_edit_count_))
+                                 : ui("Verifying storage…");
+        status_->setText(message);
+        update_sd_progress(message, int(n), int(maximum));
+    }
+    if (sd_export_task_ && sd_export_progress_ && cancel_flag_ && !cancel_flag_->load()) {
+        const auto bytes = sd_export_progress_->load();
+        const auto message =
+            ui("Exporting %1 / %2")
+                .arg(display_size(bytes, size_style_), display_size(sd_export_size_, size_style_));
+        status_->setText(message);
+        update_sd_progress(
+            message,
+            sd_export_size_ ? int(std::min(bytes, sd_export_size_) * 1000 / sd_export_size_) : 0,
+            sd_export_size_ ? 1000 : 0);
+    }
     try {
         if (sd_edit_task_ && sd_edit_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_edit_task_);
             sd_edit_task_.reset();
+            close_sd_progress();
             cancel_flag_.reset();
             cancel_->hide();
             auto result = task.get();
@@ -1303,6 +1409,7 @@ void StoragePanel::poll() {
         if (sd_export_task_ && sd_export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_export_task_);
             sd_export_task_.reset();
+            close_sd_progress();
             sd_export_progress_.reset();
             cancel_flag_.reset();
             cancel_->hide();
@@ -1318,6 +1425,7 @@ void StoragePanel::poll() {
                 entries_ = std::move(inspection.internal->entries);
                 capacity_ = inspection.internal->free_bytes;
                 reclaimable_ = inspection.internal->reclaimable_bytes;
+                obsolete_ = inspection.internal->obsolete_bytes;
             }
             sd_entries_ = std::move(inspection.sd);
             sd_usage_ = inspection.sd_usage;
@@ -1344,9 +1452,10 @@ void StoragePanel::poll() {
             auto catalog = task.get();
             entries_ = std::move(catalog.entries);
             capacity_ = catalog.free_bytes;
-            reclaimable_ = catalog.reclaimable_bytes;
+            reclaimable_.reset();
+            obsolete_ = catalog.obsolete_bytes;
             catalog_revision_ = runtime_.observation().storage_revision;
-            refresh_pending_ = !reclaimable_.has_value();
+            refresh_pending_ = false;
             catalog_valid_ = true;
             populate();
             on_mutated_();
@@ -1395,6 +1504,7 @@ void StoragePanel::poll() {
     if (observed.storage_revision != catalog_revision_) {
         refresh_pending_ = true;
         reclaimable_.reset();
+        obsolete_.reset();
     }
     // Existing future polling only observes a cheap mutation revision. No
     // catalog read on a clock: schedule once when a changed medium is idle.

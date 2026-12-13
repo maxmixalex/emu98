@@ -1,0 +1,66 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "Hardware analysis",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "debug-hardware-dock",
+                "debug-timers-dock",
+                "debug-ports-dock",
+                "registers-dock",
+                "debug-trace-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 720,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "debug-hardware-dock",
+                "debug-timers-dock",
+                "debug-ports-dock"
+              ],
+              "size": 360
+            },
+            {
+              "docks": [
+                "registers-dock",
+                "debug-trace-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

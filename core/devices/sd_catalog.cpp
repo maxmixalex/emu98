@@ -842,12 +842,18 @@ class Editor : public Browser {
   public:
     Editor(const SdController& card, const std::function<bool()>& cancelled)
         : Browser(card, cancelled) {}
-    void apply(SdController& card, std::span<const SdEditRequest> requests) {
+    void apply(SdController& card, std::span<const SdEditRequest> requests,
+               const std::function<void(std::size_t)>& staged) {
         if (!card.writable())
             throw Fault("SD card is read-only");
         claim(root_cluster_, true, 0, 0);
-        for (const auto& request : requests)
+        std::size_t completed = 0;
+        for (const auto& request : requests) {
             edit(request);
+            if (staged)
+                staged(++completed);
+            cancellation();
+        }
         owned_.clear();
         inspected_ = 0;
         claim(root_cluster_, true, 0, 0);
@@ -869,8 +875,9 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
     Browser(card, cancelled).stream(path, expected_size, sink);
 }
 void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,
-                   const std::function<bool()>& cancelled) {
+                   const std::function<bool()>& cancelled,
+                   const std::function<void(std::size_t)>& staged) {
     if (!requests.empty())
-        Editor(card, cancelled).apply(card, requests);
+        Editor(card, cancelled).apply(card, requests, staged);
 }
 } // namespace emu98

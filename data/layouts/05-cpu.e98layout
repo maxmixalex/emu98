@@ -1,0 +1,68 @@
+{
+  "format": "e98layout",
+  "version": 2,
+  "name": "CPU debugging",
+  "variants": [
+    {
+      "min_width": 0,
+      "min_height": 0,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock",
+                "breakpoints-dock",
+                "debug-control-dock",
+                "registers-dock",
+                "debug-symbols-dock",
+                "debug-stack-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 0,
+      "min_height": 720,
+      "window": [
+        1220,
+        850
+      ],
+      "areas": [
+        {
+          "side": "right",
+          "size": 600,
+          "reserve": 420,
+          "groups": [
+            {
+              "docks": [
+                "disassembly-dock",
+                "breakpoints-dock",
+                "debug-control-dock"
+              ],
+              "size": 360
+            },
+            {
+              "docks": [
+                "registers-dock",
+                "debug-symbols-dock",
+                "debug-stack-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

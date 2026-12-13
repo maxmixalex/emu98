@@ -1,4 +1,5 @@
 #include "emu98/session.hpp"
+#include "../core/storage_usage.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -27,10 +28,60 @@ std::vector<u8> fixture() {
     std::copy(code.begin(), code.end(), image.begin());
     return image;
 }
+void allocation_usage_test() {
+    auto image = fixture();
+    const auto put16 = [&](std::size_t offset, u32 value) {
+        image[offset] = u8(value >> 8);
+        image[offset + 1] = u8(value);
+    };
+    const auto put32 = [&](std::size_t offset, u32 value) {
+        put16(offset, value >> 16);
+        put16(offset + 2, value & 0xffffu);
+    };
+    constexpr u32 base = 0x270000, capacity = 1536u * 1024u;
+    for (u32 i = 0; i < 25; ++i) {
+        const auto pos = base + i * 32;
+        put16(pos, 0x4200);
+        put16(pos + 2, i + 1);
+        put32(pos + 4, base + i * 65536);
+        if (i < 2)
+            put32(pos + 8, i ? 1u : 0x00ff0001u);
+    }
+    put32(base + 65536 - 32, 0x01000001);
+    StorageCatalog catalog{{}, capacity, {}};
+    require(detail::obsolete_storage_bytes(image, catalog) == u32{0}, "Empty Bfile table");
+    const auto extent = [&](u32 offset, u32 parent, u32 start, u32 length) {
+        put16(offset, 0x5130);
+        put16(offset + 4, 0x0120);
+        put16(offset + 6, parent);
+        put16(offset + 10, 1);
+        put16(offset + 12, 1);
+        put16(offset + 14, 1);
+        put16(offset + 16, start);
+        put16(offset + 18, length - 1);
+    };
+    const auto first = base + 25 * 32;
+    put16(first, 0x0120);
+    put16(first + 2, 0);
+    extent(first + 32, 7, 0, 8193);
+    put16(first + 64, 0x5120);
+    put16(first + 66, 7);
+    extent(first + 96, 7, 8208, 777);
+    catalog.entries.push_back({{}, "LIVE.BIN", 777});
+    catalog.free_bytes = capacity - 8992;
+    require(detail::obsolete_storage_bytes(image, catalog) == u32{8208},
+            "Deleted record and reused file ID counted independently");
+    ++catalog.entries.front().size;
+    require(!detail::obsolete_storage_bytes(image, catalog), "Reject inconsistent native sizes");
+    --catalog.entries.front().size;
+    put16(first + 96 + 16, 8192);
+    require(!detail::obsolete_storage_bytes(image, catalog), "Reject overlapping extents");
+}
 } // namespace
 
 int main() {
     try {
+        allocation_usage_test();
         const auto image = fixture();
         Session empty;
         require(!empty.loaded() && !empty.flash_modified(), "Empty session");

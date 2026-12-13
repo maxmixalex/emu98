@@ -221,21 +221,30 @@ both the screen and keypad into independent movable, floatable docks, initially
 stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.
 Storage and connectivity contains the Storage window; Debug contains the
-execution commands and Debug windows submenu. View > Layouts groups the four
+execution commands and Debug windows submenu. View > Layouts groups eight
 presets and Manage layouts. The layout manager saves named window geometry,
 dock placement, additional memory view settings, split state and a screenshot of the current desktop.
 Developer workspace shows disassembly above a small group of essential data
 panels, with Storage in a separate column on wider desktops. On very short
-work areas the two debugger groups share tabs. Every tool remains accessible
-from its own menu, and docks remain independently movable.
+work areas the two debugger groups share tabs. CPU debugging, Hardware analysis,
+Memory and variables, and Tracing and testing make additional debugger tools
+available in task-specific groups, with all tools included in compact variants.
+Every tool remains accessible from its own menu, and docks remain independently movable.
 Storage and connectivity > Storage opens a tree with toolbar actions. The
 static capacity panel follows the selected volume, including SD descendants,
 and retains its blue used-space segment when the window is inactive. Internal
 storage uses nominal capacity and firmware-reported free space; SD usage
-counts FAT16/FAT32 data clusters. The yellow reclaimable segment is measured
-on a disposable copy using the native optimizer, not inferred from file sizes.
-Unmeasured reclaimable capacity is unknown. No source flash is changed by
-measurement. Unknown SD filesystems show media capacity without guessed usage.
+counts FAT16/FAT32 data clusters. The yellow segment defaults to allocated
+bytes belonging to deleted Bfile records, read without running the optimizer.
+The bounded parser verifies the sector table, record groups, non-overlapping
+extents and native file sizes. Unsupported metadata reports unknown. The
+explicit Measure reclaimable space command measures the actual free-space gain
+of the original optimizer on a disposable copy; the gain can differ from the
+obsolete allocations, including on SH3. No source flash is changed by
+measurement. FAT releases deleted clusters immediately. Unknown SD filesystems
+show media capacity without guessed usage. SD file edits report the number of
+staged requests and a verification phase in a cancellable modal dialog; streamed
+exports report bytes. Cancellation before media publication preserves the card.
 Auto refresh observes write and media-change events and reads the catalog once
 the relevant devices are idle. Disable it to refresh manually. Read/export
 remain serialized on the owner thread through the native storage path.
