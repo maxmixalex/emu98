@@ -73,7 +73,7 @@ jobs:
         run: |
           mkdir -p build-qt/tools/rom-dumper
           cp rom-companion/E98DUMP.G1A rom-companion/E98DUMP-NATIVE.G1A build-qt/tools/rom-dumper/
-      - run: ctest --test-dir build-qt -R "^qt-(frontend|version|skin-packages)$" --output-on-failure
+      - run: ctest --test-dir build-qt -R "^qt-(frontend|cg-frontend|version|skin-packages)$" --output-on-failure
         env:
           EMU98_QT_TEST_ROM_SOURCE_CAPTURE: ${{ github.workspace }}/rom-source.png
           EMU98_QT_TEST_ROM_USB_CAPTURE: ${{ github.workspace }}/rom-usb.png
