@@ -68,8 +68,10 @@
 #include <QTemporaryDir>
 #include <QProgressBar>
 #include <QUrl>
+#include <QTransform>
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <iostream>
 #include <source_location>
@@ -158,8 +160,12 @@ void skin_test(CalculatorWindow& window) {
             "Single GIIs model name has no hardware suffix");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
-        require(loaded.shared_keymap && !loaded.svg.isEmpty(),
-                "Every shipped skin uses the common SVG renderer");
+        require(loaded.shared_keymap && !loaded.svg.isEmpty() &&
+                    loaded.active_display_bounds.isValid() &&
+                    loaded.display_bounds.contains(loaded.active_display_bounds) &&
+                    loaded.active_display_bounds.width() ==
+                        2 * loaded.active_display_bounds.height(),
+                "Every shipped skin uses SVG and a calibrated active LCD");
     }
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
         for (const auto& group : skin.groups)
@@ -271,7 +277,11 @@ void skin_test(CalculatorWindow& window) {
     require(entry.canvas == QSize(320, 662) && classic.canvas == QSize(326, 656) &&
                 slim.canvas == QSize(400, 504) && entry.display_bounds == QRect(44, 65, 232, 132) &&
                 classic.display_bounds == QRect(32, 66, 262, 147) &&
-                slim.display_bounds == QRect(61, 44, 278, 138) &&
+                slim.display_bounds == QRect(68, 43, 264, 140) &&
+                classic.active_display_bounds == QRect(44, 80, 238, 119) &&
+                standard.active_display_bounds == QRect(42, 85, 236, 118) &&
+                slim.active_display_bounds == QRect(82, 54, 236, 118) &&
+                entry.active_display_bounds == QRect(51, 76, 218, 109) &&
                 key_for(entry, "F1").bounds.height() > key_for(entry, "F1").bounds.width() &&
                 key_for(classic, "F1").bounds.width() > key_for(classic, "F1").bounds.height() &&
                 key_for(slim, "7").bounds.x() > key_for(slim, "VARS").bounds.right(),
@@ -315,7 +325,13 @@ void skin_test(CalculatorWindow& window) {
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
     const auto graph_exam = load_skin(QStringLiteral("builtin:variant/graph35e-exam"));
-    require(basic.display_bounds == entry.display_bounds &&
+    const auto graph25 = load_skin(QStringLiteral("builtin:variant/graph25e"));
+    require(basic.display_bounds == graph25.display_bounds &&
+                basic.active_display_bounds == graph25.active_display_bounds &&
+                basic.display_bounds != entry.display_bounds &&
+                basic.active_display_bounds == QRect(60, 81, 200, 100) &&
+                graph.active_display_bounds == QRect(53, 77, 214, 107) &&
+                graph_exam.active_display_bounds == graph.active_display_bounds &&
                 key_for(entry, "F1").bounds.top() < key_for(entry, "F3").bounds.top() &&
                 key_for(basic, "OPTN").shift_legend.isEmpty() &&
                 key_for(basic, "2").shift_legend.isEmpty() &&
@@ -381,6 +397,7 @@ void skin_test(CalculatorWindow& window) {
         for (const auto* variant : {&pink, &white, &yellow}) {
             require(variant->canvas == normal.canvas &&
                         variant->display_bounds == normal.display_bounds &&
+                        variant->active_display_bounds == normal.active_display_bounds &&
                         variant->replay_bounds == normal.replay_bounds &&
                         variant->keypad_top == normal.keypad_top &&
                         variant->side_rail != normal.side_rail && variant->shell != normal.shell,
@@ -3411,6 +3428,89 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         backlight->trigger();
         window.select_lcd_palette(QStringLiteral("green"));
         window.test_machine([](Machine& m) { m.key("", "release-all"); });
+        window.test_machine([](Machine& m) {
+            for (unsigned y = 0; y < 64; ++y) {
+                m.write(0xb4000000, 1, 4);
+                m.write(0xb4010000, 1, 0x80u | y);
+                m.write(0xb4010000, 1, 0);
+                m.write(0xb4000000, 1, 7);
+                for (unsigned byte = 0; byte < 16; ++byte)
+                    m.write(0xb4010000, 1, 0xff);
+            }
+        });
+        window.refresh();
+        const auto full_frame = window.observation().lcd;
+        require(std::ranges::all_of(full_frame, [](u8 v) { return v == 0xff; }),
+                "Calibrated LCD test pattern covers all 8192 guest pixels");
+        const auto previous_skin = window.current_skin_path();
+        window.set_split_display(false);
+        window.set_rotation(0, 0);
+        const auto ink_bounds = [](const QImage& image, QRgb foreground) {
+            QRect result;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixel(x, y) == foreground)
+                        result |= QRect(x, y, 1, 1);
+            return result;
+        };
+        for (const auto* id : {"9860", "fx9860gii", "9750-sh4", "7400-sh4", "graph35e",
+                               "graph25e", "9860-slim"}) {
+            const auto skin_ref = QStringLiteral("builtin:variant/") + QString::fromLatin1(id);
+            const auto skin = load_skin(skin_ref);
+            window.select_skin(skin_ref);
+            window.select_lcd_palette(QStringLiteral("skin"));
+            for (const int angle : {0, 90, 180, 270}) {
+                window.set_rotation(0, angle);
+                app.processEvents();
+                auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+                auto* lcd = body ? body->findChild<QWidget*>(QStringLiteral("calculator-lcd"))
+                                 : nullptr;
+                require(lcd && lcd->isVisible(), "Calibrated joined LCD is visible");
+                const auto image = lcd->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                const auto ink = ink_bounds(image, skin.lcd_on);
+                const auto logical = angle % 180 ? image.size().transposed() : image.size();
+                const auto& glass = skin.display_bounds;
+                const auto& active = skin.active_display_bounds;
+                const qreal sx = qreal(logical.width()) / glass.width();
+                const qreal sy = qreal(logical.height()) / glass.height();
+                const QRectF area((active.x() - glass.x()) * sx, (active.y() - glass.y()) * sy,
+                                  active.width() * sx, active.height() * sy);
+                const auto raster = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
+                const QRectF expected(area.center() -
+                                          QPointF(raster.width() / 2, raster.height() / 2),
+                                      raster);
+                QTransform transform;
+                transform.translate(image.width() / 2.0, image.height() / 2.0);
+                transform.rotate(angle);
+                transform.translate(-logical.width() / 2.0, -logical.height() / 2.0);
+                const auto mapped_rect = transform.mapRect(expected);
+                require(ink.isValid() && std::abs(ink.x() - mapped_rect.x()) <= 2 &&
+                            std::abs(ink.y() - mapped_rect.y()) <= 2 &&
+                            std::abs(ink.width() - mapped_rect.width()) <= 2 &&
+                            std::abs(ink.height() - mapped_rect.height()) <= 2 &&
+                            image.pixel(0, 0) == skin.lcd_off,
+                        "Actual LCD pixels and inactive glass follow calibrated geometry");
+                require(window.observation().lcd == full_frame,
+                        "Appearance and rotation preserve raw LCD bytes");
+            }
+        }
+        window.set_rotation(0, 0);
+        window.set_split_display(true);
+        window.set_rotation(1, 0);
+        app.processEvents();
+        auto* lcd_dock = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+        require(lcd_dock && lcd_dock->isVisible(), "Detached LCD for geometry test");
+        const auto detached =
+            lcd_dock->widget()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const auto detached_ink = ink_bounds(detached, window.rendered().pixel(0, 0));
+        const auto detached_expected = QSize(128, 64).scaled(detached.size(), Qt::KeepAspectRatio);
+        require(std::abs(detached_ink.width() - detached_expected.width()) <= 2 &&
+                    std::abs(detached_ink.height() - detached_expected.height()) <= 2,
+                "Detached LCD fits its full area without physical housing margins");
+        window.set_split_display(false);
+        window.select_skin(previous_skin);
+        window.select_lcd_palette(QStringLiteral("green"));
+        self_test_report("PASS calibrated LCD pixels, rotation and detached geometry");
         // Draw a synthetic graph through the emulated LCD controller for faceplate captures.
         // The CI capture is intentionally synthetic, never a proprietary OS screen.
         window.test_machine([](Machine& m) {

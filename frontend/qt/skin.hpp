@@ -77,7 +77,9 @@ struct SkinDefinition {
     QRect replay_bounds{202, 297, 74, 74};
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
-    QRect display_bounds{26, 77, 268, 134};
+    QRect display_bounds{26, 77, 268, 134}; // Visible LCD opening.
+    // Empty preserves the legacy fit-to-glass rendering.
+    QRect active_display_bounds;
     int keypad_top = 230;
     QImage background;
     QByteArray font_data;

@@ -19,11 +19,11 @@
 
 </div>
 
-These captures show the actual Qt renderer, including dynamic keycaps, legends and LCD pixels, rather than raw housing SVGs.
+These captures show the actual Qt renderer, including dynamic keycaps, legends and LCD pixels, rather than raw housing SVGs. These captures predate the calibrated LCD geometry change; see [LCD geometry](lcd-geometry.md) for the current dimensions.
 
 ## Version 5 SVG packages
 
-All 37 distributed appearances are independent XML/SVG source files under
+All 36 distributed appearances are independent XML/SVG source files under
 `resources/skins/`. The build packages them as `data/skins/*.e98skin` beside
 Emu98. User and distributed packages use the same loader. Copy any XML and
 SVG pair to a new basename, edit the SVG in a vector editor (for example
@@ -74,6 +74,27 @@ space-separated `M x y`, `L x y`, `Q cx cy x y`, `C c1x c1y c2x c2y x y`, `Z`.
 It must fit the key rectangle. The same contour controls both the hit area
 and feedback. The Slim rocker uses four separate curved hit regions. LCD
 pixels and hit regions are not inferred from SVG element positions.
+
+### Visible LCD opening and active raster
+
+The `lcd` element's `x`, `y`, `w`, and `h` describe the visible LCD opening.
+Optional `active-x`, `active-y`, `active-w`, and `active-h` describe the actual
+128 × 64 pixel raster in the same absolute canvas coordinates. Specify all four
+or none. The active rectangle must be at least 128 × 64, exactly 2:1, and fully
+contained in the opening. For example, the calibrated fx-9860GII uses:
+
+```xml
+<lcd x="30" y="74" w="260" h="140"
+     active-x="42" active-y="85" active-w="236" active-h="118"
+     on="#161e16" off="#d3dcc4" frame="#292d30"/>
+```
+
+The inactive margin uses the selected LCD background, including simulated
+backlight. Rotation preserves both rectangles. The separated LCD mode still
+fits the raster directly to its widget, without the physical glass margin.
+Existing v5 packages without the four attributes retain their previous fit
+behavior. No change is made to the machine profile or the guest's LCD bytes.
+See [LCD geometry](lcd-geometry.md) for the measurement sources and limitations.
 
 ### Static drawing (`faceplate.svg`)
 

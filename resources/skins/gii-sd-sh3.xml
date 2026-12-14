@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <skin version="5" renderer="svg" name="fx-9860GII SD 'SH3'" profile="gii-sh4a-experimental" model="fx-9860GII SD" generation="SH3" menu-model="fx-9860GII SD" finish="" housing="gii" display-marking="USB POWER GRAPHIC" bottom-marking="" exam="false" exam-top="false" width="320" height="656" keypad-top="230">
-    <lcd x="32" y="80" w="256" h="128" on="#161e16" off="#d3dcc4" frame="#10162c"/>
+    <lcd x="30" y="74" w="260" h="140" active-x="42" active-y="85" active-w="236" active-h="118" on="#161e16" off="#d3dcc4" frame="#10162c"/>
     <replay x="202" y="297" w="74" h="74"/>
     <colors shell="#d3d2ce" edge="#85858b" panel="#242948" panel-ink="#e0dfdd" replay="#c5c5c8" shift-ink="#d9bd79" alpha-ink="#d58d7a" lower-shift-ink="#75664c" lower-alpha-ink="#a3504a" side-rail="#343b60"/>
     <group rows="1" columns="6">

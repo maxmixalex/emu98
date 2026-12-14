@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <skin version="5" renderer="svg" name="fx-7400GII 'SH3'" profile="gii-sh4a-experimental" model="fx-7400GII" generation="SH3" menu-model="fx-7400GII" finish="" housing="compact" display-marking="POWER GRAPHIC" bottom-marking="" exam="false" exam-top="false" width="320" height="662" keypad-top="235">
-    <lcd x="44" y="65" w="232" h="132" on="#161e16" off="#d3dcc4" frame="#004253"/>
+    <lcd x="51" y="72" w="218" h="118" active-x="60" active-y="81" active-w="200" active-h="100" on="#161e16" off="#d3dcc4" frame="#004253"/>
     <replay x="206" y="299" w="82" h="70"/>
     <colors shell="#008dad" edge="#959697" panel="#006079" panel-ink="#f5f5f0" replay="#c2c6cc" shift-ink="#e7c06c" alpha-ink="#ee8b96" lower-shift-ink="#e7c06c" lower-alpha-ink="#ee8b96" side-rail="#d0d2d3" hood="#008fae"/>
     <group rows="1" columns="6">

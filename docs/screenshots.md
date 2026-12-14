@@ -2,6 +2,8 @@
 
 Actual Emu98 0.2.1 application captures. Select an image to open it at full resolution.
 
+These captures show the earlier application checkpoint, before the [LCD geometry calibration](lcd-geometry.md); the current skin geometry differs.
+
 ## Native BASIC debugger
 
 <figure class="emu-screenshot" markdown>

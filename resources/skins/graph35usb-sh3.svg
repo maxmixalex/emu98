@@ -360,10 +360,10 @@
       <path vector-effect="none" fill-rule="evenodd" d="M42,13 C94,9 226,9 278,13 C294,15 298,26 301,45 C308,94 306,167 297,207 C295,217.667 288.333,224 277,226 C224,236 96,236 43,226 C31.6667,224 25,217.667 23,207 C14,167 12,94 19,45 C22,26 26,15 42,13 " />
     </g>
     <g fill="url(#gradient7)" stroke="#aaa9a8" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
-      <path vector-effect="none" fill-rule="evenodd" d="M34,57 C34,54.7909 35.7909,53 38,53 L282,53 C284.209,53 286,54.7909 286,57 L286,204 C286,206.209 284.209,208 282,208 L38,208 C35.7909,208 34,206.209 34,204 L34,57" />
+      <path vector-effect="none" fill-rule="evenodd" d="M35,57 Q35,53 39,53 L281,53 Q285,53 285,57 L285,204 Q285,208 281,208 L39,208 Q35,208 35,204 Z" />
     </g>
     <g fill="#989897" fill-opacity="1" stroke="#636362" stroke-opacity="1" stroke-width="0.7" stroke-linecap="square" stroke-linejoin="bevel">
-      <path vector-effect="none" fill-rule="evenodd" d="M41,64 C41,62.8954 41.8954,62 43,62 L277,62 C278.105,62 279,62.8954 279,64 L279,198 C279,199.105 278.105,200 277,200 L43,200 C41.8954,200 41,199.105 41,198 L41,64" />
+      <path vector-effect="none" fill-rule="evenodd" d="M42,64 Q42,62 44,62 L276,62 Q278,62 278,64 L278,198 Q278,200 276,200 L44,200 Q42,200 42,198 Z" />
     </g>
     <g fill="#989897" fill-opacity="1" stroke="#ffffff" stroke-opacity="1" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="bevel">
       <polyline fill="none" vector-effect="none" points="42,201 278,201 " />
