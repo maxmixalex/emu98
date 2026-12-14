@@ -704,5 +704,6 @@
   "Copied %1 files": "%1 個のファイルをコピーしました",
   "Copying files…": "ファイルをコピー中…",
   "Choose a new filename": "新しいファイル名を選択",
-  "Invalid or existing filename": "無効または既存のファイル名"
+  "Invalid or existing filename": "無効または既存のファイル名",
+  "Select calculator model": "電卓の機種を選択"
 }

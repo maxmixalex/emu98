@@ -337,9 +337,8 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
             const QStringList labels{QStringLiteral("fx-CG10"), QStringLiteral("fx-CG20"),
                                      QStringLiteral("fx-CG50")};
             bool accepted = false;
-            const auto model = QInputDialog::getItem(parent, ui("Open ROM"),
-                                                     ui("Select calculator model"), labels, 2,
-                                                     false, &accepted);
+            const auto model = QInputDialog::getItem(
+                parent, ui("Open ROM"), ui("Select calculator model"), labels, 2, false, &accepted);
             if (!accepted)
                 return std::nullopt;
             const auto index = labels.indexOf(model);

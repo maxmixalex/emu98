@@ -174,10 +174,10 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
         const auto height = skin.display_active_bounds.height();
         // Allow one logical pixel of rounding for a color panel. Mono skin
         // geometry retains its original exact 2:1 validation.
-        const bool aspect = skin.color_lcd
-                                ? std::abs(width * int(R61524::height) -
-                                           height * int(R61524::width)) <= int(R61524::width)
-                                : width == 2 * height;
+        const bool aspect =
+            skin.color_lcd ? std::abs(width * int(R61524::height) - height * int(R61524::width)) <=
+                                 int(R61524::width)
+                           : width == 2 * height;
         check(skin.display_bounds.contains(skin.display_active_bounds) && aspect,
               "Active LCD area must match the native display aspect inside the glass");
     }

@@ -151,7 +151,7 @@ void update_text(QPlainTextEdit* edit, const QString& text) {
 
 enum class DropKind : u8 { invalid, flash, state, storage, resource };
 
-DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
+DropKind classify_drop(const QMimeData& mime, bool loaded, bool color, QStringList& paths) {
     if (!mime.hasUrls())
         return DropKind::invalid;
     const auto urls = mime.urls();
@@ -177,8 +177,11 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
             next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
             next = DropKind::state;
-        else if (loaded && (suffix == QStringLiteral("g1a") || suffix == QStringLiteral("g1l") ||
-                            suffix == QStringLiteral("g1n")))
+        else if (loaded && ((color && (suffix == QStringLiteral("g3a") ||
+                                       suffix == QStringLiteral("g3m"))) ||
+                            (!color && (suffix == QStringLiteral("g1a") ||
+                                        suffix == QStringLiteral("g1l") ||
+                                        suffix == QStringLiteral("g1n")))))
             next = DropKind::storage;
         if (next == DropKind::invalid || (kind != DropKind::invalid && kind != next))
             return DropKind::invalid;
@@ -253,8 +256,8 @@ class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent, bool in_faceplate)
         : QWidget(parent), image_(skin.color_lcd ? int(R61524::width) : 128,
-                                 skin.color_lcd ? int(R61524::height) : 64,
-                                 skin.color_lcd ? QImage::Format_RGB16 : QImage::Format_RGB32),
+                                  skin.color_lcd ? int(R61524::height) : 64,
+                                  skin.color_lcd ? QImage::Format_RGB16 : QImage::Format_RGB32),
           lcd_on_(skin.lcd_on), lcd_off_(skin.color_lcd ? qRgb(0, 0, 0) : skin.lcd_off),
           lcd_frame_(skin.lcd_frame), physical_(skin.physical), color_(skin.color_lcd),
           in_faceplate_(in_faceplate) {
@@ -823,7 +826,8 @@ void CalculatorWindow::apply_lcd_palette() {
         dock_screen_->set_palette(palette);
     if (backlight_action_) {
         backlight_action_->setEnabled(powered && !observed.profile.color_lcd);
-        backlight_action_->setChecked(powered && !observed.profile.color_lcd && display_.current().backlit);
+        backlight_action_->setChecked(powered && !observed.profile.color_lcd &&
+                                      display_.current().backlit);
     }
     last_lcd_powered_ = powered;
 }
@@ -853,7 +857,8 @@ void CalculatorWindow::select_lcd_palette(const QString& id) {
 
 void CalculatorWindow::toggle_backlight() {
     const auto observed = observation();
-    if (!observed.loaded || observed.profile.color_lcd || !observed.lcd_enabled || observed.deep_standby) {
+    if (!observed.loaded || observed.profile.color_lcd || !observed.lcd_enabled ||
+        observed.deep_standby) {
         apply_lcd_palette();
         return;
     }
@@ -1645,7 +1650,8 @@ void CalculatorWindow::update_actions() {
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool color = loaded && observed.profile.color_lcd;
-    const bool card_available = loaded && !color && !linked && !import_future_ && !storage_dialog_active_;
+    const bool card_available =
+        loaded && !color && !linked && !import_future_ && !storage_dialog_active_;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
     for (auto* action :
@@ -1689,9 +1695,11 @@ void CalculatorWindow::update_actions() {
         setWindowTitle(title);
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
-    profile_status_->setText(loaded ? (color ? QString::fromStdString(std::string(observed.profile.id)).toUpper()
-                                            : sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
-                                    : QString{});
+    profile_status_->setText(
+        loaded ? (color ? QString::fromStdString(std::string(observed.profile.id)).toUpper()
+                  : sh3 ? QStringLiteral("SH3")
+                        : QStringLiteral("GII (SH4A)"))
+               : QString{});
     profile_status_->setToolTip(
         loaded ? ui("Machine profile (candidate, not a verified retail model)") : QString{});
     rom_status_->setText(loaded ? QFileInfo(source_).fileName() : QString{});
@@ -3370,7 +3378,9 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
     }
     storage_panel_->clear_file_drop_target();
     QStringList paths;
-    const auto kind = classify_drop(*event.mimeData(), observation().loaded, paths);
+    const auto observed = observation();
+    const auto kind =
+        classify_drop(*event.mimeData(), observed.loaded, observed.profile.color_lcd, paths);
     if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
         kind == DropKind::invalid ||
         (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
@@ -3446,7 +3456,8 @@ void CalculatorWindow::toggle_gif() {
         stop_gif();
         return;
     }
-    if (!observation().loaded || observation().profile.color_lcd || storage_dialog_active_ || import_future_)
+    if (!observation().loaded || observation().profile.color_lcd || storage_dialog_active_ ||
+        import_future_)
         return;
     const auto path =
         QFileDialog::getSaveFileName(this, ui("Record LCD GIF…"), {}, QStringLiteral("GIF (*.gif)"),
@@ -3845,7 +3856,8 @@ void CalculatorWindow::store_preferences() {
         settings.setValue(QStringLiteral("window/rotation-%1").arg(i), rotations_[i]);
     settings.setValue(QStringLiteral("status/order"), status_order_);
     if (observation().loaded && QFileInfo(source_).isFile()) {
-        settings.setValue(QStringLiteral("startup/last-rom"), QFileInfo(source_).absoluteFilePath());
+        settings.setValue(QStringLiteral("startup/last-rom"),
+                          QFileInfo(source_).absoluteFilePath());
         settings.setValue(QStringLiteral("startup/last-model"),
                           QString::fromStdString(std::string(observation().profile.id)));
     }

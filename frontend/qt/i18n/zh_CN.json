@@ -704,5 +704,6 @@
   "Copied %1 files": "已复制 %1 个文件",
   "Copying files…": "正在复制文件…",
   "Choose a new filename": "选择新文件名",
-  "Invalid or existing filename": "文件名无效或已存在"
+  "Invalid or existing filename": "文件名无效或已存在",
+  "Select calculator model": "选择计算器型号"
 }

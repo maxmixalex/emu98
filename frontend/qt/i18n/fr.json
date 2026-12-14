@@ -704,5 +704,6 @@
   "Copied %1 files": "%1 fichiers copiés",
   "Copying files…": "Copie des fichiers…",
   "Choose a new filename": "Choisir un nouveau nom de fichier",
-  "Invalid or existing filename": "Nom de fichier invalide ou existant"
+  "Invalid or existing filename": "Nom de fichier invalide ou existant",
+  "Select calculator model": "Sélectionner le modèle de calculatrice"
 }

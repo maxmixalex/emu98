@@ -166,8 +166,10 @@ void skin_test(CalculatorWindow& window) {
                     loaded.display_bounds.contains(loaded.display_active_bounds) &&
                     (loaded.color_lcd
                          ? std::abs(loaded.display_active_bounds.width() * int(R61524::height) -
-                                    loaded.display_active_bounds.height() * int(R61524::width)) <= int(R61524::width)
-                         : loaded.display_active_bounds.width() == 2 * loaded.display_active_bounds.height()),
+                                    loaded.display_active_bounds.height() * int(R61524::width)) <=
+                               int(R61524::width)
+                         : loaded.display_active_bounds.width() ==
+                               2 * loaded.display_active_bounds.height()),
                 "Every shipped skin uses SVG and a calibrated active LCD");
     }
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
@@ -3620,8 +3622,8 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
         app.processEvents();
         require(window.current_skin_path() == cg_skin_path(profile.id), "CG automatic skin");
         require(window.test_session([](Session& session) {
-                    return session.baseline_identity().profile_id;
-                }) == profile.id,
+            return session.baseline_identity().profile_id;
+        }) == profile.id,
                 "CG explicit baseline identity");
         if (native) {
             window.load_state_file(args[4]);
@@ -3750,14 +3752,16 @@ int main(int argc, char** argv) {
         }
         if (args.size() == 3 && args[1] == "--validate-skin") {
             const auto skin = load_skin(args[2]);
-            const auto& profile = skin.color_lcd ? find_profile(skin.profile.toStdString()) : gii_sh4a;
+            const auto& profile =
+                skin.color_lcd ? find_profile(skin.profile.toStdString()) : gii_sh4a;
             std::vector<u8> rom(profile.flash_bytes, 0xff);
             std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
             rom[0] = 0xaf;
             rom[1] = 0xfe;
             rom[2] = 0;
             rom[3] = 9;
-            CalculatorWindow window(Machine::open_image(rom, true, std::nullopt, profile.id), {}, true);
+            CalculatorWindow window(Machine::open_image(rom, true, std::nullopt, profile.id), {},
+                                    true);
             window.select_skin(args[2]);
             window.show();
             app.processEvents();
@@ -3877,9 +3881,11 @@ int main(int argc, char** argv) {
                 source = settings.value(QStringLiteral("startup/last-rom")).toString();
                 try {
                     if (!source.isEmpty()) {
-                        const auto model = settings.value(QStringLiteral("startup/last-model")).toString();
+                        const auto model =
+                            settings.value(QStringLiteral("startup/last-model")).toString();
                         machine = open_image(source, QFileInfo(source).size() == cg50.flash_bytes
-                                                         ? model.toStdString() : std::string{});
+                                                         ? model.toStdString()
+                                                         : std::string{});
                     }
                 } catch (const std::exception&) {
                     // A missing or incompatible recent backup must not prevent startup.

@@ -199,3 +199,24 @@ monochrome observers keep their original packed 1024-byte LCD array. The
 runtime test verifies hidden GRAM writes, visible color updates, snapshot
 rollback, and replacing a color machine with a monochrome one. The full Qt
 model selector, color faceplate and LCD widget integration are not yet enabled.
+
+## Qt color desktop (initial integration)
+
+Open a user-owned 32 MiB flash image with an explicit model selection, or pass
+`emu98-qt --model cg50 path/to/backup.bin` (`cg10` / `cg20` also supported).
+Model identity is taken from the selected profile; a shared ROM header is not
+proof of a physical board. The normal v5 skin packages now include three
+independent vector faceplates using the shared named-key interface.
+
+The native 396 x 224 RGB565 panel is passed through immutable runtime
+observations, and the joined and detached LCD use the same full-panel image.
+Monochrome palette and GIF recording are not offered for color profiles.
+Generic instruction/register/memory debugging remains available; the
+mono-specific advanced workspace, BASIC debugger, USB acquisition, serial
+cables, SD and storage directory creation are not yet qualified for CG.
+Native root file operations use the existing transactional Bfile interface.
+
+`--self-test-cg` tests each board with synthetic color corner pixels, skin
+selection, snapshot restore and detached display rotation. A private-input
+`--self-test-cg-rom MODEL FLASH STATE OUTPUT_DIR` uses the matching native
+state to capture the actual faceplate and LCD without distributing firmware.
