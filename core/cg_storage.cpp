@@ -8,9 +8,8 @@ namespace {
 constexpr u32 dispatcher = 0x80020070, os_begin = 0x80020000, os_end = 0x80b60000;
 constexpr u32 arg = 0x200, found = 0x220, info = 0x440, buffer = 0x800;
 constexpr u32 chunk = 32768, allocation = buffer + chunk;
-constexpr std::array<u32, 13> calls{0x1f44, 0x1f42, 0x1da3, 0x1da4, 0x1da5, 0x1da6,
-                                    0x1dac, 0x1dae, 0x1daf, 0x1db4, 0x1db7, 0x1db9,
-                                    0x1dba};
+constexpr std::array<u32, 13> calls{0x1f44, 0x1f42, 0x1da3, 0x1da4, 0x1da5, 0x1da6, 0x1dac,
+                                    0x1dae, 0x1daf, 0x1db4, 0x1db7, 0x1db9, 0x1dba};
 std::string folded(std::string name) {
     for (auto& c : name)
         if (c >= 'a' && c <= 'z')

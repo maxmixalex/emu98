@@ -138,7 +138,9 @@ def test(executable: Path, rom: Path, model: str, state: Path) -> None:
             calc.call("storage.export", {"guest_path": data_file.name, "path": str(retained)})
             assert retained.read_bytes() == data_file.read_bytes()
     assert hashlib.sha256(rom.read_bytes()).digest() == original
-    print(f"PASS {model}: native storage, rollback, rename/delete, cold persistence and G3A page two")
+    print(
+        f"PASS {model}: native storage, rollback, rename/delete, cold persistence and G3A page two"
+    )
 
 
 if __name__ == "__main__":

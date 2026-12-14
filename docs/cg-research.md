@@ -130,21 +130,27 @@ parallel GIII branch's v13/v14 allocation; reconcile when integrating branches.
 
 ## Native CG storage and G3A
 
-The session's storage-list/import/export operations invoke the original Prizm
+The session's storage-list/import/export/rename/delete operations invoke the original Prizm
 Bfile dispatcher (0x80020070), validate its instruction sequence and syscall
 targets, and use a native sleeping OS context with MMU disabled. No host-side
 FTL editing, firmware hook or direct insertion into the Add-in menu is used.
 A disposable writer imports files, checks the complete root catalog and
 contents, rebuilds the native Add-in index, compares all Flash below 0xc80000,
-and verifies the resulting files through a second snapshot-derived machine
-before adopting the state. Read-only operations use a disposable reader.
-The input Flash image remains unchanged.
+and verifies the resulting files through a separate reset-vector cold boot
+before adopting the still-running writer. Read-only operations use a disposable
+reader. The input Flash image remains unchanged. Renames use native
+copy/readback/delete on the writer; batch deletion preflights all requested
+files before issuing any removal. The complete root contents, not just the
+changed names, must survive verification.
 
 Initial support is root-only, plain ASCII filenames, 1..16 files per import
 and up to 2 MiB per file. The writer rejects duplicate names, malformed G3A
 headers/checksums, directories in the existing root, and active debugging or
-USB/serial transfers. Folder manipulation, deletion, optimization, SD,
-hardware USB transfer and timed NOR are not qualified. This is functional
+USB/serial transfers. Root file rename and batch deletion are available through
+`storage-rename OLD NEW` and `storage-delete FILE [FILE ...]`, or SDK methods
+`storage.rename` (guest_path, new_path) and `storage.delete` (guest_paths).
+Folder manipulation, optimization, SD, hardware USB transfer and timed NOR
+are not qualified. This is functional
 native storage, not physical NOR timing or power-loss qualification.
 
 Private CG20 03.11 and CG50 03.81 updater-image tests imported and byte-verified
@@ -156,6 +162,11 @@ miss, and reached the debugger at 0x00301006 with R0=0x12345678,
 R1=0x08101000, exactly one exception, no illegal instruction or unknown MMIO.
 Both refused duplicate import without changing CPU status or the LCD, and
 retained the file across cold restart and original OS directory/readback.
+The extended private acceptance passed on CG20 and CG50: rejected a batch
+deletion containing a nonexistent file without modifying the source session,
+renamed the G3A with exact content readback, deleted it, and retained an
+unrelated 4096-byte file unchanged. Each successful write now cold-boots a
+separate verifier before commit.
 CG20 entered ALUProbe code, but full ALUProbe functionality is not qualified.
 CG50 ALUProbe accessed unmapped 0x880f0040; its behavior is consistent with
 gint identifying an updater image with an erased product ID as the Manager
@@ -172,3 +183,19 @@ Use cg20 or cg10 for the corresponding early model. This is an opt-in
 private-input regression; no proprietary firmware, saved state or
 third-party Add-in is checked into the repository. The original caller's
 ROM and snapshot are never modified.
+
+## BASIC and desktop runtime
+
+CG20 03.11 and CG50 03.81 both entered the stock Program application through
+matrix keys, created a program T containing 1+2, saved it in main memory
+(the list reported 36 bytes) and executed it through F1. Both displayed 3,
+with zero CPU exceptions, illegal instructions and unknown MMIO. This is
+native BASIC execution, not CG-specific source debugger qualification.
+
+SessionRuntime now publishes immutable, shared 396x224 RGB565 visible frames
+for color machines. Consumers can retain an observation across panel updates,
+LCD off/on and snapshot restore. Unchanged frames reuse the same allocation;
+monochrome observers keep their original packed 1024-byte LCD array. The
+runtime test verifies hidden GRAM writes, visible color updates, snapshot
+rollback, and replacing a color machine with a monochrome one. The full Qt
+model selector, color faceplate and LCD widget integration are not yet enabled.

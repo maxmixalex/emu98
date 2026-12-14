@@ -312,10 +312,11 @@ def verify_cg(exe: Path, directory: Path) -> None:
         else:
             raise RuntimeError("Unqualified CG storage accepted")
         before = calc.status()
-        for method, params in (
+        edits: list[tuple[str, dict[str, object]]] = [
             ("storage.delete", {"guest_paths": ["missing.g3a"]}),
             ("storage.rename", {"guest_path": "missing.g3a", "new_path": "new.g3a"}),
-        ):
+        ]
+        for method, params in edits:
             try:
                 calc.call(method, params)
             except AgentError as error:

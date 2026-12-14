@@ -766,9 +766,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 throw Fault("Too many storage edit paths");
             paths.push_back(a);
         }
-        session.edit_storage(cmd == "storage-delete" ? StorageEdit::delete_files
-                                                      : StorageEdit::rename_file,
-                             paths);
+        session.edit_storage(
+            cmd == "storage-delete" ? StorageEdit::delete_files : StorageEdit::rename_file, paths);
     } else if (cmd == "break-add" || cmd == "break-remove") {
         if (!(in >> a))
             throw Fault("address required");
