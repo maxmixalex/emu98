@@ -383,6 +383,24 @@ or measured CAD model. CG skins do not reproduce the manufacturer's logo.
 
 ### Prizm faceplate artwork refinement
 
-The nine CG faceplates use independent vector artwork. CG10/20 have a polished dark upper panel, curved satin keyboard section, and rounded dark function keys; CG50-family skins reproduce the ClassWiz-style three-direction engraved weave with clipped, bounded paths (not raster textures or an SVG pattern dependency). Numeric glyphs on CG50 are separately drawn rounded-square outlines. Printed legends are converted to paths from Roboto, Noto and DejaVu glyphs where applicable, so the faceplates do not depend on platform fonts. No font files are embedded. The early lower-row press polygons match the redrawn caps. The LCD raster and soft-key centers retain the existing calibrated geometry.
+The nine independent SVG faceplates are based on the front photographs in
+[MyCalcs](https://my.calcs.quest/calculators), including the high-resolution
+[CG20 CN](https://cdn.ti-planet.org/wiki/images/1/1e/Casio_fx-CG20CN.png),
+[CG50](https://cdn.ti-planet.org/wiki/images/7/7c/Casio_fx-CG50.png) and
+[GRAPH 90+E](https://cdn.ti-planet.org/wiki/images/0/01/Casio_Graph_90%2BE_mode_examen.png)
+references. The early models have four continuous curved numeric key recesses
+with narrow dividers and tapering edge caps. The lower fascia and the inner
+face use the same side and bottom curves, preventing the fascia from covering
+the silver rim. Pressed/hover outlines follow the numeric cap geometry rather
+than an unrelated rectangle. Soft-key centers follow the active LCD raster.
 
-Visual references (proportions and surface/label observation only): [CG10 product front](https://www.walmart.com/ip/Casio-PRIZM-FXCG10-Graphing-Calculator/15657837), [CG50 official product imagery](https://www.casio.com/us/scientific-calculators/product.FX-CG50/), [ClassWiz engraved panel macro](https://www.casio.com/us/scientific-calculators/product.FX-991EX/), [GRAPH 90+E product poster](https://www.casio-education.fr/wp-content/uploads/2024/02/poster-graph-90e_fr.pdf). These drawings are not measured CAD geometry or a pixel-perfect copy of a specimen.
+CG50-family artwork uses a staggered, stepped relief unit with subtle
+highlight and shadow facets, rather than a triangular mesh. Printed numerals
+and mathematical symbols use individual vector geometry; remaining lettering
+uses path outlines. AC and the small /ON suffix are independent, top-aligned
+legends; A-LOCK, mixed fractions, and fraction/decimal conversion retain
+distinct vector notation. GRAPH 90+E uses its light face and regional labels.
+No source photograph, raster texture, font file, or manufacturer logo is
+included in the packages. Body dimensions and material colors are estimated
+from photographs, not physical measurements; regional electronics and exam
+behavior remain separate from the artwork.

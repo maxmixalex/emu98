@@ -162,6 +162,25 @@ def test_vector(executable: str, folder: Path) -> None:
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
+            if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
+                ids = {node.get("id"): node for node in svg.iter() if node.get("id")}
+                assert not svg.findall(".//{*}text")
+                assert not svg.findall(".//{*}image")
+                ac_on = ids["ac-on-legend"]
+                assert [node.get("id") for node in ac_on] == ["ac-on-ac", "ac-on-suffix"]
+                assert len(ids["a-lock-legend"]) > 1
+                assert len(ids["fd-shift-legend"]) > 1
+                if xml.attrib["profile"] in {"cg10", "cg20"}:
+                    # The seam may curve independently, but both surfaces must
+                    # use the same continuous outer-side and bottom boundary.
+                    fascia = ids["lower-fascia"][0].attrib["d"]
+                    lower_boundary = fascia.split(" C ", 1)[1].removesuffix(" Z")
+                    assert lower_boundary in xml.attrib["face-path"]
+                    assert all(f"numeric-band-{i}" in ids for i in range(1, 5))
+                    cap_paths = {node.get("d") for node in svg.iter()}
+                    for key in xml.iter("key"):
+                        if key.attrib["role"] in {"number", "power", "execute"}:
+                            assert key.attrib["cap-path"] in cap_paths
     assert not cg_variants
     with zipfile.ZipFile(folder / "9860-slim.e98skin") as archive:
         original = archive.read("skin.xml")
