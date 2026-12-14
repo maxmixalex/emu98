@@ -246,6 +246,7 @@ class Machine final {
     friend class Session;
     friend class SessionRuntime;
     friend class Sh3Storage;
+    friend class CgStorage;
     friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);

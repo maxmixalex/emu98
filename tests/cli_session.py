@@ -160,7 +160,6 @@ def verify_cg_replay(executable: Path, directory: Path) -> None:
         text=True,
         timeout=15,
         check=False,
-
     )
     require(refused.returncode != 0 and frame.read_bytes() == original, "CG exclusive output")
     replay = subprocess.run(
@@ -182,7 +181,6 @@ def verify_cg_replay(executable: Path, directory: Path) -> None:
         text=True,
         timeout=15,
         check=False,
-
     )
     require(refused.returncode != 0, "Unqualified CG storage refused")
     require(rom.read_bytes() == image, "CG input flash preserved")

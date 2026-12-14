@@ -2,6 +2,7 @@
 #include "native_storage.hpp"
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
+#include "cg_storage.hpp"
 #include "storage_usage.hpp"
 
 #include <algorithm>
@@ -290,7 +291,10 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 } // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress) {
-    detail::validate_storage_import(files, directory, 128 * 1024);
+    if (machine().profile.color_lcd)
+        CgStorage::validate_import(files, directory);
+    else
+        detail::validate_storage_import(files, directory, 128 * 1024);
     import_storage_files(files, directory, progress);
 }
 void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
@@ -301,6 +305,63 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
+    if (machine().profile.color_lcd) {
+        CgStorage::validate_import(files, directory);
+        if (machine().has_debug_stops() || machine().serial_attached())
+            throw Fault("Disconnect debugger and serial transport before CG import");
+        auto writer = fork();
+        CgStorage host(writer.machine(), cancelled);
+        // Root-only qualification: do not modify an image containing a tree
+        // whose complete contents cannot yet be verified by this interface.
+        const auto contents = [&](CgStorage& h) {
+            FileContents result;
+            for (const auto& entry : h.list()) {
+                check_cancelled();
+                if (entry.name.empty() || !entry.directory.empty())
+                    throw Fault("CG import into non-root-only storage is not yet qualified");
+                auto data = h.get(entry.name);
+                if (data.size() != entry.size ||
+                    !result.emplace(detail::uppercase_storage_name(entry.name), std::move(data))
+                         .second)
+                    throw Fault("Invalid CG native file data");
+            }
+            return result;
+        };
+        auto expected = contents(host);
+        std::size_t free = host.free_bytes();
+        for (const auto& file : files) {
+            const auto name = detail::uppercase_storage_name(file.name);
+            if (!expected.emplace(name, file.data).second || file.data.size() > free)
+                throw Fault("CG destination exists or not enough free space");
+            free -= file.data.size();
+        }
+        std::size_t written = 0;
+        for (const auto& file : files) {
+            host.put(file.name, file.data);
+            if (progress)
+                progress(++written);
+        }
+        if (contents(host) != expected)
+            throw Fault("CG import changed unexpected file data");
+        host.refresh_addins();
+        host.close();
+        const auto before = machine().flash_image();
+        const auto after = writer.machine().flash_image();
+        if (!std::equal(before.begin(), before.begin() + CgStorage::storage_begin, after.begin()))
+            throw Fault("CG import modified boot, OS or system flash");
+        // Independent codec roundtrip, then original Bfile readback of all
+        // root files. Cold-boot persistence is qualified separately.
+        auto reader = writer.fork();
+        CgStorage verifier(reader.machine(), cancelled);
+        if (contents(verifier) != expected)
+            throw Fault("CG import snapshot readback mismatch");
+        verifier.close();
+        if (!std::ranges::equal(reader.machine().flash_image(), after))
+            throw Fault("CG readback unexpectedly modified flash");
+        check_cancelled();
+        adopt_machine(std::move(writer.machine_));
+        return;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);
@@ -625,6 +686,17 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
+    if (machine().profile.color_lcd) {
+        if (machine().has_debug_stops() || machine().serial_attached())
+            throw Fault("Disconnect debugger and serial transport before CG storage access");
+        auto reader = fork();
+        CgStorage host(reader.machine());
+        StorageCatalog result{host.list(), host.free_bytes(), {}};
+        host.close();
+        if (!std::ranges::equal(reader.machine().flash_image(), machine().flash_image()))
+            throw Fault("CG catalog unexpectedly modified flash");
+        return result;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine());
         const auto booted = sha256(reader->flash_image());
@@ -710,6 +782,17 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
+    if (machine().profile.color_lcd) {
+        if (machine().has_debug_stops() || machine().serial_attached())
+            throw Fault("Disconnect debugger and serial transport before CG storage access");
+        auto reader = fork();
+        CgStorage host(reader.machine(), cancelled);
+        auto result = export_native(host, guest_paths);
+        host.close();
+        if (!std::ranges::equal(reader.machine().flash_image(), machine().flash_image()))
+            throw Fault("CG export unexpectedly modified flash");
+        return result;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine(), cancelled);
         const auto booted = sha256(reader->flash_image());

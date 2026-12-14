@@ -91,7 +91,8 @@ u32 Machine::call_storage_os(u32 entry, u32 syscall, std::initializer_list<u32> 
     set_sr(saved.sr & ~(BL | RB | IMASK));
     cpu.sleeping = false;
     set_breakpoint(return_pc);
-    for (unsigned chunk = 0; chunk < 100 && !at_breakpoint(); ++chunk) {
+    const unsigned chunks = profile.color_lcd ? 2000 : 100;
+    for (unsigned chunk = 0; chunk < chunks && !at_breakpoint(); ++chunk) {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
         run(1'000'000);
