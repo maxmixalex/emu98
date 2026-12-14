@@ -403,17 +403,29 @@ class Editor : public Browser {
             throw Fault("SD edit cancelled");
     }
     u32 fat(u32 cluster, u64 table) const {
+        if (fat12_) {
+            const auto off = u64(cluster) + cluster / 2;
+            if (off + 2 > fat_size_ * 512)
+                throw Fault("FAT12 entry outside allocation table");
+            const auto first = sector(table + off / 512);
+            const auto pos = std::size_t(off % 512);
+            const u32 word = u32(first[pos]) |
+                             (u32(pos == 511 ? sector(table + off / 512 + 1)[0]
+                                             : first[pos + 1])
+                              << 8);
+            return cluster & 1u ? word >> 4 : word & 0xfffu;
+        }
         const u64 off = u64(cluster) * (fat32_ ? 4 : 2);
         const auto b = sector(table + off / 512);
         const auto pos = std::size_t(off % 512);
         return fat32_ ? le32(b, pos) & 0x0fffffff : le16(b, pos);
     }
     u32 end() const {
-        return fat32_ ? 0x0fffffffu : 0xffffu;
+        return fat32_ ? 0x0fffffffu : fat12_ ? 0xfffu : 0xffffu;
     }
     u32 following(u32 c) const {
         const auto v = fat(c, fat_start_);
-        if (v >= (fat32_ ? 0x0ffffff8u : 0xfff8u))
+        if (v >= (fat32_ ? 0x0ffffff8u : fat12_ ? 0xff8u : 0xfff8u))
             return 0;
         check_cluster(v);
         return v;
@@ -426,6 +438,22 @@ class Editor : public Browser {
             for (u64 i = 0; i < fat_count_; ++i)
                 if (fat(c, first_fat_ + i * fat_size_) != original)
                     throw Fault("FAT copies disagree at an edited cluster");
+        if (fat12_) {
+            const auto off = u64(c) + c / 2;
+            const auto pos = std::size_t(off % 512);
+            for (u64 i = 0; i < fat_count_; ++i) {
+                const auto table = first_fat_ + i * fat_size_;
+                auto& first = modify(table + off / 512);
+                auto& low = first[pos];
+                auto& high = pos == 511 ? modify(table + off / 512 + 1)[0] : first[pos + 1];
+                const auto word = u32(low) | u32(high) << 8;
+                const auto packed =
+                    c & 1u ? (word & 15u) | (value << 4) : (word & 0xf000u) | value;
+                low = u8(packed);
+                high = u8(packed >> 8);
+            }
+            return;
+        }
         const u64 off = u64(c) * (fat32_ ? 4 : 2);
         const auto pos = std::size_t(off % 512);
         for (u64 i = 0; i < (mirrored ? fat_count_ : 1); ++i) {
@@ -442,7 +470,8 @@ class Editor : public Browser {
         return data_start_ + u64(c - 2) * spc_;
     }
     u32 allocate() {
-        const auto limit = u32(std::min<u64>(clusters_ + 2, fat32_ ? 0x0ffffff0u : 0xfff0u));
+        const auto reserved = fat32_ ? 0x0ffffff0u : fat12_ ? 0xff0u : 0xfff0u;
+        const auto limit = u32(std::min<u64>(clusters_ + 2, reserved));
         if (hint_ >= limit)
             hint_ = 2;
         const auto initial = hint_;
@@ -893,10 +922,11 @@ class Editor : public Browser {
   public:
     Editor(const SdController& card, const std::function<bool()>& cancelled)
         : Browser(card, cancelled) {}
-    void apply(SdController& card, std::span<const SdEditRequest> requests,
-               const std::function<void(std::size_t)>& staged) {
-        if (!card.writable())
-            throw Fault("SD card is read-only");
+    Editor(std::span<const u8> image, const std::function<bool()>& cancelled) : Browser(image) {
+        cancelled_ = cancelled;
+    }
+    void stage(std::span<const SdEditRequest> requests,
+               const std::function<void(std::size_t)>& staged = {}) {
         claim(root_cluster_, true, 0, 0);
         std::size_t completed = 0;
         for (const auto& request : requests) {
@@ -910,7 +940,24 @@ class Editor : public Browser {
         claim(root_cluster_, true, 0, 0);
         invalidate_fsinfo();
         cancellation();
+    }
+    void apply(SdController& card, std::span<const SdEditRequest> requests,
+               const std::function<void(std::size_t)>& staged) {
+        if (!card.writable())
+            throw Fault("SD card is read-only");
+        stage(requests, staged);
         card.apply_media_changes(changes_);
+    }
+    std::vector<u8> edited_image(std::span<const u8> image,
+                                 std::span<const SdEditRequest> requests) {
+        stage(requests);
+        std::vector<u8> result(image.begin(), image.end());
+        for (const auto& [lba, bytes] : changes_) {
+            if (lba >= result.size() / 512)
+                throw Fault("FAT edit outside captured volume");
+            std::ranges::copy(bytes, result.begin() + std::ptrdiff_t(lba * 512));
+        }
+        return result;
     }
 };
 } // namespace
@@ -938,6 +985,11 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     u32 expected_size, const std::function<void(std::span<const u8>)>& sink,
                     const std::function<bool()>& cancelled) {
     Browser(card, cancelled).stream(path, expected_size, sink);
+}
+std::vector<u8> edit_fat_image(std::span<const u8> image,
+                                std::span<const SdEditRequest> requests,
+                                const std::function<bool()>& cancelled) {
+    return Editor(image, cancelled).edited_image(image, requests);
 }
 void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,
                    const std::function<bool()>& cancelled,

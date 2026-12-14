@@ -62,6 +62,31 @@ void captured_fat12() {
               std::ranges::all_of(std::span(data).first(512), [](u8 v) { return v == 0x41; }) &&
               std::ranges::all_of(std::span(data).last(188), [](u8 v) { return v == 0x42; }),
           "Packed FAT12 chain across FAT sector boundary");
+    const auto before = disk;
+    const std::array<SdEditRequest, 3> edits{{
+        {SdEdit::rename, {u"CHAIN.BIN"}, u"RENAMED.BIN", {}, 700},
+        {SdEdit::create_directory, {u"Scripts"}, {}, {}, {}},
+        {SdEdit::import_file, {u"Scripts", u"hello world.py"}, {}, {1, 2, 3}, {}},
+    }};
+    const auto edited = edit_fat_image(disk, edits);
+    check(disk == before, "FAT12 edit preserves captured source");
+    const std::array<std::u16string, 1> renamed{u"RENAMED.BIN"};
+    const std::array<std::u16string, 2> nested{u"Scripts", u"hello world.py"};
+    check(read_fat_image_file(edited, renamed) == data &&
+              read_fat_image_file(edited, nested) == std::vector<u8>({1, 2, 3}),
+          "FAT12 edit, nested path and long filename");
+    const std::array<SdEditRequest, 1> removal{{
+        {SdEdit::remove, {u"RENAMED.BIN"}, {}, {}, 700},
+    }};
+    const auto removed = edit_fat_image(edited, removal);
+    check(inspect_fat_image(removed).usage.free_bytes ==
+              inspect_fat_image(edited).usage.free_bytes + 1024,
+          "FAT12 deletion frees cross-sector allocation");
+    check(std::ranges::equal(std::span(removed).subspan(512, 1024),
+                             std::span(removed).subspan(1536, 1024)),
+          "FAT12 mirrored allocation tables");
+    fails([&] { (void)edit_fat_image(edited, edits); });
+    fails([&] { (void)edit_fat_image(disk, edits, [] { return true; }); });
     set_fat(341, 341);
     fails([&] { (void)read_fat_image_file(disk, path); });
     fails([&] { (void)inspect_fat_image(std::span(disk).first(512)); });
