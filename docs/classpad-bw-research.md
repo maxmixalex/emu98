@@ -8,8 +8,8 @@ keypad, LCD controller and peripheral defaults are not evidence for ClassPad.
 | Target ID | Product | CPU/SoC candidate (not board-verified) |
 |---|---|---|
 | classpad-300 | ClassPad 300 | SH3 / SH7291 |
-| classpad-300-plus | ClassPad 300 Plus | SH3 / SH7337 |
-| classpad-330 | ClassPad 330 | SH3 / SH7337 |
+| classpad-300-plus | ClassPad 300 Plus | SH3 / SH7291 or SH7337 (conflicting reports) |
+| classpad-330 | ClassPad 330 | SH3 / SH7291 or SH7337 (conflicting reports) |
 | classpad-330-plus | ClassPad 330 Plus | SH4A / SH7305 |
 
 Official product specifications establish the portrait 160x240 display and
@@ -17,7 +17,12 @@ stylus input for the 330 family. Earlier models have the same nominal raster.
 Exact digitizer bounds (including the printed icons), electrical wiring,
 address map, flash chip, installed RAM, and IRQs are still to be verified.
 The SoC candidates are provisional community identifications, not automatic
-ROM detection or proof of hardware equivalence.
+ROM detection or proof of hardware equivalence. The CP330 official manual,
+section 16-13, illustrates a CP-Type1 / SH7291 Processor hardware dialog;
+the SH7337 assignment in a 2012 forum discussion was explicitly a guess.
+Prioritize SH7291 evidence, while retaining unresolved board revisions.
+See https://support.casio.com/pdf/004/CP330ver303_Eng.pdf#page=881
+and https://www.cemetech.net/forum/viewtopic.php?p=176711 .
 
 Public update archive indices for investigation (not bundled firmware):
 - https://tiplanet.org/forum/archives_voir.php?id=19806 (1.24)
@@ -71,3 +76,20 @@ the actual firmware cannot yet receive these inputs.
 Synthetic tests use tiny SuperH programs and explicit test-only mappings.
 They establish CPU execution and contact/frame semantics, not actual OS
 boot or ADC/LCD register compatibility.
+
+## Initial verification (2026-12-14 UTC)
+
+The initial commit's nine relevant source blobs (including shared CPU
+headers and executor) were independently copied and verified against their
+Git blob SHA-1s. GCC 14.2 compiled the probe and regression executable using
+C++20, -Wall -Wextra -Wpedantic -Werror. Core tests passed, including an
+ASan/UBSan build. CLI execution on all four research identities produced
+identical expected 160x240 PBM output from a synthetic guest instruction
+sequence. An unknown MMIO read stopped with the expected address, width,
+and PC; an existing output file was rejected. Full repository/Qt regression
+and actual ClassPad firmware execution are not established by these tests.
+
+The three update archives above were downloaded to a private research
+workspace (12,071,289; 14,549,889; 16,531,636 bytes respectively). No binary
+has been committed. Their complete boot coverage and memory maps remain
+unverified.

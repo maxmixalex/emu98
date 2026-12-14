@@ -7,8 +7,8 @@ namespace emu98::classpad_bw {
 namespace {
 constexpr std::array catalog{
     ModelInfo{Model::cp300, "classpad-300", "ClassPad 300", CpuFamily::sh3_candidate, "SH7291"},
-    ModelInfo{Model::cp300_plus, "classpad-300-plus", "ClassPad 300 Plus", CpuFamily::sh3_candidate, "SH7337"},
-    ModelInfo{Model::cp330, "classpad-330", "ClassPad 330", CpuFamily::sh3_candidate, "SH7337"},
+    ModelInfo{Model::cp300_plus, "classpad-300-plus", "ClassPad 300 Plus", CpuFamily::sh3_candidate, "SH7291 / SH7337 (conflicting reports)"},
+    ModelInfo{Model::cp330, "classpad-330", "ClassPad 330", CpuFamily::sh3_candidate, "SH7291 / SH7337 (conflicting reports)"},
     ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus", CpuFamily::sh4a_candidate, "SH7305"},
 };
 constexpr u64 external_end = 0x20000000;
