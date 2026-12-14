@@ -348,7 +348,15 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
 }
 StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                               const std::function<bool()>& cancelled) {
-    if (requests.empty() || requests.size() > 64)
+    return transact_giii_usb_storage(requests, {}, cancelled);
+}
+
+StorageCatalog Session::transact_giii_usb_storage(
+    std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
+    const std::function<bool()>& cancelled,
+    const std::function<void(StorageEditStage)>& observe) {
+    if (requests.empty() || requests.size() > 64 ||
+        (!sources.empty() && sources.size() != requests.size()))
         throw Fault("GIII storage transaction requires 1..64 edits");
     check_msc_source(machine());
     for (const auto& request : requests)
@@ -366,6 +374,27 @@ StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> req
     const auto firmware = machine().flash_image().first(giii_firmware_bytes);
     auto host = open_msc(guest);
     const auto before = host.read_volume(progress);
+    if (observe)
+        observe(StorageEditStage::editing);
+    check_cancelled();
+    // All source bytes come from the very volume that will be edited.
+    // Stage every source before changing any allocation or directory entry.
+    std::vector<SdEditRequest> staged;
+    if (!sources.empty()) {
+        staged.assign(requests.begin(), requests.end());
+        std::size_t total = 0;
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            check_cancelled();
+            auto data = read_fat_image_file(before, sources[i].path);
+            if (data.size() != sources[i].size)
+                throw Fault("Storage copy source changed; refresh storage");
+            if (data.size() > export_byte_limit - total)
+                throw Fault("Storage copy exceeds the transaction size limit");
+            total += data.size();
+            staged[i].bytes = std::move(data);
+        }
+        requests = std::span<const SdEditRequest>(staged);
+    }
     const auto expected = edit_fat_image(before, requests, cancelled);
     const auto files = storage_contents(expected);
     for (u32 lba = 0; lba < host.blocks(); ++lba) {
@@ -378,6 +407,9 @@ StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> req
         if (!std::ranges::equal(host.read_blocks(lba, 1), wanted))
             throw Fault("USB mass-storage sector write readback mismatch");
     }
+    if (observe)
+        observe(StorageEditStage::verifying);
+    check_cancelled();
     if (host.read_volume(progress) != expected)
         throw Fault("USB mass-storage volume write readback mismatch");
     host.eject();

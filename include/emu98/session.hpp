@@ -109,6 +109,14 @@ class Session {
                          const std::function<bool()>& cancelled = {}) const;
 
   private:
+    struct GiiiCopySource {
+        std::vector<std::u16string> path;
+        u32 size;
+    };
+    StorageCatalog transact_giii_usb_storage(
+        std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
+        const std::function<bool()>& cancelled,
+        const std::function<void(StorageEditStage)>& observe = {});
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});

@@ -588,8 +588,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
                                     {},
                                     edit == StorageEdit::delete_empty_directory});
         }
-        stage(StorageEditStage::editing);
-        return edit_giii_usb_storage(requests, cancelled);
+        return transact_giii_usb_storage(requests, {}, cancelled, stage);
     }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
@@ -818,29 +817,31 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
     if (requests.empty() || requests.size() > export_file_limit)
         throw Fault("Storage copy requires 1..64 files");
     if (machine().profile.id == giii_sh4a_research.id) {
-        std::vector<std::string> sources;
+        std::vector<GiiiCopySource> sources;
+        std::set<std::string> unique_sources;
+        std::size_t total = 0;
         std::vector<SdEditRequest> edits;
         std::optional<std::vector<std::u16string>> directory;
         for (const auto& request : requests) {
+            if (cancelled && cancelled())
+                throw Fault("Storage operation cancelled");
             const auto* source = std::get_if<std::string>(&request.source);
             const auto* destination = std::get_if<std::string>(&request.destination);
-            if (!source || !destination || *source == *destination)
+            if (!source || !destination || *source == *destination ||
+                !unique_sources.insert(*source).second)
                 throw Fault("GIII copy requires distinct native storage paths");
             auto path = msc_path(*destination);
             const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
             if (directory && *directory != parent)
                 throw Fault("Copy requires one destination directory");
             directory = parent;
-            sources.push_back(*source);
+            if (request.size > export_byte_limit - total)
+                throw Fault("Storage copy exceeds the transaction size limit");
+            total += request.size;
+            sources.push_back({msc_path(*source), request.size});
             edits.push_back({SdEdit::import_file, std::move(path), {}, {}, {}});
         }
-        auto files = export_storage_batch(sources, cancelled);
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            if (files[i].data.size() != requests[i].size)
-                throw Fault("Storage copy source changed; refresh storage");
-            edits[i].bytes = std::move(files[i].data);
-        }
-        (void)edit_giii_usb_storage(edits, cancelled);
+        (void)transact_giii_usb_storage(edits, sources, cancelled);
         return;
     }
     const auto check_cancelled = [&] {
