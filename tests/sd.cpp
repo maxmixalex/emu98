@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "emu98/sd_catalog.hpp"
 #include <algorithm>
 #include <iostream>
 using namespace emu98;
@@ -13,6 +14,58 @@ template <class F> void fails(F f) {
         return;
     }
     throw Fault("expected failure");
+}
+void captured_fat12() {
+    // A small superfloppy with an odd FAT12 entry crossing a sector boundary.
+    std::vector<u8> disk(512 * 512);
+    const auto put16 = [&](std::size_t offset, u32 value) {
+        disk[offset] = u8(value);
+        disk[offset + 1] = u8(value >> 8);
+    };
+    disk[0] = 0xeb;
+    put16(11, 512);
+    disk[13] = 1;
+    put16(14, 1);
+    disk[16] = 2;
+    put16(17, 16);
+    put16(19, 512);
+    disk[21] = 0xf8;
+    put16(22, 2);
+    disk[510] = 0x55;
+    disk[511] = 0xaa;
+    const auto set_fat = [&](unsigned cluster, u16 value) {
+        const auto at = std::size_t(512 + cluster + cluster / 2);
+        const auto before = u16(disk[at] | u16(disk[at + 1]) << 8);
+        put16(at, cluster & 1u ? (before & 15u) | u32(value) << 4
+                              : (before & 0xf000u) | value);
+    };
+    set_fat(0, 0xff8);
+    set_fat(1, 0xfff);
+    set_fat(341, 342);
+    set_fat(342, 0xfff);
+    std::copy_n(disk.begin() + 512, 1024, disk.begin() + 1536);
+    constexpr std::size_t root = 5 * 512;
+    std::copy_n("CHAIN   BIN", 11, disk.begin() + root);
+    disk[root + 11] = 0x20;
+    put16(root + 26, 341);
+    put16(root + 28, 700);
+    constexpr std::size_t first = (6 + 341 - 2) * 512;
+    std::fill_n(disk.begin() + first, 512, u8{0x41});
+    std::fill_n(disk.begin() + first + 512, 188, u8{0x42});
+    const auto catalog = inspect_fat_image(disk);
+    check(catalog.entries.size() == 1 && catalog.entries[0].name == u"CHAIN.BIN" &&
+              catalog.entries[0].size == 700 &&
+              catalog.usage.free_bytes + 1024 == catalog.usage.capacity_bytes,
+          "Captured FAT12 catalog and usage");
+    const std::array<std::u16string, 1> path{u"CHAIN.BIN"};
+    const auto data = read_fat_image_file(disk, path);
+    check(data.size() == 700 && std::ranges::all_of(std::span(data).first(512),
+                                                 [](u8 v) { return v == 0x41; }) &&
+              std::ranges::all_of(std::span(data).last(188), [](u8 v) { return v == 0x42; }),
+          "Packed FAT12 chain across FAT sector boundary");
+    set_fat(341, 341);
+    fails([&] { (void)read_fat_image_file(disk, path); });
+    fails([&] { (void)inspect_fat_image(std::span(disk).first(512)); });
 }
 void sparse_cards() {
     constexpr u64 mib = 1024 * 1024, gib = 1024 * mib;
@@ -261,6 +314,7 @@ int main() {
         rw_fresh->mark_sd_saved();
         check(!rw_fresh->sd()->modified(), "Export clears dirty state");
         sparse_cards();
+        captured_fat12();
         std::cout
             << "SDHI read-only, writable, FAT16, multiblock and interrupted write tests passed\n";
         return 0;

@@ -27,6 +27,14 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     std::uint32_t expected_size,
                     const std::function<void(std::span<const std::uint8_t>)>& sink,
                     const std::function<bool()>& cancelled = {});
+// A read-only FAT volume on a captured USB logical disk, not an SD controller.
+struct FatImageCatalog {
+    std::vector<SdDirectoryEntry> entries;
+    SdVolumeUsage usage;
+};
+FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
+std::vector<std::uint8_t> read_fat_image_file(std::span<const std::uint8_t> image,
+                                              std::span<const std::u16string> path);
 enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };
 struct SdEditRequest {
     SdEdit edit;

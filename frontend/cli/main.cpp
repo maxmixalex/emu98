@@ -168,6 +168,28 @@ std::string json_string(std::string_view s) {
     o << '"';
     return o.str();
 }
+void print_fat_entries(std::ostream& out, std::span<const SdDirectoryEntry> entries) {
+    out << '[';
+    bool first = true;
+    for (const auto& entry : entries) {
+        if (!first)
+            out << ',';
+        first = false;
+        const auto name = std::filesystem::path(entry.name).u8string();
+        out << "{\"name\":" << json_string(std::string(name.begin(), name.end()))
+            << ",\"size\":" << entry.size << ",\"directory\":"
+            << (entry.directory ? "true" : "false") << ",\"children\":";
+        print_fat_entries(out, entry.children);
+        out << '}';
+    }
+    out << ']';
+}
+std::vector<u8> load_msc_image(const std::string& path) {
+    const auto size = std::filesystem::file_size(path);
+    if (!size || size % 512 || size > giii_sh4a_research.flash_bytes)
+        throw Fault("Invalid captured USB logical disk size");
+    return load(path, std::size_t(size));
+}
 void print_profiles(std::ostream& out) {
     out << "{\"profiles\":[";
     bool first = true;
@@ -1134,6 +1156,22 @@ int main(int argc, char** argv) {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[1]) == "--msc-list") {
+            const auto image = load_msc_image(argv[2]);
+            const auto catalog = inspect_fat_image(image);
+            std::ostringstream out;
+            out << "{\"capacity_bytes\":" << catalog.usage.capacity_bytes
+                << ",\"free_bytes\":" << catalog.usage.free_bytes << ",\"entries\":";
+            print_fat_entries(out, catalog.entries);
+            out << "}\n";
+            std::cout << out.str();
+            return 0;
+        }
+        if (argc == 5 && std::string_view(argv[1]) == "--msc-get") {
+            const auto image = load_msc_image(argv[2]);
+            output(argv[4], read_fat_image_file(image, sd_path(argv[3])));
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--create-sd-image") {
             const auto mib = num(argv[2]);
             if (!mib || mib > 32768)
@@ -1279,6 +1317,7 @@ int main(int argc, char** argv) {
                    "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
                    "--load-state FILE|--msc-read FILE|--replay FILE|-]...\n"
+                   "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII research also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"

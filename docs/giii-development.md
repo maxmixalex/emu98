@@ -323,6 +323,38 @@ The full Qt self-test and snapshot regression passed on the Linux offscreen
 backend. This does not yet qualify native Windows rendering, all guest apps,
 hardware clock/LCD accuracy or file transfer for GIII.
 
+## Native USB mass-storage research
+
+The stock 3.50 OS on fx-9750GIII and Graph 35+E II exposes its storage
+through SCSI Bulk-Only USB (class 08/06/50). After entering the native
+main menu, capture the complete logical disk using the explicit CLI
+research entry:
+
+    emu98-cli --research-giii owned-rom.bin --cycles 200000000 --key EXIT --cycles 120000000 --msc-read disk.img
+    emu98-cli --msc-list disk.img
+    emu98-cli --msc-get disk.img 'PATH/FILE' output.bin
+
+The host discovers its endpoint mapping from descriptors and validates
+CBW/CSW tags, lengths, status and residue. Reads are bounded to eight
+512-byte sectors per command; larger native requests have returned
+nonzero residue in experiments and are not accepted. No physical host
+USB device is accessed. Capture runs entirely on a disposable session
+fork: the original ROM and live session are not changed by the guest's
+Main Memory export or USB interaction.
+
+Both stock images returned 6,177 logical sectors (3,162,624 bytes).
+The native MBR has a FAT12 partition of 6,148 sectors at LBA 29, with
+eight sectors per cluster, five reserved sectors, two FATs of three
+sectors each and 512 root entries. These are observations, not hardcoded
+filesystem parameters. The captured-image browser reads packed FAT12
+allocation entries, including entries crossing sector boundaries. It
+supports nested catalogs and read-only extraction through the existing
+FAT directory/long-name parser. SD card editing remains FAT16/FAT32-only.
+Raw USB capture, listing and extraction are research operations; native
+write, eject/commit, Add-in installation and Qt storage integration
+remain unqualified. The USB image contains guest file data and is not
+distributed in the repository.
+
 ## Hardware qualification sequence
 
 - Collect lawfully obtained full dumps, read-only metadata, and hardware
