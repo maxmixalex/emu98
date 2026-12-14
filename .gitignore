@@ -20,3 +20,5 @@ __pycache__/
 *.G1N
 *.e98state
 *.egg-info/
+/site/
+/.venv-docs/

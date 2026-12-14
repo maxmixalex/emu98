@@ -1,0 +1,12 @@
+.md-grid { max-width: 1440px; }
+.emu-hero {
+  padding: clamp(1.3rem, 4vw, 2.8rem);
+  margin: 0 0 1.6rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 1rem;
+  background: linear-gradient(125deg, var(--md-default-bg-color) 15%, color-mix(in srgb, #247e8b 12%, var(--md-default-bg-color)) 100%);
+}
+.emu-hero h1 { font-weight: 750; font-size: clamp(2.6rem, 6vw, 4rem); letter-spacing: -.055em; margin: 0 0 .65rem; }
+.emu-hero p { max-width: 55ch; }
+.emu-hero .md-button { margin: .35rem .3rem 0 0; }
+.md-typeset .grid.cards > ul > li { border-radius: .7rem; }
