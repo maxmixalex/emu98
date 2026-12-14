@@ -413,8 +413,29 @@ QString cg_skin_path(std::string_view profile) {
 }
 SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                          std::string_view acquired_family) {
-    if (const auto path = cg_skin_path(identity.profile_id); !path.isEmpty())
+    if (const auto path = cg_skin_path(identity.profile_id); !path.isEmpty()) {
+        // Cosmetics and regional markings are hints, never hardware detection.
+        const auto name = canonical_model(QFileInfo(source).completeBaseName());
+        const bool school = name.contains(QStringLiteral("school"));
+        if (identity.profile_id == cg10.id && name.contains(QStringLiteral("fxcg10")) && school)
+            return {variant_path("fxcg10-school"), SkinMatchEvidence::filename};
+        if (identity.profile_id == cg20.id) {
+            if (name.contains(QStringLiteral("fxcg20cn")))
+                return {variant_path("fxcg20-cn"), SkinMatchEvidence::filename};
+            if (name.contains(QStringLiteral("fxcg20au")))
+                return {variant_path("fxcg20-au"), SkinMatchEvidence::filename};
+        }
+        if (identity.profile_id == cg50.id) {
+            if (name.contains(QStringLiteral("graph90+e")) ||
+                name.contains(QStringLiteral("graph90e")))
+                return {variant_path("graph90e"), SkinMatchEvidence::filename};
+            if (name.contains(QStringLiteral("fxcg50au")))
+                return {variant_path("fxcg50-au"), SkinMatchEvidence::filename};
+            if (name.contains(QStringLiteral("fxcg50")) && school)
+                return {variant_path("fxcg50-school"), SkinMatchEvidence::filename};
+        }
         return {path, SkinMatchEvidence::device_family};
+    }
     const bool acquired = acquired_family_valid(acquired_family);
     const std::string_view os =
         acquired ? acquired_family : std::string_view(identity.os_hardware_id);

@@ -23,7 +23,7 @@ These captures show the actual Qt renderer, including dynamic keycaps, legends a
 
 ## Version 5 SVG packages
 
-All 36 distributed appearances are independent XML/SVG source files under
+All 45 distributed appearances are independent XML/SVG source files under
 `resources/skins/`. The build packages them as `data/skins/*.e98skin` beside
 Emu98. User and distributed packages use the same loader. Copy any XML and
 SVG pair to a new basename, edit the SVG in a vector editor (for example
@@ -367,3 +367,16 @@ the exam dialog in the current machine configuration. A verified exam-model
 ROM/board trace is required to establish the output mapping and regress the
 full sequence. See [Graph 75+E hardware announcement](https://www.casiopeia.net/forum/viewtopic.php?f=11&t=1703)
 and [Cahute hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html).
+
+### CG retail and regional appearances
+
+The nine independent CG XML/SVG packages include the standard fx-CG10, fx-CG20,
+and fx-CG50; CG10/CG50 School Property finishes; fx-CG20 AU and CN; fx-CG50 AU;
+and GRAPH 90+E. School property finishes are grouped under their retail model.
+The CG20 CN faceplate includes localized secondary legends, including the soft
+keys. These appearances are cosmetic; the selected CG board profile is not
+changed, and AU/CN storage capacities, firmware differences and the GRAPH 90+E
+exam indicator are not qualified by selecting a skin. Filename hints only
+choose variants within the selected board family. The faceplate artwork is
+original vector geometry estimated from front-on reference photos, not a scan
+or measured CAD model. CG skins do not reproduce the manufacturer's logo.

@@ -59,19 +59,19 @@ or non-2:1 active geometry. Legacy v5 skin loading remains supported.
 The Qt synthetic self-test exercises actual widget painting, four rotations,
 separated LCD mode and preservation of guest LCD bytes.
 
-## CG geometry (initial calibration)
+## CG geometry (refined front-view calibration)
 
 The CG10/20 and CG50 v5 vector skins retain all 396 x 224 panel pixels,
 including pixels outside the 384 x 216 stock-OS viewport. Their nominal
 320-unit body width represents the approximately 89 mm device width. The
-260 x 147 active field maps the OS viewport to approximately 3.17 inches
-diagonal; the 276 x 163 opening and bezel placement are front-view
+266 x 150 active field maps the OS viewport to approximately 3.24 inches
+diagonal; the 278 x 166 opening and bezel placement are front-view
 estimates, not measured panel assembly dimensions.
 
 | Skin | Canvas | Opening (x, y, w, h) | Full panel (x, y, w, h) |
 | --- | --- | --- | --- |
-| fx-CG10 / fx-CG20 | 320 x 674 | 22, 70, 276, 163 | 30, 78, 260, 147 |
-| fx-CG50 | 320 x 678 | 22, 74, 276, 163 | 30, 82, 260, 147 |
+| fx-CG10 / fx-CG20 (all variants) | 320 x 674 | 21, 68, 278, 166 | 27, 77, 266, 150 |
+| fx-CG50 / GRAPH 90+E (all variants) | 320 x 678 | 21, 76, 278, 166 | 27, 85, 266, 150 |
 
 The six soft key centers align to the six 64-pixel OS soft-menu cells.
 References: [CASIO CG comparison](https://edu.casio.com/products/cg/comchart.html),

@@ -109,7 +109,19 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 39
+    assert len(packages) == 45
+    cg_variants = {
+        "fxcg10": "cg10",
+        "fxcg10-school": "cg10",
+        "fxcg20": "cg20",
+        "fxcg20-au": "cg20",
+        "fxcg20-cn": "cg20",
+        "fxcg50": "cg50",
+        "fxcg50-school": "cg50",
+        "fxcg50-au": "cg50",
+        "graph90e": "cg50",
+    }
+    assert cg_variants.keys() <= {package.stem for package in packages}
     for package in packages:
         with zipfile.ZipFile(package) as archive:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
@@ -124,7 +136,21 @@ def test_vector(executable: str, folder: Path) -> None:
                 int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
             )
             if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
+                assert cg_variants.pop(package.stem) == xml.attrib["profile"]
                 assert abs(aw * 224 - ah * 396) <= 396
+                keys = list(xml.iter("key"))
+                assert len({key.attrib["id"] for key in keys}) == 50
+                for key in keys:
+                    if key.attrib["role"] == "soft":
+                        kx, kw, col = (int(key.attrib[k]) for k in ("x", "w", "column"))
+                        assert abs(kx + kw / 2 - (ax + aw * (col + 0.5) / 6)) <= 1
+                if package.stem.endswith("-school"):
+                    assert xml.attrib["finish"] == "School Property"
+                    assert xml.attrib["display-marking"] == "SCHOOL PROPERTY"
+                if package.stem == "fxcg20-cn":
+                    assert [key.attrib["shift_legend"] for key in keys if key.attrib["role"] == "soft"] == [
+                        "追踪", "缩放", "查看窗", "草图", "图解", "图→表"
+                    ]
                 validate_color = subprocess.run(
                     [executable, "--validate-skin", str(package)], capture_output=True, timeout=15
                 )
@@ -136,6 +162,7 @@ def test_vector(executable: str, folder: Path) -> None:
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
+    assert not cg_variants
     with zipfile.ZipFile(folder / "9860-slim.e98skin") as archive:
         original = archive.read("skin.xml")
         artwork = archive.read("faceplate.svg")

@@ -153,8 +153,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 39 &&
-                resource_files(QStringLiteral("skins"), true).size() == 39,
+    require(builtin_skins().size() == 45 &&
+                resource_files(QStringLiteral("skins"), true).size() == 45,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -3679,6 +3679,42 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
             window.load_state_file(path);
             window.refresh();
             require(window.rendered() == saved, "CG snapshot restores the native panel");
+            const auto identity = window.test_session(
+                [](Session& session) { return session.baseline_identity(); });
+            const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
+            const std::array variants{
+                std::pair{"fx-CG10 School Property.bin", "fxcg10-school"},
+                std::pair{"fx-CG20 AU.bin", "fxcg20-au"},
+                std::pair{"fx-CG20 CN.bin", "fxcg20-cn"},
+                std::pair{"fx-CG50 School Property.bin", "fxcg50-school"},
+                std::pair{"fx-CG50 AU.bin", "fxcg50-au"},
+                std::pair{"GRAPH 90+E.bin", "graph90e"}};
+            for (const auto& [filename, id] : variants) {
+                const auto variant = QStringLiteral("builtin:variant/") + QString::fromLatin1(id);
+                const auto match = match_rom_skin(identity, QString::fromLatin1(filename));
+                const auto appearance = load_skin(variant);
+                if (appearance.profile.toStdString() != profile.id) {
+                    require(match.path == cg_skin_path(profile.id), "CG variant cannot infer hardware");
+                    continue;
+                }
+                require(match.path == variant && match.evidence == SkinMatchEvidence::filename,
+                        "CG explicit variant filename hint");
+                window.select_skin(variant);
+                app.processEvents();
+                auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+                require(body && body->isVisible() && window.current_skin_path() == variant &&
+                            window.rendered() == saved,
+                        "CG variant keeps the complete native panel");
+                for (const auto& group : appearance.groups)
+                    for (const auto& key : group.keys) {
+                        auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + key.key);
+                        require(button && button->isVisible() && body->rect().contains(button->geometry()),
+                                "CG variant key hit area");
+                    }
+            }
+            window.select_skin(cg_skin_path(profile.id));
+            require(window.test_machine([](Machine& m) { return m.status_json(); }) == before,
+                    "CG cosmetic change preserves the guest");
         }
         const auto skin = load_skin(window.current_skin_path());
         auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));

@@ -205,8 +205,9 @@ model selector, color faceplate and LCD widget integration are not yet enabled.
 Open a user-owned 32 MiB flash image with an explicit model selection, or pass
 `emu98-qt --model cg50 path/to/backup.bin` (`cg10` / `cg20` also supported).
 Model identity is taken from the selected profile; a shared ROM header is not
-proof of a physical board. The normal v5 skin packages now include three
-independent vector faceplates using the shared named-key interface.
+proof of a physical board. The normal v5 skin packages now include nine independent vector faceplates
+using the shared named-key interface. School Property and regional variants
+are cosmetic selections, not independently qualified hardware profiles.
 
 The native 396 x 224 RGB565 panel is passed through immutable runtime
 observations, and the joined and detached LCD use the same full-panel image.
