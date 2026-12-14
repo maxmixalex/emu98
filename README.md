@@ -43,9 +43,10 @@ The desktop includes a dockable native debugger, BASIC source stepping on qualif
 
 <p align="center">
   <a href="docs/assets/screenshots/calculator.png"><img src="docs/assets/screenshots/calculator.png" width="30%" alt="Complete fx-9860GII calculator"></a>
-  <a href="docs/assets/screenshots/calculator-sd.png"><img src="docs/assets/screenshots/calculator-sd.png" width="30%" alt="Complete fx-9860GII SD calculator"></a>
+  <a href="docs/assets/screenshots/graph35e.png"><img src="docs/assets/screenshots/graph35e.png" width="30%" alt="Complete Graph 35+E appearance"></a>
+  <a href="docs/assets/screenshots/fx9860g-slim.png"><img src="docs/assets/screenshots/fx9860g-slim.png" width="30%" alt="Complete fx-9860G Slim appearance"></a>
 </p>
-<p align="center"><sub>Complete fx-9860GII and fx-9860GII SD appearances, including live keycaps and LCD. The graph is a synthetic LCD test pattern.</sub></p>
+<p align="center"><sub>Complete fx-9860GII, Graph 35+E and fx-9860G Slim appearances. The graph is a synthetic LCD test pattern; the other two show the same booted SH4A OS with different skins.</sub></p>
 
 <details>
 <summary>Native BASIC matrix debugging and LCD color manager</summary>

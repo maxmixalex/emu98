@@ -124,3 +124,36 @@ GLIBC and GLIBCXX symbol requirements in BUILD.txt. The audit was tested
 locally against both binaries (accepted GLIBC_2.38, rejected GLIBC_2.42).
 The new runner's full CI and packaged binary are not yet qualified by this
 checkpoint.
+
+## Additional applications and desktop test candidate
+
+A third isolated SH4A corpus run attempted 17 previously unqualified containers.
+Fifteen completed verified native import/cold readback, original menu entry at
+0x00300200, and the scripted EXE/RIGHT/MENU interaction without illegal
+instructions: WOLF, 1STFLY, 2048N, ANGBIRD, MINESWP, 2DMATH, CAS, SYMBOLIX,
+GRAPH3D, BCEFX, PHYSIUM, DPAINTER, EDIT, EXPLORER and DIGWATCH.
+15 of these produced a changed LCD frame after entry and 11 produced a
+different frame after the EXE/RIGHT interval. Frame changes are not evidence
+of correct application-level results; CPU exception counters in this run were
+not independently classified. ALGEBRA and GEOMETRY exceeded the 105-second
+whole-process timeout; neither is classified as a compatibility failure or a
+pass. The private ROM and archive digests remained unchanged.
+
+Cumulative verified native entry coverage is **29 of 86 distinct compatible
+G1A containers**; 57 remain without an entry result (including the two timed-out
+runs). This is not a full application compatibility claim.
+
+CI run 49307033015 for eaabb2c passed all ten required native jobs including
+the Ubuntu 24.04 Linux build. Its delivered Linux x64 ELF was independently
+downloaded, started on the Debian host, and passed the Agent SDK/JSON Lines
+suite; BUILD.txt and readelf report GLIBC_2.38 and GLIBCXX_3.4.32 requirements.
+The Windows x64 a96e363 artifact (run 49303252012) is a suitable **manual test
+candidate**, not a tagged release. The application code is unchanged by the
+subsequent workflow and documentation changes. Explorer integration,
+taskbar/fullscreen behavior and user-visible layout acceptance remain open.
+
+Public screenshots now use actual Qt widget captures, including the native
+BASIC self-test program, complete rendered calculator appearances, and the
+LCD palette manager. The native skin sweep passed with 36 captured selectable
+appearances and key-bound verification. No supplied third-party program data
+or ROM image is included; see [Screenshots](screenshots.md) for provenance.

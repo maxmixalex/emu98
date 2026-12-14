@@ -25,9 +25,10 @@
 
 <p align="center">
   <a href="docs/assets/screenshots/calculator.png"><img src="docs/assets/screenshots/calculator.png" width="30%" alt="Complete fx-9860GII calculator"></a>
-  <a href="docs/assets/screenshots/calculator-sd.png"><img src="docs/assets/screenshots/calculator-sd.png" width="30%" alt="Complete fx-9860GII SD calculator"></a>
+  <a href="docs/assets/screenshots/graph35e.png"><img src="docs/assets/screenshots/graph35e.png" width="30%" alt="Complete Graph 35+E appearance"></a>
+  <a href="docs/assets/screenshots/fx9860g-slim.png"><img src="docs/assets/screenshots/fx9860g-slim.png" width="30%" alt="Complete fx-9860G Slim appearance"></a>
 </p>
-<p align="center"><sub>完整的 fx-9860GII 和 fx-9860GII SD 外观，包括动态按键和液晶。图形示例使用合成 LCD 测试图案。</sub></p>
+<p align="center"><sub>完整的 fx-9860GII、Graph 35+E 与 fx-9860G Slim 外观。图形为合成 LCD 测试图案，另外两张展示同一原厂 SH4A 系统切换皮肤后的效果。</sub></p>
 
 <details>
 <summary>原厂 BASIC 矩阵调试与液晶配色管理</summary>
