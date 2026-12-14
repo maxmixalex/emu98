@@ -1,5 +1,10 @@
 # Desktop debug workspace
 
+<figure class="emu-screenshot" markdown>
+[![Native BASIC source and matrix debugger](assets/screenshots/basic-arrays.png)](assets/screenshots/basic-arrays.png)
+<figcaption>Inspecting and editing native complex matrix elements while paused at a BASIC statement breakpoint.</figcaption>
+</figure>
+
 The Debug menu opens independent, dockable tools. Debug control exposes run,
 pause, step, step over, step out, run to address, reset and a relative cycle
 counter. CPU status, disassembly, breakpoints and data watchpoints retain their

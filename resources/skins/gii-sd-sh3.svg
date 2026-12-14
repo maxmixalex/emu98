@@ -317,7 +317,7 @@
       <path vector-effect="none" fill-rule="evenodd" d="M25,69 C25,66.2386 27.2386,64 30,64 L290,64 C292.761,64 295,66.2386 295,69 L295,216 C295,218.761 292.761,221 290,221 L30,221 C27.2386,221 25,218.761 25,216 L25,69" />
     </g>
     <g fill="#10162c" fill-opacity="1" stroke="#15182a" stroke-opacity="1" stroke-width="0.9" stroke-linecap="square" stroke-linejoin="bevel">
-      <path vector-effect="none" fill-rule="evenodd" d="M30,80 C30,78.8954 30.8954,78 32,78 L288,78 C289.105,78 290,78.8954 290,80 L290,208 C290,209.105 289.105,210 288,210 L32,210 C30.8954,210 30,209.105 30,208 L30,80" />
+      <path vector-effect="none" fill-rule="evenodd" d="M28,74 Q28,72 30,72 L290,72 Q292,72 292,74 L292,214 Q292,216 290,216 L30,216 Q28,216 28,214 Z" />
     </g>
     <g clip-path="url(#clipPath2)" />
     <g clip-path="url(#clipPath2)">

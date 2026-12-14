@@ -1,5 +1,12 @@
 # Desktop Workbench (0.2 development)
 
+<figure class="emu-screenshot" markdown>
+[![Complete calculator and native BASIC workspace](assets/screenshots/basic-debugger.png)](assets/screenshots/basic-debugger.png)
+<figcaption>Actual three-column BASIC workspace with source and variable docks.</figcaption>
+</figure>
+
+[More application screenshots](screenshots.md).
+
 Emu98 opens to a welcome page. Open an owned complete 4 MiB SH4A flash backup,
 or start with its path on the command line. New window opens an independent
 calculator; Duplicate flash starts a separate cold-boot copy, not a state

@@ -250,9 +250,19 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 
 class Screen final : public QWidget {
   public:
-    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
+    explicit Screen(const SkinDefinition& skin, QWidget* parent, bool in_faceplate)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
+        if (in_faceplate && skin.display_active_bounds.isValid()) {
+            const auto& glass = skin.display_bounds;
+            const auto& active = skin.display_active_bounds;
+            active_area_ = QRectF(qreal(active.x() - glass.x()) / glass.width(),
+                                  qreal(active.y() - glass.y()) / glass.height(),
+                                  qreal(active.width()) / glass.width(),
+                                  qreal(active.height()) / glass.height());
+        }
+        setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd")
+                                   : QStringLiteral("detached-lcd"));
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -287,19 +297,32 @@ class Screen final : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
-        // Built-in older housings describe the whole visible glass, which
-        // can be taller than the active 128:64 bitmap. Fill that margin
-        // with the selected liquid-crystal background, not black plastic.
         const QSize logical = rotation_ % 180 ? size().transposed() : size();
+        const bool calibrated = active_area_.isValid();
+        // Inactive glass follows the liquid-crystal background (including backlight).
+        // Legacy packages without an active rectangle retain their original fit.
         const bool glass_margin = physical_ && logical.height() > (logical.width() + 1) / 2 + 1;
-        painter.fillRect(rect(), QColor(glass_margin ? lcd_off_ : lcd_frame_));
-        const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
-        const QSize target_size = physical_ ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
-                                            : QSize(128 * scale, 64 * scale);
+        painter.fillRect(rect(), QColor(calibrated || glass_margin ? lcd_off_ : lcd_frame_));
+        QRectF target;
+        if (calibrated) {
+            const QRectF area((active_area_.x() - 0.5) * logical.width(),
+                              (active_area_.y() - 0.5) * logical.height(),
+                              active_area_.width() * logical.width(),
+                              active_area_.height() * logical.height());
+            // Fit after rounding child geometry, keeping the native 2:1 aspect ratio.
+            const auto raster = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
+            target =
+                QRectF(area.center() - QPointF(raster.width() / 2, raster.height() / 2), raster);
+        } else {
+            const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
+            const QSize target_size = physical_
+                                          ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
+                                          : QSize(128 * scale, 64 * scale);
+            target = QRectF(-target_size.width() / 2.0, -target_size.height() / 2.0,
+                            target_size.width(), target_size.height());
+        }
         painter.translate(width() / 2.0, height() / 2.0);
         painter.rotate(rotation_);
-        const QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0,
-                            target_size.width(), target_size.height());
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
         painter.drawImage(target, image_);
     }
@@ -309,6 +332,7 @@ class Screen final : public QWidget {
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool physical_ = false;
+    QRectF active_area_; // Normalized to the visible glass; joined faceplate only.
     int rotation_ = 0;
 
     void redraw() {
@@ -477,7 +501,7 @@ void CalculatorWindow::install_skin(const QString& path) {
         outer->setContentsMargins(0, 0, 0, 0);
         auto* body = new Faceplate(skin, replacement);
         body->set_exam_led(observed.exam_led_level);
-        screen = new Screen(skin, body);
+        screen = new Screen(skin, body, true);
         body->attach_lcd(screen);
         for (const auto& group : skin.groups) {
             for (const auto& entry : group.keys) {
@@ -495,7 +519,7 @@ void CalculatorWindow::install_skin(const QString& path) {
         auto* layout = new QVBoxLayout(body);
         layout->setContentsMargins(14, 14, 14, 15);
         layout->setSpacing(7);
-        screen = new Screen(skin, body);
+        screen = new Screen(skin, body, true);
         layout->addWidget(screen, 1);
         for (const auto& group : skin.groups) {
             auto* grid = new QGridLayout;
@@ -534,7 +558,7 @@ void CalculatorWindow::install_skin(const QString& path) {
     skin_path_ = path;
     if (lcd_dock_) {
         auto* previous = dock_screen_;
-        dock_screen_ = new Screen(skin, lcd_dock_);
+        dock_screen_ = new Screen(skin, lcd_dock_, false);
         dock_screen_->setMinimumSize(256, 128);
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
@@ -1513,7 +1537,7 @@ void CalculatorWindow::build_docks() {
                            QDockWidget::DockWidgetFloatable);
     lcd_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
-    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
+    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
     dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);

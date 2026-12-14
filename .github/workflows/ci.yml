@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +26,14 @@ jobs:
           cmake --install build --config Release --prefix "$PWD/stage"
           test "$(stage/emu98-cli --version)" = 'Emu98 0.2.1'
           printf 'Commit: %s\nVersion: 0.2.1\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # Guard the published glibc baseline independently of the runner image.
+            glibc_abi=$(LC_ALL=C readelf --version-info stage/emu98-cli | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1)
+            test -n "$glibc_abi"
+            test "$(printf '%s\n' "$glibc_abi" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39
+            glibcxx_abi=$(LC_ALL=C readelf --version-info stage/emu98-cli | grep -oE 'GLIBCXX_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1)
+            printf 'glibc ABI: %s\nlibstdc++ ABI: %s\n' "$glibc_abi" "$glibcxx_abi" >> stage/BUILD.txt
+          fi
           tar -czf "Emu98-0.2.1-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Windows'
@@ -34,7 +42,7 @@ jobs:
           path: Emu98-0.2.1-CLI-*.tar.gz
           if-no-files-found: error
       - name: Archive tracked source for local ROM regression
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           mkdir -p source-checkpoint
           git archive --format=tar --prefix=emu98/ HEAD | tar -xf - -C source-checkpoint
@@ -42,7 +50,7 @@ jobs:
           cp frontend/qt/icons/* source-checkpoint/emu98/frontend/qt/icons/
           (cd source-checkpoint && zip -qr ../emu98-source.zip emu98)
       - uses: actions/upload-artifact@v4
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         with:
           name: emu98-source-checkpoint
           path: emu98-source.zip

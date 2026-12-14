@@ -161,6 +161,17 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     check(canvas.contains(skin.display_bounds) && skin.display_bounds.width() >= 128 &&
               skin.display_bounds.height() >= 64 && skin.display_bounds.bottom() < skin.keypad_top,
           "LCD must fit above the keypad");
+    const std::array active_fields{"active-x", "active-y", "active-w", "active-h"};
+    if (std::ranges::any_of(active_fields, [&](const char* field) {
+            return reader.attributes().hasAttribute(QString::fromLatin1(field));
+        })) {
+        skin.display_active_bounds =
+            QRect(integer("active-x", 0, 2048), integer("active-y", 0, 2048),
+                  integer("active-w", 128, 2048), integer("active-h", 64, 2048));
+        check(skin.display_bounds.contains(skin.display_active_bounds) &&
+                  skin.display_active_bounds.width() == 2 * skin.display_active_bounds.height(),
+              "Active LCD area must be a 2:1 rectangle inside the glass");
+    }
     skin.lcd_on = color("on").rgb();
     skin.lcd_off = color("off").rgb();
     skin.lcd_frame = color("frame").rgb();

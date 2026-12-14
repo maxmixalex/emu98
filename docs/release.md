@@ -2,8 +2,8 @@
 
 Emu98 0.2.1 covers the existing SH3/SH4A machine platform and CASIOWIN 02.xx
 compatibility workbench. Qualification is per tested firmware/board/operation,
-not a blanket claim for every calculator or full SH3 parity. GIII, OS 03.xx
-and e98skin v5 are 0.3 work. See [platform validation](platform-validation.md).
+not a blanket claim for every calculator or full SH3 parity. GIII and OS 03.xx
+are 0.3 work; e98skin v5 is included in 0.2.1. See [platform validation](platform-validation.md).
 
 ## Gate
 
@@ -31,6 +31,9 @@ contains a portable Windows Qt+CLI ZIP, Linux and macOS CLI archives labelled
 with runner architectures (macOS 15 ARM64), tracked source ZIP, matching QtBase and QtSvg 6.8.3 sources
 archive and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
 this release. Windows builds are unsigned and require a compatible VC++ runtime.
+Linux CLI packages are built on Ubuntu 24.04, with an enforced maximum required
+GLIBC symbol version of 2.39. BUILD.txt records the actual required GLIBC and
+GLIBCXX symbol versions. Other Linux distributions need compatible runtimes.
 Keep the Qt corresponding source with the binaries in the published release,
 not solely in expiring Actions artifacts.
 

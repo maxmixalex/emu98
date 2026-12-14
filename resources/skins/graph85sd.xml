@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <skin version="5" renderer="svg" name="Graph 85SD" profile="gii-sh4a-experimental" model="GRAPH 85 SD" generation="SH3" menu-model="Graph 85SD" finish="" housing="classic" display-marking="GRAPHIQUE USB" bottom-marking="" exam="false" exam-top="false" width="326" height="656" keypad-top="259">
-    <lcd x="32" y="66" w="262" h="147" on="#161e16" off="#d3dcc4" frame="#17192a"/>
+    <lcd x="32" y="66" w="262" h="147" active-x="44" active-y="80" active-w="238" active-h="119" on="#161e16" off="#d3dcc4" frame="#17192a"/>
     <replay x="208" y="306" w="82" h="67"/>
     <colors shell="#d5d6d8" edge="#19192c" panel="#22243d" panel-ink="#f5f5f0" replay="#aeb4c2" shift-ink="#8c661d" alpha-ink="#a5404f" lower-shift-ink="#8c661d" lower-alpha-ink="#a5404f" side-rail="#23233e" hood="#b7b9bf"/>
     <group rows="1" columns="6">
