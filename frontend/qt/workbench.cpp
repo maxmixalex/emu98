@@ -251,8 +251,7 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 
 class Screen final : public QWidget {
   public:
-    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr,
-                    bool in_faceplate = true)
+    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr, bool in_faceplate = true)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
         if (in_faceplate && !skin.display_active_bounds.isEmpty()) {
@@ -263,7 +262,8 @@ class Screen final : public QWidget {
                                   qreal(active.width()) / glass.width(),
                                   qreal(active.height()) / glass.height());
         }
-        setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd") : QStringLiteral("detached-lcd"));
+        setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd")
+                                   : QStringLiteral("detached-lcd"));
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -310,8 +310,8 @@ class Screen final : public QWidget {
                                             : QSize(128 * scale, 64 * scale);
         painter.translate(width() / 2.0, height() / 2.0);
         painter.rotate(rotation_);
-        QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0,
-                      target_size.width(), target_size.height());
+        QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0, target_size.width(),
+                      target_size.height());
         if (!active_area_.isEmpty()) {
             const QRectF area((active_area_.x() - 0.5) * logical.width(),
                               (active_area_.y() - 0.5) * logical.height(),

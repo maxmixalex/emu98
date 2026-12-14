@@ -7,6 +7,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from itertools import pairwise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,7 +67,7 @@ def main() -> None:
                     for i in range(1, 7)
                 ]
                 assert centers[0] == 46 and centers[-1] == 273
-                assert all(45 <= b - a <= 46 for a, b in zip(centers, centers[1:], strict=False))
+                assert all(45 <= b - a <= 46 for a, b in pairwise(centers))
                 assert b"CASIO" not in archive.read("faceplate.svg")
                 assert svg.find("{http://www.w3.org/2000/svg}defs") is not None
                 assert not any(

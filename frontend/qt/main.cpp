@@ -2275,9 +2275,11 @@ void giii_desktop_test(QApplication& app) {
     window.refresh();
     app.processEvents();
     const auto bounds = [&](const char* name) {
-        auto* lcd = window.findChild<QWidget*>(QString::fromLatin1(name));
-        require(lcd && lcd->isVisible(), "LCD widget visible");
-        const auto picture = lcd->grab().toImage();
+        const auto widgets = window.findChildren<QWidget*>(QString::fromLatin1(name));
+        const auto visible =
+            std::ranges::find_if(widgets, [](QWidget* w) { return w->isVisible(); });
+        require(visible != widgets.end(), name);
+        const auto picture = (*visible)->grab().toImage();
         const auto ink = window.rendered().pixel(0, 0);
         QRect active;
         for (int y = 0; y < picture.height(); ++y)
