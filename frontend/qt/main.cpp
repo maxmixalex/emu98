@@ -3021,7 +3021,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     const QTemporaryDir state_dir;
     require(state_dir.isValid(), "Temporary state directory");
     const auto path = state_dir.filePath(QStringLiteral("qt regression.e98state"));
-    const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
+    // Shadow MMIO access counters are observational telemetry, explicitly
+    // outside the guest snapshot. Compare every other reported state field.
+    const auto snapshot_status = [](Machine& m) {
+        auto status = QJsonDocument::fromJson(QByteArray::fromStdString(m.status_json())).object();
+        status.remove(QStringLiteral("shadow_mmio"));
+        return status;
+    };
+    const auto before = window.test_machine(snapshot_status);
     const auto frame = window.observation().lcd;
     window.save_state_file(path);
     bool refused = false;
@@ -3033,7 +3040,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(refused, "GUI snapshot no-overwrite boundary");
     window.advance(100);
     window.load_state_file(path);
-    require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
+    require(window.test_machine(snapshot_status) == before &&
+                window.test_machine([](Machine& m) { return m.shadow_mmio().empty(); }) &&
                 window.observation().lcd == frame,
             "GUI state round trip");
     window.advance(100);
@@ -3045,8 +3053,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(enter.isAccepted() && enter.dropAction() == Qt::CopyAction, "Accept state drop");
     QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &local_state, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&window, &drop);
-    require(drop.isAccepted() &&
-                window.test_machine([](Machine& m) { return m.status_json(); }) == before,
+    require(drop.isAccepted() && window.test_machine(snapshot_status) == before &&
+                window.test_machine([](Machine& m) { return m.shadow_mmio().empty(); }),
             "Dropped snapshot restored");
     QDragEnterEvent move_only(QPoint(10, 10), Qt::MoveAction, &local_state, Qt::LeftButton,
                               Qt::NoModifier);
