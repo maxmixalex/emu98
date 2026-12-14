@@ -257,10 +257,10 @@ class Screen final : public QWidget {
         if (attached_to_faceplate && skin.active_display_bounds.isValid()) {
             const auto& glass = skin.display_bounds;
             const auto& active = skin.active_display_bounds;
-            active_area_ =
-                QRectF(qreal(active.x() - glass.x()) / glass.width(),
-                       qreal(active.y() - glass.y()) / glass.height(),
-                       qreal(active.width()) / glass.width(), qreal(active.height()) / glass.height());
+            active_area_ = QRectF(qreal(active.x() - glass.x()) / glass.width(),
+                                  qreal(active.y() - glass.y()) / glass.height(),
+                                  qreal(active.width()) / glass.width(),
+                                  qreal(active.height()) / glass.height());
         }
         setObjectName(QStringLiteral("calculator-lcd"));
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
@@ -311,13 +311,13 @@ class Screen final : public QWidget {
                               active_area_.height() * logical.height());
             // Fit after rounding child geometry, keeping the native 2:1 aspect ratio.
             const auto raster = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
-            target = QRectF(area.center() - QPointF(raster.width() / 2, raster.height() / 2),
-                            raster);
+            target =
+                QRectF(area.center() - QPointF(raster.width() / 2, raster.height() / 2), raster);
         } else {
             const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
-            const QSize target_size =
-                physical_ ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
-                          : QSize(128 * scale, 64 * scale);
+            const QSize target_size = physical_
+                                          ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
+                                          : QSize(128 * scale, 64 * scale);
             target = QRectF(-target_size.width() / 2.0, -target_size.height() / 2.0,
                             target_size.width(), target_size.height());
         }

@@ -3453,8 +3453,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         result |= QRect(x, y, 1, 1);
             return result;
         };
-        for (const auto* id : {"9860", "fx9860gii", "9750-sh4", "7400-sh4", "graph35e",
-                               "graph25e", "9860-slim"}) {
+        for (const auto* id :
+             {"9860", "fx9860gii", "9750-sh4", "7400-sh4", "graph35e", "graph25e", "9860-slim"}) {
             const auto skin_ref = QStringLiteral("builtin:variant/") + QString::fromLatin1(id);
             const auto skin = load_skin(skin_ref);
             window.select_skin(skin_ref);
@@ -3463,8 +3463,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 window.set_rotation(0, angle);
                 app.processEvents();
                 auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
-                auto* lcd = body ? body->findChild<QWidget*>(QStringLiteral("calculator-lcd"))
-                                 : nullptr;
+                auto* lcd =
+                    body ? body->findChild<QWidget*>(QStringLiteral("calculator-lcd")) : nullptr;
                 require(lcd && lcd->isVisible(), "Calibrated joined LCD is visible");
                 const auto image = lcd->grab().toImage().convertToFormat(QImage::Format_RGB32);
                 const auto ink = ink_bounds(image, skin.lcd_on);
@@ -3476,9 +3476,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 const QRectF area((active.x() - glass.x()) * sx, (active.y() - glass.y()) * sy,
                                   active.width() * sx, active.height() * sy);
                 const auto raster = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
-                const QRectF expected(area.center() -
-                                          QPointF(raster.width() / 2, raster.height() / 2),
-                                      raster);
+                const QRectF expected(
+                    area.center() - QPointF(raster.width() / 2, raster.height() / 2), raster);
                 QTransform transform;
                 transform.translate(image.width() / 2.0, image.height() / 2.0);
                 transform.rotate(angle);
