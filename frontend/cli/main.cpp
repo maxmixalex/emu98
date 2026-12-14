@@ -1270,6 +1270,14 @@ int main(int argc, char** argv) {
                     session.load_snapshot(load_state(argv[i]));
                 } else if (op == "--msc-read") {
                     output(argv[i], session.read_giii_usb_volume());
+                } else if (op == "--msc-import") {
+                    const auto size = std::filesystem::file_size(argv[i]);
+                    if (size > giii_sh4a_research.flash_bytes || i + 1 >= argc)
+                        throw Fault("GIII import requires HOST GUEST");
+                    auto bytes = load(argv[i], std::size_t(size));
+                    const SdEditRequest request{SdEdit::import_file, sd_path(argv[++i]), {},
+                                                std::move(bytes), {}};
+                    session.edit_giii_usb_storage(std::span(&request, 1));
                 } else if (op == "--replay") {
                     std::ifstream file;
                     std::istream* input = &std::cin;
@@ -1316,7 +1324,7 @@ int main(int argc, char** argv) {
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
-                   "--load-state FILE|--msc-read FILE|--replay FILE|-]...\n"
+                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--replay FILE|-]...\n"
                    "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII research also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"

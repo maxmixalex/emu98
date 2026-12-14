@@ -73,6 +73,10 @@ class Session {
     // The original session, original ROM and its virtual flash remain untouched.
     std::vector<u8>
     read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
+    // Stage ordinary FAT storage edits, write via native USB, and publish only
+    // after safe removal and an independent cold readback of every file.
+    void edit_giii_usb_storage(std::span<const SdEditRequest> requests,
+                               const std::function<bool()>& cancelled = {});
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.

@@ -153,7 +153,7 @@ class UsbHost final : public Protocol7Host {
     std::vector<std::uint8_t> packet(unsigned poll) override;
 };
 // Native USB Mass Storage, SCSI transparent command set, Bulk-Only Transport.
-// This host operates only on a virtual controller; it exposes read-only commands.
+// This host operates only on a virtual controller, never a physical USB device.
 class UsbMassStorageHost {
   public:
     UsbMassStorageHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
@@ -162,6 +162,10 @@ class UsbMassStorageHost {
         return blocks_;
     }
     std::vector<std::uint8_t> read_blocks(std::uint32_t lba, unsigned count);
+    void write_block(std::uint32_t lba, std::span<const std::uint8_t> bytes);
+    // A native START STOP UNIT can remove the pull-up before its CSW arrives.
+    // Callers must independently verify the persisted volume before publication.
+    void eject();
     std::vector<std::uint8_t>
     read_volume(const std::function<void(std::size_t, std::size_t)>& progress = {});
 
@@ -177,6 +181,8 @@ class UsbMassStorageHost {
                                            std::uint16_t length);
     void control_write(std::uint8_t request, std::uint16_t value);
     std::vector<std::uint8_t> packet(unsigned pipe);
-    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb, std::uint32_t bytes);
+    void send(std::span<const std::uint8_t> data);
+    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb, std::uint32_t bytes,
+                                      std::span<const std::uint8_t> outgoing = {});
 };
 } // namespace emu98

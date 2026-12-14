@@ -45,9 +45,9 @@ struct SdEditRequest {
 };
 // Stage edits to a captured logical disk without changing the input. FAT12 uses
 // the same checked directory and allocation editor as FAT16/FAT32.
-std::vector<std::uint8_t> edit_fat_image(
-    std::span<const std::uint8_t> image, std::span<const SdEditRequest> requests,
-    const std::function<bool()>& cancelled = {});
+std::vector<std::uint8_t> edit_fat_image(std::span<const std::uint8_t> image,
+                                         std::span<const SdEditRequest> requests,
+                                         const std::function<bool()>& cancelled = {});
 // Stage filesystem edits on a quiescent card; Session simulates card removal and reinsertion.
 // Progress counts staged requests, not committed files. The last callback
 // precedes verification and publication; cancellation remains transactional.

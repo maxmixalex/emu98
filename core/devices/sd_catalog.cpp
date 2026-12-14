@@ -409,10 +409,9 @@ class Editor : public Browser {
                 throw Fault("FAT12 entry outside allocation table");
             const auto first = sector(table + off / 512);
             const auto pos = std::size_t(off % 512);
-            const u32 word = u32(first[pos]) |
-                             (u32(pos == 511 ? sector(table + off / 512 + 1)[0]
-                                             : first[pos + 1])
-                              << 8);
+            const u32 word =
+                u32(first[pos]) |
+                (u32(pos == 511 ? sector(table + off / 512 + 1)[0] : first[pos + 1]) << 8);
             return cluster & 1u ? word >> 4 : word & 0xfffu;
         }
         const u64 off = u64(cluster) * (fat32_ ? 4 : 2);
@@ -447,8 +446,7 @@ class Editor : public Browser {
                 auto& low = first[pos];
                 auto& high = pos == 511 ? modify(table + off / 512 + 1)[0] : first[pos + 1];
                 const auto word = u32(low) | u32(high) << 8;
-                const auto packed =
-                    c & 1u ? (word & 15u) | (value << 4) : (word & 0xf000u) | value;
+                const auto packed = c & 1u ? (word & 15u) | (value << 4) : (word & 0xf000u) | value;
                 low = u8(packed);
                 high = u8(packed >> 8);
             }
@@ -986,9 +984,8 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     const std::function<bool()>& cancelled) {
     Browser(card, cancelled).stream(path, expected_size, sink);
 }
-std::vector<u8> edit_fat_image(std::span<const u8> image,
-                                std::span<const SdEditRequest> requests,
-                                const std::function<bool()>& cancelled) {
+std::vector<u8> edit_fat_image(std::span<const u8> image, std::span<const SdEditRequest> requests,
+                               const std::function<bool()>& cancelled) {
     return Editor(image, cancelled).edited_image(image, requests);
 }
 void edit_sd_files(SdController& card, std::span<const SdEditRequest> requests,

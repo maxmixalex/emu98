@@ -118,6 +118,11 @@ void test_mass_storage_wire() {
               cbw[9] == 16 && cbw[12] == 0x80 && cbw[14] == 10 &&
               std::ranges::equal(std::span(cbw).subspan(15, read.size()), read),
           "SCSI READ(10) CBW");
+    auto write = read;
+    write[0] = 0x2a;
+    const auto write_cbw = detail::make_msc_cbw(0x12345678, 4096, write, true);
+    check(write_cbw[12] == 0 && write_cbw[15] == 0x2a && write_cbw[9] == 16,
+          "SCSI WRITE(10) CBW data-out direction");
     std::array<u8, 13> csw{'U', 'S', 'B', 'S', 0x78, 0x56, 0x34, 0x12};
     detail::validate_msc_csw(csw, 0x12345678, 4096, 4096);
     fail([&] { detail::validate_msc_csw(csw, 0x12345679, 4096, 4096); });
