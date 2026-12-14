@@ -350,6 +350,12 @@ filesystem parameters. The captured-image browser reads packed FAT12
 allocation entries, including entries crossing sector boundaries. It
 supports nested catalogs and read-only extraction through the existing
 FAT directory/long-name parser. SD card editing remains FAT16/FAT32-only.
+Both captured stock 3.50 volumes were independently listed and their
+native `@MainMem/ALPHAMEM.g1m` (772 bytes) and `@MainMem/SETUP.g2m` (176 bytes)
+were extracted at their exact catalog sizes. Allocatable capacity was
+3,125,248 bytes and free capacity 3,112,960 bytes on each initialized
+volume. A synthetic regression also exercises a packed odd-numbered FAT12
+entry crossing a FAT-sector boundary and rejects cyclic/truncated chains.
 Raw USB capture, listing and extraction are research operations; native
 write, eject/commit, Add-in installation and Qt storage integration
 remain unqualified. The USB image contains guest file data and is not

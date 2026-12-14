@@ -102,8 +102,8 @@ class Browser {
             bool found = false;
             for (unsigned p = 446; p < 510; p += 16) {
                 const auto type = boot[p + 4];
-                if (type != 4 && type != 6 && type != 0x0e && type != 0x0b &&
-                    type != 0x0c && !(allow_fat12 && type == 1))
+                if (type != 4 && type != 6 && type != 0x0e && type != 0x0b && type != 0x0c &&
+                    !(allow_fat12 && type == 1))
                     continue;
                 start_ = le32(boot, p + 8);
                 const auto length = le32(boot, p + 12);
@@ -919,7 +919,7 @@ FatImageCatalog inspect_fat_image(std::span<const u8> image) {
     return {browser.run(), browser.usage()};
 }
 std::vector<u8> read_fat_image_file(std::span<const u8> image,
-                                   std::span<const std::u16string> path) {
+                                    std::span<const std::u16string> path) {
     std::vector<u8> data;
     Browser(image).stream(path, std::nullopt, [&](std::span<const u8> bytes) {
         if (bytes.size() > image.size() - data.size())

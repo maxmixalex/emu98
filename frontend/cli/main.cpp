@@ -177,8 +177,8 @@ void print_fat_entries(std::ostream& out, std::span<const SdDirectoryEntry> entr
         first = false;
         const auto name = std::filesystem::path(entry.name).u8string();
         out << "{\"name\":" << json_string(std::string(name.begin(), name.end()))
-            << ",\"size\":" << entry.size << ",\"directory\":"
-            << (entry.directory ? "true" : "false") << ",\"children\":";
+            << ",\"size\":" << entry.size
+            << ",\"directory\":" << (entry.directory ? "true" : "false") << ",\"children\":";
         print_fat_entries(out, entry.children);
         out << '}';
     }

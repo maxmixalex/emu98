@@ -36,8 +36,7 @@ void captured_fat12() {
     const auto set_fat = [&](unsigned cluster, u16 value) {
         const auto at = std::size_t(512 + cluster + cluster / 2);
         const auto before = u16(disk[at] | u16(disk[at + 1]) << 8);
-        put16(at, cluster & 1u ? (before & 15u) | u32(value) << 4
-                              : (before & 0xf000u) | value);
+        put16(at, cluster & 1u ? (before & 15u) | u32(value) << 4 : (before & 0xf000u) | value);
     };
     set_fat(0, 0xff8);
     set_fat(1, 0xfff);
@@ -59,8 +58,8 @@ void captured_fat12() {
           "Captured FAT12 catalog and usage");
     const std::array<std::u16string, 1> path{u"CHAIN.BIN"};
     const auto data = read_fat_image_file(disk, path);
-    check(data.size() == 700 && std::ranges::all_of(std::span(data).first(512),
-                                                 [](u8 v) { return v == 0x41; }) &&
+    check(data.size() == 700 &&
+              std::ranges::all_of(std::span(data).first(512), [](u8 v) { return v == 0x41; }) &&
               std::ranges::all_of(std::span(data).last(188), [](u8 v) { return v == 0x42; }),
           "Packed FAT12 chain across FAT sector boundary");
     set_fat(341, 341);
