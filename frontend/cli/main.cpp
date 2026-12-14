@@ -1103,8 +1103,9 @@ int main(int argc, char** argv) {
     try {
         if (argc >= 2 && std::string_view(argv[1]) == "--cg-probe") {
             if (argc < 5 || std::string_view(argv[3]) != "--model")
-                throw Fault("Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
-                            "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm]");
+                throw Fault(
+                    "Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
+                    "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm]");
             const auto& profile = find_profile(argv[4]);
             if (!profile.color_lcd)
                 throw Fault("--cg-probe requires a CG research model");

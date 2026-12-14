@@ -268,9 +268,9 @@ u16 Machine::fetch(u32 a) {
     if (!mmu_.enabled() && a < 0xa4000000) {
         const auto p = a & 0x1fffffff;
         if (const auto offset = memory_.flash_offset(p, 2))
-            return timed_nor_ ? u16(flash_read(p, 2, true))
-                              : u16((u16(memory_.flash_[*offset]) << 8) |
-                                    memory_.flash_[*offset + 1]);
+            return timed_nor_
+                       ? u16(flash_read(p, 2, true))
+                       : u16((u16(memory_.flash_[*offset]) << 8) | memory_.flash_[*offset + 1]);
         if (const auto value = memory_.fetch_ram(p))
             return *value;
     }

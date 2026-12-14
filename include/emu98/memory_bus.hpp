@@ -94,7 +94,10 @@ class MemoryBus {
     // Do not apply this to other profiles or to accesses spanning a chip boundary.
     static std::optional<u32> decoded_offset(u32 address, u32 base, std::size_t size,
                                              u32 decode_bytes, unsigned width) noexcept {
-        if (size == 0 || !inside(address, base, decode_bytes ? decode_bytes : size, width))
+        // Ordinary RAM and NOR accesses remain on the direct, division-free path.
+        if (inside(address, base, size, width))
+            return address - base;
+        if (size == 0 || !decode_bytes || !inside(address, base, decode_bytes, width))
             return std::nullopt;
         const auto offset = u32((address - base) % size);
         if (!inside(offset, 0, size, width))

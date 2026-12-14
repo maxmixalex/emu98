@@ -120,14 +120,16 @@ int main() {
             m->write(p.ram_base + p.ram_bytes - 2, 2, 0x1234);
             require(m->read(p.ram_base + p.ram_bytes - 2, 2) == 0x1234, "RAM last word");
             if (p.ram_decode_bytes) {
-                require(m->read(p.ram_base + p.ram_bytes, 4) == 0x12345678,
-                        "Early CG DRAM mirror");
+                require(m->read(p.ram_base + p.ram_bytes, 4) == 0x12345678, "Early CG DRAM mirror");
                 require(m->peek(p.ram_base + p.ram_bytes, 4) == 0x12345678,
                         "Debug peek uses the same DRAM decode");
-                require(m->fetch(0xa2000000) == 0xaffe &&
-                            m->read(0xa2000000, 2) == 0xaffe &&
-                            m->peek(0x82000000, 2) == 0xaffe,
-                        "Early CG NOR mirror on instruction and data paths");
+                require(m->read(0xa2000000, 2) == 0xaffe && m->peek(0x82000000, 2) == 0xaffe,
+                        "Early CG NOR mirror on data and debugger paths");
+                m->cpu.pc = 0xa2000000;
+                m->run(16);
+                require((m->cpu.pc == 0xa2000000 || m->cpu.pc == 0xa2000002) &&
+                            m->cpu.illegal == 0 && m->cpu.exceptions == 0,
+                        "Real instructions execute from mirrored NOR");
                 m->write(p.ram_base + 2 * p.ram_bytes, 4, 0xaabbccdd);
                 require(m->read(p.ram_base, 4) == 0xaabbccdd, "Mirror write reaches chip");
             }
