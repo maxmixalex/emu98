@@ -76,8 +76,9 @@ with the corresponding key). Use `shot result.ppm` to save the actual RGB frame.
 The shared reset default is zero; the research probe also allows `--reset-event 0` as in the observed run. A real backup may
 start in a different UI state. The replay supports status/profile, wait/step,
 step-cycle, tap/down/up/release-all, frame/shot, peek, break/clear-break and
-flash-save, snapshots, restart and generic CPU debugging. Unsupported mono storage
-and firmware-specific BASIC debugging operations are rejected.
+flash-save, snapshots, restart, generic CPU debugging and qualified CG root-file
+operations. Firmware-specific BASIC debugging and other unsupported storage
+operations are rejected.
 Output files are exclusively created and cannot overwrite existing files.
 
 The first hardware slice comprises profile-specific RAM, the 16-bit R61524
@@ -87,7 +88,7 @@ Existing monochrome profiles retain their original LCD device. The LCD window
 alias span and GPIO RS selection are based on CG50 research, not separately
 verified on every CG revision. No GRAM read latency, electrical backlight, LCD
 timing, or alternative controller revision is claimed. CG timed NOR,
-normal desktop exposure, automatic ROM identification, USB and storage
+normal desktop exposure, automatic ROM identification and USB transport
 qualification are intentionally not yet advertised. The synthetic test exercises
 real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
 it is not an original OS boot test. A second synthetic program runs real SH
@@ -126,3 +127,48 @@ requires the exact original flash and same explicitly selected CG board.
 Only disconnected USB and no SD/timed NOR are supported. Existing monochrome
 snapshot versions are unchanged. Version 15 is reserved here to avoid the
 parallel GIII branch's v13/v14 allocation; reconcile when integrating branches.
+
+## Native CG storage and G3A
+
+The session's storage-list/import/export operations invoke the original Prizm
+Bfile dispatcher (0x80020070), validate its instruction sequence and syscall
+targets, and use a native sleeping OS context with MMU disabled. No host-side
+FTL editing, firmware hook or direct insertion into the Add-in menu is used.
+A disposable writer imports files, checks the complete root catalog and
+contents, rebuilds the native Add-in index, compares all Flash below 0xc80000,
+and verifies the resulting files through a second snapshot-derived machine
+before adopting the state. Read-only operations use a disposable reader.
+The input Flash image remains unchanged.
+
+Initial support is root-only, plain ASCII filenames, 1..16 files per import
+and up to 2 MiB per file. The writer rejects duplicate names, malformed G3A
+headers/checksums, directories in the existing root, and active debugging or
+USB/serial transfers. Folder manipulation, deletion, optimization, SD,
+hardware USB transfer and timed NOR are not qualified. This is functional
+native storage, not physical NOR timing or power-loss qualification.
+
+Private CG20 03.11 and CG50 03.81 updater-image tests imported and byte-verified
+a public 63952-byte ALUProbe G3A and the original 33028-byte E98Probe generated
+by tests/native_cg_storage.py. The E98Probe SHA-256 is
+3b3e4de0a02db0f199c2bd170dc1b351e506bc68affbcd0ea46c1549393f22e9.
+Both native menus launched the latter at 0x00300000, handled a code-page TLB
+miss, and reached the debugger at 0x00301006 with R0=0x12345678,
+R1=0x08101000, exactly one exception, no illegal instruction or unknown MMIO.
+Both refused duplicate import without changing CPU status or the LCD, and
+retained the file across cold restart and original OS directory/readback.
+CG20 entered ALUProbe code, but full ALUProbe functionality is not qualified.
+CG50 ALUProbe accessed unmapped 0x880f0040; its behavior is consistent with
+gint identifying an updater image with an erased product ID as the Manager
+emulator. This has not been qualified on an actual full-board backup, and
+no artificial device-ID patch or additional RAM alias has been added.
+
+For a matching private idle Run-Matrix snapshot with an empty storage root:
+
+```sh
+PYTHONPATH=python python tests/native_cg_storage.py build/emu98-cli private-flash.bin cg50 idle.e98state
+```
+
+Use cg20 or cg10 for the corresponding early model. This is an opt-in
+private-input regression; no proprietary firmware, saved state or
+third-party Add-in is checked into the repository. The original caller's
+ROM and snapshot are never modified.
