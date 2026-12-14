@@ -9,7 +9,7 @@ namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
-              sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10;
+              sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10, clock_version = 11;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -368,6 +368,19 @@ void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
 
 void SnapshotCodec::validate(const Machine& m) {
     validate_devices(m);
+    const auto valid_timer = [&](const Machine::Timer& timer, bool ext) {
+        if (!timer.active)
+            return true;
+        const auto clock = m.timer_clock(timer, ext);
+        return timer.origin <= m.cpu.cycles && timer.deadline > timer.origin &&
+               timer.deadline ==
+                   clock.cycle_at(clock.tick_at(timer.origin) + u64(timer.counter) + 1);
+    };
+    require(std::ranges::all_of(m.tmu_, [&](const auto& t) { return valid_timer(t, false); }) &&
+                std::ranges::all_of(m.etmu_, [&](const auto& t) { return valid_timer(t, true); }) &&
+                (m.tmu_clock_enabled() ||
+                 std::ranges::none_of(m.tmu_, [](const auto& t) { return t.active; })),
+            "Invalid timer clock state");
     require(m.rtc_clock_.origin <= m.cpu.cycles && m.rtc_clock_.phase < 2 * m.profile.model_ips &&
                 Machine::rtc_valid_calendar(m.rtc_clock_),
             "Invalid RTC calendar or oscillator phase");
@@ -564,6 +577,18 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = rtc_version;
     }
+    const auto timer_configured = [](const auto& timer) {
+        return timer.configured || timer.active;
+    };
+    if (m.applied_frqcr_ != 0x0f011112u || m.applied_frqcr_ != (m.reg(0xa4150000) & 0x7fffffffu) ||
+        std::ranges::any_of(m.tmu_, timer_configured) ||
+        std::ranges::any_of(m.etmu_, timer_configured)) {
+        Writer extended;
+        extended(schema, m.applied_frqcr_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = clock_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -587,11 +612,18 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= rtc_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= clock_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    const bool clock_extension = schema == clock_version;
+    u32 applied_frqcr = 0x0f011112u;
+    if (clock_extension) {
+        a(schema, applied_frqcr);
+        require(schema >= legacy_version && schema <= rtc_version && !(applied_frqcr & 0x80000000u),
+                "Invalid clock snapshot extension");
+    }
     const bool rtc_extension = schema == rtc_version;
     Machine::RtcClock rtc_clock;
     if (rtc_extension) {
@@ -616,6 +648,36 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         new Machine(baseline, false, std::move(profile), true, selected.id));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (clock_extension) {
+        m->applied_frqcr_ = applied_frqcr;
+    } else {
+        // Legacy states used rounded integer ETMU periods and a fixed TMU
+        // rate. Preserve the visible count at restore, then use the new clock.
+        m->applied_frqcr_ = m->reg(0xa4150000, 0x0f011112u) & 0x7fffffffu;
+        const auto migrate = [&](Machine::Timer& timer, bool extended) {
+            if (!timer.active)
+                return;
+            u64 div = extended ? m->profile.model_ips / 32768
+                      : m->profile.architecture == CpuArchitecture::sh3
+                          ? u64{4} << (2 * (timer.control & 3u))
+                          : m->profile.model_ips /
+                                std::max<u64>(1, 7'372'800u >> (2 * (timer.control & 7u)));
+            div = std::max<u64>(1, div);
+            const u64 ticks =
+                m->cpu.cycles >= timer.origin ? (m->cpu.cycles - timer.origin) / div : 0;
+            const auto count =
+                ticks <= timer.counter
+                    ? timer.counter - u32(ticks)
+                    : timer.reload - u32((ticks - timer.counter - 1) % (u64(timer.reload) + 1));
+            timer.rebase(count, m->cpu.cycles, m->timer_clock(timer, extended));
+            if (!extended && !m->tmu_clock_enabled())
+                timer.active = false;
+        };
+        for (auto& timer : m->etmu_)
+            migrate(timer, true);
+        for (auto& timer : m->tmu_)
+            migrate(timer, false);
+    }
     if (rtc_extension) {
         m->rtc_clock_ = rtc_clock;
         m->rtc_configured_ = true;

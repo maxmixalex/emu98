@@ -619,14 +619,19 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             return 0;
     }
     if (b == 0xa4150000) {
-        if (o == 0x60)
+        if (o == 0x60) {
+            // PLL/FLL transition/lock status is still an approximation.
+            ++shadow_mmio_[a][0];
             return 0;
+        }
         if (o == 0)
             return reg(a) & 0x7fffffff;
     }
     if (b == 0xa4610000) {
-        if (o == 0x82 || o == 0x84)
+        if (o == 0x82 || o == 0x84) {
+            ++shadow_mmio_[a][0]; // Nominal analog input, not measured voltage.
             return 0x7140;
+        }
         if ((o == 0x88 || o == 0x8a) && n == 2)
             return reg(a);
     }
@@ -645,8 +650,12 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             throw Fault("unknown MMIO read: " + hex(raw));
         return 0;
     }
-    if (b == 0xa44a0000 && o == 0x60)
+    if (b == 0xa44a0000 && o == 0x60) {
+        // Legacy delay-unit approximation: flag it until the input clock and
+        // native recovery/USB timing are verified.
+        ++shadow_mmio_[a][0];
         return 0x8000;
+    }
     if (b == 0xa44d0000 || b == 0xa4490000)
         return timer_read(a);
     if (b == 0xfe008000 && n == 4 &&
@@ -896,6 +905,10 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         ++unknown_[raw];
         if (strict_)
             throw Fault("unknown MMIO write: " + hex(raw));
+        return;
+    }
+    if (b == 0xa4150000 && n == 4 && (o == 0 || o == 0x30)) {
+        write_clock_control(a, v);
         return;
     }
     if (b == 0xa44d0000 || b == 0xa4490000) {

@@ -108,6 +108,35 @@ void rtc_calendar() {
     std::cout << "PASS programmable RTC calendar, leap carry and v10 snapshot\n";
 }
 
+void clock_snapshot() {
+    const auto image = fixture();
+    Session session(make(image));
+    auto& m = session.machine();
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.write(0xa4150000, 4, 0x0f011113); // staged, no KICK
+    const auto staged = session.save_snapshot();
+    require(le32(staged, 8) == 11 && session.fork().save_snapshot() == staged,
+            "Staged frequency survives snapshot independently of applied rate");
+    m.write(0xa4490008, 4, 1000);
+    m.write(0xa449000c, 4, 1000);
+    m.write(0xa4490004, 1, 1);
+    m.run(8);
+    require(m.read(0xa449000c, 4) == 998, "Staged rate has not taken effect");
+    m.write(0xa4150030, 4, 0x8000);
+    m.run(45);
+    auto fork = session.fork();
+    require(fork.save_snapshot() == session.save_snapshot(), "Gated TMU round trip");
+    for (auto* guest : {&session.machine(), &fork.machine()}) {
+        require(guest->read(0xa449000c, 4) == 998, "Restored TMU remains gated");
+        guest->write(0xa4150030, 4, 0);
+        guest->run(8);
+        require(guest->read(0xa449000c, 4) == 996, "Restored TMU resumes at applied rate");
+    }
+    require(fork.save_snapshot() == session.save_snapshot(),
+            "Clock snapshot continuation equality");
+    std::cout << "PASS clock gate, staged FRQCR snapshot\n";
+}
 void compatibility() {
     const auto image = fixture();
     Session session(make(image));
@@ -155,8 +184,11 @@ void compatibility() {
     require(!restored.machine().lcd_display_enabled() && restored.machine().lcd[0] == 0x81 &&
                 restored.machine().visible_lcd()[0] == 0,
             "LCD display control survives snapshot");
-    // V1 had precisely the same payload without the trailing extra-breakpoint sequence.
+    // V1 lacks the V11 clock wrapper and trailing extra-breakpoint sequence.
+    require(le32(saved, 8) == 11 && le32(saved, 80) == 2, "Configured timer uses v11 wrapper");
+    constexpr std::size_t clock_extension_bytes = 8;
     auto legacy = saved;
+    legacy.erase(legacy.begin() + 80, legacy.begin() + 80 + clock_extension_bytes);
     legacy.resize(legacy.size() - 8);
     legacy[8] = 1;
     const auto payload_size = u32(legacy.size() - 80);
@@ -195,7 +227,7 @@ void compatibility() {
     rejects([&] { restored.load_snapshot(bad); });
     rejects([&] { restored.load_snapshot(std::span<const u8>(saved).first(saved.size() - 1)); });
     // Locate the delta count after profile id, ROM digest and timed flag.
-    std::size_t offset = 80;
+    std::size_t offset = 80 + clock_extension_bytes;
     offset += 4 + le32(saved, offset);
     offset += 4 + le32(saved, offset);
     require(saved[offset] == 0, "Compatibility header");
@@ -593,6 +625,7 @@ int main(int argc, char** argv) {
         else if (argc == 1) {
             compatibility();
             rtc_calendar();
+            clock_snapshot();
             timed_nor();
             peripherals();
             writable_sd();

@@ -194,7 +194,7 @@ void Machine::tick() {
     if (profile.architecture == CpuArchitecture::sh3) {
         update_sh3_wdt();
         auto& t = etmu_[0];
-        t.advance(cpu.cycles, timer_divisor(t, true), 2);
+        t.advance(cpu.cycles, timer_clock(t, true), 2);
         if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
             adc_sw_ = false;
             const auto control = reg(0xa4000088);
@@ -206,7 +206,7 @@ void Machine::tick() {
         }
         for (unsigned i = 0; i < tmu_.size(); ++i) {
             auto& timer = tmu_[i];
-            timer.advance(cpu.cycles, timer_divisor(timer, false), 0x100);
+            timer.advance(cpu.cycles, timer_clock(timer, false), 0x100);
             sync_irq_source(0x400 + i * 0x20, (timer.control & 0x120u) == 0x120u);
         }
         sync_irq_source(0xf00, (t.control & 3u) == 3u);

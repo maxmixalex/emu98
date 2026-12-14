@@ -162,10 +162,11 @@ bool Machine::conditional_breakpoint_hit() const {
 HardwareInspection Machine::inspect_hardware() const {
     HardwareInspection result{};
     const auto add_timer = [&](const Timer& timer, bool extended, unsigned index) {
-        const auto divisor = timer_divisor(timer, extended);
+        const auto clock = timer_clock(timer, extended);
         result.timers.push_back({std::string(extended ? "ETMU" : "TMU") + std::to_string(index),
-                                 timer.reload, timer.value(cpu.cycles, divisor), timer.control,
-                                 divisor, timer.deadline, timer.active, timer.configured});
+                                 timer.reload, timer.value(cpu.cycles, clock), timer.control,
+                                 clock.cycles / clock.ticks, timer.deadline, timer.active,
+                                 timer.configured});
     };
     for (unsigned i = 0; i < tmu_.size(); ++i)
         add_timer(tmu_[i], false, i);

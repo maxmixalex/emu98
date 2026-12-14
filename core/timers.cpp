@@ -3,64 +3,98 @@
 #include <algorithm>
 #include <limits>
 namespace emu98 {
-u32 Machine::Timer::value(u64 now, u64 div) const {
+u64 Machine::TimerClock::tick_at(u64 now) const {
+    return (now / cycles) * ticks + (now % cycles) * ticks / cycles;
+}
+u64 Machine::TimerClock::cycle_at(u64 tick) const {
+    return (tick / ticks) * cycles + ((tick % ticks) * cycles + ticks - 1) / ticks;
+}
+u32 Machine::Timer::value(u64 now, TimerClock clock) const {
     if (!active || now < origin)
         return counter;
-    const u64 ticks = (now - origin) / div;
+    const u64 ticks = clock.tick_at(now) - clock.tick_at(origin);
     if (ticks <= counter)
         return counter - u32(ticks);
     return reload - u32((ticks - counter - 1) % (u64(reload) + 1));
 }
-void Machine::Timer::rebase(u32 count, u64 now, u64 div) {
+void Machine::Timer::rebase(u32 count, u64 now, TimerClock clock) {
     counter = count;
     origin = now;
-    deadline = now + (u64(count) + 1) * div;
+    deadline = clock.cycle_at(clock.tick_at(now) + u64(count) + 1);
 }
-void Machine::Timer::start(bool enabled, u64 now, u64 div) {
+void Machine::Timer::start(bool enabled, u64 now, TimerClock clock) {
     if (enabled == active)
         return;
     if (enabled)
-        rebase(counter, now, div);
+        rebase(counter, now, clock);
     else
-        counter = value(now, div);
+        counter = value(now, clock);
     active = enabled;
 }
-bool Machine::Timer::advance(u64 now, u64 div, u32 flag) {
+bool Machine::Timer::advance(u64 now, TimerClock clock, u32 flag) {
     if (!active || now < deadline)
         return false;
-    const auto period = (u64(reload) + 1) * div;
-    deadline += ((now - deadline) / period + 1) * period;
+    const auto first = clock.tick_at(deadline);
+    const auto period = u64(reload) + 1;
+    const auto last = first + (clock.tick_at(now) - first) / period * period;
+    // Anchor to the last underflow, not a rounded period in model cycles.
+    counter = reload;
+    origin = clock.cycle_at(last);
+    deadline = clock.cycle_at(last + period);
     control |= flag;
     return true;
 }
-u64 Machine::timer_divisor(const Timer& t, bool ext) const {
+u64 Machine::nominal_peripheral_hz() const {
+    // SH7305 FRQCR.STC and P1FC. Nominal FLL input remains the existing
+    // 14.7456 MHz approximation; PLL/FLL transition times are not modeled.
+    return std::max<u64>(1, (14'745'600ull * (((applied_frqcr_ >> 24) & 63u) + 1)) >>
+                                ((applied_frqcr_ & 15u) + 1));
+}
+Machine::TimerClock Machine::timer_clock(const Timer& t, bool ext) const {
     if (ext)
-        return std::max<u64>(1, profile.model_ips / 32768);
+        return {profile.model_ips, 32768};
     if (profile.architecture == CpuArchitecture::sh3)
-        return u64{4} << (2 * (t.control & 3u));
-    const auto rate = std::max<u64>(1, 7'372'800u >> (2 * (t.control & 7)));
-    return std::max<u64>(1, profile.model_ips / rate);
+        return {u64{4} << (2 * (t.control & 3u)), 1};
+    const auto rate = std::max<u64>(1, nominal_peripheral_hz() >> (2 + 2 * (t.control & 7u)));
+    return {std::max<u64>(1, profile.model_ips / rate), 1};
+}
+bool Machine::tmu_clock_enabled() const {
+    return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150030) & 0x8000u);
+}
+void Machine::write_clock_control(u32 address, u32 value) {
+    constexpr u32 frequency = 0xa4150000, module_stop = 0xa4150030;
+    const auto previous = reg(address);
+    const bool frequency_change =
+        address == frequency && (value & 0x80000000u) && applied_frqcr_ != (value & 0x7fffffffu);
+    const bool timer_change =
+        frequency_change || (address == module_stop && ((previous ^ value) & 0x8000u));
+    if (timer_change) {
+        for (auto& t : tmu_) {
+            const auto clock = timer_clock(t, false);
+            t.advance(cpu.cycles, clock, 0x100u);
+            t.start(false, cpu.cycles, clock);
+        }
+    }
+    regs_[address] = address == frequency ? value & 0x7fffffffu : value;
+    if (address == module_stop && ((value | previous) & ~0x8000u))
+        ++shadow_mmio_[address][1]; // Other module gates remain unmodeled.
+    if (frequency_change)
+        applied_frqcr_ = value & 0x7fffffffu;
+    if (timer_change) {
+        for (unsigned i = 0; i < tmu_.size(); ++i) {
+            auto& t = tmu_[i];
+            t.start(tmu_clock_enabled() && (reg(0xa4490004) & (1u << i)), cpu.cycles,
+                    timer_clock(t, false));
+        }
+    }
 }
 u32 Machine::timer_read(u32 a) {
     const bool ext = (a & ~0xfffu) == 0xa44d0000;
     const auto off = a & 0xfff;
-    if (ext && !etmu_[5].configured) {
-        if (off == 0xd8 || off == 0xc8)
-            return 0u - u32(cpu.cycles / timer_divisor(etmu_[5], true));
-        if (off == 0xd0)
-            return 1;
-        if (off == 0xd4)
-            return 0xffffffff;
-    }
     if (ext && off == 0xc8)
-        return etmu_[5].value(cpu.cycles, timer_divisor(etmu_[5], true));
-    if (!ext && off == 4) {
-        u32 result = 0;
-        for (unsigned i = 0; i < tmu_.size(); ++i)
-            if (tmu_[i].active)
-                result |= 1u << i;
-        return result;
-    }
+        return etmu_[5].value(cpu.cycles, timer_clock(etmu_[5], true));
+    if (!ext && off == 4)
+        return reg(0xa4490004) & 7u;
     Timer* t = nullptr;
     unsigned field = 0;
     if (ext && off >= 0x30 && off < 0xf0) {
@@ -72,7 +106,7 @@ u32 Machine::timer_read(u32 a) {
         field = (off - 8) % 12 + 4;
     }
     if (t) {
-        if (t->advance(cpu.cycles, timer_divisor(*t, ext), ext ? 2u : 0x100u))
+        if (t->advance(cpu.cycles, timer_clock(*t, ext), ext ? 2u : 0x100u))
             dirty_ = true;
         switch (field) {
         case 0:
@@ -80,7 +114,7 @@ u32 Machine::timer_read(u32 a) {
         case 4:
             return t->reload;
         case 8:
-            return t->value(cpu.cycles, timer_divisor(*t, ext));
+            return t->value(cpu.cycles, timer_clock(*t, ext));
         case 12:
             return t->control;
         }
@@ -95,9 +129,9 @@ void Machine::timer_write(u32 a, u32 v) {
     if (!ext && off == 4) {
         for (unsigned i = 0; i < tmu_.size(); ++i) {
             auto& t = tmu_[i];
-            const auto div = timer_divisor(t, false);
+            const auto div = timer_clock(t, false);
             t.advance(cpu.cycles, div, 0x100u);
-            t.start(v & (1u << i), cpu.cycles, div);
+            t.start(tmu_clock_enabled() && (v & (1u << i)), cpu.cycles, div);
         }
         return;
     }
@@ -116,7 +150,7 @@ void Machine::timer_write(u32 a, u32 v) {
         return;
     }
     t->configured = true;
-    const auto div = timer_divisor(*t, ext);
+    const auto div = timer_clock(*t, ext);
     // Account for elapsed time before modifying the counter, divisor or reload.
     t->advance(cpu.cycles, div, ext ? 2u : 0x100u);
     switch (field) {
@@ -137,7 +171,7 @@ void Machine::timer_write(u32 a, u32 v) {
         const auto flag = ext ? 2u : 0x100u;
         const auto count = t->value(cpu.cycles, div);
         t->control = ((v & ~flag) | (t->control & v & flag)) & (ext ? 0xffu : 0xffffu);
-        const auto next = timer_divisor(*t, ext);
+        const auto next = timer_clock(*t, ext);
         if (t->active && div != next)
             t->rebase(count, cpu.cycles, next);
         break;
@@ -180,12 +214,12 @@ void Machine::tick_timers() {
     // scheduler deadlines. Masking must not destroy the peripheral's request.
     for (unsigned i = 0; i < etmu_.size(); ++i) {
         auto& t = etmu_[i];
-        t.advance(cpu.cycles, timer_divisor(t, true), 2);
+        t.advance(cpu.cycles, timer_clock(t, true), 2);
         sync_irq_source(extended_events.at(i), (t.control & 3u) == 3u);
     }
     for (unsigned i = 0; i < tmu_.size(); ++i) {
         auto& t = tmu_[i];
-        t.advance(cpu.cycles, timer_divisor(t, false), 0x100);
+        t.advance(cpu.cycles, timer_clock(t, false), 0x100);
         sync_irq_source(standard_events.at(i), (t.control & 0x120u) == 0x120u);
     }
 }

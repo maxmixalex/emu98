@@ -62,8 +62,11 @@ adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. V8 
 V10 wraps a V2–V9 payload with the RTC calendar and oscillator anchor when the
 RTC has been configured. Older snapshots are still readable; they lack a
 programmable-calendar anchor, so a custom calendar or halted-clock phase from
-an old emulator cannot be reconstructed. A machine with reset SCIF, no USB/SD,
-no active LED history and unconfigured RTC still writes v2.
+an old emulator cannot be reconstructed. V11 wraps V2–V10 when timer/clock
+state is configured; it records the applied (rather than merely staged) FRQCR.
+Earlier snapshots retain their visible timer count on import, but cannot
+reconstruct the old prescaler phase. A machine with reset SCIF, no
+USB/SD, no active LED history and unconfigured RTC/timers still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a

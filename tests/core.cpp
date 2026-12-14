@@ -99,6 +99,52 @@ static void peripheral_semantics(const std::vector<u8>& rom) {
         expect(m.read(count, 4) == 1, "DMA waits for an unmodeled external request");
     }
 }
+static void clock_semantics(const std::vector<u8>& rom) {
+    constexpr u32 frqcr = 0xa4150000, mstp = 0xa4150030;
+    constexpr u32 tstr = 0xa4490004, tcnt = 0xa449000c, tcor = 0xa4490008;
+    constexpr u32 etstr = 0xa44d00d0, etcnt = 0xa44d00d8, etcor = 0xa44d00d4;
+    Machine m(rom, true);
+    peripheral_loop(m);
+    m.cpu.sleeping = true;
+    m.run(m.profile.model_ips);
+    expect(m.read(etstr, 1) == 0 && m.read(etcnt, 4) == 0 && m.read(0xa44d00c8, 4) == 0,
+           "An unconfigured ETMU5 is not a synthetic running clock");
+    m.write(etcor, 4, 0xffffffffu);
+    m.write(etcnt, 4, 0xffffffffu);
+    m.write(etstr, 1, 1);
+    const auto count = m.read(etcnt, 4);
+    m.run(m.profile.model_ips);
+    expect(count - m.read(etcnt, 4) == 32768 && m.read(0xa44d00c8, 4) == m.read(etcnt, 4),
+           "ETMU5 ticks exactly 32768 times per virtual second and alias agrees");
+    m.write(tcor, 4, 1000);
+    m.write(tcnt, 4, 1000);
+    m.write(tstr, 1, 1);
+    m.run(8);
+    expect(m.read(tcnt, 4) == 998, "TMU nominal divider");
+    m.write(frqcr, 4, 0x0f011113);
+    m.run(8);
+    expect(m.read(tcnt, 4) == 996, "FRQCR changes wait for KICK");
+    m.write(frqcr, 4, 0x8f011113);
+    m.run(8);
+    expect(m.read(tcnt, 4) == 995 && !(m.read(frqcr, 4) & 0x80000000u),
+           "FRQCR KICK applies new peripheral divider without losing count");
+    m.write(mstp, 4, 0x8000);
+    m.run(64);
+    expect(m.read(tcnt, 4) == 995 && m.read(tstr, 1) == 1,
+           "Module stop freezes TMU independently of TSTR");
+    m.write(mstp, 4, 0);
+    m.run(8);
+    expect(m.read(tcnt, 4) == 994, "TMU resumes after clock gate opens");
+    m.write(tstr, 1, 0);
+    m.write(mstp, 4, 0x8000);
+    m.write(tstr, 1, 1);
+    m.run(64);
+    expect(m.read(tcnt, 4) == 994, "TSTR written while gated cannot advance the counter");
+    m.write(tstr, 1, 0);
+    m.write(mstp, 4, 0);
+    m.run(64);
+    expect(m.read(tcnt, 4) == 994, "Stopped TSTR remains stopped after ungate");
+}
 static void irq_lifecycle(const std::vector<u8>& rom) {
     {
         Machine m(rom, true);
@@ -209,6 +255,7 @@ int main() {
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
         peripheral_semantics(rom);
+        clock_semantics(rom);
         irq_lifecycle(rom);
         Machine m(rom);
         m.cpu.pc = 0x88001000;
@@ -376,6 +423,8 @@ int main() {
         other.write(0xa44d003c, 1, 0);
         other.write(0xa44d0030, 1, 1);
         other.run(915);
+        expect(other.read(0xa44d0038, 4) == 2, "ETMU first fractional clock boundary");
+        other.run(1);
         expect(other.read(0xa44d0038, 4) == 1, "ETMU countdown");
         other.run(1831);
         expect(other.read(0xa44d003c, 1) & 2, "ETMU underflow");
