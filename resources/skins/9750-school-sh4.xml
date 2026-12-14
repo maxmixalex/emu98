@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <skin version="5" renderer="svg" name="fx-9750GII 'SH4' (School Property)" profile="gii-sh4a-experimental" model="fx-9750GII" generation="SH4A" menu-model="fx-9750GII" finish="School Property" housing="compact" display-marking="USB POWER GRAPHIC" bottom-marking="SCHOOL PROPERTY" exam="false" exam-top="false" width="320" height="662" keypad-top="235">
-    <lcd x="44" y="65" w="232" h="132" on="#161e16" off="#d3dcc4" frame="#828281"/>
+    <lcd x="44" y="65" w="232" h="132" active-x="51" active-y="76" active-w="218" active-h="109" on="#161e16" off="#d3dcc4" frame="#828281"/>
     <replay x="206" y="299" w="82" h="70"/>
     <colors shell="#eeedeb" edge="#a4811f" panel="#bcbdbb" panel-ink="#202226" replay="#8c8f9a" shift-ink="#8c661d" alpha-ink="#a5404f" lower-shift-ink="#8c661d" lower-alpha-ink="#a5404f" side-rail="#e5b52b" hood="#eeedeb"/>
     <group rows="1" columns="6">

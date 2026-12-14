@@ -5,11 +5,10 @@
 <p align="center"><a href="https://github.com/maxmixalex/emu98/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/maxmixalex/emu98/ci.yml?branch=main&label=CI" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a></p>
 <p align="center"><a href="https://github.com/maxmixalex/emu98/releases">下载</a> · <a href="https://maxmixalex.github.io/emu98/">文档</a> · <a href="docs/agent-api.md">SDK</a> · <a href="docs/platform-validation.md">兼容性</a></p>
 
-<table align="center"><tr>
-<td align="center" width="33%"><img src="resources/skins/gii-sh3.svg" height="248" alt="SH3"><br>经典 SH3</td>
-<td align="center" width="33%"><img src="resources/skins/fx9860gii-sd.svg" height="248" alt="fx-9860GII SD"><br>fx-9860GII SD</td>
-<td align="center" width="33%"><img src="resources/skins/graph35e.svg" height="248" alt="Graph 35+E"><br>Graph 35+E</td>
-</tr></table>
+<p align="center">
+  <a href="docs/assets/screenshots/basic-debugger.png"><img src="docs/assets/screenshots/basic-debugger.png" width="100%" alt="Emu98 原厂 BASIC 工作台：断点、源码、实时复数变量"></a>
+</p>
+<p align="center"><sub>Emu98 0.2.1 实际运行界面 · 原厂 BASIC 断点、源码导航和变量编辑。</sub></p>
 
 **0.2.1 候选版本。** 正式发行以 GitHub Releases 为准。请使用自己合法获得的完整 4 MiB Flash 备份；本项目不附带原厂固件，也不会改写原始 ROM。
 
@@ -21,6 +20,26 @@
 | [使用说明](docs/desktop-workbench.md) | [命令参考](docs/cli-reference.md) | [API](docs/agent-api.md) |
 
 支持经验证的 SH3、SH4A CASIOWIN 02.xx 组合；GIII/03.xx 属于独立研发范围，不进入 0.2.1。具体限制见[平台验证](docs/platform-validation.md)。外观选择不改变模拟的硬件。
+
+## 实际界面
+
+<p align="center">
+  <a href="docs/assets/screenshots/calculator.png"><img src="docs/assets/screenshots/calculator.png" width="30%" alt="Complete fx-9860GII calculator"></a>
+  <a href="docs/assets/screenshots/graph35e.png"><img src="docs/assets/screenshots/graph35e.png" width="30%" alt="Complete Graph 35+E appearance"></a>
+  <a href="docs/assets/screenshots/fx9860g-slim.png"><img src="docs/assets/screenshots/fx9860g-slim.png" width="30%" alt="Complete fx-9860G Slim appearance"></a>
+</p>
+<p align="center"><sub>完整的 fx-9860GII、Graph 35+E 与 fx-9860G Slim 外观。图形为合成 LCD 测试图案，另外两张展示同一原厂 SH4A 系统切换皮肤后的效果。</sub></p>
+
+<details>
+<summary>原厂 BASIC 矩阵调试与液晶配色管理</summary>
+
+[![原厂 BASIC 矩阵查看与复数编辑](docs/assets/screenshots/basic-arrays.png)](docs/assets/screenshots/basic-arrays.png)
+
+[![液晶配色实时预览](docs/assets/screenshots/lcd-palettes.png)](docs/assets/screenshots/lcd-palettes.png)
+
+</details>
+
+[更多实际截图及其来源](docs/screenshots.md)
 
 ## 快速开始
 

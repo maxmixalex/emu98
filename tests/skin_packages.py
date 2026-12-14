@@ -117,6 +117,14 @@ def test_vector(executable: str, folder: Path) -> None:
             xml = ET.fromstring(archive.read("skin.xml"))
             assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
             assert len(list(xml.iter("key"))) == 50
+            lcd = xml.find("lcd")
+            assert lcd is not None
+            x, y, w, h = (int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))
+            ax, ay, aw, ah = (
+                int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
+            )
+            assert aw == 2 * ah and aw >= 128 and ah >= 64
+            assert x <= ax and y <= ay and ax + aw <= x + w and ay + ah <= y + h
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
@@ -141,6 +149,26 @@ def test_vector(executable: str, folder: Path) -> None:
             assert (result.returncode == 0) == valid, (result.returncode, result.stderr)
 
         xml = ET.fromstring(original)
+        lcd = xml.find("lcd")
+        assert lcd is not None
+        active = {k: lcd.attrib[k] for k in ("active-x", "active-y", "active-w", "active-h")}
+        for k in active:
+            lcd.attrib.pop(k)
+        validate(xml, True)  # Existing v5 package: implicit legacy fit.
+        lcd.attrib.update(active)
+        validate(xml, True)
+        lcd.attrib.pop("active-h")
+        validate(xml, False)
+        lcd.attrib.update(active)
+        lcd.set("active-x", str(int(lcd.attrib["x"]) - 1))
+        validate(xml, False)
+        lcd.attrib.update(active)
+        lcd.set("active-w", str(int(active["active-w"]) - 1))
+        validate(xml, False)
+        lcd.attrib.update(active)
+        lcd.set("active-x", str(int(active["active-x"]) + 2))
+        validate(xml, True)  # Explicit off-center raster.
+        lcd.attrib.update(active)
         xml.set("name", "User-made v5")
         colors = xml.find("colors")
         assert colors is not None

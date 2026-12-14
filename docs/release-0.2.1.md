@@ -21,7 +21,9 @@ firmware, with compatibility limited to the tested configurations.
 ### Downloads and verification
 
 The unsigned Windows x64 package contains the Qt desktop and CLI. Linux x64
-and macOS ARM64 packages contain the CLI. The source archive, corresponding
+and macOS ARM64 packages contain the CLI. The Linux build uses Ubuntu 24.04
+as its build baseline, with a GLIBC 2.39 symbol-version ceiling; consult
+BUILD.txt for the actual GLIBC and GLIBCXX requirements. The source archive, corresponding
 QtBase and QtSvg sources and SHA-256 checksums accompany the builds. Supply your own
 compatible complete flash backup; no ROM is bundled. See
 [acceptance checklist](acceptance-0.2.1.md) and [release procedure](release.md).

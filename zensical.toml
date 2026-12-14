@@ -10,7 +10,7 @@ extra_css = ["stylesheets/extra.css"]
 nav = [
   {"Home" = "index.md"},
   {"Get started" = ["getting-started.md", {"Compatibility" = "platform-validation.md"}, "acceptance-0.2.1.md", "acceptance-corpus-0.2.1.md"]},
-  {"Desktop" = ["desktop-workbench.md", "skins.md", "file-backed-sd.md", "snapshot.md"]},
+  {"Desktop" = ["desktop-workbench.md", "screenshots.md", "skins.md", "lcd-geometry.md", "file-backed-sd.md", "snapshot.md"]},
   {"Automation" = ["agent-api.md", "cli-reference.md", "debug-workspace.md"]},
   {"Development" = ["migration-status.md", "sh3-parity-checkpoint.md", "sd-media-checkpoint.md", "release.md"]},
 ]

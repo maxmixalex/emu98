@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <skin version="5" renderer="svg" name="Graph 35+E" profile="gii-sh4a-experimental" model="GRAPH 35+E" generation="SH4A" menu-model="Graph 35+E" finish="Default" housing="compact" display-marking="MODE EXAMEN" bottom-marking="" exam="true" exam-top="false" width="320" height="662" keypad-top="235">
-    <lcd x="44" y="65" w="232" h="132" on="#161e16" off="#d3dcc4" frame="#828281"/>
+    <lcd x="45" y="65" w="230" h="132" active-x="53" active-y="77" active-w="214" active-h="107" on="#161e16" off="#d3dcc4" frame="#828281"/>
     <exam-led x="259" y="3" w="15" h="4" edge="#185e6f" />
     <replay x="206" y="299" w="82" h="70"/>
     <colors shell="#eeedeb" edge="#185e6f" panel="#bcbdbb" panel-ink="#202226" replay="#8c8f9a" shift-ink="#8c661d" alpha-ink="#a5404f" lower-shift-ink="#8c661d" lower-alpha-ink="#a5404f" side-rail="#22839b" hood="#eeedeb"/>
