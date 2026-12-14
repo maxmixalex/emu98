@@ -25,6 +25,8 @@ struct RuntimeObservation {
     std::vector<Watchpoint> watchpoints;
     std::optional<WatchpointHit> watchpoint_hit;
     std::optional<BasicCompletion> basic_completion;
+    std::optional<BasicLocation> basic_pending_statement;
+    bool basic_step_pending = false;
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;

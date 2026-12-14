@@ -57,11 +57,12 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `debug.basic.scalars` | native A–Z numeric variables; exact decimal `value` for real scalars, `complex` object with `real` and `imaginary` strings for complex scalars |
 | `debug.basic.edit` | string `name`, exact decimal string `value`; recognized real scalars only |
 | `debug.basic.complex.edit` | string `name`, exact decimal strings `real` and `imaginary`; recognized complex scalars only |
+| `debug.basic.strings` | read-only recognized native `Str 1`–`Str 20` records: `number`, stored `bytes`, escaped display `value`, exact uppercase `hex` |
 | `debug.basic.arrays` | recognized native list and matrix catalog, ID, list-file number (0 for matrices), rows, columns and complex-storage flag |
 | `debug.basic.array.read` | string `id` from catalog; metadata and row-major cells with exact `real` and `imaginary` strings or null |
 | `debug.basic.array.edit` | string `id`, 1-based integer `row` and `column`, decimal string `real`, optional decimal string `imaginary` for an existing complex cell; no resizing or type change |
 | `debug.basic.programs` | native program catalog, source digest, byte offsets, lines, text, breakable flag |
-| `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames and source breakpoints |
+| `debug.basic.state` | enabled flag, next-armed flag, step mode, current native location, validated frames, pending statement and source breakpoints |
 | `debug.basic.enable`, `.disable` | bind or release the original BASIC interpreter debugger |
 | `debug.basic.breakpoint.add`, `.remove` | `program` (name returned by `debug.basic.programs`, including spaces and native minus `−`), numeric byte `offset` |
 | `debug.basic.breakpoint.clear` | clear source breakpoints and next-armed flag |
@@ -90,7 +91,7 @@ File staging cold boots the new copy, discarding volatile RAM on success.
 `display.capture`, CLI `frame`/`shot` and `--frame` capture visible output,
 which is blank with DP cleared even if controller RAM retains pixels.
 
-Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest. `debug.basic.state` also returns `lifecycle_supported` and `completion` (null or a native PRGM exit record with reason, program, last observed source location, return code and optional native error code). A recognized exit disarms a pending step; continuous execution records the exit without stopping. Clients should check `completion` as well as `location` when waiting for a BASIC step.
+Native BASIC debugging is experimental; see [native BASIC statement debugger](debug-workspace.md#native-basic-statement-debugger-experimental) for firmware and token coverage. Use a bounded `machine.run` after `debug.basic.next`, `debug.basic.step_over`, `debug.basic.step_out` or `debug.basic.resume`; check `debug.basic.state` to confirm an actual native entry. No source-level execution is simulated outside the guest. `debug.basic.state` also returns `lifecycle_supported` and `completion` (null or a native PRGM exit record with reason, program, last observed source location, return code and optional native error code). A recognized exit disarms a pending step; continuous execution records the exit without stopping. Clients should check `completion` as well as `location` when waiting for a BASIC step. An armed step can remain inside an original statement (for example, a string input prompt). `pending_statement` is the last validated entry in that invocation while a step is armed, not a live stop or proof of an input prompt. Use ordinary calculator key events and bounded runs until the next actual `location` or completion. String monitoring preserves literal quote bytes, escapes unrecognized characters, and does not modify or resize native string records.
 
 ## Python SDK
 

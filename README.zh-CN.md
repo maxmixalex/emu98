@@ -3,7 +3,7 @@
 <p align="center"><b>在电脑上使用你的图形计算器。</b><br>面向 CASIO SuperH 图形计算器的原生 C++ 整机模拟器。</p>
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
 <p align="center"><a href="https://github.com/maxmixalex/emu98/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/maxmixalex/emu98/ci.yml?branch=main&label=CI" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a></p>
-<p align="center"><a href="https://github.com/maxmixalex/emu98/releases">下载</a> · <a href="docs/index.md">文档</a> · <a href="docs/agent-api.md">SDK</a> · <a href="docs/platform-validation.md">兼容性</a></p>
+<p align="center"><a href="https://github.com/maxmixalex/emu98/releases">下载</a> · <a href="https://maxmixalex.github.io/emu98/">文档</a> · <a href="docs/agent-api.md">SDK</a> · <a href="docs/platform-validation.md">兼容性</a></p>
 
 <table align="center"><tr>
 <td align="center" width="33%"><img src="resources/skins/gii-sh3.svg" height="248" alt="SH3"><br>经典 SH3</td>

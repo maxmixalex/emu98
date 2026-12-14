@@ -101,6 +101,7 @@ def verify(exe: Path, rom: Path) -> None:
         calc.call("debug.callstack.clear", {})
         require(calc.call("debug.basic.scalars", {}) == {"variables": []}, "Unknown BASIC layout")
         require(calc.call("debug.basic.arrays", {}) == {"arrays": []}, "Unknown array catalog")
+        require(calc.call("debug.basic.strings", {}) == {"strings": []}, "Unknown string catalog")
         require(calc.call("debug.basic.programs", {}) == {"programs": []}, "Unknown BASIC catalog")
         require(
             calc.call("debug.basic.state", {})
@@ -111,6 +112,7 @@ def verify(exe: Path, rom: Path) -> None:
                 "lifecycle_supported": False,
                 "completion": None,
                 "location": None,
+                "pending_statement": None,
                 "frames": [],
                 "breakpoints": [],
             },

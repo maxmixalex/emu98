@@ -2039,7 +2039,7 @@ int basic_ui_test(QApplication& app, const QString& path) {
     auto* catalog = variables->findChild<QTableWidget*>(QStringLiteral("debug-array-catalog"));
     auto* grid = variables->findChild<QTableView*>(QStringLiteral("debug-array-grid"));
     auto* edit_cell = variables->findChild<QPushButton*>(QStringLiteral("debug-array-edit"));
-    require(tabs && catalog && grid && edit_cell && tabs->count() == 2, "Native array controls");
+    require(tabs && catalog && grid && edit_cell && tabs->count() == 3, "Native array controls");
     tabs->setCurrentIndex(1);
     require(wait_for([&] { return catalog->rowCount() >= 2; }), "Native array catalog");
     const auto select_array = [&](const QString& name) {

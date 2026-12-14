@@ -31,7 +31,7 @@
     },
     {
       "min_width": 0,
-      "min_height": 620,
+      "min_height": 820,
       "window": [
         1160,
         850
@@ -97,7 +97,7 @@
     },
     {
       "min_width": 1320,
-      "min_height": 720,
+      "min_height": 820,
       "window": [
         1440,
         850

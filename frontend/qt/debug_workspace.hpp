@@ -79,6 +79,9 @@ class DebugWorkspace {
     QTableView* array_grid_ = nullptr;
     ArrayGridModel* array_model_ = nullptr;
     QLabel* array_state_ = nullptr;
+    QLabel* string_state_ = nullptr;
+    QTableWidget* string_table_ = nullptr;
+    std::vector<BasicString> strings_;
     QPushButton* edit_array_ = nullptr;
     std::vector<BasicArrayInfo> array_infos_;
     QWidget* freeze_controls_ = nullptr;
@@ -101,6 +104,7 @@ class DebugWorkspace {
     void update_variable_actions();
     void edit_variable();
     void refresh_arrays();
+    void refresh_strings();
     void update_array_actions();
     void edit_array_cell();
     bool available() const;

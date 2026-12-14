@@ -371,6 +371,7 @@ class Calculator:
         basic_commands = {
             "debug.basic.programs": "basic-programs",
             "debug.basic.arrays": "basic-arrays",
+            "debug.basic.strings": "basic-strings",
             "debug.basic.state": "basic-debug-state",
             "debug.basic.enable": "basic-debug-enable",
             "debug.basic.disable": "basic-debug-disable",
@@ -485,6 +486,7 @@ METHODS = [
     "debug.callstack.list",
     "debug.basic.scalars",
     "debug.basic.arrays",
+    "debug.basic.strings",
     "debug.basic.array.read",
     "debug.basic.array.edit",
     "debug.basic.edit",

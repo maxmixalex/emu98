@@ -177,6 +177,11 @@ class Machine final {
     const std::optional<BasicCompletion>& debug_basic_completion() const noexcept {
         return basic_completion_;
     }
+    bool debug_basic_step_pending() const noexcept {
+        return basic_step_ != BasicStep::resume;
+    }
+    std::optional<BasicLocation> debug_basic_pending_statement() const;
+    std::vector<BasicString> debug_basic_strings() const;
     std::vector<BasicArrayInfo> debug_basic_arrays() const;
     BasicArray debug_basic_array(std::string_view id) const;
     // 1-based indices; preserve object dimensions and existing element type.

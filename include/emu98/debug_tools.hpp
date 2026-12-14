@@ -110,6 +110,13 @@ struct BasicArray {
     std::vector<BasicArrayCell> cells; // Row-major, including real cells in complex arrays.
     bool operator==(const BasicArray&) const = default;
 };
+// Read-only recognized native string record. Display text escapes unknown
+// bytes; hex preserves the exact stored bytes (including literal quotes).
+struct BasicString {
+    u32 number, bytes;
+    std::string value, hex;
+    bool operator==(const BasicString&) const = default;
+};
 // Original OS statement entry, not a second BASIC interpreter. Offsets refer
 // to the native token stream; unknown tokens are displayed losslessly as hex.
 struct BasicStatement {
@@ -155,6 +162,8 @@ struct BasicDebugInspection {
     std::vector<BasicFrame> frames; // Oldest first; empty if native frames cannot be validated.
     bool lifecycle_supported;
     std::optional<BasicCompletion> completion;
+    // Last validated entry during the current invocation; not a live stop.
+    std::optional<BasicLocation> pending_statement;
 };
 
 // Conditions compare a CPU register or raw mapped array value before execution.
