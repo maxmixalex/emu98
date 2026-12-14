@@ -118,6 +118,43 @@ default, with a revised RAM allocation and different filesystem. These are
 board observations, not a verified reset clock or physical memory map.
 Do not set the GIII model's execution parameters from those reports alone.
 
+## 2026-12-14 cold-boot experiment
+
+The shared SH4A model now accepts the observed area-3 SDRAM mode-set
+addresses for CL2/CL3 (address-encoded mode, not data-encoded). SDRAM
+bus timing is not modeled. Cmod clock-control registers are available
+independently of the board's optional exam LED; the additional observed
+DDCLKR2/DDCS_CNTR accesses are latches, not an electrical output model.
+
+A private diagnostic used the existing interpreter and provisional SH7305
+board parameters (59 MHz, 512 KiB external RAM, 8 MiB virtual NOR). It
+loaded the acquired stock firmware prefixes into private, initially
+erased arrays. The original files were never modified. The S29GL064S
+model-04 CFI and manufacturer/device ID parameters were taken from the
+data sheet, not a hardware capture. Neither this configuration nor the
+probe is a qualified public GIII runtime profile.
+
+- Graph 35+E II 3.00: 100 million model cycles, 37,576,506 executed
+  instructions, native filesystem-error dialog awaiting input. Zero
+  CPU exceptions, illegal instructions and unknown MMIO.
+- Graph 35+E II 3.10/3.50, fx-9750GIII 3.50 and fx-9860GIII 3.50:
+  approximately 42.2 million cycles with zero CPU exceptions, illegal
+  instructions and unknown MMIO; the read-only probe stopped before the
+  first native erase command.
+- In separate disposable writable copies, the 3.00 firmware responded to
+  the native initialization prompt, and 3.00/3.50 completed 65 sector
+  erases each before reaching an unsupported NOR write-buffer command
+  (0x25). The archived bootcode/OS prefix was unchanged in both tests.
+- Raw LCD controller RAM contains legible native dialog pixels. The
+  normal displayed frame is still incorrectly blank because ML9801A
+  display-control semantics are not yet modeled. Do not count the raw
+  framebuffer as a qualified LCD result.
+
+No OS patches, injected filesystem contents, or device firmware writes
+were used. The next gates are native write-buffer programming, the GIII
+LCD dialect, and filesystem initialization/reopen on the disposable
+virtual flash. Public GIII execution remains disabled.
+
 ## Hardware qualification sequence
 
 - Collect lawfully obtained full dumps, read-only metadata, and hardware

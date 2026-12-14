@@ -561,7 +561,15 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
         return usb_->read(a - UsbController::base, n);
     const u32 b = a & ~0xfffu, o = a & 0xfff;
-    if (board != BoardVariant::generic_gii &&
+    // Other observed Cmod control registers have only latch semantics so far.
+    if (profile.architecture == CpuArchitecture::sh4a &&
+        ((a == 0xa44c0004 && n == 2) || (a == 0xa44c0006 && n == 1))) {
+        ++shadow_mmio_[a][0];
+        return reg(a);
+    }
+    // Cmod is part of the SH7305; the LED connected to its clock output is
+    // board-specific. Only the observed register widths are modeled here.
+    if (profile.architecture == CpuArchitecture::sh4a &&
         ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
         return reg(a);
     // SH7305 PQDR: board straps are visible only in GPIO input modes.
@@ -740,22 +748,40 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             throw Fault("unimplemented SH3 MMIO write: " + hex(raw));
         }
     }
+    // SH7305 area-3 SDRAM mode-set commands encode the mode on the address
+    // lines, not in the written data. Only observed x16 CL2/CL3 commands
+    // are supported; the flat array model does not yet time SDRAM transfers.
+    if (profile.architecture == CpuArchitecture::sh4a && n == 2 &&
+        (a == 0xfec15040 || a == 0xfec15060)) {
+        // Retain the last command address bits for diagnostics and snapshots.
+        // This internal state is NOT a guest-readable register.
+        regs_[0xfec15000] = a & 0xfffu;
+        return;
+    }
     const auto b = a & ~0xfffu, o = a & 0xfff;
+    // DDCLKR2 and DDCS_CNTR: observed control latches; their external
+    // clock/chip-select electrical effects have not been qualified.
+    if (profile.architecture == CpuArchitecture::sh4a &&
+        ((a == 0xa44c0004 && n == 2) || (a == 0xa44c0006 && n == 1))) {
+        ++shadow_mmio_[a][1];
+        regs_[a] = v;
+        return;
+    }
     // The Graph E firmware drives the Cmod external clock, not a GPIO latch.
     // Preserve its register values and trigger times. The visible 100-ms
     // envelope is an approximation pending electrical measurements.
-    if (board != BoardVariant::generic_gii && a == 0xa44c0000 && n == 2) {
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa44c0000 && n == 2) {
         regs_[a] = v;
         if (v == 0)
             exam_led_until_ = 0;
         return;
     }
-    if (board != BoardVariant::generic_gii && a == 0xa44c0020 && n == 1) {
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa44c0020 && n == 1) {
         const bool rising = (v & 1u) && !(reg(a) & 1u);
         regs_[a] = v;
         if (!(v & 1u))
             exam_led_until_ = 0;
-        else if (rising)
+        else if (rising && board != BoardVariant::generic_gii)
             exam_led_until_ = cpu.cycles + profile.model_ips / 10;
         return;
     }

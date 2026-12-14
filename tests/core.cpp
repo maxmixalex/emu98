@@ -17,6 +17,44 @@ static void peripheral_loop(Machine& m) {
     for (unsigned i = 0; i < 12; ++i)
         m.write(0xa4080000 + 4 * i, 2, 0);
 }
+static void bsc_cmod_semantics(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    const auto mode = [&]() {
+        const auto hw = m.inspect_hardware();
+        for (const auto& p : hw.latched_ports)
+            if (p.address == 0xfec15000)
+                return p.value;
+        return u32(0xffffffffu);
+    };
+    m.write(0xfec15040, 2, 0x1234);
+    expect(mode() == 0x40, "SDMR CL2 mode encoded in address");
+    m.write(0xfec15060, 2, 0xabcd);
+    expect(mode() == 0x60, "SDMR CL3 mode encoded in address");
+    bool rejected = false;
+    try {
+        m.write(0xfec15040, 1, 0x99);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected && mode() == 0x60, "Unsupported SDMR access width");
+    rejected = false;
+    try {
+        (void)m.read(0xfec15060, 2);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected, "SDMR command is not a readable register");
+
+    m.write(0xa44c0000, 2, 0xc003);
+    m.write(0xa44c0020, 1, 1);
+    expect(m.read(0xa44c0000, 2) == 0xc003 && m.read(0xa44c0020, 1) == 1,
+           "Cmod exists independent of the exam LED board");
+    expect(m.exam_led_level() == 0, "Generic board has no exam LED output");
+    m.write(0xa44c0004, 2, 0xc000);
+    m.write(0xa44c0006, 1, 0x20);
+    expect(m.read(0xa44c0004, 2) == 0xc000 && m.read(0xa44c0006, 1) == 0x20,
+           "Observed Cmod control latch widths");
+}
 static void peripheral_semantics(const std::vector<u8>& rom) {
     for (unsigned mode = 0; mode < 3; ++mode) {
         Machine m(rom, true);
@@ -314,6 +352,7 @@ int main() {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
+        bsc_cmod_semantics(rom);
         peripheral_semantics(rom);
         clock_semantics(rom);
         adc_gate(rom);
