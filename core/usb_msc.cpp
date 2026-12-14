@@ -289,7 +289,7 @@ void check_msc_source(const Machine& original) {
         (original.nor_status() && original.nor_status()->busy))
         throw Fault("GIII USB capture requires a booted, detached, fault-free calculator");
 }
-UsbMassStorageHost open_msc(Machine& guest) {
+std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
     auto host = guest.usb_mass_storage_host();
     guest.usb_connect(true);
     guest.run(20'000'000);
@@ -297,8 +297,18 @@ UsbMassStorageHost open_msc(Machine& guest) {
         guest.key("F1");
     for (unsigned i = 0; i < 60 && !guest.usb()->ready(); ++i)
         guest.run(5'000'000);
+    if (guest.cpu.exceptions || guest.cpu.illegal)
+        throw Fault("Guest fault while opening native USB storage");
+    if (!guest.usb()->ready())
+        return std::nullopt;
     host.enumerate();
     return host;
+}
+UsbMassStorageHost open_msc(Machine& guest) {
+    auto host = try_open_msc(guest);
+    if (!host)
+        throw Fault("Native USB storage is unavailable; acknowledge calculator prompts and retry");
+    return std::move(*host);
 }
 // Compare file identities and bytes, not FAT allocation positions or timestamps.
 // The native @MainMem projection is generated on each USB connection. It is
@@ -417,19 +427,38 @@ StorageCatalog Session::transact_giii_usb_storage(
     check_cancelled();
     // Cold validation is isolated. The live fork retains its original OS
     // execution context, after the original firmware handled safe removal.
-    auto verification = copy.fork();
-    verification.restart();
-    verification.run(200'000'000);
-    verification.machine().key("EXIT");
-    verification.run(120'000'000);
-    const auto persisted = open_msc(verification.machine()).read_volume(progress);
-    if (storage_contents(persisted) != files)
-        throw Fault("GIII USB files failed independent cold readback");
-    verify_guest(verification.machine(), firmware);
-    auto catalog = detail::msc_storage_catalog(persisted);
-    check_cancelled();
-    adopt_machine(std::move(copy.machine_));
-    return catalog;
+    auto boot = copy.fork();
+    boot.restart();
+    boot.run(200'000'000);
+    // The native factory menu can be preceded and followed by Add-in
+    // registration notices. Retry only when the device never becomes ready,
+    // always from the same clean cold boot; no guest PC or OS-version tests.
+    // Never retry past an invalid descriptor, transport failure, or mismatch.
+    // The original live eject/registration notice is left for the user.
+    constexpr std::array<std::string_view, 3> addin_ack{"EXE", "EXIT", "EXE"};
+    for (const auto keys : {std::span(addin_ack).subspan(1, 1),
+                            std::span(addin_ack).first(2),
+                            std::span<const std::string_view>(addin_ack)}) {
+        check_cancelled();
+        auto verification = boot.fork();
+        for (const auto key : keys) {
+            verification.machine().key(key);
+            verification.run(120'000'000);
+            check_cancelled();
+        }
+        auto verifier = try_open_msc(verification.machine());
+        if (!verifier)
+            continue;
+        const auto persisted = verifier->read_volume(progress);
+        if (storage_contents(persisted) != files)
+            throw Fault("GIII USB files failed independent cold readback");
+        verify_guest(verification.machine(), firmware);
+        auto catalog = detail::msc_storage_catalog(persisted);
+        check_cancelled();
+        adopt_machine(std::move(copy.machine_));
+        return catalog;
+    }
+    throw Fault("GIII cold verification could not enter native USB storage");
 }
 StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
     const auto volume = inspect_fat_image(disk);
