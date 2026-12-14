@@ -28,7 +28,7 @@ struct NorStatus {
 };
 class TimedNor {
   public:
-    explicit TimedNor(NorProfile profile);
+    explicit TimedNor(NorProfile profile, std::uint32_t capacity = 0x400000);
     const NorProfile& profile() const {
         return profile_;
     }

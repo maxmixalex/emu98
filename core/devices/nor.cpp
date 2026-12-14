@@ -1,11 +1,11 @@
-#include "emu98/machine.hpp"
+#include "emu98/nor.hpp"
+#include "emu98/types.hpp"
 #include <algorithm>
 #include <limits>
 #include <utility>
 #include <sstream>
 namespace emu98 {
 namespace {
-constexpr u32 capacity = 0x400000;
 constexpr u64 never = std::numeric_limits<u64>::max();
 u32 array_read(std::span<const u8> b, u32 a, unsigned n) {
     u32 v = 0;
@@ -18,11 +18,15 @@ void program(std::span<u8> b, u32 a, u32 v) {
     b[a + 1] &= u8(v);
 }
 } // namespace
-TimedNor::TimedNor(NorProfile p) : profile_(std::move(p)) {
+TimedNor::TimedNor(NorProfile p, u32 capacity) : profile_(std::move(p)) {
+    if (capacity != 0x400000 && capacity != 0x800000)
+        throw Fault("unsupported timed NOR capacity");
     if (profile_.program_cycles < 8 || profile_.program_cycles > 2048 ||
         profile_.erase_cycles < 8 || profile_.erase_cycles > 1'000'000)
         throw Fault("NOR timing outside model bounds");
     if (!profile_.identification) {
+        if (capacity != 0x400000)
+            throw Fault("8 MiB NOR requires explicit identification and geometry");
         regions_.push_back({0, capacity, 0x10000});
         return;
     }
@@ -34,8 +38,9 @@ TimedNor::TimedNor(NorProfile p) : profile_(std::move(p)) {
         throw Fault("invalid NOR identification capture");
     auto at = [&](unsigned word) { return q.at(word - 0x10); };
     if (at(0x10) != 'Q' || at(0x11) != 'R' || at(0x12) != 'Y' || at(0x13) != 2 || at(0x14) ||
-        at(0x27) != 22 || (at(0x28) != 1 && at(0x28) != 2) || at(0x29))
-        throw Fault("CFI must describe AMD x16 4 MiB");
+        at(0x27) != (capacity == 0x400000 ? 22 : 23) || (at(0x28) != 1 && at(0x28) != 2) ||
+        at(0x29))
+        throw Fault("CFI must describe AMD x16 NOR matching the selected capacity");
     const unsigned count = at(0x2c);
     if (count < 1 || count > 2 || q.size() < 0x1d + 4 * count)
         throw Fault("unsupported CFI erase regions");
@@ -50,13 +55,14 @@ TimedNor::TimedNor(NorProfile p) : profile_(std::move(p)) {
             large += n;
         else
             throw Fault("unsupported CFI sector size");
-        if (n > 64 || u64(n) * sz > capacity - pos)
+        if (u64(n) * sz > capacity - pos)
             throw Fault("invalid CFI geometry");
         regions_.push_back({pos, pos + n * sz, sz});
         pos += n * sz;
     }
-    if (pos != capacity ||
-        !((count == 1 && large == 64) || (count == 2 && small == 8 && large == 63)))
+    const auto uniform_sectors = capacity / 0x10000;
+    if (pos != capacity || !((count == 1 && large == uniform_sectors) ||
+                             (count == 2 && small == 8 && large == uniform_sectors - 1)))
         throw Fault("unsupported CFI geometry");
     if (id.autoselect.size() < 2 || id.autoselect.size() > 256)
         throw Fault("missing explicit NOR ID words");
@@ -113,6 +119,8 @@ NorStatus TimedNor::status(u64 now) const {
     return s;
 }
 void TimedNor::advance(std::span<u8> b, u64 now) {
+    if (b.size() != regions_.back().end)
+        throw Fault("timed NOR array size does not match geometry");
     if (!op_ || now < op_->end)
         return;
     const auto op = *op_;

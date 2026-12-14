@@ -45,6 +45,38 @@ unrecognized. The normal Machine constructor and CLI execution entry reject
 research-only profiles; existing ROM capture framing stays 4 MiB-only. No
 GIII image is staged through GII Protocol 7 or Bfile import.
 
+## NOR device geometry
+
+The Graph 35+E II teardown identifies S29GL064S70TFI04. The Spansion
+S29GL064S data sheet (revision 02, pp. 3 and 17) identifies option 04 as
+bottom boot: 8 MiB total, eight 8 KiB sectors at the bottom followed by
+127 64 KiB sectors. The 256-byte write buffer and actual board protection
+levels and timings still need qualification.
+
+The shared timed NOR model now accepts explicit CFI geometry for 4 or 8 MiB
+and checks the backing array capacity. Both capacities are tested with uniform,
+top-boot, and bottom-boot synthetic layouts. The machine selects its own
+capacity; the legacy 4 MiB default is unchanged and no default 8 MiB
+identification is fabricated. This is a device-level capability, not a
+runnable GIII machine or a captured chip-ID/CFI record.
+
+## Display and clock evidence
+
+The 2019 Graph 35+E II board report and independent gint/monochromelib
+compatibility reports distinguish the newer monochrome LCD from the previous
+T6K11-derived controller. The 128x64 framebuffer and select/data MMIO
+apertures are shared, but row setup and data register semantics differ.
+The current Machine accepts both command subsets in one handler; this is
+not evidence that the two controllers are interchangeable. The next device
+qualification must separate the controller dialects and validate command,
+readback, address increment, display-enable and DMA behavior without using
+an OS-specific shortcut.
+
+The same early hardware report suggests SH7305 at roughly 58-59 MHz by
+default, with a revised RAM allocation and different filesystem. These are
+board observations, not a verified reset clock or physical memory map.
+Do not set the GIII model's execution parameters from those reports alone.
+
 ## Hardware qualification sequence
 
 - Collect lawfully obtained full dumps, read-only metadata, and hardware
@@ -77,3 +109,6 @@ GIII image is staged through GII Protocol 7 or Bfile import.
   (secondary cosmetic reference).
 - Community [Graph 35+E II teardown](https://www.planet-casio.com/Fr/forums/topic15677-1-tournee-pedagogique-2019-ou-la-graph-35e-ii-prend-lair.html)
   and [gint filesystem notes](https://classpaddev.github.io/wiki/gint/reference/kernel/bfile/).
+
+- Spansion [S29GL064S data sheet, rev. 02](https://www.mouser.com/datasheet/2/100/Spansion_S29GL064S_00-1161305.pdf) (sector geometry and ordering code, pp. 3, 17).
+- Planete Casio [GIII LCD driver compatibility discussion](https://www.planet-casio.com/Fr/forums/topic16862-1-outil-pour-rendre-compatible-un-add-in-graph-35-e-ii.html) and cnCalc [ML9801A/T6K73 compatibility discussion](https://www.cncalc.org/forum.php?mod=viewthread&tid=25560) (community LCD observations).
