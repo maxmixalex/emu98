@@ -162,6 +162,9 @@ if(BUILD_TESTING)
     add_test(NAME basic-tokens COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tools/generate_basic_tokens.py" --check)
     set_tests_properties(basic-tokens PROPERTIES TIMEOUT 10)
+    add_test(NAME classpad-bw-firmware COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tools/test_classpad_bw_firmware.py")
+    set_tests_properties(classpad-bw-firmware PROPERTIES TIMEOUT 15)
   endif()
   if(TARGET emu98-qt)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)

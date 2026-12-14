@@ -127,3 +127,19 @@ unverified.
   and instance isolation, unsupported widths and addresses, and
   default strict mode. GCC 15.2 Bridge build reproduced the above
   diagnostic on the locally held candidate. Neither is a full OS boot.
+
+
+### Local payload inspection
+
+    python tools/classpad_bw_firmware.py PATH
+    python tools/classpad_bw_firmware.py PATH --output NEW_DIRECTORY
+    python tools/test_classpad_bw_firmware.py
+
+PATH is an extracted SZDD stream, OSupdateDLL PE, or ZIP containing that DLL,
+not the whole InstallShield installer. The reader locates RCDATA by the
+PE directory, bounds input and decompressed data, verifies the DEFLATE
+CRC32 and length, and checks SZDD length and complete consumption. PVOS
+is labeled as an update container, not a flash image. A failed resource
+prevents all output. No proprietary data or installer execution is needed
+for the generated-fixture regression. CTest classpad-bw-firmware runs it
+when Python is available.

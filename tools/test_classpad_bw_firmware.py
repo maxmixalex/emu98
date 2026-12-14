@@ -1,0 +1,82 @@
+"""Small generated fixtures: no vendor bytes in the repository."""
+
+import struct
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+from classpad_bw_firmware import PVOS, SZDD, decode_resource, decode_szdd, inspect, rcdata
+
+
+def literal_szdd(data: bytes) -> bytes:
+    stream = bytearray(SZDD + b"\0" + struct.pack("<I", len(data)))
+    for at in range(0, len(data), 8):
+        group = data[at : at + 8]
+        stream.append((1 << len(group)) - 1)
+        stream.extend(group)
+    return bytes(stream)
+
+
+def deflate(data: bytes) -> bytes:
+    encoder = zlib.compressobj(wbits=-15)
+    return encoder.compress(data) + encoder.flush() + struct.pack("<II", zlib.crc32(data), len(data))
+
+
+def pe_fixture(payload: bytes) -> bytes:
+    data = bytearray(0x400 + len(payload))
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x80)
+    data[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", data, 0x86, 1)
+    struct.pack_into("<H", data, 0x94, 0xE0)
+    struct.pack_into("<H", data, 0x98, 0x10B)
+    struct.pack_into("<I", data, 0x98 + 92, 16)
+    struct.pack_into("<II", data, 0x98 + 112, 0x1000, 0x200 + len(payload))
+    struct.pack_into("<III", data, 0x178 + 12, 0x1000, 0x200 + len(payload), 0x200)
+    for base, key, dest in [(0, 10, 0x80000018), (24, 3070, 0x80000030), (48, 1033, 72)]:
+        struct.pack_into("<HII", data, 0x200 + base + 14, 1, key, dest)
+    struct.pack_into("<IIII", data, 0x200 + 72, 0x1200, len(payload), 0, 0)
+    data[0x400:] = payload
+    return bytes(data)
+
+
+class FirmwareTests(unittest.TestCase):
+    def test_szdd(self) -> None:
+        original = PVOS + b"\0" * 100
+        packed = literal_szdd(original)
+        self.assertEqual(decode_szdd(packed), original)
+        repeated = SZDD + b"\0" + struct.pack("<I", 5) + b"\x01A\xf0\xf1"
+        self.assertEqual(decode_szdd(repeated), b"AAAAA")
+        for broken in (packed[:-1], packed + b"\0", repeated[:-1], repeated[:10] + struct.pack("<I", 4) + repeated[14:]):
+            with self.assertRaises(ValueError):
+                decode_szdd(broken)
+
+    def test_deflate(self) -> None:
+        original = b"\x12\x34" * 2048
+        packed = deflate(original)
+        self.assertEqual(decode_resource(packed), original)
+        for broken in (packed[:-1], packed + b"\0", packed[:-8] + b"\0" * 4 + packed[-4:], packed[:-4] + b"\0" * 4):
+            with self.assertRaises(ValueError):
+                decode_resource(broken)
+
+    def test_pe_and_output(self) -> None:
+        packed = deflate(b"test firmware")
+        pe = pe_fixture(packed)
+        self.assertEqual(list(rcdata(pe)), [(3070, 1033, packed)])
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / "update.dll"
+            source.write_bytes(pe)
+            dest = root / "result"
+            self.assertEqual(inspect(source, dest), 0)
+            self.assertEqual((dest / "rc3070-1033.bin").read_bytes(), b"test firmware")
+            source.write_bytes(pe_fixture(packed[:-4] + b"\0" * 4))
+            self.assertEqual(inspect(source, root / "bad"), 1)
+            self.assertFalse((root / "bad").exists())
+        with self.assertRaises(ValueError):
+            list(rcdata(pe[:-1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
