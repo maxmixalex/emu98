@@ -4,6 +4,7 @@
 #include "emu98/disassembly.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QAbstractTableModel>
 #include <QCheckBox>
 #include <QComboBox>
@@ -45,6 +46,23 @@
 #include <sstream>
 
 namespace emu98::desktop {
+namespace {
+// Theme-aware highlight, with bold text as a second cue.
+QBrush changed_value_brush() {
+    const auto palette = QApplication::palette();
+    const auto base = palette.color(QPalette::Base);
+    const auto accent = palette.color(QPalette::Highlight);
+    return QBrush(QColor((base.red() * 3 + accent.red()) / 4,
+                         (base.green() * 3 + accent.green()) / 4,
+                         (base.blue() * 3 + accent.blue()) / 4));
+}
+void mark_value(QTableWidgetItem* item, bool changed) {
+    item->setBackground(changed ? changed_value_brush() : QBrush{});
+    auto font = item->font();
+    font.setBold(changed);
+    item->setFont(font);
+}
+} // namespace
 // A model/view grid keeps large native matrices cheap to inspect. Only cells
 // requested by Qt are formatted, and changes of values preserve selection.
 class ArrayGridModel final : public QAbstractTableModel {
@@ -75,6 +93,16 @@ class ArrayGridModel final : public QAbstractTableModel {
             return {};
         if (role == Qt::TextAlignmentRole)
             return int(Qt::AlignRight | Qt::AlignVCenter);
+        const auto pos =
+            std::size_t(index.row()) * array_->info.columns + std::size_t(index.column());
+        const bool changed = pos < changed_.size() && changed_[pos];
+        if (role == Qt::BackgroundRole && changed)
+            return changed_value_brush();
+        if (role == Qt::FontRole && changed) {
+            auto font = QApplication::font();
+            font.setBold(true);
+            return font;
+        }
         if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
             return {};
         if (!value->real)
@@ -89,10 +117,14 @@ class ArrayGridModel final : public QAbstractTableModel {
         if (array_ == next)
             return;
         if (array_ && next && array_->info == next->info) {
+            changed_.assign(next->cells.size(), false);
+            for (std::size_t i = 0; i < next->cells.size(); ++i)
+                changed_[i] = array_->cells[i] != next->cells[i];
             array_ = std::move(next);
             emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
         } else {
             beginResetModel();
+            changed_.clear();
             array_ = std::move(next);
             endResetModel();
         }
@@ -100,6 +132,7 @@ class ArrayGridModel final : public QAbstractTableModel {
 
   private:
     std::optional<BasicArray> array_;
+    std::vector<bool> changed_;
 };
 namespace {
 QString hx(u32 value, int width = 8) {
@@ -489,6 +522,12 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     string_table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     string_table_->setTextElideMode(Qt::ElideNone);
     string_table_->setWordWrap(false);
+    edit_string_ = button(string_layout, "Edit…", "debug-string-edit");
+    QObject::connect(edit_string_, &QPushButton::clicked, &window_, [this] { edit_string(); });
+    QObject::connect(string_table_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { update_string_actions(); });
+    QObject::connect(string_table_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int, int) { edit_string(); });
     QObject::connect(variable_tabs_, &QTabWidget::currentChanged, &window_, [this] { refresh(); });
     basic_ = dock("BASIC debugger", "debug-basic-dock");
     auto* basic_layout = page(basic_);
@@ -529,6 +568,31 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     basic_table_->setWordWrap(false);
     basic_table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     basic_table_->setAlternatingRowColors(false);
+    auto* find_row = new QHBoxLayout;
+    source_layout->insertLayout(0, find_row);
+    basic_find_ = placeholder(new QLineEdit, "Find in source");
+    basic_find_->setObjectName(QStringLiteral("debug-basic-find"));
+    basic_find_->setClearButtonEnabled(true);
+    find_row->addWidget(basic_find_, 1);
+    basic_find_prev_ = new QPushButton(QStringLiteral("↑"));
+    basic_find_next_ = new QPushButton(QStringLiteral("↓"));
+    basic_find_prev_->setObjectName(QStringLiteral("debug-basic-find-prev"));
+    basic_find_next_->setObjectName(QStringLiteral("debug-basic-find-next"));
+    basic_find_prev_->setToolTip(ui("Previous"));
+    basic_find_next_->setToolTip(ui("Next"));
+    basic_find_prev_->setAccessibleName(ui("Previous"));
+    basic_find_next_->setAccessibleName(ui("Next"));
+    basic_find_prev_->setMaximumWidth(32);
+    basic_find_next_->setMaximumWidth(32);
+    find_row->addWidget(basic_find_prev_);
+    find_row->addWidget(basic_find_next_);
+    basic_find_count_ = label(find_row);
+    basic_find_count_->setObjectName(QStringLiteral("debug-basic-find-count"));
+    QObject::connect(basic_find_, &QLineEdit::textChanged, &window_, [this] { find_basic(2); });
+    QObject::connect(basic_find_, &QLineEdit::returnPressed, &window_, [this] { find_basic(1); });
+    QObject::connect(basic_find_prev_, &QPushButton::clicked, &window_, [this] { find_basic(-1); });
+    QObject::connect(basic_find_next_, &QPushButton::clicked, &window_, [this] { find_basic(1); });
+    find_basic(0);
     basic_toggle_ = button(source_layout, "Toggle breakpoint", "debug-basic-toggle");
     split->addWidget(source_page);
     auto* frame_page = new QWidget;
@@ -568,8 +632,10 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         refresh();
     });
     QObject::connect(basic_toggle_, &QPushButton::clicked, &window_, [this] { basic_action(4); });
-    QObject::connect(basic_table_, &QTableWidget::itemSelectionChanged, &window_,
-                     [this] { update_basic_actions(); });
+    QObject::connect(basic_table_, &QTableWidget::itemSelectionChanged, &window_, [this] {
+        update_basic_actions();
+        find_basic(0);
+    });
     QObject::connect(basic_table_, &QTableWidget::cellClicked, &window_, [this](int, int col) {
         if (col == 0 && basic_toggle_->isEnabled())
             basic_action(4);
@@ -813,6 +879,7 @@ void DebugWorkspace::update_available() {
                                  !window_.serial_connected());
     update_variable_actions();
     update_array_actions();
+    update_string_actions();
     run_test_->setEnabled(ready && !test_ && !window_.serial_connected());
     cancel_test_->setEnabled(test_.has_value());
     capture_instructions_->setEnabled(ready && !window_.serial_connected());
@@ -866,6 +933,10 @@ void DebugWorkspace::retranslate() {
     irq_table_->setHorizontalHeaderLabels({ui("Event"), ui("Priority")});
     // The static source tooltips are translated, unlike the native source bytes.
     basic_shown_digest_.clear();
+    basic_find_prev_->setToolTip(ui("Previous"));
+    basic_find_next_->setToolTip(ui("Next"));
+    basic_find_prev_->setAccessibleName(ui("Previous"));
+    basic_find_next_->setAccessibleName(ui("Next"));
     refresh();
 }
 void DebugWorkspace::update_basic_actions() {
@@ -902,6 +973,42 @@ QString completion_tooltip(const BasicCompletion& result) {
     return result.error_code ? ui("Native error code: %1").arg(*result.error_code) : QString{};
 }
 } // namespace
+// Search never removes or reorders source rows; native byte offsets and
+// breakpoint selections stay valid. A step may still follow the real PC.
+void DebugWorkspace::find_basic(int direction) {
+    const auto query = basic_find_->text();
+    std::vector<int> matches;
+    if (!query.isEmpty())
+        for (int row = 0; row < basic_table_->rowCount(); ++row)
+            if (const auto* item = basic_table_->item(row, 3);
+                item && item->text().contains(query, Qt::CaseInsensitive))
+                matches.push_back(row);
+    basic_find_prev_->setEnabled(!matches.empty());
+    basic_find_next_->setEnabled(!matches.empty());
+    if (matches.empty()) {
+        basic_find_count_->setText(query.isEmpty() ? QString{} : QStringLiteral("0/0"));
+        return;
+    }
+    const auto row = basic_table_->currentRow();
+    if (direction != 0) {
+        auto found = direction < 0    ? std::ranges::lower_bound(matches, row)
+                     : direction == 2 ? std::ranges::lower_bound(matches, row)
+                                      : std::ranges::upper_bound(matches, row);
+        int target;
+        if (direction < 0)
+            target = found == matches.begin() ? matches.back() : *std::prev(found);
+        else
+            target = found == matches.end() ? matches.front() : *found;
+        basic_table_->setCurrentCell(target, 3);
+        basic_table_->selectRow(target);
+        basic_table_->scrollToItem(basic_table_->item(target, 1));
+    }
+    const auto current = std::ranges::find(matches, basic_table_->currentRow());
+    basic_find_count_->setText(
+        QStringLiteral("%1/%2")
+            .arg(current == matches.end() ? 0 : int(current - matches.begin() + 1))
+            .arg(qulonglong(matches.size())));
+}
 void DebugWorkspace::mark_basic_row(std::optional<int> row) {
     if (row == basic_marked_row_)
         return;
@@ -1018,6 +1125,7 @@ void DebugWorkspace::refresh_basic() {
         basic_table_->setRowCount(0);
         basic_marked_row_.reset();
         basic_shown_digest_.clear();
+        find_basic(0);
         update_basic_actions();
         return;
     }
@@ -1085,6 +1193,8 @@ void DebugWorkspace::refresh_basic() {
         basic_table_->selectRow(*current_row);
         basic_table_->scrollToItem(basic_table_->item(*current_row, 1));
     }
+    if (source_changed)
+        find_basic(0);
     update_basic_actions();
 }
 void DebugWorkspace::basic_action(int action) {
@@ -1232,13 +1342,51 @@ void DebugWorkspace::update_array_actions() {
     edit_array_->setEnabled(available() && !window_.observation().running &&
                             !window_.serial_connected() && cell && cell->real.has_value());
 }
+void DebugWorkspace::update_string_actions() {
+    const int row = string_table_->currentRow();
+    bool editable = false;
+    if (row >= 0 && std::size_t(row) < strings_.size()) {
+        const auto raw =
+            QByteArray::fromHex(QByteArray::fromStdString(strings_[std::size_t(row)].hex));
+        editable =
+            !raw.isEmpty() && std::ranges::all_of(raw, [](char c) { return c >= 32 && c <= 126; });
+    }
+    edit_string_->setEnabled(available() && !window_.observation().running &&
+                             !window_.serial_connected() && editable);
+}
+void DebugWorkspace::edit_string() {
+    if (!edit_string_->isEnabled())
+        return;
+    const auto entry = strings_[std::size_t(string_table_->currentRow())];
+    const auto raw = QByteArray::fromHex(QByteArray::fromStdString(entry.hex));
+    bool ok = false;
+    const auto value = QInputDialog::getText(
+        &window_, ui("Edit…"), ui("Same-length printable ASCII (%1 bytes)").arg(entry.bytes),
+        QLineEdit::Normal, QString::fromLatin1(raw), &ok);
+    if (!ok)
+        return;
+    try {
+        if (!available() || window_.observation().running || window_.serial_connected())
+            throw Fault("Pause execution before editing");
+        window_.runtime_.call([&](Session& s) {
+            s.machine().debug_basic_string_edit(entry.number, entry.hex, value.toStdString());
+        });
+        refresh();
+    } catch (const std::exception& e) {
+        window_.report_error(QString::fromUtf8(e.what()));
+    }
+}
 void DebugWorkspace::refresh_strings() {
     const auto values = window_.runtime_.call(
         [](Session& session) { return session.machine().debug_basic_strings(); });
     string_state_->setText(values.empty() ? ui("No recognized strings")
-                                          : ui("Read-only native string values"));
-    if (values == strings_)
+                                          : ui("Fixed-length ASCII edits"));
+    if (values == strings_) {
+        strings_observed_ = true;
+        update_string_actions();
         return;
+    }
+    const auto previous = strings_;
     strings_ = values;
     string_table_->setRowCount(int(values.size()));
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -1246,9 +1394,14 @@ void DebugWorkspace::refresh_strings() {
         const auto text = QString::fromStdString(entry.value);
         set_row(string_table_, int(i),
                 {QStringLiteral("Str %1").arg(entry.number), dec(entry.bytes), text});
+        const auto old = std::ranges::find(previous, entry.number, &BasicString::number);
+        const bool changed = strings_observed_ && (old == previous.end() || *old != entry);
+        mark_value(string_table_->item(int(i), 2), changed);
         string_table_->item(int(i), 2)->setToolTip(text);
     }
+    strings_observed_ = true;
     string_table_->resizeColumnsToContents();
+    update_string_actions();
 }
 void DebugWorkspace::refresh_arrays() {
     std::string selected;
@@ -1499,6 +1652,7 @@ void DebugWorkspace::refresh() {
     freeze_controls_->setEnabled(!observed.running && !window_.serial_connected());
     update_variable_actions();
     update_array_actions();
+    update_string_actions();
     if (observed.cpu.cycles < cycle_origin_)
         cycle_origin_ = observed.cpu.cycles;
     if (control_->isVisible()) {
@@ -1648,6 +1802,8 @@ void DebugWorkspace::refresh() {
             variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
                                                     : QString{});
             variable_state_->setVisible(values.empty());
+            const bool comparable = variable_table_->rowCount() == int(values.size());
+            std::vector<bool> changed(values.size(), false);
             variable_table_->setRowCount(int(values.size()));
             for (std::size_t i = 0; i < values.size(); ++i) {
                 const auto& scalar = values[i];
@@ -1662,6 +1818,10 @@ void DebugWorkspace::refresh() {
                                                         : " + " + parts.imaginary) +
                                                    "i");
                 }
+                const auto* prior = variable_table_->item(int(i), 2);
+                const auto* address = variable_table_->item(int(i), 3);
+                changed[i] = comparable && prior && address &&
+                             address->text() == hx(scalar.address) && prior->text() != value;
                 set_row(variable_table_, int(i),
                         {QString(QChar::fromLatin1(scalar.name)),
                          scalar.value         ? ui("Real")
@@ -1673,6 +1833,9 @@ void DebugWorkspace::refresh() {
                                                           bool(scalar.value || scalar.complex));
                 variable_table_->item(int(i), 2)->setToolTip(value);
             }
+            if (!comparable || std::ranges::any_of(changed, [](bool v) { return v; }))
+                for (std::size_t i = 0; i < changed.size(); ++i)
+                    mark_value(variable_table_->item(int(i), 2), changed[i]);
             update_variable_actions();
         }
         if (symbols_->isVisible()) {

@@ -551,6 +551,12 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << ",\"hex\":" << json_string(entry.hex) << '}';
         }
         out << "]}\n";
+    } else if (cmd == "basic-string-edit") {
+        std::string value, extra;
+        if (!(in >> a >> std::quoted(b) >> std::quoted(value)) || (in >> extra) || num(a) < 1 ||
+            num(a) > 20)
+            throw Fault("Expected string number, current hex and replacement text");
+        m.debug_basic_string_edit(u32(num(a)), b, value);
     } else if (cmd == "basic-arrays" || cmd == "basic-array-read") {
         const auto info = [&](const BasicArrayInfo& entry) {
             out << "{\"id\":" << json_string(entry.id) << ",\"list_file\":" << entry.list_file
@@ -981,7 +987,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 64> commands{"status",
+    constexpr std::array<std::string_view, 65> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1031,6 +1037,7 @@ void agent_session(Session& session) {
                                                         "basic-step-out",
                                                         "basic-resume",
                                                         "basic-strings",
+                                                        "basic-string-edit",
                                                         "basic-arrays",
                                                         "basic-array-read",
                                                         "basic-array-edit",

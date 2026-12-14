@@ -384,6 +384,20 @@ class Calculator:
         if method in basic_commands:
             fields(set())
             return self._request(basic_commands[method])
+        if method == "debug.basic.string.edit":
+            fields({"number", "expected_hex", "value"})
+            number = uint(params["number"], 20, 1)
+            old, value = params["expected_hex"], params["value"]
+            if (
+                not isinstance(old, str)
+                or not isinstance(value, str)
+                or len(old) != 2 * len(value)
+                or len(value) > 2048
+                or any(c not in "0123456789ABCDEF" for c in old)
+                or any(not 32 <= ord(c) <= 126 for c in value)
+            ):
+                raise AgentError("Expected same-length printable ASCII and exact uppercase hex")
+            return self._request(f"basic-string-edit {number} {quoted(old)} {quoted(value)}")
         if method in ("debug.basic.breakpoint.add", "debug.basic.breakpoint.remove"):
             fields({"program", "offset"})
             name = params["program"]
@@ -487,6 +501,7 @@ METHODS = [
     "debug.basic.scalars",
     "debug.basic.arrays",
     "debug.basic.strings",
+    "debug.basic.string.edit",
     "debug.basic.array.read",
     "debug.basic.array.edit",
     "debug.basic.edit",

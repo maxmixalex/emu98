@@ -186,6 +186,7 @@ class Machine final {
     }
     std::optional<BasicLocation> debug_basic_pending_statement() const;
     std::vector<BasicString> debug_basic_strings() const;
+    void debug_basic_string_edit(u32 number, std::string_view expected_hex, std::string_view value);
     std::vector<BasicArrayInfo> debug_basic_arrays() const;
     BasicArray debug_basic_array(std::string_view id) const;
     // 1-based indices; preserve object dimensions and existing element type.

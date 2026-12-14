@@ -478,15 +478,16 @@ std::vector<BasicProgram> Machine::debug_basic_programs() const {
                           u32(program.code.size() - 1), statements(program.code)});
     return result;
 }
-std::vector<BasicString> Machine::debug_basic_strings() const {
-    const auto ram = std::span<const u8>(memory_.ram_);
-    const auto base = profile.ram_base | ram_alias;
-    const auto root = directory(ram, base);
-    if (!root)
-        return {};
+namespace {
+struct StringView {
+    BasicString info;
+    u32 address;
+    std::span<const u8> bytes;
+};
+std::vector<StringView> string_views(std::span<const u8> ram, u32 base, std::size_t root) {
     constexpr char digits[] = "0123456789ABCDEF";
-    std::vector<BasicString> result;
-    for (const auto& object : main_objects(ram, base, *root)) {
+    std::vector<StringView> result;
+    for (const auto& object : main_objects(ram, base, root)) {
         const auto& id = object.id;
         const auto bytes = object.payload;
         if (object.tag != 0x85000002u || !id.starts_with("STR") || id.size() < 4 || id.size() > 5 ||
@@ -509,7 +510,7 @@ std::vector<BasicString> Machine::debug_basic_strings() const {
                                                 [](u8 c) { return c == 0; }))
             continue;
         if (std::ranges::any_of(result,
-                                [number](const auto& item) { return item.number == number; }))
+                                [number](const auto& item) { return item.info.number == number; }))
             return {};
         BasicString entry{number, u32(end), {}, {}};
         for (u8 c : bytes.first(end)) {
@@ -525,10 +526,54 @@ std::vector<BasicString> Machine::debug_basic_strings() const {
                 entry.value += digits[c & 15];
             }
         }
-        result.push_back(std::move(entry));
+        result.push_back({std::move(entry), object.address, bytes.first(end)});
     }
-    std::ranges::sort(result, {}, &BasicString::number);
+    std::ranges::sort(result, {}, [](const auto& entry) { return entry.info.number; });
     return result;
+}
+bool printable_ascii(std::span<const u8> bytes) {
+    return std::ranges::all_of(bytes, [](u8 c) { return c >= 32 && c <= 126; });
+}
+} // namespace
+std::vector<BasicString> Machine::debug_basic_strings() const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    std::vector<BasicString> result;
+    if (root)
+        for (auto& view : string_views(ram, base, *root))
+            result.push_back(std::move(view.info));
+    return result;
+}
+void Machine::debug_basic_string_edit(u32 number, std::string_view expected_hex,
+                                      std::string_view value) {
+    if (serial_attached() || (usb() && usb()->attached()))
+        throw Fault("Disconnect links before editing native strings");
+    if (basic_execution_ && !basic_location())
+        throw Fault("Pause at a native statement boundary before editing strings");
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    const auto views = root ? string_views(ram, base, *root) : std::vector<StringView>{};
+    const auto found = std::ranges::find_if(
+        views, [number](const auto& entry) { return entry.info.number == number; });
+    if (found == views.end() || found->info.hex != expected_hex)
+        throw Fault("Native string changed or is no longer recognized");
+    const auto replacement = std::span(reinterpret_cast<const u8*>(value.data()), value.size());
+    if (replacement.size() != found->bytes.size() || !printable_ascii(found->bytes) ||
+        !printable_ascii(replacement))
+        throw Fault("Only same-length printable ASCII strings can be edited");
+    if (replacement.empty())
+        return;
+    const auto physical = found->address & 0x1fffffffu;
+    if (std::ranges::any_of(debug_freezes(), [&](const auto& freeze) {
+            const auto f = freeze.address & 0x1fffffffu;
+            return freeze.memory_width && u64(f) < u64(physical) + replacement.size() &&
+                   u64(physical) < u64(f) + freeze.memory_width;
+        }))
+        throw Fault("Remove overlapping memory freezes before editing");
+    // Preserve the original object header, allocation, terminator and padding.
+    debug_write_array(found->address, replacement);
 }
 std::vector<BasicArrayInfo> Machine::debug_basic_arrays() const {
     const auto ram = std::span<const u8>(memory_.ram_);
