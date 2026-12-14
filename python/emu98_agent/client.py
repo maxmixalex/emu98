@@ -385,9 +385,13 @@ class Calculator:
             return self._request(basic_commands[method])
         if method in ("debug.basic.breakpoint.add", "debug.basic.breakpoint.remove"):
             fields({"program", "offset"})
-            name = token(params["program"])
-            if not 1 <= len(name) <= 8 or any(not 33 <= ord(c) <= 126 for c in name):
-                raise AgentError("Expected native ASCII program name")
+            name = params["program"]
+            if (
+                not isinstance(name, str)
+                or not 1 <= len(name) <= 8
+                or any(not (32 <= ord(c) <= 126 or c == "\u2212") for c in name)
+            ):
+                raise AgentError("Expected recognized native BASIC program name")
             offset = uint(params["offset"], 0xFFFFFFFF)
             verb = method.split(".")[-1]
             return self._request(f"basic-break-{verb} {quoted(name)} {offset}")

@@ -56,7 +56,8 @@ bool extended(u8 c) {
     return c == 0x7f || c == 0xf7 || c == 0xf9 || c == 0xe5 || c == 0xe6 || c == 0xe7;
 }
 struct ProgramView {
-    std::string name;
+    std::string name;                // UTF-8 display and breakpoint identity
+    std::span<const u8> native_name; // exact eight-byte frame name
     u32 address;
     std::span<const u8> code; // includes native NUL terminator
 };
@@ -89,7 +90,8 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
         const auto name = group.subspan(i, 8);
         const auto stop = std::ranges::find(name, u8(0));
         if (stop == name.begin() ||
-            !std::all_of(name.begin(), stop, [](u8 c) { return c >= 33 && c <= 126; }) ||
+            !std::all_of(name.begin(), stop,
+                         [](u8 c) { return (c >= 32 && c <= 126) || c == 0x99; }) ||
             !std::all_of(stop, name.end(), [](u8 c) { return c == 0; }))
             continue;
         const auto payload = group.subspan(offset, size);
@@ -104,11 +106,17 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
         }
         if (end == source.size())
             continue;
-        std::string id(name.begin(), stop);
+        std::string id;
+        for (auto it = name.begin(); it != stop; ++it) {
+            if (*it == 0x99)
+                id += "\342\210\222"; // Native subtraction glyph U+2212, distinct from ASCII '-'.
+            else
+                id += char(*it);
+        }
         if (std::ranges::any_of(result, [&](const auto& p) { return p.name == id; }))
             return {};
-        result.push_back(
-            {std::move(id), base + u32(root + offset + program_prefix), source.first(end + 1)});
+        result.push_back({std::move(id), name, base + u32(root + offset + program_prefix),
+                          source.first(end + 1)});
     }
     return result;
 }
@@ -655,9 +663,7 @@ std::vector<BasicFrame> Machine::basic_frames(const BasicLocation& location) con
         const auto found = std::ranges::find(catalog, source, &ProgramView::address);
         if (found == catalog.end())
             return {};
-        auto name = found->name;
-        name.resize(8, '\0');
-        if (!name_at(ram, pos + 8, name))
+        if (!std::ranges::equal(found->native_name, ram.subspan(pos + 8, 8)))
             return {};
         const bool top = index + 1 == depth;
         if (top && found->name != location.program)
