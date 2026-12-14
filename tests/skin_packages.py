@@ -177,6 +177,21 @@ def test_vector(executable: str, folder: Path) -> None:
                     lower_boundary = fascia.split(" C ", 1)[1].removesuffix(" Z")
                     assert lower_boundary in xml.attrib["face-path"]
                     assert all(f"numeric-band-{i}" in ids for i in range(1, 5))
+                    numeric = [
+                        key for key in xml.iter("key")
+                        if key.attrib["role"] in {"number", "power", "execute"}
+                    ]
+                    assert len(numeric) == 20
+                    previous_width = 320
+                    for row in range(4):
+                        band = [key for key in numeric if int(key.attrib["row"]) == row]
+                        assert len(band) == 5
+                        widths = [int(key.attrib["w"]) for key in band]
+                        # All five columns follow the taper, not just 0 and EXE.
+                        assert max(widths) - min(widths) <= 1
+                        assert sum(widths) < previous_width
+                        previous_width = sum(widths)
+                        assert len({key.attrib["y"] for key in band}) == 1
                     cap_paths = {node.get("d") for node in svg.iter()}
                     for key in xml.iter("key"):
                         if key.attrib["role"] in {"number", "power", "execute"}:

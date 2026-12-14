@@ -404,3 +404,10 @@ No source photograph, raster texture, font file, or manufacturer logo is
 included in the packages. Body dimensions and material colors are estimated
 from photographs, not physical measurements; regional electronics and exam
 behavior remain separate from the artwork.
+
+The early Prizm numeric rows follow a shared progressively narrower five-column
+pitch, with individually curved cap outlines and a small inset at the two outer
+edges. The SVG and hit rectangles are updated together. The 266 x 150 active
+raster is an estimate from the straight-on [Casio fx-CG20 product photograph](https://www.casio.com/jp/scientific-calculators/product.FX-CG20/),
+not a physical panel measurement; the six soft-key centers follow this raster.
+CG50-family artwork is unchanged by this calibration.
