@@ -154,3 +154,63 @@ stops with virtual address and exception code/vector rather than
 dispatching an unimplemented board exception. Synthetic native regression
 verifies instruction-driven mapping, P2 alias consistency and invalidation.
 The earlier 24-cycle reset diagnostic precedes this change.
+
+
+## PV-S1600 reference board and native PVOS entry
+
+The archived 2002 PV-S1600 SDK (TI-Planet archive 290007,
+https://tiplanet.org/forum/archives_voir.php?id=290007) is a particularly
+useful SH7291 reference. SHA-256 of the 11,766,428-byte installer:
+c63484902c8202dcbf104422ec70dc0b7f910924a6cf504f2e45c936dfd755b0.
+Its appended Microsoft cabinet begins at 0x1fcee; a nested InstallShield
+cabinet contains PV-S1600.dlm and initial ROM/NAND/RAM .mem files.
+A further CASIO SimSH.CAB contains CPU7291.dll, NandFlash8A.dll,
+LCD3027T6C23A.dll and LCDGY502A.dll. These are private reference inputs,
+not files distributed with Emu98. No vendor executable was run.
+
+The DLM gives the following **PV-S1600**, not ClassPad, board configuration:
+
+- SH7291, 14.7 MHz crystal, 32768 Hz RTC; 4 MiB ROM at 0xa0000000;
+  8 MiB RAM at physical 0x0c000000.
+- NAND main 16 MiB, spare 512 KiB, ID 0x9873, 32 pages/block.
+  CE/CLE/ALE/RE/WE/WP = J2/J0/J6/J1/J5/J7, power G2, busy M4.
+- LCD3027/T6C23 model, left interface at 0x14004000 (physical),
+  E1 chip-select, C0 row select, F0 reset, F1 display blanking.
+  The PV LCD is 160x160, not the 160x240 ClassPad display.
+- Resistive touch interface: M0..M3 = TPO0..TPO3, G6 = TouchOn;
+  TXR -> L0, TYD -> L1/L3/H2. The interface DLL labels TPO0 TX enable,
+  TPO1 TY enable and TPO2 TY select. These are reference-board signals,
+  not yet verified ClassPad GPIO/ADC routing.
+- DLSimMem files still need their record format established; the sparse
+  containers must not be treated as raw memory dumps.
+
+### Native diagnostic replay
+
+3.06.4000 PVOS image (SHA-256
+225bcef8cddafc216dc78b813d9bcb8f8ee0a79ac76380cac7fa29a787b87ac1):
+header entry 0x8c024800 corresponds to a real jump stub at container offset
+0x4a00. Its literal target 0x8c024f74 resolves to an initialization function
+at offset 0x5174. This supports a research mapping (a 0x200 difference
+between container and linked offsets), not a qualified flash loader.
+Using the same image under each of the three old model identities:
+
+    emu98-cp-bw-probe run-ram MODEL IMAGE 0x8c024800 0x8c024800 0x0c000000 0x1000000 100000 --offset 0x4a00 --length 0x7f5600 --sp 0x8cfff000
+
+All three execute 15 model cycles and stop on a 16-bit read at
+0xa4000016, instruction PC 0x8c0563ce. This address is consistent with
+IPRC on related SH3 parts (SH7705 Linux register definitions / hardware
+manual); SH7291-specific behavior requires verification. RAM extent and
+initial SP are provisional. This is one shared firmware experiment, not
+three independently qualified hardware revisions or cold boots.
+
+330 Plus: after the SH7305 PFC configuration subset, the same diagnostic
+reset candidate executes 37 cycles (previously 31), then stops on a
+16-bit write at 0xa4520004 (PC 0xa00003d0), consistent with RWDT control.
+This is unchanged with either of the trial external RAM bases.
+The candidate still fails its compression integrity checks and must not
+be admitted as a valid flash image. No watchdog, SH7291 interrupt delivery,
+ClassPad LCD controller, ADC channel or touch IRQ has been qualified.
+
+GCC 15.2 C++20 warning-as-error builds of the committed probe and native
+regression pass, including explicit RAM entry and PFC access-width tests.
+Full project and Qt acceptance are not claimed.
