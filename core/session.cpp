@@ -572,13 +572,20 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
             if (source.size() != target.size() ||
                 !std::equal(source.begin(), source.end() - 1, target.begin()))
                 throw Fault("Rename must stay in the same directory");
-            requests.push_back({SdEdit::rename, std::move(source), std::move(target.back()), {},
-                                {}, edit == StorageEdit::rename_directory});
+            requests.push_back({SdEdit::rename,
+                                std::move(source),
+                                std::move(target.back()),
+                                {},
+                                {},
+                                edit == StorageEdit::rename_directory});
         } else {
             for (const auto& path : paths)
                 requests.push_back({edit == StorageEdit::create_directory ? SdEdit::create_directory
-                                                                         : SdEdit::remove,
-                                    msc_path(path), {}, {}, {},
+                                                                          : SdEdit::remove,
+                                    msc_path(path),
+                                    {},
+                                    {},
+                                    {},
                                     edit == StorageEdit::delete_empty_directory});
         }
         stage(StorageEditStage::editing);

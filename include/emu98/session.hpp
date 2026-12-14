@@ -78,7 +78,7 @@ class Session {
     // Stage ordinary FAT storage edits, write via native USB, and publish only
     // after safe removal and an independent cold readback of every file.
     StorageCatalog edit_giii_usb_storage(std::span<const SdEditRequest> requests,
-                               const std::function<bool()>& cancelled = {});
+                                         const std::function<bool()>& cancelled = {});
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.

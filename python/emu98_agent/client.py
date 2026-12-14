@@ -275,7 +275,9 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
-        unavailable = ("sd.", "debug.basic.") if self._giii_storage else ("sd.", "storage.", "debug.basic.")
+        unavailable = (
+            ("sd.", "debug.basic.") if self._giii_storage else ("sd.", "storage.", "debug.basic.")
+        )
         if self._research_giii and method.startswith(unavailable):
             raise AgentError("This operation is not qualified for the GIII research runtime")
         if method == "protocol.describe":
@@ -483,8 +485,11 @@ class Calculator:
             fields({"guest_path", "path"})
             guest = params["guest_path"]
             if self._giii_storage:
-                if not isinstance(guest, str) or not guest or len(guest.encode("utf-8")) > 4096 or any(
-                    c in guest for c in "\r\n\0"
+                if (
+                    not isinstance(guest, str)
+                    or not guest
+                    or len(guest.encode("utf-8")) > 4096
+                    or any(c in guest for c in "\r\n\0")
                 ):
                     raise AgentError("Invalid FAT guest path")
                 guest = quoted(guest)

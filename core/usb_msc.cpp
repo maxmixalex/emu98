@@ -347,7 +347,7 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
     return open_msc(copy.machine()).read_volume(progress);
 }
 StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
-                                    const std::function<bool()>& cancelled) {
+                                              const std::function<bool()>& cancelled) {
     if (requests.empty() || requests.size() > 64)
         throw Fault("GIII storage transaction requires 1..64 edits");
     check_msc_source(machine());

@@ -731,7 +731,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
                 throw Fault("Expected 1..16 quoted input paths");
             files.push_back(storage_file(a, m.profile.id == giii_sh4a_research.id
-                                                ? Session::export_byte_limit : 128 * 1024));
+                                                ? Session::export_byte_limit
+                                                : 128 * 1024));
         }
         session.import_storage(files);
     } else if (cmd == "break-add" || cmd == "break-remove") {
