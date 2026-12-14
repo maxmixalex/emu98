@@ -506,7 +506,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         out << "]}\n";
     } else if (cmd == "basic-break-add" || cmd == "basic-break-remove") {
         std::string extra;
-        if (!(in >> std::quoted(a) >> b) || (in >> extra) || a.empty() || a.size() > 8 ||
+        if (!(in >> std::quoted(a) >> b) || (in >> extra) || a.empty() || a.size() > 24 ||
             num(b) > 0xffffffffu)
             throw Fault("Expected BASIC program name and statement byte offset");
         if (cmd == "basic-break-add")
