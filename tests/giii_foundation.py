@@ -118,9 +118,9 @@ def main() -> None:
             prefix[0xFFB0:0xFFBE] = b"2019.0318.1507"
             prefix[0x10000:0x10008] = b"CASIOWIN"
             prefix[0x10020:0x1002A] = b"03.50.0000"
-            prefix[0xFFFC:0x10000] = (
-                sum(prefix[:0x300]) + sum(prefix[0x340:0xFFC0])
-            ).to_bytes(4, "big")
+            prefix[0xFFFC:0x10000] = (sum(prefix[:0x300]) + sum(prefix[0x340:0xFFC0])).to_bytes(
+                4, "big"
+            )
             prefix[0x3AFFF8:0x3AFFFC] = sum(prefix[0x10000:0x3AFFF8]).to_bytes(4, "big")
             for length in (0x10000, 0x3B0000, 0x400000, 0x800000):
                 data = prefix[:length].ljust(length, b"\xff")
@@ -147,7 +147,9 @@ def main() -> None:
                 rejected = subprocess.run(
                     [str(cli), str(rom)], capture_output=True, text=True, timeout=10
                 )
-                assert rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
+                assert (
+                    rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
+                )
                 assert rom.read_bytes() == data
             prefix[0x20000] ^= 1
             rom.write_bytes(prefix)
