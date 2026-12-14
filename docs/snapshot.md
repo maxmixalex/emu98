@@ -67,8 +67,14 @@ state is configured; it records the applied (rather than merely staged) FRQCR.
 V12 supersedes V11 and adds the delay-unit clock anchor, fractional TMU
 clock semantics and the remaining ADC conversion time while gated. Earlier
 snapshots retain their visible timer count on import, but cannot reconstruct
-the old prescaler phase or an unmodeled delay interval. A machine with reset SCIF, no
-USB/SD, no active LED history and unconfigured RTC/timers still writes v2.
+the old prescaler phase or an unmodeled delay interval. V13 wraps an existing
+V2–V12 payload only while a CFI write-buffer transaction is being loaded,
+awaiting confirmation or programming. It stores the selected sector, remaining
+load count and bounded ordered address/data pairs; the last loaded word and
+deadline are in the existing pending-operation record. Restore validates the
+sector, page, capacity, phase, protection and pending data. A machine with
+reset SCIF, no USB/SD, no active LED history, unconfigured RTC/timers and no
+pending NOR buffer still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a

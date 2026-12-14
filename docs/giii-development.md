@@ -134,26 +134,37 @@ model-04 CFI and manufacturer/device ID parameters were taken from the
 data sheet, not a hardware capture. Neither this configuration nor the
 probe is a qualified public GIII runtime profile.
 
-- Graph 35+E II 3.00: 100 million model cycles, 37,576,506 executed
-  instructions, native filesystem-error dialog awaiting input. Zero
-  CPU exceptions, illegal instructions and unknown MMIO.
-- Graph 35+E II 3.10/3.50, fx-9750GIII 3.50 and fx-9860GIII 3.50:
-  approximately 42.2 million cycles with zero CPU exceptions, illegal
-  instructions and unknown MMIO; the read-only probe stopped before the
-  first native erase command.
-- In separate disposable writable copies, the 3.00 firmware responded to
-  the native initialization prompt, and 3.00/3.50 completed 65 sector
-  erases each before reaching an unsupported NOR write-buffer command
-  (0x25). The archived bootcode/OS prefix was unchanged in both tests.
+- Graph 35+E II 3.00 first reached its native filesystem-error dialog.
+  F1 twice invoked the original initialization, and the device displayed
+  the native completion prompt, "Complet! Appuyer:[EXIT]".
+- The CFI-enabled timed NOR now supports the documented write-buffer
+  transaction (up to 128 words / 256 bytes on S29GL064S). Count, same-sector
+  and same-page validation, duplicate address loads, last-word status
+  polling, deferred programming, cut outcomes and snapshot continuation
+  are covered. Operation latency and partial cut outcomes are deterministic
+  approximations; invalid load sequences still raise a strict model fault
+  instead of implementing the full hardware abort-status/reset protocol.
+- All five firmware prefixes completed 65 native sector erases and
+  90,284 programmed words with no rejected NOR commands, CPU exceptions,
+  illegal instructions or unknown MMIO. The original bootcode and OS
+  prefix (0x000000..0x3affff) was preserved. OS 3.00 changed 104,407
+  bytes relative to the initial padded image; the other four changed
+  92,538 bytes each.
+- Following EXIT on the 3.00 completion prompt, all five prefixes are
+  observed in the native OSUpdate display, not the main menu. Cold reset
+  of the initialized 3.00 and 3.50 copies preserved the entire 8 MiB
+  virtual flash byte-for-byte for 200 million cycles, with no erase or
+  program operation repeated; the OSUpdate screen remained. The precise
+  reason for the updater state and the missing factory/storage tail
+  remain unqualified.
 - Raw LCD controller RAM contains legible native dialog pixels. The
   normal displayed frame is still incorrectly blank because ML9801A
   display-control semantics are not yet modeled. Do not count the raw
   framebuffer as a qualified LCD result.
 
-No OS patches, injected filesystem contents, or device firmware writes
-were used. The next gates are native write-buffer programming, the GIII
-LCD dialect, and filesystem initialization/reopen on the disposable
-virtual flash. Public GIII execution remains disabled.
+The probe did not modify the archived files or patch the guest. The next
+gates are diagnosis of the native updater state, the GIII LCD dialect,
+and normal menu/application execution. Public GIII execution remains disabled.
 
 ## Hardware qualification sequence
 
@@ -192,3 +203,5 @@ virtual flash. Public GIII execution remains disabled.
 - Planete Casio [GIII LCD driver compatibility discussion](https://www.planet-casio.com/Fr/forums/topic16862-1-outil-pour-rendre-compatible-un-add-in-graph-35-e-ii.html) and cnCalc [ML9801A/T6K73 compatibility discussion](https://www.cncalc.org/forum.php?mod=viewthread&tid=25560) (community LCD observations).
 
 - Planète Casio Bible firmware archives: [Graph 35+E II](https://bible.planet-casio.com/common/casio/os_boot_setup/g35pe2/), [fx-9860GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9860_g3/os/), [fx-9750GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9750g3/os/). The older 2.xx entries in these directories are not GIII firmware.
+
+- Infineon [S29GL064S rev. K, section 8.9](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s29gl064s-64-mbit8-mbyte3-datasheet-en.pdf) (write-buffer command and polling semantics).

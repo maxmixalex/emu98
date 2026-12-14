@@ -96,8 +96,23 @@ bool TimedNor::protected_at(u32 a) const {
     const auto& s = profile_.identification->protected_sectors;
     return std::find(s.begin(), s.end(), a) != s.end();
 }
+u32 TimedNor::buffer_bytes() const noexcept {
+    // CFI words 0x2a/0x2b encode log2(maximum write-buffer bytes).
+    // Zero advertises no buffer; this model supports up to 128 x16 words.
+    if (!profile_.identification)
+        return 0;
+    const auto& cfi = profile_.identification->cfi;
+    const auto exponent = u32(cfi[0x2a - 0x10]) | (u32(cfi[0x2b - 0x10]) << 8);
+    return exponent >= 1 && exponent <= 8 ? 1u << exponent : 0;
+}
+void TimedNor::clear_buffer() noexcept {
+    buffer_sector_ = buffer_remaining_ = 0;
+    buffer_words_.clear();
+}
 void TimedNor::reject(const std::string& reason) {
     ++rejected_;
+    if (!op_)
+        clear_buffer();
     phase_ = Phase::idle;
     throw Fault(std::string("timed NOR: ") + reason);
 }
@@ -112,7 +127,7 @@ NorStatus TimedNor::status(u64 now) const {
     s.rejected = rejected_;
     if (op_) {
         s.busy = true;
-        s.operation = op_->erase ? "erase" : "program";
+        s.operation = op_->erase ? "erase" : buffer_words_.empty() ? "program" : "buffer-program";
         s.offset = op_->address;
         s.remaining = op_->end > now ? op_->end - now : 0;
     }
@@ -128,6 +143,11 @@ void TimedNor::advance(std::span<u8> b, u64 now) {
     if (op.erase) {
         std::fill_n(b.begin() + op.address, op.size, u8{0xff});
         ++erases_;
+    } else if (!buffer_words_.empty()) {
+        for (const auto& word : buffer_words_)
+            program(b, word.address, word.value);
+        programs_ += buffer_words_.size();
+        clear_buffer();
     } else {
         program(b, op.address, op.value);
         ++programs_;
@@ -184,11 +204,12 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
             << " value=" << std::hex << v << ')';
         reject(out.str());
     };
-    if (n != 2 || (a & 1) || u64(a) + 2 > b.size())
+    if (n != 2 || (a & 1) || u64(a) + 2 > b.size() || v > 0xffff)
         bad("expected mapped aligned x16 command");
     if (op_)
         bad("command while busy");
-    if (phase_ != Phase::program && phase_ != Phase::bypass_program && v == 0xf0) {
+    if (phase_ != Phase::program && phase_ != Phase::bypass_program && !buffer_loading() &&
+        v == 0xf0) {
         phase_ = Phase::idle;
         mode_ = Mode::array;
         return;
@@ -222,6 +243,16 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
         phase_ = phase_ == Phase::unlock1 ? Phase::unlock2 : Phase::erase3;
         return;
     case Phase::unlock2:
+        if (v == 0x25) {
+            if (!buffer_bytes())
+                bad("write buffer not advertised by CFI");
+            const auto base = sector(a).first;
+            if (protected_at(base))
+                bad("protected write buffer sector");
+            buffer_sector_ = base;
+            phase_ = Phase::buffer_count;
+            return;
+        }
         if (a != 0xaaa && !(v == 0x90 && profile_.identification && (a & 0x1fff) == 0xaaa))
             bad("unsupported command address");
         if (v == 0xa0)
@@ -257,6 +288,41 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
             bad("program would require 0-to-1 transition");
         start(false, a, 2, profile_.program_cycles);
         return;
+    case Phase::buffer_count:
+        if (sector(a).first != buffer_sector_ || v >= buffer_bytes() / 2)
+            bad("invalid write buffer word count or sector");
+        buffer_remaining_ = v + 1;
+        phase_ = Phase::buffer_load;
+        return;
+    case Phase::buffer_load: {
+        const auto bytes = buffer_bytes();
+        if (!bytes || sector(a).first != buffer_sector_ ||
+            (!buffer_words_.empty() && a / bytes != buffer_words_.front().address / bytes))
+            bad("write buffer crosses sector or page");
+        // Every load consumes a slot, even when an address is repeated.
+        // Preserve last-loaded order for DQ7 polling and the final data.
+        std::erase_if(buffer_words_, [a](const auto& word) { return word.address == a; });
+        buffer_words_.push_back({a, u16(v)});
+        if (!--buffer_remaining_)
+            phase_ = Phase::buffer_confirm;
+        return;
+    }
+    case Phase::buffer_confirm: {
+        if (v != 0x29 || sector(a).first != buffer_sector_)
+            bad("invalid write buffer confirmation");
+        for (const auto& word : buffer_words_)
+            if ((array_read(b, word.address, 2) & word.value) != word.value)
+                bad("write buffer would require 0-to-1 transition");
+        // Deterministic provisional latency; not a measured chip timing.
+        const auto delay = profile_.program_cycles * buffer_words_.size();
+        if (now > never - delay)
+            bad("deadline overflow");
+        const auto& last = buffer_words_.back();
+        op_ = Op{false, last.address, 2, last.value, now + delay};
+        phase_ = Phase::idle;
+        toggle_ = false;
+        return;
+    }
     case Phase::erase3: {
         if (v != 0x30)
             bad("only sector erase is modeled");
@@ -275,12 +341,20 @@ void TimedNor::cut(std::span<u8> b, u64 now, CutOutcome outcome) {
         if (outcome == CutOutcome::complete) {
             if (op.erase)
                 std::fill_n(b.begin() + op.address, op.size, u8{0xff});
-            else
+            else if (!buffer_words_.empty()) {
+                for (const auto& word : buffer_words_)
+                    program(b, word.address, word.value);
+            } else
                 program(b, op.address, op.value);
         } else if (outcome == CutOutcome::partial) {
             if (op.erase)
                 std::fill_n(b.begin() + op.address, op.size / 2, u8{0xff});
-            else {
+            else if (buffer_words_.size() > 1) {
+                // Deterministic experimental partial outcome, not a chip-level
+                // failure distribution: only half of the loaded words commit.
+                for (std::size_t i = 0; i < buffer_words_.size() / 2; ++i)
+                    program(b, buffer_words_[i].address, buffer_words_[i].value);
+            } else {
                 u32 old = array_read(b, op.address, 2), changed = old & ~op.value, mask = 0;
                 unsigned count = 0;
                 for (u32 bit = 1; bit <= 0x8000; bit <<= 1)
@@ -293,6 +367,7 @@ void TimedNor::cut(std::span<u8> b, u64 now, CutOutcome outcome) {
         }
         op_.reset();
     }
+    clear_buffer();
     phase_ = Phase::idle;
     mode_ = Mode::array;
     toggle_ = false;

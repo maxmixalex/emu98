@@ -10,7 +10,7 @@ constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
-              legacy_clock_version = 11, clock_version = 12;
+              legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -455,11 +455,50 @@ void SnapshotCodec::validate(const Machine& m) {
     if (!m.timed_nor_)
         return;
     const auto& n = *m.timed_nor_;
-    require(u8(n.phase_) <= u8(TimedNor::Phase::bypass_exit) &&
+    require(u8(n.phase_) <= u8(TimedNor::Phase::buffer_confirm) &&
                 u8(n.mode_) <= u8(TimedNor::Mode::autoselect),
             "Invalid timed NOR state");
     require(n.mode_ == TimedNor::Mode::array || n.profile_.identification.has_value(),
             "NOR query state requires identification");
+    const bool buffered = n.buffer_loading() || !n.buffer_words_.empty();
+    if (buffered) {
+        const auto bytes = n.buffer_bytes();
+        require(bytes != 0 && n.mode_ == TimedNor::Mode::array &&
+                    n.buffer_sector_ < m.memory_.flash_.size() &&
+                    n.sector(n.buffer_sector_).first == n.buffer_sector_ &&
+                    !n.protected_at(n.buffer_sector_) &&
+                    u64(n.buffer_words_.size()) + n.buffer_remaining_ <= bytes / 2,
+                "Invalid pending NOR buffer");
+        require(
+            (n.phase_ == TimedNor::Phase::buffer_count && !n.op_ && n.buffer_remaining_ == 0 &&
+             n.buffer_words_.empty()) ||
+                (n.phase_ == TimedNor::Phase::buffer_load && !n.op_ && n.buffer_remaining_ > 0) ||
+                (n.phase_ == TimedNor::Phase::buffer_confirm && !n.op_ &&
+                 n.buffer_remaining_ == 0 && !n.buffer_words_.empty()) ||
+                (n.phase_ == TimedNor::Phase::idle && n.op_ && !n.op_->erase &&
+                 n.buffer_remaining_ == 0 && !n.buffer_words_.empty()),
+            "Invalid NOR buffer phase");
+        std::vector<u32> seen;
+        for (const auto& word : n.buffer_words_) {
+            require(!(word.address & 1u) && u64(word.address) + 2 <= m.memory_.flash_.size() &&
+                        n.sector(word.address).first == n.buffer_sector_ &&
+                        word.address / bytes == n.buffer_words_.front().address / bytes &&
+                        std::ranges::find(seen, word.address) == seen.end(),
+                    "Invalid NOR buffer address");
+            if (n.op_)
+                require((((u32(m.memory_.flash_[word.address]) << 8) |
+                          m.memory_.flash_[word.address + 1]) &
+                         word.value) == word.value,
+                        "Invalid pending NOR buffer value");
+            seen.push_back(word.address);
+        }
+        if (n.op_)
+            require(n.op_->address == n.buffer_words_.back().address &&
+                        n.op_->value == n.buffer_words_.back().value,
+                    "Invalid NOR buffer polling word");
+    } else {
+        require(n.buffer_sector_ == 0 && n.buffer_remaining_ == 0, "Unexpected NOR buffer fields");
+    }
     if (n.op_) {
         const auto& op = *n.op_;
         require((n.phase_ == TimedNor::Phase::idle ||
@@ -468,7 +507,9 @@ void SnapshotCodec::validate(const Machine& m) {
                     u64(op.address) + op.size <= m.memory_.flash_.size() &&
                     op.end >= m.cpu.cycles &&
                     op.end - m.cpu.cycles <=
-                        (op.erase ? n.profile_.erase_cycles : n.profile_.program_cycles),
+                        (op.erase ? n.profile_.erase_cycles
+                                  : n.profile_.program_cycles *
+                                        std::max<std::size_t>(1, n.buffer_words_.size())),
                 "Invalid pending NOR operation");
         const auto [base, size] = n.sector(op.address);
         require(!n.protected_at(base), "Snapshot operation targets a protected sector");
@@ -599,6 +640,16 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = clock_version;
     }
+    if (m.timed_nor_ && (m.timed_nor_->buffer_loading() || !m.timed_nor_->buffer_words_.empty())) {
+        Writer extended;
+        const auto& n = *m.timed_nor_;
+        extended(schema, n.buffer_sector_, n.buffer_remaining_);
+        sequence(extended, n.buffer_words_, 128,
+                 [](auto& ar, auto& word) { ar(word.address, word.value); });
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = nor_buffer_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -622,11 +673,20 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= clock_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= nor_buffer_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    const bool buffer_extension = schema == nor_buffer_version;
+    u32 buffer_sector = 0, buffer_remaining = 0;
+    std::vector<TimedNor::BufferWord> buffer_words;
+    if (buffer_extension) {
+        a(schema, buffer_sector, buffer_remaining);
+        require(schema >= legacy_version && schema <= clock_version,
+                "Invalid NOR buffer snapshot base schema");
+        sequence(a, buffer_words, 128, [](auto& ar, auto& word) { ar(word.address, word.value); });
+    }
     const bool rational_clock = schema == clock_version;
     const bool clock_extension = rational_clock || schema == legacy_clock_version;
     u32 applied_frqcr = 0x0f011112u;
@@ -662,6 +722,17 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         new Machine(baseline, false, std::move(profile), true, selected.id));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (buffer_extension) {
+        require(m->timed_nor_.has_value(), "NOR buffer snapshot requires timed NOR");
+        auto& n = *m->timed_nor_;
+        n.buffer_sector_ = buffer_sector;
+        n.buffer_remaining_ = buffer_remaining;
+        n.buffer_words_ = std::move(buffer_words);
+        require(n.buffer_loading() || !n.buffer_words_.empty(), "Empty NOR buffer extension");
+    } else if (m->timed_nor_) {
+        require(u8(m->timed_nor_->phase_) <= u8(TimedNor::Phase::bypass_exit),
+                "NOR buffer phase requires snapshot extension");
+    }
     if (clock_extension) {
         m->applied_frqcr_ = applied_frqcr;
         if (!rational_clock && m->profile.architecture == CpuArchitecture::sh4a) {

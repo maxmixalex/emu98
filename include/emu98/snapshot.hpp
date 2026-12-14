@@ -2,7 +2,7 @@
 #include "emu98/machine.hpp"
 
 namespace emu98 {
-// E98STATE v1–v12: portable, bounded, little-endian snapshot of the experimental
+// E98STATE v1–v13: portable, bounded, little-endian snapshot of the experimental
 // SH7305 model. No host paths, native struct dumps or original flash.
 // V3 references immutable SD media by SHA-256. V5 embeds writable card data.
 class SnapshotCodec {
