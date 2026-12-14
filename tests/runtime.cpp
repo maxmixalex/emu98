@@ -21,6 +21,59 @@ std::vector<u8> fixture() {
     std::copy(code.begin(), code.end(), rom.begin());
     return rom;
 }
+void color_runtime() {
+    auto rom = fixture();
+    rom.resize(cg50.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + cg50.signature_offset);
+    SessionRuntime runtime{Session(Machine::open_image(rom, true, std::nullopt, cg50.id))};
+    auto blank = runtime.observation().color_lcd;
+    require(blank && blank->width == 396 && blank->height == 224 &&
+                blank->pixels.size() == 396u * 224u && blank->pixels[0] == 0,
+            "Native color frame geometry and display-off state");
+    const auto select = [](Machine& m, u16 index) {
+        m.write(R61524::rs_gpio, 1, 0);
+        m.write(0xb4000000, 2, index);
+        m.write(R61524::rs_gpio, 1, 0x10);
+    };
+    const auto reg = [&](Machine& m, u16 index, u16 value) {
+        select(m, index);
+        m.write(0xb4000000, 2, value);
+    };
+    runtime.call([&](Session& s) {
+        auto& m = s.machine();
+        reg(m, 3, 0xa0);
+        reg(m, 0x210, 395);
+        reg(m, 0x211, 395);
+        reg(m, 0x212, 0);
+        reg(m, 0x213, 0);
+        reg(m, 0x200, 0);
+        reg(m, 0x201, 0);
+        select(m, 0x202);
+        m.write(0xb4000000, 2, 0xf800);
+    });
+    require(runtime.observation().color_lcd == blank,
+            "Hidden GRAM updates reuse the blank visible frame");
+    runtime.call([&](Session& s) { reg(s.machine(), 7, 0x100); });
+    const auto red = runtime.observation().color_lcd;
+    require(red != blank && red->pixels[0] == 0xf800 && blank->pixels[0] == 0,
+            "Color publication preserves old observations");
+    const auto state = runtime.call([](Session& s) { return s.save_snapshot(); });
+    require(runtime.observation().color_lcd == red, "Unchanged frame is shared");
+    runtime.call([&](Session& s) {
+        select(s.machine(), 0x202);
+        s.machine().write(0xb4000000, 2, 0x07e0);
+    });
+    require(runtime.observation().color_lcd->pixels[0] == 0x07e0 && red->pixels[0] == 0xf800,
+            "Native RGB565 update is immutable");
+    runtime.call([&](Session& s) { s.load_snapshot(state); });
+    require(runtime.observation().color_lcd->pixels == red->pixels,
+            "Snapshot rollback publishes restored color pixels");
+    runtime.call([&](Session& s) { reg(s.machine(), 7, 0); });
+    require(runtime.observation().color_lcd->pixels[0] == 0,
+            "Color display-off blanks visible pixels");
+    runtime.call([](Session& s) { s.replace(std::make_unique<Machine>(fixture())); });
+    require(!runtime.observation().color_lcd, "Mono replacement releases color frame");
+}
 void wait_for(const std::function<bool()>& predicate) {
     const auto end = std::chrono::steady_clock::now() + 5s;
     while (!predicate()) {
@@ -222,6 +275,7 @@ void linked_runtimes(const std::vector<u8>& rom) {
 int main() {
     try {
         const auto rom = fixture();
+        color_runtime();
         std::cerr << "Runtime: watchpoint stop and resume\n";
         watchpoint_runtime();
         std::cerr << "Runtime: independent owners and execution barriers\n";

@@ -10,16 +10,24 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
 
 namespace emu98 {
+// An immutable native RGB565 frame. Consumers can keep a frame across owner
+// updates and snapshot restores without borrowing the machine's GRAM.
+struct ColorLcdFrame {
+    unsigned width = 0, height = 0;
+    std::vector<u16> pixels;
+};
 // Owned observations; frontends never borrow live machine memory.
 struct RuntimeObservation {
     CpuState cpu;
     std::array<u8, 1024> lcd{};
+    std::shared_ptr<const ColorLcdFrame> color_lcd;
     std::vector<u32> breakpoints;
     std::vector<ConditionalBreakpoint> conditional_breakpoints;
     std::vector<Watchpoint> watchpoints;

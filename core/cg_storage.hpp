@@ -14,6 +14,7 @@ class CgStorage {
     u32 free_bytes();
     std::vector<u8> get(const std::string& name);
     void put(const std::string& name, std::span<const u8> bytes);
+    void remove_file(const std::string& name);
     void refresh_addins();
     void set_cancel_check(std::function<bool()> check) {
         cancelled_ = std::move(check);

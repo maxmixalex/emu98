@@ -112,8 +112,33 @@ def test(executable: Path, rom: Path, model: str, state: Path) -> None:
             assert isinstance(regs, list) and regs[:2] == [0x12345678, 0x08101000]
             assert result["exceptions"] == 1 and result["illegal"] == 0
             assert not result["unknown_mmio"]
+            calc.load_state(installed)
+            data_file = work / "KEEP.BIN"
+            data_file.write_bytes(bytes(range(256)) * 16)
+            calc.call("storage.import", {"paths": [str(data_file)]})
+            before = calc.status()
+            pixels = calc.capture()
+            try:
+                calc.call("storage.delete", {"guest_paths": [probe.name, "MISSING.BIN"]})
+            except AgentError as error:
+                assert not error.faulted
+            else:
+                raise AssertionError("Partial CG deletion accepted")
+            assert calc.status() == before and calc.capture() == pixels
+            calc.call("storage.rename", {"guest_path": probe.name, "new_path": "RENAMED.G3A"})
+            renamed = work / "renamed.g3a"
+            calc.call("storage.export", {"guest_path": "RENAMED.G3A", "path": str(renamed)})
+            assert renamed.read_bytes() == payload
+            calc.call("storage.delete", {"guest_paths": ["RENAMED.G3A"]})
+            listing = calc.call("storage.list", {})
+            assert isinstance(listing, dict) and listing["entries"] == [
+                {"directory": "", "name": data_file.name, "size": data_file.stat().st_size}
+            ]
+            retained = work / "retained.bin"
+            calc.call("storage.export", {"guest_path": data_file.name, "path": str(retained)})
+            assert retained.read_bytes() == data_file.read_bytes()
     assert hashlib.sha256(rom.read_bytes()).digest() == original
-    print(f"PASS {model}: native storage, duplicate rollback, cold persistence and G3A page two")
+    print(f"PASS {model}: native storage, rollback, rename/delete, cold persistence and G3A page two")
 
 
 if __name__ == "__main__":

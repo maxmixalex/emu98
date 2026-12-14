@@ -265,7 +265,9 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                                                   "call-stack-list",
                                                   "storage-list",
                                                   "storage-import",
-                                                  "storage-export"};
+                                                  "storage-export",
+                                                  "storage-delete",
+                                                  "storage-rename"};
         if (std::ranges::find(supported, cmd) == std::end(supported))
             throw Fault("Unsupported CG command: " + cmd);
     }
@@ -757,6 +759,16 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             files.push_back(storage_file(a, m.profile.color_lcd ? 2u * 1024 * 1024 : 128u * 1024));
         }
         session.import_storage(files);
+    } else if (cmd == "storage-delete" || cmd == "storage-rename") {
+        std::vector<std::string> paths;
+        while (in >> a) {
+            if (paths.size() == Session::export_file_limit)
+                throw Fault("Too many storage edit paths");
+            paths.push_back(a);
+        }
+        session.edit_storage(cmd == "storage-delete" ? StorageEdit::delete_files
+                                                      : StorageEdit::rename_file,
+                             paths);
     } else if (cmd == "break-add" || cmd == "break-remove") {
         if (!(in >> a))
             throw Fault("address required");
@@ -1044,7 +1056,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 65> commands{"status",
+    constexpr std::array<std::string_view, 67> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1079,6 +1091,8 @@ void agent_session(Session& session) {
                                                         "storage-import",
                                                         "storage-list",
                                                         "storage-export",
+                                                        "storage-delete",
+                                                        "storage-rename",
                                                         "call-stack-capture",
                                                         "call-stack-clear",
                                                         "call-stack-list",

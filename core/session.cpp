@@ -260,6 +260,52 @@ FileContents sh3_file_contents(Sh3Storage& host) {
     }
     return result;
 }
+// All writable CG operations share the same root-only transaction boundary.
+FileContents cg_file_contents(CgStorage& host, const std::function<bool()>& cancelled) {
+    FileContents result;
+    std::size_t total = 0;
+    for (const auto& entry : host.list()) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        if (entry.name.empty() || !entry.directory.empty())
+            throw Fault("CG writes require root-only storage");
+        constexpr std::size_t capacity = cg50.flash_bytes - CgStorage::storage_begin;
+        if (entry.size > capacity - total)
+            throw Fault("CG root exceeds physical storage capacity");
+        auto data = host.get(entry.name);
+        if (data.size() != entry.size ||
+            !result.emplace(detail::uppercase_storage_name(entry.name), std::move(data)).second)
+            throw Fault("Invalid CG native file data");
+        total += entry.size;
+    }
+    return result;
+}
+void verify_cg_write(const Session& source, const Session& writer, const FileContents& expected,
+                     const std::function<bool()>& cancelled) {
+    const auto before = source.machine().flash_image();
+    const auto after = writer.machine().flash_image();
+    if (!std::equal(before.begin(), before.begin() + CgStorage::storage_begin, after.begin()))
+        throw Fault("CG write modified boot, OS or system flash");
+    // A separate reset-vector boot must be able to remount the resulting FTL.
+    // The reader is discarded: boot-time normalization never leaks into the
+    // running writer adopted by the caller.
+    auto reader = writer.fork();
+    reader.restart();
+    for (unsigned chunk = 0; chunk < 40; ++chunk) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        reader.run(50'000'000);
+    }
+    CgStorage verifier(reader.machine(), cancelled);
+    const auto booted = sha256(reader.machine().flash_image());
+    if (cg_file_contents(verifier, cancelled) != expected)
+        throw Fault("CG write did not survive independent cold boot");
+    verifier.close();
+    if (sha256(reader.machine().flash_image()) != booted ||
+        !std::equal(after.begin(), after.begin() + 0xb60000,
+                    reader.machine().flash_image().begin()))
+        throw Fault("CG cold readback unexpectedly modified flash or firmware");
+}
 void verify_sh3_write(Machine& writer, const Machine& source, const FileContents& expected,
                       const std::vector<UsbEntry>& expected_entries,
                       const std::function<bool()>& cancelled = {}) {
@@ -311,23 +357,7 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Disconnect debugger and serial transport before CG import");
         auto writer = fork();
         CgStorage host(writer.machine(), cancelled);
-        // Root-only qualification: do not modify an image containing a tree
-        // whose complete contents cannot yet be verified by this interface.
-        const auto contents = [&](CgStorage& h) {
-            FileContents result;
-            for (const auto& entry : h.list()) {
-                check_cancelled();
-                if (entry.name.empty() || !entry.directory.empty())
-                    throw Fault("CG import into non-root-only storage is not yet qualified");
-                auto data = h.get(entry.name);
-                if (data.size() != entry.size ||
-                    !result.emplace(detail::uppercase_storage_name(entry.name), std::move(data))
-                         .second)
-                    throw Fault("Invalid CG native file data");
-            }
-            return result;
-        };
-        auto expected = contents(host);
+        auto expected = cg_file_contents(host, cancelled);
         std::size_t free = host.free_bytes();
         for (const auto& file : files) {
             const auto name = detail::uppercase_storage_name(file.name);
@@ -341,23 +371,11 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             if (progress)
                 progress(++written);
         }
-        if (contents(host) != expected)
+        if (cg_file_contents(host, cancelled) != expected)
             throw Fault("CG import changed unexpected file data");
         host.refresh_addins();
         host.close();
-        const auto before = machine().flash_image();
-        const auto after = writer.machine().flash_image();
-        if (!std::equal(before.begin(), before.begin() + CgStorage::storage_begin, after.begin()))
-            throw Fault("CG import modified boot, OS or system flash");
-        // Independent codec roundtrip, then original Bfile readback of all
-        // root files. Cold-boot persistence is qualified separately.
-        auto reader = writer.fork();
-        CgStorage verifier(reader.machine(), cancelled);
-        if (contents(verifier) != expected)
-            throw Fault("CG import snapshot readback mismatch");
-        verifier.close();
-        if (!std::ranges::equal(reader.machine().flash_image(), after))
-            throw Fault("CG readback unexpectedly modified flash");
+        verify_cg_write(*this, writer, expected, cancelled);
         check_cancelled();
         adopt_machine(std::move(writer.machine_));
         return;
@@ -592,6 +610,48 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
+    if (machine().profile.color_lcd) {
+        if (edit != StorageEdit::rename_file && edit != StorageEdit::delete_files)
+            throw Fault("CG storage currently supports root file rename and deletion only");
+        if (machine().has_debug_stops() || machine().serial_attached())
+            throw Fault("Disconnect debugger and serial transport before CG edit");
+        auto writer = fork();
+        CgStorage host(writer.machine(), cancelled);
+        auto expected = cg_file_contents(host, cancelled);
+        stage(StorageEditStage::editing);
+        if (edit == StorageEdit::rename_file) {
+            const auto from = detail::uppercase_storage_name(paths[0]);
+            const auto to = detail::uppercase_storage_name(paths[1]);
+            const auto existing = expected.find(from);
+            if (existing == expected.end() || expected.contains(to))
+                throw Fault("CG rename requires an existing file and an unused name");
+            StorageFile destination{paths[1], existing->second};
+            CgStorage::validate_import(std::span(&destination, 1), {});
+            if (destination.data.size() > host.free_bytes())
+                throw Fault("Not enough free space for CG transactional rename");
+            host.put(destination.name, destination.data);
+            host.remove_file(paths[0]);
+            expected.erase(existing);
+            expected.emplace(to, std::move(destination.data));
+        } else {
+            // Validate every target, including case aliases, before deleting any.
+            for (const auto& path : paths)
+                if (!expected.erase(detail::uppercase_storage_name(path)))
+                    throw Fault("CG deletion target not found or duplicated");
+            for (const auto& path : paths)
+                host.remove_file(path);
+        }
+        if (cg_file_contents(host, cancelled) != expected)
+            throw Fault("CG edit changed unexpected file data");
+        host.refresh_addins();
+        StorageCatalog result{host.list(), host.free_bytes(), {}};
+        host.close();
+        stage(StorageEditStage::verifying);
+        verify_cg_write(*this, writer, expected, cancelled);
+        check_cancelled();
+        adopt_machine(std::move(writer.machine_));
+        return result;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);

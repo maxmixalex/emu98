@@ -142,6 +142,31 @@ void SessionRuntime::publish() {
         next.cpu = m.cpu;
         next.lcd = m.visible_lcd();
         next.lcd_enabled = m.lcd_display_enabled();
+        if (const auto* panel = m.color_display()) {
+            std::shared_ptr<const ColorLcdFrame> previous;
+            bool previous_enabled = false;
+            {
+                const std::lock_guard lock(observation_mutex_);
+                previous = observation_.color_lcd;
+                previous_enabled = observation_.lcd_enabled;
+            }
+            const auto pixels = panel->pixels();
+            // A snapshot may restore an older LCD generation counter. Compare
+            // actual visible pixels rather than assuming generations are monotonic.
+            if (previous && previous->width == R61524::width &&
+                previous->height == R61524::height && previous_enabled == next.lcd_enabled &&
+                (!next.lcd_enabled || std::ranges::equal(previous->pixels, pixels))) {
+                next.color_lcd = std::move(previous);
+            } else {
+                auto frame = std::make_shared<ColorLcdFrame>();
+                frame->width = R61524::width;
+                frame->height = R61524::height;
+                frame->pixels.resize(pixels.size());
+                if (next.lcd_enabled)
+                    std::ranges::copy(pixels, frame->pixels.begin());
+                next.color_lcd = std::move(frame);
+            }
+        }
         next.deep_standby = m.deep_standby();
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;

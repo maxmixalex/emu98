@@ -311,6 +311,18 @@ def verify_cg(exe: Path, directory: Path) -> None:
             pass
         else:
             raise RuntimeError("Unqualified CG storage accepted")
+        before = calc.status()
+        for method, params in (
+            ("storage.delete", {"guest_paths": ["missing.g3a"]}),
+            ("storage.rename", {"guest_path": "missing.g3a", "new_path": "new.g3a"}),
+        ):
+            try:
+                calc.call(method, params)
+            except AgentError as error:
+                require(not error.faulted, "Failed CG edit leaves session usable")
+            else:
+                raise RuntimeError("Synthetic CG storage edit accepted")
+            require(calc.status() == before, "CG edit refusal is atomic")
         calc.run(16)
         state = directory / "cg.e98state"
         calc.save_state(state)

@@ -498,6 +498,17 @@ class Calculator:
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
                 raise AgentError("Expected 1..16 paths")
             return self._request("storage-import " + " ".join(quoted(path_arg(p)) for p in paths))
+        if method == "storage.delete":
+            fields({"guest_paths"})
+            paths = params["guest_paths"]
+            if not isinstance(paths, list) or not 1 <= len(paths) <= 64:
+                raise AgentError("Expected 1..64 guest paths")
+            return self._request("storage-delete " + " ".join(token(p) for p in paths))
+        if method == "storage.rename":
+            fields({"guest_path", "new_path"})
+            return self._request(
+                f"storage-rename {token(params['guest_path'])} {token(params['new_path'])}"
+            )
         raise AgentError(f"Unknown method: {method}")
 
 
@@ -560,4 +571,6 @@ METHODS = [
     "storage.import",
     "storage.list",
     "storage.export",
+    "storage.delete",
+    "storage.rename",
 ]
