@@ -3040,9 +3040,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     require(refused, "GUI snapshot no-overwrite boundary");
     window.advance(100);
     window.load_state_file(path);
-    require(window.test_machine(snapshot_status) == before &&
-                window.test_machine([](Machine& m) { return m.shadow_mmio().empty(); }) &&
-                window.observation().lcd == frame,
+    require(window.test_machine(snapshot_status) == before && window.test_machine([](Machine& m) {
+        return m.shadow_mmio().empty();
+    }) && window.observation().lcd == frame,
             "GUI state round trip");
     window.advance(100);
     QMimeData local_state;
