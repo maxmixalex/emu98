@@ -557,8 +557,8 @@ struct LayoutPreview {
 LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& window,
                                     const QPixmap& calculator, const QPixmap& keypad,
                                     QSize available) {
-    QWidget preview_host(nullptr, Qt::Tool | Qt::FramelessWindowHint |
-                                      Qt::WindowDoesNotAcceptFocus);
+    QWidget preview_host(nullptr,
+                         Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
     preview_host.setAttribute(Qt::WA_DontShowOnScreen);
     preview_host.setAttribute(Qt::WA_ShowWithoutActivating);
     QMainWindow preview(&preview_host, Qt::Widget);
