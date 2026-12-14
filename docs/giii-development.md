@@ -356,10 +356,42 @@ were extracted at their exact catalog sizes. Allocatable capacity was
 3,125,248 bytes and free capacity 3,112,960 bytes on each initialized
 volume. A synthetic regression also exercises a packed odd-numbered FAT12
 entry crossing a FAT-sector boundary and rejects cyclic/truncated chains.
-Raw USB capture, listing and extraction are research operations; native
-write, eject/commit, Add-in installation and Qt storage integration
-remain unqualified. The USB image contains guest file data and is not
-distributed in the repository.
+The shared transactional FAT editor now supports captured FAT12 volumes,
+including mirrored packed entries crossing sector boundaries. Synthetic
+tests cover import, nested directories, long names, rename, deletion,
+collision refusal and cancellation. Native SD media admission remains
+FAT16/FAT32-only.
+
+The explicit research CLI now supports importing an ordinary storage file:
+
+    emu98-cli --research-giii owned-rom.bin --cycles 200000000 --key EXIT --cycles 120000000 --msc-import E98TEST.PY E98TEST.PY --save-state imported.e98state
+
+The session stages edits on a disposable native USB connection, sends
+single-sector WRITE(10) commands, checks each changed sector and the
+complete logical volume, then requests native START STOP UNIT eject.
+Stock firmware can remove its USB pull-up before sending the final CSW;
+a device-initiated disconnect during eject is not a successful CSW
+and requires the independent cold verification. The original firmware
+prefix must remain unchanged, and all file paths, directories and payloads
+must match on a separate cold-restarted copy before the live fork is
+adopted. The reserved @MainMem projection is not an edit target; it
+is included in the readback comparison. Failed edits never adopt a fork.
+
+Native acceptance on both stock 3.50 boards imported a 12-byte Python
+file containing print(2+3) followed by CRLF. After safe removal and
+independent cold readback, both accepted the running-state fork and
+exported exactly the same file through a new USB capture. Both original
+Main Memory files were preserved. Each adopted guest had zero CPU
+exceptions, illegal instructions, unknown MMIO and rejected NOR
+commands, with the USB cable detached and NOR idle. The original
+completion dialog is retained for native EXIT acknowledgement.
+
+The shared edit API also stages other FAT operations; their complete
+native acceptance, Add-in execution, SDK and Qt storage integration
+remain unqualified. The native write path currently performs complete
+volume reads and needs performance work before normal desktop use.
+The USB image contains guest file data and is not distributed in the
+repository.
 
 ## Hardware qualification sequence
 
