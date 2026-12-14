@@ -68,3 +68,59 @@ CUBE was run in two independent deterministic native sessions. At entry to 3D, L
 RTLIB was imported through the native MEMORY workflow alongside NUMBER. The combined original PRGM catalog contained NUM AI and both RTLIB programs. Following the original quoted name input, the SDK replaced Str 1 with "XYZ" and continued through the native difficulty menu to NUM AI's first player-turn statement (offset 519, line 72), then to line 73 and onward. Str 1 retained the edited bytes and the original library produced numeric string records. No CPU exceptions or illegal instructions occurred. This is a first-turn interaction, not qualification of every game path.
 
 The core string edit accepts only existing equal-length printable ASCII and revalidates the exact old record; the record allocation, terminator and padding are untouched. The synthetic object tests exercise successful edits, stale-value rejection, length/encoding rejection, and neighbor/padding preservation. The public native Qt BASIC self-test now checks search and changed scalar/list cell highlights in addition to existing matrix arithmetic and editing. Debugger and Agent API CTests, native BASIC, native Qt BASIC and complete Qt frontend self-test passed. Ruff passed. No private fixture, test harness or guest binary was committed, and fixture digests remained unchanged. Windows native desktop/taskbar behavior and exhaustive individual add-in execution remain separate acceptance items; arbitrary string allocation is not implemented.
+
+
+## Native add-in follow-up and release packaging
+
+The native executable from the 00169af application checkpoint was used for isolated
+sessions on the same reference SH4A 02.05.0201 fixture. The SDK-only typing fix
+a96e363 does not alter the native core. Each of the following thirteen supplied
+G1A files completed original OS storage staging and independent cold readback,
+then reached the actual original menu loader entry at 0x00300200:
+CalcCity, ALFORCE, FAWPAD, FLAPPY, JETPACK, KIRBYSH4, MAGTOWER, MAWCHESS,
+MINESWEE, PLANE, Portal2d, TANKWAR and TETRIS. JETPACK and KIRBYSH4 used the
+explicit large-add-in CLI path. Counting the earlier 2048 result, 14 of the
+86 distinct compatible G1A containers have now reached their native entry;
+72 remain untested at entry.
+
+The follow-up independently observed all 81 CPU exceptions at the original
+exception vector using read-only snapshot CPU state, rather than treating
+the aggregate exception counter as a fault counter. All were event 0x40 at
+VBR+0x400 (read/instruction UTLB miss); no illegal instruction or protection
+exception was observed. Twelve of thirteen produced a different LCD frame
+after launch; seven changed their LCD frames after EXE/RIGHT. Actual frame
+inspection confirmed FLAPPY gameplay, TETRIS gameplay/pause, and MAWCHESS
+board/menu interaction. Screen changes and entry execution do not certify
+complete gameplay, and a generic MENU or EXIT tap does not establish a
+native function return.
+
+MINESWEE drew its grid and returned from guest RTS at 0x0030111c to the
+original caller at 0x8006b2f0, with entry SP restored and R0=0, after
+556,367 model cycles. Releasing all keys at entry produced the identical
+return state and LCD hash. New unmodeled MMIO accesses at 0xa4000102,
+0xa4000118, 0xa4000120, 0xa4000122 and 0xa4000138 match the SH3 A/B/M
+keyboard scan registers, not the SH4A peripheral layout. This is evidence
+of legacy direct hardware access, not yet proof of physical compatibility
+or of the complete reason for its early return. An SH3 comparison is still
+required; no SH3 port aliases or application-specific patches were added to
+the SH4A core.
+
+Both private fixture digests remained unchanged throughout. No firmware,
+third-party program bytes, private snapshots, or LCD frames were committed.
+
+CI run 49303252012 for a96e363 passed all ten required native jobs, including
+mypy, Ruff, Linux Headless (26/26, full sd-file test), macOS, Windows Headless,
+Windows/Linux Qt, sanitizer/thread/native quality and ROM companion.
+The earlier Windows package passed both offscreen and native Windows
+platform-plugin self-tests and PE subsystem checks, but interactive Explorer
+taskbar/Jump List/fullscreen acceptance is still open.
+
+The previous Linux x64 artifact required GLIBC_2.42 and could not start on
+a Debian 13 GLIBC 2.41 host. A strict local GCC 14.2 build of the same native
+source started successfully and passed the Agent SDK / JSON Lines test;
+its ELF required GLIBC_2.38. Commit eb5a0cc pins the distributed Linux CLI
+build to Ubuntu 24.04, audits a GLIBC_2.39 maximum, and records the actual
+GLIBC and GLIBCXX symbol requirements in BUILD.txt. The audit was tested
+locally against both binaries (accepted GLIBC_2.38, rejected GLIBC_2.42).
+The new runner's full CI and packaged binary are not yet qualified by this
+checkpoint.
