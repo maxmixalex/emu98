@@ -29,7 +29,7 @@ Session start(const char* path) {
     file.seekg(0);
     require(bool(file.read(reinterpret_cast<char*>(bytes.data()), size)), "Read ROM");
     Session s(Machine::open_image(bytes, false, NorProfile{}));
-    s.run(25'000'000);
+    s.run(s.machine().profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
     if (s.machine().profile.architecture == CpuArchitecture::sh3) {
         for (auto key : {"F6", "EXE", "MENU"}) {
             s.machine().key(key);

@@ -2,6 +2,7 @@
 #include "emu98/machine.hpp"
 #include <algorithm>
 #include <limits>
+#include <numeric>
 namespace emu98 {
 u64 Machine::TimerClock::tick_at(u64 now) const {
     return (now / cycles) * ticks + (now % cycles) * ticks / cycles;
@@ -34,6 +35,11 @@ void Machine::Timer::start(bool enabled, u64 now, TimerClock clock) {
 bool Machine::Timer::advance(u64 now, TimerClock clock, u32 flag) {
     if (!active || now < deadline)
         return false;
+    if (clock.ticks > clock.cycles) {
+        rebase(value(now, clock), now, clock);
+        control |= flag;
+        return true;
+    }
     const auto first = clock.tick_at(deadline);
     const auto period = u64(reload) + 1;
     const auto last = first + (clock.tick_at(now) - first) / period * period;
@@ -55,8 +61,10 @@ Machine::TimerClock Machine::timer_clock(const Timer& t, bool ext) const {
         return {profile.model_ips, 32768};
     if (profile.architecture == CpuArchitecture::sh3)
         return {u64{4} << (2 * (t.control & 3u)), 1};
-    const auto rate = std::max<u64>(1, nominal_peripheral_hz() >> (2 + 2 * (t.control & 7u)));
-    return {std::max<u64>(1, profile.model_ips / rate), 1};
+    const u64 cycles = profile.model_ips << (2 + 2 * (t.control & 7u));
+    const auto ticks = nominal_peripheral_hz();
+    const auto common = std::gcd(cycles, ticks);
+    return {cycles / common, ticks / common};
 }
 void Machine::sync_serial_clock() {
     if (profile.architecture == CpuArchitecture::sh3)
@@ -69,6 +77,44 @@ void Machine::sync_serial_clock() {
 bool Machine::tmu_clock_enabled() const {
     return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150030) & 0x8000u);
 }
+bool Machine::adc_clock_enabled() const {
+    // SH7305 MSTPCR2.MSTP227 (ADC); SH3 has a different power controller.
+    return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150038) & 0x08000000u);
+}
+void Machine::advance_adc() {
+    if (!adc_clock_enabled() || deep_standby())
+        return;
+    if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
+        adc_sw_ = false;
+        regs_[0xa4610088] |= 0x8000u;
+    }
+    if (adc_armed_ && cpu.idle >= adc_done_) {
+        adc_armed_ = false;
+        regs_[0xa461008c] &= ~0x8000u;
+        regs_[0xa4610088] |= 0x8000u;
+    }
+}
+void Machine::write_adc_clock_gate(u32 value) {
+    constexpr u32 address = 0xa4150038, stop = 0x08000000;
+    const auto old = reg(address);
+    if ((old ^ value) & stop) {
+        if (value & stop) {
+            advance_adc();
+            if (adc_sw_)
+                adc_sw_done_ = adc_sw_done_ > cpu.cycles ? adc_sw_done_ - cpu.cycles : 0;
+            if (adc_armed_)
+                adc_done_ = adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0;
+        } else {
+            if (adc_sw_)
+                adc_sw_done_ += cpu.cycles;
+            if (adc_armed_)
+                adc_done_ += cpu.idle;
+        }
+    }
+    regs_[address] = value;
+    if ((old | value) & ~stop)
+        ++shadow_mmio_[address][1];
+}
 void Machine::write_clock_control(u32 address, u32 value) {
     constexpr u32 frequency = 0xa4150000, module_stop = 0xa4150030;
     const auto previous = reg(address);
@@ -76,6 +122,12 @@ void Machine::write_clock_control(u32 address, u32 value) {
         address == frequency && (value & 0x80000000u) && applied_frqcr_ != (value & 0x7fffffffu);
     const bool timer_change =
         frequency_change || (address == module_stop && ((previous ^ value) & 0x8000u));
+    const bool delay_change =
+        frequency_change || (address == module_stop && ((previous ^ value) & 0x4000u));
+    if (delay_change) {
+        advance_delay();
+        delay_origin_ = cpu.cycles;
+    }
     if (timer_change) {
         for (auto& t : tmu_) {
             const auto clock = timer_clock(t, false);
@@ -84,7 +136,7 @@ void Machine::write_clock_control(u32 address, u32 value) {
         }
     }
     regs_[address] = address == frequency ? value & 0x7fffffffu : value;
-    if (address == module_stop && ((value | previous) & ~0x8080u))
+    if (address == module_stop && ((value | previous) & ~0xc080u))
         ++shadow_mmio_[address][1]; // Other module gates remain unmodeled.
     if (frequency_change)
         applied_frqcr_ = value & 0x7fffffffu;
@@ -98,6 +150,69 @@ void Machine::write_clock_control(u32 address, u32 value) {
             t.start(tmu_clock_enabled() && (reg(0xa4490004) & (1u << i)), cpu.cycles,
                     timer_clock(t, false));
         }
+    }
+}
+bool Machine::delay_running() const {
+    return profile.architecture == CpuArchitecture::sh4a && (reg(0xa44a0000) & 0x20u) &&
+           !(reg(0xa4150030) & 0x4000u) && (reg(0xa44a0060) & 0x9fffu) == 5u;
+}
+Machine::TimerClock Machine::delay_clock() const {
+    // The native delay routine programs compare = microseconds * 100 / 109.
+    // Mode 5 is consistent with P-clock / 32 at the nominal 29.4912 MHz
+    // configuration. The input clock is a documented calibration hypothesis,
+    // not a hardware measurement; match/stop semantics do not depend on it.
+    const u64 cycles = profile.model_ips * 32;
+    const auto ticks = nominal_peripheral_hz();
+    const auto common = std::gcd(cycles, ticks);
+    return {cycles / common, ticks / common};
+}
+u64 Machine::delay_deadline() const {
+    if (!delay_running())
+        return std::numeric_limits<u64>::max();
+    const auto count = reg(0xa44a0064), compare = reg(0xa44a0068);
+    const auto clock = delay_clock();
+    return clock.cycle_at(clock.tick_at(delay_origin_) + (count < compare ? compare - count : 1u));
+}
+void Machine::advance_delay() {
+    if (!delay_running() || cpu.cycles < delay_origin_)
+        return;
+    const auto clock = delay_clock();
+    const auto ticks = clock.tick_at(cpu.cycles) - clock.tick_at(delay_origin_);
+    if (!ticks)
+        return;
+    const auto count = reg(0xa44a0064), compare = reg(0xa44a0068);
+    const auto remaining = count < compare ? compare - count : 1u;
+    if (ticks >= remaining) {
+        regs_[0xa44a0064] = compare;
+        regs_[0xa44a0060] = reg(0xa44a0060) | 0x8000u;
+        delay_origin_ = cpu.cycles;
+    } else {
+        regs_[0xa44a0064] = count + u32(ticks);
+        delay_origin_ = clock.cycle_at(clock.tick_at(cpu.cycles));
+    }
+}
+u32 Machine::delay_read(u32 address) {
+    advance_delay();
+    if (address == 0xa44a0060)
+        return (reg(address) & ~0x2000u) | (delay_running() ? 0x2000u : 0u);
+    return reg(address);
+}
+void Machine::delay_write(u32 address, u32 value) {
+    advance_delay();
+    if (address == 0xa44a0000) {
+        if ((reg(address) ^ value) & 0x20u)
+            delay_origin_ = cpu.cycles;
+        regs_[address] = value & 0xffffu;
+    } else if (address == 0xa44a0060) {
+        // Busy is derived; the match flag is hardware-set and W0C.
+        regs_[address] = (value & 0x5fffu) | (reg(address) & value & 0x8000u);
+        delay_origin_ = cpu.cycles;
+        if ((value & 0x1fffu) != 5u)
+            ++shadow_mmio_[address][1];
+    } else {
+        regs_[address] = value;
+        if (address == 0xa44a0064)
+            delay_origin_ = cpu.cycles;
     }
 }
 u32 Machine::timer_read(u32 a) {
@@ -219,6 +334,7 @@ void Machine::debug_edit_timer(bool extended, unsigned index, u32 reload, u32 co
     }
 }
 void Machine::tick_timers() {
+    advance_delay();
     constexpr std::array<u32, 6> extended_events{0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
     constexpr std::array<u32, 3> standard_events{0x400, 0x420, 0x440};
     // Underflow is a latched peripheral status, not a one-shot CPU interrupt.
@@ -236,7 +352,7 @@ void Machine::tick_timers() {
     }
 }
 u64 Machine::next_timer_event() const {
-    u64 next = std::numeric_limits<u64>::max();
+    u64 next = delay_deadline();
     for (const auto& t : etmu_)
         if (t.active)
             next = std::min(next, t.deadline);

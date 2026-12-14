@@ -1867,7 +1867,7 @@ int basic_ui_test(QApplication& app, const QString& path) {
     std::copy(bytes.begin(), bytes.end(), image.begin());
     Session session(Machine::open_image(image, false, NorProfile{}));
     auto& m = session.machine();
-    session.run(25'000'000);
+    session.run(m.profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
     if (m.profile.architecture == CpuArchitecture::sh3)
         for (auto key : {"F6", "EXE", "MENU"}) {
             m.key(key);
@@ -2946,7 +2946,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             std::rethrow_exception(pref_error);
         require(inspected, "Preferences test executed");
     } else {
-        window.advance(25'000'000);
+        window.advance(40'000'000);
         require(sha256(window.observation().lcd) ==
                     "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
                 "GUI native menu mismatch");

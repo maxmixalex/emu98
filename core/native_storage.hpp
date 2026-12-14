@@ -39,6 +39,13 @@ inline void storage_run(Machine& machine, u64 cycles, const std::function<bool()
         cycles -= budget;
     }
 }
+inline void boot_storage_idle(Machine& machine, const std::function<bool()>& cancelled = {}) {
+    storage_run(machine, 25'000'000, cancelled);
+    for (unsigned i = 0; i < 35 && !machine.storage_transfer_idle(); ++i)
+        storage_run(machine, 1'000'000, cancelled);
+    if (!machine.storage_transfer_idle())
+        throw Fault("Native storage cold boot did not reach an idle state");
+}
 struct NativeStorageTransaction {
     std::unique_ptr<Machine> copy;
     std::vector<u8> post_boot;

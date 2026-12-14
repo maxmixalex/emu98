@@ -17,7 +17,7 @@ class Session;
 struct TimerInspection {
     std::string name;
     u32 reload, counter, control;
-    u64 divisor, deadline;
+    u64 clock_cycles, clock_ticks, deadline;
     bool enabled, configured;
 };
 struct PortInspection {

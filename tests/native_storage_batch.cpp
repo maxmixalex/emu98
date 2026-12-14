@@ -35,11 +35,13 @@ void clean(const Machine& m) {
 void stage(Machine& m, const std::string& root, const std::string& nested,
            const std::vector<u8>& first, const std::vector<u8>& second) {
     m.enable_usb();
-    m.run(25'000'000);
+    m.run(40'000'000);
     m.usb_connect(true);
     m.run(20'000'000);
     m.key("F1");
     m.run(12'000'000);
+    for (unsigned i = 0; i < 48 && !m.usb()->ready(); ++i)
+        m.run(1'000'000);
     auto host = m.usb_host();
     host.enumerate();
     host.put(root, first);
@@ -72,7 +74,7 @@ void test(const char* path, bool rename_only) {
     const auto flash = staged.flash_image();
     require(std::equal(rom.begin(), rom.begin() + 0x250000, flash.begin()), "Boot/OS unchanged");
     Session browser(std::make_unique<Machine>(flash), rom);
-    browser.run(25'000'000);
+    browser.run(40'000'000);
     const auto before = browser.save_snapshot();
     // Directory records have an empty filename, and must not be treated as files.
     const auto has_directory = [](const StorageCatalog& listing, const std::string& name) {
@@ -89,7 +91,7 @@ void test(const char* path, bool rename_only) {
         require(readback.size() == 2 && readback[0].data == first && readback[1].data == second &&
                     browser.export_storage(root) == first,
                 "Targeted imports preserve directory and bytes");
-        browser.run(25'000'000);
+        browser.run(40'000'000);
         const auto rename_checkpoint = browser.save_snapshot();
         const std::array<std::string, 2> collision{root, "E98EXTRA.BIN"};
         const std::array<std::string, 2> traversal{root, "../BAD.BIN"};
@@ -168,7 +170,7 @@ void test(const char* path, bool rename_only) {
             "Empty directory persists and successful edit does not reset the guest");
     require(browser.export_storage(root) == first && browser.export_storage(nested) == second,
             "Directory creation preserves both files");
-    browser.run(25'000'000);
+    browser.run(40'000'000);
     const auto edit_checkpoint = browser.save_snapshot();
     const std::array<std::string, 2> missing{root, "E98MISS.BIN"};
     const std::array<std::string, 2> duplicate{root, root};

@@ -44,7 +44,7 @@ void test(const char* path) {
     Session session(std::make_unique<Machine>(rom));
     require(session.machine().usb() && !session.machine().usb()->attached(),
             "Ordinary session has a disconnected USB controller from reset");
-    session.run(25'000'000);
+    session.run(40'000'000);
     for (const auto* k : {"EXE", "4", "2", "STORE", "ALPHA", "XTT", "EXE"})
         key(session, k);
     const auto checkpoint = session.save_snapshot();
@@ -80,6 +80,10 @@ void test(const char* path) {
     session.edit_storage(StorageEdit::delete_empty_directory, dir);
     continued();
     recall(session);
+    // Transfers advance the RTC and cursor blink phase. Require the exact
+    // reference frame within one second rather than masking any LCD pixels.
+    for (unsigned i = 0; i < 60 && session.machine().lcd != expected; ++i)
+        session.run(500'000);
     require(session.machine().lcd == expected,
             "RUN-MAT variable and calculation history survive writes");
     const auto live = session.save_snapshot();
@@ -93,7 +97,7 @@ void test(const char* path) {
     session.machine().serial_disconnect();
     // Legacy states that had no USB controller at boot cannot silently hot-add it.
     Machine old(rom);
-    old.run(25'000'000);
+    old.run(40'000'000);
     const auto legacy = SnapshotCodec::save(old, rom);
     session.load_snapshot(legacy);
     refuse([&] { session.import_storage(files); });

@@ -63,6 +63,24 @@ void exercise() {
     const auto lost = run_serial_pair(a, b, period * 3);
     require(lost.left_dropped == 1 && !lost.left_to_right && !b.serial()->incoming(),
             "Disabled receiver drops bytes explicitly");
+    b.write(Scif::base + 8, 2, 0x78);
+    b.write(0xa4150000, 4, 0x8f011112); // Receiver at twice the sender baud.
+    a.write(Scif::base + 0xc, 1, 0x00);
+    (void)run_serial_pair(a, b, period * 4);
+    auto status = b.read(Scif::base + 0x10, 2);
+    require((status & 0x88u) == 0x88u && b.serial()->error_irq(),
+            "Mismatched baud samples a low stop bit and raises framing error");
+    b.write(Scif::base + 0x10, 2, status & ~0x88u);
+    require(!b.serial()->error_irq(), "Framing error acknowledgement");
+    (void)b.read(Scif::base + 0x14, 1);
+    b.write(0xa4150000, 4, 0x8f011113);
+    a.write(Scif::base, 2, 0x29); // 8E2
+    b.write(Scif::base, 2, 0x39); // 8O2
+    a.write(Scif::base + 0xc, 1, 0x55);
+    (void)run_serial_pair(a, b, period * 4);
+    status = b.read(Scif::base + 0x10, 2);
+    require((status & 0x84u) == 0x84u && b.read(Scif::base + 0x14, 1) == 0x55,
+            "Parity mismatch is visible without inventing a dropped byte");
     require(std::ranges::equal(rom, a.flash_image()) && std::ranges::equal(rom, b.flash_image()),
             "Serial pair flash identity");
 }

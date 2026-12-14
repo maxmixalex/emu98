@@ -36,7 +36,7 @@ void test(const char* path, const char* companion) {
     Session session(Machine::open_image(rom, sh3));
     auto& initial = session.machine();
     initial.enable_usb();
-    session.run(25'000'000);
+    session.run(40'000'000);
     const auto tap = [&](const char* key) {
         session.machine().key(key);
         session.run(15'000'000);
@@ -64,7 +64,7 @@ void test(const char* path, const char* companion) {
     installer.usb_connect(false);
     session.run(20'000'000);
     session.restart();
-    session.run(25'000'000);
+    session.run(40'000'000);
     auto& m = session.machine();
     m.enable_usb();
     for (auto key : {"MENU", "DOWN", "DOWN", "DOWN", "DOWN", "RIGHT", "RIGHT"})

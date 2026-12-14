@@ -350,9 +350,16 @@ void timer_editing() {
         }
         require(session.save_snapshot() == before, "Invalid timer edit is atomic");
         const auto prior = m.inspect_hardware().timers[1];
-        m.run(prior.divisor * 5);
+        const auto tick = [&](u64 cycle) {
+            return cycle / prior.clock_cycles * prior.clock_ticks +
+                   cycle % prior.clock_cycles * prior.clock_ticks / prior.clock_cycles;
+        };
+        const auto start_tick = tick(m.cpu.cycles);
+        m.run((prior.clock_cycles * 5 + prior.clock_ticks - 1) / prior.clock_ticks);
         const auto after = m.inspect_hardware().timers[1];
-        require(after.enabled && after.counter == prior.counter - 5,
+        require(after.enabled &&
+                    after.counter == prior.counter - (tick(m.cpu.cycles) - start_tick) &&
+                    prior.counter - after.counter >= 5,
                 "Edited timer actually counts down");
     }
 }

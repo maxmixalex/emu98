@@ -23,6 +23,11 @@ void check_storage_machine(const Machine& copy) {
     if (copy.cpu.illegal || copy.cpu.exceptions || (nor && (nor->busy || nor->rejected)))
         throw Fault("Native storage encountered an unexpected CPU or NOR state");
 }
+void wait_usb_ready(Machine& machine, const std::function<bool()>& cancelled) {
+    detail::storage_run(machine, 12'000'000, cancelled);
+    for (unsigned i = 0; i < 48 && !machine.usb()->ready(); ++i)
+        detail::storage_run(machine, 1'000'000, cancelled);
+}
 } // namespace
 
 namespace detail {
@@ -32,7 +37,7 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
         throw Fault("Native storage requires a structurally valid SH4A flash image");
     auto copy = std::make_unique<Machine>(image, false, std::move(nor));
     copy->enable_usb();
-    storage_run(*copy, 25'000'000, cancelled);
+    boot_storage_idle(*copy, cancelled);
     check_storage_machine(*copy);
     const auto booted = copy->flash_image();
     // Native cold boot may normalize the storage metadata sector. Never allow
@@ -49,7 +54,7 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     copy->usb_connect(true);
     storage_run(*copy, 20'000'000, cancelled);
     copy->key("F1");
-    storage_run(*copy, 12'000'000, cancelled);
+    wait_usb_ready(*copy, cancelled);
     auto host = copy->usb_host();
     host.set_cancel_check(cancelled);
     host.enumerate();
@@ -85,12 +90,12 @@ NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
         // fork, never on a guest already altered by the failed action.
         const auto checkpoint = SnapshotCodec::save(*copy, before);
         copy->key(unchanged ? "F2" : "F1");
-        storage_run(*copy, 12'000'000, cancelled);
+        wait_usb_ready(*copy, cancelled);
         if (!copy->usb()->ready()) {
             const auto* retry_card = copy->sd();
             copy = SnapshotCodec::load_with_card(checkpoint, before, retry_card);
             copy->key(unchanged ? "F1" : "F2");
-            storage_run(*copy, 12'000'000, cancelled);
+            wait_usb_ready(*copy, cancelled);
         }
     }
     auto host = copy->usb_host();
@@ -115,6 +120,8 @@ void close_native_storage(NativeStorageTransaction& transaction, bool read_only,
         // its communication application, just as after a physical transfer.
         copy.key("EXIT");
         storage_run(copy, 12'000'000, cancelled);
+        for (unsigned i = 0; i < 48 && !copy.storage_transfer_idle(); ++i)
+            storage_run(copy, 1'000'000, cancelled);
         if (!copy.storage_transfer_idle() || copy.usb()->attached())
             throw Fault("Native file transfer did not return to a disconnected idle state");
     }

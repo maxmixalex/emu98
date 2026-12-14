@@ -1429,7 +1429,10 @@ void DebugWorkspace::refresh() {
                     const auto& t = hw.timers[i];
                     set_row(timer_table_, int(i),
                             {QString::fromStdString(t.name), t.enabled ? ui("Yes") : ui("No"),
-                             hx(t.counter), hx(t.reload), hx(t.control), dec(t.divisor),
+                             hx(t.counter), hx(t.reload), hx(t.control),
+                             t.clock_ticks == 1
+                                 ? dec(t.clock_cycles)
+                                 : dec(t.clock_cycles) + QStringLiteral("/") + dec(t.clock_ticks),
                              t.enabled ? dec(t.deadline) : QStringLiteral("-")});
                 }
             }

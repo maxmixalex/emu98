@@ -179,7 +179,7 @@ def serial_round_trip(executable: Path, folder: Path, rom: Path, sh3: bool) -> N
                 return peer.frame(), record()
 
             try:
-                send("wait 25000000")
+                send("wait 25000000" if sh3 else "wait 40000000")
                 keys = ("MENU", "E") if sh3 else ("DOWN", "DOWN", "DOWN", "RIGHT", "EXE")
                 for key in (*keys, "F4", "F2", "F2"):
                     send(f"tap {key}", "wait 12000000")
@@ -251,7 +251,12 @@ def test(executable: Path, rom: Path, sh3: bool) -> None:
         # Reopen saved virtual flash in a fresh process and export through the
         # independent native storage path, rather than trusting the serial echo.
         args = ["received.bin", "--strict-mmio"] if sh3 else ["received.bin"]
-        run(executable, folder, args, ["wait 25000000", "storage-export E98PTY.G1L cold.bin"])
+        run(
+            executable,
+            folder,
+            args,
+            ["wait 25000000" if sh3 else "wait 40000000", "storage-export E98PTY.G1L cold.bin"],
+        )
         assert (folder / "cold.bin").read_bytes() == PAYLOAD
     assert rom.read_bytes() == original
     print("Independent cold storage export matched; input ROM and boot/OS unchanged")

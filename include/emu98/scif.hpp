@@ -51,6 +51,7 @@ class Scif {
         return clock_enabled_ && receiving() && !(fifo_control_ & 1);
     }
     void inject(std::span<const u8> bytes, u64 now);
+    void inject_frames(std::span<const SerialFrame> frames, u64 now);
     std::vector<u8> drain();
     std::vector<SerialFrame> drain_frames();
     // Unplug only the external wire; leave guest registers and FIFOs intact.
@@ -89,7 +90,8 @@ class Scif {
         return clock_enabled_ ? now : frozen_at_;
     }
     static constexpr u16 tend = 0x40, tdfe = 0x20, rdf = 2, dr = 1;
-    static constexpr u16 status_mask = tend | tdfe | rdf | dr;
+    static constexpr u16 er = 0x80, fer = 8, per = 4;
+    static constexpr u16 status_mask = tend | tdfe | rdf | dr | er | fer | per;
     u64 ips_;
     bool sh3_;
     std::size_t capacity() const noexcept {
@@ -105,8 +107,8 @@ class Scif {
     u16 fifo_control_ = 0, line_status_ = 0;
     u8 rate_ = 0xff;
     u64 rx_deadline_ = never, tx_deadline_ = never, idle_deadline_ = never;
-    std::deque<u8> rx_, tx_, incoming_;
-    std::deque<SerialFrame> outgoing_;
+    std::deque<u8> rx_, tx_;
+    std::deque<SerialFrame> incoming_, outgoing_;
     bool transmitting() const noexcept {
         return (control_ & 0x20) && !(fifo_control_ & 4);
     }
@@ -114,6 +116,7 @@ class Scif {
     unsigned tx_trigger() const noexcept;
     static u64 after(u64 now, u64 delta);
     void arm(u64 now);
-    void receive_byte(u8 byte, u64 now);
+    void receive_byte(u8 byte, u64 now, u16 errors = 0);
+    void receive_frame(const SerialFrame&, u64 now);
 };
 } // namespace emu98

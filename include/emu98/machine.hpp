@@ -82,6 +82,7 @@ class Machine final {
         return serial_->connected();
     }
     void serial_inject(std::span<const u8> bytes);
+    void serial_inject_frames(std::span<const SerialFrame> frames);
     std::vector<u8> serial_drain();
     std::vector<SerialFrame> serial_drain_frames();
     void serial_disconnect() noexcept;
@@ -367,6 +368,16 @@ class Machine final {
     void timer_write(u32 addr, u32 value);
     void tick_timers();
     u64 next_timer_event() const;
+    u64 delay_origin_ = 0;
+    bool delay_running() const;
+    TimerClock delay_clock() const;
+    u64 delay_deadline() const;
+    void advance_delay();
+    u32 delay_read(u32 address);
+    void delay_write(u32 address, u32 value);
+    bool adc_clock_enabled() const;
+    void write_adc_clock_gate(u32 value);
+    void advance_adc();
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
     u64 adc_done_ = 0, adc_sw_done_ = 0;
     enum class Nor : std::uint8_t {

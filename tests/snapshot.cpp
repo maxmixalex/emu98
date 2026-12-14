@@ -116,26 +116,61 @@ void clock_snapshot() {
     m.cpu.sr = MD | IMASK;
     m.write(0xa4150000, 4, 0x0f011113); // staged, no KICK
     const auto staged = session.save_snapshot();
-    require(le32(staged, 8) == 11 && session.fork().save_snapshot() == staged,
+    require(le32(staged, 8) == 12 && session.fork().save_snapshot() == staged,
             "Staged frequency survives snapshot independently of applied rate");
     m.write(0xa4490008, 4, 1000);
     m.write(0xa449000c, 4, 1000);
     m.write(0xa4490004, 1, 1);
     m.run(8);
-    require(m.read(0xa449000c, 4) == 998, "Staged rate has not taken effect");
+    const auto count = 1000u - u32(m.cpu.cycles * 7'372'800 / m.profile.model_ips);
+    require(m.read(0xa449000c, 4) == count, "Staged rate has not taken effect");
     m.write(0xa4150030, 4, 0x8000);
     m.run(45);
     auto fork = session.fork();
     require(fork.save_snapshot() == session.save_snapshot(), "Gated TMU round trip");
     for (auto* guest : {&session.machine(), &fork.machine()}) {
-        require(guest->read(0xa449000c, 4) == 998, "Restored TMU remains gated");
+        require(guest->read(0xa449000c, 4) == count, "Restored TMU remains gated");
         guest->write(0xa4150030, 4, 0);
+        const auto first = guest->cpu.cycles * 7'372'800 / guest->profile.model_ips;
         guest->run(8);
-        require(guest->read(0xa449000c, 4) == 996, "Restored TMU resumes at applied rate");
+        const auto last = guest->cpu.cycles * 7'372'800 / guest->profile.model_ips;
+        require(guest->read(0xa449000c, 4) == count - (last - first),
+                "Restored TMU resumes at applied rate");
     }
     require(fork.save_snapshot() == session.save_snapshot(),
             "Clock snapshot continuation equality");
     std::cout << "PASS clock gate, staged FRQCR snapshot\n";
+}
+void gated_peripheral_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.write(0xa4610088, 2, 0x2000);
+    m.run(1000);
+    m.write(0xa4150038, 4, 0x08000000);
+    m.write(0xa44a0060, 2, 5);
+    m.write(0xa44a0064, 4, 0);
+    m.write(0xa44a0068, 4, 1000);
+    m.write(0xa44a0000, 2, 0x20);
+    m.run(1000);
+    m.write(0xa4150030, 4, 0x4000);
+    const auto count = m.read(0xa44a0064, 4);
+    m.run(20000);
+    auto fork = session.fork();
+    require(fork.save_snapshot() == session.save_snapshot(), "Gated ADC and delay round trip");
+    for (auto* guest : {&session.machine(), &fork.machine()}) {
+        require(!(guest->read(0xa4610088, 2) & 0x8000) && guest->read(0xa44a0064, 4) == count &&
+                    !(guest->read(0xa44a0060, 2) & 0x8000),
+                "Restored peripherals remain gated");
+        guest->write(0xa4150038, 4, 0);
+        guest->write(0xa4150030, 4, 0);
+        guest->run(100000);
+        require((guest->read(0xa4610088, 2) & 0x8000) && guest->read(0xa44a0064, 4) == 1000 &&
+                    (guest->read(0xa44a0060, 2) & 0x8000),
+                "Restored ADC and delay finish after ungating");
+    }
+    require(fork.save_snapshot() == session.save_snapshot(), "Gated continuation equality");
 }
 void compatibility() {
     const auto image = fixture();
@@ -184,9 +219,9 @@ void compatibility() {
     require(!restored.machine().lcd_display_enabled() && restored.machine().lcd[0] == 0x81 &&
                 restored.machine().visible_lcd()[0] == 0,
             "LCD display control survives snapshot");
-    // V1 lacks the V11 clock wrapper and trailing extra-breakpoint sequence.
-    require(le32(saved, 8) == 11 && le32(saved, 80) == 2, "Configured timer uses v11 wrapper");
-    constexpr std::size_t clock_extension_bytes = 8;
+    // V1 lacks the V12 clock wrapper and trailing extra-breakpoint sequence.
+    require(le32(saved, 8) == 12 && le32(saved, 80) == 2, "Configured timer uses v12 wrapper");
+    constexpr std::size_t clock_extension_bytes = 16;
     auto legacy = saved;
     legacy.erase(legacy.begin() + 80, legacy.begin() + 80 + clock_extension_bytes);
     legacy.resize(legacy.size() - 8);
@@ -572,7 +607,7 @@ void native(const char* path) {
     require(sha256(image) == "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac",
             "Wrong private ROM baseline");
     Session session(make(image));
-    session.run(25'000'000);
+    session.run(40'000'000);
     require(sha256(session.machine().lcd) ==
                 "6f2ff20f393a3e2914a94b433a64e56b7f1e9ac7c397c959a45038b35dad2c77",
             "Original menu");
@@ -602,7 +637,7 @@ void native(const char* path) {
     session.import_storage(files);
     require(session.flash_modified() && session.baseline_digest() == sha256(image),
             "Staged import preserves original baseline identity");
-    session.run(25'000'000);
+    session.run(40'000'000);
     const auto modified = session.save_snapshot();
     Session fresh(make(image));
     fresh.load_snapshot(modified);
@@ -626,6 +661,7 @@ int main(int argc, char** argv) {
             compatibility();
             rtc_calendar();
             clock_snapshot();
+            gated_peripheral_snapshot();
             timed_nor();
             peripherals();
             writable_sd();

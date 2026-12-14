@@ -24,7 +24,7 @@ std::vector<u8> load(const char* path, std::size_t maximum) {
 }
 void boot(Machine& machine) {
     machine.enable_usb();
-    machine.run(25'000'000);
+    machine.run(40'000'000);
     machine.usb_connect(true);
     machine.run(20'000'000);
     machine.key("F1");

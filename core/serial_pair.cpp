@@ -15,13 +15,13 @@ void route(Machine& source, Machine& destination, u64& delivered, u64& dropped) 
     const bool available = receiver->external_receiver_available();
     if (available && count > Scif::host_limit - receiver->incoming())
         throw Fault("Virtual serial peer input queue full");
-    auto bytes = source.serial_drain();
+    auto frames = source.serial_drain_frames();
     if (!available) {
-        dropped += bytes.size();
+        dropped += frames.size();
         return;
     }
-    destination.serial_inject(bytes);
-    delivered += bytes.size();
+    destination.serial_inject_frames(frames);
+    delivered += frames.size();
 }
 } // namespace
 SerialPairClock::SerialPairClock(u64 left_ips, u64 right_ips, u64 left_start, u64 right_start)

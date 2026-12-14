@@ -237,19 +237,8 @@ void Machine::tick() {
     rtc_latch_periodic();
     sync_irq_source(0xaa0, rtc_period() && (rtc2_ & 0x80u));
     sync_irq_source(0xbe0, (key_ctrl_ & 0x8000u) && (key_flags_ & key_ie_));
-    if (!deep_standby()) {
-        if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
-            adc_sw_ = false;
-            regs_[0xa4610088] |= 0x8000;
-        }
-        if (adc_armed_ && cpu.idle >= adc_done_) {
-            adc_armed_ = false;
-            regs_[0xa461008c] &= ~0x8000u;
-            regs_[0xa4610088] |= 0x8000;
-        }
-    }
-    // Conversion completion, rather than the start/other control bits, is the
-    // source of the ADC interrupt. No conversions occur without a start.
+    advance_adc();
+    // Conversion completion is latched even if the module clock stops later.
     sync_irq_source(0x560, (reg(0xa4610088) & 0x8000u) != 0);
 }
 u64 Machine::next_event() const {
@@ -277,7 +266,7 @@ u64 Machine::next_event() const {
         d = std::min(d, serial_->deadline());
     if (rtc_period())
         d = std::min(d, rtc_next_);
-    if (!deep_standby()) {
+    if (!deep_standby() && adc_clock_enabled()) {
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
         if (adc_armed_ && cpu.sleeping)
@@ -322,6 +311,7 @@ void Machine::run(u64 n) {
     }
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);
+    advance_delay();
     if (serial_) {
         serial_->advance(cpu.cycles);
         sync_serial_irq();

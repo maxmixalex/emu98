@@ -120,7 +120,7 @@ def test(executable: Path, rom: Path) -> None:
             cli(
                 [boot],
                 [
-                    "wait 25000000",
+                    "wait 40000000",
                     *keys("F6", wait=150_000_000),
                     *keys("EXE", "MENU", "EXIT", wait=15_000_000),
                     "flash-save initialized.bin",

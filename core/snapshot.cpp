@@ -9,7 +9,8 @@ namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
-              sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10, clock_version = 11;
+              sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
+              legacy_clock_version = 11, clock_version = 12;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -590,9 +591,10 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     };
     if (m.applied_frqcr_ != 0x0f011112u || m.applied_frqcr_ != (m.reg(0xa4150000) & 0x7fffffffu) ||
         std::ranges::any_of(m.tmu_, timer_configured) ||
-        std::ranges::any_of(m.etmu_, timer_configured)) {
+        std::ranges::any_of(m.etmu_, timer_configured) || !m.adc_clock_enabled() ||
+        m.regs_.contains(0xa44a0060) || m.regs_.contains(0xa44a0000)) {
         Writer extended;
-        extended(schema, m.applied_frqcr_);
+        extended(schema, m.applied_frqcr_, m.delay_origin_);
         extended.bytes(payload.data);
         payload = std::move(extended);
         schema = clock_version;
@@ -625,10 +627,14 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
-    const bool clock_extension = schema == clock_version;
+    const bool rational_clock = schema == clock_version;
+    const bool clock_extension = rational_clock || schema == legacy_clock_version;
     u32 applied_frqcr = 0x0f011112u;
+    u64 delay_origin = 0;
     if (clock_extension) {
         a(schema, applied_frqcr);
+        if (rational_clock)
+            a(delay_origin);
         require(schema >= legacy_version && schema <= rtc_version && !(applied_frqcr & 0x80000000u),
                 "Invalid clock snapshot extension");
     }
@@ -658,6 +664,17 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     transfer(a, *m);
     if (clock_extension) {
         m->applied_frqcr_ = applied_frqcr;
+        if (!rational_clock && m->profile.architecture == CpuArchitecture::sh4a) {
+            for (auto& timer : m->tmu_) {
+                if (!timer.active)
+                    continue;
+                const auto rate =
+                    std::max<u64>(1, m->nominal_peripheral_hz() >> (2 + 2 * (timer.control & 7u)));
+                const Machine::TimerClock old{std::max<u64>(1, m->profile.model_ips / rate), 1};
+                timer.rebase(timer.value(m->cpu.cycles, old), m->cpu.cycles,
+                             m->timer_clock(timer, false));
+            }
+        }
     } else {
         // Legacy states used rounded integer ETMU periods and a fixed TMU
         // rate. Preserve the visible count at restore, then use the new clock.
@@ -685,6 +702,22 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             migrate(timer, true);
         for (auto& timer : m->tmu_)
             migrate(timer, false);
+    }
+    if (rational_clock) {
+        require(delay_origin <= m->cpu.cycles, "Invalid delay clock anchor");
+        m->delay_origin_ = delay_origin;
+    } else if (m->profile.architecture == CpuArchitecture::sh4a && (m->reg(0xa44a0000) & 0x20u)) {
+        // Legacy snapshots had no elapsed delay state and always read match.
+        // Preserve that already-observed completion rather than replay it.
+        m->regs_[0xa44a0060] = (m->reg(0xa44a0060) & ~0x2000u) | 0x8000u;
+        m->delay_origin_ = m->cpu.cycles;
+    }
+    if (!rational_clock && !m->adc_clock_enabled()) {
+        // Legacy states stored absolute deadlines even when the module was stopped.
+        if (m->adc_sw_)
+            m->adc_sw_done_ = m->adc_sw_done_ > m->cpu.cycles ? m->adc_sw_done_ - m->cpu.cycles : 0;
+        if (m->adc_armed_)
+            m->adc_done_ = m->adc_done_ > m->cpu.idle ? m->adc_done_ - m->cpu.idle : 0;
     }
     // The serial clock is derived from saved CPG registers. Restore its
     // reference time before loading serialized absolute SCIF deadlines.

@@ -627,6 +627,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
         if (o == 0)
             return reg(a) & 0x7fffffff;
+        if (o == 0x38 && n == 4) {
+            if (reg(a) & ~0x08000000u)
+                ++shadow_mmio_[a][0];
+            return reg(a);
+        }
     }
     if (b == 0xa4610000) {
         if (o == 0x82 || o == 0x84) {
@@ -651,12 +656,9 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             throw Fault("unknown MMIO read: " + hex(raw));
         return 0;
     }
-    if (b == 0xa44a0000 && o == 0x60) {
-        // Legacy delay-unit approximation: flag it until the input clock and
-        // native recovery/USB timing are verified.
-        ++shadow_mmio_[a][0];
-        return 0x8000;
-    }
+    if (b == 0xa44a0000 &&
+        ((n == 2 && (o == 0 || o == 0x60)) || (n == 4 && (o == 0x64 || o == 0x68))))
+        return delay_read(a);
     if (b == 0xa44d0000 || b == 0xa4490000)
         return timer_read(a);
     if (b == 0xfe008000 && n == 4 &&
@@ -877,9 +879,10 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         }
     }
     if (b == 0xa4610000) {
+        advance_adc();
         if (o == 0x88 && (v & 0x2000)) {
             adc_mode_ = adc_sw_ = true;
-            adc_sw_done_ = cpu.cycles + profile.model_ips / 10000;
+            adc_sw_done_ = (adc_clock_enabled() ? cpu.cycles : 0) + profile.model_ips / 10000;
             v &= ~0x2000;
         }
         if ((o == 0x88 || o == 0x8a) && n == 2) {
@@ -894,7 +897,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 // quarter-second indicator pulse before this background
                 // conversion wakes software standby. 500 ms is a functional
                 // timing approximation, not a measured ADC conversion time.
-                adc_done_ = cpu.idle + profile.model_ips / 2;
+                adc_done_ = (adc_clock_enabled() ? cpu.idle : 0) + profile.model_ips / 2;
             }
         }
     }
@@ -908,8 +911,17 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             throw Fault("unknown MMIO write: " + hex(raw));
         return;
     }
+    if (a == 0xa4150038 && n == 4) {
+        write_adc_clock_gate(v);
+        return;
+    }
     if (b == 0xa4150000 && n == 4 && (o == 0 || o == 0x30)) {
         write_clock_control(a, v);
+        return;
+    }
+    if (b == 0xa44a0000 &&
+        ((n == 2 && (o == 0 || o == 0x60)) || (n == 4 && (o == 0x64 || o == 0x68)))) {
+        delay_write(a, v);
         return;
     }
     if (b == 0xa44d0000 || b == 0xa4490000) {
@@ -1086,6 +1098,11 @@ void Machine::serial_inject(std::span<const u8> bytes) {
     if (!serial_)
         throw Fault("Experimental SCIF not enabled");
     serial_->inject(bytes, cpu.cycles);
+    sync_serial_irq();
+    dirty_ = true;
+}
+void Machine::serial_inject_frames(std::span<const SerialFrame> frames) {
+    serial_->inject_frames(frames, cpu.cycles);
     sync_serial_irq();
     dirty_ = true;
 }

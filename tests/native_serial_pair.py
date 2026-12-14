@@ -31,7 +31,7 @@ def test(executable: str, rom: Path, size: int, timed: bool = True) -> None:
             return [json.loads(line) for line in result.stdout.splitlines()]
 
         run([str(rom), "--import", "E98LINK.G1L", "--replay", "-"], ["flash-save sender.bin"])
-        script = ["disconnect", "wait 25000000"]
+        script = ["disconnect", "wait 40000000"]
         for key in ("DOWN", "DOWN", "DOWN", "RIGHT", "EXE", "F4", "F2"):
             script.extend((f"left tap {key}", f"right tap {key}", "wait 12000000"))
         for key in ("F1", "F2", "F1", "DOWN", "DOWN", "F1", "F6"):

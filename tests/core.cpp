@@ -116,34 +116,94 @@ static void clock_semantics(const std::vector<u8>& rom) {
     m.run(m.profile.model_ips);
     expect(count - m.read(etcnt, 4) == 32768 && m.read(0xa44d00c8, 4) == m.read(etcnt, 4),
            "ETMU5 ticks exactly 32768 times per virtual second and alias agrees");
+    m.write(tcor, 4, 0xffffffffu);
+    m.write(tcnt, 4, 0xffffffffu);
+    m.write(tstr, 1, 1);
+    const auto tmu_start = m.read(tcnt, 4);
+    m.run(m.profile.model_ips);
+    expect(tmu_start - m.read(tcnt, 4) == 7'372'800u, "TMU fractional clock is exact per second");
+    m.write(tstr, 1, 0);
     m.write(tcor, 4, 1000);
     m.write(tcnt, 4, 1000);
     m.write(tstr, 1, 1);
+    const auto tick = [&](u64 rate) { return m.cpu.cycles * rate / m.profile.model_ips; };
+    auto phase = tick(7'372'800);
     m.run(8);
-    expect(m.read(tcnt, 4) == 998, "TMU nominal divider");
+    auto expected = 1000u - u32(tick(7'372'800) - phase);
+    expect(m.read(tcnt, 4) == expected, "TMU nominal divider");
     m.write(frqcr, 4, 0x0f011113);
+    phase = tick(7'372'800);
     m.run(8);
-    expect(m.read(tcnt, 4) == 996, "FRQCR changes wait for KICK");
+    expected -= u32(tick(7'372'800) - phase);
+    expect(m.read(tcnt, 4) == expected, "FRQCR changes wait for KICK");
     m.write(frqcr, 4, 0x8f011113);
+    phase = tick(3'686'400);
     m.run(8);
-    expect(m.read(tcnt, 4) == 995 && !(m.read(frqcr, 4) & 0x80000000u),
+    expected -= u32(tick(3'686'400) - phase);
+    expect(m.read(tcnt, 4) == expected && !(m.read(frqcr, 4) & 0x80000000u),
            "FRQCR KICK applies new peripheral divider without losing count");
     m.write(mstp, 4, 0x8000);
     m.run(64);
-    expect(m.read(tcnt, 4) == 995 && m.read(tstr, 1) == 1,
+    expect(m.read(tcnt, 4) == expected && m.read(tstr, 1) == 1,
            "Module stop freezes TMU independently of TSTR");
     m.write(mstp, 4, 0);
+    phase = tick(3'686'400);
     m.run(8);
-    expect(m.read(tcnt, 4) == 994, "TMU resumes after clock gate opens");
+    expected -= u32(tick(3'686'400) - phase);
+    expect(m.read(tcnt, 4) == expected, "TMU resumes after clock gate opens");
     m.write(tstr, 1, 0);
     m.write(mstp, 4, 0x8000);
     m.write(tstr, 1, 1);
     m.run(64);
-    expect(m.read(tcnt, 4) == 994, "TSTR written while gated cannot advance the counter");
+    expect(m.read(tcnt, 4) == expected, "TSTR written while gated cannot advance the counter");
     m.write(tstr, 1, 0);
     m.write(mstp, 4, 0);
     m.run(64);
-    expect(m.read(tcnt, 4) == 994, "Stopped TSTR remains stopped after ungate");
+    expect(m.read(tcnt, 4) == expected, "Stopped TSTR remains stopped after ungate");
+}
+static void delay_semantics(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    peripheral_loop(m);
+    constexpr u32 base = 0xa44a0000, gate = 0xa4150030;
+    expect(m.read(base + 0x60, 2) == 0, "Unstarted delay is not complete");
+    m.write(base + 0x60, 2, 0x8005);
+    expect(m.read(base + 0x60, 2) == 5, "Software cannot set match flag");
+    m.write(base + 0x64, 4, 0);
+    m.write(base + 0x68, 4, 100);
+    m.write(base, 2, 0x20);
+    expect(m.read(base + 0x60, 2) == 0x2005, "Delay busy while counting");
+    m.run(1000);
+    const auto count = m.read(base + 0x64, 4);
+    expect(count == 30 && !(m.read(base + 0x60, 2) & 0x8000u), "Delay advances at nominal clock");
+    m.write(gate, 4, 0x4000);
+    m.run(10000);
+    expect(m.read(base + 0x64, 4) == count && !(m.read(base + 0x60, 2) & 0xa000u),
+           "Module stop freezes delay counter");
+    m.write(gate, 4, 0);
+    m.run(3000);
+    expect(m.read(base + 0x64, 4) == 100 && m.read(base + 0x60, 2) == 0x8005,
+           "Delay completes on compare match after resuming");
+    m.write(base, 2, 0);
+    m.write(base + 0x60, 2, 5);
+    expect(m.read(base + 0x60, 2) == 5, "Match flag clears without a new completion");
+}
+static void adc_gate(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    peripheral_loop(m);
+    constexpr u32 gate = 0xa4150038, stop = 0x08000000, status = 0xa4610088;
+    const auto length = m.profile.model_ips / 10000;
+    m.write(gate, 4, stop);
+    m.write(status, 2, 0x2000);
+    m.run(length * 2);
+    expect(!(m.read(status, 2) & 0x8000), "Gated ADC cannot finish");
+    m.write(gate, 4, 0);
+    m.run(length / 2);
+    m.write(gate, 4, stop);
+    m.run(length * 3);
+    expect(!(m.read(status, 2) & 0x8000), "ADC partial conversion freezes");
+    m.write(gate, 4, 0);
+    m.run(length / 2 + 1);
+    expect(m.read(status, 2) & 0x8000, "ADC conversion resumes with remaining time");
 }
 static void irq_lifecycle(const std::vector<u8>& rom) {
     {
@@ -256,6 +316,8 @@ int main() {
         std::copy_n(magic, 8, rom.begin() + 0x10000);
         peripheral_semantics(rom);
         clock_semantics(rom);
+        adc_gate(rom);
+        delay_semantics(rom);
         irq_lifecycle(rom);
         Machine m(rom);
         m.cpu.pc = 0x88001000;

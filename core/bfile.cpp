@@ -141,7 +141,7 @@ std::vector<u8> Machine::stage_files_bfile(std::span<const u8> image,
     detail::close_native_storage(reader, true);
     reader.copy.reset();
     Machine m(image, false, nor);
-    m.run(25'000'000);
+    detail::boot_storage_idle(m);
     if (!m.pending_.empty() || !m.storage_transfer_idle() || m.cpu.exceptions || m.cpu.illegal)
         throw Fault("native staging did not reach a quiescent main menu");
     auto call = [&](u32 n, std::initializer_list<u32> a) {

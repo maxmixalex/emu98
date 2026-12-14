@@ -165,7 +165,7 @@ HardwareInspection Machine::inspect_hardware() const {
         const auto clock = timer_clock(timer, extended);
         result.timers.push_back({std::string(extended ? "ETMU" : "TMU") + std::to_string(index),
                                  timer.reload, timer.value(cpu.cycles, clock), timer.control,
-                                 clock.cycles / clock.ticks, timer.deadline, timer.active,
+                                 clock.cycles, clock.ticks, timer.deadline, timer.active,
                                  timer.configured});
     };
     for (unsigned i = 0; i < tmu_.size(); ++i)

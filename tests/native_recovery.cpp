@@ -28,13 +28,19 @@ void verify(std::vector<u8> image, std::string_view scenario) {
     m->audit_boot_fetches();
     for (auto key : {"OPTN", "EXP", "AC/ON"})
         m->key(key, "down");
-    m->run(830'000);
+    constexpr std::string_view recovery_screen =
+        "2563ddcc590010b5b556f67847474f05d23b3151a35ede78dc9bc2b6c8ebc2c2";
+    // Hold the physical recovery chord for half a modeled second, then release.
+    // With the delay unit enabled, the Bootcode samples keys after LCD delays.
+    m->run(15'000'000);
     m->key("", "release-all");
-    m->run(2'000'000);
-    check(sha256(m->lcd) == "2563ddcc590010b5b556f67847474f05d23b3151a35ede78dc9bc2b6c8ebc2c2",
-          "Bootcode recovery LCD mismatch");
+    for (unsigned i = 0; i < 450 && sha256(m->lcd) != recovery_screen; ++i)
+        m->run(100'000);
+    check(sha256(m->lcd) == recovery_screen, "Bootcode recovery LCD mismatch");
     m->usb_connect(true);
     m->run(6'000'000);
+    for (unsigned i = 0; i < 54 && !m->usb()->ready(); ++i)
+        m->run(1'000'000);
     m->usb_host().enumerate();
     check(m->usb_host().recovery_protocol() == "7.00", "Bootcode information exchange failed");
     m->usb_connect(false);

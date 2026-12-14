@@ -30,9 +30,14 @@ SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
 SCIF0 implements a reference 16-byte RX and TX FIFO, baud-dependent frame
 scheduling in machine cycles, a short-packet receive timeout, FIFO threshold
 flags, reset, loopback, receive overrun and combined level-triggered IRQ.
-Input and completed output queues are limited to 65536 bytes. It does not
-model electrical levels, cable noise, parity/framing errors, exact shift
-register timing, GPIO transceiver power, hardware flow control, or DMA. It is not cycle-accurate. Synchronous modes are rejected.
+Input and completed output queues are limited to 65536 bytes. Virtual cable
+frames retain the transmitting format; the receiver samples the ideal isolated
+frame at its configured bit centers and sets parity/framing error flags where
+appropriate. Raw host injection is already decoded by the host port. This is
+not an electrical or overlapping asynchronous bit-stream simulation: cable
+noise, exact shift-register timing, per-byte error counters, GPIO transceiver
+power, hardware flow control and DMA are not modeled. Synchronous modes are
+rejected.
 
 ## CLI research interface
 

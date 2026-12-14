@@ -37,7 +37,7 @@ def test(executable: str, rom: Path) -> None:
             assert result.returncode == 0, "2.02 guest execution failed"
             return [json.loads(line) for line in result.stdout.splitlines()]
 
-        script = ["wait 25000000", "frame menu.raw"]
+        script = ["wait 40000000", "frame menu.raw"]
         for key in ("EXE", "2", "+", "3", "EXE"):
             script.extend((f"tap {key}", "wait 12000000"))
         script.append("frame result.raw")
@@ -74,7 +74,7 @@ def test(executable: str, rom: Path) -> None:
         catalog = run(
             rom,
             [
-                "wait 25000000",
+                "wait 40000000",
                 "snapshot-save before.state",
                 "storage-list",
                 "snapshot-save after.state",
@@ -89,7 +89,7 @@ def test(executable: str, rom: Path) -> None:
             rom,
             [
                 "usb-enable",
-                "wait 25000000",
+                "wait 40000000",
                 "usb-connect on",
                 "wait 20000000",
                 "tap F1",
@@ -109,7 +109,7 @@ def test(executable: str, rom: Path) -> None:
         catalog = run(
             staged,
             [
-                "wait 25000000",
+                "wait 40000000",
                 "snapshot-save staged-before.state",
                 "storage-list",
                 "storage-export E98TEST.BIN output.bin",

@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
         // Exercise deletion inside the guest, not via the host storage API.
         if (identify_rom(rom).exact_reference) {
             Session native(std::make_unique<Machine>(rom));
-            native.run(25'000'000);
+            native.run(40'000'000);
             const auto entries = [](const StorageCatalog& catalog) {
                 std::map<std::pair<std::string, std::string>, u32> result;
                 for (const auto& entry : catalog.entries)
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
             progress("Native MEMORY deletion followed by optimization verified");
         }
         Session session(std::make_unique<Machine>(rom));
-        session.run(25'000'000);
+        session.run(40'000'000);
         const auto catalog = session.storage_catalog();
         if (!catalog.obsolete_bytes || catalog.reclaimable_bytes)
             throw Fault("Expected read-only Bfile allocation accounting");

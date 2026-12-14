@@ -29,13 +29,15 @@ void clean(Machine& m) {
 }
 void boot_usb(Machine& m) {
     m.enable_usb();
-    m.run(25'000'000);
+    m.run(40'000'000);
     m.usb_connect(true);
     m.run(20'000'000);
     check(sha256(m.lcd) == "0a6bd20149612fc029f2f221018770e006c56e4fb4d588dd2a1acdb6c998c690",
           "native connection menu");
     m.key("F1");
     m.run(12'000'000);
+    for (unsigned i = 0; i < 48 && !m.usb()->ready(); ++i)
+        m.run(1'000'000);
     m.usb_host().enumerate();
     check(m.usb()->active(), "native P7 session");
 }
@@ -46,7 +48,7 @@ void end_usb(Machine& m) {
     clean(m);
 }
 void launch(Machine& m) {
-    m.run(25'000'000);
+    m.run(40'000'000);
     for (auto k : {"DOWN", "DOWN", "DOWN", "DOWN", "RIGHT", "RIGHT"}) {
         m.key(k);
         m.run(12'000'000);
@@ -72,7 +74,7 @@ void legacy_import(const std::vector<u8>& rom) {
               identity.os_version == "02.02.0201",
           "Known 2.02 firmware is distinct from the 2.05 fingerprint");
     Session session(std::make_unique<Machine>(rom));
-    session.run(25'000'000);
+    session.run(40'000'000);
     const auto original = session.save_snapshot();
     const std::vector<u8> data(777, 0x52), resource(8193, 0xa7);
     const auto g1a = probe();
@@ -88,7 +90,7 @@ void legacy_import(const std::vector<u8>& rom) {
               std::equal(rom.begin(), rom.begin() + 0x250000,
                          session.machine().flash_image().begin()),
           "Import preserves original baseline and Boot/OS");
-    session.run(25'000'000);
+    session.run(40'000'000);
     const std::array<std::string, 3> paths{"E98LEG.G1L", "E98LEG.G1A", "E98LEG.G1N"};
     const auto persisted = session.export_storage_batch(paths);
     check(persisted.size() == files.size(), "Imported files survive cold boot");
@@ -176,7 +178,7 @@ int main(int argc, char** argv) {
             << "PASS Protocol 7 multi-file create/write/readback, no-overwrite, native Add-in "
                "entry/return\n";
         Session browser(std::make_unique<Machine>(staged), rom);
-        browser.run(25'000'000);
+        browser.run(40'000'000);
         const auto browser_before = browser.save_snapshot();
         const auto listing = browser.storage_catalog();
         check(listing.free_bytes > 0 &&
@@ -291,14 +293,20 @@ int main(int argc, char** argv) {
         auto r0 = copy(recovery.flash_image());
         for (auto k : {"OPTN", "EXP", "AC/ON"})
             recovery.key(k, "down");
-        recovery.run(830000);
+        recovery.run(15'000'000);
         recovery.key("", "release-all");
-        recovery.run(2'000'000);
+        for (unsigned i = 0;
+             i < 450 && sha256(recovery.lcd) !=
+                            "2563ddcc590010b5b556f67847474f05d23b3151a35ede78dc9bc2b6c8ebc2c2";
+             ++i)
+            recovery.run(100'000);
         check(sha256(recovery.lcd) ==
                   "2563ddcc590010b5b556f67847474f05d23b3151a35ede78dc9bc2b6c8ebc2c2",
               "native recovery LCD");
         recovery.usb_connect(true);
         recovery.run(6'000'000);
+        for (unsigned i = 0; i < 54 && !recovery.usb()->ready(); ++i)
+            recovery.run(1'000'000);
         recovery.usb_host().enumerate();
         check(recovery.status_json().find("\"boot_first_outside\":null") != std::string::npos &&
                   recovery.cpu.illegal == 0 && copy(recovery.flash_image()) == r0,

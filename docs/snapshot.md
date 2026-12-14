@@ -64,8 +64,10 @@ RTC has been configured. Older snapshots are still readable; they lack a
 programmable-calendar anchor, so a custom calendar or halted-clock phase from
 an old emulator cannot be reconstructed. V11 wraps V2–V10 when timer/clock
 state is configured; it records the applied (rather than merely staged) FRQCR.
-Earlier snapshots retain their visible timer count on import, but cannot
-reconstruct the old prescaler phase. A machine with reset SCIF, no
+V12 supersedes V11 and adds the delay-unit clock anchor, fractional TMU
+clock semantics and the remaining ADC conversion time while gated. Earlier
+snapshots retain their visible timer count on import, but cannot reconstruct
+the old prescaler phase or an unmodeled delay interval. A machine with reset SCIF, no
 USB/SD, no active LED history and unconfigured RTC/timers still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
