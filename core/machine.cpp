@@ -581,8 +581,7 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
         return reg(a);
     if (profile.color_lcd &&
-        ((a == 0xa44c0000 && n == 2) ||
-         ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+        ((a == 0xa44c0000 && n == 2) || ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
         ++shadow_mmio_[a][0];
         return reg(a);
     }
@@ -773,8 +772,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     // CG exposes the same clock-output registers. Preserve the latch without
     // claiming a measured output waveform or assigning it to the exam LED.
     if (profile.color_lcd &&
-        ((a == 0xa44c0000 && n == 2) ||
-         ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+        ((a == 0xa44c0000 && n == 2) || ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
         ++shadow_mmio_[a][1];
         regs_[a] = v;
         return;
@@ -1042,8 +1040,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     }
     // SDMR2/3 are address-encoded SDRAM mode commands, not readable registers.
     // The functional RAM model does not simulate external SDRAM bus timing.
-    if (profile.color_lcd && n == 2 && !(a & 1u) &&
-        (b == 0xfec14000 || b == 0xfec15000)) {
+    if (profile.color_lcd && n == 2 && !(a & 1u) && (b == 0xfec14000 || b == 0xfec15000)) {
         ++shadow_mmio_[a][1];
         return;
     }

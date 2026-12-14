@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "emu98/session.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -49,6 +50,40 @@ void test_dma(Machine& m) {
         for (unsigned x = 7; x < 390; ++x)
             require(pixels[y * R61524::width + x] == 0x07e0, "DMA pixel sequence");
     }
+}
+void test_snapshot(const std::vector<u8>& baseline) {
+    Session session(Machine::open_image(baseline, true, std::nullopt, cg50.id));
+    auto& m = session.machine();
+    reg(m, 7, 0x100);
+    reg(m, 3, 0xa0);
+    window(m, 387, 389, 0, 1);
+    m.write(port, 2, 0xf800);
+    m.write(0xa0000aaa, 2, 0xaa);
+    m.write(0xa0000554, 2, 0x55);
+    m.write(0xa0000aaa, 2, 0xa0);
+    m.write(0xa1fffffe, 2, 0x1234);
+    const auto state = session.save_snapshot();
+    m.write(port, 2, 0x07e0);
+    const auto expected = std::vector<u16>(m.color_display()->pixels().begin(),
+                                          m.color_display()->pixels().end());
+    const auto generation = m.lcd_generation;
+    session.load_snapshot(state);
+    auto& restored = session.machine();
+    require(restored.profile.id == cg50.id && restored.lcd_display_enabled(), "CG state model");
+    require(restored.peek(0xa1fffffe, 2) == 0x1234 && restored.flash_change_count() != 0,
+            "CG flash delta and revision");
+    restored.write(port, 2, 0x07e0);
+    require(std::ranges::equal(expected, restored.color_display()->pixels()) &&
+                restored.lcd_generation == generation,
+            "CG GRAM data and cursor resume exactly");
+    bool rejected = false;
+    Session other(Machine::open_image(baseline, true, std::nullopt, cg20.id));
+    try {
+        other.load_snapshot(state);
+    } catch (const Fault&) {
+        rejected = true;
+    }
+    require(rejected && other.machine().profile.id == cg20.id, "CG cross-board state refused");
 }
 // Tiny SH program that drives GPIO and LCD using the same load/store opcodes
 // as firmware. Literals live after a terminal BRA/NOP loop.
@@ -201,6 +236,7 @@ int main() {
                 test_dma(*m);
         }
         test_cpu_lcd(flash);
+        test_snapshot(flash);
         bool rejected = false;
         try {
             (void)Machine::open_image(flash);

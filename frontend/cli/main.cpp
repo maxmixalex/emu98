@@ -125,8 +125,8 @@ void output_cg_frame(const std::string& path, const Machine& machine) {
     const auto* display = machine.color_display();
     if (!display)
         throw Fault("CG display required");
-    const std::string header = "P6\n" + std::to_string(R61524::width) + " " +
-                               std::to_string(R61524::height) + "\n255\n";
+    const std::string header =
+        "P6\n" + std::to_string(R61524::width) + " " + std::to_string(R61524::height) + "\n255\n";
     std::vector<u8> data(header.begin(), header.end());
     data.reserve(data.size() + display->pixels().size() * 3);
     for (const auto pixel : display->pixels()) {
@@ -189,6 +189,17 @@ void print_profiles(std::ostream& out) {
             << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
             << ",\"model_ips\":" << profile.model_ips << '}';
     }
+    out << "],\"cg_research_profiles\":[";
+    first = true;
+    for (const auto& profile : cg_research_profiles()) {
+        if (!first)
+            out << ',';
+        first = false;
+        out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
+            << ",\"architecture\":\"SH4A\",\"flash_bytes\":" << profile.flash_bytes
+            << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips
+            << ",\"lcd_width\":" << R61524::width << ",\"lcd_height\":" << R61524::height << '}';
+    }
     out << "]}\n";
 }
 void print_identity(std::ostream& out, const RomIdentity& identity) {
@@ -220,11 +231,26 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     in >> cmd;
     if (cmd.empty() || cmd[0] == '#')
         return;
+    if (m.profile.color_lcd) {
+        constexpr std::string_view supported[] = {
+            "status", "profile", "snapshot-base", "wait", "step", "step-cycle", "tap",
+            "down", "up", "release-all", "frame", "shot", "flash-save", "snapshot-save",
+            "snapshot-load", "cold-restart", "peek", "memory-read", "disassemble", "break",
+            "break-add", "break-remove", "break-list", "clear-break", "break-if-add",
+            "break-if-remove", "break-if-clear", "break-if-list", "call-stack-capture",
+            "call-stack-clear", "call-stack-list"};
+        if (std::ranges::find(supported, cmd) == std::end(supported))
+            throw Fault("Unsupported CG command: " + cmd);
+    }
     if (cmd == "status")
         out << m.status_json() << '\n';
     else if (cmd == "profile") {
         out << "{\"id\":" << json_string(m.profile.id) << ",\"soc\":" << json_string(m.profile.soc)
-            << ",\"model_ips\":" << m.profile.model_ips << "}\n";
+            << ",\"model_ips\":" << m.profile.model_ips;
+        if (m.profile.color_lcd)
+            out << ",\"lcd_width\":" << R61524::width << ",\"lcd_height\":" << R61524::height
+                << ",\"lcd_format\":\"rgb888\"";
+        out << "}\n";
     } else if (cmd == "step-cycle")
         session.step_cycle();
     else if (cmd == "wait" || cmd == "step") {
@@ -1170,10 +1196,9 @@ int main(int argc, char** argv) {
             if (breakpoint)
                 machine->set_breakpoint(*breakpoint);
             Session session(std::move(machine), image);
-            auto& m = session.machine();
             std::string error;
             try {
-                m.run(cycles);
+                session.run(cycles);
                 if (!replay.empty()) {
                     std::ifstream file;
                     std::istream* input = &std::cin;
@@ -1185,18 +1210,6 @@ int main(int argc, char** argv) {
                     }
                     std::string line;
                     while (std::getline(*input, line)) {
-                        std::istringstream words(line);
-                        std::string verb;
-                        words >> verb;
-                        if (verb.empty() || verb[0] == '#')
-                            continue;
-                        // Keep unqualified mono storage/snapshot commands out of CG research.
-                        if (verb != "status" && verb != "profile" && verb != "wait" &&
-                            verb != "step" && verb != "step-cycle" && verb != "tap" &&
-                            verb != "down" && verb != "up" && verb != "release-all" &&
-                            verb != "frame" && verb != "shot" && verb != "peek" &&
-                            verb != "break" && verb != "clear-break" && verb != "flash-save")
-                            throw Fault("Unsupported CG replay command: " + verb);
                         command(session, line);
                         std::cout << std::flush;
                     }
@@ -1206,9 +1219,9 @@ int main(int argc, char** argv) {
             } catch (const std::exception& e) {
                 error = e.what();
             }
-            std::cout << m.status_json() << '\n';
+            std::cout << session.machine().status_json() << '\n';
             if (!frame.empty())
-                output_cg_frame(frame, m);
+                output_cg_frame(frame, session.machine());
             if (!error.empty())
                 throw Fault(error);
             return 0;
@@ -1375,7 +1388,11 @@ int main(int argc, char** argv) {
         }
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
-        const auto baseline = load(rom, gii_sh4a.flash_bytes);
+        const auto& selected = model.empty() ? gii_sh4a : find_profile(model);
+        if (selected.color_lcd && (recovery || bfile || large_addin || !imports.empty() || nor ||
+                                   sd_empty || sd_new || sd_file || sd_create_mib || !sd_path.empty()))
+            throw Fault("CG recovery, timed NOR, storage import and SD are not qualified");
+        const auto baseline = load(rom, selected.flash_bytes);
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");
@@ -1448,8 +1465,12 @@ int main(int argc, char** argv) {
             }
             if (const auto* sd = session.machine().sd())
                 sd->flush_media();
-            if (!frame.empty())
-                output(frame, session.machine().visible_lcd());
+            if (!frame.empty()) {
+                if (session.machine().profile.color_lcd)
+                    output_cg_frame(frame, session.machine());
+                else
+                    output(frame, session.machine().visible_lcd());
+            }
             std::cout << session.machine().status_json() << '\n';
             std::cerr << "elapsed_ms="
                       << std::chrono::duration_cast<std::chrono::milliseconds>(

@@ -10,7 +10,7 @@ constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
-              legacy_clock_version = 11, clock_version = 12;
+              legacy_clock_version = 11, clock_version = 12, cg_version = 15;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -326,6 +326,17 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     a.bytes(m.memory_.xyram_);
     a.bytes(m.lcd);
     a(m.lcd_writes, m.lcd_generation, m.gpio_keys_, m.audit_boot_, m.boot_fetches_);
+    if (m.color_lcd_) {
+        auto& panel = *m.color_lcd_;
+        array(a, panel.regs_);
+        array(a, panel.pixels_);
+        a(panel.index_, m.flash_change_count_);
+        if constexpr (Archive::reading) {
+            panel.writes_ = m.lcd_writes;
+            panel.generation_ = m.lcd_generation;
+            panel.update_cursor();
+        }
+    }
     optional(a, m.boot_outside_, [](auto& ar, auto& value) { ar(value); });
     map(a, m.regs_, 65536);
     map(a, m.unknown_, 65536);
@@ -484,7 +495,9 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
-    require(!m.profile.color_lcd, "CG snapshot format not implemented");
+    if (m.profile.color_lcd)
+        require(m.color_lcd_ && m.usb_ && !m.usb_->attached() && !m.sd_ && !m.timed_nor_,
+                "CG snapshot requires disconnected USB and no SD or timed NOR");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     validate(m);
     Writer payload;
@@ -600,6 +613,13 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = clock_version;
     }
+    if (m.profile.color_lcd) {
+        Writer extended;
+        extended(schema);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = cg_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -623,11 +643,19 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= clock_version, "Unsupported snapshot version");
+    require((schema >= 1 && schema <= clock_version) || schema == cg_version,
+            "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    const bool color_extension = schema == cg_version;
+    if (color_extension) {
+        a(schema);
+        require(schema == peripheral_version || schema == serial_version || schema == rtc_version ||
+                    schema == clock_version,
+                "Invalid CG snapshot base schema");
+    }
     const bool rational_clock = schema == clock_version;
     const bool clock_extension = rational_clock || schema == legacy_clock_version;
     u32 applied_frqcr = 0x0f011112u;
@@ -647,12 +675,17 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                 "Invalid RTC snapshot base schema");
         array(a, rtc_clock.calendar);
     }
+    require(!color_extension || schema == peripheral_version || schema == serial_version,
+            "Invalid CG snapshot peripheral schema");
     const auto& selected = find_profile(a.text(128));
-    require(!selected.color_lcd, "CG snapshot format not implemented");
+    require(selected.color_lcd == color_extension, "Snapshot display type and profile mismatch");
+    if (color_extension)
+        require(matches_profile(baseline, selected), "Invalid CG snapshot baseline");
     require(baseline.size() == selected.flash_bytes, "Wrong snapshot flash baseline size");
     require(a.text(digest_size) == sha256(baseline), "Snapshot requires the exact original flash");
     bool timed{};
     a(timed);
+    require(!color_extension || !timed, "CG timed NOR snapshot is not supported");
     std::optional<NorProfile> profile;
     if (timed) {
         profile.emplace();
@@ -815,6 +848,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     if (schema >= peripheral_version) {
         bool usb{}, sd{};
         a(usb);
+        require(!color_extension || usb, "Missing CG USB controller state");
         if (usb) {
             m->usb_ =
                 std::make_unique<UsbController>(m->profile.architecture == CpuArchitecture::sh3 &&
@@ -822,6 +856,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             transfer_usb(a, *m->usb_);
         }
         a(sd);
+        require(!color_extension || (!sd && !m->usb_->attached()),
+                "Unsupported CG peripheral snapshot state");
         if (sd) {
             bool present{};
             a(present);

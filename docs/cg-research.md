@@ -63,20 +63,21 @@ The named keyboard bindings reuse the documented portrait KEYSC coordinates,
 and the GPIO keyboard scan is enabled for these color profiles. Input is
 delivered through the emulated hardware, not through guest key queue writes.
 
-Use the research replay interface for repeatable interaction:
+Use the ordinary CLI or the research probe for repeatable interaction:
 
 ```sh
-emu98-cli --cg-probe private-full-flash.bin --model cg50 --strict-mmio --cycles 2000000000 --replay setup.txt
+emu98-cli private-full-flash.bin --model cg50 --strict-mmio --cycles 2000000000 --replay setup.txt
 ```
 
 For an erased-tail updater image at the first-start language screen, use one
 `tap F6` followed by `wait 20000000` for each of the first three settings.
 Then repeat that pair for F1, F1, F6, EXE, MENU, EXE, 1, +, 2, EXE (replace F6
 with the corresponding key). Use `shot result.ppm` to save the actual RGB frame.
-For early CG use `--reset-event 0` as in the observed run. A real backup may
+The shared reset default is zero; the research probe also allows `--reset-event 0` as in the observed run. A real backup may
 start in a different UI state. The replay supports status/profile, wait/step,
 step-cycle, tap/down/up/release-all, frame/shot, peek, break/clear-break and
-flash-save; unsupported mono snapshot/storage operations are rejected.
+flash-save, snapshots, restart and generic CPU debugging. Unsupported mono storage
+and firmware-specific BASIC debugging operations are rejected.
 Output files are exclusively created and cannot overwrite existing files.
 
 The first hardware slice comprises profile-specific RAM, the 16-bit R61524
@@ -85,8 +86,8 @@ display enable, and fixed-destination SH4A auto-request burst DMA.
 Existing monochrome profiles retain their original LCD device. The LCD window
 alias span and GPIO RS selection are based on CG50 research, not separately
 verified on every CG revision. No GRAM read latency, electrical backlight, LCD
-timing, or alternative controller revision is claimed. CG snapshots, timed NOR,
-normal desktop/SDK exposure, automatic ROM identification, USB and storage
+timing, or alternative controller revision is claimed. CG timed NOR,
+normal desktop exposure, automatic ROM identification, USB and storage
 qualification are intentionally not yet advertised. The synthetic test exercises
 real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
 it is not an original OS boot test. A second synthetic program runs real SH
@@ -101,3 +102,27 @@ Hardware references:
 CG100 / Graph Math+ need separate physical evidence, especially for later LCD
 revisions. Do not assign these models a CG50 profile based solely on software
 compatibility.
+
+## Color CLI and SDK
+
+Select `cg10`, `cg20` or `cg50` explicitly. The normal CLI and Python SDK
+use the same machine and snapshot codec as the research probe. CG frames are
+396 by 224 RGB888 PPM on the CLI; SDK capture supports raw RGB888, PPM and
+PNG. Monochrome machines keep their packed 1-bit raw/PBM/PNG output.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("private-full-flash.bin", model="cg50", strict_mmio=True) as calc:
+    calc.boot()  # bounded requests totaling 2 billion model cycles for CG
+    calc.screenshot("screen.png")
+    calc.save_state("screen.e98state")
+```
+
+CG snapshots use E98STATE v15, wrapping the existing clock/peripheral schema.
+They retain panel registers, all 396x224 RGB565 GRAM pixels, the current index
+and address counter state, flash deltas and CPU/peripheral state. Loading
+requires the exact original flash and same explicitly selected CG board.
+Only disconnected USB and no SD/timed NOR are supported. Existing monochrome
+snapshot versions are unchanged. Version 15 is reserved here to avoid the
+parallel GIII branch's v13/v14 allocation; reconcile when integrating branches.

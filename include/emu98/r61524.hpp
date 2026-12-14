@@ -62,6 +62,7 @@ class R61524 {
     }
 
   private:
+    friend class SnapshotCodec;
     std::array<u16, 0x600> regs_{};
     std::array<u16, width * height> pixels_{};
     u16 index_ = 0;

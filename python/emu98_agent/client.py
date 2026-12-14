@@ -69,8 +69,8 @@ def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
         messages.put(None)
 
 
-def png_frame(frame: bytes) -> bytes:
-    """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
+def png_frame(frame: bytes, width: int = 128, height: int = 64, *, color: bool = False) -> bytes:
+    """Encode the visible LCD in its native mono or RGB color format."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return (
@@ -80,11 +80,15 @@ def png_frame(frame: bytes) -> bytes:
             + struct.pack(">I", binascii.crc32(kind + data))
         )
 
-    pixels = bytes(value ^ 255 for value in frame)
-    scanlines = b"".join(b"\0" + pixels[y * 16 : (y + 1) * 16] for y in range(64))
+    pixels = frame if color else bytes(value ^ 255 for value in frame)
+    stride = width * 3 if color else width // 8
+    scanlines = b"".join(b"\0" + pixels[y * stride : (y + 1) * stride] for y in range(height))
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 64, 1, 0, 0, 0, 0))
+        + chunk(
+            b"IHDR",
+            struct.pack(">IIBBBBB", width, height, 8 if color else 1, 2 if color else 0, 0, 0, 0),
+        )
         + chunk(b"IDAT", zlib.compress(scanlines))
         + chunk(b"IEND", b"")
     )
@@ -100,6 +104,7 @@ class Calculator:
         executable: str | Path = "emu98-cli",
         model: str = PROFILE,
         timed_nor: bool = False,
+        strict_mmio: bool = False,
         sd_image: str | Path | None = None,
         sd_empty: bool = False,
         sd_file: str | Path | None = None,
@@ -117,6 +122,8 @@ class Calculator:
         self._errors = (self._work / "stderr.log").open("w+", encoding="utf-8")
         self._messages: queue.Queue[str | None] = queue.Queue()
         self._timeout = timeout
+        self._color = False
+        self._width, self._height = 128, 64
         self._process: subprocess.Popen[str] | None = None
         self._reader: threading.Thread | None = None
         try:
@@ -126,6 +133,8 @@ class Calculator:
             command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
             if timed_nor:
                 command.append("--nor-timed")
+            if strict_mmio:
+                command.append("--strict-mmio")
             if sd_image is not None:
                 command.extend(["--sd", path_arg(sd_image)])
             elif sd_empty:
@@ -152,6 +161,13 @@ class Calculator:
             self._reader.start()
             if object_record(self._request("capabilities")).get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
+            profile = object_record(self._request("profile"))
+            if profile.get("lcd_format") == "rgb888":
+                self._width = uint(profile.get("lcd_width"), 4096, 1)
+                self._height = uint(profile.get("lcd_height"), 4096, 1)
+                if self._width * self._height > 1_000_000:
+                    raise AgentError("LCD dimensions exceed capture limit")
+                self._color = True
         except BaseException:
             self.close()
             raise
@@ -219,14 +235,20 @@ class Calculator:
         return self.status()
 
     def boot(self) -> dict[str, object]:
+        # Erased-tail CG updater images take much longer to initialize than mono ROMs.
+        if self._color:
+            for _ in range(40):
+                self._request(f"wait {MAX_CYCLES}")
+            return self.status()
         return self.run(25_000_000)
 
     def tap(self, key: str) -> None:
         self._request(f"tap {token(key)}")
 
     def capture(self, fmt: str = "png") -> bytes:
-        if fmt not in {"raw", "pbm", "png"}:
-            raise AgentError("Unknown capture format")
+        formats = {"raw", "ppm", "png"} if self._color else {"raw", "pbm", "png"}
+        if fmt not in formats:
+            raise AgentError("Capture format is incompatible with the selected display")
         path = self._work / "lcd.raw"
         path.unlink(missing_ok=True)
         self._request("frame lcd.raw")
@@ -234,6 +256,17 @@ class Calculator:
             frame = path.read_bytes()
         finally:
             path.unlink(missing_ok=True)
+        if self._color:
+            header = f"P6\n{self._width} {self._height}\n255\n".encode("ascii")
+            if (
+                not frame.startswith(header)
+                or len(frame) != len(header) + self._width * self._height * 3
+            ):
+                raise AgentError("Invalid RGB LCD frame")
+            if fmt == "ppm":
+                return frame
+            rgb = frame[len(header) :]
+            return rgb if fmt == "raw" else png_frame(rgb, self._width, self._height, color=True)
         if len(frame) != 1024:
             raise AgentError("Invalid LCD frame size")
         if fmt == "raw":
@@ -295,8 +328,9 @@ class Calculator:
             data = self.capture(fmt)
             return {
                 "format": fmt,
-                "width": 128,
-                "height": 64,
+                "width": self._width,
+                "height": self._height,
+                "pixel_format": "rgb888" if self._color else "mono1",
                 "encoding": "base64",
                 "data": base64.b64encode(data).decode("ascii"),
             }

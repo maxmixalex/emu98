@@ -2,6 +2,7 @@
 
 import base64
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,42 @@ def verify_offline_sd(exe: Path, directory: Path) -> None:
     require(refused.returncode != 0, "Offline conversion refuses overwrite")
 
 
+def verify_cg(exe: Path, directory: Path) -> None:
+    rom = directory / "cg.bin"
+    image = bytearray(b"\xff" * (32 * 1024 * 1024))
+    image[:4] = bytes.fromhex("affe0009")
+    image[0x20000:0x20008] = b"CASIOWIN"
+    rom.write_bytes(image)
+    with Calculator(rom, executable=exe, model="cg50", strict_mmio=True) as calc:
+        require(calc.info()["lcd_format"] == "rgb888", "Color display metadata")
+        require(calc.capture("raw") == bytes(396 * 224 * 3), "Raw RGB frame")
+        require(calc.capture("ppm").startswith(b"P6\n396 224\n255\n"), "PPM frame")
+        png = calc.capture()
+        require(struct.unpack_from(">IIBB", png, 16) == (396, 224, 8, 2), "RGB PNG")
+        reply = object_record(calc.call("display.capture", {"format": "raw"}))
+        require(reply["width"] == 396 and reply["height"] == 224, "Color API dimensions")
+        require(reply["pixel_format"] == "rgb888", "Color API pixel format")
+        try:
+            calc.capture("pbm")
+        except AgentError:
+            pass
+        else:
+            raise RuntimeError("Unqualified CG capture format accepted")
+        try:
+            calc.call("storage.list", {})
+        except AgentError:
+            pass
+        else:
+            raise RuntimeError("Unqualified CG storage accepted")
+        calc.run(16)
+        state = directory / "cg.e98state"
+        calc.save_state(state)
+        calc.run(16)
+        calc.load_state(state)
+        require(calc.status()["cycles"] == 16 and calc.capture() == png, "CG SDK state roundtrip")
+    require(rom.read_bytes() == image, "CG input unchanged")
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
@@ -292,6 +329,7 @@ def main() -> None:
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
         verify(exe, rom)
+        verify_cg(exe, rom.parent)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)
         require(rom.read_bytes() == image, "Original input preserved")

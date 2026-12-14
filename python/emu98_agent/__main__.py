@@ -57,6 +57,7 @@ def main() -> None:
     parser.add_argument("--exe", default="emu98-cli")
     parser.add_argument("--model", default=PROFILE)
     parser.add_argument("--nor-timed", action="store_true")
+    parser.add_argument("--strict-mmio", action="store_true")
     sd = parser.add_mutually_exclusive_group()
     sd.add_argument("--sd")
     sd.add_argument("--sd-empty", action="store_true")
@@ -69,6 +70,7 @@ def main() -> None:
             executable=args.exe,
             model=args.model,
             timed_nor=args.nor_timed,
+            strict_mmio=args.strict_mmio,
             sd_image=args.sd,
             sd_empty=args.sd_empty,
             sd_file=args.sd_file or args.sd_file_ro,

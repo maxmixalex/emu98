@@ -174,6 +174,9 @@ void Session::load_snapshot(std::span<const u8> bytes) {
     if (sd)
         sd->flush_media();
     auto restored = SnapshotCodec::load_with_card(bytes, baseline_, sd);
+    if ((machine().profile.color_lcd || restored->profile.color_lcd) &&
+        machine().profile.id != restored->profile.id)
+        throw Fault("CG snapshot requires the same selected hardware profile");
     adopt_machine(std::move(restored));
 }
 
@@ -201,6 +204,8 @@ RomIdentity Session::baseline_identity() const {
 
 std::unique_ptr<Machine> Session::storage_write_fork() const {
     const auto& source = machine();
+    if (source.profile.color_lcd)
+        throw Fault("Native CG storage transport is not qualified");
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
     if (!source.debug_freezes().empty())
