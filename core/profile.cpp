@@ -6,7 +6,19 @@
 
 namespace emu98 {
 namespace {
-constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
+constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot,
+                              giii_sh4a_research};
+// Sector-aligned markers are provisional intake evidence, not a verified GIII
+// boot layout or product identity. Never use them to select executable code.
+u32 giii_signature(std::span<const u8> image) {
+    if (image.size() != giii_sh4a_research.flash_bytes)
+        return 0;
+    for (const u32 offset : {0x10000u, 0x20000u, 0x30000u}) {
+        if (std::string_view(reinterpret_cast<const char*>(image.data() + offset), 8) == "CASIOWIN")
+            return offset;
+    }
+    return 0;
+}
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -141,6 +153,8 @@ bool has_sh3_boot_layout(std::span<const u8> image) noexcept {
            has({0xff, 0xff, 0xfe, 0xc0});
 }
 bool matches_profile(std::span<const u8> image, const MachineProfile& profile) {
+    if (profile.id == giii_sh4a_research.id)
+        return giii_signature(image) != 0;
     constexpr std::string_view signature = "CASIOWIN";
     if (image.size() != profile.flash_bytes ||
         u64(profile.signature_offset) + signature.size() > image.size())
@@ -184,6 +198,12 @@ RomIdentity identify_rom(std::span<const u8> image) {
         RomIdentity result;
         result.profile_id = profile.id;
         result.sha256 = sha256(image);
+        result.observed_signature_offset = profile.signature_offset;
+        if (!profile.execution_supported) {
+            result.observed_signature_offset = giii_signature(image);
+            // Do not reuse 02.xx boot/OS boundaries, checksums or hardware IDs.
+            return result;
+        }
         result.boot_sha256 = sha256(image.first(profile.boot_bytes));
         result.os_sha256 = sha256(image.subspan(profile.boot_bytes, os_bytes));
         result.exact_reference = result.sha256 == reference_digest;

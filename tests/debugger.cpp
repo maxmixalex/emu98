@@ -556,7 +556,7 @@ int main() {
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
         std::copy(code.begin(), code.end(), rom.begin());
-        require(machine_profiles().size() == 4 && find_profile(gii_sh4a.id).soc == "SH7305" &&
+        require(machine_profiles().size() == 5 && find_profile(gii_sh4a.id).soc == "SH7305" &&
                     find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80 &&
                     find_profile(fx_sh3_gii_boot.id).soc == "SH7355",
                 "Canonical profile registry");
@@ -573,6 +573,35 @@ int main() {
                     identity.boot_checksum == RomChecksumStatus::unknown &&
                     identity.os_checksum == RomChecksumStatus::unknown,
                 "Unrecognized ROM has no invented retail identity");
+        {
+            std::vector<u8> candidate(giii_sh4a_research.flash_bytes, 0xff);
+            const std::string_view marker = "CASIOWIN";
+            std::ranges::copy(marker, candidate.begin() + 0x20000);
+            const auto info = identify_rom(candidate);
+            require(info.profile_id == giii_sh4a_research.id &&
+                        info.observed_signature_offset == 0x20000 &&
+                        info.sha256 == sha256(candidate) && info.boot_sha256.empty() &&
+                        info.os_sha256.empty() && !info.known_firmware() &&
+                        !find_profile(info.profile_id).execution_supported,
+                    "8 MiB candidate is read-only and has no invented OS metadata");
+            const auto rejected = [](auto operation) {
+                try {
+                    operation();
+                } catch (const Fault&) {
+                    return true;
+                }
+                return false;
+            };
+            require(
+                rejected([&] { (void)Machine::open_image(candidate); }) && rejected([&] {
+                    (void)Machine::open_image(candidate, false, {}, gii_sh4a.id);
+                }) &&
+                    rejected([&] { (void)Machine(candidate, false, {}, giii_sh4a_research.id); }),
+                "Research profile cannot execute, even with a forced model");
+            candidate[0x20000] = 0;
+            require(rejected([&] { (void)identify_rom(candidate); }),
+                    "Size alone does not identify a GIII candidate");
+        }
         auto model_rom = rom;
         const auto put = [&](std::size_t offset, std::string_view bytes) {
             std::ranges::copy(bytes, model_rom.begin() + std::ptrdiff_t(offset));

@@ -18,6 +18,7 @@ struct MachineProfile {
     std::uint8_t port_q_inputs = 0;
     // SH3 board identification straps (PE7, PE3, PE2), not output latches.
     std::uint8_t port_e_inputs = 0;
+    bool execution_supported = true;
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -65,6 +66,25 @@ inline constexpr MachineProfile fx_sh3_slim_boot = [] {
     profile.port_e_inputs = 0x80;
     return profile;
 }();
+// Research-only 8 MiB intake profile. The CPU family is supported in other
+// machines, but GIII board geometry, reset and clock parameters are unqualified.
+inline constexpr MachineProfile giii_sh4a_research{"giii-sh4a-research",
+                                                   0x800000,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   CpuArchitecture::sh4a,
+                                                   "SH7305 (candidate)",
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   0,
+                                                   false};
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
@@ -87,6 +107,7 @@ struct RomIdentity {
     // Observational native additive checks; never used to admit or alter a ROM.
     RomChecksumStatus boot_checksum = RomChecksumStatus::unknown;
     RomChecksumStatus os_checksum = RomChecksumStatus::unknown;
+    std::uint32_t observed_signature_offset = 0;
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference fingerprint, not every identified OS.
     bool reference_bootcode = false, reference_os = false;

@@ -54,6 +54,14 @@ if(EMU98_QT)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${EMU98_VECTOR_SKIN_SOURCES})
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"
       "${PROJECT_SOURCE_DIR}/resources/skins" "${EMU98_VECTOR_SKIN_DIR}" --library COMMAND_ERROR_IS_FATAL ANY)
+    set(EMU98_GIII_SKIN_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/giii-skins")
+    file(REMOVE_RECURSE "${EMU98_GIII_SKIN_SOURCE}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${PROJECT_SOURCE_DIR}/tools/generate_giii_skins.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/generate_giii_skins.py"
+      "${EMU98_GIII_SKIN_SOURCE}" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"
+      "${EMU98_GIII_SKIN_SOURCE}" "${EMU98_VECTOR_SKIN_DIR}" --library COMMAND_ERROR_IS_FATAL ANY)
     configure_file(frontend/qt/skins.qrc "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" @ONLY)
     set(EMU98_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/frontend/qt/icons")
     foreach(size 16 32 64 128)
@@ -145,6 +153,9 @@ if(BUILD_TESTING)
     add_test(NAME cli-session COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/cli_session.py" "$<TARGET_FILE:emu98-cli>")
     set_tests_properties(cli-session PROPERTIES TIMEOUT 60)
+    add_test(NAME giii-foundation COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tests/giii_foundation.py" "$<TARGET_FILE:emu98-cli>")
+    set_tests_properties(giii-foundation PROPERTIES TIMEOUT 30)
     add_test(NAME agent-api COMMAND ${CMAKE_COMMAND} -E env
       "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/agent_api.py" "$<TARGET_FILE:emu98-cli>")

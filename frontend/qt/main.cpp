@@ -150,8 +150,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 36 &&
-                resource_files(QStringLiteral("skins"), true).size() == 36,
+    require(builtin_skins().size() == 42 &&
+                resource_files(QStringLiteral("skins"), true).size() == 42,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -407,16 +407,18 @@ void skin_test(CalculatorWindow& window) {
     }
     auto* skin_menu = window.findChild<QMenu*>(QStringLiteral("skin-menu"));
     require(skin_menu, "Skin menu");
-    for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
+    for (const auto generation : skin_generations) {
         auto* generation_menu = skin_menu->findChild<QMenu*>(
-            generation == CpuArchitecture::sh3 ? QStringLiteral("skin-generation-sh3")
-                                               : QStringLiteral("skin-generation-sh4a"));
+            QStringLiteral("skin-generation-") + skin_generation_label(generation).toLower());
         require(generation_menu, "Generation submenu");
         QMenu* entry_menu = nullptr;
+        const bool giii = generation == SkinGeneration::giii;
         for (const auto* item : generation_menu->actions())
-            if (item->menu() && item->menu()->title() == QStringLiteral("fx-9750GII"))
+            if (item->menu() && item->menu()->title() == (giii ? QStringLiteral("fx-9750GIII")
+                                                               : QStringLiteral("fx-9750GII")))
                 entry_menu = item->menu();
-        require(entry_menu && entry_menu->actions().size() == 4, "Four nested 9750 finishes");
+        require(entry_menu && entry_menu->actions().size() == (giii ? 3 : 4),
+                "Nested 9750 finishes");
         const auto leaves = generation_menu->findChildren<QAction*>();
         for (const auto& preset : builtin_skins()) {
             const auto count = std::ranges::count_if(leaves, [&preset](const QAction* item) {
@@ -427,7 +429,8 @@ void skin_test(CalculatorWindow& window) {
         }
         for (const auto* item : entry_menu->actions())
             require(item->isCheckable() && item->data().isValid(), "Selectable nested variant");
-        const auto default_path = generation == CpuArchitecture::sh3
+        const auto default_path = giii ? QStringLiteral("builtin:variant/9750-giii")
+                                  : generation == SkinGeneration::sh3
                                       ? QStringLiteral("builtin:variant/9750-sh3")
                                       : QStringLiteral("builtin:variant/9750-sh4");
         require(std::ranges::any_of(entry_menu->actions(),
@@ -639,6 +642,18 @@ void auto_skin_test() {
             "Explicit filename hints distinguish physical variants");
     identity.boot_date = "2005.0623.1652";
     require(match({}).path == QStringLiteral("builtin:variant/9860"), "First generation estimate");
+    identity = {};
+    identity.profile_id = giii_sh4a_research.id;
+    require(match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                    QStringLiteral("builtin:variant/9750-giii-pink") &&
+                match(QStringLiteral("Graph 35+E II.bin")).path ==
+                    QStringLiteral("builtin:variant/graph35e-ii") &&
+                match({}).evidence == SkinMatchEvidence::fallback,
+            "GIII cosmetic hints are distinct from GII prefixes");
+    identity = {};
+    identity.profile_id = gii_sh4a.id;
+    require(match(QStringLiteral("fx-9750GIII.bin")).evidence != SkinMatchEvidence::filename,
+            "A filename cannot change the legacy machine generation");
     // Exercise real startup + menu action with a synthetic structured ROM.
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -1013,7 +1028,7 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 36 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->count() >= 42 && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);

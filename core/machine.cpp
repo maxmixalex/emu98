@@ -43,13 +43,19 @@ u32 mmio_alias(u32 a) {
         return a;
     return (a & 0x1fffffff) | 0xa0000000;
 }
+const MachineProfile& runnable_profile(std::string_view id) {
+    const auto& profile = find_profile(id);
+    if (!profile.execution_supported)
+        throw Fault("GIII research profile: execution is not implemented (use --identify)");
+    return profile;
+}
 } // namespace
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  std::string_view profile_id)
     : Machine(rom, strict, std::move(nor), false, profile_id) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, std::string_view profile_id)
-    : profile(find_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
+    : profile(runnable_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
       strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
@@ -72,6 +78,7 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
     const auto identity = identify_rom(image);
+    (void)runnable_profile(identity.profile_id);
     if (profile_id.empty())
         profile_id = identity.profile_id;
     const auto& selected = find_profile(profile_id);

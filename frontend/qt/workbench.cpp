@@ -242,7 +242,7 @@ MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
 }
 
 std::unique_ptr<Machine> open_image(const QString& path) {
-    const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
+    const auto image = load_bytes(path, giii_sh4a_research.flash_bytes);
     return Machine::open_image(image);
 }
 
@@ -1089,8 +1089,7 @@ void CalculatorWindow::build_actions() {
     auto_skin_action_->setObjectName(QStringLiteral("automatic-skin"));
     auto_skin_action_->setCheckable(true);
     skins->addSeparator();
-    auto* sh3_skins = skins->addMenu(QStringLiteral("SH3"));
-    auto* sh4_skins = skins->addMenu(QStringLiteral("SH4A"));
+
     const auto add_skin = [&](QMenu* group, const char* label, const char* path) {
         auto* item = action(group, label, [this, path] {
             try {
@@ -1105,11 +1104,10 @@ void CalculatorWindow::build_actions() {
         item->setData(QString::fromLatin1(path));
     };
     const auto presets = builtin_skins();
-    for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
-        auto* group = generation == CpuArchitecture::sh3 ? sh3_skins : sh4_skins;
-        group->setObjectName(generation == CpuArchitecture::sh3
-                                 ? QStringLiteral("skin-generation-sh3")
-                                 : QStringLiteral("skin-generation-sh4a"));
+    for (const auto generation : skin_generations) {
+        auto* group = skins->addMenu(skin_generation_label(generation));
+        group->setObjectName(QStringLiteral("skin-generation-") +
+                             skin_generation_label(generation).toLower());
         std::vector<const BuiltinSkin*> models;
         for (const auto& preset : presets)
             if (preset.generation == generation)

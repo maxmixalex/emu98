@@ -1,0 +1,85 @@
+"""Headless verification of the read-only GIII intake and generated skin packages."""
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKINS = {"9860-giii", "9750-giii", "9750-giii-white", "9750-giii-pink", "graph35e-ii", "7400-giii"}
+
+
+def main() -> None:
+    cli = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        source, packages = folder / "skins", folder / "packages"
+        subprocess.run(
+            [sys.executable, str(ROOT / "tools/generate_giii_skins.py"), str(source)], check=True
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tools/pack_skin.py"),
+                str(source),
+                str(packages),
+                "--library",
+            ],
+            check=True,
+        )
+        assert {p.stem for p in packages.glob("*.e98skin")} == SKINS
+        for path in packages.glob("*.e98skin"):
+            with zipfile.ZipFile(path) as archive:
+                assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
+                assert archive.testzip() is None
+                skin = ET.fromstring(archive.read("skin.xml"))
+                svg = ET.fromstring(archive.read("faceplate.svg"))
+                assert skin.get("generation") == "GIII"
+                assert skin.get("profile") == "giii-sh4a-research"
+                assert svg.get("viewBox") == "0 0 320 672"
+                keys = list(skin.iter("key"))
+                assert len(keys) == len({key.get("id") for key in keys}) == 50
+                bounds: list[tuple[int, int, int, int]] = []
+                for key in keys:
+                    x, y, w, h = (int(key.attrib[field]) for field in ("x", "y", "w", "h"))
+                    assert 0 <= x < x + w <= 320 and 236 <= y < y + h <= 672
+                    assert key.get("paint") == "artwork"
+                    assert not any(
+                        x < b and a < x + w and y < d and c < y + h for a, c, b, d in bounds
+                    )
+                    bounds.append((x, y, x + w, y + h))
+        # A synthetic marker qualifies intake only; not a GIII firmware fixture.
+        image = bytearray(b"\xff" * 0x800000)
+        image[0x20000:0x20008] = b"CASIOWIN"
+        rom = folder / "candidate.bin"
+        rom.write_bytes(image)
+        result = subprocess.run(
+            [str(cli), "--identify", str(rom)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        info = json.loads(result.stdout)
+        assert info["profile"] == "giii-sh4a-research" and info["execution_supported"] is False
+        assert info["observed_signature_offset"] == 0x20000
+        assert info["sha256"] == hashlib.sha256(image).hexdigest()
+        assert info["boot_sha256"] == info["os_sha256"] == "" and info["os_version"] is None
+        rejected = subprocess.run([str(cli), str(rom)], capture_output=True, text=True, timeout=10)
+        assert rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
+        assert rom.read_bytes() == image
+        image[0x20000] = 0
+        rom.write_bytes(image)
+        rejected = subprocess.run(
+            [str(cli), "--identify", str(rom)], capture_output=True, timeout=10
+        )
+        assert rejected.returncode != 0
+    print("GIII intake and six deterministic skin packages passed")
+
+
+if __name__ == "__main__":
+    main()

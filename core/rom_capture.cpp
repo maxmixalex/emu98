@@ -42,7 +42,7 @@ RomCapture decode_rom_capture(std::span<const u8> data) {
     // Loading a normal dump only needs the structural profile check. Firmware
     // fingerprints belong to feature compatibility checks, not capture decoding.
     if (std::ranges::none_of(machine_profiles(), [&](const MachineProfile& profile) {
-            return matches_profile(data, profile);
+            return profile.execution_supported && matches_profile(data, profile);
         }))
         throw Fault("No supported machine profile matches the flash size and signature");
     return {{data.begin(), data.end()}, checksummed};

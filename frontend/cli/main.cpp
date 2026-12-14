@@ -24,6 +24,14 @@ std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_
         throw Fault("ROM read failed");
     return v;
 }
+std::vector<u8> load_flash(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    const auto size = f.tellg();
+    if (size != std::streamoff(gii_sh4a.flash_bytes) &&
+        size != std::streamoff(giii_sh4a_research.flash_bytes))
+        throw Fault("Expected a 4 MiB or 8 MiB full flash image");
+    return load(path, std::size_t(size));
+}
 std::vector<u8> load_sd(const std::string& path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f || f.tellg() < 0 || !SdController::supported_size(std::size_t(f.tellg())))
@@ -170,7 +178,9 @@ void print_profiles(std::ostream& out) {
             << ",\"architecture\":"
             << json_string(profile.architecture == CpuArchitecture::sh3 ? "SH3" : "SH4A")
             << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
-            << ",\"model_ips\":" << profile.model_ips << '}';
+            << ",\"model_ips\":" << profile.model_ips
+            << ",\"execution_supported\":" << (profile.execution_supported ? "true" : "false")
+            << '}';
     }
     out << "]}\n";
 }
@@ -185,7 +195,9 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
             return "unknown";
         }
     };
-    out << "{\"profile\":" << json_string(identity.profile_id)
+    out << "{\"profile\":" << json_string(identity.profile_id) << ",\"execution_supported\":"
+        << (find_profile(identity.profile_id).execution_supported ? "true" : "false")
+        << ",\"observed_signature_offset\":" << identity.observed_signature_offset
         << ",\"sha256\":" << json_string(identity.sha256)
         << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
         << ",\"os_sha256\":" << json_string(identity.os_sha256)
@@ -1127,7 +1139,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--identify") {
-            print_identity(std::cout, identify_rom(load(argv[2])));
+            print_identity(std::cout, identify_rom(load_flash(argv[2])));
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
@@ -1232,7 +1244,9 @@ int main(int argc, char** argv) {
         }
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
-        const auto baseline = load(rom, gii_sh4a.flash_bytes);
+        const auto baseline = load_flash(rom);
+        if (baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
+            throw Fault("GIII research profile: execution is not implemented (use --identify)");
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");

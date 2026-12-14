@@ -291,7 +291,7 @@ std::span<const BuiltinSkin> builtin_skins() {
             }
             std::ranges::stable_sort(entries, [](const BuiltinSkin& a, const BuiltinSkin& b) {
                 if (a.generation != b.generation)
-                    return a.generation == CpuArchitecture::sh3;
+                    return a.generation < b.generation;
                 if (std::string_view(a.menu_model) != b.menu_model)
                     return std::string_view(a.menu_model) < b.menu_model;
                 const bool a_default = std::string_view(a.menu_finish) == "Default";
@@ -314,7 +314,28 @@ QString canonical_model(QString name) {
     name.remove(QRegularExpression(QStringLiteral("[^a-z0-9+]+")));
     return name;
 }
+QString giii_filename_skin(const QString& source) {
+    const auto name = canonical_model(QFileInfo(source).completeBaseName());
+    if (name.contains(QStringLiteral("fx9860giii")))
+        return variant_path("9860-giii");
+    if (name.contains(QStringLiteral("fx9750giii"))) {
+        if (name.contains(QStringLiteral("pink")) || name.contains(QStringLiteral("giiipk")))
+            return variant_path("9750-giii-pink");
+        if (name.contains(QStringLiteral("white")) || name.contains(QStringLiteral("giiiwe")))
+            return variant_path("9750-giii-white");
+        return variant_path("9750-giii");
+    }
+    if (name.contains(QStringLiteral("graph35+eii")) ||
+        name.contains(QStringLiteral("graph35pluseii")))
+        return variant_path("graph35e-ii");
+    if (name.contains(QStringLiteral("fx7400giii")))
+        return variant_path("7400-giii");
+    return {};
+}
 QString filename_skin(const QString& source) {
+    // Do not accidentally interpret GIII model names as GII prefix matches.
+    if (!giii_filename_skin(source).isEmpty())
+        return {};
     // Filename hints are useful for full dumps whose boot/OS IDs are shared.
     // Compare longest names first (e.g. Graph 75+E before Graph 75+), with
     // explicit cosmetics and CPU suffixes only if the filename contains them.
@@ -403,6 +424,12 @@ std::string acquired_rom_family(std::string_view digest) {
 }
 SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                          std::string_view acquired_family) {
+    if (identity.profile_id == giii_sh4a_research.id) {
+        const auto named = giii_filename_skin(source);
+        if (!named.isEmpty())
+            return {named, SkinMatchEvidence::filename};
+        return {variant_path("9860-giii"), SkinMatchEvidence::fallback};
+    }
     const bool acquired = acquired_family_valid(acquired_family);
     const std::string_view os =
         acquired ? acquired_family : std::string_view(identity.os_hardware_id);

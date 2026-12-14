@@ -890,10 +890,9 @@ void CalculatorWindow::manage_skins() {
     const auto rebuild = [&](const QString& selected) {
         const QSignalBlocker block(choices);
         choices->clear();
-        for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
-            heading(*choices, ui("Built-in") + QStringLiteral(" - ") +
-                                  (generation == CpuArchitecture::sh3 ? QStringLiteral("SH3")
-                                                                      : QStringLiteral("SH4A")));
+        for (const auto generation : skin_generations) {
+            heading(*choices,
+                    ui("Built-in") + QStringLiteral(" - ") + skin_generation_label(generation));
             for (const auto& skin : builtin_skins()) {
                 if (skin.generation != generation)
                     continue;
