@@ -1082,8 +1082,8 @@ void preference_test() {
                 preview_memory.hide();
                 const auto saved_item = list->currentItem();
                 const auto live_geometry = custom_layout.geometry();
-                const auto live_state = custom_layout.windowState() &
-                                        (Qt::WindowMaximized | Qt::WindowFullScreen);
+                const auto live_state =
+                    custom_layout.windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
                 for (int pass = 0; pass < 2; ++pass) {
                     for (int row = 0; row < list->count(); ++row) {
                         auto* item = list->item(row);
@@ -2566,7 +2566,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             hover_mime.setUrls({QUrl::fromLocalFile(input_path)});
             // A narrow dock can scroll its entire page. Bring the tree into
             // view before sending pointer events to its rows.
-            if (auto* scroll = edit_dock->findChild<QScrollArea*>(QStringLiteral("storage-dock-scroll")))
+            if (auto* scroll =
+                    edit_dock->findChild<QScrollArea*>(QStringLiteral("storage-dock-scroll")))
                 scroll->ensureWidgetVisible(edit_tree, 0, 0);
             edit_tree->scrollToItem(sd_root);
             QApplication::processEvents();
