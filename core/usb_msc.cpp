@@ -303,7 +303,7 @@ UsbMassStorageHost open_msc(Machine& guest) {
 using Files = std::map<std::vector<std::u16string>, std::vector<u8>>;
 void collect_files(Files& files, std::span<const u8> disk,
                    const std::vector<SdDirectoryEntry>& entries,
-                   std::vector<std::u16string> path = {}) {
+                   const std::vector<std::u16string>& path = {}) {
     for (const auto& entry : entries) {
         auto next = path;
         next.push_back(entry.name);
@@ -313,7 +313,7 @@ void collect_files(Files& files, std::span<const u8> disk,
             marker.emplace_back();
             if (!files.emplace(marker, std::vector<u8>{}).second)
                 throw Fault("Duplicate native FAT directory");
-            collect_files(files, disk, entry.children, std::move(next));
+            collect_files(files, disk, entry.children, next);
         } else if (!files.emplace(next, read_fat_image_file(disk, next)).second)
             throw Fault("Duplicate native FAT file");
     }
