@@ -314,7 +314,7 @@ def verify_giii(exe: Path, directory: Path) -> None:
             desc["research_giii"] is True
             and isinstance(methods, list)
             and "snapshot.save" in methods
-            and "storage.list" not in methods
+            and "storage.list" in methods
             and "debug.basic.programs" not in methods
             and "sd.insert" not in methods,
             "GIII capability discovery",
@@ -323,6 +323,8 @@ def verify_giii(exe: Path, directory: Path) -> None:
         before = calc.status()
         calc.save_state(snapshot)
         require(len(calc.capture("raw")) == 1024, "GIII SDK LCD frame")
+        # Storage is exposed, but an unbooted synthetic guest cannot perform
+        # native USB. Its refusal must not change the original state.
         for method in ("storage.list", "sd.eject", "debug.basic.programs"):
             try:
                 calc.call(method, {})

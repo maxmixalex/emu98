@@ -78,6 +78,10 @@ void captured_fat12() {
     const std::array<SdEditRequest, 1> removal{{
         {SdEdit::remove, {u"RENAMED.BIN"}, {}, {}, 700},
     }};
+    const std::array<SdEditRequest, 1> wrong_type{{
+        {SdEdit::remove, {u"RENAMED.BIN"}, {}, {}, {}, true},
+    }};
+    fails([&] { (void)edit_fat_image(edited, wrong_type); });
     const auto removed = edit_fat_image(edited, removal);
     check(inspect_fat_image(removed).usage.free_bytes ==
               inspect_fat_image(edited).usage.free_bytes + 1024,

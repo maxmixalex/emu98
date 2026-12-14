@@ -112,6 +112,7 @@ class Calculator:
         ):
             raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
         self._research_giii = research_giii
+        self._giii_storage = False
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
         if sd_file_writable and sd_file is None:
@@ -165,6 +166,7 @@ class Calculator:
                 raise AgentError("Unsupported native transport version")
             if research_giii and capabilities.get("research_giii") is not True:
                 raise AgentError("Native executable does not support GIII research transport")
+            self._giii_storage = research_giii and capabilities.get("storage") is True
         except BaseException:
             self.close()
             raise
@@ -273,7 +275,7 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
-        unavailable = ("sd.", "storage.", "debug.basic.")
+        unavailable = ("sd.", "debug.basic.") if self._giii_storage else ("sd.", "storage.", "debug.basic.")
         if self._research_giii and method.startswith(unavailable):
             raise AgentError("This operation is not qualified for the GIII research runtime")
         if method == "protocol.describe":
@@ -479,7 +481,15 @@ class Calculator:
             return self._request("storage-list")
         if method == "storage.export":
             fields({"guest_path", "path"})
-            guest = token(params["guest_path"])
+            guest = params["guest_path"]
+            if self._giii_storage:
+                if not isinstance(guest, str) or not guest or len(guest.encode("utf-8")) > 4096 or any(
+                    c in guest for c in "\r\n\0"
+                ):
+                    raise AgentError("Invalid FAT guest path")
+                guest = quoted(guest)
+            else:
+                guest = token(guest)
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method == "storage.import":
             fields({"paths"})

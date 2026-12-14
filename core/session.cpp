@@ -3,6 +3,7 @@
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
 #include "storage_usage.hpp"
+#include "usb_msc.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -12,6 +13,12 @@
 
 namespace emu98 {
 namespace {
+std::vector<std::u16string> msc_path(std::string_view path) {
+    auto parsed = fat_storage_path(path);
+    if (!parsed)
+        throw Fault("Invalid FAT storage path");
+    return std::move(*parsed);
+}
 void require_legacy_storage(const Machine& machine) {
     if (machine.profile.id == giii_sh4a_research.id)
         throw Fault("This operation is not qualified for the GIII research runtime");
@@ -294,7 +301,8 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 } // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress) {
-    detail::validate_storage_import(files, directory, 128 * 1024);
+    if (machine().profile.id != giii_sh4a_research.id)
+        detail::validate_storage_import(files, directory, 128 * 1024);
     import_storage_files(files, directory, progress);
 }
 void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
@@ -305,6 +313,25 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
+    if (machine().profile.id == giii_sh4a_research.id) {
+        if (files.empty() || files.size() > 16)
+            throw Fault("GIII import requires 1..16 files");
+        std::vector<SdEditRequest> requests;
+        std::size_t total = 0;
+        for (const auto& file : files) {
+            auto name = msc_path(file.name);
+            if (name.size() != 1 || file.data.size() > export_byte_limit - total)
+                throw Fault("Invalid GIII import filename or aggregate size");
+            total += file.data.size();
+            auto path = directory.empty() ? std::vector<std::u16string>{} : msc_path(directory);
+            path.push_back(std::move(name.front()));
+            requests.push_back({SdEdit::import_file, std::move(path), {}, file.data, {}});
+        }
+        (void)edit_giii_usb_storage(requests, cancelled);
+        if (progress)
+            progress(files.size());
+        return;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);
@@ -535,6 +562,28 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
+    if (machine().profile.id == giii_sh4a_research.id) {
+        if (edit == StorageEdit::optimize)
+            throw Fault("FAT storage does not require native compaction");
+        std::vector<SdEditRequest> requests;
+        if (renaming) {
+            auto source = msc_path(paths[0]);
+            auto target = msc_path(paths[1]);
+            if (source.size() != target.size() ||
+                !std::equal(source.begin(), source.end() - 1, target.begin()))
+                throw Fault("Rename must stay in the same directory");
+            requests.push_back({SdEdit::rename, std::move(source), std::move(target.back()), {},
+                                {}, edit == StorageEdit::rename_directory});
+        } else {
+            for (const auto& path : paths)
+                requests.push_back({edit == StorageEdit::create_directory ? SdEdit::create_directory
+                                                                         : SdEdit::remove,
+                                    msc_path(path), {}, {}, {},
+                                    edit == StorageEdit::delete_empty_directory});
+        }
+        stage(StorageEditStage::editing);
+        return edit_giii_usb_storage(requests, cancelled);
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);
@@ -629,7 +678,12 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
-    require_legacy_storage(machine());
+    if (machine().profile.id == giii_sh4a_research.id) {
+        auto result = detail::msc_storage_catalog(read_giii_usb_volume());
+        if (measure_reclaimable)
+            result.reclaimable_bytes = 0;
+        return result;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine());
         const auto booted = sha256(reader->flash_image());
@@ -710,12 +764,29 @@ std::vector<StorageFile> export_native(Host& host, std::span<const std::string> 
 std::vector<StorageFile>
 Session::export_storage_batch(std::span<const std::string> guest_paths,
                               const std::function<bool()>& cancelled) const {
-    require_legacy_storage(machine());
     if (guest_paths.empty() || guest_paths.size() > export_file_limit)
         throw Fault("Storage export requires 1..64 files");
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
+    if (machine().profile.id == giii_sh4a_research.id) {
+        const auto disk = read_giii_usb_volume([&](std::size_t, std::size_t) {
+            if (cancelled && cancelled())
+                throw Fault("Storage operation cancelled");
+        });
+        std::vector<StorageFile> files;
+        std::size_t total = 0;
+        for (const auto& path : guest_paths) {
+            if (cancelled && cancelled())
+                throw Fault("Storage operation cancelled");
+            auto data = read_fat_image_file(disk, msc_path(path));
+            if (data.size() > export_byte_limit - total)
+                throw Fault("Storage export exceeds transaction size limit");
+            total += data.size();
+            files.push_back({path, std::move(data)});
+        }
+        return files;
+    }
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine(), cancelled);
         const auto booted = sha256(reader->flash_image());
@@ -737,9 +808,34 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
 
 void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                                  const std::function<bool()>& cancelled) {
-    require_legacy_storage(machine());
     if (requests.empty() || requests.size() > export_file_limit)
         throw Fault("Storage copy requires 1..64 files");
+    if (machine().profile.id == giii_sh4a_research.id) {
+        std::vector<std::string> sources;
+        std::vector<SdEditRequest> edits;
+        std::optional<std::vector<std::u16string>> directory;
+        for (const auto& request : requests) {
+            const auto* source = std::get_if<std::string>(&request.source);
+            const auto* destination = std::get_if<std::string>(&request.destination);
+            if (!source || !destination || *source == *destination)
+                throw Fault("GIII copy requires distinct native storage paths");
+            auto path = msc_path(*destination);
+            const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
+            if (directory && *directory != parent)
+                throw Fault("Copy requires one destination directory");
+            directory = parent;
+            sources.push_back(*source);
+            edits.push_back({SdEdit::import_file, std::move(path), {}, {}, {}});
+        }
+        auto files = export_storage_batch(sources, cancelled);
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            if (files[i].data.size() != requests[i].size)
+                throw Fault("Storage copy source changed; refresh storage");
+            edits[i].bytes = std::move(files[i].data);
+        }
+        (void)edit_giii_usb_storage(edits, cancelled);
+        return;
+    }
     const auto check_cancelled = [&] {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");

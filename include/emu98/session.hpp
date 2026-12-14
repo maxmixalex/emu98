@@ -14,6 +14,8 @@ struct StorageCatalog {
     // Allocated extents belonging to deleted records in validated Bfile metadata.
     // This is not a promise about the actual gain of the native optimizer.
     std::optional<u32> obsolete_bytes = std::nullopt;
+    // Actual allocatable capacity when exposed by a native FAT volume.
+    std::optional<u32> capacity_bytes = std::nullopt;
 };
 enum class StorageEdit : u8 {
     create_directory,
@@ -75,7 +77,7 @@ class Session {
     read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
     // Stage ordinary FAT storage edits, write via native USB, and publish only
     // after safe removal and an independent cold readback of every file.
-    void edit_giii_usb_storage(std::span<const SdEditRequest> requests,
+    StorageCatalog edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                const std::function<bool()>& cancelled = {});
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on

@@ -242,8 +242,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     if (cmd.empty() || cmd[0] == '#')
         return;
     if (m.profile.id == giii_sh4a_research.id &&
-        (cmd.starts_with("storage-") || cmd.starts_with("sd-") || cmd.starts_with("usb-") ||
-         cmd.starts_with("basic-")))
+        (cmd.starts_with("sd-") || cmd.starts_with("usb-") || cmd.starts_with("basic-")))
         throw Fault("This operation is not qualified for the GIII research runtime");
     if (cmd == "status")
         out << m.status_json() << '\n';
@@ -706,7 +705,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         out << "]}\n";
     } else if (cmd == "storage-list") {
         const auto catalog = session.storage_catalog();
-        out << "{\"free_bytes\":" << catalog.free_bytes << ",\"entries\":[";
+        out << "{\"free_bytes\":" << catalog.free_bytes;
+        if (catalog.capacity_bytes)
+            out << ",\"capacity_bytes\":" << *catalog.capacity_bytes;
+        out << ",\"entries\":[";
         bool first = true;
         for (const auto& entry : catalog.entries) {
             if (!first)
@@ -717,7 +719,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         }
         out << "]}\n";
     } else if (cmd == "storage-export") {
-        if (!(in >> a >> std::quoted(b)) || b.empty())
+        if (!(in >> std::quoted(a) >> std::quoted(b)) || a.empty() || b.empty())
             throw Fault("Expected guest path and quoted output path");
         std::string extra;
         if (in >> extra)
@@ -728,7 +730,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         while (in >> std::ws && !in.eof()) {
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
                 throw Fault("Expected 1..16 quoted input paths");
-            files.push_back(storage_file(a));
+            files.push_back(storage_file(a, m.profile.id == giii_sh4a_research.id
+                                                ? Session::export_byte_limit : 128 * 1024));
         }
         session.import_storage(files);
     } else if (cmd == "break-add" || cmd == "break-remove") {
@@ -1126,7 +1129,7 @@ void agent_session(Session& session) {
             if (cmd == "capabilities") {
                 result << "{\"transport\":1,\"max_cycles\":50000000";
                 if (session.machine().profile.id == giii_sh4a_research.id)
-                    result << ",\"research_giii\":true,\"storage\":false,\"sd\":false,"
+                    result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
                               "\"basic_debugger\":false";
                 result << '}';
             } else {

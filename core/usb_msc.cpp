@@ -1,5 +1,6 @@
 #include "usb_msc.hpp"
 #include "emu98/session.hpp"
+#include "emu98/storage_path.hpp"
 #include <algorithm>
 #include <map>
 
@@ -283,7 +284,9 @@ namespace {
 void check_msc_source(const Machine& original) {
     if (original.profile.id != giii_sh4a_research.id || !original.usb() ||
         original.usb()->attached() || original.serial_attached() || original.cpu.exceptions ||
-        original.cpu.illegal || (original.nor_status() && original.nor_status()->busy))
+        original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
+        !original.storage_transfer_idle() || !original.lcd_display_enabled() ||
+        (original.nor_status() && original.nor_status()->busy))
         throw Fault("GIII USB capture requires a booted, detached, fault-free calculator");
 }
 UsbMassStorageHost open_msc(Machine& guest) {
@@ -343,7 +346,7 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
     // Native Main Memory export changes remain on the disposable fork.
     return open_msc(copy.machine()).read_volume(progress);
 }
-void Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
+StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                     const std::function<bool()>& cancelled) {
     if (requests.empty() || requests.size() > 64)
         throw Fault("GIII storage transaction requires 1..64 edits");
@@ -391,7 +394,32 @@ void Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
     if (storage_contents(persisted) != files)
         throw Fault("GIII USB files failed independent cold readback");
     verify_guest(verification.machine(), firmware);
+    auto catalog = detail::msc_storage_catalog(persisted);
     check_cancelled();
     adopt_machine(std::move(copy.machine_));
+    return catalog;
+}
+StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
+    const auto volume = inspect_fat_image(disk);
+    StorageCatalog catalog;
+    catalog.capacity_bytes = u32(volume.usage.capacity_bytes);
+    catalog.free_bytes = u32(volume.usage.free_bytes);
+    catalog.obsolete_bytes = 0;
+    const auto flatten = [&](auto&& self, const std::vector<SdDirectoryEntry>& entries,
+                             const std::string& directory) -> void {
+        for (const auto& entry : entries) {
+            const auto name = fat_storage_name(entry.name);
+            const auto path = directory.empty() ? name : directory + "/" + name;
+            if (!fat_storage_path(path))
+                throw Fault("Invalid FAT catalog path");
+            if (entry.directory) {
+                catalog.entries.push_back({path, {}, 0});
+                self(self, entry.children, path);
+            } else
+                catalog.entries.push_back({directory, name, entry.size});
+        }
+    };
+    flatten(flatten, volume.entries, {});
+    return catalog;
 }
 } // namespace emu98

@@ -42,6 +42,7 @@ struct SdEditRequest {
     std::u16string new_name;
     std::vector<std::uint8_t> bytes;
     std::optional<std::uint32_t> expected_size;
+    std::optional<bool> expected_directory = std::nullopt;
 };
 // Stage edits to a captured logical disk without changing the input. FAT12 uses
 // the same checked directory and allocation editor as FAT16/FAT32.

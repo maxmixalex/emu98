@@ -846,8 +846,9 @@ class Editor : public Browser {
         const auto& name = request.path.back();
         if (request.edit == SdEdit::remove || request.edit == SdEdit::rename) {
             const auto r = find(dir, name);
-            if (request.expected_size && (r.folder || le32(r.raw, 28) != *request.expected_size))
-                throw Fault("SD entry changed; refresh storage");
+            if ((request.expected_directory && r.folder != *request.expected_directory) ||
+                (request.expected_size && (r.folder || le32(r.raw, 28) != *request.expected_size)))
+                throw Fault("FAT entry changed; refresh storage");
             if (r.raw[11] & 1)
                 throw Fault("SD entry is read-only");
             if (request.edit == SdEdit::remove) {
