@@ -294,8 +294,8 @@ void frozen_values_and_ports() {
         require(found != latch.end() && found->value == 0x3e,
                 "Port editor reports output latch independently of input pins");
         const auto rtc = sh3 ? 0xfffffedeu : 0xa413fedeu;
-        restored.debug_write_port(rtc, 1, 0x20);
-        require(restored.inspect_hardware().rtc_control2 == 0x20 &&
+        restored.debug_write_port(rtc, 1, 0x29);
+        require(restored.inspect_hardware().rtc_control2 == 0x29 &&
                     restored.inspect_hardware().rtc_deadline > 0,
                 "RTC port edit schedules native timer event");
         const auto after_ports = session.save_snapshot();

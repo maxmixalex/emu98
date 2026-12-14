@@ -9,7 +9,7 @@ namespace {
 constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
-              sparse_sd_version = 8, file_sd_version = 9;
+              sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -368,6 +368,9 @@ void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
 
 void SnapshotCodec::validate(const Machine& m) {
     validate_devices(m);
+    require(m.rtc_clock_.origin <= m.cpu.cycles && m.rtc_clock_.phase < 2 * m.profile.model_ips &&
+                Machine::rtc_valid_calendar(m.rtc_clock_),
+            "Invalid RTC calendar or oscillator phase");
     const auto& s = *m.serial_;
     const auto deadline_valid = [&](u64 deadline) {
         return deadline == Scif::never ||
@@ -549,14 +552,22 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         if (led_extension)
             payload(m.exam_led_until_);
     }
+    u32 schema = file            ? file_sd_version
+                 : sparse        ? sparse_sd_version
+                 : led_extension ? exam_led_version
+                                 : base_schema;
+    if (m.rtc_configured_) {
+        Writer extended;
+        extended(schema, m.rtc_clock_.origin, m.rtc_clock_.phase);
+        array(extended, m.rtc_clock_.calendar);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = rtc_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
-    header(file            ? file_sd_version
-           : sparse        ? sparse_sd_version
-           : led_extension ? exam_led_version
-                           : base_schema,
-           u32(payload.data.size()));
+    header(schema, u32(payload.data.size()));
     const auto digest = sha256(payload.data);
     header.bytes({reinterpret_cast<const u8*>(digest.data()), digest.size()});
     header.data.reserve(header_size + payload.data.size());
@@ -576,11 +587,19 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= file_sd_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= rtc_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    const bool rtc_extension = schema == rtc_version;
+    Machine::RtcClock rtc_clock;
+    if (rtc_extension) {
+        a(schema, rtc_clock.origin, rtc_clock.phase);
+        require(schema >= legacy_version && schema <= file_sd_version,
+                "Invalid RTC snapshot base schema");
+        array(a, rtc_clock.calendar);
+    }
     const auto& selected = find_profile(a.text(128));
     require(baseline.size() == selected.flash_bytes, "Wrong snapshot flash baseline size");
     require(a.text(digest_size) == sha256(baseline), "Snapshot requires the exact original flash");
@@ -597,6 +616,10 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         new Machine(baseline, false, std::move(profile), true, selected.id));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (rtc_extension) {
+        m->rtc_clock_ = rtc_clock;
+        m->rtc_configured_ = true;
+    }
     if (schema >= 2)
         sequence(a, m->extra_breakpoints_, 255);
     if (schema == file_sd_version) {

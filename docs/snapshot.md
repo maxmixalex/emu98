@@ -58,8 +58,12 @@ CLI `--import` retains the original pre-import baseline identity.
 readable; v2 appends the bounded additional instruction-breakpoint sequence. V3
 appends virtual USB/SD controller state. V4 appends non-reset SCIF guest state;
 V5 embeds a writable 32 MiB SD image, V6 extends embedded SDSC sizes, and V7
-adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. V8 adds sparse SD media (logical capacity, content identity or sorted embedded nonzero pages, and a 64-bit transfer cursor), preserving the exam LED state. A
-machine with reset SCIF, no USB/SD, and no active LED history still writes v2.
+adds the cycle-based exam LED pulse deadline to a validated V2–V6 payload. V8 adds sparse SD media (logical capacity, content identity or sorted embedded nonzero pages, and a 64-bit transfer cursor), preserving the exam LED state. V9 references an attached file-backed SD image.
+V10 wraps a V2–V9 payload with the RTC calendar and oscillator anchor when the
+RTC has been configured. Older snapshots are still readable; they lack a
+programmable-calendar anchor, so a custom calendar or halted-clock phase from
+an old emulator cannot be reconstructed. A machine with reset SCIF, no USB/SD,
+no active LED history and unconfigured RTC still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a

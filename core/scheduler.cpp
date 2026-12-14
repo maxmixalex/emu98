@@ -72,6 +72,8 @@ bool Machine::accept_irq() {
     const auto p = pending_[i];
     cpu.sleeping = false;
     pending_.erase(pending_.begin() + i);
+    // A level-sensitive peripheral may still assert after vector entry.
+    dirty_ = true;
     cpu.ssr = cpu.sr;
     cpu.spc = cpu.pc;
     cpu.sgr = cpu.r[15];
@@ -128,6 +130,9 @@ struct Machine::WatchPort {
     }
 };
 void Machine::step() {
+    run(1);
+}
+void Machine::step_cpu() {
     if (!freezes_.empty())
         apply_debug_freezes();
     auto finish_nor = [&] {
@@ -177,6 +182,8 @@ void Machine::step() {
     finish_nor();
 }
 u64 Machine::rtc_period() const {
+    if (!(rtc2_ & 8u))
+        return 0;
     constexpr unsigned div[] = {0, 256, 64, 16, 4, 2, 1};
     unsigned p = (rtc2_ >> 4) & 7;
     return p == 7 ? 2 * profile.model_ips : p ? profile.model_ips / div[p] : 0;
@@ -197,24 +204,15 @@ void Machine::tick() {
             regs_[0xa4000080 + (control & 3u) * 2u] = 0x9000;
             regs_[0xa4000088] = (control & ~0x2000u) | 0x8000u;
         }
-        auto source = [&](u32 event, bool active) {
-            if (active)
-                request_irq(event, 0);
-            else
-                std::erase_if(pending_, [&](const auto& p) { return p.event == event; });
-        };
         for (unsigned i = 0; i < tmu_.size(); ++i) {
             auto& timer = tmu_[i];
             timer.advance(cpu.cycles, timer_divisor(timer, false), 0x100);
-            source(0x400 + i * 0x20, (timer.control & 0x120u) == 0x120u);
+            sync_irq_source(0x400 + i * 0x20, (timer.control & 0x120u) == 0x120u);
         }
-        source(0xf00, (t.control & 3u) == 3u);
-        source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
-        if (const auto period = rtc_period(); period && cpu.cycles >= rtc_next_) {
-            rtc_next_ = (cpu.cycles / period + 1) * period;
-            rtc2_ |= 0x80;
-        }
-        source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
+        sync_irq_source(0xf00, (t.control & 3u) == 3u);
+        sync_irq_source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
+        rtc_latch_periodic();
+        sync_irq_source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
         update_sh3_key_irq();
         sync_sh3_dma_irq();
         if (usb_)
@@ -236,32 +234,23 @@ void Machine::tick() {
     }
     if (deep_standby() && (key_flags_ & 8) && (keys_[0] & 1u))
         cpu.sleeping = false;
-    if (rtc_period() && cpu.cycles >= rtc_next_) {
-        rtc_next_ += rtc_period();
-        rtc2_ |= 0x80;
-        request_irq(0xaa0, 9);
-    }
-    if (deep_standby())
-        return;
-    if (!adc_mode_) {
-        if (cpu.cycles >= timer_next_) {
-            timer_next_ = cpu.cycles + 30000;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
-        }
-    } else {
+    rtc_latch_periodic();
+    sync_irq_source(0xaa0, rtc_period() && (rtc2_ & 0x80u));
+    sync_irq_source(0xbe0, (key_ctrl_ & 0x8000u) && (key_flags_ & key_ie_));
+    if (!deep_standby()) {
         if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
             adc_sw_ = false;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
+            regs_[0xa4610088] |= 0x8000;
         }
         if (adc_armed_ && cpu.idle >= adc_done_) {
             adc_armed_ = false;
-            regs_[0xa461008c] &= ~0x8000;
-            regs_[0xa4610088] |= 0xc000;
-            request_irq(0x560, 8);
+            regs_[0xa461008c] &= ~0x8000u;
+            regs_[0xa4610088] |= 0x8000;
         }
     }
+    // Conversion completion, rather than the start/other control bits, is the
+    // source of the ADC interrupt. No conversions occur without a start.
+    sync_irq_source(0x560, (reg(0xa4610088) & 0x8000u) != 0);
 }
 u64 Machine::next_event() const {
     if (profile.architecture == CpuArchitecture::sh3) {
@@ -289,8 +278,6 @@ u64 Machine::next_event() const {
     if (rtc_period())
         d = std::min(d, rtc_next_);
     if (!deep_standby()) {
-        if (!adc_mode_)
-            d = std::min(d, timer_next_);
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
         if (adc_armed_ && cpu.sleeping)
@@ -315,7 +302,7 @@ void Machine::run(u64 n) {
         if (dirty_ || cpu.cycles >= next_event()) {
             dirty_ = false;
             tick();
-            step();
+            step_cpu();
             drive_keys();
             continue;
         }
@@ -329,9 +316,9 @@ void Machine::run(u64 n) {
             continue;
         }
         while (cpu.cycles < stop && !dirty_ && !cpu.sleeping && !at_breakpoint())
-            step();
-        if (cpu.sleeping && !pending_.empty())
-            step();
+            step_cpu();
+        if (cpu.cycles < stop && !dirty_ && cpu.sleeping && !pending_.empty() && !at_breakpoint())
+            step_cpu();
     }
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);

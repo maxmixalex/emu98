@@ -61,6 +61,53 @@ u32 le32(std::span<const u8> bytes, std::size_t offset) {
            (u32(bytes[offset + 3]) << 24);
 }
 
+void rtc_calendar() {
+    const auto image = fixture();
+    Session session(make(image));
+    auto& m = session.machine();
+    constexpr u32 base = 0xa413fec0;
+    const auto hz = m.profile.model_ips;
+    // A sleeping CPU with interrupts masked lets the RTC advance without a
+    // synthetic firmware routine or host wall clock.
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.write(base + 0x1e, 1, 0x0a); // RTCEN, RESET, START clear
+    require(m.read(base + 0x1e, 1) == 8 && m.read(base, 1) == 0,
+            "RTC reset clears oscillator divider and self-clears");
+    constexpr std::array<u16, 7> date{0x59, 0x59, 0x23, 3, 0x28, 0x02, 0x2024};
+    for (unsigned i = 0; i < date.size(); ++i)
+        m.write(base + 2 + i * 2, i == 6 ? 2 : 1, date[i]);
+    m.run(hz / 2);
+    require(m.read(base, 1) == 64 && m.read(base + 2, 1) == 0x59,
+            "Stopped calendar preserves BCD values while oscillator runs");
+    const auto stopped = session.save_snapshot();
+    require(le32(stopped, 8) == 10, "Configured RTC uses v10 snapshot");
+    auto fork = session.fork();
+    require(fork.save_snapshot() == stopped, "Stopped RTC snapshot is canonical");
+    for (auto* guest : {&session.machine(), &fork.machine()}) {
+        guest->write(base + 0x1e, 1, 9);
+        guest->run(hz / 2);
+        require(guest->read(base + 2, 1) == 0 && guest->read(base + 4, 1) == 0 &&
+                    guest->read(base + 6, 1) == 0 && guest->read(base + 8, 1) == 4 &&
+                    guest->read(base + 0x0a, 1) == 0x29 && guest->read(base + 0x0c, 1) == 2 &&
+                    guest->read(base + 0x0e, 2) == 0x2024,
+                "RTC midnight carries through leap day and weekday");
+        guest->write(base + 2, 1, 0x42);
+        require(guest->read(base + 2, 1) == 0, "Running calendar rejects writes");
+        guest->write(base + 0x1e, 1, 0);
+        const auto phase = guest->read(base, 1);
+        guest->run(hz * 2);
+        require(guest->read(base, 1) == phase && guest->read(base + 2, 1) == 0,
+                "RTCEN stops both oscillator and calendar");
+    }
+    require(session.save_snapshot() == fork.save_snapshot(), "RTC snapshot continuation equality");
+    m.write(base + 2, 1, 0x42);
+    m.write(base + 0x1e, 1, 0x0c); // ADJ, RTCEN, START clear
+    require(m.read(base + 2, 1) == 0 && m.read(base + 4, 1) == 1 && m.read(base + 0x1e, 1) == 8,
+            "RTC 30-second adjustment rounds up with minute carry");
+    std::cout << "PASS programmable RTC calendar, leap carry and v10 snapshot\n";
+}
+
 void compatibility() {
     const auto image = fixture();
     Session session(make(image));
@@ -545,6 +592,7 @@ int main(int argc, char** argv) {
             native(argv[1]);
         else if (argc == 1) {
             compatibility();
+            rtc_calendar();
             timed_nor();
             peripherals();
             writable_sd();

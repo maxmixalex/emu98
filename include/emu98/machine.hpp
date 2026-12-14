@@ -321,8 +321,21 @@ class Machine final {
     std::array<u16, 12> ipr_{};
     std::array<u8, 13> imr_{};
     u8 lcd_reg_ = 0, lcd_row_ = 0, lcd_col_ = 0, lcd_counter_ = 1;
-    u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 0;
+    u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 9;
     u64 rtc_next_ = 0, timer_next_ = 0;
+    // Anchor of the emulated oscillator phase and calendar. R64CNT keeps
+    // running with START clear; RTCEN stops the oscillator itself.
+    struct RtcClock {
+        u64 origin = 0, phase = 0;
+        std::array<u16, 7> calendar{0, 0, 0, 5, 1, 1, 0x2010};
+    } rtc_clock_;
+    bool rtc_configured_ = false;
+    RtcClock rtc_at() const;
+    static void rtc_add_seconds(RtcClock&, u64 seconds);
+    static bool rtc_valid_calendar(const RtcClock&);
+    u32 rtc_read(u32 offset) const;
+    void rtc_write(u32 offset, u32 value);
+    void rtc_latch_periodic();
     struct Timer {
         u32 reload = 0, counter = 0, control = 0;
         u64 origin = 0, deadline = 0;
@@ -388,7 +401,9 @@ class Machine final {
     int best_irq();
     bool standby_wake_event(u32 event) const noexcept;
     void request_irq(u32, u32);
+    void step_cpu();
     void tick();
+    void sync_irq_source(u32 event, bool asserted);
     u64 next_event() const;
     u32 key_data(unsigned) const;
     void scan_keys();

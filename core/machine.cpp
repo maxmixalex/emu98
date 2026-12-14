@@ -65,8 +65,6 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     regs_[0xa4150000] = 0x0f011112;
     if (profile.architecture == CpuArchitecture::sh3) {
         ipr_.fill(0);
-        rtc2_ = 9;
-        adc_mode_ = true; // no legacy SH7305 synthetic ADC interrupt on SH3
     }
 }
 std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
@@ -412,6 +410,12 @@ void Machine::request_irq(u32 event, u32 level) {
     if (!m && p != 0)
         raise_irq(event, level ? level : p > 0 ? u32(p) : 8);
 }
+void Machine::sync_irq_source(u32 event, bool asserted) {
+    if (asserted)
+        request_irq(event, 0);
+    else
+        std::erase_if(pending_, [event](const auto& p) { return p.event == event; });
+}
 u32 Machine::key_data(unsigned w) const {
     u32 cols = reg(0xa44b001a, 0xfff), rows = reg(0xa44b001c, 255) & 255, m = 0;
     if (cols & (1u << (2 * w)))
@@ -500,8 +504,6 @@ void Machine::scan_keys() {
             --scan_left_;
     }
     was_held_ = held;
-    if (key_flags_ & key_ie_)
-        request_irq(0xbe0, 13);
 }
 void Machine::drive_keys() {
     for (auto i = key_release_at_.begin(); i != key_release_at_.end();) {
@@ -629,32 +631,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             return reg(a);
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
-        const auto cyc = cpu.cycles, sec = cyc / profile.model_ips;
-        auto bcd = [](u64 v) { return u32((v / 10) * 16 + v % 10); };
-        switch (a - 0xa413fec0) {
-        case 0:
-            return u32((cyc % profile.model_ips) * 128 / profile.model_ips) & 127;
-        case 2:
-            return bcd(sec % 60);
-        case 4:
-            return bcd(sec / 60 % 60);
-        case 6:
-            return bcd(sec / 3600 % 24);
-        case 8:
-            return u32((sec / 86400 + 5) % 7);
-        case 0xa:
-            return 1;
-        case 0xc:
-            return 1;
-        case 0xe:
-            return 0x2010;
-        case 0x1c:
-            return rtc1_;
-        case 0x1e:
-            return rtc2_;
-        default:
-            return reg(a);
-        }
+        if ((a - 0xa413fec0 > 0x0e || (a & 1u)) && a != 0xa413fedc && a != 0xa413fede)
+            ++shadow_mmio_[a][0];
+        if (a == 0xa413fede)
+            rtc_latch_periodic();
+        return rtc_read(a - 0xa413fec0);
     }
     // No verified device backs this broad range outside the RTC window.
     // Do not fabricate a clock that advances on reads (including debugging).
@@ -908,20 +889,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         }
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
-        if (a == 0xa413fedc) {
-            rtc1_ = v & 255;
-            return;
-        }
-        if (a == 0xa413fede) {
-            auto prev = rtc_period();
-            rtc2_ = profile.architecture == CpuArchitecture::sh3 ? (v & 0x7fu) | (rtc2_ & v & 0x80u)
-                                                                 : v & 255;
-            auto p = rtc_period();
-            if (p && (p != prev || !rtc_next_))
-                rtc_next_ = (cpu.cycles / p + 1) * p;
-            return;
-        }
-        regs_[a] = v;
+        rtc_write(a - 0xa413fec0, v);
         return;
     }
     if (a >= 0xa4130000 && a < 0xa4140000) {

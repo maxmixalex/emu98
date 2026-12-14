@@ -85,6 +85,7 @@ u32 Machine::timer_read(u32 a) {
             return t->control;
         }
     }
+    ++shadow_mmio_[a][0];
     return reg(a);
 }
 void Machine::timer_write(u32 a, u32 v) {
@@ -110,8 +111,10 @@ void Machine::timer_write(u32 a, u32 v) {
         t = &tmu_[(off - 8) / 12];
         field = (off - 8) % 12 + 4;
     }
-    if (!t || field % 4 || field > 12)
+    if (!t || field % 4 || field > 12) {
+        ++shadow_mmio_[a][1];
         return;
+    }
     t->configured = true;
     const auto div = timer_divisor(*t, ext);
     // Account for elapsed time before modifying the counter, divisor or reload.
@@ -175,21 +178,15 @@ void Machine::tick_timers() {
     // Underflow is a latched peripheral status, not a one-shot CPU interrupt.
     // Re-evaluate it after timer control, priority and mask writes as well as
     // scheduler deadlines. Masking must not destroy the peripheral's request.
-    auto source = [&](u32 event, bool active) {
-        if (active)
-            request_irq(event, 0);
-        else
-            std::erase_if(pending_, [event](const auto& p) { return p.event == event; });
-    };
     for (unsigned i = 0; i < etmu_.size(); ++i) {
         auto& t = etmu_[i];
         t.advance(cpu.cycles, timer_divisor(t, true), 2);
-        source(extended_events.at(i), (t.control & 3u) == 3u);
+        sync_irq_source(extended_events.at(i), (t.control & 3u) == 3u);
     }
     for (unsigned i = 0; i < tmu_.size(); ++i) {
         auto& t = tmu_[i];
         t.advance(cpu.cycles, timer_divisor(t, false), 0x100);
-        source(standard_events.at(i), (t.control & 0x120u) == 0x120u);
+        sync_irq_source(standard_events.at(i), (t.control & 0x120u) == 0x120u);
     }
 }
 u64 Machine::next_timer_event() const {

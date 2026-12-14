@@ -59,6 +59,10 @@ static void peripheral_semantics(const std::vector<u8>& rom) {
         expect(m.read(0xa4050ffc, 4) == 0x12345678 &&
                    m.shadow_mmio().at(0xa4050ffc) == std::array<u64, 2>{1, 1},
                "Compatibility shadow MMIO is observable");
+        m.write(0xa4490ffc, 4, 0x1234);
+        expect(m.read(0xa4490ffc, 4) == 0x1234 &&
+                   m.shadow_mmio().at(0xa4490ffc) == std::array<u64, 2>{1, 1},
+               "Unmodeled timer offsets are observable");
         bool rejected = false;
         try {
             (void)m.read(0xa4130000, 4);
@@ -95,12 +99,117 @@ static void peripheral_semantics(const std::vector<u8>& rom) {
         expect(m.read(count, 4) == 1, "DMA waits for an unmodeled external request");
     }
 }
+static void irq_lifecycle(const std::vector<u8>& rom) {
+    {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4080000, 2, 0x9000);
+        m.write(0xa4490008, 4, 1000000);
+        m.write(0xa449000c, 4, 0);
+        m.write(0xa4490010, 2, 0x20);
+        m.write(0xa4490004, 1, 1);
+        m.run(20);
+        m.write(0xa4080090, 1, 0x10);
+        m.cpu.pc = 0x88001000;
+        m.write(m.cpu.pc, 2, 9);          // NOP
+        m.write(m.cpu.pc + 2, 2, 0x001b); // SLEEP
+        const auto start = m.cpu.cycles;
+        m.run(2);
+        expect(m.cpu.cycles == start + 2 && m.cpu.sleeping && !m.cpu.idle,
+               "SLEEP at the cycle budget does not consume an extra cycle");
+        m.run(3);
+        expect(m.cpu.cycles == start + 5 && m.cpu.idle == 3,
+               "Masked pending interrupts respect the sleeping cycle budget");
+    }
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4080028, 2, mode == 2 ? 0 : 0x9000);
+        if (mode == 0)
+            m.write(0xa40800a8, 1, 2);
+        m.write(0xa413fede, 1, 0x19);
+        m.run(m.profile.model_ips / 256 + 20);
+        expect(m.read(0xa413fede, 1) & 0x80, "RTC periodic flag latches while masked");
+        if (mode == 0)
+            m.write(0xa40800e8, 1, 2);
+        else if (mode == 1)
+            m.write(0xa413fede, 1, 0x19);
+        else
+            m.write(0xa4080028, 2, 0x9000);
+        m.cpu.sr = MD;
+        m.run(20);
+        expect(m.cpu.interrupts == (mode == 1 ? 0u : 1u),
+               "RTC pending request follows periodic flag and current mask/priority");
+    }
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4080014, 2, 0x9000);
+        if (mode == 0)
+            m.write(0xa4080094, 1, 0x80);
+        m.write(0xa44b000c, 2, 0x8000);
+        m.write(0xa44b0010, 2, 0x800);
+        m.write(0xa44b0014, 2, 0x0200);
+        m.run(20);
+        expect(m.read(0xa44b0014, 2) & 2, "KEYSC scan-complete flag");
+        if (mode == 0)
+            m.write(0xa40800d4, 1, 0x80);
+        else if (mode == 1)
+            m.write(0xa44b0014, 2, 0x0202);
+        else
+            m.write(0xa44b0014, 2, 0);
+        m.cpu.sr = MD;
+        m.run(20);
+        expect(m.cpu.interrupts == (mode == 0 ? 1u : 0u),
+               "KEYSC request follows enable, acknowledge and mask");
+    }
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.cpu.sr = MD;
+        m.write(0xa4080000, 2, 0x9000);
+        m.write(0xa4490008, 4, 1000000);
+        m.write(0xa449000c, 4, 0);
+        m.write(0xa4490010, 2, 0x20);
+        m.write(0xa4490004, 1, 1);
+        if (mode == 0)
+            m.run(20);
+        else
+            while (m.cpu.cycles < 20)
+                m.step();
+        expect(m.cpu.cycles == 20 && m.cpu.interrupts == 1 && (m.read(0xa4490010, 2) & 0x100u),
+               "Single-step and run both process timer requests");
+    }
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4080004, 2, 0x9000);
+        m.run(60'000);
+        expect(!(m.read(0xa4610088, 2) & 0x8000), "ADC cannot finish an unstarted conversion");
+        if (mode == 0)
+            m.write(0xa4080090, 1, 8);
+        m.write(0xa4610088, 2, mode == 2 ? 0x6000 : 0x2000);
+        expect(!(m.read(0xa4610088, 2) & 0x8000), "ADC start does not set completion");
+        m.run(m.profile.model_ips / 10000 + 20);
+        expect((m.read(0xa4610088, 2) & 0xc000u) == (mode == 2 ? 0xc000u : 0x8000u),
+               "ADC completion does not modify bit 14");
+        if (mode == 0)
+            m.write(0xa40800d0, 1, 8);
+        else if (mode == 1)
+            m.write(0xa4610088, 2, 0);
+        m.cpu.sr = MD;
+        m.run(20);
+        expect(m.cpu.interrupts == (mode == 1 ? 0u : 1u),
+               "ADC request follows conversion end and mask");
+    }
+}
 int main() {
     try {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
         peripheral_semantics(rom);
+        irq_lifecycle(rom);
         Machine m(rom);
         m.cpu.pc = 0x88001000;
         m.cpu.sr = MD | IMASK;
