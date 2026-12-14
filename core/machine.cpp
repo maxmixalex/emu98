@@ -54,6 +54,11 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
                     "(use --profiles to list experimental SH3 models)");
+    if (profile.color_lcd) {
+        if (nor)
+            throw Fault("Timed NOR geometry is not qualified for CG boards");
+        color_lcd_ = std::make_unique<R61524>();
+    }
     if (nor)
         timed_nor_.emplace(std::move(*nor));
     serial_ =
@@ -71,9 +76,13 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
 std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
-    const auto identity = identify_rom(image);
-    if (profile_id.empty())
-        profile_id = identity.profile_id;
+    // CG geometries share signatures: require a caller-selected board instead
+    // of guessing the physical calculator from an OS version.
+    if (profile_id.empty() || !find_profile(profile_id).color_lcd) {
+        const auto identity = identify_rom(image);
+        if (profile_id.empty())
+            profile_id = identity.profile_id;
+    }
     const auto& selected = find_profile(profile_id);
     if (selected.architecture == CpuArchitecture::sh3 && !nor)
         nor.emplace();
@@ -201,7 +210,8 @@ u32 Machine::read(u32 a, unsigned n) {
     a = translate(a, false);
     if (const auto value = memory_.read_ram(a, n))
         return *value;
-    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
+    if ((color_lcd_ && R61524::is_port(a)) ||
+        a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
         const auto value = read_mmio(a, n);
         if (trace_pc_)
             record_port(a, n, value, false);
@@ -221,7 +231,8 @@ void Machine::write(u32 a, unsigned n, u32 v) {
             apply_memory_freezes();
         return;
     }
-    if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
+    if ((color_lcd_ && R61524::is_port(a)) ||
+        a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
         write_mmio(a, n, v);
         if (trace_pc_)
             record_port(a, n, v, true);
@@ -251,7 +262,7 @@ void Machine::write(u32 a, unsigned n, u32 v) {
 u16 Machine::fetch(u32 a) {
     if (audit_boot_) {
         ++boot_fetches_;
-        if (!boot_outside_ && (a < 0xa0000000 || a >= 0xa0010000))
+        if (!boot_outside_ && (a < 0xa0000000 || a >= 0xa0000000u + profile.boot_bytes))
             boot_outside_ = a;
     }
     if (!mmu_.enabled() && a < 0xa4000000) {
@@ -588,6 +599,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
         return 255 & ~low;
     }
+    if (color_lcd_ && R61524::is_port(a)) {
+        if (n != 2 || (a & 1))
+            throw Fault("CG LCD requires an aligned 16-bit read");
+        return color_lcd_->read((reg(R61524::rs_gpio) & 0x10) != 0);
+    }
     if (a >= 0xb4000000 && a < 0xb4020000) {
         if (!(a & 0x10000))
             return lcd_counter_ & 3;
@@ -692,6 +708,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     return 0;
 }
 bool Machine::lcd_display_enabled() const noexcept {
+    if (color_lcd_)
+        return color_lcd_->display_enabled();
     // Older states did not capture R0; retain the legacy visible default until
     // the guest writes its display-control register.
     return (reg(0xb4010000, 0x0f) & 1u) != 0;
@@ -793,6 +811,14 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         if (a == SdController::base + 0xd8 && v)
             throw Fault("SH7305 SDHI DMA not yet modeled");
         sd_->write(a - SdController::base, n, v);
+        return;
+    }
+    if (color_lcd_ && R61524::is_port(a)) {
+        if (n != 2 || (a & 1))
+            throw Fault("CG LCD requires an aligned 16-bit write");
+        color_lcd_->write((reg(R61524::rs_gpio) & 0x10) != 0, u16(v));
+        lcd_writes = color_lcd_->writes();
+        lcd_generation = color_lcd_->generation();
         return;
     }
     if (a >= 0xb4000000 && a < 0xb4020000) {
@@ -1027,6 +1053,11 @@ void Machine::service_sh4a_dma() {
         auto dmaaddr = [](u32 x) {
             return x >= 0xe5000000 && x < 0xe5210000 ? x : 0xa0000000 | (x & 0x1fffffff);
         };
+        const bool lcd_dst = color_lcd_ && R61524::is_port(dmaaddr(dst));
+        if (lcd_dst && (dm != 0 || unit < 2)) {
+            regs_[sh4a_dmaor] |= 4u;
+            throw Fault("Unsupported CG LCD DMA destination mode or width");
+        }
         std::array<u8, 32> data{};
         // Claim the synchronous transaction before memory accesses so an
         // emulated DMA write cannot recursively service the same channel.
@@ -1035,8 +1066,15 @@ void Machine::service_sh4a_dma() {
             while (count) {
                 for (unsigned j = 0; j < unit; ++j)
                     data[j] = u8(read(dmaaddr(src + j), 1));
-                for (unsigned j = 0; j < unit; ++j)
-                    write(dmaaddr(dst + j), 1, data[j]);
+                if (lcd_dst) {
+                    // A fixed external destination is a 16-bit LCD bus. Each
+                    // halfword of a burst is a separate GRAM data-port cycle.
+                    for (unsigned j = 0; j < unit; j += 2)
+                        write(dmaaddr(dst), 2, (u16(data[j]) << 8) | data[j + 1]);
+                } else {
+                    for (unsigned j = 0; j < unit; ++j)
+                        write(dmaaddr(dst + j), 1, data[j]);
+                }
                 if (sm == 1)
                     src += unit;
                 else if (sm == 2)

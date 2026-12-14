@@ -18,6 +18,7 @@ struct MachineProfile {
     std::uint8_t port_q_inputs = 0;
     // SH3 board identification straps (PE7, PE3, PE2), not output latches.
     std::uint8_t port_e_inputs = 0;
+    bool color_lcd = false;
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -65,6 +66,31 @@ inline constexpr MachineProfile fx_sh3_slim_boot = [] {
     profile.port_e_inputs = 0x80;
     return profile;
 }();
+// Explicit board candidates, separate from qualified monochrome profiles.
+inline constexpr MachineProfile cg10 = [] {
+    auto p = gii_sh4a;
+    p.id = "cg10";
+    p.flash_bytes = 0x2000000;
+    p.ram_bytes = 0x200000;
+    p.sector_bytes = 0x20000;
+    p.boot_bytes = p.signature_offset = 0x20000;
+    p.color_lcd = true;
+    return p;
+}();
+inline constexpr MachineProfile cg20 = [] {
+    auto p = cg10;
+    p.id = "cg20";
+    return p;
+}();
+inline constexpr MachineProfile cg50 = [] {
+    auto p = cg10;
+    p.id = "cg50";
+    p.ram_base = 0x0c000000;
+    p.ram_bytes = 0x800000;
+    p.model_ips = 45'000'000;
+    return p;
+}();
+std::span<const MachineProfile> cg_research_profiles() noexcept;
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);

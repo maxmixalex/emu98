@@ -1,0 +1,45 @@
+# CG family bring-up (research branch)
+
+This branch reuses the SH4A interpreter and starts at the guest's reset vector. No
+firmware patches, host syscall substitution or OS-version-dependent LCD shortcuts
+are used. CG10/20/50 are explicit board candidates, not qualified desktop models.
+
+| Board | Candidate full NOR | Physical RAM | Boot region |
+| --- | --- | --- | --- |
+| CG10 / CG20 | 32 MiB | 2 MiB at 0x08000000 | 0x20000 |
+| CG50 | 32 MiB | 8 MiB at 0x0c000000 | 0x20000 |
+
+The early CG layout, GPIO straps, clock pacing, and sector geometry still need
+independent native captures. A matching size and CASIOWIN signature are necessary
+for this probe but do not identify the physical board or establish compatibility.
+
+Build the CLI normally and run:
+
+```sh
+emu98-cli --cg-probe private-full-flash.bin --model cg50 --cycles 1000000 --strict-mmio --frame frame.ppm
+```
+
+The probe prints existing machine diagnostics, including the reset fetch audit,
+and exports the actual 396x224 RGB565 controller framebuffer as PPM (black when
+display is disabled). It never writes the input ROM. For a breakpoint use
+`--break 0xa0001234`. Real firmware is not included in this repository.
+
+The first hardware slice comprises profile-specific RAM, the 16-bit R61524
+register/GRAM port, horizontal/vertical window and entry-mode addressing,
+display enable, and fixed-destination SH4A auto-request burst DMA.
+Existing monochrome profiles retain their original LCD device. The LCD window
+alias span and GPIO RS selection are based on CG50 research, not separately
+verified on every CG revision. No GRAM read latency, electrical backlight, LCD
+timing, or alternative controller revision is claimed. CG snapshots, timed NOR,
+normal session/Qt/SDK exposure, automatic ROM identification, USB and storage
+qualification are intentionally not yet advertised. The synthetic test exercises
+real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
+it is not an original OS boot test.
+
+Hardware references:
+- https://hexbinoct.github.io/casio-cg50/ (CG50 hardware and LCD/DMA research)
+- https://prizm.cemetech.net/ (Prizm hardware documentation)
+
+CG100 / Graph Math+ need separate physical evidence, especially for later LCD
+revisions. Do not assign these models a CG50 profile based solely on software
+compatibility.

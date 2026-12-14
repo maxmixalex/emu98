@@ -1101,6 +1101,67 @@ void agent_session(Session& session) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if (argc >= 2 && std::string_view(argv[1]) == "--cg-probe") {
+            if (argc < 5 || std::string_view(argv[3]) != "--model")
+                throw Fault("Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] [--strict-mmio] [--break ADDRESS] [--frame FILE.ppm]");
+            const auto& profile = find_profile(argv[4]);
+            if (!profile.color_lcd)
+                throw Fault("--cg-probe requires a CG research model");
+            u64 cycles = 1'000'000;
+            bool strict = false;
+            std::optional<u32> breakpoint;
+            std::string frame;
+            for (int i = 5; i < argc; ++i) {
+                const std::string_view opt = argv[i];
+                if (opt == "--strict-mmio") {
+                    strict = true;
+                    continue;
+                }
+                if (++i == argc)
+                    throw Fault("Missing CG probe option value");
+                if (opt == "--cycles")
+                    cycles = num(argv[i]);
+                else if (opt == "--break") {
+                    const u64 address = num(argv[i]);
+                    if (address > 0xffffffffu)
+                        throw Fault("Breakpoint exceeds address width");
+                    breakpoint = u32(address);
+                } else if (opt == "--frame")
+                    frame = argv[i];
+                else
+                    throw Fault("Unknown CG probe option");
+            }
+            const auto image = load(argv[2], profile.flash_bytes);
+            auto machine = Machine::open_image(image, strict, std::nullopt, profile.id);
+            machine->audit_boot_fetches();
+            if (breakpoint)
+                machine->set_breakpoint(*breakpoint);
+            std::string error;
+            try {
+                machine->run(cycles);
+            } catch (const std::exception& e) {
+                error = e.what();
+            }
+            std::cout << machine->status_json() << '\n';
+            if (!frame.empty()) {
+                std::ofstream out(frame, std::ios::binary);
+                out << "P6\n" << R61524::width << ' ' << R61524::height << "\n255\n";
+                const auto* display = machine->color_display();
+                for (const auto pixel : display->pixels()) {
+                    const u16 p = display->display_enabled() ? pixel : 0;
+                    const auto r = (p >> 11) & 31u, g = (p >> 5) & 63u, b = p & 31u;
+                    const std::array<char, 3> rgb{char((r << 3) | (r >> 2)),
+                                                 char((g << 2) | (g >> 4)),
+                                                 char((b << 3) | (b >> 2))};
+                    out.write(rgb.data(), std::streamsize(rgb.size()));
+                }
+                if (!out)
+                    throw Fault("Could not write CG PPM frame");
+            }
+            if (!error.empty())
+                throw Fault(error);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--version") {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;

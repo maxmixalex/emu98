@@ -7,6 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
+constexpr std::array cg_profiles{cg10, cg20, cg50};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -118,11 +119,17 @@ RomRegion board_region(std::span<const u8> image) {
 std::span<const MachineProfile> machine_profiles() noexcept {
     return profiles;
 }
+std::span<const MachineProfile> cg_research_profiles() noexcept {
+    return cg_profiles;
+}
 const MachineProfile& find_profile(std::string_view id) {
     const auto it = std::ranges::find(profiles, id, &MachineProfile::id);
-    if (it == profiles.end())
-        throw Fault("Unsupported machine profile: " + std::string(id));
-    return *it;
+    if (it != profiles.end())
+        return *it;
+    const auto cg = std::ranges::find(cg_profiles, id, &MachineProfile::id);
+    if (cg != cg_profiles.end())
+        return *cg;
+    throw Fault("Unsupported machine profile: " + std::string(id));
 }
 bool has_sh3_boot_layout(std::span<const u8> image) noexcept {
     // Reset code in both known SH3 generations contains the SH3 standby,

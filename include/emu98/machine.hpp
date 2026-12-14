@@ -5,6 +5,7 @@
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
+#include "emu98/r61524.hpp"
 #include <algorithm>
 #include "emu98/sd.hpp"
 #include "emu98/scif.hpp"
@@ -111,6 +112,7 @@ class Machine final {
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
     bool lcd_display_enabled() const noexcept;
+    const R61524* color_display() const noexcept { return color_lcd_.get(); }
     // Native OFF path, distinct from ordinary interruptible CPU idle.
     bool deep_standby() const noexcept;
     const std::array<u8, 1024>& visible_lcd() const noexcept;
@@ -246,6 +248,7 @@ class Machine final {
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
     MemoryBus memory_;
+    std::unique_ptr<R61524> color_lcd_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
     std::unique_ptr<UsbController> usb_;

@@ -484,6 +484,7 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
+    require(!m.profile.color_lcd, "CG snapshot format not implemented");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     validate(m);
     Writer payload;
@@ -647,6 +648,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         array(a, rtc_clock.calendar);
     }
     const auto& selected = find_profile(a.text(128));
+    require(!selected.color_lcd, "CG snapshot format not implemented");
     require(baseline.size() == selected.flash_bytes, "Wrong snapshot flash baseline size");
     require(a.text(digest_size) == sha256(baseline), "Snapshot requires the exact original flash");
     bool timed{};
