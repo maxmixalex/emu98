@@ -22,14 +22,10 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
   <a href="https://github.com/maxmixalex/emu98/issues"><b>Report an issue</b></a>
 </p>
 
-<table align="center">
-  <tr>
-    <td align="center" width="33%"><img src="resources/skins/gii-sh3.svg" height="248" alt="fx-9860GII SH3 vector faceplate"><br><b>Classic SH3</b></td>
-    <td align="center" width="33%"><img src="resources/skins/fx9860gii-sd.svg" height="248" alt="fx-9860GII SD vector faceplate"><br><b>fx-9860GII SD</b></td>
-    <td align="center" width="33%"><img src="resources/skins/graph35e.svg" height="248" alt="Graph 35+E vector faceplate"><br><b>Graph 35+E</b></td>
-  </tr>
-</table>
-<p align="center"><sub>Examples of the bundled scalable calculator faceplates. Select the appearance independently of the emulated hardware.</sub></p>
+<p align="center">
+  <a href="docs/assets/screenshots/basic-debugger.png"><img src="docs/assets/screenshots/basic-debugger.png" width="100%" alt="Emu98 desktop with native BASIC breakpoints, source navigation and live complex variables"></a>
+</p>
+<p align="center"><sub>Actual Emu98 0.2.1 desktop · Original BASIC execution, source breakpoints and variable editing.</sub></p>
 
 > [!IMPORTANT]
 > **0.2.1 release candidate.** The stable distribution is the published GitHub release, not a version string or a CI artifact. Bring your own compatible 4 MiB flash backup. No ROM or proprietary firmware is distributed with Emu98.
@@ -42,6 +38,25 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
 | [Desktop guide](docs/desktop-workbench.md) | [CLI reference](docs/cli-reference.md) | [Agent API](docs/agent-api.md) |
 
 The desktop includes a dockable native debugger, BASIC source stepping on qualified firmware, virtual storage management, independent SD images, and portable save states. The CLI, SDK and Qt frontend share one C++ execution core.
+
+## See it in action
+
+<p align="center">
+  <a href="docs/assets/screenshots/calculator.png"><img src="docs/assets/screenshots/calculator.png" width="30%" alt="Complete fx-9860GII calculator"></a>
+  <a href="docs/assets/screenshots/calculator-sd.png"><img src="docs/assets/screenshots/calculator-sd.png" width="30%" alt="Complete fx-9860GII SD calculator"></a>
+</p>
+<p align="center"><sub>Complete fx-9860GII and fx-9860GII SD appearances, including live keycaps and LCD. The graph is a synthetic LCD test pattern.</sub></p>
+
+<details>
+<summary>Native BASIC matrix debugging and LCD color manager</summary>
+
+[![Native BASIC matrix inspection and editing](docs/assets/screenshots/basic-arrays.png)](docs/assets/screenshots/basic-arrays.png)
+
+[![Live LCD palette preview](docs/assets/screenshots/lcd-palettes.png)](docs/assets/screenshots/lcd-palettes.png)
+
+</details>
+
+[More screenshots and capture details](docs/screenshots.md)
 
 ## Getting started
 

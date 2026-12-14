@@ -1,5 +1,26 @@
 # Calculator skins (.e98skin)
 
+<div class="emu-skin-gallery" markdown>
+
+<figure markdown>
+[![Complete fx-9860GII appearance](assets/screenshots/calculator.png)](assets/screenshots/calculator.png)
+<figcaption>fx-9860GII</figcaption>
+</figure>
+
+<figure markdown>
+[![Complete fx-9860GII SD appearance](assets/screenshots/calculator-sd.png)](assets/screenshots/calculator-sd.png)
+<figcaption>fx-9860GII SD</figcaption>
+</figure>
+
+<figure class="emu-skin-wide" markdown>
+[![LCD color schemes](assets/screenshots/lcd-palettes.png)](assets/screenshots/lcd-palettes.png)
+<figcaption>LCD palette manager</figcaption>
+</figure>
+
+</div>
+
+These captures show the actual Qt renderer, including dynamic keycaps, legends and LCD pixels, rather than raw housing SVGs.
+
 ## Version 5 SVG packages
 
 All 37 distributed appearances are independent XML/SVG source files under

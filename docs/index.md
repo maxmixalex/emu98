@@ -17,6 +17,11 @@ A full-system emulator for the CASIO SuperH family, with one C++ execution core 
 
 </div>
 
+<figure class="emu-screenshot" markdown>
+[![Native BASIC debugging in the Emu98 desktop](assets/screenshots/basic-debugger.png)](assets/screenshots/basic-debugger.png)
+<figcaption>Actual Emu98 0.2.1 desktop: original BASIC execution, source breakpoints, call stack and editable complex variables.</figcaption>
+</figure>
+
 <div class="grid cards" markdown>
 
 -   **Desktop workbench**
@@ -47,6 +52,29 @@ A full-system emulator for the CASIO SuperH family, with one C++ execution core 
 
 !!! note "0.2.1 release scope"
     SH3 and SH4A with supported CASIOWIN 02.xx. Hardware and firmware combinations vary in coverage. GIII/03.xx research is not part of 0.2.1. No proprietary ROM is included.
+
+## Make it your own
+
+<div class="emu-skin-gallery" markdown>
+
+<figure markdown>
+[![Rendered fx-9860GII](assets/screenshots/calculator.png)](assets/screenshots/calculator.png)
+<figcaption>fx-9860GII</figcaption>
+</figure>
+
+<figure markdown>
+[![Rendered fx-9860GII SD](assets/screenshots/calculator-sd.png)](assets/screenshots/calculator-sd.png)
+<figcaption>fx-9860GII SD</figcaption>
+</figure>
+
+<figure class="emu-skin-wide" markdown>
+[![LCD color scheme manager](assets/screenshots/lcd-palettes.png)](assets/screenshots/lcd-palettes.png)
+<figcaption>Live LCD color preview</figcaption>
+</figure>
+
+</div>
+
+Emu98 renders the complete calculator, including the live LCD, keycaps and legends. Change the appearance independently of the emulated hardware. Graph examples use a synthetic LCD test pattern. [Browse actual screenshots](screenshots.md) · [Customize skins](skins.md).
 
 ## Start with your own calculator
 
