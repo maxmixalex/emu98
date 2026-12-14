@@ -56,6 +56,7 @@ class UsbController {
 
   private:
     friend class UsbHost;
+    friend class UsbMassStorageHost;
     friend class SnapshotCodec;
     struct Pipe {
         std::uint16_t cfg = 0, buf = 0, maxp = 0, peri = 0, ctr = 0;
@@ -150,5 +151,34 @@ class UsbHost final : public Protocol7Host {
     void control_write(std::uint8_t bm, std::uint8_t req, std::uint16_t value);
     void send(std::span<const std::uint8_t> data, unsigned delay = 20000) override;
     std::vector<std::uint8_t> packet(unsigned poll) override;
+};
+// Native USB Mass Storage, SCSI transparent command set, Bulk-Only Transport.
+// This host operates only on a virtual controller; it exposes read-only commands.
+class UsbMassStorageHost {
+  public:
+    UsbMassStorageHost(Machine& machine, UsbController& controller)
+        : m_(machine), u_(controller) {}
+    void enumerate();
+    std::uint32_t blocks() const noexcept {
+        return blocks_;
+    }
+    std::vector<std::uint8_t> read_blocks(std::uint32_t lba, unsigned count);
+    std::vector<std::uint8_t> read_volume(
+        const std::function<void(std::size_t, std::size_t)>& progress = {});
+
+  private:
+    Machine& m_;
+    UsbController& u_;
+    std::uint32_t tag_ = 0, blocks_ = 0;
+    unsigned in_pipe_ = 0;
+    std::uint8_t out_endpoint_ = 0;
+    void run(std::uint64_t cycles);
+    std::vector<std::uint8_t> control_read(std::uint8_t bm, std::uint8_t request,
+                                          std::uint16_t value, std::uint16_t index,
+                                          std::uint16_t length);
+    void control_write(std::uint8_t request, std::uint16_t value);
+    std::vector<std::uint8_t> packet(unsigned pipe);
+    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb,
+                                     std::uint32_t bytes);
 };
 } // namespace emu98

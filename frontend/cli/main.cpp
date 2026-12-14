@@ -1230,6 +1230,8 @@ int main(int argc, char** argv) {
                     output(argv[i], session.save_snapshot());
                 } else if (op == "--load-state") {
                     session.load_snapshot(load_state(argv[i]));
+                } else if (op == "--msc-read") {
+                    output(argv[i], session.read_giii_usb_volume());
                 } else if (op == "--replay") {
                     std::ifstream file;
                     std::istream* input = &std::cin;
@@ -1276,7 +1278,7 @@ int main(int argc, char** argv) {
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
-                   "--load-state FILE|--replay FILE|-]...\n"
+                   "--load-state FILE|--msc-read FILE|--replay FILE|-]...\n"
                    "GIII research also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"

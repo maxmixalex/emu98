@@ -108,6 +108,7 @@ class Machine final {
     }
     void usb_connect(bool on);
     UsbHost usb_host();
+    UsbMassStorageHost usb_mass_storage_host();
     const UsbController* usb() const {
         return usb_.get();
     }
