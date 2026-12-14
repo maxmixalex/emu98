@@ -3499,7 +3499,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         std::vector<StorageFile> files;
         files.reserve(std::size_t(paths.size()));
         const auto limit = observation().profile.id == giii_sh4a_research.id
-                               ? Session::export_byte_limit : 128 * 1024;
+                               ? Session::export_byte_limit
+                               : 128 * 1024;
         std::size_t total = 0;
         for (const auto& path : paths) {
             auto bytes = load_bytes(path, limit);

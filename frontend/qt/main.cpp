@@ -2247,8 +2247,8 @@ void giii_desktop_test(QApplication& app) {
     require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
     auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
     require(storage && storage->isEnabled(), "GIII native storage manager available");
-    for (const auto* name : {"sd-create", "sd-attach", "sd-import-files",
-                             "serial-connect", "serial-connect-host"}) {
+    for (const auto* name :
+         {"sd-create", "sd-attach", "sd-import-files", "serial-connect", "serial-connect-host"}) {
         auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
         require(action && !action->isEnabled(), "Unqualified GIII desktop action disabled");
     }
@@ -2428,8 +2428,8 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
                 !dock->findChild<QAction*>(QStringLiteral("storage-optimize"))->isEnabled(),
             "GIII native catalog has no SD volume or legacy optimizer");
     auto* capacity = dock->findChild<QLabel*>(QStringLiteral("storage-capacity"));
-    require(capacity && capacity->text() == QLocale().toString(qulonglong(3'112'960)) +
-                                              QStringLiteral(" B"),
+    require(capacity && capacity->text() ==
+                            QLocale().toString(qulonglong(3'112'960)) + QStringLiteral(" B"),
             "GIII actual FAT free capacity");
     tree->clearSelection();
     find(QStringLiteral("@MainMem"))->setSelected(true);

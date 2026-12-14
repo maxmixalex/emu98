@@ -280,9 +280,8 @@ bool exportable(const UsbEntry& entry, bool fat) {
         const auto path = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
         const auto components = fat_storage_path(path);
         return !entry.name.empty() && components &&
-               std::ranges::all_of(*components, [&](const auto& part) {
-                   return safe(fat_storage_name(part));
-               });
+               std::ranges::all_of(*components,
+                                   [&](const auto& part) { return safe(fat_storage_name(part)); });
     }
     return !entry.name.empty() && entry.size > 0 && entry.size <= 768 * 1024 &&
            safe(entry.directory) && safe(entry.name);
@@ -344,10 +343,9 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
         }
         if (entry.name.empty())
             continue;
-        auto* item = new QTreeWidgetItem(
-            parent, {fat ? QString::fromStdString(entry.name)
-                         : display_name(entry.name, filename_encoding),
-                     display_size(entry.size, size_style)});
+        auto* item = new QTreeWidgetItem(parent, {fat ? QString::fromStdString(entry.name)
+                                                      : display_name(entry.name, filename_encoding),
+                                                  display_size(entry.size, size_style)});
         item->setToolTip(0, QString::fromStdString(entry.name));
         item->setToolTip(1, QString::number(entry.size) + QStringLiteral(" B"));
         item->setData(0, Qt::UserRole, qulonglong(i));
@@ -357,8 +355,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
     root->setExpanded(true);
 }
 
-std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries, bool fat) {
+std::optional<StorageSelection>
+storage_delete_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
     if (selected.isEmpty() || selected.size() > qsizetype(Session::export_file_limit))
         return std::nullopt;
@@ -391,9 +389,8 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
     return result;
 }
 
-static std::optional<std::string> storage_item_directory(const QTreeWidgetItem* item,
-                                                         std::span<const UsbEntry> entries,
-                                                         bool fat) {
+static std::optional<std::string>
+storage_item_directory(const QTreeWidgetItem* item, std::span<const UsbEntry> entries, bool fat) {
     if (!item || item->isHidden() || sd_row(item))
         return std::nullopt;
     if (!item->parent())
@@ -403,11 +400,11 @@ static std::optional<std::string> storage_item_directory(const QTreeWidgetItem* 
     auto directory = ok && index < entries.size()
                          ? entries[std::size_t(index)].directory
                          : item->data(0, path_role).toString().mid(1).toStdString();
-    if (directory.empty() ||
-        ((fat ? fat_directory(directory) : component(directory, 8)) &&
-         std::ranges::any_of(entries, [&](const UsbEntry& entry) {
-             return entry.directory == directory && entry.name.empty() && entry.size == 0;
-         })))
+    if (directory.empty() || ((fat ? fat_directory(directory) : component(directory, 8)) &&
+                              std::ranges::any_of(entries, [&](const UsbEntry& entry) {
+                                  return entry.directory == directory && entry.name.empty() &&
+                                         entry.size == 0;
+                              })))
         return directory;
     return std::nullopt;
 }
@@ -422,8 +419,8 @@ std::optional<std::string> storage_import_directory(QTreeWidget& tree,
     return storage_item_directory(selected.front(), entries, fat);
 }
 
-std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries, bool fat) {
+std::optional<StorageSelection>
+storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
     if (selected.size() != 1 || selected.front()->isHidden() || !selected.front()->parent())
         return std::nullopt;
@@ -730,9 +727,10 @@ void StoragePanel::update_capacity() {
     for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
         widget->setVisible(true);
     const auto explanation =
-        (sd || fat_storage()) ? ui("FAT releases deleted clusters immediately. Fragmentation "
-                "does not consume reclaimable space.")
-           : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
+        (sd || fat_storage())
+            ? ui("FAT releases deleted clusters immediately. Fragmentation "
+                 "does not consume reclaimable space.")
+            : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
     reclaim_caption_->setText(ui(sd || fat_storage() ? "Reclaimable space" : "Pending cleanup"));
     reclaim_caption_->setToolTip(explanation);
     reclaim_label_->setToolTip(explanation);
@@ -919,10 +917,12 @@ void StoragePanel::update_controls() {
     mkdir_->setEnabled((editable && (!fat_storage() || target.has_value())) || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
-    delete_->setEnabled(sd_entry ||
-                        (editable && storage_delete_selection(*tree_, entries_, fat_storage()).has_value()));
-    rename_->setEnabled(sd_entry ||
-                        (editable && storage_rename_selection(*tree_, entries_, fat_storage()).has_value()));
+    delete_->setEnabled(
+        sd_entry ||
+        (editable && storage_delete_selection(*tree_, entries_, fat_storage()).has_value()));
+    rename_->setEnabled(
+        sd_entry ||
+        (editable && storage_rename_selection(*tree_, entries_, fat_storage()).has_value()));
     update_capacity();
 }
 
@@ -1391,8 +1391,9 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
                 return {};
             result.push_back(
                 {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name,
-                 entry.size, fat_storage() ? QString::fromStdString(entry.name)
-                                           : display_name(entry.name, filename_encoding_)});
+                 entry.size,
+                 fat_storage() ? QString::fromStdString(entry.name)
+                               : display_name(entry.name, filename_encoding_)});
         }
         if (result.back().size > Session::copy_byte_limit - total)
             return {};
@@ -1557,7 +1558,8 @@ void StoragePanel::create_directory() {
             return;
         bool ok = false;
         const auto name = QInputDialog::getText(this, ui("New folder…"), ui("New name"),
-                                                 QLineEdit::Normal, {}, &ok).toStdString();
+                                                QLineEdit::Normal, {}, &ok)
+                              .toStdString();
         const auto parsed = fat_storage_path(name);
         if (ok && parsed && parsed->size() == 1)
             start_edit({StorageEdit::create_directory,
@@ -1614,13 +1616,14 @@ void StoragePanel::rename_selected() {
     const auto name = slash == std::string::npos ? source : source.substr(slash + 1);
     if (fat_storage()) {
         bool ok = false;
-        const auto next = QInputDialog::getText(this, ui("Rename…"), ui("New name"),
-                                                 QLineEdit::Normal, QString::fromStdString(name),
-                                                 &ok).toStdString();
+        const auto next =
+            QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
+                                  QString::fromStdString(name), &ok)
+                .toStdString();
         const auto parsed = fat_storage_path(next);
         if (ok && next != name && parsed && parsed->size() == 1) {
-            selection->paths.push_back(slash == std::string::npos ? next
-                                                                  : source.substr(0, slash + 1) + next);
+            selection->paths.push_back(
+                slash == std::string::npos ? next : source.substr(0, slash + 1) + next);
             start_edit(std::move(*selection));
         }
         return;
@@ -1719,7 +1722,8 @@ void StoragePanel::populate() {
         render_storage_tree(*tree_, entries_, size_style_, filename_encoding_, fat_storage());
         tree_->topLevelItem(0)->setText(
             1, internal_capacity_ ? display_size(*internal_capacity_, size_style_)
-                                 : fat_storage() ? QString{} : display_size(1536u * 1024u, size_style_));
+               : fat_storage()    ? QString{}
+                                  : display_size(1536u * 1024u, size_style_));
     }
     refresh_media();
     render_sd_entries();

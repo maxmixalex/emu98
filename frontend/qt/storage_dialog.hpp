@@ -30,14 +30,14 @@ struct StorageSelection {
     StorageEdit edit;
     std::vector<std::string> paths;
 };
-std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries, bool fat = false);
+std::optional<StorageSelection>
+storage_delete_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
 // A single selected file uses its parent; a selected folder uses itself.
 // No selection selects the root. Ambiguous or hidden selections are refused.
-std::optional<std::string> storage_import_directory(QTreeWidget& tree,
-                                                    std::span<const UsbEntry> entries, bool fat = false);
-std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries, bool fat = false);
+std::optional<std::string>
+storage_import_directory(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
+std::optional<StorageSelection>
+storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime,
