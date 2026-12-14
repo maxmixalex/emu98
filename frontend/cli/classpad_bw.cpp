@@ -1,0 +1,135 @@
+#include "emu98/classpad_bw.hpp"
+
+#include <charconv>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+using namespace emu98;
+using namespace emu98::classpad_bw;
+namespace {
+u32 number(std::string_view text) {
+    int base = 10;
+    if (text.starts_with("0x") || text.starts_with("0X")) {
+        base = 16;
+        text.remove_prefix(2);
+    }
+    u32 value = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value, base);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+        throw Fault("invalid unsigned integer");
+    return value;
+}
+std::vector<u8> load(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    const auto size = stream.tellg();
+    if (size <= 0 || size > 64 * 1024 * 1024)
+        throw Fault("cannot open ROM or image exceeds 64 MiB");
+    std::vector<u8> data(static_cast<std::size_t>(size));
+    stream.seekg(0);
+    if (!stream.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size())))
+        throw Fault("failed to read ROM");
+    return data;
+}
+void save_pbm(const std::filesystem::path& path, const Frame& frame) {
+    if (std::filesystem::symlink_status(path).type() != std::filesystem::file_type::not_found)
+        throw Fault("refusing to overwrite an existing PBM output");
+    std::ofstream out(path, std::ios::binary);
+    out << "P4\n160 240\n";
+    out.write(reinterpret_cast<const char*>(frame.bytes.data()), std::streamsize(frame.bytes.size()));
+    if (!out)
+        throw Fault("failed to write PBM");
+}
+std::string_view access_name(Access access) {
+    switch (access) {
+    case Access::fetch: return "fetch";
+    case Access::read: return "read";
+    case Access::write: return "write";
+    }
+    return "unknown";
+}
+std::string_view stop_name(Stop stop) {
+    switch (stop) {
+    case Stop::budget: return "budget";
+    case Stop::sleep: return "sleep";
+    case Stop::bus: return "bus";
+    case Stop::cpu_fault: return "cpu-fault";
+    }
+    return "unknown";
+}
+void usage() {
+    std::cout << "ClassPad BW research probe (not a supported calculator session)\n"
+                 "  emu98-cp-bw-probe models\n"
+                 "  emu98-cp-bw-probe run MODEL ROM ROM_BASE ENTRY RAM_BASE RAM_SIZE STEPS\n"
+                 "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
+                 "      [--lsb-first] [--invert]\n"
+                 "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        if (argc == 1 || std::string_view(argv[1]) == "--help") {
+            usage();
+            return 0;
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "models") {
+            for (const auto& m : models())
+                std::cout << m.id << '\t' << m.name << '\t' << m.soc_candidate
+                          << " (unverified SoC candidate)\t160x240\tpen\n";
+            return 0;
+        }
+        if (argc < 9 || std::string_view(argv[1]) != "run") {
+            usage();
+            return 2;
+        }
+        const auto& info = model_info(argv[2]);
+        Map map{number(argv[4]), number(argv[5]), number(argv[6]), number(argv[7]), {}};
+        const auto steps = number(argv[8]);
+        if (steps > 100'000'000)
+            throw Fault("step budget exceeds 100 million");
+        std::optional<u32> lcd;
+        std::filesystem::path pbm;
+        unsigned stride = lcd_stride;
+        bool lsb = false, invert = false;
+        for (int i = 9; i < argc; ++i) {
+            const std::string_view option(argv[i]);
+            if (option == "--lsb-first")
+                lsb = true;
+            else if (option == "--invert")
+                invert = true;
+            else if (option == "--sp" || option == "--lcd" || option == "--pbm" || option == "--stride") {
+                if (++i == argc)
+                    throw Fault("missing option value");
+                if (option == "--sp")
+                    map.stack = number(argv[i]);
+                else if (option == "--lcd")
+                    lcd = number(argv[i]);
+                else if (option == "--pbm")
+                    pbm = argv[i];
+                else
+                    stride = number(argv[i]);
+            } else
+                throw Fault("unknown option");
+        }
+        if (lcd.has_value() != !pbm.empty())
+            throw Fault("--lcd and --pbm must be supplied together");
+        const auto rom = load(argv[3]);
+        Probe probe(info.model, rom, map);
+        const auto result = probe.run(steps);
+        std::cout << "model=" << info.id << " stop=" << stop_name(result.stop)
+                  << " executed=" << result.executed << " instruction_pc=0x" << std::hex
+                  << result.instruction_pc << " pc=0x" << probe.cpu().pc;
+        if (result.bus)
+            std::cout << " access=" << access_name(result.bus->access) << " address=0x"
+                      << result.bus->address << " width=" << std::dec << result.bus->width;
+        if (!result.detail.empty())
+            std::cout << " reason=" << result.detail;
+        std::cout << '\n';
+        if (lcd)
+            save_pbm(pbm, probe.capture(*lcd, stride, lsb, invert));
+        return result.stop == Stop::bus || result.stop == Stop::cpu_fault ? 3 : 0;
+    } catch (const std::exception& error) {
+        std::cerr << "ClassPad probe: " << error.what() << '\n';
+        return 2;
+    }
+}

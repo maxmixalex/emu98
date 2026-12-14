@@ -1,0 +1,119 @@
+#include "emu98/classpad_bw.hpp"
+
+#include <iostream>
+#include <set>
+
+using namespace emu98;
+using namespace emu98::classpad_bw;
+namespace {
+void require(bool ok, const char* message) {
+    if (!ok)
+        throw Fault(message);
+}
+template<class F> void rejects(F operation, const char* message) {
+    try {
+        operation();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault(message);
+}
+void frame_test() {
+    Frame frame;
+    frame.set_pixel(0, 0, true);
+    frame.set_pixel(159, 239, true);
+    frame.set_pixel(8, 0, true);
+    require(frame.bytes.front() == 0x80 && frame.bytes[1] == 0x80 &&
+            frame.bytes.back() == 1 && !frame.pixel(1, 0), "canonical framebuffer order");
+    frame.set_pixel(0, 0, false);
+    require(!frame.pixel(0, 0), "clear pixel");
+    rejects([&]{ frame.set_pixel(160, 0, true); }, "out of range pixel accepted");
+    std::vector<u8> rows(24 * lcd_height);
+    rows[0] = 1;
+    rows[239 * 24 + 19] = 128;
+    auto decoded = Frame::from_rows(rows, 24, true);
+    require(decoded.pixel(0, 0) && decoded.pixel(159, 239) &&
+            !decoded.pixel(1, 0), "padded, reversed guest rows");
+    auto inverted = Frame::from_rows(rows, 24, true, true);
+    require(!inverted.pixel(0, 0) && inverted.pixel(1, 0), "inverted guest rows");
+    rejects([&]{ (void)Frame::from_rows(rows, 19); }, "short stride accepted");
+    rejects([&]{ (void)Frame::from_rows(std::span<const u8>(rows).first(30), 24); },
+            "truncated framebuffer accepted");
+}
+void pen_test() {
+    Digitizer pen, other;
+    // Synthetic host geometry including an extra icon strip below the LCD.
+    constexpr PanelRect panel{10, 20, 320, 540};
+    require(!pen.press(panel, 9, 20) && !pen.move(panel, 100, 100), "outside/hover press");
+    require(pen.press(panel, 10, 20) && pen.state().down &&
+            pen.state().x == 0 && pen.state().y == 0, "top left contact");
+    require(pen.sample(false, 10) == 0 && pen.sample(false, 10, true) == 1023, "ADC endpoints");
+    require(!pen.press(panel, 20, 30) && !pen.move(panel, 10, 20), "duplicate contact");
+    require(pen.move(panel, 329, 559) && pen.state().x == 65535 && pen.state().y == 65535,
+            "icon strip and far corner");
+    require(pen.sample(true, 12) == 4095 && !other.state().down, "ADC and instance isolation");
+    require(pen.release(panel, 10000, -10000) && !pen.state().down &&
+            pen.state().x == 65535 && pen.state().y == 0 && !pen.sample(true, 10),
+            "release outside panel");
+    require(pen.state().generation == 3 && !pen.release(panel, 10, 20), "ordered events");
+    require(pen.contact(32768, 32768, true) && pen.sample(false, 10) == 512,
+            "normalized headless input");
+    require(pen.release({0, 0, 0, 0}, 0, 0) && !pen.state().down &&
+            pen.state().x == 32768, "lost capture");
+    rejects([&]{ (void)pen.sample(false, 17); }, "invalid ADC width");
+    rejects([&]{ (void)pen.press({0, 0, 1, 1}, 0, 0); }, "invalid panel");
+}
+void probe_test() {
+    // MOV #0x7f,R0; MOV.L literal,R1; MOV.B R0,@R1; SLEEP.
+    // MOV.L at 2 uses aligned (PC+4) + 4 = 8.
+    constexpr std::array<u8, 12> code{0xe0, 0x7f, 0xd1, 0x01, 0x21, 0x00,
+                                      0x00, 0x1b, 0xa8, 0x00, 0x00, 0x00};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, 0xa8002000};
+    std::set<std::string_view> ids;
+    for (const auto& info : models()) {
+        ids.insert(info.id);
+        require(model_info(info.id).model == info.model, "model lookup");
+        Probe probe(info.model, code, map);
+        require(probe.cpu().r[15] == 0xa8002000, "explicit stack");
+        require(probe.run(2).stop == Stop::budget, "budget");
+        const auto end = probe.run(10);
+        require(end.stop == Stop::sleep && end.executed == 2 && probe.cpu().cycles == 4,
+                "shared CPU native instruction execution");
+        require(probe.capture(0x88000000).bytes.front() == 0x7f, "guest write and RAM alias");
+        require(probe.run(2).executed == 0, "sleep is not execution");
+        Probe isolated(info.model, code, map);
+        require(isolated.capture(0x08000000).bytes.front() == 0, "independent RAM");
+    }
+    require(ids.size() == 4, "four distinct ClassPad identities");
+    rejects([&]{ (void)model_info("classpad-400"); }, "unrelated model admitted");
+    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}}); },
+            "overlapping regions");
+    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000001, 0x08000000, 8192, {}}); },
+            "unaligned entry");
+    // MOV.L literal,R1; MOV.L @R1,R0; literal at 4 = 0xffe00000.
+    constexpr std::array<u8, 8> unknown{0xd1, 0x00, 0x60, 0x12, 0xff, 0xe0, 0x00, 0x00};
+    Probe stopped(Model::cp300, unknown, map);
+    const auto fault = stopped.run(9);
+    require(fault.stop == Stop::bus && fault.executed == 1 && fault.instruction_pc == 0xa0000002 &&
+            fault.bus && fault.bus->access == Access::read && fault.bus->address == 0xffe00000 &&
+            fault.bus->width == 4, "first unknown MMIO diagnostic");
+    require(stopped.run(9).executed == 0, "faulted instruction is never silently retried");
+    constexpr std::array<u8, 8> rom_write{0xd1, 0x00, 0x21, 0x00, 0xa0, 0x00, 0x00, 0x00};
+    Probe immutable(Model::cp330_plus, rom_write, map);
+    const auto denied = immutable.run(9);
+    require(denied.bus && denied.bus->access == Access::write &&
+            denied.bus->reason == "ROM is read-only", "guest ROM write must stop");
+}
+} // namespace
+int main() {
+    try {
+        frame_test();
+        pen_test();
+        probe_test();
+        std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

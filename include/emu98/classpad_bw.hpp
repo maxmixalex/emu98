@@ -1,0 +1,118 @@
+#pragma once
+#include "emu98/cpu.hpp"
+
+#include <array>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace emu98::classpad_bw {
+// Research identities, not admitted fx-series MachineProfiles.
+enum class Model { cp300, cp300_plus, cp330, cp330_plus };
+enum class CpuFamily { sh3_candidate, sh4a_candidate };
+struct ModelInfo {
+    Model model;
+    std::string_view id, name;
+    CpuFamily cpu;
+    std::string_view soc_candidate;
+};
+std::span<const ModelInfo> models() noexcept;
+const ModelInfo& model_info(Model model);
+const ModelInfo& model_info(std::string_view id);
+
+inline constexpr unsigned lcd_width = 160, lcd_height = 240;
+inline constexpr unsigned lcd_stride = lcd_width / 8;
+inline constexpr unsigned lcd_bytes = lcd_stride * lcd_height;
+
+// Canonical output, MSB-first, one = dark. Not an assumed LCD register layout.
+struct Frame {
+    std::array<u8, lcd_bytes> bytes{};
+    bool pixel(unsigned x, unsigned y) const;
+    void set_pixel(unsigned x, unsigned y, bool dark);
+    static Frame from_rows(std::span<const u8> data, unsigned stride,
+                           bool lsb_first = false, bool invert = false);
+};
+
+// Entire active digitizer, including the printed icon strip, not just LCD.
+// Physical geometry must be measured and provided by the frontend.
+struct PanelRect {
+    int x, y, width, height;
+};
+struct PenState {
+    u16 x = 0, y = 0; // inclusive 0..65535 full-panel coordinates
+    bool down = false;
+    u64 generation = 0;
+};
+class Digitizer {
+  public:
+    const PenState& state() const noexcept { return state_; }
+    bool press(PanelRect panel, int x, int y);
+    bool move(PanelRect panel, int x, int y);
+    bool release(PanelRect panel, int x, int y);
+    bool cancel() noexcept;
+    bool contact(u16 x, u16 y, bool down) noexcept;
+    // Generic ratiometric sample; no guessed ADC channels or wiring.
+    std::optional<u16> sample(bool y_axis, unsigned bits, bool reverse = false) const;
+  private:
+    PenState state_{};
+};
+
+struct Map {
+    // Explicit physical external memory mappings with P1/P2 aliases.
+    // No ClassPad address, size, entry point, or stack is guessed.
+    u32 rom_base, entry, ram_base, ram_size;
+    std::optional<u32> stack;
+};
+enum class Access { fetch, read, write };
+struct BusStop {
+    Access access;
+    u32 address;
+    unsigned width;
+    std::string reason;
+};
+enum class Stop { budget, sleep, bus, cpu_fault };
+struct RunResult {
+    Stop stop;
+    u64 executed;
+    u32 instruction_pc;
+    std::optional<BusStop> bus;
+    std::string detail;
+};
+
+// Strict bring-up port sharing Emu98's SuperH executor. No fabricated MMIO,
+// flash commands, IRQs, MMU, or OS-specific bypasses. A fault is terminal.
+class Probe {
+  public:
+    Probe(Model model, std::span<const u8> rom, Map map);
+    const ModelInfo& info() const { return model_info(model_); }
+    const CpuState& cpu() const noexcept { return cpu_; }
+    Digitizer& digitizer() noexcept { return pen_; }
+    const Digitizer& digitizer() const noexcept { return pen_; }
+    RunResult run(u64 budget);
+    void initialize_ram(u32 address, std::span<const u8> data);
+    Frame capture(u32 address, unsigned stride = lcd_stride,
+                  bool lsb_first = false, bool invert = false) const;
+
+    // Compile-time CPU port contract.
+    u16 fetch(u32 address);
+    u32 read(u32 address, unsigned width);
+    void write(u32 address, unsigned width, u32 value);
+    void load_tlb();
+    bool translation_enabled() const noexcept { return false; }
+    void record_mmu_fault(MmuFault fault);
+
+  private:
+    Model model_;
+    Map map_;
+    std::vector<u8> rom_, ram_;
+    CpuState cpu_{};
+    CpuPipeline pipeline_{};
+    Digitizer pen_{};
+    std::optional<RunResult> terminal_;
+    u32 access_read(Access access, u32 address, unsigned width);
+    std::span<u8> ram_at(u32 address, std::size_t size);
+    std::span<const u8> ram_at(u32 address, std::size_t size) const;
+};
+} // namespace emu98::classpad_bw

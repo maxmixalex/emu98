@@ -1,0 +1,229 @@
+#include "emu98/classpad_bw.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace emu98::classpad_bw {
+namespace {
+constexpr std::array catalog{
+    ModelInfo{Model::cp300, "classpad-300", "ClassPad 300", CpuFamily::sh3_candidate, "SH7291"},
+    ModelInfo{Model::cp300_plus, "classpad-300-plus", "ClassPad 300 Plus", CpuFamily::sh3_candidate, "SH7337"},
+    ModelInfo{Model::cp330, "classpad-330", "ClassPad 330", CpuFamily::sh3_candidate, "SH7337"},
+    ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus", CpuFamily::sh4a_candidate, "SH7305"},
+};
+constexpr u64 external_end = 0x20000000;
+constexpr std::size_t max_image = 64 * 1024 * 1024;
+u32 physical(u32 address) noexcept {
+    return address >= 0x80000000 && address < 0xc0000000 ? address & 0x1fffffff : address;
+}
+bool covers(u32 base, std::size_t size, u32 address, std::size_t count) noexcept {
+    return address >= base && u64(address) - base <= size &&
+           count <= size - (u64(address) - base);
+}
+void validate_map(std::size_t rom_size, const Map& m) {
+    if (!rom_size || rom_size > max_image || !m.ram_size || m.ram_size > max_image ||
+        u64(m.rom_base) + rom_size > external_end || u64(m.ram_base) + m.ram_size > external_end)
+        throw Fault("invalid external ROM/RAM mapping");
+    if (u64(m.rom_base) < u64(m.ram_base) + m.ram_size &&
+        u64(m.ram_base) < u64(m.rom_base) + rom_size)
+        throw Fault("ROM and RAM mappings overlap");
+    if ((m.entry & 1) || !covers(m.rom_base, rom_size, physical(m.entry), 2))
+        throw Fault("entry is not an aligned ROM address");
+    if (m.stack && ((*m.stack & 3) || !covers(m.ram_base, m.ram_size, physical(*m.stack), 0)))
+        throw Fault("stack is outside mapped RAM or unaligned");
+}
+struct StopAccess : Fault {
+    BusStop stop;
+    explicit StopAccess(BusStop s) : Fault(s.reason), stop(std::move(s)) {}
+};
+[[noreturn]] void stop_access(Access access, u32 address, unsigned width, std::string reason) {
+    throw StopAccess({access, address, width, std::move(reason)});
+}
+void check_access(Access access, u32 address, unsigned width) {
+    if ((width != 1 && width != 2 && width != 4) || address % width)
+        stop_access(access, address, width, "invalid width or unaligned access");
+}
+void check_pixel(unsigned x, unsigned y) {
+    if (x >= lcd_width || y >= lcd_height)
+        throw Fault("ClassPad pixel outside LCD");
+}
+void validate_rect(PanelRect p) {
+    if (p.width < 2 || p.height < 2)
+        throw Fault("digitizer rectangle must be at least 2x2");
+}
+bool inside(PanelRect p, int x, int y) noexcept {
+    return std::int64_t(x) >= p.x && std::int64_t(x) - p.x < p.width &&
+           std::int64_t(y) >= p.y && std::int64_t(y) - p.y < p.height;
+}
+u16 normalize(int v, int origin, int size) noexcept {
+    const auto extent = std::int64_t(size) - 1;
+    const auto delta = std::clamp(std::int64_t(v) - origin, std::int64_t(0), extent);
+    return u16((delta * 65535 + extent / 2) / extent);
+}
+} // namespace
+
+std::span<const ModelInfo> models() noexcept { return catalog; }
+const ModelInfo& model_info(Model model) {
+    for (const auto& item : catalog)
+        if (item.model == model)
+            return item;
+    throw Fault("unknown ClassPad model");
+}
+const ModelInfo& model_info(std::string_view id) {
+    for (const auto& item : catalog)
+        if (item.id == id)
+            return item;
+    throw Fault("unknown ClassPad model ID");
+}
+bool Frame::pixel(unsigned x, unsigned y) const {
+    check_pixel(x, y);
+    return (bytes[y * lcd_stride + x / 8] & (0x80 >> (x % 8))) != 0;
+}
+void Frame::set_pixel(unsigned x, unsigned y, bool dark) {
+    check_pixel(x, y);
+    auto& b = bytes[y * lcd_stride + x / 8];
+    const auto mask = u8(0x80 >> (x % 8));
+    b = dark ? u8(b | mask) : u8(b & ~mask);
+}
+Frame Frame::from_rows(std::span<const u8> data, unsigned stride, bool lsb_first, bool invert) {
+    if (stride < lcd_stride || u64(stride) * (lcd_height - 1) + lcd_stride > data.size())
+        throw Fault("incomplete or invalid ClassPad framebuffer");
+    Frame frame;
+    for (unsigned y = 0; y < lcd_height; ++y)
+        for (unsigned x = 0; x < lcd_width; ++x) {
+            const unsigned bit = lsb_first ? x % 8 : 7 - x % 8;
+            const bool dark = (data[std::size_t(y) * stride + x / 8] & (1u << bit)) != 0;
+            frame.set_pixel(x, y, dark != invert);
+        }
+    return frame;
+}
+bool Digitizer::contact(u16 x, u16 y, bool down) noexcept {
+    if (!down && !state_.down)
+        return false;
+    if (state_.x == x && state_.y == y && state_.down == down)
+        return false;
+    state_.x = x;
+    state_.y = y;
+    state_.down = down;
+    ++state_.generation;
+    return true;
+}
+bool Digitizer::press(PanelRect panel, int x, int y) {
+    validate_rect(panel);
+    if (state_.down || !inside(panel, x, y))
+        return false;
+    return contact(normalize(x, panel.x, panel.width), normalize(y, panel.y, panel.height), true);
+}
+bool Digitizer::move(PanelRect panel, int x, int y) {
+    if (!state_.down)
+        return false;
+    validate_rect(panel);
+    return contact(normalize(x, panel.x, panel.width), normalize(y, panel.y, panel.height), true);
+}
+bool Digitizer::release(PanelRect panel, int x, int y) {
+    if (!state_.down)
+        return false;
+    if (panel.width < 2 || panel.height < 2)
+        return cancel();
+    return contact(normalize(x, panel.x, panel.width), normalize(y, panel.y, panel.height), false);
+}
+bool Digitizer::cancel() noexcept {
+    return contact(state_.x, state_.y, false);
+}
+std::optional<u16> Digitizer::sample(bool y_axis, unsigned bits, bool reverse) const {
+    if (bits < 1 || bits > 16)
+        throw Fault("ADC resolution outside 1..16 bits");
+    if (!state_.down)
+        return std::nullopt;
+    const u32 value = y_axis ? state_.y : state_.x;
+    return u16(((reverse ? 65535u - value : value) * u64((1u << bits) - 1) + 32767) / 65535);
+}
+
+Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map_(map) {
+    (void)model_info(model_);
+    validate_map(rom.size(), map_);
+    rom_.assign(rom.begin(), rom.end());
+    ram_.resize(map_.ram_size);
+    cpu_.pc = map_.entry;
+    if (map_.stack)
+        cpu_.r[15] = *map_.stack;
+}
+std::span<u8> Probe::ram_at(u32 address, std::size_t size) {
+    const u32 p = physical(address);
+    if (!covers(map_.ram_base, ram_.size(), p, size))
+        throw Fault("requested span is outside mapped RAM");
+    return std::span<u8>(ram_).subspan(p - map_.ram_base, size);
+}
+std::span<const u8> Probe::ram_at(u32 address, std::size_t size) const {
+    const u32 p = physical(address);
+    if (!covers(map_.ram_base, ram_.size(), p, size))
+        throw Fault("requested span is outside mapped RAM");
+    return std::span<const u8>(ram_).subspan(p - map_.ram_base, size);
+}
+void Probe::initialize_ram(u32 address, std::span<const u8> data) {
+    if (cpu_.cycles || terminal_)
+        throw Fault("RAM initialization only permitted before execution");
+    const auto dest = ram_at(address, data.size());
+    std::copy(data.begin(), data.end(), dest.begin());
+}
+Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) const {
+    const u64 size = u64(stride) * (lcd_height - 1) + lcd_stride;
+    if (stride < lcd_stride || size > ram_.size())
+        throw Fault("invalid ClassPad framebuffer stride");
+    return Frame::from_rows(ram_at(address, std::size_t(size)), stride, lsb_first, invert);
+}
+u32 Probe::access_read(Access access, u32 address, unsigned width) {
+    check_access(access, address, width);
+    const auto p = physical(address);
+    std::span<const u8> bytes;
+    if (covers(map_.rom_base, rom_.size(), p, width))
+        bytes = std::span<const u8>(rom_).subspan(p - map_.rom_base, width);
+    else if (covers(map_.ram_base, ram_.size(), p, width))
+        bytes = std::span<const u8>(ram_).subspan(p - map_.ram_base, width);
+    else
+        stop_access(access, address, width, "unmapped address");
+    u32 value = 0;
+    for (const auto byte : bytes)
+        value = (value << 8) | byte;
+    return value;
+}
+u16 Probe::fetch(u32 address) { return u16(access_read(Access::fetch, address, 2)); }
+u32 Probe::read(u32 address, unsigned width) { return access_read(Access::read, address, width); }
+void Probe::write(u32 address, unsigned width, u32 value) {
+    check_access(Access::write, address, width);
+    const auto p = physical(address);
+    if (!covers(map_.ram_base, ram_.size(), p, width))
+        stop_access(Access::write, address, width,
+                    covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only" : "unmapped address");
+    auto bytes = ram_at(address, width);
+    for (unsigned i = 0; i < width; ++i)
+        bytes[i] = u8(value >> ((width - i - 1) * 8));
+}
+void Probe::load_tlb() { throw Fault("ClassPad MMU is not modeled"); }
+void Probe::record_mmu_fault(MmuFault) { throw Fault("ClassPad MMU is not modeled"); }
+
+RunResult Probe::run(u64 budget) {
+    if (terminal_) {
+        auto result = *terminal_;
+        result.executed = 0;
+        return result;
+    }
+    const auto start = cpu_.cycles;
+    Sh4Executor<Probe> executor(cpu_, pipeline_, *this);
+    u32 pc = cpu_.pc;
+    try {
+        while (cpu_.cycles - start < budget && !cpu_.sleeping) {
+            pc = cpu_.pc;
+            executor.execute_next();
+        }
+    } catch (const StopAccess& failure) {
+        terminal_ = RunResult{Stop::bus, cpu_.cycles - start, pc, failure.stop, failure.stop.reason};
+        return *terminal_;
+    } catch (const Fault& failure) {
+        terminal_ = RunResult{Stop::cpu_fault, cpu_.cycles - start, pc, std::nullopt, failure.what()};
+        return *terminal_;
+    }
+    return {cpu_.sleeping ? Stop::sleep : Stop::budget, cpu_.cycles - start,
+            cpu_.sleeping ? pc : cpu_.pc, std::nullopt, {}};
+}
+} // namespace emu98::classpad_bw
