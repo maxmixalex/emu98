@@ -3,6 +3,7 @@
 
 #include <array>
 #include <optional>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -64,6 +65,8 @@ struct Map {
     // No ClassPad address, size, entry point, or stack is guessed.
     u32 rom_base, entry, ram_base, ram_size;
     std::optional<u32> stack;
+    // Explicit research mode for the observed SH7305 reset path.
+    bool sh7305_reset = false;
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -110,6 +113,11 @@ class Probe {
     CpuState cpu_{};
     CpuPipeline pipeline_{};
     Digitizer pen_{};
+    std::array<u8, 0x4000> rs_ram_{};
+    std::map<u32, u32> boot_registers_;
+    bool boot_register(u32 address, unsigned width) const noexcept;
+    std::span<u8> mapped_ram(u32 address, unsigned width);
+    std::span<const u8> mapped_ram(u32 address, unsigned width) const;
     std::optional<RunResult> terminal_;
     u32 access_read(Access access, u32 address, unsigned width);
     std::span<u8> ram_at(u32 address, std::size_t size);

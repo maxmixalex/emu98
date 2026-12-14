@@ -141,6 +141,8 @@ std::optional<u16> Digitizer::sample(bool y_axis, unsigned bits, bool reverse) c
 
 Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map_(map) {
     (void)model_info(model_);
+    if (map_.sh7305_reset && model_ != Model::cp330_plus)
+        throw Fault("SH7305 reset hardware is only available for ClassPad 330 Plus");
     validate_map(rom.size(), map_);
     rom_.assign(rom.begin(), rom.end());
     ram_.resize(map_.ram_size);
@@ -172,15 +174,56 @@ Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) 
         throw Fault("invalid ClassPad framebuffer stride");
     return Frame::from_rows(ram_at(address, std::size_t(size)), stride, lsb_first, invert);
 }
+// The BSC/CPG configuration subset is deliberately limited to known
+// register addresses and widths. Bus wait cycles and module clocks are not
+// simulated; reads of unknown reset values still stop rather than inventing 0.
+bool Probe::boot_register(u32 address, unsigned width) const noexcept {
+    if (!map_.sh7305_reset || width != 4)
+        return false;
+    // CMNCR, CS0..6B BCR/WCR, SDCR and SDRAM refresh control.
+    if (address >= 0xfec10000 && address <= 0xfec10050 && !(address & 3))
+        return true;
+    switch (address) {
+    case 0xa4150020: // STBCR, observed longword access by the reset code.
+    case 0xa4150030: // MSTPCR0
+    case 0xa4150034: // MSTPCR1
+    case 0xa4150038: // MSTPCR2
+    case 0xff00001c: // CCR
+        return true;
+    default:
+        return false;
+    }
+}
+std::span<u8> Probe::mapped_ram(u32 address, unsigned width) {
+    const auto p = physical(address);
+    if (covers(map_.ram_base, ram_.size(), p, width))
+        return ram_at(address, width);
+    if (map_.sh7305_reset && covers(0xfd800000, rs_ram_.size(), address, width))
+        return std::span<u8>(rs_ram_).subspan(address - 0xfd800000, width);
+    return {};
+}
+std::span<const u8> Probe::mapped_ram(u32 address, unsigned width) const {
+    const auto p = physical(address);
+    if (covers(map_.ram_base, ram_.size(), p, width))
+        return ram_at(address, width);
+    if (map_.sh7305_reset && covers(0xfd800000, rs_ram_.size(), address, width))
+        return std::span<const u8>(rs_ram_).subspan(address - 0xfd800000, width);
+    return {};
+}
 u32 Probe::access_read(Access access, u32 address, unsigned width) {
     check_access(access, address, width);
     const auto p = physical(address);
     std::span<const u8> bytes;
     if (covers(map_.rom_base, rom_.size(), p, width))
         bytes = std::span<const u8>(rom_).subspan(p - map_.rom_base, width);
-    else if (covers(map_.ram_base, ram_.size(), p, width))
-        bytes = std::span<const u8>(ram_).subspan(p - map_.ram_base, width);
-    else
+    else if (const auto ram = mapped_ram(address, width); !ram.empty())
+        bytes = ram;
+    else if (access == Access::read && boot_register(address, width)) {
+        const auto it = boot_registers_.find(address);
+        if (it == boot_registers_.end())
+            stop_access(access, address, width, "unverified register reset value");
+        return it->second;
+    } else
         stop_access(access, address, width, "unmapped address");
     u32 value = 0;
     for (const auto byte : bytes)
@@ -192,10 +235,18 @@ u32 Probe::read(u32 address, unsigned width) { return access_read(Access::read, 
 void Probe::write(u32 address, unsigned width, u32 value) {
     check_access(Access::write, address, width);
     const auto p = physical(address);
-    if (!covers(map_.ram_base, ram_.size(), p, width))
+    auto bytes = mapped_ram(address, width);
+    if (bytes.empty()) {
+        if (boot_register(address, width)) {
+            // ICI/OCI are invalidate commands rather than persistent bits.
+            if (address == 0xff00001c)
+                value &= ~0x808u;
+            boot_registers_[address] = value;
+            return;
+        }
         stop_access(Access::write, address, width,
                     covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only" : "unmapped address");
-    auto bytes = ram_at(address, width);
+    }
     for (unsigned i = 0; i < width; ++i)
         bytes[i] = u8(value >> ((width - i - 1) * 8));
 }

@@ -104,12 +104,36 @@ void probe_test() {
     require(denied.bus && denied.bus->access == Access::write &&
             denied.bus->reason == "ROM is read-only", "guest ROM write must stop");
 }
+void reset_hardware_test() {
+    constexpr std::array<u8, 12> code{0xe0, 0x42, 0xd1, 0x01, 0x21, 0x02,
+                                      0x00, 0x1b, 0xfe, 0xc1, 0x00, 0x00};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true};
+    Probe probe(Model::cp330_plus, code, map);
+    require(probe.run(10).stop == Stop::sleep, "BSC configuration write from guest");
+    require(probe.read(0xfec10000, 4) == 0x42, "BSC readback");
+    probe.write(0xff00001c, 4, 0x80b);
+    require(probe.read(0xff00001c, 4) == 3, "CCR invalidation bits self-clear");
+    probe.write(0xfd800ffc, 4, 0x11223344);
+    require(probe.read(0xfd800ffd, 1) == 0x22 && probe.read(0xfd800ffe, 2) == 0x3344,
+            "RS RAM big-endian access");
+    Probe second(Model::cp330_plus, code, map);
+    require(second.read(0xfd800ffc, 4) == 0, "RS RAM isolated per instance");
+    rejects([&]{ (void)second.read(0xfec10000, 4); }, "unknown register reset read");
+    rejects([&]{ second.write(0xfec10054, 4, 0); }, "unknown BSC register write");
+    rejects([&]{ second.write(0xfec10000, 2, 0); }, "wrong BSC access width");
+    rejects([&]{ Probe wrong(Model::cp330, code, map); }, "wrong SoC configuration");
+    auto array_map = map;
+    array_map.sh7305_reset = false;
+    Probe strict(Model::cp330_plus, code, array_map);
+    require(strict.run(10).stop == Stop::bus, "strict array-only probe remains available");
+}
 } // namespace
 int main() {
     try {
         frame_test();
         pen_test();
         probe_test();
+        reset_hardware_test();
         std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {

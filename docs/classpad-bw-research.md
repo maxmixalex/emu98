@@ -2,8 +2,9 @@
 
 This branch starts hardware research for ClassPad 300, 300 Plus, 330, and
 330 Plus. None is admitted as a normal Emu98 calculator session yet.
-The ClassPad OS is not CASIOWIN; the fx-series signature checks, memory map,
-keypad, LCD controller and peripheral defaults are not evidence for ClassPad.
+The older ClassPad updater uses PVOS containers; the 330 Plus updater has
+CASIOABS/CASIOWIN markers. Neither establishes fx-series memory maps,
+keypads, LCD controller behavior, or peripheral defaults.
 
 | Target ID | Product | CPU/SoC candidate (not board-verified) |
 |---|---|---|
@@ -93,3 +94,36 @@ The three update archives above were downloaded to a private research
 workspace (12,071,289; 14,549,889; 16,531,636 bytes respectively). No binary
 has been committed. Their complete boot coverage and memory maps remain
 unverified.
+
+
+## Updater and reset-path observations (2026-12-14 UTC)
+
+- 3.06.4000 (300/330): InstallShield -> MSI -> SZDD stream (4,598,352
+  bytes). Standard SZDD decoding consumes the entire stream and produces
+  8,585,296 bytes (0x830050), SHA-256
+  225bcef8cddafc216dc78b813d9bcb8f8ee0a79ac76380cac7fa29a787b87ac1.
+  CASIOPVOS200U headers at 0 and 0x800, another PVOS header at 0x4000,
+  CP430/CP431 and SH7291 Processor strings, code near 0x4800/0x5000,
+  CASIO CLASS PAD OS DATA at 0x830000. This is an update container, not a
+  reset-vector flash dump. Entry and relocation remain unverified.
+- 3.10.7000 (330 Plus): ZIP contains OSupdateDLL.dll. Its RCDATA 3069 and
+  3070 (language 1033) contain raw DEFLATE plus CRC32/ISIZE trailers.
+  Both decode but fail integrity checks: 3069 length 0x106fa vs 0x106fb,
+  CRC df88ac03 vs 6ed8a47e; 3070 length 0xd60003 vs 0xd60000, CRC
+  bcc17213 vs cf2116b3. The latter starts with SuperH instructions, has
+  CASIOABS at 0x338 and GY437 / RENESAS SH730501 descriptors. Do not
+  distribute or admit the suspect decoded bytes as a valid ROM.
+- Diagnostic only: executing the 3070 decoded candidate with entry
+  0xa0000000, ROM base 0, provisional external RAM at 0x08000000,
+  size 0x80000, reaches the first BSC write (0xfec10000, PC 0xa0000016)
+  after 11 model cycles in array-only mode. Explicit --sh7305-reset
+  allows the limited BSC/CPG/CCR configuration subset and 16 KiB RS RAM;
+  execution reaches MMUCR (0xff000010, instruction PC 0xa0000030,
+  current PC 0xa0000034) after 24 cycles. Register reset reads not
+  established by writes remain strict faults. No bus timing, real clock
+  gating, interrupts, MMU or touch-controller behavior claimed yet.
+- GCC 14.2 native C++20 warning-as-error regression passes, including
+  guest BSC write/readback, CCR invalidate bits, RS RAM byte ordering
+  and instance isolation, unsupported widths and addresses, and
+  default strict mode. GCC 15.2 Bridge build reproduced the above
+  diagnostic on the locally held candidate. Neither is a full OS boot.

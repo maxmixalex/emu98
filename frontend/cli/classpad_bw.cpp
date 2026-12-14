@@ -62,7 +62,7 @@ void usage() {
                  "  emu98-cp-bw-probe models\n"
                  "  emu98-cp-bw-probe run MODEL ROM ROM_BASE ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
-                 "      [--lsb-first] [--invert]\n"
+                 "      [--lsb-first] [--invert] [--sh7305-reset]\n"
                  "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
 }
 } // namespace
@@ -93,7 +93,9 @@ int main(int argc, char** argv) {
         bool lsb = false, invert = false;
         for (int i = 9; i < argc; ++i) {
             const std::string_view option(argv[i]);
-            if (option == "--lsb-first")
+            if (option == "--sh7305-reset")
+                map.sh7305_reset = true;
+            else if (option == "--lsb-first")
                 lsb = true;
             else if (option == "--invert")
                 invert = true;
