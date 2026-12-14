@@ -409,7 +409,10 @@ StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
                              const std::string& directory) -> void {
         for (const auto& entry : entries) {
             const auto name = fat_storage_name(entry.name);
-            const auto path = directory.empty() ? name : directory + "/" + name;
+            auto path = directory;
+            if (!path.empty())
+                path += '/';
+            path += name;
             if (!fat_storage_path(path))
                 throw Fault("Invalid FAT catalog path");
             if (entry.directory) {
