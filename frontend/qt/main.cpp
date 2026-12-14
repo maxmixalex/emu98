@@ -652,6 +652,15 @@ void auto_skin_test() {
                     QStringLiteral("builtin:variant/graph25e-ii") &&
                 match({}).evidence == SkinMatchEvidence::fallback,
             "GIII cosmetic hints are distinct from GII prefixes");
+    identity.observed_board_code = "835A";
+    require(match(QStringLiteral("fx-9860GIII.bin")).path ==
+                QStringLiteral("builtin:variant/graph35e-ii"),
+            "GIII board descriptor overrides contradictory filename");
+    identity.observed_board_code = "838A";
+    require(match({}).path == QStringLiteral("builtin:variant/9750-giii") &&
+                match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                    QStringLiteral("builtin:variant/9750-giii-pink"),
+            "GIII board descriptor and matching cosmetic hint");
     identity = {};
     identity.profile_id = gii_sh4a.id;
     require(match(QStringLiteral("fx-9750GIII.bin")).evidence != SkinMatchEvidence::filename,

@@ -12,6 +12,10 @@
 
 namespace emu98 {
 namespace {
+void require_legacy_storage(const Machine& machine) {
+    if (machine.profile.id == giii_sh4a_research.id)
+        throw Fault("This operation is not qualified for the GIII research runtime");
+}
 void prepare_usb(Machine& machine) {
     // The native OS initializes its USB controller during boot. The controller
     // is present from reset, but no cable is attached until a transfer.
@@ -120,6 +124,7 @@ void Session::mark_flash_saved() {
 }
 
 void Session::configure_sd(std::span<const u8> image, bool writable) {
+    require_legacy_storage(machine());
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
@@ -128,6 +133,7 @@ void Session::configure_sd(std::span<const u8> image, bool writable) {
 }
 
 void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
+    require_legacy_storage(machine());
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
@@ -135,6 +141,7 @@ void Session::configure_sparse_sd(SparseSdImage image, bool writable) {
     ++media_generation_;
 }
 void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
+    require_legacy_storage(machine());
     if (machine().serial_attached() || (machine().usb() && machine().usb()->attached()) ||
         (machine().sd() && machine().sd()->busy()))
         throw Fault("Disconnect devices and finish SD transfers before changing the card");
@@ -144,6 +151,7 @@ void Session::configure_file_sd(std::shared_ptr<FileSdImage> image) {
 void Session::edit_sd(std::span<const SdEditRequest> requests,
                       const std::function<bool()>& cancelled,
                       const std::function<void(std::size_t)>& staged) {
+    require_legacy_storage(machine());
     const auto& current = machine();
     if (!current.sd() || !current.sd()->present() || !current.sd()->writable() ||
         current.sd()->busy() || current.serial_attached() ||
@@ -200,6 +208,7 @@ RomIdentity Session::baseline_identity() const {
 }
 
 std::unique_ptr<Machine> Session::storage_write_fork() const {
+    require_legacy_storage(machine());
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
     // attached transports before creating the transaction fork.
@@ -620,6 +629,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
+    require_legacy_storage(machine());
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine());
         const auto booted = sha256(reader->flash_image());
@@ -700,6 +710,7 @@ std::vector<StorageFile> export_native(Host& host, std::span<const std::string> 
 std::vector<StorageFile>
 Session::export_storage_batch(std::span<const std::string> guest_paths,
                               const std::function<bool()>& cancelled) const {
+    require_legacy_storage(machine());
     if (guest_paths.empty() || guest_paths.size() > export_file_limit)
         throw Fault("Storage export requires 1..64 files");
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
@@ -726,6 +737,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
 
 void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                                  const std::function<bool()>& cancelled) {
+    require_legacy_storage(machine());
     if (requests.empty() || requests.size() > export_file_limit)
         throw Fault("Storage copy requires 1..64 files");
     const auto check_cancelled = [&] {

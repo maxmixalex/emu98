@@ -245,7 +245,8 @@ MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
 
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, giii_sh4a_research.flash_bytes);
-    return Machine::open_image(image);
+    return matches_profile(image, giii_sh4a_research) ? Machine::open_giii_research(image)
+                                                     : Machine::open_image(image);
 }
 
 class Screen final : public QWidget {
@@ -1572,7 +1573,9 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
-    const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    const bool giii = loaded && observed.profile.id == giii_sh4a_research.id;
+    const bool card_available =
+        loaded && !giii && !linked && !import_future_ && !storage_dialog_active_;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
     for (auto* action :
@@ -1584,15 +1587,18 @@ void CalculatorWindow::update_actions() {
          {state_save_action_, state_load_action_, state_fork_action_, import_action_})
         action->setEnabled(loaded && !linked);
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
-    for (auto* action : {reset_action_, step_action_, storage_action_})
+    for (auto* action : {reset_action_, step_action_})
         action->setEnabled(loaded && !linked);
-    serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
-                                       !storage_dialog_active_);
+    storage_action_->setEnabled(card_available);
+    import_action_->setEnabled(card_available);
+    serial_connect_action_->setEnabled(card_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
-    storage_panel_->set_import_allowed(!linked);
-    storage_panel_->set_optimization_allowed(true);
-    storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
+    storage_panel_->set_import_allowed(!linked && !giii);
+    storage_panel_->set_optimization_allowed(!giii);
+    storage_panel_->set_available(!giii && !linked && !import_future_ && !storage_dialog_active_);
+    if (giii)
+        storage_dock_->hide();
     update_serial_status();
     refresh_backlight();
     update_skin_checks();
@@ -1615,8 +1621,10 @@ void CalculatorWindow::update_actions() {
         setWindowTitle(title);
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
-    profile_status_->setText(loaded ? (sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
-                                    : QString{});
+    profile_status_->setText(
+        loaded ? (giii ? QStringLiteral("GIII (SH4A)") : sh3 ? QStringLiteral("SH3")
+                                                           : QStringLiteral("GII (SH4A)"))
+               : QString{});
     profile_status_->setToolTip(
         loaded ? ui("Machine profile (candidate, not a verified retail model)") : QString{});
     rom_status_->setText(loaded ? QFileInfo(source_).fileName() : QString{});
@@ -1627,7 +1635,7 @@ void CalculatorWindow::update_actions() {
                       : ui("Unknown OS"))
                : QString{});
 
-    storage_panel_->set_loaded(loaded);
+    storage_panel_->set_loaded(loaded && !giii);
     split_action_->setEnabled(loaded);
     auto_skin_action_->setEnabled(loaded && !import_future_ && !storage_dialog_active_);
     sync_calculator_docks();
@@ -1689,6 +1697,9 @@ void CalculatorWindow::choose_serial_peer() {
 }
 
 void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
+    if (observation().profile.id == giii_sh4a_research.id ||
+        peer.observation().profile.id == giii_sh4a_research.id)
+        throw Fault("Serial transfer is not qualified for the GIII research runtime");
     if (&peer == this || serial_connected() || peer.serial_connected() || import_future_ ||
         peer.import_future_ || storage_dialog_active_ || peer.storage_dialog_active_ ||
         !observation().loaded || !peer.observation().loaded)
@@ -1723,6 +1734,8 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
 }
 
 void CalculatorWindow::connect_host_serial(const QString& path) {
+    if (observation().profile.id == giii_sh4a_research.id)
+        throw Fault("Serial transfer is not qualified for the GIII research runtime");
     if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
         throw Fault("An idle unlinked calculator is required");
     const bool running = observation().running;
@@ -2841,8 +2854,9 @@ void CalculatorWindow::rom_wizard() {
 }
 
 void CalculatorWindow::rom_information() {
-    if (observation().loaded)
-        show_rom_information(this, rom_identity_, source_);
+    const auto observed = observation();
+    if (observed.loaded)
+        show_rom_information(this, rom_identity_, source_, &observed.profile);
 }
 
 void CalculatorWindow::choose_open() {
@@ -3023,6 +3037,8 @@ bool CalculatorWindow::confirm_sd_discard() {
     return answer == QMessageBox::Discard;
 }
 void CalculatorWindow::change_sd(int mode) {
+    if (observation().profile.id == giii_sh4a_research.id)
+        return;
     if (!observation().loaded || serial_connected() || import_future_ || storage_dialog_active_)
         return;
     const bool running = observation().running;
@@ -3266,7 +3282,7 @@ void CalculatorWindow::fork_window() {
 }
 
 bool CalculatorWindow::storage_drop_at(const QPoint& global) const {
-    return storage_dock_ && storage_dock_->isVisible() &&
+    return observation().profile.id != giii_sh4a_research.id && storage_dock_ && storage_dock_->isVisible() &&
            storage_dock_->rect().contains(storage_dock_->mapFromGlobal(global));
 }
 
@@ -3288,6 +3304,7 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
     const auto kind = classify_drop(*event.mimeData(), observation().loaded, paths);
     if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
         kind == DropKind::invalid ||
+        (kind == DropKind::storage && observation().profile.id == giii_sh4a_research.id) ||
         (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
         if (!commit)
             static_cast<QDragMoveEvent&>(event).ignore(
@@ -3415,6 +3432,8 @@ void CalculatorWindow::stop_gif() {
 }
 
 void CalculatorWindow::browse_storage() {
+    if (observation().profile.id == giii_sh4a_research.id)
+        return;
     if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
         return;
     storage_dock_->show();
@@ -3437,6 +3456,8 @@ void CalculatorWindow::storage_busy(bool busy, const QString& message) {
 }
 
 void CalculatorWindow::import_files(std::string directory) {
+    if (observation().profile.id == giii_sh4a_research.id)
+        return;
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3449,6 +3470,8 @@ void CalculatorWindow::import_files(std::string directory) {
 }
 
 void CalculatorWindow::import_paths(const QStringList& paths, std::string directory) {
+    if (observation().profile.id == giii_sh4a_research.id)
+        return;
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3659,8 +3682,13 @@ void CalculatorWindow::new_window(bool duplicate) {
         std::unique_ptr<Machine> image;
         if (duplicate)
             image = runtime_.call([](Session& session) {
-                return Machine::open_image(session.machine().flash_image(), false, std::nullopt,
-                                           session.machine().profile.id);
+                const auto& m = session.machine();
+                if (m.profile.id == giii_sh4a_research.id) {
+                    if (const auto nor = m.nor_status(); nor && nor->busy)
+                        throw Fault("Cannot duplicate flash during a pending NOR operation");
+                    return Machine::open_giii_research(m.flash_image());
+                }
+                return Machine::open_image(m.flash_image(), false, std::nullopt, m.profile.id);
             });
         auto* window =
             new CalculatorWindow(std::move(image), duplicate ? source_ + ui(" (copy)") : QString{});

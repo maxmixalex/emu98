@@ -740,7 +740,7 @@ void StoragePanel::refresh_media() {
         if (item->data(0, path_role).toString() == QStringLiteral("@sd"))
             sd_item_ = item;
     }
-    if (!state.loaded) {
+    if (!state.loaded || state.profile.id == giii_sh4a_research.id) {
         sd_entries_.clear();
         sd_error_.clear();
         delete sd_item_;
@@ -906,7 +906,8 @@ void StoragePanel::request_refresh() {
 }
 
 void StoragePanel::reload() {
-    if (busy() || !loaded_ || !available_)
+    if (runtime_.observation().profile.id == giii_sh4a_research.id || busy() || !loaded_ ||
+        !available_)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;

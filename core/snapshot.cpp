@@ -773,7 +773,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
     if (giii_extension)
-        m->ml_lcd_ = std::move(display);
+        m->ml_lcd_ = display;
     if (buffer_extension) {
         require(m->timed_nor_.has_value(), "NOR buffer snapshot requires timed NOR");
         auto& n = *m->timed_nor_;

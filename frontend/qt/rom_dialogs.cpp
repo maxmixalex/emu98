@@ -329,8 +329,11 @@ std::optional<RomSelection> open_rom_file(QWidget* parent) {
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
     try {
-        auto capture =
-            decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));
+        const auto bytes = load_bytes(path, giii_sh4a_research.flash_bytes);
+        if (matches_profile(bytes, giii_sh4a_research))
+            return RomSelection{QFileInfo(path).absoluteFilePath(),
+                                Machine::open_giii_research(bytes)};
+        auto capture = decode_rom_capture(bytes);
         auto machine = Machine::open_image(capture.image);
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {
@@ -412,14 +415,16 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
     return std::nullopt;
 }
 
-void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path) {
+void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path,
+                          const MachineProfile* running_profile) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("rom-information-dialog"));
     dialog.setWindowTitle(ui("ROM information…"));
     auto* layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(8);
-    const auto& profile = find_profile(identity.profile_id);
+    const auto& profile = running_profile ? *running_profile : find_profile(identity.profile_id);
+    const bool giii = profile.id == giii_sh4a_research.id;
     auto* hardware = new QGroupBox(ui("Hardware"), &dialog);
     auto* firmware = new QGroupBox(ui("Firmware"), &dialog);
     auto* form = new QFormLayout(hardware);
@@ -435,12 +440,14 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         form->addRow(field_title, value);
     };
     field(ui("Machine profile"),
-          profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
-                                                       : QStringLiteral("GII (SH4A)"),
+          giii ? QStringLiteral("GIII (SH4A)")
+               : profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
+                                                              : QStringLiteral("GII (SH4A)"),
           "rom-profile");
-    field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
-    const auto id =
-        identity.os_hardware_id.empty() ? identity.boot_hardware_id : identity.os_hardware_id;
+    field(ui("Processor"), from_view(profile.soc), "rom-processor");
+    const auto id = giii ? identity.observed_board_code
+                         : identity.os_hardware_id.empty() ? identity.boot_hardware_id
+                                                           : identity.os_hardware_id;
     field(ui("Hardware identifier"), id.empty() ? ui("Unknown") : QString::fromStdString(id),
           "rom-hardware-id");
     const auto acquired = acquired_rom_family(identity.sha256);

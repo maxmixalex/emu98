@@ -429,6 +429,15 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                          std::string_view acquired_family) {
     if (identity.profile_id == giii_sh4a_research.id) {
         const auto named = giii_filename_skin(source);
+        if (identity.observed_board_code == "835A")
+            return {variant_path("graph35e-ii"), SkinMatchEvidence::device_family};
+        if (identity.observed_board_code == "838A") {
+            if (named == variant_path("9750-giii-white") || named == variant_path("9750-giii-pink"))
+                return {named, SkinMatchEvidence::filename};
+            return {variant_path("9750-giii"), SkinMatchEvidence::device_family};
+        }
+        if (identity.observed_board_code == "837A")
+            return {variant_path("9860-giii"), SkinMatchEvidence::device_family};
         if (!named.isEmpty())
             return {named, SkinMatchEvidence::filename};
         return {variant_path("9860-giii"), SkinMatchEvidence::fallback};

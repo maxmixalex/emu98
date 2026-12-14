@@ -83,6 +83,7 @@ class Machine final {
     enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2 };
     static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
                                                        GiiiResearchBoard model);
+    static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image);
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {

@@ -90,6 +90,14 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
 }
+std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image) {
+    const auto identity = identify_rom(image);
+    if (identity.observed_board_code == "835A")
+        return open_giii_research(image, GiiiResearchBoard::graph35e2);
+    if (identity.observed_board_code == "838A")
+        return open_giii_research(image, GiiiResearchBoard::fx9750giii);
+    throw Fault("No matching GIII research board for this firmware");
+}
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
 }
