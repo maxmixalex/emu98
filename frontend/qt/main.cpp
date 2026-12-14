@@ -150,8 +150,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 42 &&
-                resource_files(QStringLiteral("skins"), true).size() == 42,
+    require(builtin_skins().size() == 43 &&
+                resource_files(QStringLiteral("skins"), true).size() == 43,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -330,9 +330,9 @@ void skin_test(CalculatorWindow& window) {
     for (const auto& preset : builtin_skins()) {
         const auto skin = load_skin(QString::fromLatin1(preset.path));
         const auto& model = skin.model;
-        const bool lower = model == QStringLiteral("fx-7400GII") ||
-                           model == QStringLiteral("fx-9750GII") ||
-                           model.startsWith(QStringLiteral("GRAPH 25"));
+        const bool lower =
+            model == QStringLiteral("fx-7400GII") || model == QStringLiteral("fx-7400GIII") ||
+            model == QStringLiteral("fx-9750GII") || model.startsWith(QStringLiteral("GRAPH 25"));
         const bool french = model.startsWith(QStringLiteral("GRAPH"));
         require(key_for(skin, "FD").shift_legend ==
                         (french ? QStringLiteral("a+b/c↔d/c") : QStringLiteral("a b/c↔d/c")) &&
@@ -648,6 +648,8 @@ void auto_skin_test() {
                     QStringLiteral("builtin:variant/9750-giii-pink") &&
                 match(QStringLiteral("Graph 35+E II.bin")).path ==
                     QStringLiteral("builtin:variant/graph35e-ii") &&
+                match(QStringLiteral("Graph 25+E II.bin")).path ==
+                    QStringLiteral("builtin:variant/graph25e-ii") &&
                 match({}).evidence == SkinMatchEvidence::fallback,
             "GIII cosmetic hints are distinct from GII prefixes");
     identity = {};
@@ -1028,7 +1030,7 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 42 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->count() >= 43 && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);

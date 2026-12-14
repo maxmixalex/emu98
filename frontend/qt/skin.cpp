@@ -328,6 +328,9 @@ QString giii_filename_skin(const QString& source) {
     if (name.contains(QStringLiteral("graph35+eii")) ||
         name.contains(QStringLiteral("graph35pluseii")))
         return variant_path("graph35e-ii");
+    if (name.contains(QStringLiteral("graph25+eii")) ||
+        name.contains(QStringLiteral("graph25pluseii")))
+        return variant_path("graph25e-ii");
     if (name.contains(QStringLiteral("fx7400giii")))
         return variant_path("7400-giii");
     return {};

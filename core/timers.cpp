@@ -5,9 +5,13 @@
 #include <numeric>
 namespace emu98 {
 u64 Machine::TimerClock::tick_at(u64 now) const {
+    if (!cycles)
+        throw Fault("Timer clock has no cycle period");
     return (now / cycles) * ticks + (now % cycles) * ticks / cycles;
 }
 u64 Machine::TimerClock::cycle_at(u64 tick) const {
+    if (!ticks)
+        throw Fault("Timer clock has no tick rate");
     return (tick / ticks) * cycles + ((tick % ticks) * cycles + ticks - 1) / ticks;
 }
 u32 Machine::Timer::value(u64 now, TimerClock clock) const {

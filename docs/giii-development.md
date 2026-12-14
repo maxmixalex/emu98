@@ -12,14 +12,23 @@ runnable GIII machine. Existing SH3/SH4A execution and storage paths stay intact
 | fx-9750GIII | `9750-giii`, `9750-giii-white`, `9750-giii-pink` | yes | 62,000 B | 3 MB |
 | Graph 35+E II | `graph35e-ii` | yes | 62,000 B | 3 MB |
 | fx-7400GIII | `7400-giii` | no | 20,000 B | none |
+| Graph 25+E II | `graph25e-ii` | no | 20,000 B | none |
 
 CASIO lists the first three together in the OS update and emulator family.
-The entry-level fx-7400GIII is a separate hardware research target; its flash
-capacity, mapping and scan wiring are not inferred from the other products.
-All four are monochrome 128×64 calculators with a 3-pin connection. Case
-finishes do not create new CPU or firmware profiles. The six original v5
-faceplates share a named-key geometry; colors, bezel details and exam-light
-placement are photo-based estimates pending physical visual verification.
+The entry-level fx-7400GIII and Graph 25+E II are separate research targets.
+A community Graph 25+E II teardown reports a 2 MiB EN29LV160C NOR and an
+unpopulated USB connector; neither board is admitted by the 8 MiB intake.
+All five are monochrome 128×64 calculators with a 3-pin connection. Case
+finishes do not create new CPU or firmware profiles. The seven original v5
+faceplates use a common 320 × 672 canvas (the 83.5 × 175.5 mm body proportions),
+photo-referenced housing, recessed F-key strip, low contoured caps, faceted
+rocker, per-model key legends, and named-key hit contours. French legends and
+exam hardware are distinguished from international models; lower models do
+not inherit unavailable template or undo legends. The vector paths for the
+finite printed strings are derived from Liberation Sans/DejaVu Sans (with
+Noto Sans fallback if needed), retained in `tools/giii_lettering.json` so no
+font file or host font is required. Colors, subtle bevels, and exam-light
+placement are visual estimates rather than measurements of physical units.
 The cosmetic selection does not assert electrical keyboard compatibility.
 
 ## Read-only intake
@@ -50,7 +59,7 @@ GIII image is staged through GII Protocol 7 or Bfile import.
   an OS to work around hardware gaps. Validate against native files and
   snapshots before enabling write operations.
 - Qualify each verified board using real stock firmware and cross-model
-  regression. 7400 requires its own intake and hardware evidence.
+  regression. 7400 and Graph 25+E II require separate intake and hardware evidence.
 
 ## Sources
 
@@ -61,7 +70,8 @@ GIII image is staged through GII Protocol 7 or Bfile import.
   [white](https://www.casio.com/us/scientific-calculators/product.FX-9750GIII-WE/),
   [Sakura Pink](https://www.casio.com/us/scientific-calculators/product.FX-9750GIII-PK/),
   [Graph 35+E II](https://www.casio.com/fr/scientific-calculators/product.GRAPH35PLUSEII/),
-  [fx-7400GIII](https://www.casio.com/intl/scientific-calculators/product.FX-7400GIII/).
+  [fx-7400GIII](https://www.casio.com/intl/scientific-calculators/product.FX-7400GIII/),
+  [Graph 25+E II](https://www.casio.com/fr/scientific-calculators/product.GRAPH25PLUSEII/).
 - CASIO [hardware manual](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-en/f/fx-9860GIII_9750GIII_7400GIII_Hard_EN.pdf)
   (key layout, port and dimensions); [MyCalcs variants](https://my.calcs.quest/variants)
   (secondary cosmetic reference).

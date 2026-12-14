@@ -57,7 +57,8 @@ if(EMU98_QT)
     set(EMU98_GIII_SKIN_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/giii-skins")
     file(REMOVE_RECURSE "${EMU98_GIII_SKIN_SOURCE}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-      "${PROJECT_SOURCE_DIR}/tools/generate_giii_skins.py")
+      "${PROJECT_SOURCE_DIR}/tools/generate_giii_skins.py"
+      "${PROJECT_SOURCE_DIR}/tools/giii_lettering.json")
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/generate_giii_skins.py"
       "${EMU98_GIII_SKIN_SOURCE}" COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"

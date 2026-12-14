@@ -10,7 +10,15 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKINS = {"9860-giii", "9750-giii", "9750-giii-white", "9750-giii-pink", "graph35e-ii", "7400-giii"}
+SKINS = {
+    "9860-giii",
+    "9750-giii",
+    "9750-giii-white",
+    "9750-giii-pink",
+    "graph35e-ii",
+    "7400-giii",
+    "graph25e-ii",
+}
 
 
 def main() -> None:
@@ -43,10 +51,30 @@ def main() -> None:
                 assert svg.get("viewBox") == "0 0 320 672"
                 keys = list(skin.iter("key"))
                 assert len(keys) == len({key.get("id") for key in keys}) == 50
+                by_id = {key.attrib["id"]: key for key in keys}
+                assert skin.find("lcd") is not None
+                assert svg.find("{http://www.w3.org/2000/svg}defs") is not None
+                assert not any(
+                    node.tag.endswith(("}text", "}image", "}tspan")) for node in svg.iter()
+                )
+                assert all(key.get("cap-path") for key in keys)
+                assert by_id["SHIFT"].attrib["fill"] == by_id["OPTN"].attrib["fill"]
+                assert by_id["ALPHA"].attrib["shift_legend"] == "A-LOCK"
+                entry = path.stem in {"7400-giii", "graph25e-ii"}
+                french = path.stem.startswith("graph")
+                assert by_id["FD"].attrib["shift_legend"] == (
+                    "a+b/c↔d/c" if french else "a b/c↔d/c"
+                )
+                assert by_id["FD"].attrib["label"] == ("F↔D" if entry else "S↔D")
+                assert by_id["FRAC"].attrib["label"] == (
+                    ("a+b/c" if french else "ab/c") if entry else "□/□"
+                )
+                assert by_id["FRAC"].attrib["shift_legend"] == ("" if entry else "■□/□")
+                assert skin.attrib["exam"] == str(french).lower()
                 bounds: list[tuple[int, int, int, int]] = []
                 for key in keys:
                     x, y, w, h = (int(key.attrib[field]) for field in ("x", "y", "w", "h"))
-                    assert 0 <= x < x + w <= 320 and 236 <= y < y + h <= 672
+                    assert 0 <= x < x + w <= 320 and 240 <= y < y + h <= 672
                     assert key.get("paint") == "artwork"
                     assert not any(
                         x < b and a < x + w and y < d and c < y + h for a, c, b, d in bounds
@@ -75,10 +103,10 @@ def main() -> None:
         image[0x20000] = 0
         rom.write_bytes(image)
         rejected = subprocess.run(
-            [str(cli), "--identify", str(rom)], capture_output=True, timeout=10
+            [str(cli), "--identify", str(rom)], capture_output=True, text=True, timeout=10
         )
         assert rejected.returncode != 0
-    print("GIII intake and six deterministic skin packages passed")
+    print("GIII intake and seven deterministic skin packages passed")
 
 
 if __name__ == "__main__":
