@@ -120,15 +120,13 @@ std::vector<ProgramView> programs(std::span<const u8> ram, u32 base, std::size_t
     }
     return result;
 }
-// Lists and matrices live in the native "main" group. Object count and
-// relative offsets are independent bounds; require the entire directory to
-// be consistent before using any payload. Other object types remain opaque.
-struct ArrayView {
-    BasicArrayInfo info;
-    u32 data_address;
-    std::span<const u8> data;
+// Native main-memory records share one independently bounded object table.
+struct MainObjectView {
+    std::string id;
+    u32 tag, address;
+    std::span<const u8> payload;
 };
-std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t root) {
+std::vector<MainObjectView> main_objects(std::span<const u8> ram, u32 base, std::size_t root) {
     if (!directory_at(ram, base, root))
         return {};
     const auto descriptor = root - 2 * descriptor_size;
@@ -136,9 +134,9 @@ std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t roo
     const auto end = std::size_t(word(ram, descriptor + 24) - base);
     const auto count = std::size_t(half(ram, descriptor + 12));
     const auto group = ram.subspan(start, end - start);
-    if (!count || count > 512 || count * file_header_size > group.size())
+    if (count > 512 || count * file_header_size > group.size())
         return {};
-    std::vector<ArrayView> result;
+    std::vector<MainObjectView> result;
     std::size_t expected = count * file_header_size;
     for (std::size_t i = 0; i < count; ++i) {
         const auto h = i * file_header_size;
@@ -148,14 +146,30 @@ std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t roo
         if (offset != expected || offset > group.size() || size > group.size() - offset || size % 4)
             return {};
         expected += size;
-        if ((tag != 0x8a000002u && tag != 0x8c000002u) || size < 16)
-            continue;
         const auto name = group.subspan(h, 8);
         const auto nul = std::ranges::find(name, u8(0));
         if (!std::all_of(nul, name.end(), [](u8 c) { return c == 0; }))
             continue;
-        const std::string id(name.begin(), nul);
-        const auto payload = group.subspan(offset, size);
+        result.push_back({std::string(name.begin(), nul), tag, base + u32(start + offset),
+                          group.subspan(offset, size)});
+    }
+    if (expected != group.size())
+        return {};
+    return result;
+}
+struct ArrayView {
+    BasicArrayInfo info;
+    u32 data_address;
+    std::span<const u8> data;
+};
+std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t root) {
+    std::vector<ArrayView> result;
+    for (const auto& object : main_objects(ram, base, root)) {
+        const auto& id = object.id;
+        const auto tag = object.tag;
+        const auto payload = object.payload;
+        if ((tag != 0x8a000002u && tag != 0x8c000002u) || payload.size() < 16)
+            continue;
         const u32 rows = half(payload, 8);
         u32 file = 0, columns = 1;
         if (tag == 0x8a000002u) {
@@ -185,11 +199,8 @@ std::vector<ArrayView> arrays(std::span<const u8> ram, u32 base, std::size_t roo
         const bool complex = data.size() == 2 * plane;
         if (std::ranges::any_of(result, [&](const auto& item) { return item.info.id == id; }))
             return {};
-        result.push_back(
-            {{id, file, rows, columns, complex}, base + u32(start + offset + 16), data});
+        result.push_back({{id, file, rows, columns, complex}, object.address + 16, data});
     }
-    if (expected != group.size())
-        return {};
     return result;
 }
 BasicArrayCell array_cell(const ArrayView& view, std::size_t index) {
@@ -465,6 +476,58 @@ std::vector<BasicProgram> Machine::debug_basic_programs() const {
     for (const auto& program : programs(ram, base, *root))
         result.push_back({program.name, sha256(program.code), program.address,
                           u32(program.code.size() - 1), statements(program.code)});
+    return result;
+}
+std::vector<BasicString> Machine::debug_basic_strings() const {
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    if (!root)
+        return {};
+    constexpr char digits[] = "0123456789ABCDEF";
+    std::vector<BasicString> result;
+    for (const auto& object : main_objects(ram, base, *root)) {
+        const auto& id = object.id;
+        const auto bytes = object.payload;
+        if (object.tag != 0x85000002u || !id.starts_with("STR") || id.size() < 4 || id.size() > 5 ||
+            id[3] == '0' || bytes.empty() || bytes.size() > 4096)
+            continue;
+        u32 number = 0;
+        const auto parsed = std::from_chars(id.data() + 3, id.data() + id.size(), number);
+        if (parsed.ec != std::errc{} || parsed.ptr != id.data() + id.size() || number < 1 ||
+            number > 20)
+            continue;
+        // Native string bytes are NUL-terminated and padded to four bytes.
+        // Preserve paired characters, including an embedded zero second byte.
+        std::size_t end = 0;
+        while (end < bytes.size() && bytes[end]) {
+            if (extended(bytes[end]) && end + 1 < bytes.size())
+                ++end;
+            ++end;
+        }
+        if (end == bytes.size() || !std::all_of(bytes.begin() + std::ptrdiff_t(end), bytes.end(),
+                                                [](u8 c) { return c == 0; }))
+            continue;
+        if (std::ranges::any_of(result,
+                                [number](const auto& item) { return item.number == number; }))
+            return {};
+        BasicString entry{number, u32(end), {}, {}};
+        for (u8 c : bytes.first(end)) {
+            entry.hex += digits[c >> 4];
+            entry.hex += digits[c & 15];
+            if (c == '\\')
+                entry.value += "\\\\";
+            else if (c >= 32 && c <= 126)
+                entry.value += char(c);
+            else {
+                entry.value += "\\x";
+                entry.value += digits[c >> 4];
+                entry.value += digits[c & 15];
+            }
+        }
+        result.push_back(std::move(entry));
+    }
+    std::ranges::sort(result, {}, &BasicString::number);
     return result;
 }
 std::vector<BasicArrayInfo> Machine::debug_basic_arrays() const {
@@ -797,6 +860,9 @@ void Machine::observe_basic_execution() {
                               memory_.ram_[offset + 1] == 0x0e;
     execution.last = location;
 }
+std::optional<BasicLocation> Machine::debug_basic_pending_statement() const {
+    return debug_basic_step_pending() && basic_execution_ ? basic_execution_->last : std::nullopt;
+}
 BasicDebugInspection Machine::debug_basic_inspection() const {
     const auto location = basic_location();
     return {basic_binding_.has_value(),
@@ -806,6 +872,7 @@ BasicDebugInspection Machine::debug_basic_inspection() const {
             basic_step_,
             location ? basic_frames(*location) : std::vector<BasicFrame>{},
             basic_binding_ && basic_binding_->application_return != 0,
-            basic_completion_};
+            basic_completion_,
+            debug_basic_pending_statement()};
 }
 } // namespace emu98

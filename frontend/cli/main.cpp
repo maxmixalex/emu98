@@ -484,6 +484,13 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << ",\"line\":" << loc.line << ",\"end\":" << (loc.end ? "true" : "false") << '}';
         } else
             out << "null";
+        out << ",\"pending_statement\":";
+        if (state.pending_statement) {
+            const auto& loc = *state.pending_statement;
+            out << "{\"program\":" << json_string(loc.program) << ",\"offset\":" << loc.offset
+                << ",\"line\":" << loc.line << ",\"end\":" << (loc.end ? "true" : "false") << '}';
+        } else
+            out << "null";
         out << ",\"frames\":[";
         bool first_frame = true;
         for (const auto& frame : state.frames) {
@@ -530,6 +537,20 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
             m.debug_basic_step(BasicStep::out);
         else
             m.debug_basic_resume(cmd == "basic-next");
+    } else if (cmd == "basic-strings") {
+        if (in >> a)
+            throw Fault("Unexpected argument");
+        out << "{\"strings\":[";
+        bool first = true;
+        for (const auto& entry : m.debug_basic_strings()) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"number\":" << entry.number << ",\"bytes\":" << entry.bytes
+                << ",\"value\":" << json_string(entry.value)
+                << ",\"hex\":" << json_string(entry.hex) << '}';
+        }
+        out << "]}\n";
     } else if (cmd == "basic-arrays" || cmd == "basic-array-read") {
         const auto info = [&](const BasicArrayInfo& entry) {
             out << "{\"id\":" << json_string(entry.id) << ",\"list_file\":" << entry.list_file
@@ -960,7 +981,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 63> commands{"status",
+    constexpr std::array<std::string_view, 64> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1009,6 +1030,7 @@ void agent_session(Session& session) {
                                                         "basic-step-over",
                                                         "basic-step-out",
                                                         "basic-resume",
+                                                        "basic-strings",
                                                         "basic-arrays",
                                                         "basic-array-read",
                                                         "basic-array-edit",
@@ -1023,12 +1045,12 @@ void agent_session(Session& session) {
                                                         "port-write",
                                                         "capabilities",
                                                         "quit"};
-    constexpr std::array<std::string_view, 17> observational{
-        "status",          "profile",        "snapshot-base",     "peek",
-        "memory-read",     "disassemble",    "break-list",        "storage-list",
-        "call-stack-list", "basic-scalars",  "break-if-list",     "freeze-list",
-        "port-list",       "basic-programs", "basic-debug-state", "basic-arrays",
-        "basic-array-read"};
+    constexpr std::array<std::string_view, 18> observational{
+        "status",           "profile",        "snapshot-base",     "peek",
+        "memory-read",      "disassemble",    "break-list",        "storage-list",
+        "call-stack-list",  "basic-scalars",  "break-if-list",     "freeze-list",
+        "port-list",        "basic-programs", "basic-debug-state", "basic-arrays",
+        "basic-array-read", "basic-strings"};
     bool faulted = false;
     for (;;) {
         std::string line;

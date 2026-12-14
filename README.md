@@ -16,7 +16,7 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
 </p>
 <p align="center">
   <a href="https://github.com/maxmixalex/emu98/releases"><b>Downloads</b></a> ·
-  <a href="docs/index.md"><b>Documentation</b></a> ·
+  <a href="https://maxmixalex.github.io/emu98/"><b>Documentation</b></a> ·
   <a href="docs/agent-api.md"><b>Python SDK</b></a> ·
   <a href="docs/platform-validation.md"><b>Compatibility</b></a> ·
   <a href="https://github.com/maxmixalex/emu98/issues"><b>Report an issue</b></a>

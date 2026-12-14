@@ -18,6 +18,52 @@ template <class F> void rejects(F&& fn) {
     }
     throw Fault("Expected refusal");
 }
+void native_strings() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
+    Session session(std::make_unique<Machine>(rom));
+    auto& m = session.machine();
+    // Synthetic native object directory, not a ROM or executable fixture.
+    constexpr u32 desc = 0x88001000, root = desc + 48, end = root + 56;
+    const auto name = [&](u32 at, std::string_view text) {
+        std::array<u8, 8> field{};
+        std::ranges::copy(text, field.begin());
+        m.debug_write_array(at, field);
+    };
+    name(desc, "@RUNMAT");
+    name(desc + 16, "main");
+    name(desc + 32, "@APLWORK");
+    m.write(desc + 8, 4, root);
+    m.write(desc + 24, 4, root);
+    m.write(desc + 28, 2, 2);
+    m.write(desc + 40, 4, end);
+    name(root, "STR1");
+    m.write(root + 8, 4, 40);
+    m.write(root + 12, 4, 8);
+    m.write(root + 16, 4, 0x85000002);
+    name(root + 20, "STR20");
+    m.write(root + 28, 4, 48);
+    m.write(root + 32, 4, 8);
+    m.write(root + 36, 4, 0x85000002);
+    constexpr std::array<u8, 8> text1{'"', 'A', 'B', 'C', '"', 0, 0, 0};
+    constexpr std::array<u8, 8> text2{'A', 0x7f, 0, '\\', 'Z', 0, 0, 0};
+    m.debug_write_array(root + 40, text1);
+    m.debug_write_array(root + 48, text2);
+    const auto saved = session.save_snapshot();
+    require(m.debug_basic_strings() ==
+                std::vector<BasicString>{{1, 5, "\"ABC\"", "2241424322"},
+                                         {20, 5, "A\\x7F\\x00\\\\Z", "417F005C5A"}},
+            "Native string records preserve literal quotes and paired bytes");
+    require(session.save_snapshot() == saved, "String inspection is read only");
+    m.write(root + 28, 4, 44);
+    require(m.debug_basic_strings().empty(), "Malformed directory refuses all string inspection");
+    m.write(root + 28, 4, 48);
+    m.write(root + 55, 1, 1);
+    require(m.debug_basic_strings().size() == 1, "Nonzero string padding is not interpreted");
+    m.write(root + 55, 1, 0);
+    name(root + 20, "STR1");
+    require(m.debug_basic_strings().empty(), "Ambiguous string identities are refused");
+}
 void data_watchpoints() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -718,6 +764,7 @@ int main() {
             require(!disassemble_sh(0xfffffffc, u16(word)).empty(), "Empty decoder output");
         require(session.fork().machine().profile.id == identity.profile_id,
                 "Profile survives fork");
+        native_strings();
         data_watchpoints();
         std::cout << "Profile registry, disassembly, instruction and data breakpoints passed\n";
         return 0;

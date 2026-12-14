@@ -477,6 +477,18 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                      [this] { update_array_actions(); });
     QObject::connect(array_catalog_, &QTableWidget::itemSelectionChanged, &window_,
                      [this] { refresh(); });
+    auto* string_page = new QWidget;
+    auto* string_layout = new QVBoxLayout(string_page);
+    string_layout->setContentsMargins(0, 4, 0, 0);
+    variable_tabs_->addTab(string_page, ui("Strings"));
+    string_state_ = label(string_layout);
+    string_table_ =
+        table(string_layout, "debug-string-table", {ui("Name"), ui("Bytes"), ui("Value")});
+    string_table_->horizontalHeader()->setStretchLastSection(false);
+    string_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    string_table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    string_table_->setTextElideMode(Qt::ElideNone);
+    string_table_->setWordWrap(false);
     QObject::connect(variable_tabs_, &QTabWidget::currentChanged, &window_, [this] { refresh(); });
     basic_ = dock("BASIC debugger", "debug-basic-dock");
     auto* basic_layout = page(basic_);
@@ -842,6 +854,8 @@ void DebugWorkspace::retranslate() {
         {ui("Name"), ui("Type"), ui("Value"), ui("Address")});
     variable_tabs_->setTabText(0, ui("Scalars"));
     variable_tabs_->setTabText(1, ui("Lists and matrices"));
+    variable_tabs_->setTabText(2, ui("Strings"));
+    string_table_->setHorizontalHeaderLabels({ui("Name"), ui("Bytes"), ui("Value")});
     array_catalog_->setHorizontalHeaderLabels(
         {ui("Name"), ui("List file"), ui("Rows"), ui("Columns"), ui("Type")});
     array_infos_.clear(); // Rebuild translated catalog values on refresh.
@@ -914,15 +928,24 @@ void DebugWorkspace::refresh_basic() {
     const auto observed = window_.observation();
     if (observed.running) {
         const auto& completion = observed.basic_completion;
-        basic_state_->setText(completion ? completion_label(*completion) : ui("Running"));
-        basic_state_->setToolTip(completion ? completion_tooltip(*completion) : QString{});
+        const auto last = completion ? std::optional<BasicLocation>{completion->last}
+                                     : observed.basic_pending_statement;
+        basic_state_->setText(completion                    ? completion_label(*completion)
+                              : observed.basic_step_pending ? ui("Step pending")
+                                                            : ui("Running"));
+        basic_state_->setToolTip(completion ? completion_tooltip(*completion)
+                                 : observed.basic_step_pending
+                                     ? ui("The original program has not reached its next "
+                                          "statement. Use the calculator if it requests input.")
+                                     : QString{});
         mark_basic_row(std::nullopt);
         basic_last_stop_.reset();
         basic_can_over_ = basic_can_out_ = false;
-        basic_current_program_->setText(
-            completion ? QString::fromStdString(completion->last.program) : QStringLiteral("-"));
-        basic_current_line_->setText(completion ? dec(completion->last.line) : QStringLiteral("-"));
-        basic_current_line_->setToolTip(completion ? ui("Last observed statement") : QString{});
+        basic_current_program_->setText(last ? QString::fromStdString(last->program)
+                                             : QStringLiteral("-"));
+        basic_current_line_->setText(last ? dec(last->line) : QStringLiteral("-"));
+        basic_current_line_->setToolTip(last ? ui("Last observed statement") : QString{});
+        basic_current_program_->setToolTip(last ? ui("Last observed statement") : QString{});
         basic_frames_->setRowCount(0);
         update_basic_actions();
         return;
@@ -938,17 +961,24 @@ void DebugWorkspace::refresh_basic() {
     basic_state_->setText(state.location
                               ? (state.location->end ? ui("End of program") : ui("Paused"))
                           : state.completion ? completion_label(*state.completion)
-                          : state.enabled    ? ui("Waiting for BASIC")
-                          : programs.empty() ? ui("No BASIC programs")
-                                             : ui("Disabled"));
-    basic_state_->setToolTip(state.completion ? completion_tooltip(*state.completion) : QString{});
+                          : state.next && state.pending_statement ? ui("Step paused")
+                          : state.enabled                         ? ui("Waiting for BASIC")
+                          : programs.empty()                      ? ui("No BASIC programs")
+                                                                  : ui("Disabled"));
+    basic_state_->setToolTip(state.completion ? completion_tooltip(*state.completion)
+                             : state.next && state.pending_statement && !state.location
+                                 ? ui("The original program has not reached its next statement. "
+                                      "Use the calculator if it requests input.")
+                                 : QString{});
     const auto location = state.location     ? state.location
                           : state.completion ? std::optional<BasicLocation>{state.completion->last}
-                                             : std::nullopt;
+                                             : state.pending_statement;
     basic_current_program_->setText(location ? QString::fromStdString(location->program)
                                              : QStringLiteral("-"));
     basic_current_line_->setText(location ? dec(location->line) : QStringLiteral("-"));
-    basic_current_line_->setToolTip(state.completion ? ui("Last observed statement") : QString{});
+    const auto last_hint = location && !state.location ? ui("Last observed statement") : QString{};
+    basic_current_line_->setToolTip(last_hint);
+    basic_current_program_->setToolTip(last_hint);
     basic_can_over_ = state.location && !state.frames.empty() &&
                       (!state.location->end || state.frames.size() > 1);
     basic_can_out_ = state.frames.size() > 1;
@@ -1201,6 +1231,24 @@ void DebugWorkspace::update_array_actions() {
     const auto* cell = array_model_->cell(array_grid_->currentIndex());
     edit_array_->setEnabled(available() && !window_.observation().running &&
                             !window_.serial_connected() && cell && cell->real.has_value());
+}
+void DebugWorkspace::refresh_strings() {
+    const auto values = window_.runtime_.call(
+        [](Session& session) { return session.machine().debug_basic_strings(); });
+    string_state_->setText(values.empty() ? ui("No recognized strings")
+                                          : ui("Read-only native string values"));
+    if (values == strings_)
+        return;
+    strings_ = values;
+    string_table_->setRowCount(int(values.size()));
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const auto& entry = values[i];
+        const auto text = QString::fromStdString(entry.value);
+        set_row(string_table_, int(i),
+                {QStringLiteral("Str %1").arg(entry.number), dec(entry.bytes), text});
+        string_table_->item(int(i), 2)->setToolTip(text);
+    }
+    string_table_->resizeColumnsToContents();
 }
 void DebugWorkspace::refresh_arrays() {
     std::string selected;
@@ -1592,6 +1640,8 @@ void DebugWorkspace::refresh() {
             refresh_basic();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 1)
             refresh_arrays();
+        if (variables_->isVisible() && variable_tabs_->currentIndex() == 2)
+            refresh_strings();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
             const auto values = window_.runtime_.call(
                 [](Session& session) { return inspect_basic_scalars(session.machine()); });

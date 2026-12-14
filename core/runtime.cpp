@@ -165,6 +165,8 @@ void SessionRuntime::publish() {
         next.watchpoints = m.watchpoints();
         next.watchpoint_hit = m.watchpoint_hit();
         next.basic_completion = m.debug_basic_completion();
+        next.basic_step_pending = m.debug_basic_step_pending();
+        next.basic_pending_statement = m.debug_basic_pending_statement();
         next.breakpoint = m.at_breakpoint();
     }
     if (stamp != storage_stamp_) {

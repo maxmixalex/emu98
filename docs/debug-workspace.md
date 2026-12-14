@@ -246,7 +246,7 @@ This is separate from a source end-marker breakpoint and is not snapshot state.
 
 ## Lists and matrices
 
-The System variables dock has separate Scalars and Lists and matrices tabs.
+The System variables dock has separate Scalars, Lists and matrices, and Strings tabs.
 Select a native object in the catalog, then select a cell in the grid. Double
 click or choose **Edit cell…** while paused. Real and imaginary values have
 separate inputs; the grid preserves selection when values change. The list file,
@@ -294,3 +294,7 @@ protected/BASE programs, exhaustive token rendering and execution semantics,
 other native error codes, other native object layouts and broader GUI
 interaction remain unqualified. Unrecognized return paths may require ordinary
 Pause; bounded headless runs remain recommended.
+
+## Interactive BASIC and native strings
+
+When a native step is still armed inside a statement, the debugger displays **Step pending** (or **Step paused** after a manual pause), with the last observed program and line. A historical entry is not presented as a live stop or call frame. If the original LCD asks for input, use the calculator normally and the step will stop at the next recognized native statement. The Strings tab is read-only and lists structurally validated native string records; literal quote bytes are preserved, and unknown bytes are escaped. The SDK exposes the exact bytes as hex. String editing and memory reallocation are not implemented. The compact BASIC preset tabs source and variable docks on short screens; taller and wider screens retain independent panes.
