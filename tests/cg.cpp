@@ -133,6 +133,27 @@ int main() {
                 m->write(p.ram_base + 2 * p.ram_bytes, 4, 0xaabbccdd);
                 require(m->read(p.ram_base, 4) == 0xaabbccdd, "Mirror write reaches chip");
             }
+            const u32 sd_mode = p.id == cg50.id ? 0xfec15040 : 0xfec14040;
+            m->write(sd_mode, 2, 0);
+            require(m->unknown_mmio().empty() && m->shadow_mmio().at(sd_mode)[1] == 1,
+                    "Address-encoded SDRAM mode command is tracked");
+            bool read_rejected = false;
+            try {
+                (void)m->read(sd_mode, 2);
+            } catch (const Fault&) {
+                read_rejected = true;
+            }
+            require(read_rejected, "SDMR is not a readable storage register");
+            m->write(0xa44c0000, 2, 0xc003);
+            m->write(0xa44c0020, 1, 1);
+            require(m->read(0xa44c0000, 2) == 0xc003 && m->read(0xa44c0020, 1) == 1,
+                    "Clock-output register latches");
+            require(m->exam_led_level() == 0, "Unmeasured CG output is not an exam LED");
+            m->write(0xa44c0006, 1, 0x20);
+            require(m->read(0xa44c0006, 1) == 0x20, "DDCS control latch");
+            require(m->usb() && !m->usb()->attached(), "USB controller starts disconnected");
+            m->write(UsbController::base, 2, 0);
+            require(m->read(UsbController::base, 2) == 0, "Disconnected USB SYSCFG reset");
             require(!m->lcd_display_enabled(), "Initial LCD off");
             reg(*m, 7, 1);
             require(!m->lcd_display_enabled(), "Display enable uses R007 bit 8");

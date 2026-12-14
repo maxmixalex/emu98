@@ -58,6 +58,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         if (nor)
             throw Fault("Timed NOR geometry is not qualified for CG boards");
         color_lcd_ = std::make_unique<R61524>();
+        // The on-chip USB controller exists even without an attached cable.
+        usb_ = std::make_unique<UsbController>();
     }
     if (nor)
         timed_nor_.emplace(std::move(*nor));
@@ -577,6 +579,12 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (board != BoardVariant::generic_gii &&
         ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
         return reg(a);
+    if (profile.color_lcd &&
+        ((a == 0xa44c0000 && n == 2) ||
+         ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+        ++shadow_mmio_[a][0];
+        return reg(a);
+    }
     // SH7305 PQDR: board straps are visible only in GPIO input modes.
     // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
     // Preserve output latches and peripheral-function bits; no OS identity check.
@@ -761,6 +769,15 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         }
     }
     const auto b = a & ~0xfffu, o = a & 0xfff;
+    // CG exposes the same clock-output registers. Preserve the latch without
+    // claiming a measured output waveform or assigning it to the exam LED.
+    if (profile.color_lcd &&
+        ((a == 0xa44c0000 && n == 2) ||
+         ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+        ++shadow_mmio_[a][1];
+        regs_[a] = v;
+        return;
+    }
     // The Graph E firmware drives the Cmod external clock, not a GPIO latch.
     // Preserve its register values and trigger times. The visible 100-ms
     // envelope is an approximation pending electrical measurements.
@@ -1021,6 +1038,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 regs_[a] = a == base + 8 ? v & 0xffffffu : v;
             return;
         }
+    }
+    // SDMR2/3 are address-encoded SDRAM mode commands, not readable registers.
+    // The functional RAM model does not simulate external SDRAM bus timing.
+    if (profile.color_lcd && n == 2 && !(a & 1u) &&
+        (b == 0xfec14000 || b == 0xfec15000)) {
+        ++shadow_mmio_[a][1];
+        return;
     }
     if (std::find(std::begin(regblock), std::end(regblock), b) != std::end(regblock)) {
         ++shadow_mmio_[a][1];

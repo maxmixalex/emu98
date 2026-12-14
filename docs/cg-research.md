@@ -29,6 +29,29 @@ value. The CG50 reference reports a boot-time 0x0a02 hypothesis; it is not
 a measured silicon reset value, so the probe does not inject it automatically.
 Real firmware is not included in this repository.
 
+## Private updater-image research
+
+Official CG50 03.81 and CG10/20 03.11 updater resources can be decoded locally.
+The installer uses raw DEFLATE without the GZIP header and supplies a missing
+compressed byte at offset 0x2ff6 (0x3000 including the ten-byte header).
+Validate the original trailer's CRC32 and uncompressed length (0xb60000 bytes)
+before using any image. A stream that merely inflates can be corrupted, including
+the OS entry and branch targets. In all four verified resources the CASIOWIN
+magic is at 0x20000. Do not repair guest instructions or insert an artificial OS
+checksum. For a private bring-up image, pad the intact payload to 32 MiB with
+0xff; this does not create a real physical Flash backup or factory storage state.
+
+The SDMR2/3 address windows accept aligned halfword mode commands; no register
+readback or external bus timing is manufactured. CG clock-output register
+latches are tracked separately from the mono Graph E exam indicator. The
+existing SH4A USB controller is present but disconnected from reset. These
+functional models are not claims of electrical or USB protocol qualification.
+
+A private diagnostic run with the CRC-verified CG50 and CG20 images reached
+native LCD activity at 100 million model cycles, with zero illegal instructions
+and zero CPU exceptions. The run used permissive MMIO to identify outstanding
+hardware accesses; it does not establish a complete cold boot or working UI.
+
 The first hardware slice comprises profile-specific RAM, the 16-bit R61524
 register/GRAM port, horizontal/vertical window and entry-mode addressing,
 display enable, and fixed-destination SH4A auto-request burst DMA.
