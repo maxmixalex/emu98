@@ -110,7 +110,8 @@ BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 enum class RomChecksumStatus : std::uint8_t { unknown, valid, mismatch };
 struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
-    std::string_view profile_id, os_version;
+    std::string_view profile_id;
+    std::string os_version;
     std::string boot_hardware_id, os_hardware_id, boot_date;
     RomRegion region = RomRegion::unknown;
     BoardVariant board = BoardVariant::generic_gii;
@@ -126,6 +127,7 @@ struct RomIdentity {
 };
 // A size/signature match is only a candidate, not proof of model or OS compatibility.
 RomIdentity identify_rom(std::span<const std::uint8_t> image);
+RomIdentity identify_cg_rom(std::span<const std::uint8_t> image, const MachineProfile& profile);
 // Validated stock SH3 boot/OS pairs; mutable storage is excluded.
 struct Sh3Firmware {
     std::string_view profile_id, boot_sha256, os_sha256, os_version;

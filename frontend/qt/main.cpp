@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "rom_dialogs.hpp"
 #include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
@@ -152,8 +153,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 36 &&
-                resource_files(QStringLiteral("skins"), true).size() == 36,
+    require(builtin_skins().size() == 39 &&
+                resource_files(QStringLiteral("skins"), true).size() == 39,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -163,8 +164,10 @@ void skin_test(CalculatorWindow& window) {
         require(loaded.shared_keymap && !loaded.svg.isEmpty() &&
                     loaded.display_active_bounds.isValid() &&
                     loaded.display_bounds.contains(loaded.display_active_bounds) &&
-                    loaded.display_active_bounds.width() ==
-                        2 * loaded.display_active_bounds.height(),
+                    (loaded.color_lcd
+                         ? std::abs(loaded.display_active_bounds.width() * int(R61524::height) -
+                                    loaded.display_active_bounds.height() * int(R61524::width)) <= int(R61524::width)
+                         : loaded.display_active_bounds.width() == 2 * loaded.display_active_bounds.height()),
                 "Every shipped skin uses SVG and a calibrated active LCD");
     }
     const auto key_for = [](const SkinDefinition& skin, const char* id) -> const SkinKey& {
@@ -345,6 +348,8 @@ void skin_test(CalculatorWindow& window) {
     // must not introduce template, clipboard or undo keys on lower models.
     for (const auto& preset : builtin_skins()) {
         const auto skin = load_skin(QString::fromLatin1(preset.path));
+        if (skin.color_lcd)
+            continue;
         const auto& model = skin.model;
         const bool lower = model == QStringLiteral("fx-7400GII") ||
                            model == QStringLiteral("fx-9750GII") ||
@@ -457,6 +462,8 @@ void skin_test(CalculatorWindow& window) {
     const auto skin_captures = qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY");
     int skin_index = 0;
     for (const auto& preset : builtin_skins()) {
+        if (load_skin(QString::fromLatin1(preset.path)).color_lcd)
+            continue;
         window.select_skin(QString::fromLatin1(preset.path));
         QApplication::processEvents();
         verify_keys();
@@ -3588,6 +3595,124 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
     std::cout << "Qt frontend self-test passed\n";
     return 0;
 }
+int cg_frontend_test(QApplication& app, const QStringList& args) {
+    const bool native = args.size() == 6;
+    if (native)
+        require(find_profile(args[2].toStdString()).color_lcd, "CG model required");
+    for (const auto& profile : cg_research_profiles()) {
+        if (native && args[2].toStdString() != profile.id)
+            continue;
+        std::unique_ptr<Machine> machine;
+        if (native) {
+            machine = open_image(args[3], profile.id);
+        } else {
+            std::vector<u8> rom(profile.flash_bytes, 0xff);
+            std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
+            std::copy_n("03.81.0000", 10, rom.begin() + 0x20020);
+            rom[0] = 0xaf;
+            rom[1] = 0xfe;
+            rom[2] = 0;
+            rom[3] = 9;
+            machine = Machine::open_image(rom, true, std::nullopt, profile.id);
+        }
+        CalculatorWindow window(std::move(machine), native ? args[3] : QString{}, true);
+        window.show();
+        app.processEvents();
+        require(window.current_skin_path() == cg_skin_path(profile.id), "CG automatic skin");
+        require(window.test_session([](Session& session) {
+                    return session.baseline_identity().profile_id;
+                }) == profile.id,
+                "CG explicit baseline identity");
+        if (native) {
+            window.load_state_file(args[4]);
+            window.test_machine([](Machine& m) {
+                m.key("MENU");
+                m.run(20'000'000);
+            });
+        } else {
+            window.test_machine([](Machine& m) {
+                const auto select = [&](u16 index) {
+                    m.write(R61524::rs_gpio, 1, 0);
+                    m.write(0xb4000000, 2, index);
+                    m.write(R61524::rs_gpio, 1, 0x10);
+                };
+                const auto reg = [&](u16 index, u16 value) {
+                    select(index);
+                    m.write(0xb4000000, 2, value);
+                };
+                reg(3, 0xa0);
+                reg(0x210, 395);
+                reg(0x211, 395);
+                reg(0x212, 0);
+                reg(0x213, 0);
+                reg(0x200, 0);
+                reg(0x201, 0);
+                select(0x202);
+                m.write(0xb4000000, 2, 0xf800);
+                reg(0x210, 0);
+                reg(0x211, 0);
+                reg(0x212, 223);
+                reg(0x213, 223);
+                reg(0x200, 0);
+                reg(0x201, 0);
+                select(0x202);
+                m.write(0xb4000000, 2, 0x07e0);
+                reg(7, 0x100);
+            });
+        }
+        window.refresh();
+        app.processEvents();
+        require(window.rendered().size() == QSize(396, 224), "CG full LCD geometry");
+        if (!native) {
+            require(window.rendered().pixelColor(0, 0) == QColor(Qt::red) &&
+                        window.rendered().pixelColor(395, 223) == QColor(Qt::green),
+                    "CG RGB565 visible corner pixels");
+            const auto saved = window.rendered().copy();
+            window.select_lcd_palette(QStringLiteral("skin"));
+            require(window.rendered() == saved, "Mono palette cannot recolor CG panel");
+            const QTemporaryDir temporary;
+            require(temporary.isValid(), "CG snapshot temporary directory");
+            const auto path = temporary.filePath(QStringLiteral("cg.e98state"));
+            window.save_state_file(path);
+            window.load_state_file(path);
+            window.refresh();
+            require(window.rendered() == saved, "CG snapshot restores the native panel");
+        }
+        const auto skin = load_skin(window.current_skin_path());
+        auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
+        require(body && body->isVisible() && skin.color_lcd, "CG faceplate visible");
+        for (const auto& group : skin.groups)
+            for (const auto& key : group.keys) {
+                auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + key.key);
+                require(button && button->isVisible() && body->rect().contains(button->geometry()),
+                        "CG physical key visible and bounded");
+            }
+        if (native) {
+            require(QDir().mkpath(args[5]), "CG capture directory");
+            const QDir output(args[5]);
+            require(body->grab().save(output.filePath(QStringLiteral("faceplate.png"))) &&
+                        window.rendered().save(output.filePath(QStringLiteral("lcd.png"))),
+                    "Capture native CG faceplate and LCD");
+        }
+        window.set_split_display(true);
+        for (const int angle : {0, 90, 180, 270}) {
+            window.set_rotation(1, angle);
+            app.processEvents();
+            const auto* dock = window.findChild<QDockWidget*>(QStringLiteral("lcd-dock"));
+            require(dock && dock->isVisible(), "CG detached LCD visible");
+            require(window.rendered().size() == QSize(396, 224), "CG rotation preserves source");
+        }
+        window.set_rotation(1, 0);
+        if (native)
+            require(window.grab().save(QDir(args[5]).filePath(QStringLiteral("split.png"))),
+                    "Capture detached CG workbench");
+        window.set_split_display(false);
+        window.close();
+        app.processEvents();
+    }
+    std::cout << "CG Qt frontend self-test passed\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3605,7 +3730,9 @@ int main(int argc, char** argv) {
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
-                          args.contains(QStringLiteral("--self-test-exam-led"));
+                          args.contains(QStringLiteral("--self-test-exam-led")) ||
+                          args.contains(QStringLiteral("--self-test-cg")) ||
+                          args.contains(QStringLiteral("--self-test-cg-rom"));
         if (test)
             self_test_report("Qt platform: " + QApplication::platformName().toUtf8());
         if (!test && !args.contains(QStringLiteral("--version"))) {
@@ -3623,13 +3750,14 @@ int main(int argc, char** argv) {
         }
         if (args.size() == 3 && args[1] == "--validate-skin") {
             const auto skin = load_skin(args[2]);
-            std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
-            std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
+            const auto& profile = skin.color_lcd ? find_profile(skin.profile.toStdString()) : gii_sh4a;
+            std::vector<u8> rom(profile.flash_bytes, 0xff);
+            std::copy_n("CASIOWIN", 8, rom.begin() + profile.signature_offset);
             rom[0] = 0xaf;
             rom[1] = 0xfe;
             rom[2] = 0;
             rom[3] = 9;
-            CalculatorWindow window(std::make_unique<Machine>(rom), {}, true);
+            CalculatorWindow window(Machine::open_image(rom, true, std::nullopt, profile.id), {}, true);
             window.select_skin(args[2]);
             window.show();
             app.processEvents();
@@ -3718,26 +3846,41 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
+        if ((args.size() == 2 && args[1] == "--self-test-cg") ||
+            (args.size() == 6 && args[1] == "--self-test-cg-rom"))
+            return cg_frontend_test(app, args);
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")
             return self_test(app, args[2]);
         if (args.size() == 3 && args[1] == "--self-test-basic-rom")
             return basic_ui_test(app, args[2]);
-        if (args.size() > 2)
-            throw Fault("Usage: emu98-qt [owned-flash.bin]");
+        const bool explicit_model = args.size() == 4 && args[1] == QStringLiteral("--model");
+        if (args.size() > 2 && !explicit_model)
+            throw Fault("Usage: emu98-qt [--model cg10|cg20|cg50] [owned-flash.bin]");
         initialize_desktop_shell();
-        QString source = args.size() == 2 ? args[1] : QString{};
+        QString source = explicit_model ? args[3] : args.size() == 2 ? args[1] : QString{};
         std::unique_ptr<Machine> machine;
         if (!source.isEmpty()) {
-            machine = open_image(source);
+            if (explicit_model)
+                machine = open_image(source, args[2].toStdString());
+            else if (QFileInfo(source).size() == cg50.flash_bytes) {
+                auto selection = open_rom_path(nullptr, source);
+                if (!selection)
+                    return 0;
+                machine = std::move(selection->machine);
+            } else
+                machine = open_image(source);
         } else {
             const QSettings settings;
             if (settings.value(QStringLiteral("startup/reopen"), true).toBool()) {
                 source = settings.value(QStringLiteral("startup/last-rom")).toString();
                 try {
-                    if (!source.isEmpty())
-                        machine = open_image(source);
+                    if (!source.isEmpty()) {
+                        const auto model = settings.value(QStringLiteral("startup/last-model")).toString();
+                        machine = open_image(source, QFileInfo(source).size() == cg50.flash_bytes
+                                                         ? model.toStdString() : std::string{});
+                    }
                 } catch (const std::exception&) {
                     // A missing or incompatible recent backup must not prevent startup.
                     source.clear();
@@ -3758,7 +3901,9 @@ int main(int argc, char** argv) {
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
             !app.arguments().contains("--validate-skin") &&
-            !app.arguments().contains("--self-test-exam-led"))
+            !app.arguments().contains("--self-test-exam-led") &&
+            !app.arguments().contains("--self-test-cg") &&
+            !app.arguments().contains("--self-test-cg-rom"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));
         return 1;
     }

@@ -100,6 +100,7 @@ SkinDefinition parse_skin_json(const QByteArray& bytes, bool image_layout) {
     }
     skin.name = string_field(root, "name", 64);
     skin.profile = string_field(root, "profile", 128);
+    require(!find_profile(skin.profile.toStdString()).color_lcd, "Color skins require version 5");
     const auto bindings = key_bindings(skin.profile.toStdString());
     QSet<QString> remaining;
     for (const auto& binding : bindings)
@@ -401,8 +402,19 @@ std::string acquired_rom_family(std::string_view digest) {
     auto family = settings.value(family_settings_key(digest)).toString().toStdString();
     return acquired_family_valid(family) ? family : std::string{};
 }
+QString cg_skin_path(std::string_view profile) {
+    if (profile == cg10.id)
+        return QStringLiteral("builtin:variant/fxcg10");
+    if (profile == cg20.id)
+        return QStringLiteral("builtin:variant/fxcg20");
+    if (profile == cg50.id)
+        return QStringLiteral("builtin:variant/fxcg50");
+    return {};
+}
 SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                          std::string_view acquired_family) {
+    if (const auto path = cg_skin_path(identity.profile_id); !path.isEmpty())
+        return {path, SkinMatchEvidence::device_family};
     const bool acquired = acquired_family_valid(acquired_family);
     const std::string_view os =
         acquired ? acquired_family : std::string_view(identity.os_hardware_id);

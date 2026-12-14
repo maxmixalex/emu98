@@ -863,7 +863,7 @@ DebugWorkspace::~DebugWorkspace() {
 }
 bool DebugWorkspace::available() const {
     return !busy_ && !window_.storage_dialog_active_ && !window_.import_future_ &&
-           window_.observation().loaded;
+           window_.observation().loaded && !window_.observation().profile.color_lcd;
 }
 void DebugWorkspace::update_available() {
     const auto ready = available();

@@ -199,8 +199,8 @@ std::string Session::baseline_digest() const {
 }
 
 RomIdentity Session::baseline_identity() const {
-    (void)machine();
-    return identify_rom(baseline_);
+    const auto& profile = machine().profile;
+    return profile.color_lcd ? identify_cg_rom(baseline_, profile) : identify_rom(baseline_);
 }
 
 std::unique_ptr<Machine> Session::storage_write_fork() const {

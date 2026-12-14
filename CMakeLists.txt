@@ -161,6 +161,8 @@ if(BUILD_TESTING)
   endif()
   if(TARGET emu98-qt)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)
+    add_test(NAME qt-cg-frontend COMMAND emu98-qt --self-test-cg)
+    set_tests_properties(qt-cg-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     # The full frontend scenario includes asynchronous storage, drag/drop and
     # native dialog/layout checks; leave time for slower Windows CI hosts.
     set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)

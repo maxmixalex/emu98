@@ -109,7 +109,7 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 36
+    assert len(packages) == 39
     for package in packages:
         with zipfile.ZipFile(package) as archive:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
@@ -123,7 +123,15 @@ def test_vector(executable: str, folder: Path) -> None:
             ax, ay, aw, ah = (
                 int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
             )
-            assert aw == 2 * ah and aw >= 128 and ah >= 64
+            if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
+                assert abs(aw * 224 - ah * 396) <= 396
+                validate_color = subprocess.run(
+                    [executable, "--validate-skin", str(package)], capture_output=True, timeout=15
+                )
+                assert validate_color.returncode == 0, validate_color.stderr
+            else:
+                assert aw == 2 * ah
+            assert aw >= 128 and ah >= 64
             assert x <= ax and y <= ay and ax + aw <= x + w and ay + ah <= y + h
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"

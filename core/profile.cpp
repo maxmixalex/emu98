@@ -184,6 +184,22 @@ const Sh3Firmware* qualified_sh3_firmware(const RomIdentity& identity) noexcept 
             return &item;
     return nullptr;
 }
+RomIdentity identify_cg_rom(std::span<const u8> image, const MachineProfile& profile) {
+    if (!profile.color_lcd || !matches_profile(image, profile))
+        throw Fault("CG identity requires an explicitly selected matching board");
+    RomIdentity result;
+    result.profile_id = profile.id;
+    result.sha256 = sha256(image);
+    result.boot_sha256 = sha256(image.first(profile.boot_bytes));
+    result.os_sha256 = sha256(image.subspan(profile.boot_bytes, 0xb60000 - profile.boot_bytes));
+    const std::string_view version(reinterpret_cast<const char*>(image.data() + 0x20020), 10);
+    bool valid = true;
+    for (std::size_t i = 0; i < version.size(); ++i)
+        valid &= (i == 2 || i == 5) ? version[i] == '.' : version[i] >= '0' && version[i] <= '9';
+    if (valid)
+        result.os_version = version;
+    return result;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
     for (const auto& profile : profiles) {
         if (!matches_profile(image, profile))

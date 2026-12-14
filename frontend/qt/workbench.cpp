@@ -90,6 +90,7 @@
 #include <limits>
 #include <future>
 #include <filesystem>
+#include <cstring>
 #include <utility>
 
 namespace emu98::desktop {
@@ -243,16 +244,20 @@ MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
     return {address, count, read, pc, watch_mode, watch_add, memory};
 }
 
-std::unique_ptr<Machine> open_image(const QString& path) {
-    const auto image = load_bytes(path, gii_sh4a.flash_bytes, true);
-    return Machine::open_image(image);
+std::unique_ptr<Machine> open_image(const QString& path, std::string_view model) {
+    const auto image = load_bytes(path, cg50.flash_bytes);
+    return Machine::open_image(image, false, std::nullopt, model);
 }
 
 class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent, bool in_faceplate)
-        : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
-          lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
+        : QWidget(parent), image_(skin.color_lcd ? int(R61524::width) : 128,
+                                 skin.color_lcd ? int(R61524::height) : 64,
+                                 skin.color_lcd ? QImage::Format_RGB16 : QImage::Format_RGB32),
+          lcd_on_(skin.lcd_on), lcd_off_(skin.color_lcd ? qRgb(0, 0, 0) : skin.lcd_off),
+          lcd_frame_(skin.lcd_frame), physical_(skin.physical), color_(skin.color_lcd),
+          in_faceplate_(in_faceplate) {
         if (in_faceplate && skin.display_active_bounds.isValid()) {
             const auto& glass = skin.display_bounds;
             const auto& active = skin.display_active_bounds;
@@ -263,14 +268,37 @@ class Screen final : public QWidget {
         }
         setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd")
                                    : QStringLiteral("detached-lcd"));
-        setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
+        setMinimumSize(normal_minimum());
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
         image_.fill(lcd_off_);
         setAccessibleName(ui("Calculator LCD"));
     }
 
-    void present(std::span<const u8, 1024> frame) {
+    bool color() const noexcept {
+        return color_;
+    }
+
+    void present(const RuntimeObservation& observed) {
+        if (color_) {
+            const auto& frame = observed.color_lcd;
+            if (frame == previous_color_)
+                return;
+            previous_color_ = frame;
+            if (!frame || frame->width != unsigned(image_.width()) ||
+                frame->height != unsigned(image_.height()) ||
+                frame->pixels.size() != std::size_t(image_.width()) * image_.height()) {
+                image_.fill(Qt::black);
+            } else {
+                for (int y = 0; y < image_.height(); ++y)
+                    std::memcpy(image_.scanLine(y),
+                                frame->pixels.data() + std::size_t(y) * image_.width(),
+                                std::size_t(image_.width()) * sizeof(u16));
+            }
+            update();
+            return;
+        }
+        const auto& frame = observed.lcd;
         if (std::equal(frame.begin(), frame.end(), previous_.begin()))
             return;
         std::copy(frame.begin(), frame.end(), previous_.begin());
@@ -278,6 +306,8 @@ class Screen final : public QWidget {
     }
 
     void set_palette(const LcdPalette& palette) {
+        if (color_)
+            return;
         lcd_on_ = palette.foreground.rgb();
         lcd_off_ = (palette.backlit ? palette.backlight : palette.background).rgb();
         redraw();
@@ -285,7 +315,7 @@ class Screen final : public QWidget {
 
     void set_rotation(int degrees) {
         rotation_ = degrees;
-        const QSize normal = physical_ ? QSize(128, 64) : QSize(256, 128);
+        const QSize normal = normal_minimum();
         setMinimumSize(rotation_ % 180 ? normal.transposed() : normal);
         update();
     }
@@ -310,9 +340,13 @@ class Screen final : public QWidget {
                               active_area_.width() * logical.width(),
                               active_area_.height() * logical.height());
             // Fit after rounding child geometry, keeping the native 2:1 aspect ratio.
-            const auto raster = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
+            const auto raster = QSizeF(image_.size()).scaled(area.size(), Qt::KeepAspectRatio);
             target =
                 QRectF(area.center() - QPointF(raster.width() / 2, raster.height() / 2), raster);
+        } else if (color_) {
+            const auto target_size = image_.size().scaled(logical, Qt::KeepAspectRatio);
+            target = QRectF(-target_size.width() / 2.0, -target_size.height() / 2.0,
+                            target_size.width(), target_size.height());
         } else {
             const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
             const QSize target_size = physical_
@@ -331,7 +365,13 @@ class Screen final : public QWidget {
     QImage image_;
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
-    bool physical_ = false;
+    bool physical_ = false, color_ = false, in_faceplate_ = false;
+    std::shared_ptr<const ColorLcdFrame> previous_color_;
+    QSize normal_minimum() const {
+        if (color_)
+            return in_faceplate_ ? QSize(1, 1) : QSize(256, 145);
+        return in_faceplate_ && physical_ ? QSize(128, 64) : QSize(256, 128);
+    }
     QRectF active_area_; // Normalized to the visible glass; joined faceplate only.
     int rotation_ = 0;
 
@@ -464,7 +504,8 @@ void CalculatorWindow::build_calculator() {
     calculator_scroll_->setFocusPolicy(Qt::NoFocus);
     calculator_split_->addWidget(calculator_scroll_);
     pages_->addWidget(calculator_split_);
-    install_skin(QString::fromLatin1(default_skin_path));
+    const auto color = cg_skin_path(observation().profile.id);
+    install_skin(color.isEmpty() ? QString::fromLatin1(default_skin_path) : color);
     pages_->setCurrentIndex(observation().loaded ? 1 : 0);
 }
 
@@ -480,8 +521,9 @@ void CalculatorWindow::install_skin(const QString& path) {
     const auto profile = observed.profile.id;
     // Bundled appearances use the shared logical key names. The machine,
     // not the faceplate, maps them to its physical matrix (including Slim).
-    if (!skin.shared_keymap &&
-        skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size())))
+    if ((observed.loaded && skin.color_lcd != observed.profile.color_lcd) ||
+        (!skin.shared_keymap &&
+         skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size()))))
         throw Fault(ui("Skin does not match the machine profile").toStdString());
     // Resolve and validate before disturbing the existing keypad or inputs.
     release_inputs();
@@ -551,7 +593,7 @@ void CalculatorWindow::install_skin(const QString& path) {
     display_.skin_foreground = QColor(skin.lcd_on);
     display_.skin_background = QColor(skin.lcd_off);
     screen->set_palette(display_.current());
-    screen->present(observed.lcd);
+    screen->present(observed);
     calculator_ = replacement;
     screen_ = screen;
     calculator_scroll_->setWidget(replacement);
@@ -559,12 +601,11 @@ void CalculatorWindow::install_skin(const QString& path) {
     if (lcd_dock_) {
         auto* previous = dock_screen_;
         dock_screen_ = new Screen(skin, lcd_dock_, false);
-        dock_screen_->setMinimumSize(256, 128);
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
             previous->deleteLater();
         dock_screen_->set_palette(display_.current());
-        dock_screen_->present(observed.lcd);
+        dock_screen_->present(observed);
         set_split_display(split_display_);
     }
     apply_rotations();
@@ -652,7 +693,7 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
     }
-    dock_screen_->present(observation().lcd);
+    dock_screen_->present(observation());
 }
 
 void CalculatorWindow::restore_joined_dock_widths() {
@@ -736,7 +777,6 @@ void CalculatorWindow::apply_rotations() {
         screen_->set_rotation(face ? rotations_[0] : 0);
     if (dock_screen_) {
         dock_screen_->set_rotation(rotations_[1]);
-        dock_screen_->setMinimumSize(rotations_[1] % 180 ? QSize(128, 256) : QSize(256, 128));
     }
     for (std::size_t i = 0; i < rotation_menus_.size(); ++i) {
         if (!rotation_menus_[i])
@@ -782,8 +822,8 @@ void CalculatorWindow::apply_lcd_palette() {
     if (dock_screen_)
         dock_screen_->set_palette(palette);
     if (backlight_action_) {
-        backlight_action_->setEnabled(powered);
-        backlight_action_->setChecked(powered && display_.current().backlit);
+        backlight_action_->setEnabled(powered && !observed.profile.color_lcd);
+        backlight_action_->setChecked(powered && !observed.profile.color_lcd && display_.current().backlit);
     }
     last_lcd_powered_ = powered;
 }
@@ -813,7 +853,7 @@ void CalculatorWindow::select_lcd_palette(const QString& id) {
 
 void CalculatorWindow::toggle_backlight() {
     const auto observed = observation();
-    if (!observed.loaded || !observed.lcd_enabled || observed.deep_standby) {
+    if (!observed.loaded || observed.profile.color_lcd || !observed.lcd_enabled || observed.deep_standby) {
         apply_lcd_palette();
         return;
     }
@@ -930,8 +970,15 @@ void CalculatorWindow::use_automatic_skin() {
 void CalculatorWindow::update_skin_checks() {
     if (auto* menu = findChild<QMenu*>(QStringLiteral("skin-menu"))) {
         for (auto* item : menu->findChildren<QAction*>())
-            if (item != auto_skin_action_ && item->isCheckable() && item->data().isValid())
-                item->setChecked(!automatic_skin_ && item->data().toString() == skin_path_);
+            if (item != auto_skin_action_ && item->isCheckable() && item->data().isValid()) {
+                const auto path = item->data().toString();
+                item->setChecked(!automatic_skin_ && path == skin_path_);
+                if (observation().loaded)
+                    item->setEnabled(path.startsWith(QStringLiteral("builtin:variant/fxcg")) ==
+                                     observation().profile.color_lcd);
+                else
+                    item->setEnabled(true);
+            }
     }
     if (auto_skin_action_)
         auto_skin_action_->setChecked(automatic_skin_);
@@ -1538,9 +1585,8 @@ void CalculatorWindow::build_docks() {
     lcd_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
     dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
-    dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
-    dock_screen_->present(observation().lcd);
+    dock_screen_->present(observation());
     lcd_dock_->setWidget(dock_screen_);
     addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
     keypad_dock_ = caption(new QDockWidget(this), "Keypad");
@@ -1598,7 +1644,8 @@ void CalculatorWindow::update_actions() {
     rom_information_action_->setEnabled(loaded);
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
-    const bool card_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    const bool color = loaded && observed.profile.color_lcd;
+    const bool card_available = loaded && !color && !linked && !import_future_ && !storage_dialog_active_;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
     for (auto* action :
@@ -1612,12 +1659,13 @@ void CalculatorWindow::update_actions() {
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
     for (auto* action : {reset_action_, step_action_, storage_action_})
         action->setEnabled(loaded && !linked);
-    serial_connect_action_->setEnabled(loaded && !linked && !import_future_ &&
+    serial_connect_action_->setEnabled(loaded && !color && !linked && !import_future_ &&
                                        !storage_dialog_active_);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
     storage_panel_->set_import_allowed(!linked);
-    storage_panel_->set_optimization_allowed(true);
+    storage_panel_->set_optimization_allowed(!color);
+    display_menu_->setEnabled(!color);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
     refresh_backlight();
@@ -1641,7 +1689,8 @@ void CalculatorWindow::update_actions() {
         setWindowTitle(title);
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
-    profile_status_->setText(loaded ? (sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
+    profile_status_->setText(loaded ? (color ? QString::fromStdString(std::string(observed.profile.id)).toUpper()
+                                            : sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
                                     : QString{});
     profile_status_->setToolTip(
         loaded ? ui("Machine profile (candidate, not a verified retail model)") : QString{});
@@ -1717,7 +1766,8 @@ void CalculatorWindow::choose_serial_peer() {
 void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
     if (&peer == this || serial_connected() || peer.serial_connected() || import_future_ ||
         peer.import_future_ || storage_dialog_active_ || peer.storage_dialog_active_ ||
-        !observation().loaded || !peer.observation().loaded)
+        !observation().loaded || !peer.observation().loaded || observation().profile.color_lcd ||
+        peer.observation().profile.color_lcd)
         throw Fault("Two unlinked calculator windows are required");
     const bool running = observation().running;
     const bool peer_running = peer.observation().running;
@@ -1749,7 +1799,8 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
 }
 
 void CalculatorWindow::connect_host_serial(const QString& path) {
-    if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
+    if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded ||
+        observation().profile.color_lcd)
         throw Fault("An idle unlinked calculator is required");
     const bool running = observation().running;
     set_running(false);
@@ -1939,13 +1990,13 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         run_action_->setIcon(
             style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     }
-    screen_->present(observed.lcd);
+    screen_->present(observed);
     refresh_backlight(observed);
     if (auto* face = dynamic_cast<Faceplate*>(
             calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))))
         face->set_exam_led(observed.exam_led_level);
     if (dock_screen_ && split_display_)
-        dock_screen_->present(observed.lcd);
+        dock_screen_->present(observed);
     // Keep LCD/input updates at 60 Hz, but do not recreate toolbar icons,
     // reformat status labels, or inspect debug state at the display frame rate.
     if (force || state_changed || !observed.running || !inspector_clock_.isValid() ||
@@ -2888,8 +2939,16 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
             set_running(running);
             return;
         }
-        if (!inspected)
+        if (!inspected && QFileInfo(path).size() == cg50.flash_bytes) {
+            auto selected = open_rom_path(this, path);
+            if (!selected) {
+                set_running(running);
+                return;
+            }
+            inspected = std::move(selected->machine);
+        } else if (!inspected) {
             inspected = open_image(path);
+        }
         stop_gif();
         disconnect_serial();
         runtime_.call([next = std::move(inspected)](Session& session) mutable {
@@ -2897,7 +2956,7 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         });
         source_ = QFileInfo(path).absoluteFilePath();
         update_identity();
-        if (automatic_skin_)
+        if (automatic_skin_ || screen_->color() != observation().profile.color_lcd)
             apply_rom_skin();
         storage_panel_->invalidate();
         memory_->clear();
@@ -3378,7 +3437,8 @@ void CalculatorWindow::update_gif_action() {
         return;
     gif_action_->setText(gif_ ? ui("Stop GIF recording") : ui("Record LCD GIF…"));
     gif_action_->setIcon(style()->standardIcon(gif_ ? QStyle::SP_MediaStop : QStyle::SP_MediaPlay));
-    gif_action_->setEnabled(gif_.has_value() || observation().loaded);
+    const auto observed = observation();
+    gif_action_->setEnabled(gif_.has_value() || (observed.loaded && !observed.profile.color_lcd));
 }
 
 void CalculatorWindow::toggle_gif() {
@@ -3386,7 +3446,7 @@ void CalculatorWindow::toggle_gif() {
         stop_gif();
         return;
     }
-    if (!observation().loaded || storage_dialog_active_ || import_future_)
+    if (!observation().loaded || observation().profile.color_lcd || storage_dialog_active_ || import_future_)
         return;
     const auto path =
         QFileDialog::getSaveFileName(this, ui("Record LCD GIF…"), {}, QStringLiteral("GIF (*.gif)"),
@@ -3488,7 +3548,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         files.reserve(std::size_t(paths.size()));
         for (const auto& path : paths) {
             files.push_back(
-                {QFileInfo(path).fileName().toStdString(), load_bytes(path, 128 * 1024)});
+                {QFileInfo(path).fileName().toStdString(),
+                 load_bytes(path, observation().profile.color_lcd ? 2 * 1024 * 1024 : 128 * 1024)});
         }
         QDialog preview(this);
         preview.setWindowTitle(ui("Import files"));
@@ -3783,9 +3844,11 @@ void CalculatorWindow::store_preferences() {
     for (std::size_t i = 0; i < rotations_.size(); ++i)
         settings.setValue(QStringLiteral("window/rotation-%1").arg(i), rotations_[i]);
     settings.setValue(QStringLiteral("status/order"), status_order_);
-    if (observation().loaded && QFileInfo(source_).isFile())
-        settings.setValue(QStringLiteral("startup/last-rom"),
-                          QFileInfo(source_).absoluteFilePath());
+    if (observation().loaded && QFileInfo(source_).isFile()) {
+        settings.setValue(QStringLiteral("startup/last-rom"), QFileInfo(source_).absoluteFilePath());
+        settings.setValue(QStringLiteral("startup/last-model"),
+                          QString::fromStdString(std::string(observation().profile.id)));
+    }
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
                         cycles_status_, speed_status_})
         settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());

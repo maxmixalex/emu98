@@ -687,7 +687,7 @@ void StoragePanel::update_capacity() {
         }
     } else {
         free = capacity_;
-        if (*free <= nominal)
+        if (!observed.profile.color_lcd && *free <= nominal)
             total = nominal;
     }
     total_caption_->setText(ui("Capacity"));
@@ -891,7 +891,8 @@ void StoragePanel::update_controls() {
     copy_->setEnabled(available && !copy_selection().empty());
     paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
     manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
-    mkdir_->setEnabled(editable || edit_sd);
+    const bool color = runtime_.observation().profile.color_lcd;
+    mkdir_->setEnabled((editable && !color) || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(sd_entry ||

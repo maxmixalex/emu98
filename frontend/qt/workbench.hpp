@@ -41,7 +41,7 @@ class Screen;
 class StoragePanel;
 class DebugWorkspace;
 const char* dock_description(const QString& name);
-std::unique_ptr<Machine> open_image(const QString& path);
+std::unique_ptr<Machine> open_image(const QString& path, std::string_view model = {});
 
 // Shared native widget construction for the live memory inspector and layout preview.
 struct MemoryInspectorWidgets {

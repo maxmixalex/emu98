@@ -11,6 +11,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QInputDialog>
 #include <QGroupBox>
 #include <QLocale>
 #include <QFrame>
@@ -329,8 +330,26 @@ std::optional<RomSelection> open_rom_file(QWidget* parent) {
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
     try {
-        auto capture =
-            decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));
+        auto bytes = load_bytes(path, cg50.flash_bytes + capture_overhead);
+        if (bytes.size() == cg50.flash_bytes) {
+            if (!matches_profile(bytes, cg50))
+                throw Fault("Invalid CG full flash image");
+            const QStringList labels{QStringLiteral("fx-CG10"), QStringLiteral("fx-CG20"),
+                                     QStringLiteral("fx-CG50")};
+            bool accepted = false;
+            const auto model = QInputDialog::getItem(parent, ui("Open ROM"),
+                                                     ui("Select calculator model"), labels, 2,
+                                                     false, &accepted);
+            if (!accepted)
+                return std::nullopt;
+            const auto index = labels.indexOf(model);
+            if (index < 0)
+                throw Fault("Invalid CG model selection");
+            const auto id = cg_research_profiles()[std::size_t(index)].id;
+            return RomSelection{QFileInfo(path).absoluteFilePath(),
+                                Machine::open_image(bytes, false, std::nullopt, id)};
+        }
+        auto capture = decode_rom_capture(bytes);
         auto machine = Machine::open_image(capture.image);
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {

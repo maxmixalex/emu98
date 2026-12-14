@@ -49,6 +49,7 @@ struct SkinMatch {
     SkinMatchEvidence evidence = SkinMatchEvidence::fallback;
 };
 // Recommends a visual appearance, never a machine profile or CPU type.
+QString cg_skin_path(std::string_view profile);
 SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                          std::string_view acquired_family = {});
 // Only persist the four allowlisted non-unique DataTrans family identifiers.
@@ -63,6 +64,7 @@ struct SkinDefinition {
     std::vector<SkinGroup> groups;
     // Version 5 uses the shared named-key interface, independent of its origin.
     bool shared_keymap = false;
+    bool color_lcd = false;
     CpuArchitecture generation = CpuArchitecture::sh4a;
     QString menu_model, menu_finish;
     bool physical = false;

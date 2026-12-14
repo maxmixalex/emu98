@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="674" viewBox="0 0 320 674">
+  <title>fx-CG10 independent vector faceplate</title>
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9e9e7"/><stop offset="0.47" stop-color="#a4a9ad"/><stop offset="1" stop-color="#dadcdb"/></linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17191b"/><stop offset="0.48" stop-color="#222327"/><stop offset="1" stop-color="#35363a"/></linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f4f2"/><stop offset="0.49" stop-color="#b5b8b7"/><stop offset="1" stop-color="#7e8385"/></linearGradient>
+  </defs>
+  <path d="M 42 4 Q 160 -1 278 4 Q 317 9 318 51 L 316 260 Q 313 462 301 626 Q 298 662 266 668 Q 160 682 54 668 Q 22 662 19 626 Q 7 462 4 260 L 2 51 Q 3 9 42 4 Z" fill="url(#rim)" stroke="#777b7e" stroke-width="1"/>
+  <path d="M 46 15 Q 160 8 274 15 Q 305 20 306 53 L 305 270 Q 302 456 290 625 Q 287 651 260 657 Q 160 668 60 657 Q 33 651 30 625 Q 18 456 15 270 L 14 53 Q 15 20 46 15 Z" fill="url(#face)" stroke="#202225" stroke-width="2"/>
+  <path d="M 15 371 Q 160 405 305 371 L 294 605 Q 290 651 258 657 Q 160 668 62 657 Q 30 651 26 605 Z" fill="#343539"/>
+  <rect x="17" y="66" width="286" height="175" rx="4" fill="#111215" stroke="#4a4c4f" stroke-width="1.5"/>
+  <text x="286" y="52" font-family="Arial" font-size="17" font-weight="medium" font-style="italic" text-anchor="end" fill="#e1e2e2">fx-CG10</text>
+  <rect x="22" y="70" width="276" height="163" rx="1" fill="#121314" stroke="#090a0a" stroke-width="1"/>
+  <circle cx="251" cy="340" r="39" fill="#161719" stroke="#989c9e" stroke-width="1"/>
+  <circle cx="251" cy="340" r="37" fill="url(#metal)" stroke="#e5e6e3" stroke-width="1.1"/>
+  <circle cx="251" cy="340" r="32" fill="#252729" stroke="#65686b" stroke-width="1"/>
+  <circle cx="251" cy="340" r="15" fill="#1c1e20" stroke="#777a7d" stroke-width="1"/>
+  <text x="251" y="343" font-family="Arial" font-size="6" font-weight="normal" font-style="normal" text-anchor="middle" fill="#73777a">REPLAY</text>
+  <ellipse cx="55.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="55.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="55.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">Trace</text>
+  <text x="55.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F1</text>
+  <ellipse cx="97.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="97.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="97.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">Zoom</text>
+  <text x="97.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F2</text>
+  <ellipse cx="139.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="139.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="139.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">V-Window</text>
+  <text x="139.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F3</text>
+  <ellipse cx="181.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="181.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="181.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">Sketch</text>
+  <text x="181.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F4</text>
+  <ellipse cx="223.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="223.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="223.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">G-Solv</text>
+  <text x="223.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F5</text>
+  <ellipse cx="265.0" cy="273.0" rx="14.0" ry="14.0" fill="#0b0c0d"/>
+  <ellipse cx="265.0" cy="271.0" rx="13.0" ry="13.0" fill="#303237" stroke="#515359" stroke-width="1"/>
+  <text x="265.0" y="254" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">G↔T</text>
+  <text x="265.0" y="275.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f2">F6</text>
+  <ellipse cx="51.0" cy="318.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="51.0" cy="316.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="51.0" y="320.135" font-family="Arial" font-size="9.5" font-weight="medium" font-style="normal" text-anchor="middle" fill="#ead07d">SHIFT</text>
+  <ellipse cx="94.0" cy="318.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="94.0" cy="316.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="94.0" y="320.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">OPTN</text>
+  <ellipse cx="137.0" cy="318.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="137.0" cy="316.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="137.0" y="301" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">PRGM</text>
+  <text x="137.0" y="320.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">VARS</text>
+  <ellipse cx="180.0" cy="318.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="180.0" cy="316.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="180.0" y="301" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">SET UP</text>
+  <text x="180.0" y="320.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">MENU</text>
+  <ellipse cx="51.0" cy="353.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="51.0" cy="351.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="51.0" y="336" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">A-LOCK</text>
+  <text x="51.0" y="355.135" font-family="Arial" font-size="9.5" font-weight="medium" font-style="normal" text-anchor="middle" fill="#df8b84">ALPHA</text>
+  <ellipse cx="94.0" cy="353.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="94.0" cy="351.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="76" y="336" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">√</text>
+  <text x="112" y="336" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">r</text>
+  <text x="94.0" y="355.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">x²</text>
+  <ellipse cx="137.0" cy="353.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="137.0" cy="351.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="119" y="336" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">ˣ√</text>
+  <text x="155" y="336" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">θ</text>
+  <text x="137.0" y="355.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">^</text>
+  <ellipse cx="180.0" cy="353.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="180.0" cy="351.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="180.0" y="336" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">QUIT</text>
+  <text x="180.0" y="355.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">EXIT</text>
+  <polygon points="251,313 256,321 246,321" fill="#d8dadb"/>
+  <polygon points="224,340 232,335 232,345" fill="#d8dadb"/>
+  <polygon points="278,340 270,345 270,335" fill="#d8dadb"/>
+  <polygon points="251,367 246,359 256,359" fill="#d8dadb"/>
+  <ellipse cx="45.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="45.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="27" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">∠</text>
+  <text x="63" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">A</text>
+  <text x="45.0" y="403.135" font-family="Arial" font-size="9.5" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">X,θ,T</text>
+  <ellipse cx="91.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="91.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="73" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">10ˣ</text>
+  <text x="109" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">B</text>
+  <text x="91.0" y="403.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">log</text>
+  <ellipse cx="137.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="137.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="119" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">eˣ</text>
+  <text x="155" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">C</text>
+  <text x="137.0" y="403.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">ln</text>
+  <ellipse cx="183.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="183.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="165" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">sin⁻¹</text>
+  <text x="201" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">D</text>
+  <text x="183.0" y="403.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">sin</text>
+  <ellipse cx="229.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="229.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="211" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">cos⁻¹</text>
+  <text x="247" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">E</text>
+  <text x="229.0" y="403.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">cos</text>
+  <ellipse cx="275.0" cy="401.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="275.0" cy="399.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="257" y="384" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">tan⁻¹</text>
+  <text x="293" y="384" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">F</text>
+  <text x="275.0" y="403.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">tan</text>
+  <ellipse cx="45.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="45.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="27" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">■□/□</text>
+  <text x="63" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">G</text>
+  <text x="45.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">ab/c</text>
+  <ellipse cx="91.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="91.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="73" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">a b/c↔d/c</text>
+  <text x="109" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">H</text>
+  <text x="91.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">F↔D</text>
+  <ellipse cx="137.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="137.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="119" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">³√</text>
+  <text x="155" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">I</text>
+  <text x="137.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">(</text>
+  <ellipse cx="183.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="183.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="165" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">x⁻¹</text>
+  <text x="201" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">J</text>
+  <text x="183.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">)</text>
+  <ellipse cx="229.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="229.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="211" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">↶□</text>
+  <text x="247" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">K</text>
+  <text x="229.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">,</text>
+  <ellipse cx="275.0" cy="436.0" rx="19.0" ry="12.0" fill="#101112"/>
+  <ellipse cx="275.0" cy="434.0" rx="18.0" ry="11.0" fill="#25272b" stroke="#4b4d51" stroke-width="1"/>
+  <text x="257" y="419" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">↷□</text>
+  <text x="293" y="419" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">L</text>
+  <text x="275.0" y="438.63" font-family="Arial" font-size="11" font-weight="medium" font-style="normal" text-anchor="middle" fill="#f4f4f3">→</text>
+  <rect x="27" y="463" width="49" height="30" rx="3" fill="#131416"/>
+  <rect x="28" y="461" width="47" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="28" y="457" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">CAPTURE</text>
+  <text x="75" y="457" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">M</text>
+  <text x="51.5" y="482.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">7</text>
+  <rect x="80" y="463" width="49" height="30" rx="3" fill="#131416"/>
+  <rect x="81" y="461" width="47" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="81" y="457" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">CLIP</text>
+  <text x="128" y="457" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">N</text>
+  <text x="104.5" y="482.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">8</text>
+  <rect x="133" y="463" width="49" height="30" rx="3" fill="#131416"/>
+  <rect x="134" y="461" width="47" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="134" y="457" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">PASTE</text>
+  <text x="181" y="457" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">O</text>
+  <text x="157.5" y="482.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">9</text>
+  <rect x="186" y="463" width="49" height="30" rx="3" fill="#131416"/>
+  <rect x="187" y="461" width="47" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="187" y="457" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">INS</text>
+  <text x="234" y="457" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">UNDO</text>
+  <text x="210.5" y="480.79" font-family="Arial" font-size="13" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">DEL</text>
+  <rect x="239" y="463" width="49" height="30" rx="3" fill="#131416"/>
+  <rect x="240" y="461" width="47" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="263.5" y="457" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">OFF</text>
+  <text x="263.5" y="479.635" font-family="Arial" font-size="9.5" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">AC/ON</text>
+  <rect x="29" y="505" width="48" height="30" rx="3" fill="#131416"/>
+  <rect x="30" y="503" width="46" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="30" y="499" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">CATALOG</text>
+  <text x="76" y="499" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">P</text>
+  <text x="53.0" y="524.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">4</text>
+  <rect x="81" y="505" width="48" height="30" rx="3" fill="#131416"/>
+  <rect x="82" y="503" width="46" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="127" y="499" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">Q</text>
+  <text x="105.0" y="524.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">5</text>
+  <rect x="133" y="505" width="48" height="30" rx="3" fill="#131416"/>
+  <rect x="134" y="503" width="46" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="179" y="499" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">R</text>
+  <text x="157.0" y="524.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">6</text>
+  <rect x="185" y="505" width="48" height="30" rx="3" fill="#131416"/>
+  <rect x="186" y="503" width="46" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="186" y="499" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">{</text>
+  <text x="232" y="499" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">S</text>
+  <text x="209.0" y="524.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">×</text>
+  <rect x="237" y="505" width="48" height="30" rx="3" fill="#131416"/>
+  <rect x="238" y="503" width="46" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="238" y="499" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">}</text>
+  <text x="284" y="499" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">T</text>
+  <text x="261.0" y="524.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">÷</text>
+  <rect x="31" y="547" width="47" height="30" rx="3" fill="#131416"/>
+  <rect x="32" y="545" width="45" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="32" y="541" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">List</text>
+  <text x="77" y="541" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">U</text>
+  <text x="54.5" y="566.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">1</text>
+  <rect x="82" y="547" width="47" height="30" rx="3" fill="#131416"/>
+  <rect x="83" y="545" width="45" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="83" y="541" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">Mat</text>
+  <text x="128" y="541" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">V</text>
+  <text x="105.5" y="566.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">2</text>
+  <rect x="133" y="547" width="47" height="30" rx="3" fill="#131416"/>
+  <rect x="134" y="545" width="45" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="178" y="541" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">W</text>
+  <text x="156.5" y="566.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">3</text>
+  <rect x="184" y="547" width="47" height="30" rx="3" fill="#131416"/>
+  <rect x="185" y="545" width="45" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="185" y="541" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">[</text>
+  <text x="230" y="541" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">X</text>
+  <text x="207.5" y="566.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">+</text>
+  <rect x="235" y="547" width="47" height="30" rx="3" fill="#131416"/>
+  <rect x="236" y="545" width="45" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="236" y="541" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">]</text>
+  <text x="281" y="541" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">Y</text>
+  <text x="258.5" y="566.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">−</text>
+  <rect x="33" y="589" width="46" height="30" rx="3" fill="#131416"/>
+  <rect x="34" y="587" width="44" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="77" y="583" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">Z</text>
+  <text x="56.0" y="608.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">0</text>
+  <rect x="83" y="589" width="46" height="30" rx="3" fill="#131416"/>
+  <rect x="84" y="587" width="44" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="84" y="583" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">=</text>
+  <text x="128" y="583" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">SPACE</text>
+  <text x="106.0" y="608.44" font-family="Arial" font-size="18" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">•</text>
+  <rect x="133" y="589" width="46" height="30" rx="3" fill="#131416"/>
+  <rect x="134" y="587" width="44" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="134" y="583" font-family="Arial" font-size="7.5" font-weight="normal" font-style="normal" text-anchor="start" fill="#e4ba66">π</text>
+  <text x="178" y="583" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="end" fill="#e18b87">”</text>
+  <text x="156.0" y="606.79" font-family="Arial" font-size="13" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">EXP</text>
+  <rect x="183" y="589" width="46" height="30" rx="3" fill="#131416"/>
+  <rect x="184" y="587" width="44" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="206.0" y="583" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">Ans</text>
+  <text x="206.0" y="606.79" font-family="Arial" font-size="13" font-weight="medium" font-style="normal" text-anchor="middle" fill="#eeefee">(−)</text>
+  <rect x="233" y="589" width="46" height="30" rx="3" fill="#131416"/>
+  <rect x="234" y="587" width="44" height="29" rx="2" fill="#202226" stroke="#4b4d51" stroke-width="0.8"/>
+  <text x="256.0" y="583" font-family="Arial" font-size="8" font-weight="normal" font-style="normal" text-anchor="middle" fill="#e4ba66">↵</text>
+  <text x="256.0" y="606.79" font-family="Arial" font-size="13" font-weight="medium" font-style="normal" text-anchor="middle" fill="#829bd0">EXE</text>
+</svg>

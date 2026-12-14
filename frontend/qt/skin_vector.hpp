@@ -1,6 +1,7 @@
 #pragma once
 #include "skin.hpp"
 #include "emu98/keymap.hpp"
+#include "emu98/r61524.hpp"
 #include <QRegularExpression>
 #include <QSet>
 #include <QXmlStreamReader>
@@ -123,6 +124,7 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     skin.shared_keymap = true;
     skin.name = str("name", 64);
     skin.profile = str("profile", 128);
+    skin.color_lcd = find_profile(skin.profile.toStdString()).color_lcd;
     skin.model = str("model", 48);
     const auto generation = attr("generation");
     check(generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A"),
@@ -168,9 +170,16 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
         skin.display_active_bounds =
             QRect(integer("active-x", 0, 2048), integer("active-y", 0, 2048),
                   integer("active-w", 128, 2048), integer("active-h", 64, 2048));
-        check(skin.display_bounds.contains(skin.display_active_bounds) &&
-                  skin.display_active_bounds.width() == 2 * skin.display_active_bounds.height(),
-              "Active LCD area must be a 2:1 rectangle inside the glass");
+        const auto width = skin.display_active_bounds.width();
+        const auto height = skin.display_active_bounds.height();
+        // Allow one logical pixel of rounding for a color panel. Mono skin
+        // geometry retains its original exact 2:1 validation.
+        const bool aspect = skin.color_lcd
+                                ? std::abs(width * int(R61524::height) -
+                                           height * int(R61524::width)) <= int(R61524::width)
+                                : width == 2 * height;
+        check(skin.display_bounds.contains(skin.display_active_bounds) && aspect,
+              "Active LCD area must match the native display aspect inside the glass");
     }
     skin.lcd_on = color("on").rgb();
     skin.lcd_off = color("off").rgb();
