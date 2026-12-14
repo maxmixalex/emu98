@@ -2465,18 +2465,28 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
             "Capture actual GIII storage manager");
     const auto target = QDir(output).filePath(QStringLiteral("readback.py"));
+    require(export_file->isEnabled(), "GIII export button enabled for long filename");
+    bool picker_seen = false;
     QTimer save_picker;
     QObject::connect(&save_picker, &QTimer::timeout, &window, [&] {
         if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            dialog->selectFile(target);
-            static_cast<QDialog*>(dialog)->accept();
+            dialog->setDirectory(QFileInfo(target).absolutePath());
+            if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) {
+                name->setText(QFileInfo(target).fileName());
+                picker_seen = dialog->selectedFiles() == QStringList{target};
+            }
+            if (picker_seen)
+                static_cast<QDialog*>(dialog)->accept();
+            else
+                dialog->reject();
         }
     });
     save_picker.start(10);
     export_file->click();
     save_picker.stop();
-    wait_for([&] { return refresh->isEnabled() && QFileInfo::exists(target); },
-             "GIII Qt native export completed");
+    require(picker_seen, "GIII save picker selected a distinct destination");
+    wait_for([&] { return refresh->isEnabled(); }, "GIII Qt native export completed");
+    require(QFileInfo::exists(target), "GIII Qt native export created output");
     require(load_bytes(target, 1024) == std::vector<u8>(script.begin(), script.end()) &&
                 load_bytes(path, giii_sh4a_research.flash_bytes) == original,
             "GIII Qt export byte equality and unchanged input");
