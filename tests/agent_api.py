@@ -295,25 +295,28 @@ def verify_giii(exe: Path, directory: Path) -> None:
     image[0xFFB0:0xFFBE] = b"2019.0318.1507"
     image[0x10000:0x10008] = b"CASIOWIN"
     image[0x10020:0x1002A] = b"03.50.0000"
-    image[0xFFFC:0x10000] = (sum(image[:0x300]) + sum(image[0x340:0xFFC0])).to_bytes(
-        4, "big"
-    )
+    image[0xFFFC:0x10000] = (sum(image[:0x300]) + sum(image[0x340:0xFFC0])).to_bytes(4, "big")
     image[0x3AFFF8:0x3AFFFC] = sum(image[0x10000:0x3AFFF8]).to_bytes(4, "big")
     rom.write_bytes(image)
     snapshot = directory / "giii agent.e98state"
     with Calculator(rom, executable=exe, research_giii=True) as calc:
         info = calc.info()
         require(
-            info["research_only"] is True and info["board_code"] == "838A"
-            and info["model_ips"] == 59_000_000 and info["port_q_inputs"] == 6,
+            info["research_only"] is True
+            and info["board_code"] == "838A"
+            and info["model_ips"] == 59_000_000
+            and info["port_q_inputs"] == 6,
             "GIII auto-selected matching board",
         )
         desc = object_record(calc.call("protocol.describe", {}))
         methods = desc["methods"]
         require(
-            desc["research_giii"] is True and isinstance(methods, list)
-            and "snapshot.save" in methods and "storage.list" not in methods
-            and "debug.basic.programs" not in methods and "sd.insert" not in methods,
+            desc["research_giii"] is True
+            and isinstance(methods, list)
+            and "snapshot.save" in methods
+            and "storage.list" not in methods
+            and "debug.basic.programs" not in methods
+            and "sd.insert" not in methods,
             "GIII capability discovery",
         )
         calc.run(10)
@@ -334,14 +337,19 @@ def verify_giii(exe: Path, directory: Path) -> None:
     native = subprocess.run(
         [exe, "--research-giii", rom, "--agent-session"],
         input="capabilities\nstorage-list\nbasic-programs\nsd-eject\nstatus\nquit\n",
-        text=True, capture_output=True, timeout=30, check=True,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
     )
     replies = [object_record(json.loads(line)) for line in native.stdout.splitlines()]
     require(
-        len(replies) == 6 and replies[0]["ok"] is True
+        len(replies) == 6
+        and replies[0]["ok"] is True
         and object_record(replies[0]["result"])["research_giii"] is True
         and all(reply["ok"] is False and reply["faulted"] is False for reply in replies[1:4])
-        and replies[4]["ok"] is True and replies[5]["ok"] is True,
+        and replies[4]["ok"] is True
+        and replies[5]["ok"] is True,
         "Native GIII agent guards cannot be bypassed through raw transport",
     )
     requests = [
@@ -369,16 +377,22 @@ def verify_giii(exe: Path, directory: Path) -> None:
         check=True,
     )
     responses = [object_record(json.loads(line)) for line in service.stdout.splitlines()]
-    require([r["id"] for r in responses] == ["cap", "info", "run", "storage", "status"],
-            "GIII service reply IDs")
-    require(object_record(responses[0]["result"])["research_giii"] is True,
-            "GIII service capabilities")
-    require(object_record(responses[1]["result"])["board_code"] == "838A",
-            "GIII service board")
-    require(object_record(responses[3]["error"])["code"] == "request_error",
-            "GIII service capability guard")
-    require(responses[2]["result"] == responses[4]["result"],
-            "GIII refused request leaves service state unchanged")
+    require(
+        [r["id"] for r in responses] == ["cap", "info", "run", "storage", "status"],
+        "GIII service reply IDs",
+    )
+    require(
+        object_record(responses[0]["result"])["research_giii"] is True, "GIII service capabilities"
+    )
+    require(object_record(responses[1]["result"])["board_code"] == "838A", "GIII service board")
+    require(
+        object_record(responses[3]["error"])["code"] == "request_error",
+        "GIII service capability guard",
+    )
+    require(
+        responses[2]["result"] == responses[4]["result"],
+        "GIII refused request leaves service state unchanged",
+    )
     require(rom.read_bytes() == image, "GIII original input preserved")
 
 
