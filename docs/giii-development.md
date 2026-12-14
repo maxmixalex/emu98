@@ -2,9 +2,10 @@
 
 This branch separates third-generation products from the 02.xx release line.
 It adds a research intake profile and physical appearance catalog, plus an
-explicit Graph 35+E II and fx-9750GIII cold-boot research entries. Normal desktop/CLI GIII
-execution and storage integration remain disabled. Existing SH3/SH4A paths
-stay intact.
+explicit Graph 35+E II and fx-9750GIII cold-boot research entries and Qt desktop
+loading for those two boards. The ordinary CLI still requires an explicit
+research flag; GIII storage integration remains disabled. Existing SH3/SH4A
+paths stay intact.
 
 ## Product matrix
 
@@ -198,8 +199,8 @@ model cycles per operation), --key, --frame, and --restart. Firmware input is
 read-only; the missing tail is erased in a disposable in-memory copy.
 Only a matching Graph 35+E II descriptor and matching additive checksums
 are accepted; checksums are not authentication. This is not cross-model
-emulation or a change to the guest's own hardware verification. The original
-normal CLI/Qt admission gate is unchanged. GII Protocol 7 storage integration, exam LED qualification and full GIII
+emulation or a change to the guest's own hardware verification. The normal CLI admission gate is unchanged; the Qt desktop now opens matching
+supported research boards. GII Protocol 7 storage integration, exam LED qualification and full GIII
 runtime support are not offered by this entry. Both research paths support
 v14 snapshots with the ML9801A controller state, retail board, exact padded
 flash baseline and existing NOR/CPU/peripheral state. Use ordered
@@ -272,8 +273,7 @@ flag:
 The agent capability response explicitly marks GIII research, and the SDK
 advertises only available methods. SD, GII Protocol 7 storage, and native BASIC
 semantic debugging are rejected at the command boundary until independently
-qualified; the guest can still run its own applications. This is the headless
-research runtime, not normal desktop support.
+qualified; the guest can still run its own applications. These are the headless research entry points; Qt supports the same two boards.
 
 Stock Graph 35+E II and fx-9750GIII 3.50 were verified across fresh CLI and
 SDK processes: restore the 320-million-cycle menu snapshot, continue through
@@ -283,6 +283,36 @@ identical results for their own baseline, including canonical snapshot
 round trips. Menu snapshots were 4,999,814 bytes and calculation snapshots
 4,999,846 bytes. SDK memory inspection, disassembly, and unsupported-operation
 refusals passed without changing either ROM or the running guest state.
+
+## Qt desktop research runtime
+
+Qt opens checksum-valid firmware prefixes and full virtual flash images for
+the two matching boards through the ordinary Open ROM, startup, recent-file,
+and file-drop paths. The board descriptor selects the stock faceplate even
+when the filename is ambiguous; only a matching fx-9750GIII cosmetic hint
+can choose its pink or white variant. The original input remains read-only.
+The status bar identifies GIII (SH4A), and ROM information uses the running
+research profile rather than the read-only intake's zero clock/RAM fields.
+
+CPU and memory debugging, LCD display and capture, speed controls, restart,
+state save/load and independent state forks are available. GII storage,
+SD attachment/import, and unqualified serial and BASIC semantic debugger
+operations are disabled for the research profile; session-level storage
+guards also refuse direct calls. Storage and application compatibility
+are not inferred from successful boot.
+
+The synthetic desktop test and both stock 3.50 native desktop runs passed
+using the actual faceplate buttons. Each native test reached the main menu,
+evaluated 2+3=5 with the same LCD digest as the CLI, returned to the original
+menu, restored a v14 state, split the LCD, and confirmed zero CPU exceptions,
+illegal instructions and unchanged input firmware. Reproduce the native run
+in an empty output directory with:
+
+    emu98-qt --self-test-giii owned-350-rom.bin output-directory
+
+The full Qt self-test and snapshot regression passed on the Linux offscreen
+backend. This does not yet qualify native Windows rendering, all guest apps,
+hardware clock/LCD accuracy or file transfer for GIII.
 
 ## Hardware qualification sequence
 
