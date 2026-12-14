@@ -208,7 +208,9 @@ std::vector<u8> UsbMassStorageHost::command(std::span<const u8> cdb, u32 bytes,
         if (part.size() > bytes - data.size())
             throw Fault("Oversized USB mass-storage data packet");
         data.insert(data.end(), part.begin(), part.end());
-        run(20'000);
+        // A continuous-transfer FIFO can already own several packets.
+        // Only advance the guest on NAK, when it must produce more data.
+        // The final BEMP/CSW transition is handled by the same polling path.
         if (part.size() < packet_bytes)
             break;
     }
