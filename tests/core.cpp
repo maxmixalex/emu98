@@ -6,11 +6,101 @@ void expect(bool v, const char* s) {
     if (!v)
         throw std::runtime_error(s);
 }
+static void peripheral_loop(Machine& m) {
+    m.cpu.pc = 0x88001000;
+    m.cpu.vbr = 0x88002000;
+    m.cpu.sr = MD | IMASK;
+    m.write(0x88001000, 2, 0xaffe);
+    m.write(0x88001002, 2, 0x0009);
+    m.write(0x88002600, 2, 0xaffe);
+    m.write(0x88002602, 2, 0x0009);
+    for (unsigned i = 0; i < 12; ++i)
+        m.write(0xa4080000 + 4 * i, 2, 0);
+}
+static void peripheral_semantics(const std::vector<u8>& rom) {
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4080000, 2, mode == 2 ? 0x1000 : 0x9000);
+        if (mode == 0)
+            m.write(0xa4080090, 1, 0x10);
+        m.write(0xa4490008, 4, 1000000);
+        m.write(0xa449000c, 4, 0);
+        m.write(0xa4490010, 2, 0x20);
+        m.write(0xa4490004, 1, 1);
+        m.run(20);
+        expect(m.read(0xa4490010, 2) & 0x100, "TMU latches masked underflow");
+        if (mode == 0)
+            m.write(0xa40800d0, 1, 0x10);
+        else if (mode == 1)
+            m.write(0xa4490010, 2, 0x20);
+        else
+            m.write(0xa4080000, 2, 0x9000);
+        m.cpu.sr = MD | (mode == 2 ? 0x50u : 0u);
+        m.run(20);
+        expect(m.cpu.interrupts == (mode == 1 ? 0u : 1u),
+               "TMU request follows flag, mask and current priority");
+    }
+    {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        m.write(0xa4490008, 4, 19);
+        m.write(0xa449000c, 4, 0);
+        m.write(0xa4490004, 1, 1);
+        m.run(24);
+        const auto counter = m.read(0xa449000c, 4);
+        m.write(0xa4490008, 4, 31);
+        expect(m.read(0xa449000c, 4) == counter, "TMU reload preserves live counter");
+        m.write(0xa4610088, 2, 0x40);
+        m.write(0xa461008a, 2, 3);
+        expect(m.read(0xa4610088, 2) == 0x40 && m.read(0xa461008a, 2) == 3,
+               "ADC registers have independent storage");
+        m.write(0xa4050ffc, 4, 0x12345678);
+        expect(m.read(0xa4050ffc, 4) == 0x12345678 &&
+                   m.shadow_mmio().at(0xa4050ffc) == std::array<u64, 2>{1, 1},
+               "Compatibility shadow MMIO is observable");
+        bool rejected = false;
+        try {
+            (void)m.read(0xa4130000, 4);
+        } catch (const Fault&) {
+            rejected = true;
+        }
+        expect(rejected && m.unknown_mmio().contains(0xa4130000),
+               "Unmodeled RTC-block address is not a synthetic counter");
+        m.write(0xa4050162, 1, 2);
+        expect(!(m.read(0xa4050162, 1) & 2u), "Absent USB cable does not alias GPIO latch");
+    }
+    {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        constexpr u32 sar = 0xfe008020, dar = sar + 4, count = sar + 8, chcr = sar + 12;
+        constexpr u32 dmaor = 0xfe008060;
+        m.write(0x88003000, 1, 0x73);
+        m.write(0x88003001, 1, 0x86);
+        m.write(sar, 4, 0x88003000);
+        m.write(dar, 4, 0x88004000);
+        m.write(count, 4, 2);
+        m.write(chcr, 4, 0x5401);
+        expect(m.read(0x88004000, 2) == 0 && m.read(count, 4) == 2 && !(m.read(chcr, 4) & 2u),
+               "DMA does not transfer with DME clear");
+        m.write(dmaor, 4, 1);
+        expect(m.read(0x88004000, 2) == 0x7386 && m.read(sar, 4) == 0x88003002 &&
+                   m.read(dar, 4) == 0x88004002 && m.read(count, 4) == 0 && (m.read(chcr, 4) & 2u),
+               "DMA updates address, remaining count and completion");
+        m.write(chcr, 4, 0);
+        m.write(chcr, 4, 2);
+        expect(!(m.read(chcr, 4) & 2u), "DMA TE cannot be set by software");
+        m.write(count, 4, 1);
+        m.write(chcr, 4, 0x5001);
+        expect(m.read(count, 4) == 1, "DMA waits for an unmodeled external request");
+    }
+}
 int main() {
     try {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
+        peripheral_semantics(rom);
         Machine m(rom);
         m.cpu.pc = 0x88001000;
         m.cpu.sr = MD | IMASK;

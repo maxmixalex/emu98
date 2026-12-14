@@ -175,11 +175,23 @@ int main() {
                   fresh->sd()->trace().empty(),
               "restart card preserved and reset");
         Machine empty(rom, false, NorProfile{});
+        constexpr u32 pint_status_d = 0xa40501fa;
+        check(empty.read(pint_status_d, 1) & 1, "Empty socket detect before SDHI access");
         empty.attach_sd({});
         empty.write(SdController::base, 2, 8);
         check(!(empty.read(SdController::base + 0x1c, 2) & 0x20) &&
                   (empty.read(SdController::base + 0x1e, 2) & 0x40),
               "no card");
+        check(empty.read(pint_status_d, 1) & 1, "Empty controller detect");
+        empty.configure_sd(image, false);
+        check(!(empty.read(pint_status_d, 1) & 1), "Read-only card asserts active-low detect");
+        check(empty.read(SdController::base + 0x1c, 2) & 0x20, "SDHI sees inserted card");
+        empty.configure_sd({}, false);
+        check((empty.read(pint_status_d, 1) & 1) &&
+                  !(empty.read(SdController::base + 0x1c, 2) & 0x20),
+              "Ejection releases detect and clears SDHI card-present bit");
+        empty.configure_sd(image, true);
+        check(!(empty.read(pint_status_d, 1) & 1), "Reinsertion asserts detect again");
         // Verify a formatted image and writable block transactions, including
         // multi-block transfer and a stop in the middle of a sector.
         const auto formatted = make_sd_image();

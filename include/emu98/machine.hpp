@@ -133,6 +133,11 @@ class Machine final {
     const std::map<u32, u64>& unknown_mmio() const {
         return unknown_;
     }
+    // Diagnostic access counts for generic register shadows. These do not
+    // imply that a register is either unimplemented or fully modeled.
+    const std::map<u32, std::array<u64, 2>>& shadow_mmio() const noexcept {
+        return shadow_mmio_;
+    }
     std::string status_json() const;
     void raise_irq(u32 event, u32 level);
     void set_sr(u32);
@@ -247,6 +252,7 @@ class Machine final {
     u64 exam_led_until_ = 0;
     std::map<u32, u32> regs_;
     std::map<u32, u64> unknown_;
+    std::map<u32, std::array<u64, 2>> shadow_mmio_; // read/write; not guest snapshot state
     bool strict_, dirty_ = true;
     u64 flash_change_count_ = 0;
     CpuPipeline pipeline_;
@@ -366,6 +372,8 @@ class Machine final {
     void update_sh3_key_irq();
     void service_sh3_sd_dma();
     void sync_sh3_dma_irq();
+    void service_sh4a_dma();
+    void sync_sh4a_dma_irq();
     std::optional<u32> read_sh3_boot_mmio(u32, unsigned);
     bool write_sh3_boot_mmio(u32, unsigned, u32);
     void flash_write(u32, unsigned, u32);

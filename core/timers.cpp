@@ -61,7 +61,7 @@ u32 Machine::timer_read(u32 a) {
                 result |= 1u << i;
         return result;
     }
-    const Timer* t = nullptr;
+    Timer* t = nullptr;
     unsigned field = 0;
     if (ext && off >= 0x30 && off < 0xf0) {
         t = &etmu_[(off - 0x30) / 0x20];
@@ -71,7 +71,9 @@ u32 Machine::timer_read(u32 a) {
         t = &tmu_[(off - 8) / 12];
         field = (off - 8) % 12 + 4;
     }
-    if (t)
+    if (t) {
+        if (t->advance(cpu.cycles, timer_divisor(*t, ext), ext ? 2u : 0x100u))
+            dirty_ = true;
         switch (field) {
         case 0:
             return t->active;
@@ -82,6 +84,7 @@ u32 Machine::timer_read(u32 a) {
         case 12:
             return t->control;
         }
+    }
     return reg(a);
 }
 void Machine::timer_write(u32 a, u32 v) {
@@ -89,8 +92,12 @@ void Machine::timer_write(u32 a, u32 v) {
     const bool ext = (a & ~0xfffu) == 0xa44d0000;
     const auto off = a & 0xfff;
     if (!ext && off == 4) {
-        for (unsigned i = 0; i < tmu_.size(); ++i)
-            tmu_[i].start(v & (1u << i), cpu.cycles, timer_divisor(tmu_[i], false));
+        for (unsigned i = 0; i < tmu_.size(); ++i) {
+            auto& t = tmu_[i];
+            const auto div = timer_divisor(t, false);
+            t.advance(cpu.cycles, div, 0x100u);
+            t.start(v & (1u << i), cpu.cycles, div);
+        }
         return;
     }
     Timer* t = nullptr;
@@ -107,15 +114,19 @@ void Machine::timer_write(u32 a, u32 v) {
         return;
     t->configured = true;
     const auto div = timer_divisor(*t, ext);
+    // Account for elapsed time before modifying the counter, divisor or reload.
+    t->advance(cpu.cycles, div, ext ? 2u : 0x100u);
     switch (field) {
     case 0:
         t->start(v & 1, cpu.cycles, div);
         break;
-    case 4:
+    case 4: {
+        const auto count = t->value(cpu.cycles, div);
         t->reload = v;
         if (t->active)
-            t->rebase(t->value(cpu.cycles, div), cpu.cycles, div);
+            t->rebase(count, cpu.cycles, div);
         break;
+    }
     case 8:
         t->rebase(v, cpu.cycles, div);
         break;
@@ -161,15 +172,24 @@ void Machine::debug_edit_timer(bool extended, unsigned index, u32 reload, u32 co
 void Machine::tick_timers() {
     constexpr std::array<u32, 6> extended_events{0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
     constexpr std::array<u32, 3> standard_events{0x400, 0x420, 0x440};
+    // Underflow is a latched peripheral status, not a one-shot CPU interrupt.
+    // Re-evaluate it after timer control, priority and mask writes as well as
+    // scheduler deadlines. Masking must not destroy the peripheral's request.
+    auto source = [&](u32 event, bool active) {
+        if (active)
+            request_irq(event, 0);
+        else
+            std::erase_if(pending_, [event](const auto& p) { return p.event == event; });
+    };
     for (unsigned i = 0; i < etmu_.size(); ++i) {
         auto& t = etmu_[i];
-        if (t.advance(cpu.cycles, timer_divisor(t, true), 2) && (t.control & 1))
-            request_irq(extended_events.at(i), 0);
+        t.advance(cpu.cycles, timer_divisor(t, true), 2);
+        source(extended_events.at(i), (t.control & 3u) == 3u);
     }
     for (unsigned i = 0; i < tmu_.size(); ++i) {
         auto& t = tmu_[i];
-        if (t.advance(cpu.cycles, timer_divisor(t, false), 0x100) && (t.control & 0x20))
-            request_irq(standard_events.at(i), 0);
+        t.advance(cpu.cycles, timer_divisor(t, false), 0x100);
+        source(standard_events.at(i), (t.control & 0x120u) == 0x120u);
     }
 }
 u64 Machine::next_timer_event() const {

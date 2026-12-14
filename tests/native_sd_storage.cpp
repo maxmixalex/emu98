@@ -7,6 +7,48 @@
 #include <iterator>
 using namespace emu98;
 namespace {
+// The guest must see the empty socket before trying to initialize a card.
+// Exercise the native MEMORY UI on the owned reference fixture, not a host
+// dialog or OS patch. Ejection should behave exactly like a cold empty slot.
+void card_detect_guest(const std::vector<u8>& rom) {
+    Session session(Machine::open_image(rom));
+    auto& machine = session.machine();
+    session.run(30'000'000);
+    const auto tap = [&](const char* key, u64 cycles = 12'000'000) {
+        machine.key(key);
+        session.run(cycles);
+    };
+    tap("MENU");
+    tap("F");
+    const auto menu = machine.lcd;
+    const auto check_absent = [&] {
+        const auto commands = machine.sd() ? machine.sd()->trace().size() : 0;
+        tap("F3", 30'000'000);
+        if (!machine.cpu.sleeping || machine.lcd == menu ||
+            (machine.sd() && (machine.sd()->present() || machine.sd()->trace().size() != commands)))
+            throw Fault("Native empty socket did not return promptly without SD commands");
+        return machine.lcd;
+    };
+    const auto no_card = check_absent();
+    tap("EXIT");
+    const auto check_inserted = [&] {
+        session.configure_sd(make_sd_image(16 * 1024 * 1024), true);
+        tap("F3", 40'000'000);
+        if (!machine.sd()->sectors_read() || machine.lcd == no_card)
+            throw Fault("Native MEMORY failed to recognize inserted card");
+        tap("EXIT");
+    };
+    check_inserted();
+    session.configure_sd({}, false);
+    if (check_absent() != no_card)
+        throw Fault("Ejected card does not display the same native No Card screen");
+    tap("EXIT");
+    check_inserted();
+    if (machine.cpu.illegal || machine.cpu.exceptions)
+        throw Fault("Native card detection encountered CPU faults");
+    std::cout << "PASS native cold empty socket, insertion, ejection and reinsertion\n"
+              << std::flush;
+}
 // Real guest SD filesystem operations: reopen the SD browser after host editing,
 // copy the newly introduced file into internal flash, and independently read it.
 void hotplug_guest(const std::vector<u8>& rom) {
@@ -132,8 +174,10 @@ int main(int argc, char** argv) {
                       << " 16 MiB SD with native internal storage import/export/delete\n"
                       << std::flush;
         }
-        if (identify_rom(rom).exact_reference)
+        if (identify_rom(rom).exact_reference) {
+            card_detect_guest(rom);
             hotplug_guest(rom);
+        }
         copy_files(rom);
         return 0;
     } catch (std::exception& e) {

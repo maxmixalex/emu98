@@ -31,6 +31,10 @@ constexpr IrqMap irqmap[] = {
     {0xfa0, 11, 12, 8, 2},   {0x800, 4, 12, 1, 1},   {0x820, 4, 12, 1, 2},   {0x840, 4, 12, 1, 4},
     {0x860, 4, 12, 1, 8},    {0xb80, 5, 8, 5, 16},   {0xba0, 5, 8, 5, 32},   {0xaa0, 10, 12, 10, 2},
     {0xa20, 5, 4, 9, 2},     {0xbe0, 5, 12, 5, 128}, {0x560, 1, 12, 4, 8},   {0xc00, 6, 12, 5, 1}};
+constexpr u32 sh4a_dmaor = 0xfe008060;
+constexpr std::array<u32, 6> sh4a_dma_channels{0xfe008020, 0xfe008030, 0xfe008040,
+                                               0xfe008050, 0xfe008070, 0xfe008080};
+constexpr std::array<u32, 6> sh4a_dma_events{0x800, 0x820, 0x840, 0x860, 0xb80, 0xba0};
 constexpr u32 regblock[] = {0xa4050000, 0xa4080000, 0xa4140000, 0xa4150000, 0xa4490000, 0xa44a0000,
                             0xa44b0000, 0xa44d0000, 0xa4520000, 0xa4610000, 0xa4cb0000, 0xfec10000,
                             0xfe008000, 0xff000000, 0xff200000, 0xff2f0000};
@@ -563,8 +567,13 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
         return ((reg(a) & ~input_mask) | (levels & input_mask)) & 0xffu;
     }
-    if (usb_ && a == 0xa4050162 && n == 1)
-        return (reg(a) & ~2u) | (usb_->attached() ? 2 : 0);
+    // SH7305 PINT0 is multiplexed with PTK4/SD_DET. The socket's
+    // active-low detect line is also visible through PINTSRD bit 0,
+    // independently of SDHI power and interrupt masking.
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa40501fa && n == 1)
+        return (reg(a) & ~1u) | (sd_ && sd_->present() ? 0u : 1u);
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa4050162 && n == 1)
+        return (reg(a) & ~2u) | (usb_ && usb_->attached() ? 2u : 0u);
     if (gpio_keys_ && a == 0xa405016c && n == 1 && !(key_ctrl_ & 0x8000) &&
         reg(0xa405014c) == 0xaaaa && (reg(0xa40501c6) & 255) == 255) {
         u32 low = 0;
@@ -616,8 +625,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (b == 0xa4610000) {
         if (o == 0x82 || o == 0x84)
             return 0x7140;
-        if (o >= 0x88 && o < 0x8c)
-            return reg(0xa4610088);
+        if ((o == 0x88 || o == 0x8a) && n == 2)
+            return reg(a);
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
         const auto cyc = cpu.cycles, sec = cyc / profile.model_ips;
@@ -647,14 +656,21 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
             return reg(a);
         }
     }
-    if (a >= 0xa4130000 && a < 0xa4140000)
-        return (++free_counter_) & mask(n);
+    // No verified device backs this broad range outside the RTC window.
+    // Do not fabricate a clock that advances on reads (including debugging).
+    if (a >= 0xa4130000 && a < 0xa4140000) {
+        ++unknown_[raw];
+        if (strict_)
+            throw Fault("unknown MMIO read: " + hex(raw));
+        return 0;
+    }
     if (b == 0xa44a0000 && o == 0x60)
         return 0x8000;
     if (b == 0xa44d0000 || b == 0xa4490000)
         return timer_read(a);
-    if (b == 0xfe008000 && (o & 15) == 12)
-        return reg(a, 2);
+    if (b == 0xfe008000 && n == 4 &&
+        std::ranges::any_of(sh4a_dma_channels, [a](u32 base) { return a == base + 12; }))
+        return reg(a);
     if (b == 0xff000000) {
         if (o == 0x1c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
             return reg(a) & ~0x808u;
@@ -673,8 +689,10 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if ((o & 15) == 0)
             return reg(0xa4cb0000) ? 0x10040000 : 0x10000;
     }
-    if (std::find(std::begin(regblock), std::end(regblock), b) != std::end(regblock))
+    if (std::find(std::begin(regblock), std::end(regblock), b) != std::end(regblock)) {
+        ++shadow_mmio_[a][0];
         return reg(a);
+    }
     ++unknown_[raw];
     if (strict_)
         throw Fault("unknown MMIO read: " + hex(raw));
@@ -873,8 +891,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             adc_sw_done_ = cpu.cycles + profile.model_ips / 10000;
             v &= ~0x2000;
         }
-        if (o >= 0x88 && o < 0x8c) {
-            regs_[0xa4610088] = v;
+        if ((o == 0x88 || o == 0x8a) && n == 2) {
+            regs_[a] = v;
             return;
         }
         if (o == 0x8c) {
@@ -907,7 +925,9 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         return;
     }
     if (a >= 0xa4130000 && a < 0xa4140000) {
-        regs_[a] = v;
+        ++unknown_[raw];
+        if (strict_)
+            throw Fault("unknown MMIO write: " + hex(raw));
         return;
     }
     if (b == 0xa44d0000 || b == 0xa4490000) {
@@ -955,53 +975,103 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             return;
         }
     }
-    if (b == 0xfe008000 && (o & 15) == 12 && o >= 0x2c && o <= 0x8c &&
-        (v & 3) == 1) { // bounded instantaneous DMA; no host addresses
-        const u32 off = a - 12;
-        auto src = reg(off), dst = reg(off + 4), count = reg(off + 8) & 0xffffff;
-        constexpr unsigned sizes[] = {1, 2, 4, 16, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32};
-        unsigned unit = sizes[((v >> 3) & 3) | ((v >> 18) & 12)];
-        if (src % unit || dst % unit) {
-            regs_[0xfe008060] |= 4;
-            regs_[a] = v;
+    if (b == 0xfe008000) {
+        if (a == sh4a_dmaor && (n == 2 || n == 4)) {
+            regs_[a] = (v & ~6u) | (reg(a) & v & 6u);
+            service_sh4a_dma();
             return;
         }
-        if (u64(count) * unit > 0x400000)
-            throw Fault("DMA exceeds research model transfer limit");
-        auto dmaaddr = [](u32 x) {
-            return x >= 0xe5000000 && x < 0xe5210000 ? x : 0xa0000000 | (x & 0x1fffffff);
-        };
-        std::array<u8, 32> data{};
-        for (u32 i = 0; i < count; ++i) {
-            for (unsigned j = 0; j < unit; ++j)
-                data[j] = u8(read(dmaaddr(src + j), 1));
-            for (unsigned j = 0; j < unit; ++j)
-                write(dmaaddr(dst + j), 1, data[j]);
-            unsigned sm = (v >> 12) & 3, dm = (v >> 14) & 3;
-            if (sm == 1)
-                src += unit;
-            else if (sm == 2)
-                src -= unit;
-            if (dm == 1)
-                dst += unit;
-            else if (dm == 2)
-                dst -= unit;
+        for (const auto base : sh4a_dma_channels) {
+            if (n != 4 || a < base || a > base + 12 || (a & 3u))
+                continue;
+            if (a == base + 12) {
+                // TE is hardware-set and write-zero-to-clear.
+                regs_[a] = (v & ~2u) | (reg(a) & v & 2u);
+                service_sh4a_dma();
+            } else
+                regs_[a] = a == base + 8 ? v & 0xffffffu : v;
+            return;
         }
-        regs_[a] = v | 2;
-        if (v & 4) {
-            unsigned ch = o < 0x60 ? (o - 0x20) / 16 : o == 0x7c ? 4 : 5;
-            constexpr u32 ev[] = {0x800, 0x820, 0x840, 0x860, 0xb80, 0xba0};
-            request_irq(ev[ch], 0);
-        }
-        return;
     }
     if (std::find(std::begin(regblock), std::end(regblock), b) != std::end(regblock)) {
+        ++shadow_mmio_[a][1];
         regs_[a] = v;
         return;
     }
     ++unknown_[raw];
     if (strict_)
         throw Fault("unknown MMIO write: " + hex(raw));
+}
+void Machine::service_sh4a_dma() {
+    // This path models bounded, instantaneous dual-address auto-request DMA.
+    // External/peripheral requests and bus contention need separate models;
+    // do not manufacture transfers just because DE was written.
+    if ((reg(sh4a_dmaor) & 7u) != 1u)
+        return;
+    for (unsigned ch = 0; ch < sh4a_dma_channels.size(); ++ch) {
+        const auto base = sh4a_dma_channels[ch];
+        const auto control = reg(base + 12);
+        if ((control & 3u) != 1u || ((control >> 8) & 15u) != 4u)
+            continue;
+        auto src = reg(base), dst = reg(base + 4), count = reg(base + 8) & 0xffffffu;
+        const auto size_code = ((control >> 3) & 3u) | ((control >> 18) & 12u);
+        // SH4A TS encodings used by the existing model. Unverified encodings
+        // are not silently substituted with a 32-byte transfer.
+        constexpr std::array<unsigned, 5> sizes{1, 2, 4, 16, 32};
+        if (size_code >= sizes.size())
+            throw Fault("Unsupported SH4A DMA transfer size");
+        const auto unit = sizes[size_code];
+        const auto sm = (control >> 12) & 3u, dm = (control >> 14) & 3u;
+        if (src % unit || dst % unit || sm == 3u || dm == 3u) {
+            regs_[sh4a_dmaor] |= 4u;
+            return;
+        }
+        if (!count)
+            count = 0x1000000u;
+        if (u64(count) * unit > 0x400000)
+            throw Fault("DMA exceeds research model transfer limit");
+        auto dmaaddr = [](u32 x) {
+            return x >= 0xe5000000 && x < 0xe5210000 ? x : 0xa0000000 | (x & 0x1fffffff);
+        };
+        std::array<u8, 32> data{};
+        // Claim the synchronous transaction before memory accesses so an
+        // emulated DMA write cannot recursively service the same channel.
+        regs_[base + 12] = control & ~1u;
+        try {
+            while (count) {
+                for (unsigned j = 0; j < unit; ++j)
+                    data[j] = u8(read(dmaaddr(src + j), 1));
+                for (unsigned j = 0; j < unit; ++j)
+                    write(dmaaddr(dst + j), 1, data[j]);
+                if (sm == 1)
+                    src += unit;
+                else if (sm == 2)
+                    src -= unit;
+                if (dm == 1)
+                    dst += unit;
+                else if (dm == 2)
+                    dst -= unit;
+                regs_[base] = src;
+                regs_[base + 4] = dst;
+                regs_[base + 8] = --count;
+            }
+        } catch (...) {
+            regs_[base + 12] = control;
+            regs_[sh4a_dmaor] |= 4u;
+            throw;
+        }
+        regs_[base + 12] = control | 2u;
+    }
+    sync_sh4a_dma_irq();
+}
+void Machine::sync_sh4a_dma_irq() {
+    for (unsigned ch = 0; ch < sh4a_dma_channels.size(); ++ch) {
+        const auto event = sh4a_dma_events[ch];
+        if ((reg(sh4a_dma_channels[ch] + 12) & 6u) == 6u)
+            request_irq(event, 0);
+        else
+            std::erase_if(pending_, [event](const auto& p) { return p.event == event; });
+    }
 }
 void Machine::enable_serial() {
     if (!freezes_.empty())
@@ -1280,6 +1350,14 @@ std::string Machine::status_json() const {
             s << ',';
         first = false;
         s << '"' << hex(a) << "\":" << c;
+    }
+    s << "},\"shadow_mmio\":{";
+    first = true;
+    for (const auto& [a, counts] : shadow_mmio_) {
+        if (!first)
+            s << ',';
+        first = false;
+        s << '"' << hex(a) << "\":{\"reads\":" << counts[0] << ",\"writes\":" << counts[1] << '}';
     }
     s << '}';
     if (auto n = nor_status()) {

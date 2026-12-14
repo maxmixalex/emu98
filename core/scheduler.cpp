@@ -51,7 +51,7 @@ int Machine::best_irq() {
                 --best;
             continue;
         }
-        if (profile.architecture == CpuArchitecture::sh3)
+        if (pri > 0)
             pending_[i].level = u32(pri);
         if (!masked && standby_wake_event(pending_[i].event) &&
             (best < 0 || pending_[i].level > pending_[best].level ||
@@ -226,6 +226,7 @@ void Machine::tick() {
         return;
     }
     tick_timers();
+    sync_sh4a_dma_irq();
     scan_keys();
     if (usb_)
         sync_usb_irq();
