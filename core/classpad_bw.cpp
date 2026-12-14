@@ -160,6 +160,8 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         for (u32 address : {0xfffffee2u, 0xfffffee4u, 0xa4000016u, 0xa4000018u,
                             0xa400001au, 0xa4080000u, 0xa4080002u, 0xa4080004u})
             boot_registers_[address] = 0;
+        for (u32 address : {0xa4000004u, 0xa4000006u, 0xa4000008u})
+            boot_registers_[address] = 0;
     }
     validate_map(rom.size(), map_);
     ram_.resize(map_.ram_size);
@@ -208,6 +210,12 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
         default: break;
         }
     }
+    // SH7291 IRR0..2 are byte-wide interrupt request flags. This initial
+    // interrupt-free model has no pending sources; guest writes cannot
+    // manufacture an interrupt request. Wider accesses remain strict.
+    if (map_.sh7291_init && width == 1 &&
+        (address == 0xa4000004 || address == 0xa4000006 || address == 0xa4000008))
+        return true;
     if (!map_.sh7305_reset)
         return false;
     // SH7305 PFC configuration registers (not data registers or pin wiring).
@@ -326,6 +334,12 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             return;
         }
         if (boot_register(address, width)) {
+            if (map_.sh7291_init && width == 1 &&
+                (address == 0xa4000004 || address == 0xa4000006 || address == 0xa4000008)) {
+                // No IRQ sources are attached yet. W0C never sets a flag.
+                boot_registers_[address] &= value;
+                return;
+            }
             // ICI/OCI are invalidate commands rather than persistent bits.
             if (address == 0xff00001c)
                 value &= ~0x808u;

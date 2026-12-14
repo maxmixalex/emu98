@@ -210,6 +210,14 @@ void sh7291_init_test() {
     require(probe.run(10).stop == Stop::sleep && probe.read(0xa4000016, 2) == 3,
             "guest read-modify-write IPRC");
     require(probe.read(0xa4000018, 2) == 0, "IPRD independent");
+    for (u32 address : {0xa4000004u, 0xa4000006u, 0xa4000008u}) {
+        require(probe.read(address, 1) == 0, "IRR no pending sources");
+        probe.write(address, 1, 0xff);
+        require(probe.read(address, 1) == 0, "IRR write cannot set a request");
+        probe.write(address, 1, 0);
+        require(probe.read(address, 1) == 0, "IRR clear while idle");
+        rejects([&]{ (void)probe.read(address, 2); }, "IRR width");
+    }
     rejects([&]{ probe.write(0xa4000016, 1, 0); }, "IPR width");
     rejects([&]{ (void)probe.read(0xa4000088, 2); }, "ADC still unmodeled");
     Probe second(Model::cp330, code, map);

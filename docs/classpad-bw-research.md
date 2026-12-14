@@ -108,7 +108,7 @@ unverified.
   reset-vector flash dump. Entry and relocation remain unverified.
 - 3.10.7000 (330 Plus): ZIP contains OSupdateDLL.dll. Its RCDATA 3069 and
   3070 (language 1033) contain raw DEFLATE plus CRC32/ISIZE trailers.
-  Both decode but fail integrity checks: 3069 length 0x106fa vs 0x106fb,
+  The initial naive decoding (superseded below) failed integrity checks: 3069 length 0x106fa vs 0x106fb,
   CRC df88ac03 vs 6ed8a47e; 3070 length 0xd60003 vs 0xd60000, CRC
   bcc17213 vs cf2116b3. The latter starts with SuperH instructions, has
   CASIOABS at 0x338 and GY437 / RENESAS SH730501 descriptors. Do not
@@ -207,10 +207,73 @@ three independently qualified hardware revisions or cold boots.
 reset candidate executes 37 cycles (previously 31), then stops on a
 16-bit write at 0xa4520004 (PC 0xa00003d0), consistent with RWDT control.
 This is unchanged with either of the trial external RAM bases.
-The candidate still fails its compression integrity checks and must not
-be admitted as a valid flash image. No watchdog, SH7291 interrupt delivery,
+This earlier candidate failed its compression integrity checks and is
+superseded by the verified extraction below. No watchdog, SH7291 interrupt delivery,
 ClassPad LCD controller, ADC channel or touch IRQ has been qualified.
 
 GCC 15.2 C++20 warning-as-error builds of the committed probe and native
 regression pass, including explicit RAM entry and PFC access-width tests.
 Full project and Qt acceptance are not claimed.
+
+
+## Verified 330 Plus updater reconstruction and SH7291 register evidence
+
+The initial malformed extraction is superseded: the update DLL itself
+restores an omitted byte at raw DEFLATE offset 0x2ff6. The related
+ClassPad/Graphing Calculator updater format was previously documented at
+https://the6p4c.github.io/2018/01/15/hacking-the-gc-part-1.html .
+The 330 Plus DLL contains the corresponding x86 immediate stores at file
+offsets 0x319b (0xf7) and 0x31d2 (0xab). The offline extractor reads the
+constants from PE executable sections, requires a unique CRC32/ISIZE
+valid restoration per resource, and refuses invalid data. No vendor code
+was executed. Both recovered regions match independently decoded bytes:
+
+| RCDATA | Restored byte | Size | CRC32 | SHA-256 |
+|---|---|---:|---|---|
+| 3069 | ab | 67323 | 6ed8a47e | bfb0a806c82cac64eebfe24b0981eaa4473c679eb785dd35d762882b4ff2d976 |
+| 3070 | f7 | 14024704 | cf2116b3 | bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51 |
+
+3070 has CASIOABS at 0x338 and CASIOWIN at 0x20000, OS 03.10.7000.
+The CRCs establish updater-region integrity, not complete physical flash
+coverage. No firmware bytes are committed.
+
+Static inspection of the original PV-S1600 CPU7291.dll register
+descriptors provides independent SH7291 SoC evidence (not proof of
+ClassPad board pin wiring). In P2 notation:
+
+| Register group | Addresses | Width |
+|---|---|---|
+| IPRA/B | fffffee2, fffffee4 | 16 |
+| IPRC/D/E | a4000016, a4000018, a400001a | 16 |
+| IPRF/G/H | a4080000, a4080002, a4080004 | 16 |
+| ICR0/1/2, PINTER | fffffee0, a4000010, a4000012, a4000014 | 16 |
+| IRR0/1/2 | a4000004, a4000006, a4000008 | 8 |
+| PGCR/PHCR/PLCR/PMCR | a400010c, a400010e, a4000114, a4000118 | 16 |
+| PGDR/PHDR/PLDR/PMDR | a400012c, a400012e, a4000134, a4000138 | 8 |
+| ADDRA-D | a4000080..a4000086 (step 2) | 16 |
+| ADCSR, ADCCSR, ADCUST, ADPCTL | a4000088, a400008a, a400008c, a400008e | 16 |
+| NAND controller registers | a44b0000..a44b0028 (step 4) | 32 |
+| FLTRCR | a44b002c | 8 |
+
+The explicit --sh7291-init option implements zero-reset interrupt
+priorities and idle byte-wide IRR flags (no attached IRQ sources, guest
+writes cannot raise flags). It is not an interrupt delivery model.
+The SH7305 reset option implements disabled RWDT counter/clock selection
+with keyed word writes and byte reads. Starting the watchdog or
+performing unsupported status operations still stops.
+
+Replay at f4e3d92, using the verified 3070 region, reaches a 32-bit
+read of PLLCR at 0xa4150024 (PC 0xa00003ea) after 47 model cycles.
+The shared older PVOS RAM entry reaches IRR0 at 0xa4000004 after
+19 cycles with --sh7291-init. The subsequent IRR implementation has
+native regression coverage. Three model labels use the same PVOS
+image; this does not qualify three distinct boards. Clock/reset
+values, actual interrupt sources, touch ADC and pin routing,
+LCD/NAND behavior, complete OS startup and normal Qt sessions remain
+unverified.
+
+Native GCC 14.2 and Bridge GCC 15.2 warning-as-error targeted
+regressions pass for f4e3d92. The four Python updater tests pass,
+and local ZIP extraction agrees byte-for-byte with the independent
+CRC-verified restoration. The later IRR change passes native targeted
+C++ tests. Full-repository and Qt regressions have not been run.
