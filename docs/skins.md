@@ -380,3 +380,9 @@ exam indicator are not qualified by selecting a skin. Filename hints only
 choose variants within the selected board family. The faceplate artwork is
 original vector geometry estimated from front-on reference photos, not a scan
 or measured CAD model. CG skins do not reproduce the manufacturer's logo.
+
+### Prizm faceplate artwork refinement
+
+The nine CG faceplates use independent vector artwork. CG10/20 have a polished dark upper panel, curved satin keyboard section, and rounded dark function keys; CG50-family skins reproduce the ClassWiz-style three-direction engraved weave with clipped, bounded paths (not raster textures or an SVG pattern dependency). Numeric glyphs on CG50 are separately drawn rounded-square outlines. Printed legends are converted to paths from Roboto, Noto and DejaVu glyphs where applicable, so the faceplates do not depend on platform fonts. No font files are embedded. The early lower-row press polygons match the redrawn caps. The LCD raster and soft-key centers retain the existing calibrated geometry.
+
+Visual references (proportions and surface/label observation only): [CG10 product front](https://www.walmart.com/ip/Casio-PRIZM-FXCG10-Graphing-Calculator/15657837), [CG50 official product imagery](https://www.casio.com/us/scientific-calculators/product.FX-CG50/), [ClassWiz engraved panel macro](https://www.casio.com/us/scientific-calculators/product.FX-991EX/), [GRAPH 90+E product poster](https://www.casio-education.fr/wp-content/uploads/2024/02/poster-graph-90e_fr.pdf). These drawings are not measured CAD geometry or a pixel-perfect copy of a specimen.
