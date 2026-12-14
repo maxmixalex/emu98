@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<skin version="5" renderer="svg" name="fx-CG50 School Property" profile="cg50" model="fx-CG50" generation="SH4A" menu-model="fx-CG50" finish="School Property" housing="custom" display-marking="SCHOOL PROPERTY" bottom-marking="" exam="false" exam-top="false" width="320" height="678" keypad-top="243" face-path="M10 43Q10 15 42 11Q160 5 278 11Q310 15 310 43L310 632Q310 664 278 668Q160 672 42 668Q10 664 10 632Z">
+<skin version="5" renderer="svg" name="fx-CG50 School Property" profile="cg50" model="fx-CG50" generation="SH4A" menu-model="fx-CG50" finish="School Property" housing="custom" display-marking="SCHOOL PROPERTY" bottom-marking="" exam="false" exam-top="false" width="320" height="678" keypad-top="243" face-path="M 10 43 Q 10 15 42 11 Q 160 5 278 11 Q 310 15 310 43 L 310 632 Q 310 664 278 668 Q 160 672 42 668 Q 10 664 10 632 Z">
     <lcd x="21" y="76" w="278" h="166" active-x="27" active-y="85" active-w="266" active-h="150" on="#ffffff" off="#202327" frame="#191b1e" />
     <replay x="215" y="303" w="74" h="74" />
     <colors shell="#25272a" edge="#253f86" panel="#303236" panel-ink="#f3f3f0" replay="#c6c9cb" shift-ink="#e3bd61" alpha-ink="#e48399" lower-shift-ink="#e3bd61" lower-alpha-ink="#e48399" side-rail="#244c91" />
