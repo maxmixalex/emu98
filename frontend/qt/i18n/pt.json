@@ -1,5 +1,4 @@
 {
-  "Editing SD files temporarily removes and reinserts the card. Close any guest SD file operations first. Continue?": "Editar arquivos SD simula a remoção e reinserção do cartão. Encerre primeiro as operações de arquivos SD na calculadora. Continuar?",
   "Calculator LCD": "LCD da calculadora",
   "ROM opened.": "ROM aberta.",
   "Emu98": "Emu98",
@@ -239,8 +238,6 @@
   "Invalid folder name": "Nome da pasta inválido",
   "Create this folder?": "Criar esta pasta?",
   "Delete these items?": "Eliminar estes elementos?",
-  "The calculator may switch applications without restarting.": "A calculadora pode mudar de aplicativo sem reiniciar.",
-  "The calculator may switch to LINK without restarting.": "A calculadora pode mudar para LINK sem reiniciar.",
   "Updating storage…": "A atualizar o armazenamento…",
   "Storage updated.": "Armazenamento atualizado.",
   "New name": "Novo nome",
@@ -331,7 +328,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "Change the SD card without restarting the calculator? Close any guest SD file operations first.": "Trocar o cartão SD sem reiniciar a calculadora? Encerre primeiro as operações de arquivos SD na calculadora.",
   "Create formatted SD card": "Criar cartão SD formatado",
   "Eject SD card": "Ejetar cartão SD",
   "Export SD image…": "Exportar imagem SD…",
@@ -689,5 +685,14 @@
   "Save color scheme…": "Guardar esquema de cores…",
   "Import files to SD card…": "Importar ficheiros para o cartão SD…",
   "Apply imported %1 now?": "Aplicar agora o recurso importado %1?",
-  "Imported %1.": "%1 importado."
+  "Imported %1.": "%1 importado.",
+  "Close any guest SD file operations first. Continue?": "Encerre primeiro as operações de arquivos SD na calculadora. Continuar?",
+  "The calculator may switch applications.": "A calculadora pode mudar de aplicativo.",
+  "The calculator may switch to LINK.": "A calculadora pode mudar para LINK.",
+  "Copy": "Copiar",
+  "Paste": "Colar",
+  "Copied %1 files": "%1 arquivos copiados",
+  "Copying files…": "Copiando arquivos…",
+  "Choose a new filename": "Escolher um novo nome de arquivo",
+  "Invalid or existing filename": "Nome de arquivo inválido ou existente"
 }

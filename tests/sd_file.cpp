@@ -570,6 +570,19 @@ void session_sd_edit() {
               m.read(0x88001000, 4) == 0x12345678 && sha256(m.flash_image()) == flash &&
               extract(*m.sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}),
           "SD editing preserves running machine, RAM and internal flash");
+    const std::array<StorageCopyRequest, 1> copied{
+        {{std::vector<std::u16string>{u"HELLO.TXT"}, std::vector<std::u16string>{u"COPY.TXT"}, 3}}};
+    const auto before_copy = session.save_snapshot();
+    rejects([&] { session.copy_storage_files(copied, [] { return true; }); });
+    check(session.save_snapshot() == before_copy, "Cancelled copy preserves state");
+    session.copy_storage_files(copied);
+    check(extract(*m.sd(), {u"HELLO.TXT"}, 3) == std::vector<u8>({1, 2, 3}) &&
+              extract(*m.sd(), {u"COPY.TXT"}, 3) == std::vector<u8>({1, 2, 3}) &&
+              m.read(0x88001000, 4) == 0x12345678,
+          "SD copy retains source and running machine");
+    const auto after_copy = session.save_snapshot();
+    rejects([&] { session.copy_storage_files(copied); });
+    check(session.save_snapshot() == after_copy, "Duplicate copy leaves media unchanged");
     check((m.read(SdController::base + 0x1c, 2) & 0x38u) == 0x38u,
           "Both card-detect events are latched and card is present");
     m.write(SdController::base + 0x1c, 2, 0);

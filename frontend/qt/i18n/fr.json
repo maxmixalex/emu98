@@ -1,5 +1,4 @@
 {
-  "Editing SD files temporarily removes and reinserts the card. Close any guest SD file operations first. Continue?": "La modification de fichiers SD simule le retrait puis la réinsertion de la carte. Terminez d’abord les opérations sur la carte SD de la calculatrice. Continuer ?",
   "Calculator LCD": "Écran LCD de la calculatrice",
   "ROM opened.": "ROM ouverte.",
   "Emu98": "Emu98",
@@ -239,8 +238,6 @@
   "Invalid folder name": "Nom de dossier invalide",
   "Create this folder?": "Créer ce dossier ?",
   "Delete these items?": "Supprimer ces éléments ?",
-  "The calculator may switch applications without restarting.": "La calculatrice peut changer d’application sans redémarrer.",
-  "The calculator may switch to LINK without restarting.": "La calculatrice peut passer à LINK sans redémarrer.",
   "Updating storage…": "Mise à jour du stockage…",
   "Storage updated.": "Stockage mis à jour.",
   "New name": "Nouveau nom",
@@ -331,7 +328,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "Change the SD card without restarting the calculator? Close any guest SD file operations first.": "Changer la carte SD sans redémarrer la calculatrice ? Terminez d’abord les opérations sur la carte SD de la calculatrice.",
   "Create formatted SD card": "Créer une carte SD formatée",
   "Eject SD card": "Éjecter la carte SD",
   "Export SD image…": "Exporter une image SD…",
@@ -689,5 +685,14 @@
   "Save color scheme…": "Enregistrer la palette…",
   "Import files to SD card…": "Importer des fichiers sur la carte SD…",
   "Apply imported %1 now?": "Appliquer maintenant la ressource importée %1 ?",
-  "Imported %1.": "%1 importé."
+  "Imported %1.": "%1 importé.",
+  "Close any guest SD file operations first. Continue?": "Terminez d’abord les opérations sur la carte SD de la calculatrice. Continuer ?",
+  "The calculator may switch applications.": "La calculatrice peut changer d’application.",
+  "The calculator may switch to LINK.": "La calculatrice peut passer à LINK.",
+  "Copy": "Copier",
+  "Paste": "Coller",
+  "Copied %1 files": "%1 fichiers copiés",
+  "Copying files…": "Copie des fichiers…",
+  "Choose a new filename": "Choisir un nouveau nom de fichier",
+  "Invalid or existing filename": "Nom de fichier invalide ou existant"
 }

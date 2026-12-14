@@ -3,6 +3,7 @@
 #include "emu98/snapshot.hpp"
 #include "emu98/sd_catalog.hpp"
 #include <functional>
+#include <variant>
 
 namespace emu98 {
 struct StorageCatalog {
@@ -23,6 +24,12 @@ enum class StorageEdit : u8 {
     optimize
 };
 enum class StorageEditStage : u8 { preparing, editing, verifying };
+// A native Bfile catalog path or an exact UTF-16 FAT path. Never a host path.
+using StoragePath = std::variant<std::string, std::vector<std::u16string>>;
+struct StorageCopyRequest {
+    StoragePath source, destination;
+    u32 size;
+};
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.
 class Session {
@@ -73,6 +80,11 @@ class Session {
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
+    // Copy files into a single destination directory/volume. Stage all source
+    // bytes first, then use the existing native or FAT transaction; never overwrite.
+    static constexpr std::size_t copy_byte_limit = 64u * 1024 * 1024;
+    void copy_storage_files(std::span<const StorageCopyRequest> requests,
+                            const std::function<bool()>& cancelled = {});
     // Read-only native storage access on a disposable virtual copy.
     StorageCatalog storage_catalog(bool measure_reclaimable = false) const;
     u64 media_generation() const noexcept {
@@ -82,9 +94,14 @@ class Session {
     // One disposable native transaction, with all results returned only after verification.
     static constexpr std::size_t export_file_limit = 64;
     static constexpr std::size_t export_byte_limit = gii_sh4a.flash_bytes;
-    std::vector<StorageFile> export_storage_batch(std::span<const std::string> guest_paths) const;
+    std::vector<StorageFile>
+    export_storage_batch(std::span<const std::string> guest_paths,
+                         const std::function<bool()>& cancelled = {}) const;
 
   private:
+    void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
+                              const std::function<void(std::size_t)>& progress,
+                              const std::function<bool()>& cancelled = {});
     std::unique_ptr<Machine> storage_write_fork() const;
     void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;

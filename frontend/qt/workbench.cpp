@@ -3070,9 +3070,7 @@ void CalculatorWindow::change_sd(int mode) {
                 backing_path = std::filesystem::path(path.toStdU16String());
             }
         }
-        QString message =
-            ui("Change the SD card without restarting the calculator? Close any guest SD "
-               "file operations first.");
+        QString message = ui("Close any guest SD file operations first. Continue?");
         if (mode == 0 || mode == 1)
             message += QStringLiteral("\n\n") +
                        ui("Guest writes are saved directly to this image. Detach it from the PC "
@@ -3516,7 +3514,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         layout->addWidget(list, 1);
         auto* explanation =
             new QLabel(ui("Import via USB? Existing files are preserved.") + QStringLiteral("\n") +
-                           ui("The calculator may switch to LINK without restarting."),
+                           ui("The calculator may switch to LINK."),
                        &preview);
         explanation->setWordWrap(true);
         layout->addWidget(explanation);

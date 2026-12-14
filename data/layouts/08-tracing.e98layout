@@ -63,6 +63,92 @@
           ]
         }
       ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 0,
+      "window": [
+        1440,
+        850
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "debug-control-dock",
+                "disassembly-dock",
+                "registers-dock"
+              ],
+              "size": 0
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 540,
+          "groups": [
+            {
+              "docks": [
+                "debug-trace-dock",
+                "debug-autotester-dock",
+                "log-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 720,
+      "window": [
+        1440,
+        850
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "debug-control-dock"
+              ],
+              "size": 410
+            },
+            {
+              "docks": [
+                "disassembly-dock",
+                "registers-dock"
+              ],
+              "size": 300
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 540,
+          "groups": [
+            {
+              "docks": [
+                "debug-trace-dock",
+                "debug-autotester-dock"
+              ],
+              "size": 410
+            },
+            {
+              "docks": [
+                "log-dock"
+              ],
+              "size": 300
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -63,6 +63,87 @@
           ]
         }
       ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 0,
+      "window": [
+        1440,
+        850
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "debug-variables-dock",
+                "debug-symbols-dock",
+                "watchpoints-dock",
+                "debug-freezes-dock",
+                "debug-stack-dock"
+              ],
+              "size": 0
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 540,
+          "groups": [
+            {
+              "docks": [
+                "memory-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "min_width": 1320,
+      "min_height": 720,
+      "window": [
+        1440,
+        850
+      ],
+      "areas": [
+        {
+          "side": "left",
+          "size": 380,
+          "groups": [
+            {
+              "docks": [
+                "debug-variables-dock",
+                "debug-symbols-dock"
+              ],
+              "size": 410
+            },
+            {
+              "docks": [
+                "watchpoints-dock",
+                "debug-freezes-dock",
+                "debug-stack-dock"
+              ],
+              "size": 300
+            }
+          ]
+        },
+        {
+          "side": "right",
+          "size": 540,
+          "groups": [
+            {
+              "docks": [
+                "memory-dock"
+              ],
+              "size": 0
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -146,9 +146,10 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
 } // namespace
 void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
-                           const NorProfile& nor,
-                           const std::function<void(std::size_t)>& progress) {
+                           const NorProfile& nor, const std::function<void(std::size_t)>& progress,
+                           const std::function<bool()>& cancelled) {
     auto host = transaction.copy->usb_host();
+    host.set_cancel_check(cancelled);
     auto expected = catalog_map(host.list());
     const std::string dir(directory);
     if (!dir.empty() && !expected.contains({dir, {}}))
@@ -187,19 +188,20 @@ void import_native_storage(NativeStorageTransaction& transaction,
             throw Fault("Native import readback mismatch");
     if (catalog_map(host.list()) != expected)
         throw Fault("Native import changed unexpected catalog entries");
-    detail::close_native_storage(transaction, false);
+    detail::close_native_storage(transaction, false, cancelled);
     const auto flash = transaction.copy->flash_image();
     std::vector<u8> staged(flash.begin(), flash.end());
 
     // Verify persistence in an independent cold boot before exposing the result.
-    auto reader = detail::open_native_storage(staged, nor);
+    auto reader = detail::open_native_storage(staged, nor, cancelled);
     auto verifier = reader.copy->usb_host();
+    verifier.set_cancel_check(cancelled);
     if (catalog_map(verifier.list()) != expected)
         throw Fault("Native import catalog did not survive cold boot");
     for (const auto& file : files)
         if (verifier.get(guest_path(file)) != file.data)
             throw Fault("Native import cold readback mismatch");
-    detail::close_native_storage(reader, true);
+    detail::close_native_storage(reader, true, cancelled);
 }
 void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
                              std::size_t max_g1a_size) {

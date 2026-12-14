@@ -938,11 +938,21 @@ void preference_test() {
                         for (const auto& name : group.docks)
                             covered.insert(name);
             const auto name = definition.value(QStringLiteral("name")).toString();
-            if (name != QStringLiteral("CPU debugging") &&
+            if (name != QStringLiteral("BASIC workspace") &&
+                name != QStringLiteral("CPU debugging") &&
                 name != QStringLiteral("Hardware analysis") &&
                 name != QStringLiteral("Memory and variables") &&
                 name != QStringLiteral("Tracing and testing"))
                 continue;
+            for (const auto height : {600, 900}) {
+                const auto& wide = layout_variant(recipes, QSize(1600, height));
+                require(wide.areas.size() == 2 &&
+                            wide.areas.front().side == Qt::LeftDockWidgetArea &&
+                            wide.areas.back().side == Qt::RightDockWidgetArea,
+                        "Wide debugging preset uses both sides");
+                const auto& compact = layout_variant(recipes, QSize(1024, height));
+                require(compact.areas.size() == 1, "Compact preset preserves single column");
+            }
             require(QMetaObject::invokeMethod(presets_menu, "aboutToShow"), "Reload preset menu");
             const auto label = ui(name.toUtf8().constData());
             auto actions = presets_menu->actions();
@@ -959,7 +969,9 @@ void preference_test() {
             for (const auto& area : selected.areas) {
                 for (const auto& group : area.groups) {
                     auto* anchor = custom_layout.findChild<QDockWidget*>(group.docks.front());
-                    require(anchor && !anchor->isHidden(), "Preset shows its primary panel");
+                    require(anchor && !anchor->isHidden() &&
+                                custom_layout.dockWidgetArea(anchor) == area.side,
+                            "Preset shows its primary panel on the declared side");
                     for (qsizetype i = 1; i < group.docks.size(); ++i) {
                         auto* panel = custom_layout.findChild<QDockWidget*>(group.docks.at(i));
                         require(panel && custom_layout.tabifiedDockWidgets(anchor).contains(panel),

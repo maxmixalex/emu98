@@ -286,9 +286,20 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress) {
     detail::validate_storage_import(files, directory, 128 * 1024);
+    import_storage_files(files, directory, progress);
+}
+void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
+                                   const std::function<void(std::size_t)>& progress,
+                                   const std::function<bool()>& cancelled) {
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+    };
+    check_cancelled();
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto writer = storage_write_fork();
         Sh3Storage host(*writer);
+        host.set_cancel_check(cancelled);
         auto expected = sh3_file_contents(host);
         auto entries = host.list();
         const std::string dir(directory);
@@ -309,25 +320,28 @@ void Session::import_storage(std::span<const StorageFile> files, std::string_vie
                 progress(++written);
         }
         host.close();
-        verify_sh3_write(*writer, machine(), expected, entries);
+        verify_sh3_write(*writer, machine(), expected, entries, cancelled);
+        check_cancelled();
         if (writer->sd_)
             writer->sd_->file_write_blocked_ = false;
         adopt_machine(std::move(writer));
         return;
     }
-    auto writer = detail::open_live_storage(storage_write_fork());
-    detail::import_native_storage(writer, files, directory, {}, progress);
+    auto writer = detail::open_live_storage(storage_write_fork(), cancelled);
+    detail::import_native_storage(writer, files, directory, {}, progress, cancelled);
+    check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
     adopt_machine(std::move(writer.copy));
 }
 namespace {
-detail::NativeStorageTransaction storage_reader(const Machine& source) {
+detail::NativeStorageTransaction storage_reader(const Machine& source,
+                                                const std::function<bool()>& cancelled = {}) {
     if (source.profile.id != gii_sh4a.id)
         throw Fault("Storage browser requires the supported SH4A machine profile");
     if (const auto nor = source.nor_status(); nor && nor->busy)
         throw Fault("Cannot inspect storage during a pending NOR operation");
-    return detail::open_native_storage(source.flash_image());
+    return detail::open_native_storage(source.flash_image(), {}, cancelled);
 }
 } // namespace
 
@@ -684,26 +698,132 @@ std::vector<StorageFile> export_native(Host& host, std::span<const std::string> 
 }
 } // namespace
 std::vector<StorageFile>
-Session::export_storage_batch(std::span<const std::string> guest_paths) const {
+Session::export_storage_batch(std::span<const std::string> guest_paths,
+                              const std::function<bool()>& cancelled) const {
     if (guest_paths.empty() || guest_paths.size() > export_file_limit)
         throw Fault("Storage export requires 1..64 files");
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
     if (machine().profile.architecture == CpuArchitecture::sh3) {
-        auto reader = open_sh3_storage_reader(machine());
+        auto reader = open_sh3_storage_reader(machine(), cancelled);
         const auto booted = sha256(reader->flash_image());
         Sh3Storage host(*reader);
+        host.set_cancel_check(cancelled);
         auto result = export_native(host, guest_paths);
         host.close();
         if (sha256(reader->flash_image()) != booted)
             throw Fault("SH3 export unexpectedly modified flash");
         return result;
     }
-    auto reader = storage_reader(machine());
+    auto reader = storage_reader(machine(), cancelled);
     auto host = reader.copy->usb_host();
+    host.set_cancel_check(cancelled);
     auto result = export_native(host, guest_paths);
-    detail::close_native_storage(reader, true);
+    detail::close_native_storage(reader, true, cancelled);
     return result;
+}
+
+void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
+                                 const std::function<bool()>& cancelled) {
+    if (requests.empty() || requests.size() > export_file_limit)
+        throw Fault("Storage copy requires 1..64 files");
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+    };
+    const bool to_sd =
+        std::holds_alternative<std::vector<std::u16string>>(requests.front().destination);
+    const auto* card = machine().sd();
+    const bool from_sd = std::ranges::any_of(requests, [](const auto& request) {
+        return std::holds_alternative<std::vector<std::u16string>>(request.source);
+    });
+    if ((from_sd || to_sd) &&
+        (!card || !card->present() || card->busy() || (to_sd && !card->writable())))
+        throw Fault("Storage copy requires idle SD media and a writable destination");
+    std::vector<std::string> native_sources;
+    std::vector<std::string> native_names;
+    std::optional<std::string> native_directory;
+    std::optional<std::vector<std::u16string>> sd_directory;
+    std::set<StoragePath> sources;
+    std::set<std::string> native_targets;
+    std::size_t total = 0;
+    for (const auto& request : requests) {
+        check_cancelled();
+        if (!sources.insert(request.source).second || request.source == request.destination ||
+            to_sd != std::holds_alternative<std::vector<std::u16string>>(request.destination))
+            throw Fault("Invalid or duplicate storage copy path");
+        if (request.size > (to_sd ? copy_byte_limit : export_byte_limit) - total)
+            throw Fault("Storage copy exceeds the transaction size limit");
+        total += request.size;
+        if (const auto* path = std::get_if<std::string>(&request.source)) {
+            if (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024)
+                throw Fault("Invalid native storage copy source");
+            native_sources.push_back(*path);
+        } else if (std::get<std::vector<std::u16string>>(request.source).empty()) {
+            throw Fault("Cannot copy a volume root");
+        }
+        if (to_sd) {
+            const auto& path = std::get<std::vector<std::u16string>>(request.destination);
+            if (path.empty())
+                throw Fault("Cannot copy to a volume root without a filename");
+            const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
+            if (sd_directory && *sd_directory != parent)
+                throw Fault("Copy requires one destination directory");
+            sd_directory = parent;
+        } else {
+            if (!request.size || request.size > 768 * 1024)
+                throw Fault("Native storage supports nonempty files up to 768 KiB");
+            const auto [dir, name] = detail::split_storage_path(
+                detail::uppercase_storage_name(std::get<std::string>(request.destination)));
+            if ((native_directory && *native_directory != dir) ||
+                !native_targets.insert(name).second)
+                throw Fault("Copy requires unique names in one destination directory");
+            native_directory = dir;
+            native_names.push_back(name);
+        }
+    }
+    // Read from the unchanged source filesystem. Native exports operate on a
+    // disposable machine, while SD streaming is read-only on the owner thread.
+    auto native = native_sources.empty() ? std::vector<StorageFile>{}
+                                         : export_storage_batch(native_sources, cancelled);
+    std::vector<StorageFile> flash_files;
+    std::vector<SdEditRequest> sd_files;
+    std::size_t native_index = 0;
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        check_cancelled();
+        const auto& request = requests[i];
+        std::vector<u8> data;
+        if (const auto* path = std::get_if<std::string>(&request.source)) {
+            auto& file = native.at(native_index++);
+            if (file.name != *path || file.data.size() != request.size)
+                throw Fault("Storage copy source changed; refresh storage");
+            data = std::move(file.data);
+        } else {
+            const auto& sd_path = std::get<std::vector<std::u16string>>(request.source);
+            data.reserve(request.size);
+            stream_sd_file(
+                *card, sd_path, request.size,
+                [&](std::span<const u8> chunk) {
+                    data.insert(data.end(), chunk.begin(), chunk.end());
+                },
+                cancelled);
+            if (data.size() != request.size)
+                throw Fault("SD copy source size mismatch");
+        }
+        if (to_sd)
+            sd_files.push_back({SdEdit::import_file,
+                                std::get<std::vector<std::u16string>>(request.destination),
+                                {},
+                                std::move(data),
+                                {}});
+        else
+            flash_files.push_back({native_names.at(i), std::move(data)});
+    }
+    check_cancelled();
+    if (to_sd)
+        edit_sd(sd_files, cancelled);
+    else
+        import_storage_files(flash_files, *native_directory, {}, cancelled);
 }
 } // namespace emu98

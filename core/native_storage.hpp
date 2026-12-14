@@ -58,5 +58,6 @@ void validate_storage_import(std::span<const StorageFile> files, std::string_vie
 void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
                            const NorProfile& nor = {},
-                           const std::function<void(std::size_t)>& progress = {});
+                           const std::function<void(std::size_t)>& progress = {},
+                           const std::function<bool()>& cancelled = {});
 } // namespace emu98::detail

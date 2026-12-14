@@ -1,5 +1,4 @@
 {
-  "Editing SD files temporarily removes and reinserts the card. Close any guest SD file operations first. Continue?": "SD ファイルの編集時にカードの取り外しと再挿入をシミュレートします。先に電卓内の SD ファイル操作を終了してください。続行しますか？",
   "Calculator LCD": "電卓の液晶画面",
   "ROM opened.": "ROM を開きました。",
   "Emu98": "Emu98",
@@ -239,8 +238,6 @@
   "Invalid folder name": "無効なフォルダー名",
   "Create this folder?": "このフォルダーを作成しますか？",
   "Delete these items?": "これらの項目を削除しますか？",
-  "The calculator may switch applications without restarting.": "計算機は再起動せずにアプリケーションを切り替える場合があります。",
-  "The calculator may switch to LINK without restarting.": "計算機は再起動せずに LINK に切り替わる場合があります。",
   "Updating storage…": "ストレージを更新中…",
   "Storage updated.": "ストレージを更新しました。",
   "New name": "新しい名前",
@@ -331,7 +328,6 @@
   "fx-9860GII 'SH4'": "fx-9860GII 'SH4'",
   "fx-9860GII SD 'SH3'": "fx-9860GII SD 'SH3'",
   "fx-9860GII SD 'SH4'": "fx-9860GII SD 'SH4'",
-  "Change the SD card without restarting the calculator? Close any guest SD file operations first.": "電卓を再起動せずに SD カードを交換しますか？先に電卓内の SD ファイル操作を終了してください。",
   "Create formatted SD card": "フォーマット済み SD カードを作成",
   "Eject SD card": "SD カードを取り出す",
   "Export SD image…": "SD イメージをエクスポート…",
@@ -689,5 +685,14 @@
   "Save color scheme…": "配色を保存…",
   "Import files to SD card…": "SD カードにファイルをインポート…",
   "Apply imported %1 now?": "インポートした %1 を今すぐ適用しますか？",
-  "Imported %1.": "%1 をインポートしました。"
+  "Imported %1.": "%1 をインポートしました。",
+  "Close any guest SD file operations first. Continue?": "先に電卓内の SD ファイル操作を終了してください。続行しますか？",
+  "The calculator may switch applications.": "電卓のアプリケーションが切り替わる場合があります。",
+  "The calculator may switch to LINK.": "電卓が LINK に切り替わる場合があります。",
+  "Copy": "コピー",
+  "Paste": "貼り付け",
+  "Copied %1 files": "%1 個のファイルをコピーしました",
+  "Copying files…": "ファイルをコピー中…",
+  "Choose a new filename": "新しいファイル名を選択",
+  "Invalid or existing filename": "無効または既存のファイル名"
 }

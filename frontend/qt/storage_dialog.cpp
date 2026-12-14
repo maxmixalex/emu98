@@ -11,6 +11,7 @@
 #include <QMainWindow>
 
 #include <QAction>
+#include <QKeySequence>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -459,6 +460,19 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     delete_->setIcon(style()->standardIcon(QStyle::SP_TrashIcon));
     rename_ = caption(new QAction(menu), "Rename…");
     rename_->setObjectName(QStringLiteral("storage-rename"));
+    copy_ = caption(new QAction(menu), "Copy");
+    paste_ = caption(new QAction(menu), "Paste");
+    copy_->setObjectName(QStringLiteral("storage-copy"));
+    paste_->setObjectName(QStringLiteral("storage-paste"));
+    copy_->setShortcut(QKeySequence::Copy);
+    paste_->setShortcut(QKeySequence::Paste);
+    copy_->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    paste_->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    connect(copy_, &QAction::triggered, this, [this] { copy_selected(); });
+    connect(paste_, &QAction::triggered, this, [this] { paste_selected(); });
+    menu->addAction(copy_);
+    menu->addAction(paste_);
+    menu->addSeparator();
     menu->addAction(mkdir_);
     menu->addAction(rename_);
     menu->addAction(delete_);
@@ -477,6 +491,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     filter_->setClearButtonEnabled(true);
     layout->addWidget(filter_);
     tree_ = new StorageDropTree(this);
+    tree_->addAction(copy_);
+    tree_->addAction(paste_);
     setAcceptDrops(true);
     installEventFilter(this);
     tree_->setDragDropMode(QAbstractItemView::DropOnly);
@@ -502,6 +518,9 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
                 context.addAction(import_->text(), import_, &QPushButton::click);
             if (export_->isEnabled())
                 context.addAction(export_->text(), export_, &QPushButton::click);
+            context.addAction(copy_);
+            context.addAction(paste_);
+            context.addSeparator();
             context.addAction(mkdir_);
             context.addAction(rename_);
             context.addAction(delete_);
@@ -515,6 +534,9 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
             context.addAction(import_->text(), import_, &QPushButton::click);
         if (export_->isEnabled())
             context.addAction(export_->text(), export_, &QPushButton::click);
+        context.addSeparator();
+        context.addAction(copy_);
+        context.addAction(paste_);
         context.addSeparator();
         context.addAction(mkdir_);
         context.addAction(rename_);
@@ -784,6 +806,7 @@ void StoragePanel::set_optimization_allowed(bool allowed) {
 void StoragePanel::invalidate() {
     if (busy())
         return;
+    copied_.clear();
     catalog_valid_ = false;
     obsolete_.reset();
     refresh_pending_ = loaded_;
@@ -802,7 +825,7 @@ void StoragePanel::invalidate() {
 
 bool StoragePanel::busy() const {
     return catalog_.has_value() || export_task_.has_value() || edit_task_.has_value() ||
-           sd_export_task_.has_value() || sd_edit_task_.has_value();
+           sd_export_task_.has_value() || sd_edit_task_.has_value() || copy_task_.has_value();
 }
 
 std::vector<std::size_t> StoragePanel::selected() const {
@@ -855,7 +878,9 @@ void StoragePanel::update_controls() {
     const bool editable = available && catalog_valid_ && import_allowed_ &&
                           std::ranges::none_of(all_selected_items(*tree_),
                                                [](const auto* item) { return sd_row(item); });
-    manage_->setEnabled(editable || edit_sd);
+    copy_->setEnabled(available && !copy_selection().empty());
+    paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
+    manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
     mkdir_->setEnabled(editable || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
@@ -883,23 +908,8 @@ void StoragePanel::reload() {
     refresh_pending_ = false;
     catalog_revision_ = runtime_.observation().storage_revision;
     try {
-        catalog_.emplace(runtime_.submit([](Session& session) {
-            Inspection result;
-            try {
-                result.internal = session.storage_catalog();
-            } catch (const std::exception& error) {
-                result.internal_error = error.what();
-            }
-            if (const auto* card = session.machine().sd(); card && card->present()) {
-                try {
-                    result.sd = read_sd_catalog(*card);
-                    result.sd_usage = read_sd_volume_usage(*card);
-                } catch (const std::exception& error) {
-                    result.sd_error = error.what();
-                }
-            }
-            return result;
-        }));
+        catalog_.emplace(
+            runtime_.submit([](Session& session) { return inspect_storage(session); }));
         status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
         entries_.clear();
@@ -909,6 +919,24 @@ void StoragePanel::reload() {
         status_->setText(localized_error(e.what()));
     }
     update_controls();
+}
+
+StoragePanel::Inspection StoragePanel::inspect_storage(Session& session) {
+    Inspection result;
+    try {
+        result.internal = session.storage_catalog();
+    } catch (const std::exception& error) {
+        result.internal_error = error.what();
+    }
+    if (const auto* card = session.machine().sd(); card && card->present()) {
+        try {
+            result.sd = read_sd_catalog(*card);
+            result.sd_usage = read_sd_volume_usage(*card);
+        } catch (const std::exception& error) {
+            result.sd_error = error.what();
+        }
+    }
+    return result;
 }
 
 bool StoragePanel::sd_editable() const {
@@ -1162,11 +1190,9 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
         names.append(name);
     }
     // The host transaction is followed by simulated removal and reinsertion.
-    QMessageBox confirm(
-        QMessageBox::Question, ui("SD card"),
-        ui("Editing SD files temporarily removes and reinserts the card. Close any guest SD "
-           "file operations first. Continue?"),
-        QMessageBox::Yes | QMessageBox::Cancel, this);
+    QMessageBox confirm(QMessageBox::Question, ui("SD card"),
+                        ui("Close any guest SD file operations first. Continue?"),
+                        QMessageBox::Yes | QMessageBox::Cancel, this);
     confirm.setInformativeText(names.mid(0, 5).join(QLatin1Char('\n')));
     confirm.setDetailedText(names.join(QLatin1Char('\n')));
     confirm.setTextFormat(Qt::PlainText);
@@ -1299,6 +1325,130 @@ void StoragePanel::export_sd(SdSelection selection) {
         cancel_flag_.reset();
         sd_export_progress_.reset();
 
+        on_busy_(false, {});
+        status_->setText(localized_error(error.what()));
+    }
+    update_controls();
+}
+
+std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
+    const auto items = all_selected_items(*tree_);
+    if (items.empty() || std::size_t(items.size()) > Session::export_file_limit)
+        return {};
+    std::vector<CopiedFile> result;
+    std::size_t total = 0;
+    for (const auto* item : items) {
+        if (item->isHidden())
+            return {};
+        if (sd_row(item)) {
+            const auto source = sd_item_at(item);
+            if (!source || !source->size || source->path.empty() || !sd_error_.empty())
+                return {};
+            result.push_back({source->path, *source->size, item->text(0)});
+        } else {
+            bool ok = false;
+            const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
+            if (!catalog_valid_ || !ok || index >= entries_.size())
+                return {};
+            const auto& entry = entries_[std::size_t(index)];
+            if (!editable_file(entry) || !entry.size || entry.size > 768 * 1024)
+                return {};
+            result.push_back(
+                {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name,
+                 entry.size, display_name(entry.name, filename_encoding_)});
+        }
+        if (result.back().size > Session::copy_byte_limit - total)
+            return {};
+        total += result.back().size;
+    }
+    return result;
+}
+
+void StoragePanel::copy_selected() {
+    if (busy() || !available_)
+        return;
+    auto files = copy_selection();
+    if (files.empty())
+        return;
+    copied_ = std::move(files);
+    status_->setText(ui("Copied %1 files").arg(qulonglong(copied_.size())));
+    update_controls();
+}
+
+void StoragePanel::paste_selected() {
+    if (busy() || !available_ || !loaded_ || !import_allowed_ || copied_.empty())
+        return;
+    const auto sd = sd_destination();
+    const auto native = import_directory();
+    if (sd ? !sd_editable() : (!catalog_valid_ || !native))
+        return;
+    QString parent = sd ? QStringLiteral("@sd") : QStringLiteral("/");
+    if (sd) {
+        for (const auto& component : *sd)
+            parent += QLatin1Char('/') + QString::fromStdU16String(component);
+    } else if (!native->empty()) {
+        parent += QString::fromStdString(*native);
+    }
+    std::set<QString> used;
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+        const auto* item = *it;
+        if (item->parent() && item->parent()->data(0, path_role).toString() == parent) {
+            const auto name =
+                sd ? item->text(0) : item->data(0, path_role).toString().section('/', -1);
+            used.insert(name.toCaseFolded());
+        }
+    }
+    std::vector<StorageCopyRequest> requests;
+    for (const auto& file : copied_) {
+        auto name = sd ? file.name : file.name.toUpper();
+        const auto valid = [&](const QString& candidate) {
+            if (candidate.isEmpty() || candidate == QStringLiteral(".") ||
+                candidate == QStringLiteral("..") || candidate.contains(QLatin1Char('/')) ||
+                candidate.contains(QLatin1Char('\\')) || used.contains(candidate.toCaseFolded()))
+                return false;
+            return sd || filename_component(candidate.toStdString());
+        };
+        if (!valid(name)) {
+            bool accepted = false;
+            name = QInputDialog::getText(this, ui("Copy"), ui("Choose a new filename"),
+                                         QLineEdit::Normal, name, &accepted);
+            if (!accepted)
+                return;
+            if (!sd)
+                name = name.toUpper();
+            if (!valid(name)) {
+                status_->setText(ui("Invalid or existing filename"));
+                return;
+            }
+        }
+        used.insert(name.toCaseFolded());
+        StoragePath target;
+        if (sd) {
+            auto path = *sd;
+            path.push_back(name.toStdU16String());
+            target = std::move(path);
+        } else {
+            target = native->empty() ? name.toStdString() : *native + "/" + name.toStdString();
+        }
+        requests.push_back({file.source, std::move(target), file.size});
+    }
+    if (sd && QMessageBox::question(this, ui("SD card"),
+                                    ui("Close any guest SD file operations first. Continue?")) !=
+                  QMessageBox::Yes)
+        return;
+    on_busy_(true, ui("Copying files…"));
+    try {
+        cancel_flag_ = std::make_shared<std::atomic_bool>(false);
+        copy_task_.emplace(runtime_.submit(
+            [requests = std::move(requests), flag = cancel_flag_](Session& session) {
+                session.copy_storage_files(requests, [flag] { return flag->load(); });
+                return inspect_storage(session);
+            }));
+        show_sd_progress(ui("Copying files…"));
+        status_->setText(ui("Copying files…"));
+    } catch (const std::exception& error) {
+        close_sd_progress();
+        cancel_flag_.reset();
         on_busy_(false, {});
         status_->setText(localized_error(error.what()));
     }
@@ -1445,8 +1595,8 @@ void StoragePanel::start_edit(StorageSelection selection) {
                         QMessageBox::Yes | QMessageBox::Cancel, this);
     const auto summary = paths.mid(0, 5).join(QLatin1Char('\n'));
     confirm.setInformativeText(
-        (optimizing ? ui("The calculator may switch applications without restarting.")
-                    : ui("The calculator may switch to LINK without restarting.")) +
+        (optimizing ? ui("The calculator may switch applications.")
+                    : ui("The calculator may switch to LINK.")) +
         QStringLiteral("\n\n") + summary +
         (paths.size() > 5 ? QStringLiteral("\n… (%1)").arg(paths.size()) : QString{}));
     confirm.setTextFormat(Qt::PlainText);
@@ -1563,6 +1713,14 @@ void StoragePanel::poll() {
             sd_export_size_ ? 1000 : 0);
     }
     try {
+        bool copied = false;
+        if (copy_task_ && copy_task_->wait_for(0ms) == std::future_status::ready) {
+            catalog_.emplace(std::move(*copy_task_));
+            copy_task_.reset();
+            close_sd_progress();
+            cancel_flag_.reset();
+            copied = true;
+        }
         if (sd_edit_task_ && sd_edit_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_edit_task_);
             sd_edit_task_.reset();
@@ -1613,7 +1771,12 @@ void StoragePanel::poll() {
                     errors += QLatin1Char('\n');
                 errors += ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str());
             }
-            status_->setText(errors);
+            if (copied) {
+                catalog_revision_ = runtime_.observation().storage_revision;
+                refresh_pending_ = false;
+                on_mutated_();
+            }
+            status_->setText(errors.isEmpty() && copied ? ui("Storage updated.") : errors);
             update_capacity();
         }
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {

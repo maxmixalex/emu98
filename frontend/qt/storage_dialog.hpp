@@ -102,6 +102,8 @@ class StoragePanel final : public QWidget {
     QPushButton* export_ = nullptr;
     QPushButton* import_ = nullptr;
     QPushButton* manage_ = nullptr;
+    QAction* copy_ = nullptr;
+    QAction* paste_ = nullptr;
     QAction* mkdir_ = nullptr;
     QAction* delete_ = nullptr;
     QAction* rename_ = nullptr;
@@ -113,7 +115,17 @@ class StoragePanel final : public QWidget {
         std::optional<SdVolumeUsage> sd_usage;
         std::string internal_error, sd_error;
     };
-    std::optional<std::future<Inspection>> catalog_;
+    std::optional<std::future<Inspection>> catalog_, copy_task_;
+    struct CopiedFile {
+        StoragePath source;
+        u32 size;
+        QString name;
+    };
+    std::vector<CopiedFile> copied_;
+    std::vector<CopiedFile> copy_selection() const;
+    void copy_selected();
+    void paste_selected();
+    static Inspection inspect_storage(Session& session);
     std::optional<std::future<StorageCatalog>> edit_task_;
     std::vector<SdDirectoryEntry> sd_entries_;
     std::string sd_error_;

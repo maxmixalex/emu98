@@ -57,6 +57,51 @@ void hotplug_guest(const std::vector<u8>& rom) {
     std::cout << "PASS SD host edit, guest re-enumeration and cold byte readback without reset\n"
               << std::flush;
 }
+// Host-side file copy goes through the same transactions as imports and exports.
+void copy_files(const std::vector<u8>& rom) {
+    Session session(Machine::open_image(rom));
+    session.configure_sd(make_sd_image(), true);
+    session.run(30'000'000);
+    const std::vector<u8> bytes(777, 0x39);
+    const std::array<StorageFile, 1> files{{{"E98COPY.BIN", bytes}}};
+    session.import_storage(files);
+    const auto flash_source = StoragePath{std::string("E98COPY.BIN")};
+    const auto sd_source = StoragePath{std::vector<std::u16string>{u"E98COPY.BIN"}};
+    const auto copy = [&](StoragePath from, StoragePath to) {
+        const std::array<StorageCopyRequest, 1> requests{
+            {{std::move(from), std::move(to), u32(bytes.size())}}};
+        session.copy_storage_files(requests);
+    };
+    const auto sd_read = [&](std::vector<std::u16string> path) {
+        std::vector<u8> data;
+        stream_sd_file(*session.machine().sd(), path, u32(bytes.size()),
+                       [&](std::span<const u8> chunk) {
+                           data.insert(data.end(), chunk.begin(), chunk.end());
+                       });
+        return data;
+    };
+    copy(flash_source, sd_source);
+    if (sd_read({u"E98COPY.BIN"}) != bytes || session.export_storage("E98COPY.BIN") != bytes)
+        throw Fault("Internal to SD copy failed");
+    copy(sd_source, std::string("E98SDCP.BIN"));
+    copy(flash_source, std::string("E98FLCP.BIN"));
+    copy(sd_source, std::vector<std::u16string>{u"E98SDCP.BIN"});
+    if (session.export_storage("E98SDCP.BIN") != bytes ||
+        session.export_storage("E98FLCP.BIN") != bytes ||
+        session.export_storage("E98COPY.BIN") != bytes || sd_read({u"E98COPY.BIN"}) != bytes ||
+        sd_read({u"E98SDCP.BIN"}) != bytes)
+        throw Fault("Storage copy readback mismatch");
+    const auto before = session.save_snapshot();
+    try {
+        copy(sd_source, std::string("E98SDCP.BIN"));
+        throw std::logic_error("Copy unexpectedly overwrote an existing file");
+    } catch (const Fault&) {
+    }
+    if (session.save_snapshot() != before)
+        throw Fault("Rejected copy changed session");
+    std::cout << "PASS all four host copy directions, source retention and duplicate refusal\n"
+              << std::flush;
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
@@ -89,6 +134,7 @@ int main(int argc, char** argv) {
         }
         if (identify_rom(rom).exact_reference)
             hotplug_guest(rom);
+        copy_files(rom);
         return 0;
     } catch (std::exception& e) {
         std::cerr << e.what() << '\n';
