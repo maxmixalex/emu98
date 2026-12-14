@@ -360,6 +360,7 @@ class Machine final {
     // fixed; the peripheral divider changes the virtual peripheral rate.
     u32 applied_frqcr_ = 0x0f011112;
     u64 nominal_peripheral_hz() const;
+    void sync_serial_clock();
     bool tmu_clock_enabled() const;
     void write_clock_control(u32 address, u32 value);
     u32 timer_read(u32 addr);

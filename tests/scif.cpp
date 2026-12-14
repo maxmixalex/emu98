@@ -63,6 +63,57 @@ void fifo_test() {
     refused([&] { port.read(0x10, 4, 29 * period); });
     refused([&] { port.write(0, 2, 0x80, 29 * period); });
 }
+void clock_test() {
+    std::vector<u8> rom(gii_sh4a.flash_bytes, 255);
+    for (unsigned i = 0; i < 8; ++i)
+        rom.at(0x10000 + i) = u8("CASIOWIN"[i]);
+    Machine m(rom, true);
+    m.cpu.sleeping = true;
+    m.set_sr(MD | IMASK);
+    m.enable_serial();
+    constexpr u32 frqcr = 0xa4150000, mstp = 0xa4150030;
+    m.write(Scif::base, 2, 9);
+    m.write(Scif::base + 4, 1, 11);
+    m.write(Scif::base + 8, 2, 0x30);
+    require(m.serial()->baud() == 19200, "SCIF follows reset P-clock");
+    m.write(frqcr, 4, 0x8f011113);
+    const auto period = m.serial()->frame_cycles();
+    require(m.serial()->baud() == 9600 && period == 34375, "SCIF reference calibration");
+    m.write(Scif::base + 0xc, 1, 0x42);
+    m.run(1000);
+    m.write(frqcr, 4, 0x0f011114);
+    require(m.serial()->baud() == 9600 && m.serial()->deadline() == period,
+            "Staged FRQCR leaves serial bit clock unchanged");
+    m.write(frqcr, 4, 0x8f011114);
+    const auto remaining = 2 * (period - 1000);
+    require(m.serial()->baud() == 4800 && m.serial()->frame_cycles() == 2 * period &&
+                m.serial()->deadline() == m.cpu.cycles + remaining,
+            "KICK changes rate and scales the current frame's remaining time");
+    m.write(mstp, 4, 0x80);
+    m.run(3 * period);
+    require(m.serial()->deadline() == Scif::never && m.serial_drain().empty() &&
+                !m.serial()->external_receiver_available(),
+            "SCIF module gate freezes transmission and removes external receiver");
+    const auto saved = SnapshotCodec::save(m, rom);
+    auto resumed = SnapshotCodec::load(saved, rom);
+    require(SnapshotCodec::save(*resumed, rom) == saved &&
+                resumed->serial()->deadline() == Scif::never && resumed->serial()->baud() == 4800,
+            "Gated SCIF snapshot preserves remaining work and applied clock");
+    resumed->enable_serial();
+    for (auto* guest : {&m, resumed.get()}) {
+        guest->write(mstp, 4, 0);
+        require(guest->serial()->deadline() == guest->cpu.cycles + remaining,
+                "Clock ungate preserves the pending frame's remaining time");
+        guest->run(remaining - 1);
+        require(guest->serial_drain().empty(), "No early output after clock ungate");
+        guest->run(2);
+        const auto frames = guest->serial_drain_frames();
+        require(frames.size() == 1 && frames[0].byte == 0x42 && frames[0].format.baud == 4800,
+                "In-flight byte completes once at the new baud");
+        guest->write(frqcr, 4, 0x8f011113);
+        require(guest->serial()->baud() == 9600, "Restored default CPG restores original baud");
+    }
+}
 void sh3_fifo_test() {
     Scif port(fx_sh3_boot.model_ips, true);
     port.connect();
@@ -195,6 +246,7 @@ void machine_test() {
 int main() {
     try {
         fifo_test();
+        clock_test();
         machine_test();
         sh3_fifo_test();
         sh3_machine_test();

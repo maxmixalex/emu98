@@ -18,6 +18,14 @@ SCIF0 peripheral and implements Protocol 7; the host does not synthesize ACKs.
   with the negotiated 115200 baud rate. The virtual peripheral frequency of
   14.7456 MHz is a calibration consistent with the observed divisor and
   expected line rate, not a measurement of the physical oscillator or PLL.
+- The SH4A SCIF clock follows the **applied** FRQCR P-clock. The owned ROM
+  uses P1FC=3 (14.7456 MHz nominal) in LINK; at reset P1FC=2 gives twice
+  that frequency. The same clock calculation applies to all SH4A images. Staged writes have no effect until
+  KICK. MSTPCR0 bit 7 stops byte events while preserving queued guest work
+  (the [SH7305 power register map](https://classpaddev.github.io/wiki/gint/reference/kernel/mpu/power/)
+  identifies the SCIF gate). Resume and clock changes preserve the remaining
+  frame time proportionally; electrical behavior during a clock transition is
+  not modeled. SH3 SCIF2 retains its separate reference clock.
 
 SCIF0 implements a reference 16-byte RX and TX FIFO, baud-dependent frame
 scheduling in machine cycles, a short-packet receive timeout, FIFO threshold

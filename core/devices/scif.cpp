@@ -10,7 +10,7 @@ u64 Scif::after(u64 now, u64 delta) {
 }
 u32 Scif::baud() const noexcept {
     const u64 divisor = (sh3_ ? 16ull : 32ull) * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
-    return u32(peripheral_hz / divisor);
+    return u32(peripheral_hz_ / divisor);
 }
 SerialFormat Scif::format() const noexcept {
     const auto parity = (mode_ & 0x20) ? ((mode_ & 0x10) ? SerialParity::odd : SerialParity::even)
@@ -21,7 +21,7 @@ u64 Scif::frame_cycles() const noexcept {
     const unsigned bits =
         1 + ((mode_ & 0x40) ? 7 : 8) + ((mode_ & 0x20) ? 1 : 0) + ((mode_ & 8) ? 2 : 1);
     const u64 divisor = (sh3_ ? 16ull : 32ull) * (1ull << (2 * (mode_ & 3))) * (u64(rate_) + 1);
-    return (ips_ * divisor * bits + peripheral_hz - 1) / peripheral_hz;
+    return (ips_ * divisor * bits + peripheral_hz_ - 1) / peripheral_hz_;
 }
 unsigned Scif::rx_trigger() const noexcept {
     constexpr unsigned levels[] = {1, 4, 8, 14};
@@ -34,7 +34,40 @@ unsigned Scif::tx_trigger() const noexcept {
     return (sh3_ ? sh3_levels : levels)[(fifo_control_ >> 4) & 3];
 }
 u64 Scif::deadline() const noexcept {
-    return std::min({rx_deadline_, tx_deadline_, idle_deadline_});
+    return clock_enabled_ ? std::min({rx_deadline_, tx_deadline_, idle_deadline_}) : never;
+}
+u64 Scif::snapshot_deadline(u64 deadline, u64 now) const {
+    if (clock_enabled_ || deadline == never)
+        return deadline;
+    return after(now, deadline - frozen_at_);
+}
+void Scif::configure_clock(u64 hz, bool enabled, u64 now) {
+    if (!hz || hz > 1'000'000'000)
+        throw Fault("Invalid SCIF peripheral clock");
+    if (hz == peripheral_hz_ && enabled == clock_enabled_)
+        return;
+    advance(now);
+    const auto old_now = clock_now(now);
+    const auto rebase = [&](u64 deadline) {
+        if (deadline == never)
+            return never;
+        const auto remaining = deadline - old_now;
+        // Scale remaining time rather than restarting the current frame.
+        // The quotient/remainder calculation avoids multiplying a long delay
+        // by the full clock frequency.
+        const auto whole = remaining / hz;
+        const auto tail = ((remaining % hz) * peripheral_hz_ + hz - 1) / hz;
+        if (whole > (never - tail) / peripheral_hz_)
+            throw Fault("SCIF clock transition overflow");
+        return after(now, whole * peripheral_hz_ + tail);
+    };
+    const auto rx = rebase(rx_deadline_), tx = rebase(tx_deadline_), idle = rebase(idle_deadline_);
+    rx_deadline_ = rx;
+    tx_deadline_ = tx;
+    idle_deadline_ = idle;
+    peripheral_hz_ = hz;
+    clock_enabled_ = enabled;
+    frozen_at_ = now;
 }
 bool Scif::rx_irq() const noexcept {
     return ((control_ & 0x40) && (status_ & rdf)) ||
@@ -234,6 +267,6 @@ void Scif::write(u32 offset, unsigned width, u32 value, u64 now) {
     } else
         throw Fault("Unsupported SCIF access width");
     status_ &= valid_status();
-    arm(now);
+    arm(clock_now(now));
 }
 } // namespace emu98

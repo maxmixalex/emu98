@@ -25,6 +25,8 @@ void configure(Machine& m) {
     m.set_sr(MD | IMASK);
     m.write(m.cpu.pc, 2, 0xaffe);
     m.write(m.cpu.pc + 2, 2, 9);
+    if (m.profile.architecture == CpuArchitecture::sh4a)
+        m.write(0xa4150000, 4, 0x8f011113); // Native LINK nominal P-clock.
     m.write(Scif::base, 2, 9);
     m.write(Scif::base + 4, 1, m.profile.architecture == CpuArchitecture::sh3 ? 23 : 11);
     m.write(Scif::base + 8, 2, 0x30);

@@ -58,6 +58,14 @@ Machine::TimerClock Machine::timer_clock(const Timer& t, bool ext) const {
     const auto rate = std::max<u64>(1, nominal_peripheral_hz() >> (2 + 2 * (t.control & 7u)));
     return {std::max<u64>(1, profile.model_ips / rate), 1};
 }
+void Machine::sync_serial_clock() {
+    if (profile.architecture == CpuArchitecture::sh3)
+        return; // SH3 uses a separate CPG and SCIF2 clock model.
+    // Original LINK uses FRQCR P1FC=3 with a nominal 14.7456 MHz P-clock
+    // (SCSMR=9, SCBRR=11 gives 9600 baud). The oscillator is still calibrated,
+    // not independently measured; no ROM-specific clock adjustment is used.
+    serial_->configure_clock(nominal_peripheral_hz(), !(reg(0xa4150030) & 0x80u), cpu.cycles);
+}
 bool Machine::tmu_clock_enabled() const {
     return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150030) & 0x8000u);
 }
@@ -76,10 +84,14 @@ void Machine::write_clock_control(u32 address, u32 value) {
         }
     }
     regs_[address] = address == frequency ? value & 0x7fffffffu : value;
-    if (address == module_stop && ((value | previous) & ~0x8000u))
+    if (address == module_stop && ((value | previous) & ~0x8080u))
         ++shadow_mmio_[address][1]; // Other module gates remain unmodeled.
     if (frequency_change)
         applied_frqcr_ = value & 0x7fffffffu;
+    if (frequency_change || (address == module_stop && ((previous ^ value) & 0x80u))) {
+        sync_serial_clock();
+        sync_serial_irq();
+    }
     if (timer_change) {
         for (unsigned i = 0; i < tmu_.size(); ++i) {
             auto& t = tmu_[i];

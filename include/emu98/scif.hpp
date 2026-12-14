@@ -33,6 +33,9 @@ class Scif {
     u32 read(u32 offset, unsigned width, u64 now);
     void write(u32 offset, unsigned width, u32 value, u64 now);
     void advance(u64 now);
+    // Effective byte-clock calibration, derived from the applied CPG state.
+    // Preserve pending work when a module clock is divided or stopped.
+    void configure_clock(u64 hz, bool enabled, u64 now);
     u64 deadline() const noexcept;
     u64 frame_cycles() const noexcept;
     u32 baud() const noexcept;
@@ -45,7 +48,7 @@ class Scif {
         return (control_ & 0x10) && !(fifo_control_ & 2);
     }
     bool external_receiver_available() const noexcept {
-        return receiving() && !(fifo_control_ & 1);
+        return clock_enabled_ && receiving() && !(fifo_control_ & 1);
     }
     void inject(std::span<const u8> bytes, u64 now);
     std::vector<u8> drain();
@@ -78,7 +81,13 @@ class Scif {
   private:
     friend class SnapshotCodec;
     bool connected_ = false;
-    static constexpr u64 peripheral_hz = 14'745'600;
+    u64 peripheral_hz_ = 14'745'600;
+    bool clock_enabled_ = true;
+    u64 frozen_at_ = 0;
+    u64 snapshot_deadline(u64 deadline, u64 now) const;
+    u64 clock_now(u64 now) const noexcept {
+        return clock_enabled_ ? now : frozen_at_;
+    }
     static constexpr u16 tend = 0x40, tdfe = 0x20, rdf = 2, dr = 1;
     static constexpr u16 status_mask = tend | tdfe | rdf | dr;
     u64 ips_;

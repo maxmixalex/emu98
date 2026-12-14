@@ -61,6 +61,7 @@ void terminal() {
     Machine m(rom);
     m.set_sr(MD | IMASK);
     m.run(100);
+    m.write(0xa4150000, 4, 0x8f011113); // Native LINK nominal P-clock.
     m.write(Scif::base, 2, 9);
     m.write(Scif::base + 4, 1, 11);
     m.write(Scif::base + 8, 2, 0x30);

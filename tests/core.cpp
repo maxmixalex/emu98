@@ -312,8 +312,10 @@ int main() {
         // Board descriptors are independent of mutable storage and appearance.
         {
             auto french = rom;
-            std::copy_n("CASIOABS", 8, french.begin() + 0x338);
-            std::copy_n("801B", 4, french.begin() + 0x300);
+            for (unsigned i = 0; i < 8; ++i)
+                french.at(0x338 + i) = u8("CASIOABS"[i]);
+            for (unsigned i = 0; i < 4; ++i)
+                french.at(0x300 + i) = u8("801B"[i]);
             french[0x304] = 0;
             french[0x305] = 0x55;
             french[0x337] = 2;

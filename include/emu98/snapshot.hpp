@@ -24,7 +24,8 @@ class SnapshotCodec {
     template <class Archive, class Controller> static void transfer_usb(Archive& a, Controller& u);
     template <class Archive, class Controller>
     static void transfer_sd(Archive& a, Controller& s, bool wide = false);
-    template <class Archive, class Controller> static void transfer_scif(Archive& a, Controller& s);
+    template <class Archive, class Controller>
+    static void transfer_scif(Archive& a, Controller& s, u64 now);
     static void validate_devices(const Machine& m);
     static void validate(const Machine& m);
 };

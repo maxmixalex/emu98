@@ -63,6 +63,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     ipr_[5] = 0xd000;
     ipr_[10] = 0x8000;
     regs_[0xa4150000] = 0x0f011112;
+    sync_serial_clock();
     if (profile.architecture == CpuArchitecture::sh3) {
         ipr_.fill(0);
     }

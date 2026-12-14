@@ -359,9 +359,12 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
 }
 
 template <class Archive, class Controller>
-void SnapshotCodec::transfer_scif(Archive& a, Controller& s) {
-    a(s.mode_, s.control_, s.status_, s.read_flags_, s.fifo_control_, s.line_status_, s.rate_,
-      s.tx_deadline_, s.idle_deadline_);
+void SnapshotCodec::transfer_scif(Archive& a, Controller& s, u64 now) {
+    a(s.mode_, s.control_, s.status_, s.read_flags_, s.fifo_control_, s.line_status_, s.rate_);
+    if constexpr (Archive::reading)
+        a(s.tx_deadline_, s.idle_deadline_);
+    else
+        a(s.snapshot_deadline(s.tx_deadline_, now), s.snapshot_deadline(s.idle_deadline_, now));
     sequence(a, s.rx_, u32(s.capacity()));
     sequence(a, s.tx_, u32(s.capacity()));
 }
@@ -386,8 +389,13 @@ void SnapshotCodec::validate(const Machine& m) {
             "Invalid RTC calendar or oscillator phase");
     const auto& s = *m.serial_;
     const auto deadline_valid = [&](u64 deadline) {
-        return deadline == Scif::never ||
-               (deadline >= m.cpu.cycles && deadline - m.cpu.cycles <= 4'000'000'000ull);
+        const auto current = s.snapshot_deadline(deadline, m.cpu.cycles);
+        const u64 maximum_frame =
+            (s.ips_ * 32 * 64 * 256 * 12 + s.peripheral_hz_ - 1) / s.peripheral_hz_;
+        // An older snapshot can have a pending frame at the former fixed rate.
+        const auto limit = std::max<u64>(4'000'000'000ull, 4 * maximum_frame);
+        return current == Scif::never ||
+               (current >= m.cpu.cycles && current - m.cpu.cycles <= limit);
     };
     require(!(s.mode_ & ~0x7bu) && !(s.control_ & ~s.valid_control()) &&
                 !(s.status_ & ~s.valid_status()) && !(s.read_flags_ & ~s.valid_status()) &&
@@ -511,7 +519,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         transfer_sd(payload, *m.sd_, true);
         payload(serial);
         if (serial)
-            transfer_scif(payload, *m.serial_);
+            transfer_scif(payload, *m.serial_, m.cpu.cycles);
         payload(m.exam_led_until_);
     } else if (sparse) {
         payload(bool(m.usb_));
@@ -533,7 +541,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         transfer_sd(payload, *m.sd_, true);
         payload(serial);
         if (serial)
-            transfer_scif(payload, *m.serial_);
+            transfer_scif(payload, *m.serial_, m.cpu.cycles);
         payload(m.exam_led_until_);
     } else {
         if (led_extension)
@@ -561,7 +569,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         if (writable_sd)
             payload(serial);
         if (serial)
-            transfer_scif(payload, *m.serial_);
+            transfer_scif(payload, *m.serial_, m.cpu.cycles);
         if (led_extension)
             payload(m.exam_led_until_);
     }
@@ -678,6 +686,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         for (auto& timer : m->tmu_)
             migrate(timer, false);
     }
+    // The serial clock is derived from saved CPG registers. Restore its
+    // reference time before loading serialized absolute SCIF deadlines.
+    m->sync_serial_clock();
     if (rtc_extension) {
         m->rtc_clock_ = rtc_clock;
         m->rtc_configured_ = true;
@@ -708,7 +719,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         transfer_sd(a, *m->sd_, true);
         a(serial);
         if (serial)
-            transfer_scif(a, *m->serial_);
+            transfer_scif(a, *m->serial_, m->cpu.cycles);
         a(m->exam_led_until_);
         require(a.empty(), "Trailing external SD snapshot data");
         validate(*m);
@@ -754,7 +765,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         transfer_sd(a, *m->sd_, true);
         a(serial);
         if (serial)
-            transfer_scif(a, *m->serial_);
+            transfer_scif(a, *m->serial_, m->cpu.cycles);
         a(m->exam_led_until_);
         require(a.empty(), "Trailing sparse snapshot payload data");
         validate(*m);
@@ -806,7 +817,7 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         a(serial);
     }
     if (serial)
-        transfer_scif(a, *m->serial_);
+        transfer_scif(a, *m->serial_, m->cpu.cycles);
     if (led_extension)
         a(m->exam_led_until_);
     require(a.empty(), "Trailing snapshot payload data");
