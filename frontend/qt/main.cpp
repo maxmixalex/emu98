@@ -2448,9 +2448,9 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
         if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
             dialog->selectFile(source);
             static_cast<QDialog*>(dialog)->accept();
-        } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                   dialog && dialog->objectName() == QStringLiteral("import-preview"))
-            dialog->accept();
+        } else if (auto* preview = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                   preview && preview->objectName() == QStringLiteral("import-preview"))
+            preview->accept();
     });
     picker.start(10);
     import->click();
