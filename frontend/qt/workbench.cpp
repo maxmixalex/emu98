@@ -1941,6 +1941,8 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         update_watchpoints(observed);
         update_breakpoints();
     }
+    if (debug_workspace_ && state_changed && !observed.running)
+        debug_workspace_->refresh_on_stop();
 }
 
 void CalculatorWindow::update_registers() {

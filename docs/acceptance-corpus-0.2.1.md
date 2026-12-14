@@ -35,3 +35,18 @@ Three distinct compatible G1A samples completed verified native import/readback 
 - The full large-SD test on a host without the sandbox file-size constraint.
 
 The original fixture and archive are read-only inputs. No user-supplied program, firmware image, or private LCD capture is committed.
+
+## Actual BASIC workspace follow-up
+
+The follow-up used the original supplied G1M files and the default BASIC workspace, not a specially arranged synthetic debugger. Each group was imported via the guest MEMORY application from a separate 16 MiB FAT card. The local Qt 6.11.1 offscreen screen was 1440 by 900, with a 1436 by 850 workbench and simultaneous calculator, BASIC source and variables docks. The fixture ROM and archive were unchanged.
+
+| Native program | Source statements | Observed desktop interaction |
+| --- | ---: | --- |
+| NUM AI (NUMBER) | 356 | First-line breakpoint; step through lines 2, 3, 4. The next input statement requires user interaction; the full input/continue path is not qualified. |
+| TREASURE | 157 | First-line breakpoint and four steps; live scalar K=3 visible. |
+| CUBE | 4 | First-line breakpoint, three list assignments, step into 3D, two native call frames. The native 16-element List 1 was selected in the variable grid and its first coordinate changed from -1 to -2 via the Qt edit dialog. |
+| −−ALLCLR (DEVKIT) | 3 | Break at first statement, step into −CLRVARS (two frames), step out to the caller, step over −CLRLIST, return to caller line 3. X=26, Y=6 visible in the variable dock. |
+
+The first pass exposed the difference between core stop and GUI state. Refreshing immediately on the runtime's stop transition alone still left long source tables expensive to update (up to 4535 ms for NUM AI and 250 ms for TREASURE in that local run). Static source text is now rebuilt only when the program/digest changes; normal refresh updates the changed breakpoint markers and the old/new current line. Source is horizontally scrollable, non-elided and resizable. The measured post-optimization synchronization samples were NUM AI 0–29 ms, TREASURE 0–31 ms, DEVKIT 0–31 ms and CUBE 0–22 ms. These are individual local observations, not cross-platform latency guarantees.
+
+The ordinary Qt frontend self-test and native Qt BASIC test passed on the final product source. Private test runner and captures were not bundled in the product. Remaining practical limitations include string inspection/input workflows, full application interactions, and smaller/Windows layouts; neither a first-line stop nor a few steps establishes full program compatibility.

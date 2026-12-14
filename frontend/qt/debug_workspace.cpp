@@ -30,6 +30,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScopeGuard>
 #include <QSignalBlocker>
 #include <QItemSelectionModel>
 #include <QSpinBox>
@@ -506,8 +507,14 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     basic_table_ = table(source_layout, "debug-basic-source",
                          {ui("Breakpoint"), ui("Line"), ui("Offset"), ui("Source")});
     basic_table_->setColumnHidden(2, true);
-    basic_table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    // Long native statements should be readable, rather than clipped to
+    // the current dock width. Size once for each selected source and let
+    // the user scroll horizontally or resize the source column.
+    basic_table_->horizontalHeader()->setStretchLastSection(false);
+    basic_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     basic_table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    basic_table_->setTextElideMode(Qt::ElideNone);
+    basic_table_->setWordWrap(false);
     basic_table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     basic_table_->setAlternatingRowColors(false);
     basic_toggle_ = button(source_layout, "Toggle breakpoint", "debug-basic-toggle");
@@ -843,6 +850,8 @@ void DebugWorkspace::retranslate() {
     basic_frames_->setHorizontalHeaderLabels({ui("Program"), ui("Line"), ui("Offset")});
     hardware_table_->setHorizontalHeaderLabels({ui("Name"), ui("Value")});
     irq_table_->setHorizontalHeaderLabels({ui("Event"), ui("Priority")});
+    // The static source tooltips are translated, unlike the native source bytes.
+    basic_shown_digest_.clear();
     refresh();
 }
 void DebugWorkspace::update_basic_actions() {
@@ -879,25 +888,35 @@ QString completion_tooltip(const BasicCompletion& result) {
     return result.error_code ? ui("Native error code: %1").arg(*result.error_code) : QString{};
 }
 } // namespace
+void DebugWorkspace::mark_basic_row(std::optional<int> row) {
+    if (row == basic_marked_row_)
+        return;
+    const auto mark = [&](int index, bool current) {
+        if (index < 0 || index >= basic_table_->rowCount())
+            return;
+        if (auto* line = basic_table_->item(index, 1)) {
+            line->setIcon(current ? window_.style()->standardIcon(QStyle::SP_ArrowRight) : QIcon{});
+            line->setToolTip(current ? ui("Current statement") : QString{});
+        }
+        if (auto* source = basic_table_->item(index, 3)) {
+            auto font = source->font();
+            font.setBold(current);
+            source->setFont(font);
+        }
+    };
+    if (basic_marked_row_)
+        mark(*basic_marked_row_, false);
+    basic_marked_row_ = row;
+    if (row)
+        mark(*row, true);
+}
 void DebugWorkspace::refresh_basic() {
     const auto observed = window_.observation();
     if (observed.running) {
         const auto& completion = observed.basic_completion;
         basic_state_->setText(completion ? completion_label(*completion) : ui("Running"));
         basic_state_->setToolTip(completion ? completion_tooltip(*completion) : QString{});
-        if (basic_last_stop_) {
-            for (int i = 0; i < basic_table_->rowCount(); ++i) {
-                if (auto* line = basic_table_->item(i, 1)) {
-                    line->setIcon(QIcon{});
-                    line->setToolTip(QString{});
-                }
-                if (auto* source = basic_table_->item(i, 3)) {
-                    auto font = source->font();
-                    font.setBold(false);
-                    source->setFont(font);
-                }
-            }
-        }
+        mark_basic_row(std::nullopt);
         basic_last_stop_.reset();
         basic_can_over_ = basic_can_out_ = false;
         basic_current_program_->setText(
@@ -967,6 +986,7 @@ void DebugWorkspace::refresh_basic() {
     const auto program = std::ranges::find(programs, name, &BasicProgram::name);
     if (program == programs.end()) {
         basic_table_->setRowCount(0);
+        basic_marked_row_.reset();
         basic_shown_digest_.clear();
         update_basic_actions();
         return;
@@ -974,41 +994,66 @@ void DebugWorkspace::refresh_basic() {
     // Clear an old selection if the source changes. Avoid resetting the user's
     // selection/scroll position on every timer tick while inspecting a stop.
     const auto identity = program->name + ":" + program->digest;
-    if (basic_shown_digest_ != identity) {
+    const bool source_changed = basic_shown_digest_ != identity;
+    if (source_changed) {
+        // The source digest covers immutable statement text/offsets. A normal
+        // statement step should not rebuild the entire table or repeatedly
+        // run header content measurement for hundreds of unchanged rows.
+        const QSignalBlocker blocker(basic_table_);
+        const bool updates = basic_table_->updatesEnabled();
+        basic_table_->setUpdatesEnabled(false);
+        const auto restore_updates = qScopeGuard([&] { basic_table_->setUpdatesEnabled(updates); });
         basic_table_->clearSelection();
         basic_table_->setCurrentCell(-1, -1);
+        basic_marked_row_.reset();
+        basic_table_->clearContents();
         basic_shown_digest_ = identity;
+        basic_table_->setRowCount(int(program->statements.size()));
+        for (std::size_t i = 0; i < program->statements.size(); ++i) {
+            const auto& statement = program->statements[i];
+            const int row = int(i);
+            set_row(basic_table_, row,
+                    {QString{}, dec(statement.line), dec(statement.offset),
+                     QString::fromStdString(statement.text)});
+            auto* marker = basic_table_->item(row, 0);
+            marker->setData(Qt::UserRole, statement.breakable);
+            marker->setToolTip(statement.breakable ? ui("Set breakpoint")
+                                                   : ui("Not an executable statement"));
+            auto* source = basic_table_->item(row, 3);
+            source->setToolTip(ui("Offset") + QStringLiteral(": ") + dec(statement.offset) +
+                               QStringLiteral("\n") + source->text());
+        }
+        basic_table_->resizeColumnToContents(0);
+        basic_table_->resizeColumnToContents(1);
+        // Reserve the current-statement arrow even before the first break.
+        basic_table_->setColumnWidth(1, std::max(54, basic_table_->columnWidth(1) + 18));
+        basic_table_->resizeColumnToContents(3);
+        const auto available = basic_table_->viewport()->width() - basic_table_->columnWidth(0) -
+                               basic_table_->columnWidth(1);
+        basic_table_->setColumnWidth(3, std::max(basic_table_->columnWidth(3), available));
     }
-    basic_table_->setRowCount(int(program->statements.size()));
+    std::optional<int> current_row;
     for (std::size_t i = 0; i < program->statements.size(); ++i) {
         const auto& statement = program->statements[i];
-        const bool current = state.location && state.location->program == name &&
-                             state.location->offset == statement.offset && !state.location->end;
+        if (state.location && state.location->program == name &&
+            state.location->offset == statement.offset && !state.location->end)
+            current_row = int(i);
         const bool stopped = std::ranges::any_of(state.breakpoints, [&](const auto& p) {
             return p.program == name && p.offset == statement.offset && p.digest == program->digest;
         });
-        const int row = int(i);
-        set_row(basic_table_, row,
-                {stopped ? ui("Set") : QString{}, dec(statement.line), dec(statement.offset),
-                 QString::fromStdString(statement.text)});
-        auto* marker = basic_table_->item(row, 0);
-        marker->setData(Qt::UserRole, statement.breakable);
-        marker->setToolTip(!statement.breakable ? ui("Not an executable statement")
-                           : stopped            ? ui("Remove breakpoint")
-                                                : ui("Set breakpoint"));
-        auto* line = basic_table_->item(row, 1);
-        line->setIcon(current ? window_.style()->standardIcon(QStyle::SP_ArrowRight) : QIcon{});
-        line->setToolTip(current ? ui("Current statement") : QString{});
-        auto* source = basic_table_->item(row, 3);
-        source->setToolTip(ui("Offset") + QStringLiteral(": ") + dec(statement.offset) +
-                           QStringLiteral("\n") + source->text());
-        auto font = source->font();
-        font.setBold(current);
-        source->setFont(font);
-        if (current && new_stop) {
-            basic_table_->selectRow(row);
-            basic_table_->scrollToItem(source);
+        auto* marker = basic_table_->item(int(i), 0);
+        const auto text = stopped ? ui("Set") : QString{};
+        if (marker->text() != text) {
+            marker->setText(text);
+            marker->setToolTip(!statement.breakable ? ui("Not an executable statement")
+                               : stopped            ? ui("Remove breakpoint")
+                                                    : ui("Set breakpoint"));
         }
+    }
+    mark_basic_row(current_row);
+    if (current_row && new_stop) {
+        basic_table_->selectRow(*current_row);
+        basic_table_->scrollToItem(basic_table_->item(*current_row, 1));
     }
     update_basic_actions();
 }
@@ -1372,6 +1417,11 @@ void DebugWorkspace::run_test() {
         test_result_->setText(ui("Failed"));
         test_message_->setText(QString::fromUtf8(error.what()));
     }
+}
+// The display tick observes runtime stop transitions before the slower
+// inspector timer. Refresh visible inspectors at the same stop.
+void DebugWorkspace::refresh_on_stop() {
+    refresh();
 }
 void DebugWorkspace::refresh() {
     using namespace std::chrono_literals;

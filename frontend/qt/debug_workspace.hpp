@@ -34,6 +34,7 @@ class DebugWorkspace {
     bool restore_layout_views(const QVariantList& views);
     std::vector<QDockWidget*> panels() const;
     void update_available();
+    void refresh_on_stop();
     void set_busy(bool busy);
     void retranslate();
 
@@ -71,6 +72,7 @@ class DebugWorkspace {
     std::optional<BasicLocation> basic_last_stop_;
     u64 basic_last_stop_cycle_ = 0;
     std::string basic_shown_digest_;
+    std::optional<int> basic_marked_row_;
     QTabWidget* port_tabs_ = nullptr;
     QTabWidget* variable_tabs_ = nullptr;
     QTableWidget* array_catalog_ = nullptr;
@@ -93,6 +95,7 @@ class DebugWorkspace {
     QDockWidget* add_memory(bool visual, u32 address = 0x88000000, unsigned id = 0);
     void refresh();
     void refresh_basic();
+    void mark_basic_row(std::optional<int> row);
     void basic_action(int action);
     void update_basic_actions();
     void update_variable_actions();

@@ -1969,6 +1969,9 @@ int basic_ui_test(QApplication& app, const QString& path) {
     require(source->isColumnHidden(2) && frames->isColumnHidden(2) && !out->isEnabled() &&
                 !into->isEnabled() && !toggle->isEnabled(),
             "Initial control availability");
+    require(source->horizontalHeader()->sectionResizeMode(3) == QHeaderView::Interactive &&
+                source->textElideMode() == Qt::ElideNone && !source->wordWrap(),
+            "Native BASIC long source is horizontally readable");
     enable->click();
     require(enable->isChecked() && into->isEnabled() && !out->isEnabled(), "Enable native BASIC");
     source->selectRow(2);
