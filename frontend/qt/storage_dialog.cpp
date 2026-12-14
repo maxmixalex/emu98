@@ -62,8 +62,13 @@ class CapacityChart final : public QWidget {
   public:
     explicit CapacityChart(QWidget* parent) : QWidget(parent) {
         setObjectName(QStringLiteral("storage-capacity-chart"));
-        setFixedHeight(100);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    }
+    QSize sizeHint() const override {
+        return QSize(100, 100);
+    }
+    QSize minimumSizeHint() const override {
+        return QSize(0, 0);
     }
     void set_usage(u64 total, u64 used, u64 reclaimable = 0) {
         if (total_ == total && used_ == used && reclaimable_ == reclaimable)
@@ -91,7 +96,12 @@ class CapacityChart final : public QWidget {
             return;
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        constexpr int diameter = 82, thickness = 16;
+        painter.setClipRect(rect());
+        const int extent = std::min({width(), height(), 100});
+        if (extent < 12)
+            return;
+        const int thickness = std::max(1, extent * 16 / 100);
+        const int diameter = extent - thickness - 2;
         const QRectF circle((width() - diameter) / 2.0, (height() - diameter) / 2.0, diameter,
                             diameter);
         painter.setPen(QPen(free_color(), thickness, Qt::SolidLine, Qt::FlatCap));

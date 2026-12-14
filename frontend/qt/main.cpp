@@ -1098,6 +1098,23 @@ void preference_test() {
                             inspector.memory->width() > 300;
                 preview_memory.hide();
                 const auto saved_item = list->currentItem();
+                const auto live_geometry = custom_layout.geometry();
+                const auto live_state = custom_layout.windowState() &
+                                        (Qt::WindowMaximized | Qt::WindowFullScreen);
+                for (int pass = 0; pass < 2; ++pass) {
+                    for (int row = 0; row < list->count(); ++row) {
+                        auto* item = list->item(row);
+                        if (!item->flags().testFlag(Qt::ItemIsSelectable))
+                            continue;
+                        list->setCurrentItem(item);
+                        QApplication::processEvents();
+                        layout_ok = layout_ok && !preview->pixmap().isNull() &&
+                                    custom_layout.geometry() == live_geometry &&
+                                    (custom_layout.windowState() &
+                                     (Qt::WindowMaximized | Qt::WindowFullScreen)) == live_state;
+                    }
+                }
+                list->setCurrentItem(saved_item);
                 const auto developers =
                     list->findItems(ui("Developer workspace"), Qt::MatchExactly);
                 if (developers.size() == 1) {
@@ -2564,6 +2581,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             // the existing selection.
             QMimeData hover_mime;
             hover_mime.setUrls({QUrl::fromLocalFile(input_path)});
+            // A narrow dock can scroll its entire page. Bring the tree into
+            // view before sending pointer events to its rows.
+            if (auto* scroll = edit_dock->findChild<QScrollArea*>(QStringLiteral("storage-dock-scroll")))
+                scroll->ensureWidgetVisible(edit_tree, 0, 0);
+            edit_tree->scrollToItem(sd_root);
+            QApplication::processEvents();
             const auto root_point = edit_tree->visualItemRect(sd_root).center();
             const auto folder_point = edit_tree->visualItemRect(destination).center();
             const auto* drop_status =
