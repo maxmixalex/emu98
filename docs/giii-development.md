@@ -386,9 +386,26 @@ exceptions, illegal instructions, unknown MMIO and rejected NOR
 commands, with the USB cable detached and NOR idle. The original
 completion dialog is retained for native EXIT acknowledgement.
 
-The shared edit API also stages other FAT operations; their complete
-native acceptance, Add-in execution, SDK and Qt storage integration
-remain unqualified. The MSC host drains ready continuous-transfer FIFO packets immediately
+The common Session storage API now dispatches catalogs, batch import/export,
+directory creation, rename, deletion and copy to native MSC FAT storage for
+GIII. The old G/GII path remains unchanged; ordinary edits cannot target
+the native @MainMem projection. Native FAT capacity, UTF-8 names and
+nested paths use the existing Qt storage dock, rather than a separate
+frontend. SD and legacy optimization remain unavailable on GIII.
+
+Both stock 3.50 boards passed SDK storage.list/import/export, including
+a long filename containing a space, byte-identical export after snapshot
+restore in a new process, and rejection of an existing filename without
+changing the running state. SDK capability discovery advertises storage
+when the native executable exposes it. Actual Qt Open/Save dialogs,
+import preview, capacity refresh, read-only Main Memory selection and
+file export passed on both boards; the full Qt frontend self-test passed.
+Run the private native desktop acceptance with:
+
+    emu98-qt --self-test-giii-storage owned-350-rom.bin output-directory
+
+Other FAT edits are implemented but have not yet completed individual
+stock-firmware acceptance; Add-in execution also remains unqualified. The MSC host drains ready continuous-transfer FIFO packets immediately
 and only advances the guest when a new packet is not ready. In a local
 same-state before/after comparison, complete 3,162,624-byte reads took
 29.331 / 5.143 seconds (fx-9750GIII) and 27.565 / 4.744 seconds
@@ -398,8 +415,7 @@ in 21.720 and 14.046 seconds respectively, with 747,940,000 guest cycles
 on the adopted fork rather than the earlier 2,602,560,000. These are
 indicative sandbox wall times, not physical USB throughput measurements.
 Both optimized transactions passed fresh-process extraction and original
-ROM digest checks. The full-volume validation remains enabled; desktop
-integration and additional performance work are still required.
+ROM digest checks. The full-volume validation remains enabled; additional performance work remains desirable.
 The USB image contains guest file data and is not distributed in the
 repository.
 
