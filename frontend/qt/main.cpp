@@ -1955,6 +1955,24 @@ int basic_ui_test(QApplication& app, const QString& path) {
     require(source->horizontalHeader()->sectionResizeMode(3) == QHeaderView::Interactive &&
                 source->textElideMode() == Qt::ElideNone && !source->wordWrap(),
             "Native BASIC long source is horizontally readable");
+    auto* search = basic->findChild<QLineEdit*>(QStringLiteral("debug-basic-find"));
+    auto* next_match = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-find-next"));
+    auto* previous_match = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-find-prev"));
+    require(search && next_match && previous_match, "Native source search controls");
+    search->setText(QStringLiteral("b"));
+    require(next_match->isEnabled() && source->currentRow() >= 0 &&
+                source->item(source->currentRow(), 3)
+                    ->text()
+                    .contains(QStringLiteral("B"), Qt::CaseInsensitive),
+            "Case-insensitive source search");
+    const auto match = source->currentRow();
+    const auto offset = source->item(match, 2)->text();
+    next_match->click();
+    previous_match->click();
+    require(source->rowCount() == 7 && source->currentRow() == match &&
+                source->item(match, 2)->text() == offset,
+            "Search navigation preserves native statement offsets");
+    search->clear();
     enable->click();
     require(enable->isChecked() && into->isEnabled() && !out->isEnabled(), "Enable native BASIC");
     source->selectRow(2);
@@ -2009,6 +2027,9 @@ int basic_ui_test(QApplication& app, const QString& path) {
     require(dialog_seen &&
                 wait_for([&] { return vars->item(1, 2)->text() == QStringLiteral("4.25 - 1.5i"); }),
             "Native complex editor has separate inputs and commits exact value");
+    require(vars->item(1, 2)->font().bold() &&
+                vars->item(1, 2)->background().style() != Qt::NoBrush,
+            "Recently edited scalar is highlighted");
     window.splitDockWidget(basic, variables, Qt::Horizontal);
     window.resizeDocks({basic, variables}, {360, 310}, Qt::Horizontal);
     app.processEvents();
@@ -2083,6 +2104,9 @@ int basic_ui_test(QApplication& app, const QString& path) {
                 return grid->model()->index(1, 0).data().toString() == QStringLiteral("10.25");
             }),
             "List edit through Qt dialog");
+    require(grid->model()->index(1, 0).data(Qt::BackgroundRole).isValid() &&
+                !grid->model()->index(0, 0).data(Qt::BackgroundRole).isValid(),
+            "Only changed list cell is highlighted");
     select_array(ui("Mat %1").arg(QStringLiteral("B")));
     require(wait_for([&] {
                 return grid->model()->rowCount() == 2 && grid->model()->columnCount() == 2;

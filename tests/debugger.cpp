@@ -55,6 +55,16 @@ void native_strings() {
                                          {20, 5, "A\\x7F\\x00\\\\Z", "417F005C5A"}},
             "Native string records preserve literal quotes and paired bytes");
     require(session.save_snapshot() == saved, "String inspection is read only");
+    rejects([&] { m.debug_basic_string_edit(1, "2241424322", "LONGER"); });
+    rejects([&] { m.debug_basic_string_edit(1, "0000000000", "ABCDE"); });
+    rejects([&] { m.debug_basic_string_edit(20, "417F005C5A", "ABCDE"); });
+    require(session.save_snapshot() == saved, "Rejected edits leave native RAM intact");
+    m.debug_basic_string_edit(1, "2241424322", "\"XYZ\"");
+    require(m.debug_basic_strings().front() == BasicString{1, 5, "\"XYZ\"", "2258595A22"} &&
+                m.peek(root + 44, 4) == 0x22000000 && m.peek(root + 48, 4) == 0x417f005c,
+            "Fixed-length edit preserves padding and next native record");
+    m.debug_basic_string_edit(1, "2258595A22", "\"ABC\"");
+    require(session.save_snapshot() == saved, "Reversed edit restores guest bytes");
     m.write(root + 28, 4, 44);
     require(m.debug_basic_strings().empty(), "Malformed directory refuses all string inspection");
     m.write(root + 28, 4, 48);

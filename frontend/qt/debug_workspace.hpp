@@ -12,6 +12,7 @@ class QAction;
 class QDockWidget;
 class QMenu;
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QCheckBox;
@@ -64,6 +65,9 @@ class DebugWorkspace {
                  *editable_port_table_ = nullptr, *freeze_table_ = nullptr, *basic_table_ = nullptr,
                  *basic_frames_ = nullptr, *hardware_table_ = nullptr, *irq_table_ = nullptr;
     QComboBox* basic_programs_ = nullptr;
+    QLineEdit* basic_find_ = nullptr;
+    QPushButton *basic_find_prev_ = nullptr, *basic_find_next_ = nullptr;
+    QLabel* basic_find_count_ = nullptr;
     QWidget* basic_controls_ = nullptr;
     QCheckBox* basic_enable_ = nullptr;
     QPushButton *basic_continue_ = nullptr, *basic_next_ = nullptr, *basic_over_ = nullptr,
@@ -82,6 +86,8 @@ class DebugWorkspace {
     QLabel* string_state_ = nullptr;
     QTableWidget* string_table_ = nullptr;
     std::vector<BasicString> strings_;
+    bool strings_observed_ = false;
+    QPushButton* edit_string_ = nullptr;
     QPushButton* edit_array_ = nullptr;
     std::vector<BasicArrayInfo> array_infos_;
     QWidget* freeze_controls_ = nullptr;
@@ -99,12 +105,15 @@ class DebugWorkspace {
     void refresh();
     void refresh_basic();
     void mark_basic_row(std::optional<int> row);
+    void find_basic(int direction);
     void basic_action(int action);
     void update_basic_actions();
     void update_variable_actions();
     void edit_variable();
     void refresh_arrays();
     void refresh_strings();
+    void update_string_actions();
+    void edit_string();
     void update_array_actions();
     void edit_array_cell();
     bool available() const;
