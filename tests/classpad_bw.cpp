@@ -123,6 +123,14 @@ void reset_hardware_test() {
             probe.read(0xa4050190, 1) == 0xa5, "PFC configuration widths");
     rejects([&]{ probe.write(0xa4050186, 4, 0); }, "unaligned/wrong PFC width");
     rejects([&]{ probe.write(0xa40501f3, 1, 0); }, "unknown touch register not guessed");
+    // RWDT uses keyed word writes and byte reads; it may remain disabled.
+    probe.write(0xa4520004, 2, 0xa507);
+    probe.write(0xa4520004, 2, 0x0001);
+    probe.write(0xa4520000, 2, 0x5a3b);
+    require(probe.read(0xa4520004, 1) == 7 && probe.read(0xa4520000, 1) == 0x3b,
+            "keyed stopped watchdog");
+    rejects([&]{ probe.write(0xa4520004, 2, 0xa587); }, "active watchdog not fabricated");
+    rejects([&]{ probe.write(0xa4520004, 1, 0); }, "wrong watchdog width");
     Probe second(Model::cp330_plus, code, map);
     require(second.read(0xfd800ffc, 4) == 0, "RS RAM isolated per instance");
     rejects([&]{ (void)second.read(0xa4050186, 2); }, "PFC reset not invented");
@@ -193,6 +201,21 @@ void ram_entry_test() {
     bad.ram_load = 0x8c001ff8;
     rejects([&]{ Probe probe(Model::cp300, code, bad); }, "image exceeds RAM");
 }
+void sh7291_init_test() {
+    constexpr std::array<u8, 16> code{0xd1, 0x02, 0x60, 0x11, 0xcb, 0x03, 0x21, 0x01,
+                                      0x00, 0x1b, 0x00, 0x09, 0xa4, 0x00, 0x00, 0x16};
+    constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
+    Probe probe(Model::cp300, code, map);
+    require(probe.read(0xa4000016, 2) == 0, "IPRC reset");
+    require(probe.run(10).stop == Stop::sleep && probe.read(0xa4000016, 2) == 3,
+            "guest read-modify-write IPRC");
+    require(probe.read(0xa4000018, 2) == 0, "IPRD independent");
+    rejects([&]{ probe.write(0xa4000016, 1, 0); }, "IPR width");
+    rejects([&]{ (void)probe.read(0xa4000088, 2); }, "ADC still unmodeled");
+    Probe second(Model::cp330, code, map);
+    require(second.read(0xa4000016, 2) == 0, "IPR isolated");
+    rejects([&]{ Probe wrong(Model::cp330_plus, code, map); }, "SH7291 model gate");
+}
 } // namespace
 int main() {
     try {
@@ -202,6 +225,7 @@ int main() {
         reset_hardware_test();
         reset_mmu_test();
         ram_entry_test();
+        sh7291_init_test();
         std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {

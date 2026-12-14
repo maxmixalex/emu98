@@ -44,8 +44,9 @@ struct StopAccess : Fault {
     BusStop stop;
     explicit StopAccess(BusStop s) : Fault(s.reason), stop(std::move(s)) {}
 };
-[[noreturn]] void stop_access(Access access, u32 address, unsigned width, std::string reason) {
-    throw StopAccess({access, address, width, std::move(reason)});
+[[noreturn]] void stop_access(Access access, u32 address, unsigned width, std::string reason,
+                              std::optional<u32> value = {}) {
+    throw StopAccess({access, address, width, std::move(reason), value});
 }
 void check_access(Access access, u32 address, unsigned width) {
     if ((width != 1 && width != 2 && width != 4) || address % width)
@@ -151,6 +152,15 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     (void)model_info(model_);
     if (map_.sh7305_reset && model_ != Model::cp330_plus)
         throw Fault("SH7305 reset hardware is only available for ClassPad 330 Plus");
+    if (map_.sh7291_init && model_ == Model::cp330_plus)
+        throw Fault("SH7291 initialization is not available for ClassPad 330 Plus");
+    if (map_.sh7291_init) {
+        // SH7291 CPU7291.dll register descriptors and SH7705 INTC semantics:
+        // 16-bit priorities, power-on value zero; no interrupts generated yet.
+        for (u32 address : {0xfffffee2u, 0xfffffee4u, 0xa4000016u, 0xa4000018u,
+                            0xa400001au, 0xa4080000u, 0xa4080002u, 0xa4080004u})
+            boot_registers_[address] = 0;
+    }
     validate_map(rom.size(), map_);
     ram_.resize(map_.ram_size);
     if (map_.ram_load)
@@ -189,6 +199,15 @@ Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) 
 // register addresses and widths. Bus wait cycles and module clocks are not
 // simulated; reads of unknown reset values still stop rather than inventing 0.
 bool Probe::boot_register(u32 address, unsigned width) const noexcept {
+    if (map_.sh7291_init && width == 2) {
+        switch (address) {
+        case 0xfffffee2: case 0xfffffee4: // IPRA/B
+        case 0xa4000016: case 0xa4000018: case 0xa400001a: // IPRC/D/E
+        case 0xa4080000: case 0xa4080002: case 0xa4080004: // IPRF/G/H
+            return true;
+        default: break;
+        }
+    }
     if (!map_.sh7305_reset)
         return false;
     // SH7305 PFC configuration registers (not data registers or pin wiring).
@@ -271,6 +290,10 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
         bytes = std::span<const u8>(rom_).subspan(p - map_.rom_base, width);
     else if (const auto ram = mapped_ram(address, width); !ram.empty())
         bytes = ram;
+    else if (access == Access::read && map_.sh7305_reset && width == 1 && address == 0xa4520000)
+        return rwdt_counter_;
+    else if (access == Access::read && map_.sh7305_reset && width == 1 && address == 0xa4520004)
+        return rwdt_control_;
     else if (access == Access::read && boot_register(address, width)) {
         return register_value(address, width);
     } else
@@ -288,6 +311,20 @@ void Probe::write(u32 address, unsigned width, u32 value) {
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
+        if (map_.sh7305_reset && width == 2 && address == 0xa4520000) {
+            if ((value & 0xff00) == 0x5a00)
+                rwdt_counter_ = u8(value);
+            return;
+        }
+        if (map_.sh7305_reset && width == 2 && address == 0xa4520004) {
+            if ((value & 0xff00) != 0xa500)
+                return; // protected write with incorrect key
+            if (value & 0xf8)
+                stop_access(Access::write, address, width,
+                            "active RWDT or status operation not modeled", value);
+            rwdt_control_ = u8(value & 7u); // disabled clock selection only
+            return;
+        }
         if (boot_register(address, width)) {
             // ICI/OCI are invalidate commands rather than persistent bits.
             if (address == 0xff00001c)
@@ -302,7 +339,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             return;
         }
         stop_access(Access::write, address, width,
-                    covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only" : "unmapped address");
+                    covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only" : "unmapped address",
+                    value);
     }
     for (unsigned i = 0; i < width; ++i)
         bytes[i] = u8(value >> ((width - i - 1) * 8));

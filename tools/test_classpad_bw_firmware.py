@@ -1,12 +1,23 @@
 """Small generated fixtures: no vendor bytes in the repository."""
 
+import random
 import struct
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
 
-from classpad_bw_firmware import PVOS, SZDD, decode_resource, decode_szdd, inspect, rcdata
+from classpad_bw_firmware import (
+    PVOS,
+    RESTORE_OFFSET,
+    SZDD,
+    decode_resource,
+    decode_szdd,
+    inspect,
+    rcdata,
+    recover_resource,
+    restore_candidates,
+)
 
 
 def literal_szdd(data: bytes) -> bytes:
@@ -59,6 +70,37 @@ class FirmwareTests(unittest.TestCase):
         for broken in (packed[:-1], packed + b"\0", packed[:-8] + b"\0" * 4 + packed[-4:], packed[:-4] + b"\0" * 4):
             with self.assertRaises(ValueError):
                 decode_resource(broken)
+
+    def test_missing_resource_byte(self) -> None:
+        original = random.Random(42).randbytes(20000)
+        intact = deflate(original)
+        byte = intact[RESTORE_OFFSET]
+        omitted = intact[:RESTORE_OFFSET] + intact[RESTORE_OFFSET + 1:]
+        wrong = byte ^ 0xFF
+        with self.assertRaises((ValueError, zlib.error)):
+            decode_resource(omitted)
+        self.assertEqual(recover_resource(omitted, (wrong, byte)), (original, byte))
+        self.assertEqual(recover_resource(intact, (wrong, byte)), (original, None))
+        with self.assertRaises(ValueError):
+            recover_resource(omitted, (wrong,))
+        # Add a separate executable PE section carrying generated x86 constants.
+        pe = bytearray(pe_fixture(omitted))
+        start = len(pe)
+        opcode = b"\xc6\x86\xf6\x2f\0\0" + bytes([byte]) + b"\x51\x81\xc6\xf7\x2f\0\0"
+        pe.extend(opcode)
+        struct.pack_into("<H", pe, 0x86, 2)
+        section = 0x178 + 40
+        struct.pack_into("<8sIIIIIIHHI", pe, section, b".text", len(opcode), 0x8000,
+                         len(opcode), start, 0, 0, 0, 0, 0x60000020)
+        self.assertEqual(restore_candidates(bytes(pe)), (byte,))
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "update.dll"
+            source.write_bytes(pe)
+            dest = Path(work) / "decoded"
+            self.assertEqual(inspect(source, dest), 0)
+            self.assertEqual((dest / "rc3070-1033.bin").read_bytes(), original)
+        struct.pack_into("<I", pe, section + 36, 0x40000040)
+        self.assertEqual(restore_candidates(bytes(pe)), ())
 
     def test_pe_and_output(self) -> None:
         packed = deflate(b"test firmware")

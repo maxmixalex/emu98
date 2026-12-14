@@ -70,6 +70,8 @@ struct Map {
     bool sh7305_reset = false;
     // Optional initial RAM image: no ROM mapping or cold-boot assumptions.
     std::optional<u32> ram_load;
+    // SH7291 interrupt-priority register initialization, not IRQ delivery.
+    bool sh7291_init = false;
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -77,6 +79,7 @@ struct BusStop {
     u32 address;
     unsigned width;
     std::string reason;
+    std::optional<u32> value; // original value on a failed guest write
 };
 enum class Stop { budget, sleep, bus, cpu_fault };
 struct RunResult {
@@ -119,6 +122,7 @@ class Probe {
     std::array<u8, 0x4000> rs_ram_{};
     std::map<u32, u32> boot_registers_;
     Sh4Mmu mmu_{};
+    u8 rwdt_counter_ = 0, rwdt_control_ = 0;
     u32 register_value(u32 address, unsigned width = 4) const;
     u32 translate(u32 address, bool write);
     bool boot_register(u32 address, unsigned width) const noexcept;

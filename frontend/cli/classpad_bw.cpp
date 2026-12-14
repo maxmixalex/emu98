@@ -64,7 +64,7 @@ void usage() {
                  "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "      [--offset BYTES] [--length BYTES] (run-ram only)\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
-                 "      [--lsb-first] [--invert] [--sh7305-reset]\n"
+                 "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init]\n"
                  "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
 }
 } // namespace
@@ -103,6 +103,8 @@ int main(int argc, char** argv) {
             const std::string_view option(argv[i]);
             if (option == "--sh7305-reset")
                 map.sh7305_reset = true;
+            else if (option == "--sh7291-init")
+                map.sh7291_init = true;
             else if (option == "--lsb-first")
                 lsb = true;
             else if (option == "--invert")
@@ -140,6 +142,8 @@ int main(int argc, char** argv) {
         if (result.bus)
             std::cout << " access=" << access_name(result.bus->access) << " address=0x"
                       << result.bus->address << " width=" << std::dec << result.bus->width;
+        if (result.bus && result.bus->value)
+            std::cout << " value=0x" << std::hex << *result.bus->value;
         if (!result.detail.empty())
             std::cout << " reason=" << result.detail;
         std::cout << '\n';
