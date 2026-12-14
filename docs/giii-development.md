@@ -264,11 +264,25 @@ inspection, breakpoints, LCD capture, restart and v14 snapshots.
         calc.screenshot("boot.png")
         calc.save_state("boot.e98state")
 
+The versioned Python JSON Lines service also accepts the explicit research
+flag:
+
+    python -m emu98_agent --exe emu98-cli --rom owned-rom.bin --research-giii
+
 The agent capability response explicitly marks GIII research, and the SDK
 advertises only available methods. SD, GII Protocol 7 storage, and native BASIC
 semantic debugging are rejected at the command boundary until independently
 qualified; the guest can still run its own applications. This is the headless
 research runtime, not normal desktop support.
+
+Stock Graph 35+E II and fx-9750GIII 3.50 were verified across fresh CLI and
+SDK processes: restore the 320-million-cycle menu snapshot, continue through
+RUN-MAT and 2+3=5 to 500 million cycles, and compare LCD frames and v14
+snapshot bytes against uninterrupted CLI execution. Both boards produced
+identical results for their own baseline, including canonical snapshot
+round trips. Menu snapshots were 4,999,814 bytes and calculation snapshots
+4,999,846 bytes. SDK memory inspection, disassembly, and unsupported-operation
+refusals passed without changing either ROM or the running guest state.
 
 ## Hardware qualification sequence
 

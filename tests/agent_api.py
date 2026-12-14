@@ -344,6 +344,41 @@ def verify_giii(exe: Path, directory: Path) -> None:
         and replies[4]["ok"] is True and replies[5]["ok"] is True,
         "Native GIII agent guards cannot be bypassed through raw transport",
     )
+    requests = [
+        {"id": "cap", "method": "protocol.describe"},
+        {"id": "info", "method": "machine.info"},
+        {"id": "run", "method": "machine.run", "params": {"cycles": 10}},
+        {"id": "storage", "method": "storage.list"},
+        {"id": "status", "method": "machine.status"},
+    ]
+    service = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "emu98_agent",
+            "--exe",
+            str(exe),
+            "--rom",
+            str(rom),
+            "--research-giii",
+        ],
+        input="\n".join(json.dumps(request) for request in requests) + "\n",
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    responses = [object_record(json.loads(line)) for line in service.stdout.splitlines()]
+    require([r["id"] for r in responses] == ["cap", "info", "run", "storage", "status"],
+            "GIII service reply IDs")
+    require(object_record(responses[0]["result"])["research_giii"] is True,
+            "GIII service capabilities")
+    require(object_record(responses[1]["result"])["board_code"] == "838A",
+            "GIII service board")
+    require(object_record(responses[3]["error"])["code"] == "request_error",
+            "GIII service capability guard")
+    require(responses[2]["result"] == responses[4]["result"],
+            "GIII refused request leaves service state unchanged")
     require(rom.read_bytes() == image, "GIII original input preserved")
 
 

@@ -56,6 +56,7 @@ def main() -> None:
     parser.add_argument("--rom", required=True)
     parser.add_argument("--exe", default="emu98-cli")
     parser.add_argument("--model", default=PROFILE)
+    parser.add_argument("--research-giii", action="store_true")
     parser.add_argument("--nor-timed", action="store_true")
     sd = parser.add_mutually_exclusive_group()
     sd.add_argument("--sd")
@@ -68,6 +69,7 @@ def main() -> None:
             args.rom,
             executable=args.exe,
             model=args.model,
+            research_giii=args.research_giii,
             timed_nor=args.nor_timed,
             sd_image=args.sd,
             sd_empty=args.sd_empty,
