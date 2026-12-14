@@ -2258,6 +2258,46 @@ void giii_desktop_test(QApplication& app) {
     window.test_session([](Session& s) { s.restart(); });
     window.load_state_file(state);
     require(window.observation().lcd[0] == 0x80, "GIII Qt snapshot restores LCD");
+    const auto skin = load_skin(window.current_skin_path());
+    require(skin.display_bounds == QRect(38, 70, 244, 141) &&
+                skin.display_active_bounds == QRect(46, 83, 228, 114),
+            "GIII independent glass and active geometry loaded from skin");
+    window.test_machine([](Machine& m) {
+        for (unsigned row = 0; row < 64; ++row) {
+            m.write(0xb4000000, 1, 8);
+            m.write(0xb4010000, 1, 0x80u | row);
+            m.write(0xb4010000, 1, 4);
+            m.write(0xb4000000, 1, 10);
+            for (unsigned col = 0; col < 16; ++col)
+                m.write(0xb4010000, 1, 0xff);
+        }
+    });
+    window.refresh();
+    app.processEvents();
+    const auto bounds = [&](const char* name) {
+        auto* lcd = window.findChild<QWidget*>(QString::fromLatin1(name));
+        require(lcd && lcd->isVisible(), "LCD widget visible");
+        const auto picture = lcd->grab().toImage();
+        const auto ink = window.rendered().pixel(0, 0);
+        QRect active;
+        for (int y = 0; y < picture.height(); ++y)
+            for (int x = 0; x < picture.width(); ++x)
+                if (picture.pixel(x, y) == ink)
+                    active |= QRect(x, y, 1, 1);
+        require(!active.isEmpty(), "Rendered active pixel area");
+        return std::pair{picture.size(), active};
+    };
+    const auto [glass, active] = bounds("faceplate-lcd");
+    require(std::abs(active.x() - qRound(glass.width() * 8.0 / 244)) <= 2 &&
+                std::abs(active.y() - qRound(glass.height() * 13.0 / 141)) <= 2 &&
+                std::abs(active.width() - qRound(glass.width() * 228.0 / 244)) <= 3 &&
+                std::abs(active.height() - qRound(glass.height() * 114.0 / 141)) <= 3,
+            "GIII rendered active area leaves reference-derived glass margins");
+    window.set_split_display(true);
+    app.processEvents();
+    const auto [detached, pixels] = bounds("detached-lcd");
+    require(std::abs(pixels.width() - std::min(detached.width(), 2 * detached.height())) <= 2,
+            "Detached LCD does not inherit physical glass margins");
     require(load_bytes(path, giii_firmware_bytes) == image, "Original GIII input unchanged");
     window.close();
 }

@@ -92,6 +92,7 @@ struct SkinDefinition {
     QString model, display_marking = QStringLiteral("USB POWER GRAPHIC 2");
     QSize canvas{320, 656};
     QRect display_bounds{26, 77, 268, 134};
+    QRect display_active_bounds; // Optional absolute pixel field within the LCD glass.
     int keypad_top = 230;
     QImage background;
     QByteArray font_data;

@@ -15,7 +15,10 @@ from typing import NamedTuple
 
 WIDTH, HEIGHT = 320, 672
 KEYPAD_TOP = 240
-LCD = (38, 70, 244, 141)
+# Photo-derived glass and active dot-matrix rectangles (absolute canvas coordinates).
+# The pixel field occupies about 93% of the glass width and 81% of its height.
+LCD_GLASS = (38, 70, 244, 141)
+LCD_ACTIVE = (46, 83, 228, 114)
 REPLAY = (212, 288, 82, 76)
 
 
@@ -532,9 +535,8 @@ def draw_housing(art: Art, finish: Finish, marking: str) -> None:
         ),
     )
     art.rect(34.5, 66.5, 251, 148, 5.2, gasket, tone(shell, -0.27), 0.65)
-    art.rect(*LCD, 3.2, "#cbd9d9", "#7b8a88", 0.6)
+    art.rect(*LCD_GLASS, 3.2, "#cbd9d9", "#7b8a88", 0.6)
     art.path("M 40 214.8 L 280 214.8", "none", tone(shell, 0.27), 0.7)
-    art.text("CASIO", 34, 46, 17.0, finish.print_ink, "left", 70, True, 1.14)
     model = finish.model.upper() if finish.french else finish.model
     art.text(
         model, 287, 38, 10.1, finish.print_ink, "right", 116, stretch=0.90 if finish.french else 1
@@ -837,8 +839,23 @@ def generate(finish: Finish, directory: Path, lettering: dict[str, list[str | fl
             "keypad-top": str(KEYPAD_TOP),
         },
     )
-    x, y, w, h = LCD
-    element(root, "lcd", x=x, y=y, w=w, h=h, on="#172321", off="#cbd9d9", frame="#778783")
+    x, y, w, h = LCD_GLASS
+    ax, ay, aw, ah = LCD_ACTIVE
+    element(
+        root,
+        "lcd",
+        x=x,
+        y=y,
+        w=w,
+        h=h,
+        active_x=ax,
+        active_y=ay,
+        active_w=aw,
+        active_h=ah,
+        on="#172321",
+        off="#cbd9d9",
+        frame="#778783",
+    )
     if finish.french:
         element(root, "exam-led", x=59, y=1, w=10, h=4, edge=tone(finish.rail, -0.25))
     x, y, w, h = REPLAY

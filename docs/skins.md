@@ -54,6 +54,14 @@ It must fit the key rectangle. The same contour controls both the hit area
 and feedback. The Slim rocker uses four separate curved hit regions. LCD
 pixels and hit regions are not inferred from SVG element positions.
 
+For v5 skins, the LCD rectangle describes the visible glass. Optionally set
+all four `active-x`, `active-y`, `active-w`, and `active-h` attributes to a
+2:1 pixel field (at least 128 × 64) in absolute canvas coordinates inside
+that rectangle. The mounted LCD fills the glass with the selected background
+color and fits its guest raster inside the active field. Older skins without
+these attributes retain their existing geometry. Detached LCDs and exported
+frames do not inherit the physical glass margins.
+
 ### Static drawing (`faceplate.svg`)
 
 Use a self-contained SVG document with the same integer pixel `width` and

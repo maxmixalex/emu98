@@ -251,9 +251,19 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 
 class Screen final : public QWidget {
   public:
-    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr)
+    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr,
+                    bool in_faceplate = true)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
+        if (in_faceplate && !skin.display_active_bounds.isEmpty()) {
+            const auto& glass = skin.display_bounds;
+            const auto& active = skin.display_active_bounds;
+            active_area_ = QRectF(qreal(active.x() - glass.x()) / glass.width(),
+                                  qreal(active.y() - glass.y()) / glass.height(),
+                                  qreal(active.width()) / glass.width(),
+                                  qreal(active.height()) / glass.height());
+        }
+        setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd") : QStringLiteral("detached-lcd"));
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -292,15 +302,25 @@ class Screen final : public QWidget {
         // can be taller than the active 128:64 bitmap. Fill that margin
         // with the selected liquid-crystal background, not black plastic.
         const QSize logical = rotation_ % 180 ? size().transposed() : size();
-        const bool glass_margin = physical_ && logical.height() > (logical.width() + 1) / 2 + 1;
+        const bool glass_margin = !active_area_.isEmpty() ||
+                                  (physical_ && logical.height() > (logical.width() + 1) / 2 + 1);
         painter.fillRect(rect(), QColor(glass_margin ? lcd_off_ : lcd_frame_));
         const int scale = std::max(1, std::min(logical.width() / 128, logical.height() / 64));
         const QSize target_size = physical_ ? QSize(128, 64).scaled(logical, Qt::KeepAspectRatio)
                                             : QSize(128 * scale, 64 * scale);
         painter.translate(width() / 2.0, height() / 2.0);
         painter.rotate(rotation_);
-        const QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0,
-                            target_size.width(), target_size.height());
+        QRectF target(-target_size.width() / 2.0, -target_size.height() / 2.0,
+                      target_size.width(), target_size.height());
+        if (!active_area_.isEmpty()) {
+            const QRectF area((active_area_.x() - 0.5) * logical.width(),
+                              (active_area_.y() - 0.5) * logical.height(),
+                              active_area_.width() * logical.width(),
+                              active_area_.height() * logical.height());
+            const auto fitted = QSizeF(128, 64).scaled(area.size(), Qt::KeepAspectRatio);
+            target = QRectF(QPointF{}, fitted);
+            target.moveCenter(area.center());
+        }
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
         painter.drawImage(target, image_);
     }
@@ -310,6 +330,7 @@ class Screen final : public QWidget {
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool physical_ = false;
+    QRectF active_area_; // Normalized to the enclosing glass; empty for legacy or detached LCDs.
     int rotation_ = 0;
 
     void redraw() {
@@ -535,7 +556,7 @@ void CalculatorWindow::install_skin(const QString& path) {
     skin_path_ = path;
     if (lcd_dock_) {
         auto* previous = dock_screen_;
-        dock_screen_ = new Screen(skin, lcd_dock_);
+        dock_screen_ = new Screen(skin, lcd_dock_, false);
         dock_screen_->setMinimumSize(256, 128);
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
@@ -1512,7 +1533,7 @@ void CalculatorWindow::build_docks() {
                            QDockWidget::DockWidgetFloatable);
     lcd_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
-    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
+    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
     dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);

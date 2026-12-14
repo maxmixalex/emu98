@@ -32,7 +32,16 @@ finite printed strings are derived from Liberation Sans/DejaVu Sans (with
 Noto Sans fallback if needed), retained in `tools/giii_lettering.json` so no
 font file or host font is required. Colors, subtle bevels, and exam-light
 placement are visual estimates rather than measurements of physical units.
-The cosmetic selection does not assert electrical keyboard compatibility.
+The LCD glass is 244 × 141 on the 320 × 672 canvas; the active 128 × 64
+raster uses a separate 228 × 114 field at (46, 83), with margins on all
+four sides, based on the [official fx-9750GIII frontal image](https://www.casio.com/ca-en/scientific-calculators/product.FX-9750GIII/)
+and [Graph 35+E II real display photo](https://www.planet-casio.com/storage/staff/g35peII-front.jpg).
+The six physical function keys retain their observed wider pitch, so the
+outer keys are not forced into exact center alignment with the six software
+menu cells. Manufacturer logo artwork is omitted. All geometry and visible
+silkscreen artwork remain package-defined; no manufacturer photographs are
+distributed. The cosmetic selection does not assert electrical keyboard
+compatibility.
 
 ## Read-only intake
 

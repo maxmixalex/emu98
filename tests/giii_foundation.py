@@ -40,6 +40,8 @@ def main() -> None:
             check=True,
         )
         assert {p.stem for p in packages.glob("*.e98skin")} == SKINS
+        lettering = json.loads((ROOT / "tools/giii_lettering.json").read_text(encoding="utf-8"))
+        assert "bold:CASIO" not in lettering
         for path in packages.glob("*.e98skin"):
             with zipfile.ZipFile(path) as archive:
                 assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
@@ -52,7 +54,20 @@ def main() -> None:
                 keys = list(skin.iter("key"))
                 assert len(keys) == len({key.get("id") for key in keys}) == 50
                 by_id = {key.attrib["id"]: key for key in keys}
-                assert skin.find("lcd") is not None
+                lcd = skin.find("lcd")
+                assert lcd is not None
+                glass = tuple(int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))
+                active = tuple(int(lcd.attrib[f"active-{k}"]) for k in ("x", "y", "w", "h"))
+                assert glass == (38, 70, 244, 141)
+                assert active == (46, 83, 228, 114)
+                # Physical keys are wider-spaced than the guest's six menu cells.
+                centers = [
+                    int(by_id[f"F{i}"].attrib["x"]) + int(by_id[f"F{i}"].attrib["w"]) / 2
+                    for i in range(1, 7)
+                ]
+                assert centers[0] == 46 and centers[-1] == 273
+                assert all(45 <= b - a <= 46 for a, b in zip(centers, centers[1:], strict=False))
+                assert b"CASIO" not in archive.read("faceplate.svg")
                 assert svg.find("{http://www.w3.org/2000/svg}defs") is not None
                 assert not any(
                     node.tag.endswith(("}text", "}image", "}tspan")) for node in svg.iter()
