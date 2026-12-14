@@ -1348,8 +1348,8 @@ void DebugWorkspace::update_array_actions() {
     const auto* cell = array_model_->cell(array_grid_->currentIndex());
     edit_array_->setEnabled(available() &&
                             window_.observation().profile.id != giii_sh4a_research.id &&
-                            !window_.observation().running &&
-                            !window_.serial_connected() && cell && cell->real.has_value());
+                            !window_.observation().running && !window_.serial_connected() && cell &&
+                            cell->real.has_value());
 }
 void DebugWorkspace::update_string_actions() {
     const int row = string_table_->currentRow();
@@ -1360,10 +1360,9 @@ void DebugWorkspace::update_string_actions() {
         editable =
             !raw.isEmpty() && std::ranges::all_of(raw, [](char c) { return c >= 32 && c <= 126; });
     }
-    edit_string_->setEnabled(available() &&
-                             window_.observation().profile.id != giii_sh4a_research.id &&
-                             !window_.observation().running &&
-                             !window_.serial_connected() && editable);
+    edit_string_->setEnabled(
+        available() && window_.observation().profile.id != giii_sh4a_research.id &&
+        !window_.observation().running && !window_.serial_connected() && editable);
 }
 void DebugWorkspace::edit_string() {
     if (!edit_string_->isEnabled())

@@ -637,16 +637,15 @@ void giii_snapshot() {
         command(m, 0, 0x2c);
         command(m, 8, 0x80);
         command(m, 8, 3);
-        command(m, 10, 0xaa); // Hidden column.
-        m.write(0xb4010000, 1, 0x81); // First visible byte; next cursor is column 5.
+        command(m, 10, 0xaa);           // Hidden column.
+        m.write(0xb4010000, 1, 0x81);   // First visible byte; next cursor is column 5.
         program(m, 0xa0400000, 0x1234); // Pending NOR program in the 8 MiB array.
         const auto state = session.save_snapshot();
         require(le32(state, 8) == 14, "GIII snapshot uses v14");
         auto fork = session.fork();
         require(fork.save_snapshot() == state, "GIII snapshot canonical round trip");
         require(fork.machine().profile.port_q_inputs == m.profile.port_q_inputs &&
-                    fork.machine().visible_lcd()[0] == 0x81 &&
-                    fork.machine().nor_status()->busy,
+                    fork.machine().visible_lcd()[0] == 0x81 && fork.machine().nor_status()->busy,
                 "GIII board, visible LCD, pending NOR restored");
         for (auto* guest : {&m, &fork.machine()}) {
             guest->write(0xb4010000, 1, 0x42);

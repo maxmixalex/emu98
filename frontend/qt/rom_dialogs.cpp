@@ -440,14 +440,14 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         form->addRow(field_title, value);
     };
     field(ui("Machine profile"),
-          giii ? QStringLiteral("GIII (SH4A)")
-               : profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
-                                                              : QStringLiteral("GII (SH4A)"),
+          giii                                           ? QStringLiteral("GIII (SH4A)")
+          : profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
+                                                         : QStringLiteral("GII (SH4A)"),
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc), "rom-processor");
-    const auto id = giii ? identity.observed_board_code
-                         : identity.os_hardware_id.empty() ? identity.boot_hardware_id
-                                                           : identity.os_hardware_id;
+    const auto id = giii                              ? identity.observed_board_code
+                    : identity.os_hardware_id.empty() ? identity.boot_hardware_id
+                                                      : identity.os_hardware_id;
     field(ui("Hardware identifier"), id.empty() ? ui("Unknown") : QString::fromStdString(id),
           "rom-hardware-id");
     const auto acquired = acquired_rom_family(identity.sha256);

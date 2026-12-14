@@ -101,8 +101,7 @@ std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image) 
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
 }
-MachineProfile Machine::giii_research_model(std::span<const u8> image,
-                                            GiiiResearchBoard board) {
+MachineProfile Machine::giii_research_model(std::span<const u8> image, GiiiResearchBoard board) {
     if (board != GiiiResearchBoard::graph35e2 && board != GiiiResearchBoard::fx9750giii)
         throw Fault("Unknown GIII research board");
     const bool fx9750 = board == GiiiResearchBoard::fx9750giii;
@@ -111,7 +110,8 @@ MachineProfile Machine::giii_research_model(std::span<const u8> image,
         identity.observed_board_code != (fx9750 ? "838A" : "835A") ||
         identity.boot_checksum != RomChecksumStatus::valid ||
         identity.os_checksum != RomChecksumStatus::valid)
-        throw Fault("GIII research requires matching checksum-valid firmware for the selected board");
+        throw Fault(
+            "GIII research requires matching checksum-valid firmware for the selected board");
     // Fixed matching retail board, not a user-adjustable identity. Clocks and
     // the remaining hardware parameters are provisional research values.
     auto model = gii_sh4a;

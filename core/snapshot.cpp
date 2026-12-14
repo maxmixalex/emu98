@@ -768,8 +768,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
-    auto m = std::unique_ptr<Machine>(
-        new Machine(baseline, false, std::move(profile), true, selected));
+    auto m =
+        std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true, selected));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
     if (giii_extension)

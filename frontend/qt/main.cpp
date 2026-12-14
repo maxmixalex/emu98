@@ -2235,7 +2235,8 @@ void giii_desktop_test(QApplication& app) {
     }
     for (const auto* name : {"debug-basic-dock", "debug-variables-dock"}) {
         auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
-        require(dock && !dock->widget()->isEnabled(), "Unqualified GIII semantic debugger disabled");
+        require(dock && !dock->widget()->isEnabled(),
+                "Unqualified GIII semantic debugger disabled");
     }
     auto* save = window.findChild<QAction*>(QStringLiteral("state-save"));
     require(save && save->isEnabled(), "GIII snapshot action available");
@@ -2277,8 +2278,8 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
         require(window.grab().save(QDir(output).filePath(name)), "Native GIII Qt capture");
     };
     const auto tap = [&](const char* key, u64 cycles = 30'000'000) {
-        auto* button = window.findChild<QPushButton*>(QStringLiteral("key-") +
-                                                      QString::fromLatin1(key));
+        auto* button =
+            window.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));
         require(button && button->isEnabled(), "Native GIII faceplate key");
         button->click();
         window.advance(cycles);
@@ -2314,7 +2315,8 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
                 window.observation().cpu.illegal == 0 &&
                 load_bytes(path, giii_sh4a_research.flash_bytes) == original,
             "Native GIII GUI remains deterministic and preserves input");
-    std::cout << "PASS native GIII Qt " << code << " menu, faceplate keys, calculation, state and split LCD\n";
+    std::cout << "PASS native GIII Qt " << code
+              << " menu, faceplate keys, calculation, state and split LCD\n";
     window.close();
     return 0;
 }

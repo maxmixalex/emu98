@@ -246,7 +246,7 @@ MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, giii_sh4a_research.flash_bytes);
     return matches_profile(image, giii_sh4a_research) ? Machine::open_giii_research(image)
-                                                     : Machine::open_image(image);
+                                                      : Machine::open_image(image);
 }
 
 class Screen final : public QWidget {
@@ -1621,10 +1621,10 @@ void CalculatorWindow::update_actions() {
         setWindowTitle(title);
     model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
                                   : QString{});
-    profile_status_->setText(
-        loaded ? (giii ? QStringLiteral("GIII (SH4A)") : sh3 ? QStringLiteral("SH3")
-                                                           : QStringLiteral("GII (SH4A)"))
-               : QString{});
+    profile_status_->setText(loaded ? (giii  ? QStringLiteral("GIII (SH4A)")
+                                       : sh3 ? QStringLiteral("SH3")
+                                             : QStringLiteral("GII (SH4A)"))
+                                    : QString{});
     profile_status_->setToolTip(
         loaded ? ui("Machine profile (candidate, not a verified retail model)") : QString{});
     rom_status_->setText(loaded ? QFileInfo(source_).fileName() : QString{});
@@ -3282,7 +3282,8 @@ void CalculatorWindow::fork_window() {
 }
 
 bool CalculatorWindow::storage_drop_at(const QPoint& global) const {
-    return observation().profile.id != giii_sh4a_research.id && storage_dock_ && storage_dock_->isVisible() &&
+    return observation().profile.id != giii_sh4a_research.id && storage_dock_ &&
+           storage_dock_->isVisible() &&
            storage_dock_->rect().contains(storage_dock_->mapFromGlobal(global));
 }
 
