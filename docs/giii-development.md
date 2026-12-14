@@ -222,8 +222,26 @@ while selecting their own observed GPIO straps and matching ROM descriptors
 The strap selection is a board property, not an OS version check or a guest
 patch. The fx-9860GIII (837A) is still intake-only pending independent
 board evidence. The same provisional clock, incomplete flash-tail and LCD
-limitations apply; this entry alone does not establish successful stock
-fx-9750GIII boot, application or USB qualification.
+limitations apply.
+
+Stock fx-9750GIII 3.50 was verified using its unchanged 0x3b0000-byte archive
+(SHA-256 b6cbf893c3b15d4e00386db0adc058e9eb7a7f36e497e3a4c16f35a7659adf6a).
+At 200 million model cycles the original English factory diagnostic was
+visible. EXIT and 120 million more cycles entered the native main menu.
+The following native key sequence opened RUN-MAT, evaluated 2+3=5, and
+returned to the identical main-menu frame:
+
+    emu98-cli --research-fx9750giii owned-rom.bin --cycles 200000000 --key EXIT --cycles 120000000 --key 1 --cycles 30000000 --key 2 --cycles 30000000 --key + --cycles 30000000 --key 3 --cycles 30000000 --key EXE --cycles 60000000 --frame result.pbm --key MENU --cycles 30000000 --frame menu.pbm
+
+The 530-million-cycle run performed 65 native NOR sector erases and 90,284
+word programs, with zero CPU exceptions, illegal instructions, unknown MMIO
+and rejected NOR commands. A separate cold restart of initialized flash
+returned to the identical English factory diagnostic after 200 million
+cycles, with no further sector erases or word programs. The input ROM hash
+was unchanged. Synthetic admission tests also passed for both supported
+board codes, checksum mismatch, cross-model rejection and reset strap
+preservation, alongside all seven skin packages. This is a headless
+boot/calculation result, not full desktop, application or USB qualification.
 
 ## Hardware qualification sequence
 
