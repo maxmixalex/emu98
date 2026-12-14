@@ -104,6 +104,27 @@ CG100 / Graph Math+ need separate physical evidence, especially for later LCD
 revisions. Do not assign these models a CG50 profile based solely on software
 compatibility.
 
+### Later display hardware (December 2026)
+
+A [December 5, 2026 community report](https://www.cemetech.net/forum/viewtopic.php?p=320948)
+identifies a later CG50/CG100 display revision associated with bootcode DateA
+2025.0304.1404. Add-in authors report distinguishing the newer controller by
+reading command 0xDA (observed responses 0x32 or 0x52) and selecting pixel
+write command 0x2C instead of the R61524's 0x0202. Earlier and newer CG50
+hardware can run OS 3.81, so the OS version alone does not identify the panel.
+The [2025 CG100 boot/OS report](https://tiplanet.org/forum/viewtopic.php?p=279544)
+also records the revised bootcode generation.
+
+These reports are evidence for a separate panel model, not verification that
+the newer part shares every register, address window, orientation or DMA
+behavior with the R61524. Do not synthesize a newer ID or accept 0x2C as an
+alias in the legacy model. Capture a real initialization sequence, ID read,
+window setup, color ordering, partial updates and DMA completion before
+qualifying a new controller. Retain the old model and existing snapshots;
+a new controller must have an explicitly identified machine configuration
+and its own serialized state. A CG100/Graph Math+ profile also needs its own
+keyboard matrix, boot, storage and USB qualification.
+
 ## Color CLI and SDK
 
 Select `cg10`, `cg20` or `cg50` explicitly. The normal CLI and Python SDK

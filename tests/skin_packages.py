@@ -178,7 +178,8 @@ def test_vector(executable: str, folder: Path) -> None:
                     assert lower_boundary in xml.attrib["face-path"]
                     assert all(f"numeric-band-{i}" in ids for i in range(1, 5))
                     numeric = [
-                        key for key in xml.iter("key")
+                        key
+                        for key in xml.iter("key")
                         if key.attrib["role"] in {"number", "power", "execute"}
                     ]
                     assert len(numeric) == 20
@@ -192,6 +193,10 @@ def test_vector(executable: str, folder: Path) -> None:
                         assert sum(widths) < previous_width
                         previous_width = sum(widths)
                         assert len({key.attrib["y"] for key in band}) == 1
+                        left = [int(key.attrib["x"]) for key in band]
+                        right = [x + w for x, w in zip(left, widths, strict=True)]
+                        assert left[0] + right[-1] == int(xml.attrib["width"])
+                        assert right[:-1] == left[1:]
                     cap_paths = {node.get("d") for node in svg.iter()}
                     for key in xml.iter("key"):
                         if key.attrib["role"] in {"number", "power", "execute"}:
