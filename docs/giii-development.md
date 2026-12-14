@@ -1,8 +1,10 @@
 # GIII development (dev/giii)
 
 This branch separates third-generation products from the 02.xx release line.
-It adds a research intake profile and physical appearance catalog, **not** a
-runnable GIII machine. Existing SH3/SH4A execution and storage paths stay intact.
+It adds a research intake profile and physical appearance catalog, plus an
+explicit Graph 35+E II cold-boot research entry. Normal desktop/CLI GIII
+execution and storage integration remain disabled. Existing SH3/SH4A paths
+stay intact.
 
 ## Product matrix
 
@@ -107,16 +109,19 @@ The 2019 Graph 35+E II board report and independent gint/monochromelib
 compatibility reports distinguish the newer monochrome LCD from the previous
 T6K11-derived controller. The 128x64 framebuffer and select/data MMIO
 apertures are shared, but row setup and data register semantics differ.
-The current Machine accepts both command subsets in one handler; this is
-not evidence that the two controllers are interchangeable. The next device
-qualification must separate the controller dialects and validate command,
-readback, address increment, display-enable and DMA behavior without using
-an OS-specific shortcut.
+The GIII research path now uses a separate ML9801A device. Observed native
+initialization addresses 24 byte columns and rows 0..64; public drivers use
+column 4 for the first visible byte. A provisional 24-by-65-byte controller
+array retains the hidden columns/row without aliasing the 128x64 visible
+window. Control bytes are retained in full. The observed active R0 value
+0x2c enables a research preview, not a claim about the actual display-enable
+bit. Status, readback/increment, wrap, electrical power and DMA behavior
+still need qualification. The existing predecessor LCD behavior is unchanged.
 
-The same early hardware report suggests SH7305 at roughly 58-59 MHz by
+The early hardware report suggests SH7305 at roughly 58-59 MHz by
 default, with a revised RAM allocation and different filesystem. These are
-board observations, not a verified reset clock or physical memory map.
-Do not set the GIII model's execution parameters from those reports alone.
+board observations, not a verified reset clock or complete physical memory
+map. The explicit research configuration uses provisional parameters only.
 
 ## 2026-12-14 cold-boot experiment
 
@@ -162,9 +167,45 @@ probe is a qualified public GIII runtime profile.
   display-control semantics are not yet modeled. Do not count the raw
   framebuffer as a qualified LCD result.
 
-The probe did not modify the archived files or patch the guest. The next
-gates are diagnosis of the native updater state, the GIII LCD dialect,
-and normal menu/application execution. Public GIII execution remains disabled.
+The earlier updater observations were made with the inherited GII GPIO
+configuration. Subsequent same-model research, using the corresponding
+retail Graph 35+E II board observations from TI-Planet, reached the original
+factory diagnostic and then the main menu without any guest code changes.
+
+## Graph 35+E II native boot and calculation
+
+The 3.00 archive reaches the main menu after the native filesystem
+initialization and its completion EXIT. The 3.10 and 3.50 archives initialize
+the filesystem, reach the native factory diagnostic, and enter the same main
+menu using its normal EXIT. All three versions run RUN-MAT, evaluate 2+3=5 using ordinary key events
+and return to the main menu with identical frames. In the explicit CLI
+research entry, 3.00 also returns directly to the same menu after cold
+restart without additional NOR erase or program operations.
+No CPU exceptions, illegal instructions, unknown MMIO or rejected NOR
+commands were reported. The archived input files remained unchanged.
+The initialized virtual 3.10 and 3.50 flash arrays survived cold restart,
+with the original factory diagnostic still presented on restart.
+
+An explicit headless research entry now reproduces the tested board
+configuration without a temporary source modification:
+
+    emu98-cli --research-graph35e2 owned-rom.bin --cycles 200000000 --key EXIT --cycles 120000000 --frame menu.pbm
+
+This is the observed 3.10/3.50 factory-diagnostic sequence, not a universal
+boot script. For the 3.00 archive, follow its visible native initialization
+dialog instead. Research arguments run in order: --cycles (up to 500 million
+model cycles per operation), --key, --frame, and --restart. Firmware input is
+read-only; the missing tail is erased in a disposable in-memory copy.
+Only a matching Graph 35+E II descriptor and matching additive checksums
+are accepted; checksums are not authentication. This is not cross-model
+emulation or a change to the guest's own hardware verification. The original
+normal CLI/Qt admission gate is unchanged. Snapshot export, GII Protocol 7
+storage integration, exam LED qualification and full GIII runtime support
+are not offered by this entry.
+
+The missing complete physical ROM tail, exact clock/power and LCD behavior
+remain unqualified. Do not treat first-boot initialization or basic
+calculation as proof of all applications, USB or daily-use correctness.
 
 ## Hardware qualification sequence
 
@@ -205,3 +246,5 @@ and normal menu/application execution. Public GIII execution remains disabled.
 - Planète Casio Bible firmware archives: [Graph 35+E II](https://bible.planet-casio.com/common/casio/os_boot_setup/g35pe2/), [fx-9860GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9860_g3/os/), [fx-9750GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9750g3/os/). The older 2.xx entries in these directories are not GIII firmware.
 
 - Infineon [S29GL064S rev. K, section 8.9](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s29gl064s-64-mbit8-mbyte3-datasheet-en.pdf) (write-buffer command and polling semantics).
+
+- TI-Planet [Graph 35+E II / fx-9750GIII retail hardware comparison](https://tiplanet.org/forum/newspage.php?archive=07_2021&f=51) (same-model hardware observations).

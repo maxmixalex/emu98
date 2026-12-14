@@ -525,6 +525,7 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
+    require(!m.ml_lcd_, "ML9801A research snapshots are not yet supported");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     validate(m);
     Writer payload;

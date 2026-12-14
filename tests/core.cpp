@@ -17,6 +17,49 @@ static void peripheral_loop(Machine& m) {
     for (unsigned i = 0; i < 12; ++i)
         m.write(0xa4080000 + 4 * i, 2, 0);
 }
+static void ml9801a_semantics() {
+    Ml9801a dev;
+    std::array<u8, 1024> frame{};
+    auto command = [&](u8 reg, u8 value) {
+        dev.select(reg);
+        return dev.write(value, frame);
+    };
+    const auto select_cell = [&](u8 row, u8 column) {
+        command(8, u8(0x80 | row));
+        command(8, column);
+        dev.select(10);
+    };
+    expect(!dev.preview_enabled(), "ML9801A has no observed active mode at reset");
+    command(0, 0x2c);
+    expect(dev.preview_enabled() && dev.read_data() == 0x2c, "ML9801A retains full control byte");
+    select_cell(0, 3);
+    auto effect = dev.write(0xaa, frame);
+    expect(effect.data && !effect.visible_changed && frame[0] == 0, "Hidden column isolated");
+    effect = dev.write(0x81, frame);
+    expect(effect.data && effect.visible_changed && frame[0] == 0x81, "Column 4 is first visible");
+    select_cell(0, 19);
+    dev.write(0x42, frame);
+    dev.write(0xbb, frame);
+    expect(frame[15] == 0x42 && frame[0] == 0x81 && frame[16] == 0, "Right guard column isolated");
+    select_cell(64, 4);
+    dev.write(0xcc, frame);
+    expect(frame[0] == 0x81, "Row 64 is hidden, not aliased to row 0");
+    select_cell(64, 4);
+    expect(dev.read_data() == 0xcc, "Hidden controller memory retained");
+    select_cell(0, 3);
+    expect(dev.read_data() == 0xaa, "Hidden column retained");
+    select_cell(63, 4);
+    for (unsigned i = 0; i < 16; ++i)
+        dev.write(u8(i + 1), frame);
+    expect(frame[63 * 16] == 1 && frame.back() == 16, "Complete GIII visible row burst");
+    select_cell(1, 4);
+    command(7, 0xff);
+    expect(frame[16] == 0, "Predecessor data register is not GIII pixel memory");
+    select_cell(65, 4);
+    expect(!dev.write(0xff, frame).modeled && frame[16] == 0, "Unqualified row does not wrap");
+    command(0, 0x00);
+    expect(!dev.preview_enabled() && frame[0] == 0x81, "Unqualified display mode retains pixels");
+}
 static void bsc_cmod_semantics(const std::vector<u8>& rom) {
     Machine m(rom, true);
     const auto mode = [&]() {
@@ -352,6 +395,7 @@ int main() {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
+        ml9801a_semantics();
         bsc_cmod_semantics(rom);
         peripheral_semantics(rom);
         clock_semantics(rom);

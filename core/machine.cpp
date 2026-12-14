@@ -55,11 +55,15 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     : Machine(rom, strict, std::move(nor), false, profile_id) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, std::string_view profile_id)
-    : profile(runnable_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
-      strict_(strict) {
+    : Machine(rom, strict, std::move(nor), known_model, runnable_profile(profile_id)) {}
+Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
+                 bool known_model, const MachineProfile& model)
+    : profile(model), board(identify_board(rom)), memory_(rom, profile), strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
                     "(use --profiles to list experimental SH3 models)");
+    if (profile.id == giii_sh4a_research.id)
+        ml_lcd_.emplace();
     if (nor)
         timed_nor_.emplace(std::move(*nor), profile.flash_bytes);
     serial_ =
@@ -85,6 +89,38 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
     if (selected.architecture == CpuArchitecture::sh3 && !nor)
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
+}
+std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
+    const auto identity = identify_rom(image);
+    if (image.size() < giii_firmware_bytes || identity.profile_id != giii_sh4a_research.id ||
+        identity.observed_board_code != "835A" ||
+        identity.boot_checksum != RomChecksumStatus::valid ||
+        identity.os_checksum != RomChecksumStatus::valid)
+        throw Fault("Graph 35+E II research requires its matching checksum-valid firmware");
+    // Fixed matching retail board, not a user-adjustable identity. Clocks and
+    // the remaining hardware parameters are provisional research values.
+    auto model = gii_sh4a;
+    model.id = giii_sh4a_research.id;
+    model.soc = "SH7305 (Graph 35+E II research)";
+    model.flash_bytes = giii_sh4a_research.flash_bytes;
+    model.model_ips = 59'000'000;
+    model.port_q_inputs = 0b010; // Same-model TI-Planet retail diagnostic observation.
+    model.execution_supported = false;
+    // S29GL064S model 04, datasheet reference only, not a captured chip dump.
+    NorIdentification id;
+    id.source = "S29GL064S model 04 rev K, datasheet reference";
+    id.cfi = {0x51, 0x52, 0x59, 0x02, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x36,
+              0x00, 0x00, 0x08, 0x08, 0x09, 0x10, 0x03, 0x03, 0x01, 0x00, 0x17, 0x02, 0x00,
+              0x08, 0x00, 0x02, 0x07, 0x00, 0x20, 0x00, 0x7e, 0x00, 0x00, 0x01};
+    id.autoselect = {
+        {0u, u16{0x0001}}, {1u, u16{0x227e}}, {0x0eu, u16{0x2210}}, {0x0fu, u16{0x2200}}};
+    NorProfile nor;
+    nor.identification = std::move(id);
+    std::vector<u8> scratch(image.begin(), image.end());
+    scratch.resize(model.flash_bytes, 0xff);
+    auto m = std::unique_ptr<Machine>(new Machine(scratch, true, std::move(nor), true, model));
+    m->enable_usb(); // On-chip controller present, no host cable.
+    return m;
 }
 std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool strict,
                                                 NorProfile nor) {
@@ -604,6 +640,10 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         return 255 & ~low;
     }
     if (a >= 0xb4000000 && a < 0xb4020000) {
+        if (ml_lcd_) {
+            ++shadow_mmio_[a][0]; // ML9801A status/readback remains provisional.
+            return (a & 0x10000) ? ml_lcd_->read_data() : ml_lcd_->status();
+        }
         if (!(a & 0x10000))
             return lcd_counter_ & 3;
         return (lcd_reg_ == 7 || lcd_reg_ == 10) ? lcd[(lcd_row_ & 63) * 16 + (lcd_col_ & 15)] : 0;
@@ -707,6 +747,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     return 0;
 }
 bool Machine::lcd_display_enabled() const noexcept {
+    if (ml_lcd_)
+        return ml_lcd_->preview_enabled();
     // Older states did not capture R0; retain the legacy visible default until
     // the guest writes its display-control register.
     return (reg(0xb4010000, 0x0f) & 1u) != 0;
@@ -831,6 +873,21 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     if (a >= 0xb4000000 && a < 0xb4020000) {
         for (unsigned i = n; i > 0; --i) {
             u8 ch = u8(v >> (8 * (i - 1)));
+            if (ml_lcd_) {
+                if (!(a & 0x10000)) {
+                    ml_lcd_->select(ch);
+                    continue;
+                }
+                const bool before = ml_lcd_->preview_enabled();
+                const auto effect = ml_lcd_->write(ch, lcd);
+                if (!effect.modeled)
+                    ++shadow_mmio_[a][1];
+                if (effect.data)
+                    ++lcd_writes;
+                if (effect.visible_changed || before != ml_lcd_->preview_enabled())
+                    ++lcd_generation;
+                continue;
+            }
             if (!(a & 0x10000)) {
                 lcd_reg_ = ch;
                 continue;
@@ -1335,7 +1392,7 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     } else if (cut)
         throw Fault("power cut requires timed NOR");
     auto fresh = std::unique_ptr<Machine>(
-        new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
+        new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile));
     if (sd_ && (profile.architecture == CpuArchitecture::sh4a || sd_->present())) {
         sd_->flush_media();
         if (sd_->file_) {
@@ -1398,6 +1455,8 @@ std::string Machine::status_json() const {
           << ",\"remaining_cycles\":" << n->remaining << ",\"program_words\":" << n->programs
           << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected << '}';
     }
+    if (ml_lcd_)
+        s << ",\"lcd_dialect\":\"ml9801a-research\",\"lcd_enable_qualified\":false";
     if (audit_boot_)
         s << ",\"boot_fetches\":" << boot_fetches_ << ",\"boot_first_outside\":"
           << (boot_outside_ ? std::to_string(*boot_outside_) : "null");

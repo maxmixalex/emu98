@@ -1,0 +1,77 @@
+#pragma once
+#include "emu98/types.hpp"
+#include <array>
+#include <span>
+
+namespace emu98 {
+// Observational ML9801A model. The original GIII initialization visits 24 byte
+// columns and rows 0..64; independent drivers start visible writes at column 4.
+// Electrical control, status bits and read increment still need qualification.
+class Ml9801a {
+  public:
+    static constexpr unsigned columns = 24, rows = 65;
+    static constexpr unsigned visible_columns = 16, visible_rows = 64, first_visible = 4;
+    struct Effect {
+        bool data = false;
+        bool visible_changed = false;
+        bool modeled = false;
+    };
+
+    void select(u8 reg) noexcept {
+        selected_ = reg;
+    }
+
+    bool preview_enabled() const noexcept {
+        // 0x2c is the observed active initialization setting, not a proven
+        // display-enable bit definition. Other modes are unqualified.
+        return controls_[0] == 0x2c;
+    }
+
+    u8 status() const noexcept {
+        // Retain the historical status approximation; not a measured status byte.
+        return u8(controls_[1] & 3u);
+    }
+
+    u8 read_data() const noexcept {
+        if (selected_ == 10)
+            return valid_address() ? ram_[unsigned(row_) * columns + column_] : 0;
+        return selected_ < controls_.size() ? controls_[selected_] : 0;
+    }
+
+    Effect write(u8 value, std::span<u8, visible_columns * visible_rows> visible) noexcept {
+        if (selected_ == 8) {
+            if (value & 0x80u)
+                row_ = u8(value & 0x7fu);
+            else
+                column_ = value;
+            return {false, false, valid_address()};
+        }
+        if (selected_ == 10) {
+            if (!valid_address())
+                return {false, false, false};
+            ram_[unsigned(row_) * columns + column_] = value;
+            bool changed = false;
+            if (row_ < visible_rows && column_ >= first_visible &&
+                column_ < first_visible + visible_columns) {
+                auto& pixel = visible[unsigned(row_) * visible_columns + column_ - first_visible];
+                changed = pixel != value;
+                pixel = value;
+            }
+            // Row transfers in native traces are bounded; wrap is provisional.
+            column_ = u8((unsigned(column_) + 1) % columns);
+            return {true, changed, true};
+        }
+        if (selected_ < controls_.size())
+            controls_[selected_] = value;
+        return {}; // Other registers are retained latches, not electrical models.
+    }
+
+  private:
+    std::array<u8, columns * rows> ram_{};
+    std::array<u8, 16> controls_{};
+    u8 selected_ = 0, row_ = 0, column_ = 0;
+    bool valid_address() const noexcept {
+        return row_ < rows && column_ < columns;
+    }
+};
+} // namespace emu98

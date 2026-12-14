@@ -2,6 +2,7 @@
 #include "emu98/cpu.hpp"
 #include "emu98/debug_tools.hpp"
 #include "emu98/mmu.hpp"
+#include "emu98/ml9801a.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
@@ -77,6 +78,9 @@ class Machine final {
     static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
                                                std::string_view profile_id = {});
+    // Explicit, same-model cold-boot research; does not admit the general GIII runtime.
+    // Missing flash tail is erased in a private copy, never written to the input.
+    static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
         return serial_->connected();
@@ -239,6 +243,8 @@ class Machine final {
     friend class Sh4Executor<Machine>;
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
+    Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
+            const MachineProfile& model);
     MemoryBus memory_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
@@ -322,6 +328,7 @@ class Machine final {
     std::array<u16, 12> ipr_{};
     std::array<u8, 13> imr_{};
     u8 lcd_reg_ = 0, lcd_row_ = 0, lcd_col_ = 0, lcd_counter_ = 1;
+    std::optional<Ml9801a> ml_lcd_; // Only the separate GIII research board.
     u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 9;
     u64 rtc_next_ = 0, timer_next_ = 0;
     // Anchor of the emulated oscillator phase and calendar. R64CNT keeps
