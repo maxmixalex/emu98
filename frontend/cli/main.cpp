@@ -121,6 +121,23 @@ void output(const std::string& path, std::span<const u8> data, bool pbm = false)
     if (!ok)
         throw Fault("output write failed (partial output may remain): " + path);
 }
+void output_cg_frame(const std::string& path, const Machine& machine) {
+    const auto* display = machine.color_display();
+    if (!display)
+        throw Fault("CG display required");
+    const std::string header = "P6\n" + std::to_string(R61524::width) + " " +
+                               std::to_string(R61524::height) + "\n255\n";
+    std::vector<u8> data(header.begin(), header.end());
+    data.reserve(data.size() + display->pixels().size() * 3);
+    for (const auto pixel : display->pixels()) {
+        const u16 p = display->display_enabled() ? pixel : 0;
+        const auto r = (p >> 11) & 31u, g = (p >> 5) & 63u, b = p & 31u;
+        data.push_back(u8((r << 3) | (r >> 2)));
+        data.push_back(u8((g << 2) | (g >> 4)));
+        data.push_back(u8((b << 3) | (b >> 2)));
+    }
+    output(path, data);
+}
 std::vector<u8> load_state(const std::string& path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f || f.tellg() <= 0 || f.tellg() > std::streamoff(SnapshotCodec::max_bytes))
@@ -223,7 +240,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     else if (cmd == "frame" || cmd == "shot") {
         if (!(in >> a))
             throw Fault("output path required");
-        output(a, m.visible_lcd(), cmd == "shot");
+        if (m.color_display())
+            output_cg_frame(a, m);
+        else
+            output(a, m.visible_lcd(), cmd == "shot");
     } else if (cmd == "flash-save") {
         if (!(in >> a))
             throw Fault("output path required");
@@ -1105,14 +1125,15 @@ int main(int argc, char** argv) {
             if (argc < 5 || std::string_view(argv[3]) != "--model")
                 throw Fault(
                     "Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
-                    "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm]");
+                    "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm] "
+                    "[--replay FILE|-]");
             const auto& profile = find_profile(argv[4]);
             if (!profile.color_lcd)
                 throw Fault("--cg-probe requires a CG research model");
             u64 cycles = 1'000'000;
             bool strict = false;
             std::optional<u32> breakpoint, reset_event;
-            std::string frame;
+            std::string frame, replay;
             for (int i = 5; i < argc; ++i) {
                 const std::string_view opt = argv[i];
                 if (opt == "--strict-mmio") {
@@ -1135,6 +1156,8 @@ int main(int argc, char** argv) {
                     reset_event = u32(event);
                 } else if (opt == "--frame")
                     frame = argv[i];
+                else if (opt == "--replay")
+                    replay = argv[i];
                 else
                     throw Fault("Unknown CG probe option");
             }
@@ -1146,31 +1169,46 @@ int main(int argc, char** argv) {
                 machine->write(0xff000024, 4, *reset_event);
             if (breakpoint)
                 machine->set_breakpoint(*breakpoint);
+            Session session(std::move(machine), image);
+            auto& m = session.machine();
             std::string error;
             try {
-                machine->run(cycles);
+                m.run(cycles);
+                if (!replay.empty()) {
+                    std::ifstream file;
+                    std::istream* input = &std::cin;
+                    if (replay != "-") {
+                        file.open(replay);
+                        if (!file)
+                            throw Fault("Could not open CG replay");
+                        input = &file;
+                    }
+                    std::string line;
+                    while (std::getline(*input, line)) {
+                        std::istringstream words(line);
+                        std::string verb;
+                        words >> verb;
+                        if (verb.empty() || verb[0] == '#')
+                            continue;
+                        // Keep unqualified mono storage/snapshot commands out of CG research.
+                        if (verb != "status" && verb != "profile" && verb != "wait" &&
+                            verb != "step" && verb != "step-cycle" && verb != "tap" &&
+                            verb != "down" && verb != "up" && verb != "release-all" &&
+                            verb != "frame" && verb != "shot" && verb != "peek" &&
+                            verb != "break" && verb != "clear-break" && verb != "flash-save")
+                            throw Fault("Unsupported CG replay command: " + verb);
+                        command(session, line);
+                        std::cout << std::flush;
+                    }
+                    if (input->bad())
+                        throw Fault("CG replay read failed");
+                }
             } catch (const std::exception& e) {
                 error = e.what();
             }
-            std::cout << machine->status_json() << '\n';
-            if (!frame.empty()) {
-                std::error_code ec;
-                if (std::filesystem::equivalent(argv[2], frame, ec))
-                    throw Fault("CG frame output must not overwrite the input ROM");
-                std::ofstream out(frame, std::ios::binary);
-                out << "P6\n" << R61524::width << ' ' << R61524::height << "\n255\n";
-                const auto* display = machine->color_display();
-                for (const auto pixel : display->pixels()) {
-                    const u16 p = display->display_enabled() ? pixel : 0;
-                    const auto r = (p >> 11) & 31u, g = (p >> 5) & 63u, b = p & 31u;
-                    const std::array<char, 3> rgb{char((r << 3) | (r >> 2)),
-                                                  char((g << 2) | (g >> 4)),
-                                                  char((b << 3) | (b >> 2))};
-                    out.write(rgb.data(), std::streamsize(rgb.size()));
-                }
-                if (!out)
-                    throw Fault("Could not write CG PPM frame");
-            }
+            std::cout << m.status_json() << '\n';
+            if (!frame.empty())
+                output_cg_frame(frame, m);
             if (!error.empty())
                 throw Fault(error);
             return 0;
@@ -1258,7 +1296,7 @@ int main(int argc, char** argv) {
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "CG hardware research: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
-                   "[--frame FILE.ppm]\n"
+                   "[--frame FILE.ppm] [--replay FILE|-]\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"

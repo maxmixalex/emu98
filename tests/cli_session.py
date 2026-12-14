@@ -118,10 +118,45 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
     return snapshot_state
 
 
+def verify_cg_replay(executable: Path, directory: Path) -> None:
+    rom = directory / "synthetic-cg.bin"
+    image = bytearray(b"\xff" * (32 * 1024 * 1024))
+    image[:4] = bytes.fromhex("affe0009")
+    image[0x20000:0x20008] = b"CASIOWIN"
+    rom.write_bytes(image)
+    args = [str(executable), "--cg-probe", str(rom), "--model", "cg50",
+            "--strict-mmio", "--cycles", "0", "--replay", "-"]
+    result = subprocess.run(
+        args, cwd=directory, input="profile\ndown RIGHT\nrelease-all\nwait 16\nshot cg.ppm\nstatus\n",
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    require(result.returncode == 0, f"CG replay: {result.stderr}")
+    profile, state, final = [record(line) for line in result.stdout.splitlines()]
+    require(profile["id"] == "cg50", "CG profile selection")
+    require(state["cycles"] == 16 and state == final, "CG replay cycle budget")
+    frame = directory / "cg.ppm"
+    original = frame.read_bytes()
+    header = b"P6\n396 224\n255\n"
+    require(original == header + bytes(396 * 224 * 3), "CG RGB frame with LCD off")
+    refused = subprocess.run(
+        args, cwd=directory, input="shot cg.ppm\n", capture_output=True,
+        text=True, timeout=15, check=False,
+    )
+    require(refused.returncode != 0 and frame.read_bytes() == original, "CG exclusive output")
+    refused = subprocess.run(
+        args, cwd=directory, input="snapshot-save cg.e98state\n", capture_output=True,
+        text=True, timeout=15, check=False,
+    )
+    require(refused.returncode != 0 and not (directory / "cg.e98state").exists(),
+            "Unqualified CG snapshot refused")
+    require(rom.read_bytes() == image, "CG input flash preserved")
+
+
 def main() -> None:
     executable = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-cli-") as temporary:
         directory = Path(temporary)
+        verify_cg_replay(executable, directory)
         rom = directory / "synthetic.bin"
         image = bytearray(b"\xff" * (4 * 1024 * 1024))
         # MOV #2,R0; ADD #3,R0; BRA to self; NOP (delay slot).

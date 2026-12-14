@@ -26,7 +26,8 @@ and exports the actual 396x224 RGB565 controller framebuffer as PPM (black when
 display is disabled). It never writes the input ROM. For a breakpoint use
 `--break 0xa0001234`. Use `--reset-event CODE` only to explicitly investigate the reset-time EXPEVT
 value. The CG50 reference reports a boot-time 0x0a02 hypothesis; it is not
-a measured silicon reset value, so the probe does not inject it automatically.
+a measured silicon reset value. The probe otherwise retains the shared core's
+reset defaults and does not add a CG-specific exception override.
 Real firmware is not included in this repository.
 
 ## Private updater-image research
@@ -47,10 +48,36 @@ latches are tracked separately from the mono Graph E exam indicator. The
 existing SH4A USB controller is present but disconnected from reset. These
 functional models are not claims of electrical or USB protocol qualification.
 
-A private diagnostic run with the CRC-verified CG50 and CG20 images reached
-native LCD activity at 100 million model cycles, with zero illegal instructions
-and zero CPU exceptions. The run used permissive MMIO to identify outstanding
-hardware accesses; it does not establish a complete cold boot or working UI.
+## Native OS interactive checkpoint
+
+CRC-verified CG50 03.81 and international CG10/20 03.11 updater images, padded
+with erased bytes, completed first-start setup, entered the native main menu,
+opened Run-Matrix and evaluated 1+2=3 under strict MMIO. CG10 and CG20 were tested
+as explicit profiles with the same early-CG updater image, not separate physical
+backups. All three completed 2,260,000,000 model cycles with zero illegal
+instructions, exceptions or unknown MMIO. The CG50 run used the shared reset
+default; early CG runs explicitly selected EXPEVT zero. These are functional
+observations, not physical reset-value or timer calibration.
+
+The named keyboard bindings reuse the documented portrait KEYSC coordinates,
+and the GPIO keyboard scan is enabled for these color profiles. Input is
+delivered through the emulated hardware, not through guest key queue writes.
+
+Use the research replay interface for repeatable interaction:
+
+```sh
+emu98-cli --cg-probe private-full-flash.bin --model cg50 --strict-mmio --cycles 2000000000 --replay setup.txt
+```
+
+For an erased-tail updater image at the first-start language screen, use one
+`tap F6` followed by `wait 20000000` for each of the first three settings.
+Then repeat that pair for F1, F1, F6, EXE, MENU, EXE, 1, +, 2, EXE (replace F6
+with the corresponding key). Use `shot result.ppm` to save the actual RGB frame.
+For early CG use `--reset-event 0` as in the observed run. A real backup may
+start in a different UI state. The replay supports status/profile, wait/step,
+step-cycle, tap/down/up/release-all, frame/shot, peek, break/clear-break and
+flash-save; unsupported mono snapshot/storage operations are rejected.
+Output files are exclusively created and cannot overwrite existing files.
 
 The first hardware slice comprises profile-specific RAM, the 16-bit R61524
 register/GRAM port, horizontal/vertical window and entry-mode addressing,
@@ -59,7 +86,7 @@ Existing monochrome profiles retain their original LCD device. The LCD window
 alias span and GPIO RS selection are based on CG50 research, not separately
 verified on every CG revision. No GRAM read latency, electrical backlight, LCD
 timing, or alternative controller revision is claimed. CG snapshots, timed NOR,
-normal session/Qt/SDK exposure, automatic ROM identification, USB and storage
+normal desktop/SDK exposure, automatic ROM identification, USB and storage
 qualification are intentionally not yet advertised. The synthetic test exercises
 real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
 it is not an original OS boot test. A second synthetic program runs real SH

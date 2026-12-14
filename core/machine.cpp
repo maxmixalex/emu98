@@ -58,6 +58,7 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         if (nor)
             throw Fault("Timed NOR geometry is not qualified for CG boards");
         color_lcd_ = std::make_unique<R61524>();
+        gpio_keys_ = true;
         // The on-chip USB controller exists even without an attached cable.
         usb_ = std::make_unique<UsbController>();
     }
