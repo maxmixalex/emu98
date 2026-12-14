@@ -46,7 +46,7 @@ NorProfile fixture(u32 capacity, bool mixed, bool bottom) {
         if (mixed)
             region(0x31, 8, 0x2000);
     }
-    id.autoselect = {{0, 1}, {1, 0x1234}};
+    id.autoselect = {{0u, u16{1}}, {1u, u16{0x1234}}};
     NorProfile result;
     result.identification = std::move(id);
     return result;
