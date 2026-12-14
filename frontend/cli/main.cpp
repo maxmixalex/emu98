@@ -232,13 +232,37 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     if (cmd.empty() || cmd[0] == '#')
         return;
     if (m.profile.color_lcd) {
-        constexpr std::string_view supported[] = {
-            "status", "profile", "snapshot-base", "wait", "step", "step-cycle", "tap",
-            "down", "up", "release-all", "frame", "shot", "flash-save", "snapshot-save",
-            "snapshot-load", "cold-restart", "peek", "memory-read", "disassemble", "break",
-            "break-add", "break-remove", "break-list", "clear-break", "break-if-add",
-            "break-if-remove", "break-if-clear", "break-if-list", "call-stack-capture",
-            "call-stack-clear", "call-stack-list"};
+        constexpr std::string_view supported[] = {"status",
+                                                  "profile",
+                                                  "snapshot-base",
+                                                  "wait",
+                                                  "step",
+                                                  "step-cycle",
+                                                  "tap",
+                                                  "down",
+                                                  "up",
+                                                  "release-all",
+                                                  "frame",
+                                                  "shot",
+                                                  "flash-save",
+                                                  "snapshot-save",
+                                                  "snapshot-load",
+                                                  "cold-restart",
+                                                  "peek",
+                                                  "memory-read",
+                                                  "disassemble",
+                                                  "break",
+                                                  "break-add",
+                                                  "break-remove",
+                                                  "break-list",
+                                                  "clear-break",
+                                                  "break-if-add",
+                                                  "break-if-remove",
+                                                  "break-if-clear",
+                                                  "break-if-list",
+                                                  "call-stack-capture",
+                                                  "call-stack-clear",
+                                                  "call-stack-list"};
         if (std::ranges::find(supported, cmd) == std::end(supported))
             throw Fault("Unsupported CG command: " + cmd);
     }
@@ -1389,8 +1413,9 @@ int main(int argc, char** argv) {
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
         const auto& selected = model.empty() ? gii_sh4a : find_profile(model);
-        if (selected.color_lcd && (recovery || bfile || large_addin || !imports.empty() || nor ||
-                                   sd_empty || sd_new || sd_file || sd_create_mib || !sd_path.empty()))
+        if (selected.color_lcd &&
+            (recovery || bfile || large_addin || !imports.empty() || nor || sd_empty || sd_new ||
+             sd_file || sd_create_mib || !sd_path.empty()))
             throw Fault("CG recovery, timed NOR, storage import and SD are not qualified");
         const auto baseline = load(rom, selected.flash_bytes);
         auto image = baseline;

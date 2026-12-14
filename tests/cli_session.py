@@ -153,7 +153,13 @@ def verify_cg_replay(executable: Path, directory: Path) -> None:
     header = b"P6\n396 224\n255\n"
     require(original == header + bytes(396 * 224 * 3), "CG RGB frame with LCD off")
     refused = subprocess.run(
-        args, cwd=directory, input="shot cg.ppm\n", capture_output=True, text=True, timeout=15, check=False
+        args,
+        cwd=directory,
+        input="shot cg.ppm\n",
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
 
     )
     require(refused.returncode != 0 and frame.read_bytes() == original, "CG exclusive output")
@@ -169,7 +175,13 @@ def verify_cg_replay(executable: Path, directory: Path) -> None:
     require(replay.returncode == 0, f"CG state replay: {replay.stderr}")
     require(record(replay.stdout.splitlines()[0])["cycles"] == 16, "CG state restore")
     refused = subprocess.run(
-        args, cwd=directory, input="storage-list\n", capture_output=True, text=True, timeout=15, check=False
+        args,
+        cwd=directory,
+        input="storage-list\n",
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
 
     )
     require(refused.returncode != 0, "Unqualified CG storage refused")

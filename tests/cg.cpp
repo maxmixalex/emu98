@@ -64,8 +64,8 @@ void test_snapshot(const std::vector<u8>& baseline) {
     m.write(0xa1fffffe, 2, 0x1234);
     const auto state = session.save_snapshot();
     m.write(port, 2, 0x07e0);
-    const auto expected = std::vector<u16>(m.color_display()->pixels().begin(),
-                                          m.color_display()->pixels().end());
+    const auto expected =
+        std::vector<u16>(m.color_display()->pixels().begin(), m.color_display()->pixels().end());
     const auto generation = m.lcd_generation;
     session.load_snapshot(state);
     auto& restored = session.machine();
