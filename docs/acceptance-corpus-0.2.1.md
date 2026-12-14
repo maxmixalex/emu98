@@ -14,7 +14,7 @@ A GCC / Qt 6.11.1 Release build passed the complete Qt synthetic frontend self-t
 - Native BASIC regression: passed arithmetic, conditional control flow, loops, calls and recursion, statement stepping, scalar/list/matrix inspection and editing.
 - Native storage regression: passed multi-file create/write/readback, no-overwrite, native add-in entry and return, independent cold-boot verification, USB/P7, and Bootcode-only recovery handshake.
 - Native Qt BASIC test: passed source display, breakpoints, stepping and scalar/array edits.
-- Native Qt general ROM test: **failed** at GUI state round trip. Calculation and LCD verification preceding this check succeeded. This failure is not considered closed.
+- Native Qt general ROM test: passed after correcting the snapshot acceptance comparison. The initial failure was reproduced with the SDK: LCD and every reported state field except `shadow_mmio` were identical. Shadow access counters are intentionally excluded from guest snapshots. The corrected Qt check compares the remaining state and LCD and separately requires cleared telemetry; it also verifies snapshot drag-and-drop.
 - Public headless CTest: 25 of 26 passed in the local sandbox. The remaining large SD image test was terminated by the sandbox file-size limit (SIGXFSZ), after the RAW lock/eject, write, PC FAT16 edit, reinsertion and read-only checks passed.
 
 ## Supplied corpus
@@ -30,7 +30,6 @@ Three distinct compatible G1A samples completed verified native import/readback 
 ## Remaining acceptance gates
 
 - Actual Windows taskbar/fullscreen behavior and full CI on the final source.
-- Native Qt snapshot round trip.
 - BASIC names with spaces/native character tokens and a deeper workload/expected-result matrix.
 - Remaining add-ins, including interaction and return paths; distinguish app-level requirements from emulator defects.
 - The full large-SD test on a host without the sandbox file-size constraint.
