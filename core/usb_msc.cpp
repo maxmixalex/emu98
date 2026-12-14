@@ -189,7 +189,7 @@ void UsbMassStorageHost::send(std::span<const u8> data) {
     throw Fault("USB mass-storage OUT timeout");
 }
 std::vector<u8> UsbMassStorageHost::command(std::span<const u8> cdb, u32 bytes,
-                                             std::span<const u8> outgoing) {
+                                            std::span<const u8> outgoing) {
     if (!in_pipe_ || !out_endpoint_ || bytes > max_read_blocks * block_bytes ||
         (!outgoing.empty() && outgoing.size() != bytes))
         throw Fault("USB mass-storage command outside transport bounds");
@@ -227,8 +227,8 @@ std::vector<u8> UsbMassStorageHost::read_blocks(u32 lba, unsigned count) {
 void UsbMassStorageHost::write_block(u32 lba, std::span<const u8> bytes) {
     if (!blocks_ || lba >= blocks_ || bytes.size() != block_bytes)
         throw Fault("USB mass-storage write outside logical disk");
-    const std::array<u8, 10> cdb{0x2a, 0, u8(lba >> 24), u8(lba >> 16), u8(lba >> 8),
-                                 u8(lba), 0, 0, 1, 0};
+    const std::array<u8, 10> cdb{0x2a, 0, u8(lba >> 24), u8(lba >> 16), u8(lba >> 8), u8(lba), 0, 0,
+                                 1,    0};
     (void)command(cdb, block_bytes, bytes);
 }
 void UsbMassStorageHost::eject() {

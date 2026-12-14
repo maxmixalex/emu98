@@ -1275,8 +1275,8 @@ int main(int argc, char** argv) {
                     if (size > giii_sh4a_research.flash_bytes || i + 1 >= argc)
                         throw Fault("GIII import requires HOST GUEST");
                     auto bytes = load(argv[i], std::size_t(size));
-                    const SdEditRequest request{SdEdit::import_file, sd_path(argv[++i]), {},
-                                                std::move(bytes), {}};
+                    const SdEditRequest request{
+                        SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
                 } else if (op == "--replay") {
                     std::ifstream file;
