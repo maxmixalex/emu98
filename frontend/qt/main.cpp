@@ -2382,6 +2382,112 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
     return 0;
 }
 
+int giii_native_storage_test(QApplication& app, const QString& path, const QString& output) {
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "Native GIII ROM opened");
+    const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    window.resize(780, 820);
+    window.show();
+    window.advance(200'000'000);
+    auto* exit = window.findChild<QPushButton*>(QStringLiteral("key-EXIT"));
+    require(exit, "GIII native EXIT button");
+    exit->click();
+    window.advance(120'000'000);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
+    auto* action = window.findChild<QAction*>(QStringLiteral("storage-action"));
+    require(dock && action && action->isEnabled(), "GIII native storage action");
+    auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+    auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+    auto* import = dock->findChild<QPushButton*>(QStringLiteral("storage-import"));
+    auto* export_file = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
+    require(tree && refresh && import && export_file, "GIII native storage controls");
+    const auto wait_for = [&](const auto& ready, const char* message) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QEventLoop events;
+        while (!ready() && elapsed.elapsed() < 90'000) {
+            QTimer::singleShot(25, &events, &QEventLoop::quit);
+            events.exec();
+            if (auto* error = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                const auto detail = error->text();
+                error->reject();
+                throw Fault(detail.toStdString());
+            }
+        }
+        require(ready(), message);
+    };
+    const auto find = [&](const QString& name) -> QTreeWidgetItem* {
+        const auto items = tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+        return items.size() == 1 ? items.front() : nullptr;
+    };
+    action->trigger();
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("@MainMem")); },
+             "GIII native FAT catalog ready");
+    require(tree->topLevelItemCount() == 1 && find(QStringLiteral("SETUP.g2m")) &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-optimize"))->isEnabled(),
+            "GIII native catalog has no SD volume or legacy optimizer");
+    auto* capacity = dock->findChild<QLabel*>(QStringLiteral("storage-capacity"));
+    require(capacity && capacity->text() == QLocale().toString(qulonglong(3'112'960)) +
+                                              QStringLiteral(" B"),
+            "GIII actual FAT free capacity");
+    tree->clearSelection();
+    find(QStringLiteral("@MainMem"))->setSelected(true);
+    require(!import->isEnabled() &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled() &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-rename"))->isEnabled(),
+            "GIII reserved Main Memory projection is read-only");
+    tree->clearSelection();
+    tree->topLevelItem(0)->setSelected(true);
+    const auto source = QDir(output).filePath(QStringLiteral("Hello world.py"));
+    const std::string script = "print(6*7)\r\n";
+    write_new(source, std::vector<u8>(script.begin(), script.end()));
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    QTimer picker;
+    QObject::connect(&picker, &QTimer::timeout, &window, [&] {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            dialog->selectFile(source);
+            static_cast<QDialog*>(dialog)->accept();
+        } else if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                   dialog && dialog->objectName() == QStringLiteral("import-preview"))
+            dialog->accept();
+    });
+    picker.start(10);
+    import->click();
+    picker.stop();
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
+             "GIII Qt native import and refreshed catalog");
+    require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
+            "GIII FAT capacity after import");
+    tree->clearSelection();
+    find(QStringLiteral("Hello world.py"))->setSelected(true);
+    app.processEvents();
+    require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
+            "Capture actual GIII storage manager");
+    const auto target = QDir(output).filePath(QStringLiteral("readback.py"));
+    QTimer save_picker;
+    QObject::connect(&save_picker, &QTimer::timeout, &window, [&] {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            dialog->selectFile(target);
+            static_cast<QDialog*>(dialog)->accept();
+        }
+    });
+    save_picker.start(10);
+    export_file->click();
+    save_picker.stop();
+    wait_for([&] { return refresh->isEnabled() && QFileInfo::exists(target); },
+             "GIII Qt native export completed");
+    require(load_bytes(target, 1024) == std::vector<u8>(script.begin(), script.end()) &&
+                load_bytes(path, giii_sh4a_research.flash_bytes) == original,
+            "GIII Qt export byte equality and unchanged input");
+    require(window.observation().cpu.exceptions == 0 && window.observation().cpu.illegal == 0,
+            "GIII Qt native storage CPU state");
+    window.save_state_file(QDir(output).filePath(QStringLiteral("storage.e98state")));
+    std::cout << "PASS native GIII Qt storage catalog, FAT capacity, long-name import and export\n";
+    window.close();
+    return 0;
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     require(set_ui_language(QStringLiteral("zh_CN"), false) &&
                 localized_error("storage operation cancelled") ==
@@ -3806,6 +3912,7 @@ int main(int argc, char** argv) {
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--self-test-giii")) ||
+                          args.contains(QStringLiteral("--self-test-giii-storage")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
                           args.contains(QStringLiteral("--self-test-exam-led"));
         if (test)
@@ -3920,6 +4027,8 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
+        if (args.size() == 4 && args[1] == "--self-test-giii-storage")
+            return giii_native_storage_test(app, args[2], args[3]);
         if (args.size() == 4 && args[1] == "--self-test-giii")
             return giii_native_desktop_test(app, args[2], args[3]);
         if (args.size() == 2 && args[1] == "--self-test")
@@ -3962,6 +4071,7 @@ int main(int argc, char** argv) {
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
             !app.arguments().contains("--self-test-giii") &&
+            !app.arguments().contains("--self-test-giii-storage") &&
             !app.arguments().contains("--validate-skin") &&
             !app.arguments().contains("--self-test-exam-led"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));

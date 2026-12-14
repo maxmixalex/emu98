@@ -916,7 +916,7 @@ void StoragePanel::update_controls() {
     copy_->setEnabled(available && !copy_selection().empty());
     paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
     manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
-    mkdir_->setEnabled(editable || edit_sd);
+    mkdir_->setEnabled((editable && (!fat_storage() || target.has_value())) || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(sd_entry ||
