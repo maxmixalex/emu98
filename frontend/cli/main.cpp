@@ -28,8 +28,9 @@ std::vector<u8> load_flash(const std::string& path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     const auto size = f.tellg();
     if (size != std::streamoff(gii_sh4a.flash_bytes) &&
-        size != std::streamoff(giii_sh4a_research.flash_bytes))
-        throw Fault("Expected a 4 MiB or 8 MiB full flash image");
+        size != std::streamoff(giii_sh4a_research.flash_bytes) &&
+        size != std::streamoff(giii_firmware_bytes) && size != std::streamoff(giii_boot_bytes))
+        throw Fault("Expected a full flash image or a recognized GIII firmware prefix");
     return load(path, std::size_t(size));
 }
 std::vector<u8> load_sd(const std::string& path) {
@@ -198,6 +199,9 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
     out << "{\"profile\":" << json_string(identity.profile_id) << ",\"execution_supported\":"
         << (find_profile(identity.profile_id).execution_supported ? "true" : "false")
         << ",\"observed_signature_offset\":" << identity.observed_signature_offset
+        << ",\"image_bytes\":" << identity.image_bytes
+        << ",\"observed_board_code\":" << json_string(identity.observed_board_code)
+        << ",\"boot_date\":" << json_string(identity.boot_date)
         << ",\"sha256\":" << json_string(identity.sha256)
         << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
         << ",\"os_sha256\":" << json_string(identity.os_sha256)
@@ -1245,7 +1249,8 @@ int main(int argc, char** argv) {
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
         const auto baseline = load_flash(rom);
-        if (baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
+        if (matches_profile(baseline, giii_sh4a_research) ||
+            baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
             throw Fault("GIII research profile: execution is not implemented (use --identify)");
         auto image = baseline;
         if (recovery && !imports.empty())

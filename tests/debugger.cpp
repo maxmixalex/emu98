@@ -601,6 +601,19 @@ int main() {
             candidate[0x20000] = 0;
             require(rejected([&] { (void)identify_rom(candidate); }),
                     "Size alone does not identify a GIII candidate");
+            // A truncated third-generation ROM must not become an executable GII
+            // just because its file size happens to be 4 MiB.
+            auto truncated = rom;
+            std::copy_n("835A", 4, truncated.begin() + 0x300);
+            truncated[0x304] = 0;
+            truncated[0x337] = 2;
+            std::copy_n("CASIOABS", 8, truncated.begin() + 0x338);
+            require(identify_rom(truncated).profile_id == giii_sh4a_research.id &&
+                        !matches_profile(truncated, gii_sh4a) &&
+                        rejected([&] { (void)Machine(truncated); }) && rejected([&] {
+                            (void)Machine::open_image(truncated, false, {}, gii_sh4a.id);
+                        }),
+                    "Truncated GIII cannot be admitted through a forced GII model");
         }
         auto model_rom = rom;
         const auto put = [&](std::size_t offset, std::string_view bytes) {

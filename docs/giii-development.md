@@ -35,15 +35,56 @@ The cosmetic selection does not assert electrical keyboard compatibility.
 
 `emu98-cli --profiles` reports `giii-sh4a-research` with
 `execution_supported: false`, an 8 MiB image capacity and unqualified runtime
-parameters set to zero. `--identify full.bin` accepts an 8 MiB image with a
-sector-aligned `CASIOWIN` marker at 0x10000, 0x20000 or 0x30000, reports the full
-SHA-256 and the observed offset. These offsets are provisional intake probes,
-not verified GIII boot or OS boundaries. An expanded old image may also match
-this candidate shape. No model, OS revision, checksum, boot hash or physical
-board is inferred from the marker or a filename. Unknown 8 MiB layouts remain
-unrecognized. The normal Machine constructor and CLI execution entry reject
-research-only profiles; existing ROM capture framing stays 4 MiB-only. No
-GIII image is staged through GII Protocol 7 or Bfile import.
+parameters still unqualified. The public archive contains actual stock firmware
+prefixes and stand-alone bootcode, rather than complete 8 MiB physical dumps.
+
+| Archived model/version | Bytes | Boot date | Observed board code | Boot/OS additive checks |
+| --- | ---: | --- | --- | --- |
+| Graph 35+E II 3.00 | 0x400000 | 2018.1016.1201 | 835A | valid / valid |
+| Graph 35+E II 3.10 | 0x3b0000 | 2019.0318.1507 | 835A | valid / valid |
+| Graph 35+E II 3.50 | 0x3b0000 | 2019.0318.1507 | 835A | valid / valid |
+| fx-9860GIII 3.50 | 0x3b0000 | 2019.0318.1507 | 837A | valid / valid |
+| fx-9750GIII 3.50 | 0x3b0000 | 2019.0318.1507 | 838A | valid / valid |
+
+All five have the native boot descriptor at 0x300, CASIOWIN at 0x10000,
+a 64 KiB boot region, and the OS additive checksum at 0x3afff8 (summing
+0x10000..0x3afff7), rather than the 02.xx checksum at 0x24fff8. Both standalone
+Graph 35+E II bootcodes exactly match the corresponding archived prefixes.
+The 3.00 prefix additionally contains CASIOMEM sectors at 0x3c0000 and
+0x3d0000, but none of these files contains the upper 4 MiB of physical flash.
+
+--identify reports observed board code, boot date, image length, version,
+SHA-256 of the original bytes and separately of boot/OS regions, and checksums.
+Recognized 64 KiB boot-only, 0x3b0000-byte firmware and 4/8 MiB images are
+read-only; a 4 MiB GIII prefix cannot be opened by forcing a GII profile.
+An 8 MiB image with only a provisional sector-aligned CASIOWIN marker still
+reports no invented metadata. Input lengths and additive checks do not prove
+that the remaining storage is complete, that a ROM is authentic, or that a
+machine is qualified. The high bit of the first board-code byte observed in
+the international 3.50 prefixes is normalized only for display.
+No copyrighted firmware is bundled in the repository.
+
+## Initial stock cold-start observation
+
+A separate local diagnostic (not the normal runnable Machine profile) mapped
+each archived firmware prefix at physical zero in an 8 MiB flash array.
+Missing bytes were filled with 0xff in memory, guest NOR writes were refused,
+and the original firmware bytes were not modified. The diagnostic reused
+existing SH7305 devices with a candidate 512 KiB RAM map and provisional
+59,000,000 model IPS.
+
+Strict MMIO stopped all five images at 0xfec15040 after 1,382,830 executed
+cycles for the 2018 bootcode or 1,382,829 for the 2019 bootcode. No illegal
+instructions, CPU exceptions, LCD writes or NOR writes were observed. The
+program counter was 0xa0000aa6 or 0x8000084e respectively. This is an initial
+hardware observation, not proof of full boot, clock accuracy or complete
+flash contents. The next hardware-model gap is the SDRAM mode-register
+command; see the [SH7305 hardware observations](https://egadget.blog.fc2.com/?m2=res&no=825&page=6&sp=1)
+and [2019 Graph 35+E II hardware study](https://www.planet-casio.com/Fr/forums/topic15717-1-test-de-la-graph-35e-ii-partie-3-systeme-et-add-ins.html).
+
+All seven downloaded archive files passed read-only identification: all seven
+boot checksums and all five available OS checksums matched. The two standalone
+bootcode files have no OS checksum. None is a complete 8 MiB flash dump.
 
 ## NOR device geometry
 
@@ -112,3 +153,5 @@ Do not set the GIII model's execution parameters from those reports alone.
 
 - Spansion [S29GL064S data sheet, rev. 02](https://www.mouser.com/datasheet/2/100/Spansion_S29GL064S_00-1161305.pdf) (sector geometry and ordering code, pp. 3, 17).
 - Planete Casio [GIII LCD driver compatibility discussion](https://www.planet-casio.com/Fr/forums/topic16862-1-outil-pour-rendre-compatible-un-add-in-graph-35-e-ii.html) and cnCalc [ML9801A/T6K73 compatibility discussion](https://www.cncalc.org/forum.php?mod=viewthread&tid=25560) (community LCD observations).
+
+- Planète Casio Bible firmware archives: [Graph 35+E II](https://bible.planet-casio.com/common/casio/os_boot_setup/g35pe2/), [fx-9860GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9860_g3/os/), [fx-9750GIII](https://bible.planet-casio.com/common/casio/os_boot_setup/fx9750g3/os/). The older 2.xx entries in these directories are not GIII firmware.

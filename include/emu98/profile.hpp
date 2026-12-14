@@ -66,8 +66,12 @@ inline constexpr MachineProfile fx_sh3_slim_boot = [] {
     profile.port_e_inputs = 0x80;
     return profile;
 }();
-// Research-only 8 MiB intake profile. The CPU family is supported in other
-// machines, but GIII board geometry, reset and clock parameters are unqualified.
+// Observed in five stock GIII firmware prefixes. These are firmware boundaries,
+// not a claim about the missing storage region or executable board geometry.
+inline constexpr std::uint32_t giii_boot_bytes = 0x10000;
+inline constexpr std::uint32_t giii_firmware_bytes = 0x3b0000;
+// Research-only 8 MiB intake profile. Boot/OS placement is observed; the
+// executable board geometry, reset and clock parameters remain unqualified.
 inline constexpr MachineProfile giii_sh4a_research{"giii-sh4a-research",
                                                    0x800000,
                                                    0,
@@ -77,8 +81,8 @@ inline constexpr MachineProfile giii_sh4a_research{"giii-sh4a-research",
                                                    0,
                                                    CpuArchitecture::sh4a,
                                                    "SH7305 (candidate)",
-                                                   0,
-                                                   0,
+                                                   giii_boot_bytes,
+                                                   giii_boot_bytes,
                                                    0,
                                                    0,
                                                    0,
@@ -100,8 +104,10 @@ BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 enum class RomChecksumStatus : std::uint8_t { unknown, valid, mismatch };
 struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
-    std::string_view profile_id, os_version;
-    std::string boot_hardware_id, os_hardware_id, boot_date;
+    std::string_view profile_id;
+    std::string os_version;
+    std::string boot_hardware_id, os_hardware_id, boot_date, observed_board_code;
+    std::uint32_t image_bytes = 0;
     RomRegion region = RomRegion::unknown;
     BoardVariant board = BoardVariant::generic_gii;
     // Observational native additive checks; never used to admit or alter a ROM.

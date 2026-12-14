@@ -106,7 +106,60 @@ def main() -> None:
             [str(cli), "--identify", str(rom)], capture_output=True, text=True, timeout=10
         )
         assert rejected.returncode != 0
-    print("GIII intake and seven deterministic skin packages passed")
+        # Synthetic structured prefixes mirror the observed 03.xx header layout.
+        # They are not redistributable stock firmware or boot fixtures.
+        for board, first in (("835A", 0x38), ("837A", 0xB8), ("838A", 0xB8)):
+            prefix = bytearray(b"\xff" * 0x3B0000)
+            prefix[0x300:0x304] = board.encode()
+            prefix[0x300] = first
+            prefix[0x304:0x308] = b"\x00\x55\xff\xff"
+            prefix[0x337] = 2
+            prefix[0x338:0x340] = b"CASIOABS"
+            prefix[0xFFB0:0xFFBE] = b"2019.0318.1507"
+            prefix[0x10000:0x10008] = b"CASIOWIN"
+            prefix[0x10020:0x1002A] = b"03.50.0000"
+            prefix[0xFFFC:0x10000] = (
+                sum(prefix[:0x300]) + sum(prefix[0x340:0xFFC0])
+            ).to_bytes(4, "big")
+            prefix[0x3AFFF8:0x3AFFFC] = sum(prefix[0x10000:0x3AFFF8]).to_bytes(4, "big")
+            for length in (0x10000, 0x3B0000, 0x400000, 0x800000):
+                data = prefix[:length].ljust(length, b"\xff")
+                rom.write_bytes(data)
+                result = subprocess.run(
+                    [str(cli), "--identify", str(rom)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=10,
+                )
+                info = json.loads(result.stdout)
+                assert info["profile"] == "giii-sh4a-research"
+                assert info["execution_supported"] is False
+                assert info["image_bytes"] == length and info["observed_board_code"] == board
+                assert info["boot_date"] == "2019.0318.1507"
+                assert info["boot_sha256"] == hashlib.sha256(data[:0x10000]).hexdigest()
+                assert info["boot_checksum"] == "valid"
+                assert info["os_checksum"] == ("unknown" if length == 0x10000 else "valid")
+                assert info["os_version"] == (None if length == 0x10000 else "03.50.0000")
+                assert info["os_sha256"] == (
+                    "" if length == 0x10000 else hashlib.sha256(data[0x10000:0x3B0000]).hexdigest()
+                )
+                rejected = subprocess.run(
+                    [str(cli), str(rom)], capture_output=True, text=True, timeout=10
+                )
+                assert rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
+                assert rom.read_bytes() == data
+            prefix[0x20000] ^= 1
+            rom.write_bytes(prefix)
+            result = subprocess.run(
+                [str(cli), "--identify", str(rom)],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            assert json.loads(result.stdout)["os_checksum"] == "mismatch"
+    print("GIII intake, structured prefixes, and seven deterministic skin packages passed")
 
 
 if __name__ == "__main__":
