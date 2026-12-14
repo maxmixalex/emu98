@@ -250,19 +250,19 @@ std::unique_ptr<Machine> open_image(const QString& path) {
 
 class Screen final : public QWidget {
   public:
-    explicit Screen(const SkinDefinition& skin, QWidget* parent = nullptr,
-                    bool attached_to_faceplate = false)
+    explicit Screen(const SkinDefinition& skin, QWidget* parent, bool in_faceplate)
         : QWidget(parent), image_(128, 64, QImage::Format_RGB32), lcd_on_(skin.lcd_on),
           lcd_off_(skin.lcd_off), lcd_frame_(skin.lcd_frame), physical_(skin.physical) {
-        if (attached_to_faceplate && skin.active_display_bounds.isValid()) {
+        if (in_faceplate && skin.display_active_bounds.isValid()) {
             const auto& glass = skin.display_bounds;
-            const auto& active = skin.active_display_bounds;
+            const auto& active = skin.display_active_bounds;
             active_area_ = QRectF(qreal(active.x() - glass.x()) / glass.width(),
                                   qreal(active.y() - glass.y()) / glass.height(),
                                   qreal(active.width()) / glass.width(),
                                   qreal(active.height()) / glass.height());
         }
-        setObjectName(QStringLiteral("calculator-lcd"));
+        setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd")
+                                   : QStringLiteral("detached-lcd"));
         setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -519,7 +519,7 @@ void CalculatorWindow::install_skin(const QString& path) {
         auto* layout = new QVBoxLayout(body);
         layout->setContentsMargins(14, 14, 14, 15);
         layout->setSpacing(7);
-        screen = new Screen(skin, body);
+        screen = new Screen(skin, body, true);
         layout->addWidget(screen, 1);
         for (const auto& group : skin.groups) {
             auto* grid = new QGridLayout;
@@ -558,7 +558,7 @@ void CalculatorWindow::install_skin(const QString& path) {
     skin_path_ = path;
     if (lcd_dock_) {
         auto* previous = dock_screen_;
-        dock_screen_ = new Screen(skin, lcd_dock_);
+        dock_screen_ = new Screen(skin, lcd_dock_, false);
         dock_screen_->setMinimumSize(256, 128);
         lcd_dock_->setWidget(dock_screen_);
         if (previous)
@@ -1537,7 +1537,7 @@ void CalculatorWindow::build_docks() {
                            QDockWidget::DockWidgetFloatable);
     lcd_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     lcd_dock_->setObjectName(QStringLiteral("lcd-dock"));
-    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_);
+    dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
     dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
     dock_screen_->present(observation().lcd);

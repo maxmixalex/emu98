@@ -165,12 +165,12 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     if (std::ranges::any_of(active_fields, [&](const char* field) {
             return reader.attributes().hasAttribute(QString::fromLatin1(field));
         })) {
-        skin.active_display_bounds =
+        skin.display_active_bounds =
             QRect(integer("active-x", 0, 2048), integer("active-y", 0, 2048),
                   integer("active-w", 128, 2048), integer("active-h", 64, 2048));
-        check(skin.display_bounds.contains(skin.active_display_bounds) &&
-                  skin.active_display_bounds.width() == 2 * skin.active_display_bounds.height(),
-              "Active LCD must be a 2:1 rectangle inside the visible opening");
+        check(skin.display_bounds.contains(skin.display_active_bounds) &&
+                  skin.display_active_bounds.width() == 2 * skin.display_active_bounds.height(),
+              "Active LCD area must be a 2:1 rectangle inside the glass");
     }
     skin.lcd_on = color("on").rgb();
     skin.lcd_off = color("off").rgb();
