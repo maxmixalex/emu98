@@ -199,9 +199,13 @@ read-only; the missing tail is erased in a disposable in-memory copy.
 Only a matching Graph 35+E II descriptor and matching additive checksums
 are accepted; checksums are not authentication. This is not cross-model
 emulation or a change to the guest's own hardware verification. The original
-normal CLI/Qt admission gate is unchanged. Snapshot export, GII Protocol 7
-storage integration, exam LED qualification and full GIII runtime support
-are not offered by this entry.
+normal CLI/Qt admission gate is unchanged. GII Protocol 7 storage integration, exam LED qualification and full GIII
+runtime support are not offered by this entry. Both research paths support
+v14 snapshots with the ML9801A controller state, retail board, exact padded
+flash baseline and existing NOR/CPU/peripheral state. Use ordered
+`--save-state FILE` and `--load-state FILE` options to save and restore
+without modifying the input firmware. A snapshot from the other retail board
+or a different baseline is rejected.
 
 The missing complete physical ROM tail, exact clock/power and LCD behavior
 remain unqualified. Do not treat first-boot initialization or basic

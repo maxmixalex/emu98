@@ -93,8 +93,8 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
 }
-std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
-                                                     GiiiResearchBoard board) {
+MachineProfile Machine::giii_research_model(std::span<const u8> image,
+                                            GiiiResearchBoard board) {
     if (board != GiiiResearchBoard::graph35e2 && board != GiiiResearchBoard::fx9750giii)
         throw Fault("Unknown GIII research board");
     const bool fx9750 = board == GiiiResearchBoard::fx9750giii;
@@ -115,6 +115,11 @@ std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
     // for the international fx-9750GIII and French Graph 35+E II.
     model.port_q_inputs = fx9750 ? 0b110 : 0b010;
     model.execution_supported = false;
+    return model;
+}
+std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
+                                                     GiiiResearchBoard board) {
+    const auto model = giii_research_model(image, board);
     // S29GL064S model 04, datasheet reference only, not a captured chip dump.
     NorIdentification id;
     id.source = "S29GL064S model 04 rev K, datasheet reference";

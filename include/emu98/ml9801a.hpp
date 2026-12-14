@@ -67,6 +67,7 @@ class Ml9801a {
     }
 
   private:
+    friend class SnapshotCodec;
     std::array<u8, columns * rows> ram_{};
     std::array<u8, 16> controls_{};
     u8 selected_ = 0, row_ = 0, column_ = 0;

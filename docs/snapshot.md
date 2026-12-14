@@ -152,3 +152,15 @@ V9 binds an external raw or fixed VHD disk by logical capacity, access mode and
 content identity; disk contents and host paths are never embedded. Restores
 require the exact attached image and cannot roll back external disk writes.
 See [Persistent SD disk images](file-backed-sd.md).
+
+## GIII research snapshots (v14)
+
+The outer v14 extension stores the selected retail board, ML9801A register
+selection, row/column cursor, 16 control latches, and all 24-by-65 bytes of
+controller RAM, including the hidden rows and columns. The visible LCD bytes
+must agree with that window. The normal v2–v13 payload (including pending NOR
+write buffers and clock extensions) follows. The board configuration is
+reconstructed from the exact original 8 MiB padded baseline and checked
+against the extension, never the modified flash delta. Older GII and SH3
+states keep their existing version and layout. GIII execution remains opt-in
+through the research CLI; snapshots do not enable GII filesystem operations.

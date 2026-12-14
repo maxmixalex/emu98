@@ -10,7 +10,8 @@ constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
-              legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13;
+              legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13,
+              giii_lcd_version = 14;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -372,6 +373,16 @@ void SnapshotCodec::transfer_scif(Archive& a, Controller& s, u64 now) {
 
 void SnapshotCodec::validate(const Machine& m) {
     validate_devices(m);
+    if (m.ml_lcd_) {
+        const auto& display = *m.ml_lcd_;
+        require(m.profile.id == giii_sh4a_research.id && m.timed_nor_.has_value() && m.strict_,
+                "Invalid GIII research hardware state");
+        for (unsigned row = 0; row < Ml9801a::visible_rows; ++row)
+            for (unsigned col = 0; col < Ml9801a::visible_columns; ++col)
+                require(m.lcd[row * Ml9801a::visible_columns + col] ==
+                            display.ram_[row * Ml9801a::columns + Ml9801a::first_visible + col],
+                        "Inconsistent ML9801A visible window");
+    }
     const auto valid_timer = [&](const Machine::Timer& timer, bool ext) {
         if (!timer.active)
             return true;
@@ -525,8 +536,17 @@ void SnapshotCodec::validate(const Machine& m) {
 }
 
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
-    require(!m.ml_lcd_, "ML9801A research snapshots are not yet supported");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
+    std::optional<Machine::GiiiResearchBoard> research_board;
+    if (m.ml_lcd_) {
+        using Board = Machine::GiiiResearchBoard;
+        const auto board = m.profile.port_q_inputs == 0b010 ? Board::graph35e2 : Board::fx9750giii;
+        const auto expected = Machine::giii_research_model(baseline, board);
+        require(m.profile.port_q_inputs == expected.port_q_inputs &&
+                    m.profile.model_ips == expected.model_ips && m.timed_nor_.has_value(),
+                "GIII snapshot requires its matching research board and timed NOR");
+        research_board = board;
+    }
     validate(m);
     Writer payload;
     payload.data.reserve(10 * 1024 * 1024);
@@ -651,6 +671,16 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = nor_buffer_version;
     }
+    if (research_board) {
+        Writer extended;
+        const auto& display = *m.ml_lcd_;
+        extended(schema, *research_board, display.selected_, display.row_, display.column_);
+        array(extended, display.controls_);
+        array(extended, display.ram_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = giii_lcd_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -674,11 +704,21 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= nor_buffer_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= giii_lcd_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    const bool giii_extension = schema == giii_lcd_version;
+    Machine::GiiiResearchBoard research_board{};
+    Ml9801a display;
+    if (giii_extension) {
+        a(schema, research_board, display.selected_, display.row_, display.column_);
+        require(schema >= legacy_version && schema <= nor_buffer_version,
+                "Invalid GIII snapshot base schema");
+        array(a, display.controls_);
+        array(a, display.ram_);
+    }
     const bool buffer_extension = schema == nor_buffer_version;
     u32 buffer_sector = 0, buffer_remaining = 0;
     std::vector<TimedNor::BufferWord> buffer_words;
@@ -707,7 +747,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                 "Invalid RTC snapshot base schema");
         array(a, rtc_clock.calendar);
     }
-    const auto& selected = find_profile(a.text(128));
+    auto selected = find_profile(a.text(128));
+    require(giii_extension == (selected.id == giii_sh4a_research.id),
+            "GIII research snapshot requires a matching LCD extension");
     require(baseline.size() == selected.flash_bytes, "Wrong snapshot flash baseline size");
     require(a.text(digest_size) == sha256(baseline), "Snapshot requires the exact original flash");
     bool timed{};
@@ -717,12 +759,21 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         profile.emplace();
         transfer_profile(a, *profile);
     }
+    if (giii_extension) {
+        require(timed && profile->identification.has_value(),
+                "GIII research snapshot requires an identified timed NOR");
+        // The immutable original image, not its mutable flash delta, selects
+        // the retail board. Never reconstruct it from a user-adjustable Q value.
+        selected = Machine::giii_research_model(baseline, research_board);
+    }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
     auto m = std::unique_ptr<Machine>(
-        new Machine(baseline, false, std::move(profile), true, selected.id));
+        new Machine(baseline, false, std::move(profile), true, selected));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (giii_extension)
+        m->ml_lcd_ = std::move(display);
     if (buffer_extension) {
         require(m->timed_nor_.has_value(), "NOR buffer snapshot requires timed NOR");
         auto& n = *m->timed_nor_;

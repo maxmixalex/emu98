@@ -80,7 +80,7 @@ class Machine final {
                                                std::string_view profile_id = {});
     // Explicit, same-model cold-boot research; does not admit the general GIII runtime.
     // Missing flash tail is erased in a private copy, never written to the input.
-    enum class GiiiResearchBoard { graph35e2, fx9750giii };
+    enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2 };
     static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
                                                        GiiiResearchBoard model);
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
@@ -250,6 +250,7 @@ class Machine final {
     friend class SessionRuntime;
     friend class Sh3Storage;
     friend class Sh4Executor<Machine>;
+    static MachineProfile giii_research_model(std::span<const u8> image, GiiiResearchBoard board);
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,

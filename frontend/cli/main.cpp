@@ -1180,12 +1180,11 @@ int main(int argc, char** argv) {
             const auto board = std::string_view(argv[1]) == "--research-fx9750giii"
                                    ? Machine::GiiiResearchBoard::fx9750giii
                                    : Machine::GiiiResearchBoard::graph35e2;
-            auto m = Machine::open_giii_research(load_flash(argv[2]), board);
+            Session session(Machine::open_giii_research(load_flash(argv[2]), board));
             for (int i = 3; i < argc; ++i) {
                 const std::string_view op = argv[i];
                 if (op == "--restart") {
-                    m = m->cold_restart();
-                    m->enable_usb();
+                    session.restart();
                     continue;
                 }
                 if (++i == argc)
@@ -1194,15 +1193,19 @@ int main(int argc, char** argv) {
                     const auto cycles = num(argv[i]);
                     if (cycles > 500'000'000)
                         throw Fault("GIII research cycle budget exceeds 500 million");
-                    m->run(cycles);
+                    session.run(cycles);
                 } else if (op == "--key") {
-                    m->key(argv[i], "tap");
+                    session.machine().key(argv[i], "tap");
                 } else if (op == "--frame") {
-                    output(argv[i], m->visible_lcd(), true);
+                    output(argv[i], session.machine().visible_lcd(), true);
+                } else if (op == "--save-state") {
+                    output(argv[i], session.save_snapshot());
+                } else if (op == "--load-state") {
+                    session.load_snapshot(load_state(argv[i]));
                 } else
                     throw Fault("Unknown GIII research option");
             }
-            std::cout << m->status_json() << '\n';
+            std::cout << session.machine().status_json() << '\n';
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
@@ -1230,7 +1233,8 @@ int main(int argc, char** argv) {
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "GIII research: --research-graph35e2|--research-fx9750giii ROM "
-                   "[--cycles N|--key KEY|--frame FILE|--restart]...\n"
+                   "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
+                   "--load-state FILE]...\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
