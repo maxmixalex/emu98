@@ -1,0 +1,39 @@
+[project]
+site_name = "Emu98"
+site_description = "Native CASIO SuperH calculator emulation, debugging and automation"
+site_url = "https://maxmixalex.github.io/emu98/"
+repo_url = "https://github.com/maxmixalex/emu98"
+repo_name = "maxmixalex/emu98"
+docs_dir = "docs"
+site_dir = "site"
+extra_css = ["stylesheets/extra.css"]
+nav = [
+  {"Home" = "index.md"},
+  {"Get started" = ["getting-started.md", {"Compatibility" = "platform-validation.md"}, "acceptance-0.2.1.md"]},
+  {"Desktop" = ["desktop-workbench.md", "skins.md", "file-backed-sd.md", "snapshot.md"]},
+  {"Automation" = ["agent-api.md", "cli-reference.md", "debug-workspace.md"]},
+  {"Development" = ["migration-status.md", "sh3-parity-checkpoint.md", "sd-media-checkpoint.md", "release.md"]},
+]
+[project.theme]
+features = ["navigation.tabs", "navigation.sections", "navigation.path", "navigation.top", "toc.follow", "content.code.copy"]
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "teal"
+accent = "cyan"
+toggle.icon = "material/weather-night"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "teal"
+accent = "cyan"
+toggle.icon = "material/weather-sunny"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.pymdownx.superfences]
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
