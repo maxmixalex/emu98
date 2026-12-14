@@ -9,7 +9,7 @@ constexpr u32 dispatcher = 0x80020070, os_begin = 0x80020000, os_end = 0x80b6000
 constexpr u32 arg = 0x200, found = 0x220, info = 0x440, buffer = 0x800;
 constexpr u32 chunk = 32768, allocation = buffer + chunk;
 constexpr std::array<u32, 12> calls{0x1f44, 0x1f42, 0x1da3, 0x1da4, 0x1da5, 0x1da6,
-                                     0x1dac, 0x1dae, 0x1daf, 0x1db7, 0x1db9, 0x1dba};
+                                    0x1dac, 0x1dae, 0x1daf, 0x1db7, 0x1db9, 0x1dba};
 std::string folded(std::string name) {
     for (auto& c : name)
         if (c >= 'a' && c <= 'z')
@@ -19,8 +19,8 @@ std::string folded(std::string name) {
 void validate_name(std::string_view name) {
     if (name.empty() || name.size() > 40 || name.front() == '.' || name.back() == '.' ||
         !std::ranges::all_of(name, [](unsigned char c) {
-            return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
-                   (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.';
+            return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                   c == '_' || c == '-' || c == '.';
         }))
         throw Fault("CG storage currently requires plain ASCII root filenames");
 }
@@ -32,7 +32,7 @@ void validate_addin(std::span<const u8> bytes) {
     constexpr std::array<u8, 14> magic{0xaa, 0xac, 0xbd, 0xaf, 0x90, 0x88, 0x9a,
                                        0x8d, 0xd3, 0xff, 0xfe, 0xff, 0xfe, 0xff};
     if (bytes.size() < 0x7114 || !std::ranges::equal(magic, bytes.first(magic.size())) ||
-        ~be32(bytes, 0x10) != bytes.size() || be32(bytes, 0x5c) != bytes.size() ||
+        be32(bytes, 0x10) != ~u32(bytes.size()) || be32(bytes, 0x5c) != bytes.size() ||
         be32(bytes, 0x2e) != bytes.size() - 0x7004 ||
         be32(bytes, 0x20) != be32(bytes, bytes.size() - 4))
         throw Fault("Invalid G3A header or length");
@@ -87,10 +87,9 @@ CgStorage::CgStorage(Machine& m, const std::function<bool()>& cancelled)
     const auto phys = pc & 0x1fffffffu;
     if (!m.profile.color_lcd || !m.storage_transfer_idle() || !m.lcd_display_enabled() ||
         m.serial_attached() || !m.usb() || m.usb()->attached() || m.sd() || m.nor_status() ||
-        m.has_debug_stops() || m.cpu.illegal || !m.unknown_mmio().empty() ||
-        !(m.cpu.sr & MD) || (m.cpu.sr & RB) || !(m.cpu.sr & BL) ||
-        (m.read(0xff000010, 4) & 1u) || pc < 0x80000000u || pc >= 0xc0000000u ||
-        phys < 0x20002u || phys >= 0xb60000u || m.peek(pc - 2, 2) != 0x001bu)
+        m.has_debug_stops() || m.cpu.illegal || !m.unknown_mmio().empty() || !(m.cpu.sr & MD) ||
+        (m.cpu.sr & RB) || !(m.cpu.sr & BL) || (m.read(0xff000010, 4) & 1u) || pc < 0x80000000u ||
+        pc >= 0xc0000000u || phys < 0x20002u || phys >= 0xb60000u || m.peek(pc - 2, 2) != 0x001bu)
         throw Fault("CG storage requires a sleeping stock OS screen (no suspended add-in)");
     verify_dispatcher(m);
     scratch_ = call(0x1f44, {allocation});

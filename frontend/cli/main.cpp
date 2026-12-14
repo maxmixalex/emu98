@@ -754,8 +754,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         while (in >> std::ws && !in.eof()) {
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
                 throw Fault("Expected 1..16 quoted input paths");
-            files.push_back(storage_file(a, m.profile.color_lcd ? 2u * 1024 * 1024
-                                                                  : 128u * 1024));
+            files.push_back(storage_file(a, m.profile.color_lcd ? 2u * 1024 * 1024 : 128u * 1024));
         }
         session.import_storage(files);
     } else if (cmd == "break-add" || cmd == "break-remove") {
