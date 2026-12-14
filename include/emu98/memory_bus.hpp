@@ -14,7 +14,8 @@ class MemoryBus {
     MemoryBus(std::span<const u8> image, const MachineProfile& profile)
         : flash_(copy_flash(image, profile)), ram_(profile.ram_bytes), ilram_(profile.ilram_bytes),
           ocram_(profile.ocram_bytes), xyram_(profile.xyram_bytes), ram_base_(profile.ram_base),
-          architecture_(profile.architecture) {}
+          architecture_(profile.architecture), ram_decode_bytes_(profile.ram_decode_bytes),
+          flash_decode_bytes_(profile.flash_decode_bytes) {}
 
     std::span<const u8> flash_image() const noexcept {
         return flash_;
@@ -50,17 +51,18 @@ class MemoryBus {
     std::optional<u32> peek(u32 address, unsigned width) const {
         if (const auto value = read_ram(address, width))
             return value;
-        const auto offset = physical(address);
-        if (address < 0xe0000000 && inside(offset, 0, flash_.size(), width))
-            return read_be(std::span<const u8>(flash_).subspan(offset, width));
+        if (address < 0xe0000000) {
+            if (const auto offset = flash_offset(physical(address), width))
+                return read_be(std::span<const u8>(flash_).subspan(*offset, width));
+        }
         return std::nullopt;
     }
 
     std::optional<u16> fetch_ram(u32 offset) const {
-        if (!inside(offset, ram_base_, ram_.size(), 2))
+        const auto i = decoded_offset(offset, ram_base_, ram_.size(), ram_decode_bytes_, 2);
+        if (!i)
             return std::nullopt;
-        const auto i = offset - ram_base_;
-        return u16((u16(ram_[i]) << 8) | ram_[i + 1]);
+        return u16((u16(ram_[*i]) << 8) | ram_[*i + 1]);
     }
 
   private:
@@ -82,9 +84,25 @@ class MemoryBus {
     std::vector<u8> flash_, ram_, ilram_, ocram_, xyram_;
     u32 ram_base_;
     CpuArchitecture architecture_;
+    u32 ram_decode_bytes_, flash_decode_bytes_;
 
     static bool inside(u32 address, u32 base, std::size_t size, unsigned width) noexcept {
         return address >= base && u64(address - base) + width <= size;
+    }
+
+    // Unconnected address lines mirror the populated device inside its bus area.
+    // Do not apply this to other profiles or to accesses spanning a chip boundary.
+    static std::optional<u32> decoded_offset(u32 address, u32 base, std::size_t size,
+                                             u32 decode_bytes, unsigned width) noexcept {
+        if (size == 0 || !inside(address, base, decode_bytes ? decode_bytes : size, width))
+            return std::nullopt;
+        const auto offset = u32((address - base) % size);
+        if (!inside(offset, 0, size, width))
+            return std::nullopt;
+        return offset;
+    }
+    std::optional<u32> flash_offset(u32 address, unsigned width) const noexcept {
+        return decoded_offset(address, 0, flash_.size(), flash_decode_bytes_, width);
     }
 
     template <class Self>
@@ -115,8 +133,9 @@ class MemoryBus {
                 return slice(self.ocram_, address - 0xfe200000);
         } else {
             const auto offset = physical(address);
-            if (inside(offset, self.ram_base_, self.ram_.size(), width))
-                return slice(self.ram_, offset - self.ram_base_);
+            if (const auto decoded = decoded_offset(offset, self.ram_base_, self.ram_.size(),
+                                                    self.ram_decode_bytes_, width))
+                return slice(self.ram_, *decoded);
         }
         return {};
     }

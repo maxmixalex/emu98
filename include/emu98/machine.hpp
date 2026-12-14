@@ -112,7 +112,9 @@ class Machine final {
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
     bool lcd_display_enabled() const noexcept;
-    const R61524* color_display() const noexcept { return color_lcd_.get(); }
+    const R61524* color_display() const noexcept {
+        return color_lcd_.get();
+    }
     // Native OFF path, distinct from ordinary interruptible CPU idle.
     bool deep_standby() const noexcept;
     const std::array<u8, 1024>& visible_lcd() const noexcept;

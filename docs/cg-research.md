@@ -9,6 +9,8 @@ are used. CG10/20/50 are explicit board candidates, not qualified desktop models
 | CG10 / CG20 | 32 MiB | 2 MiB at 0x08000000 | 0x20000 |
 | CG50 | 32 MiB | 8 MiB at 0x0c000000 | 0x20000 |
 
+The CG10/20 area-0 NOR and area-2 DRAM chip-select regions are 64 MiB;
+unconnected address lines mirror the 32 MiB and 2 MiB devices, respectively.
 The early CG layout, GPIO straps, clock pacing, and sector geometry still need
 independent native captures. A matching size and CASIOWIN signature are necessary
 for this probe but do not identify the physical board or establish compatibility.
@@ -22,7 +24,10 @@ emu98-cli --cg-probe private-full-flash.bin --model cg50 --cycles 1000000 --stri
 The probe prints existing machine diagnostics, including the reset fetch audit,
 and exports the actual 396x224 RGB565 controller framebuffer as PPM (black when
 display is disabled). It never writes the input ROM. For a breakpoint use
-`--break 0xa0001234`. Real firmware is not included in this repository.
+`--break 0xa0001234`. Use `--reset-event CODE` only to explicitly investigate the reset-time EXPEVT
+value. The CG50 reference reports a boot-time 0x0a02 hypothesis; it is not
+a measured silicon reset value, so the probe does not inject it automatically.
+Real firmware is not included in this repository.
 
 The first hardware slice comprises profile-specific RAM, the 16-bit R61524
 register/GRAM port, horizontal/vertical window and entry-mode addressing,
@@ -34,11 +39,14 @@ timing, or alternative controller revision is claimed. CG snapshots, timed NOR,
 normal session/Qt/SDK exposure, automatic ROM identification, USB and storage
 qualification are intentionally not yet advertised. The synthetic test exercises
 real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
-it is not an original OS boot test.
+it is not an original OS boot test. A second synthetic program runs real SH
+MOV.B/MOV.W instructions from reset to program the GPIO and panel; early-CG
+chip-select mirrors are checked on fetch, data read/write and debugger paths.
 
 Hardware references:
 - https://hexbinoct.github.io/casio-cg50/ (CG50 hardware and LCD/DMA research)
 - https://prizm.cemetech.net/ (Prizm hardware documentation)
+- https://prizm.cemetech.net/Technical_Documentation/Peripherals/Bus_State_Controller/ (early CG address decoding)
 
 CG100 / Graph Math+ need separate physical evidence, especially for later LCD
 revisions. Do not assign these models a CG50 profile based solely on software

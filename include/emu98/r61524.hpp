@@ -22,10 +22,18 @@ class R61524 {
         regs_[0x211] = width - 1;
         regs_[0x213] = height - 1;
     }
-    bool display_enabled() const noexcept { return regs_[7] != 0; }
-    std::span<const u16> pixels() const noexcept { return pixels_; }
-    u64 writes() const noexcept { return writes_; }
-    u64 generation() const noexcept { return generation_; }
+    bool display_enabled() const noexcept {
+        return (regs_[7] & 0x100) != 0;
+    }
+    std::span<const u16> pixels() const noexcept {
+        return pixels_;
+    }
+    u64 writes() const noexcept {
+        return writes_;
+    }
+    u64 generation() const noexcept {
+        return generation_;
+    }
     u16 read(bool rs) const noexcept {
         if (!rs)
             return index_;
@@ -52,14 +60,19 @@ class R61524 {
             (index_ >= 0x210 && index_ <= 0x213))
             update_cursor();
     }
+
   private:
     std::array<u16, 0x600> regs_{};
     std::array<u16, width * height> pixels_{};
     u16 index_ = 0;
     int h_ = 0, v_ = 0;
     u64 writes_ = 0, generation_ = 0;
-    bool hi() const noexcept { return (regs_[3] & 0x10) != 0; }
-    bool vi() const noexcept { return (regs_[3] & 0x20) != 0; }
+    bool hi() const noexcept {
+        return (regs_[3] & 0x10) != 0;
+    }
+    bool vi() const noexcept {
+        return (regs_[3] & 0x20) != 0;
+    }
     bool valid_window() const noexcept {
         return regs_[0x210] <= regs_[0x211] && regs_[0x211] < width &&
                regs_[0x212] <= regs_[0x213] && regs_[0x213] < height;
@@ -80,8 +93,8 @@ class R61524 {
         return true;
     }
     void write_pixel(u16 data) {
-        if (!valid_window() || h_ < regs_[0x210] || h_ > regs_[0x211] ||
-            v_ < regs_[0x212] || v_ > regs_[0x213])
+        if (!valid_window() || h_ < regs_[0x210] || h_ > regs_[0x211] || v_ < regs_[0x212] ||
+            v_ > regs_[0x213])
             return;
         // Panel left-to-right coordinates reverse controller H.
         auto& pixel = pixels_[std::size_t(v_) * width + (width - 1 - unsigned(h_))];

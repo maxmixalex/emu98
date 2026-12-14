@@ -210,8 +210,8 @@ u32 Machine::read(u32 a, unsigned n) {
     a = translate(a, false);
     if (const auto value = memory_.read_ram(a, n))
         return *value;
-    if ((color_lcd_ && R61524::is_port(a)) ||
-        a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
+    if ((color_lcd_ && R61524::is_port(a)) || a >= 0xe0000000 ||
+        (a >= 0xa4000000 && a < 0xc0000000)) {
         const auto value = read_mmio(a, n);
         if (trace_pc_)
             record_port(a, n, value, false);
@@ -231,8 +231,8 @@ void Machine::write(u32 a, unsigned n, u32 v) {
             apply_memory_freezes();
         return;
     }
-    if ((color_lcd_ && R61524::is_port(a)) ||
-        a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
+    if ((color_lcd_ && R61524::is_port(a)) || a >= 0xe0000000 ||
+        (a >= 0xa4000000 && a < 0xc0000000)) {
         write_mmio(a, n, v);
         if (trace_pc_)
             record_port(a, n, v, true);
@@ -267,17 +267,20 @@ u16 Machine::fetch(u32 a) {
     }
     if (!mmu_.enabled() && a < 0xa4000000) {
         const auto p = a & 0x1fffffff;
-        if (p + 2 <= memory_.flash_.size())
+        if (const auto offset = memory_.flash_offset(p, 2))
             return timed_nor_ ? u16(flash_read(p, 2, true))
-                              : u16((u16(memory_.flash_[p]) << 8) | memory_.flash_[p + 1]);
+                              : u16((u16(memory_.flash_[*offset]) << 8) |
+                                    memory_.flash_[*offset + 1]);
         if (const auto value = memory_.fetch_ram(p))
             return *value;
     }
     return u16(read(a, 2));
 }
 u32 Machine::flash_read(u32 a, unsigned n, bool) {
-    if (u64(a) + n > memory_.flash_.size())
+    const auto offset = memory_.flash_offset(a, n);
+    if (!offset)
         return mask(n);
+    a = *offset;
     if (timed_nor_)
         return timed_nor_->read(memory_.flash_, a, n, cpu.cycles);
     if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == erase_sector_) {
@@ -300,6 +303,12 @@ void Machine::flash_program(u32 a, unsigned n, u32 v) {
     }
 }
 void Machine::flash_write(u32 a, unsigned n, u32 v) {
+    if (profile.flash_decode_bytes) {
+        const auto offset = memory_.flash_offset(a, n);
+        if (!offset)
+            return;
+        a = *offset;
+    }
     if (timed_nor_) {
         timed_nor_->write(memory_.flash_, a, n, v, cpu.cycles);
         dirty_ = true;

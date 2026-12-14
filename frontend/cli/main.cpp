@@ -1103,13 +1103,14 @@ int main(int argc, char** argv) {
     try {
         if (argc >= 2 && std::string_view(argv[1]) == "--cg-probe") {
             if (argc < 5 || std::string_view(argv[3]) != "--model")
-                throw Fault("Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] [--strict-mmio] [--break ADDRESS] [--frame FILE.ppm]");
+                throw Fault("Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
+                            "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm]");
             const auto& profile = find_profile(argv[4]);
             if (!profile.color_lcd)
                 throw Fault("--cg-probe requires a CG research model");
             u64 cycles = 1'000'000;
             bool strict = false;
-            std::optional<u32> breakpoint;
+            std::optional<u32> breakpoint, reset_event;
             std::string frame;
             for (int i = 5; i < argc; ++i) {
                 const std::string_view opt = argv[i];
@@ -1126,6 +1127,11 @@ int main(int argc, char** argv) {
                     if (address > 0xffffffffu)
                         throw Fault("Breakpoint exceeds address width");
                     breakpoint = u32(address);
+                } else if (opt == "--reset-event") {
+                    const u64 event = num(argv[i]);
+                    if (event > 0xffffffffu)
+                        throw Fault("Reset event exceeds register width");
+                    reset_event = u32(event);
                 } else if (opt == "--frame")
                     frame = argv[i];
                 else
@@ -1134,6 +1140,9 @@ int main(int argc, char** argv) {
             const auto image = load(argv[2], profile.flash_bytes);
             auto machine = Machine::open_image(image, strict, std::nullopt, profile.id);
             machine->audit_boot_fetches();
+            // Research input, not a guess hidden inside guest firmware handling.
+            if (reset_event)
+                machine->write(0xff000024, 4, *reset_event);
             if (breakpoint)
                 machine->set_breakpoint(*breakpoint);
             std::string error;
@@ -1144,6 +1153,9 @@ int main(int argc, char** argv) {
             }
             std::cout << machine->status_json() << '\n';
             if (!frame.empty()) {
+                std::error_code ec;
+                if (std::filesystem::equivalent(argv[2], frame, ec))
+                    throw Fault("CG frame output must not overwrite the input ROM");
                 std::ofstream out(frame, std::ios::binary);
                 out << "P6\n" << R61524::width << ' ' << R61524::height << "\n255\n";
                 const auto* display = machine->color_display();
@@ -1151,8 +1163,8 @@ int main(int argc, char** argv) {
                     const u16 p = display->display_enabled() ? pixel : 0;
                     const auto r = (p >> 11) & 31u, g = (p >> 5) & 63u, b = p & 31u;
                     const std::array<char, 3> rgb{char((r << 3) | (r >> 2)),
-                                                 char((g << 2) | (g >> 4)),
-                                                 char((b << 3) | (b >> 2))};
+                                                  char((g << 2) | (g >> 4)),
+                                                  char((b << 3) | (b >> 2))};
                     out.write(rgb.data(), std::streamsize(rgb.size()));
                 }
                 if (!out)
@@ -1244,6 +1256,8 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                   "CG hardware research: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
+                   "[--frame FILE.ppm]\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"

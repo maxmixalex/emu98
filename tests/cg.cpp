@@ -50,6 +50,55 @@ void test_dma(Machine& m) {
             require(pixels[y * R61524::width + x] == 0x07e0, "DMA pixel sequence");
     }
 }
+// Tiny SH program that drives GPIO and LCD using the same load/store opcodes
+// as firmware. Literals live after a terminal BRA/NOP loop.
+void test_cpu_lcd(std::vector<u8> flash) {
+    std::vector<u16> code{0xd100, 0xd200}; // MOV.L literal -> r1, r2
+    std::vector<std::pair<std::size_t, u16>> literals;
+    const auto load = [&](u16 value) {
+        literals.emplace_back(code.size(), value);
+        code.push_back(0x9000); // MOV.W literal -> r0
+    };
+    const auto choose = [&](u16 index) {
+        code.insert(code.end(), {0xe000, 0x2100}); // RS=0 (MOV.B r0,@r1)
+        load(index);
+        code.insert(code.end(), {0x2201, 0xe010, 0x2100}); // index; RS=1
+    };
+    const auto data = [&](u16 value) {
+        load(value);
+        code.push_back(0x2201); // MOV.W r0,@r2
+    };
+    choose(7);
+    data(0x100);
+    choose(3);
+    data(0xa0);
+    choose(0x202);
+    data(0xf800);
+    data(0x07e0);
+    code.insert(code.end(), {0xaffe, 0x0009});
+    if (code.size() & 1u)
+        code.push_back(0x0009);
+    const auto gpio_literal = code.size() * 2;
+    code.insert(code.end(), {0xa405, 0x013c, 0xb400, 0x0000});
+    code[0] |= u16((gpio_literal - 4) / 4);
+    code[1] |= u16((gpio_literal + 4 - 4) / 4);
+    for (const auto& [at, value] : literals) {
+        const auto disp = (code.size() * 2 - (at * 2 + 4)) / 2;
+        require(disp <= 255, "Synthetic MOV.W literal range");
+        code[at] |= u16(disp);
+        code.push_back(value);
+    }
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        flash[i * 2] = u8(code[i] >> 8);
+        flash[i * 2 + 1] = u8(code[i]);
+    }
+    auto m = Machine::open_image(flash, true, std::nullopt, cg50.id);
+    m->run(256);
+    const auto pixels = m->color_display()->pixels();
+    require(m->lcd_display_enabled() && m->lcd_writes == 2, "Guest CPU drove LCD");
+    require(pixels[0] == 0xf800 && pixels[1] == 0x07e0, "Guest RGB565 stores");
+    require(m->cpu.illegal == 0 && m->cpu.exceptions == 0, "Guest LCD CPU execution");
+}
 } // namespace
 int main() {
     try {
@@ -57,8 +106,10 @@ int main() {
         const std::string_view signature = "CASIOWIN";
         std::copy(signature.begin(), signature.end(), flash.begin() + cg50.signature_offset);
         // Two real SH instructions: BRA to itself, delay-slot NOP.
-        flash[0] = 0xaf; flash[1] = 0xfe;
-        flash[2] = 0x00; flash[3] = 0x09;
+        flash[0] = 0xaf;
+        flash[1] = 0xfe;
+        flash[2] = 0x00;
+        flash[3] = 0x09;
         for (const auto& p : cg_research_profiles()) {
             auto m = Machine::open_image(flash, true, std::nullopt, p.id);
             require(m->profile.id == p.id && m->color_display(), "Explicit CG board");
@@ -68,7 +119,21 @@ int main() {
             require(m->read(p.ram_base | 0xa0000000u, 4) == 0x12345678, "RAM aliases");
             m->write(p.ram_base + p.ram_bytes - 2, 2, 0x1234);
             require(m->read(p.ram_base + p.ram_bytes - 2, 2) == 0x1234, "RAM last word");
+            if (p.ram_decode_bytes) {
+                require(m->read(p.ram_base + p.ram_bytes, 4) == 0x12345678,
+                        "Early CG DRAM mirror");
+                require(m->peek(p.ram_base + p.ram_bytes, 4) == 0x12345678,
+                        "Debug peek uses the same DRAM decode");
+                require(m->fetch(0xa2000000) == 0xaffe &&
+                            m->read(0xa2000000, 2) == 0xaffe &&
+                            m->peek(0x82000000, 2) == 0xaffe,
+                        "Early CG NOR mirror on instruction and data paths");
+                m->write(p.ram_base + 2 * p.ram_bytes, 4, 0xaabbccdd);
+                require(m->read(p.ram_base, 4) == 0xaabbccdd, "Mirror write reaches chip");
+            }
             require(!m->lcd_display_enabled(), "Initial LCD off");
+            reg(*m, 7, 1);
+            require(!m->lcd_display_enabled(), "Display enable uses R007 bit 8");
             reg(*m, 7, 0x100);
             require(m->lcd_display_enabled(), "Display on");
             reg(*m, 3, 0xa0);
@@ -98,6 +163,7 @@ int main() {
             if (p.id == cg50.id)
                 test_dma(*m);
         }
+        test_cpu_lcd(flash);
         bool rejected = false;
         try {
             (void)Machine::open_image(flash);
