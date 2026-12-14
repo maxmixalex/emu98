@@ -388,8 +388,18 @@ completion dialog is retained for native EXIT acknowledgement.
 
 The shared edit API also stages other FAT operations; their complete
 native acceptance, Add-in execution, SDK and Qt storage integration
-remain unqualified. The native write path currently performs complete
-volume reads and needs performance work before normal desktop use.
+remain unqualified. The MSC host drains ready continuous-transfer FIFO packets immediately
+and only advances the guest when a new packet is not ready. In a local
+same-state before/after comparison, complete 3,162,624-byte reads took
+29.331 / 5.143 seconds (fx-9750GIII) and 27.565 / 4.744 seconds
+(Graph 35+E II); both captured disks were byte-identical. The unchanged
+full write / eject / independent cold readback transaction completed
+in 21.720 and 14.046 seconds respectively, with 747,940,000 guest cycles
+on the adopted fork rather than the earlier 2,602,560,000. These are
+indicative sandbox wall times, not physical USB throughput measurements.
+Both optimized transactions passed fresh-process extraction and original
+ROM digest checks. The full-volume validation remains enabled; desktop
+integration and additional performance work are still required.
 The USB image contains guest file data and is not distributed in the
 repository.
 
