@@ -143,3 +143,14 @@ is labeled as an update container, not a flash image. A failed resource
 prevents all output. No proprietary data or installer execution is needed
 for the generated-fixture regression. CTest classpad-bw-firmware runs it
 when Python is available.
+
+
+### Shared SH4 MMU integration
+
+The 330 Plus reset mode now reuses Emu98's Sh4Mmu, including MMUCR
+invalidate/enable, PTEH/PTEL/PTEA, guest LDTLB and translated reads/writes.
+MMU register values must be established before use; a translation fault
+stops with virtual address and exception code/vector rather than
+dispatching an unimplemented board exception. Synthetic native regression
+verifies instruction-driven mapping, P2 alias consistency and invalidation.
+The earlier 24-cycle reset diagnostic precedes this change.

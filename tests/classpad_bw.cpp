@@ -127,6 +127,43 @@ void reset_hardware_test() {
     Probe strict(Model::cp330_plus, code, array_map);
     require(strict.run(10).stop == Stop::bus, "strict array-only probe remains available");
 }
+void reset_mmu_test() {
+    // Guest LDTLB, MOV.L literal,R1, MOV.L @R1,R0, SLEEP.
+    constexpr std::array<u8, 12> code{0x00, 0x38, 0xd1, 0x01, 0x60, 0x12,
+                                      0x00, 0x1b, 0x01, 0x00, 0x00, 0x00};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true};
+    const auto configure = [](Probe& probe) {
+        probe.write(0xff000000, 4, 0x01000000);
+        probe.write(0xff000004, 4, 0x08000174);
+        probe.write(0xff000034, 4, 0);
+        probe.write(0xff000010, 4, 4);
+        require(probe.read(0xff000010, 4) == 0 && !probe.translation_enabled(),
+                "MMUCR invalidate command self-clears");
+        probe.write(0x08000000, 4, 0x12345678);
+        probe.write(0xff000010, 4, 1);
+    };
+    Probe probe(Model::cp330_plus, code, map);
+    configure(probe);
+    require(probe.run(10).stop == Stop::sleep && probe.cpu().r[0] == 0x12345678,
+            "guest LDTLB and virtual read use shared SH4 MMU");
+    probe.write(0x01000000, 4, 0x87654321);
+    require(probe.read(0xa8000000, 4) == 0x87654321, "translated write and P2 alias");
+    probe.write(0xff000010, 4, 5);
+    bool missed = false;
+    try {
+        (void)probe.read(0x01000000, 4);
+    } catch (const MmuFault& fault) {
+        missed = fault.va == 0x01000000 && fault.code == 0x40;
+    }
+    require(missed, "MMU invalidation removes guest mapping");
+    Probe missing(Model::cp330_plus, code, map);
+    configure(missing);
+    missing.write(0xff000004, 4, 0); // no valid entry
+    const auto fault = missing.run(10);
+    require(fault.stop == Stop::cpu_fault && fault.detail.find("VA=0x1000000") != std::string::npos,
+            "unhandled guest MMU fault stops with virtual address");
+}
+
 } // namespace
 int main() {
     try {
@@ -134,6 +171,7 @@ int main() {
         pen_test();
         probe_test();
         reset_hardware_test();
+        reset_mmu_test();
         std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {

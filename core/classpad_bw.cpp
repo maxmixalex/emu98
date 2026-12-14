@@ -1,6 +1,7 @@
 #include "emu98/classpad_bw.hpp"
 
 #include <algorithm>
+#include <sstream>
 #include <utility>
 
 namespace emu98::classpad_bw {
@@ -188,6 +189,10 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xa4150030: // MSTPCR0
     case 0xa4150034: // MSTPCR1
     case 0xa4150038: // MSTPCR2
+    case 0xff000000: // PTEH
+    case 0xff000004: // PTEL
+    case 0xff000010: // MMUCR
+    case 0xff000034: // PTEA
     case 0xff00001c: // CCR
         return true;
     default:
@@ -210,8 +215,21 @@ std::span<const u8> Probe::mapped_ram(u32 address, unsigned width) const {
         return std::span<const u8>(rs_ram_).subspan(address - 0xfd800000, width);
     return {};
 }
+u32 Probe::register_value(u32 address) const {
+    const auto it = boot_registers_.find(address);
+    if (it == boot_registers_.end())
+        stop_access(Access::read, address, 4, "unverified register reset value");
+    return it->second;
+}
+u32 Probe::translate(u32 address, bool write) {
+    if (!mmu_.translates(address))
+        return address;
+    return mmu_.translate(address, write, (cpu_.sr & MD) != 0,
+                          register_value(0xff000000), register_value(0xff000010));
+}
 u32 Probe::access_read(Access access, u32 address, unsigned width) {
     check_access(access, address, width);
+    address = translate(address, false);
     const auto p = physical(address);
     std::span<const u8> bytes;
     if (covers(map_.rom_base, rom_.size(), p, width))
@@ -219,10 +237,7 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
     else if (const auto ram = mapped_ram(address, width); !ram.empty())
         bytes = ram;
     else if (access == Access::read && boot_register(address, width)) {
-        const auto it = boot_registers_.find(address);
-        if (it == boot_registers_.end())
-            stop_access(access, address, width, "unverified register reset value");
-        return it->second;
+        return register_value(address);
     } else
         stop_access(access, address, width, "unmapped address");
     u32 value = 0;
@@ -234,6 +249,7 @@ u16 Probe::fetch(u32 address) { return u16(access_read(Access::fetch, address, 2
 u32 Probe::read(u32 address, unsigned width) { return access_read(Access::read, address, width); }
 void Probe::write(u32 address, unsigned width, u32 value) {
     check_access(Access::write, address, width);
+    address = translate(address, true);
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
@@ -241,6 +257,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             // ICI/OCI are invalidate commands rather than persistent bits.
             if (address == 0xff00001c)
                 value &= ~0x808u;
+            if (address == 0xff000010)
+                value = mmu_.write_control(value);
             boot_registers_[address] = value;
             return;
         }
@@ -250,8 +268,19 @@ void Probe::write(u32 address, unsigned width, u32 value) {
     for (unsigned i = 0; i < width; ++i)
         bytes[i] = u8(value >> ((width - i - 1) * 8));
 }
-void Probe::load_tlb() { throw Fault("ClassPad MMU is not modeled"); }
-void Probe::record_mmu_fault(MmuFault) { throw Fault("ClassPad MMU is not modeled"); }
+void Probe::load_tlb() {
+    if (!map_.sh7305_reset)
+        throw Fault("ClassPad MMU is not modeled in array-only mode");
+    mmu_.load_entry(register_value(0xff000010), register_value(0xff000000),
+                    register_value(0xff000004), register_value(0xff000034));
+}
+void Probe::record_mmu_fault(MmuFault fault) {
+    // The probe is not an exception-capable board yet. Stop before dispatch.
+    std::ostringstream message;
+    message << "unhandled ClassPad MMU exception: VA=0x" << std::hex << fault.va
+            << " code=0x" << fault.code << " vector=0x" << fault.vector;
+    throw Fault(message.str());
+}
 
 RunResult Probe::run(u64 budget) {
     if (terminal_) {

@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/cpu.hpp"
+#include "emu98/mmu.hpp"
 
 #include <array>
 #include <optional>
@@ -85,7 +86,7 @@ struct RunResult {
 };
 
 // Strict bring-up port sharing Emu98's SuperH executor. No fabricated MMIO,
-// flash commands, IRQs, MMU, or OS-specific bypasses. A fault is terminal.
+// flash commands, IRQs, or OS-specific bypasses. A fault is terminal.
 class Probe {
   public:
     Probe(Model model, std::span<const u8> rom, Map map);
@@ -103,7 +104,7 @@ class Probe {
     u32 read(u32 address, unsigned width);
     void write(u32 address, unsigned width, u32 value);
     void load_tlb();
-    bool translation_enabled() const noexcept { return false; }
+    bool translation_enabled() const noexcept { return mmu_.enabled(); }
     void record_mmu_fault(MmuFault fault);
 
   private:
@@ -115,6 +116,9 @@ class Probe {
     Digitizer pen_{};
     std::array<u8, 0x4000> rs_ram_{};
     std::map<u32, u32> boot_registers_;
+    Sh4Mmu mmu_{};
+    u32 register_value(u32 address) const;
+    u32 translate(u32 address, bool write);
     bool boot_register(u32 address, unsigned width) const noexcept;
     std::span<u8> mapped_ram(u32 address, unsigned width);
     std::span<const u8> mapped_ram(u32 address, unsigned width) const;
