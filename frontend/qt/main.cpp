@@ -4,6 +4,7 @@
 #include "skin.hpp"
 #include "skin_svg.hpp"
 #include "resource_library.hpp"
+#include "rom_dialogs.hpp"
 #include "layout_recipe.hpp"
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
@@ -72,6 +73,7 @@
 #include <algorithm>
 #include <exception>
 #include <iostream>
+#include <numeric>
 #include <source_location>
 #include <utility>
 #ifndef _WIN32
@@ -2192,6 +2194,131 @@ int basic_ui_test(QApplication& app, const QString& path) {
     std::cout << "PASS native Qt BASIC source, breakpoint, step, scalar and array editing\n";
     return 0;
 }
+// Exercise the desktop's real file-opening path, capability gating, and native
+// LCD rendering independently of the private firmware acceptance fixture.
+void giii_desktop_test(QApplication& app) {
+    const QTemporaryDir directory;
+    require(directory.isValid(), "GIII temporary directory");
+    std::vector<u8> image(giii_firmware_bytes, u8{0xff});
+    std::copy_n("838A", 4, image.begin() + 0x300);
+    image[0x304] = 0;
+    image[0x305] = 0x55;
+    image[0x337] = 2;
+    std::copy_n("CASIOABS", 8, image.begin() + 0x338);
+    std::copy_n("2019.0318.1507", 14, image.begin() + 0xffb0);
+    std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
+    std::copy_n("03.50.0000", 10, image.begin() + 0x10020);
+    const auto sum = [&](unsigned begin, unsigned end) {
+        return std::accumulate(image.begin() + begin, image.begin() + end, u32{0});
+    };
+    const auto store = [&](unsigned offset, u32 value) {
+        for (unsigned i = 0; i < 4; ++i)
+            image[offset + i] = u8(value >> (24 - 8 * i));
+    };
+    store(0xfffc, sum(0, 0x300) + sum(0x340, 0xffc0));
+    store(0x3afff8, sum(0x10000, 0x3afff8));
+    const auto path = directory.filePath(QStringLiteral("unknown.bin"));
+    write_new(path, image);
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "GIII ROM chooser accepts structured firmware prefix");
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    window.show();
+    app.processEvents();
+    require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-giii"),
+            "GIII skin selected by board, not filename");
+    auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));
+    require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
+    for (const auto* name : {"storage-action", "sd-create", "sd-attach", "sd-import-files",
+                             "serial-connect", "serial-connect-host"}) {
+        auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
+        require(action && !action->isEnabled(), "Unqualified GIII desktop action disabled");
+    }
+    for (const auto* name : {"debug-basic-dock", "debug-variables-dock"}) {
+        auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
+        require(dock && !dock->widget()->isEnabled(), "Unqualified GIII semantic debugger disabled");
+    }
+    auto* save = window.findChild<QAction*>(QStringLiteral("state-save"));
+    require(save && save->isEnabled(), "GIII snapshot action available");
+    window.test_machine([](Machine& m) {
+        m.write(0xb4000000, 1, 0);
+        m.write(0xb4010000, 1, 0x2c);
+        m.write(0xb4000000, 1, 8);
+        m.write(0xb4010000, 1, 0x80);
+        m.write(0xb4010000, 1, 4);
+        m.write(0xb4000000, 1, 10);
+        m.write(0xb4010000, 1, 0x80);
+    });
+    window.refresh();
+    require(window.observation().lcd[0] == 0x80 &&
+                window.rendered().pixel(0, 0) != window.rendered().pixel(1, 0),
+            "GIII ML9801A frame reaches Qt renderer");
+    const auto state = directory.filePath(QStringLiteral("giii.e98state"));
+    window.save_state_file(state);
+    window.test_session([](Session& s) { s.restart(); });
+    window.load_state_file(state);
+    require(window.observation().lcd[0] == 0x80, "GIII Qt snapshot restores LCD");
+    require(load_bytes(path, giii_firmware_bytes) == image, "Original GIII input unchanged");
+    window.close();
+}
+
+int giii_native_desktop_test(QApplication& app, const QString& path, const QString& output) {
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "Native GIII ROM opened");
+    const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
+    const auto code = identify_rom(original).observed_board_code;
+    require(code == "835A" || code == "838A", "Expected qualified GIII retail board");
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    window.resize(430, 820);
+    window.show();
+    app.processEvents();
+    const auto capture = [&](const QString& name) {
+        window.refresh();
+        app.processEvents();
+        require(window.grab().save(QDir(output).filePath(name)), "Native GIII Qt capture");
+    };
+    const auto tap = [&](const char* key, u64 cycles = 30'000'000) {
+        auto* button = window.findChild<QPushButton*>(QStringLiteral("key-") +
+                                                      QString::fromLatin1(key));
+        require(button && button->isEnabled(), "Native GIII faceplate key");
+        button->click();
+        window.advance(cycles);
+        app.processEvents();
+    };
+    window.advance(200'000'000);
+    capture(QStringLiteral("diagnostic.png"));
+    tap("EXIT", 120'000'000);
+    const auto menu = window.observation().lcd;
+    capture(QStringLiteral("menu.png"));
+    const auto state = QDir(output).filePath(QStringLiteral("menu.e98state"));
+    window.save_state_file(state);
+    tap("1");
+    tap("2");
+    tap("+");
+    tap("3");
+    tap("EXE", 60'000'000);
+    const auto result = window.observation().lcd;
+    const std::string header = "P4\n128 64\n";
+    std::vector<u8> pbm(header.begin(), header.end());
+    pbm.insert(pbm.end(), result.begin(), result.end());
+    require(sha256(pbm) == "d6ece9b02185af5fa8b0b2bd51446ed50c9124a08c79cccb47fb39a262012243",
+            "Native GIII RUN-MAT calculation frame matches CLI reference");
+    capture(QStringLiteral("calculation.png"));
+    tap("MENU");
+    require(window.observation().lcd == menu, "Return to original GIII menu");
+    window.load_state_file(state);
+    require(window.observation().lcd == menu, "GIII Qt state restore");
+    window.set_split_display(true);
+    app.processEvents();
+    capture(QStringLiteral("split.png"));
+    require(window.observation().lcd == menu && window.observation().cpu.exceptions == 0 &&
+                window.observation().cpu.illegal == 0 &&
+                load_bytes(path, giii_sh4a_research.flash_bytes) == original,
+            "Native GIII GUI remains deterministic and preserves input");
+    std::cout << "PASS native GIII Qt " << code << " menu, faceplate keys, calculation, state and split LCD\n";
+    window.close();
+    return 0;
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     require(set_ui_language(QStringLiteral("zh_CN"), false) &&
                 localized_error("storage operation cancelled") ==
@@ -2244,6 +2371,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         debug_workspace_test(app);
         self_test_report("Automatic skin tests");
         auto_skin_test();
+        self_test_report("GIII desktop tests");
+        giii_desktop_test(app);
         self_test_report("Language tests");
         language_test(app);
         self_test_report("Serial window tests");
@@ -3514,6 +3643,7 @@ int main(int argc, char** argv) {
         const bool test = args.contains(QStringLiteral("--self-test")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
+                          args.contains(QStringLiteral("--self-test-giii")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
                           args.contains(QStringLiteral("--self-test-exam-led"));
         if (test)
@@ -3628,6 +3758,8 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
+        if (args.size() == 4 && args[1] == "--self-test-giii")
+            return giii_native_desktop_test(app, args[2], args[3]);
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")
@@ -3667,6 +3799,7 @@ int main(int argc, char** argv) {
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
+            !app.arguments().contains("--self-test-giii") &&
             !app.arguments().contains("--validate-skin") &&
             !app.arguments().contains("--self-test-exam-led"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));
