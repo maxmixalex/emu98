@@ -25,19 +25,19 @@ class CapacityChart;
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 // Render directory records (including empty directories) as folders, not files.
 void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style = 0,
-                         int filename_encoding = 0);
+                         int filename_encoding = 0, bool fat = false);
 struct StorageSelection {
     StorageEdit edit;
     std::vector<std::string> paths;
 };
 std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries);
+                                                         std::span<const UsbEntry> entries, bool fat = false);
 // A single selected file uses its parent; a selected folder uses itself.
 // No selection selects the root. Ambiguous or hidden selections are refused.
 std::optional<std::string> storage_import_directory(QTreeWidget& tree,
-                                                    std::span<const UsbEntry> entries);
+                                                    std::span<const UsbEntry> entries, bool fat = false);
 std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries);
+                                                         std::span<const UsbEntry> entries, bool fat = false);
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime,
@@ -163,6 +163,8 @@ class StoragePanel final : public QWidget {
     QString output_;
     std::vector<UsbEntry> entries_;
     u32 capacity_ = 0;
+    std::optional<u32> internal_capacity_;
+    bool fat_storage() const;
     int size_style_ = 0, filename_encoding_ = 0;
     void update_capacity();
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;

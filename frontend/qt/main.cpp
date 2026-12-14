@@ -2245,7 +2245,9 @@ void giii_desktop_test(QApplication& app) {
             "GIII skin selected by board, not filename");
     auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));
     require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
-    for (const auto* name : {"storage-action", "sd-create", "sd-attach", "sd-import-files",
+    auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
+    require(storage && storage->isEnabled(), "GIII native storage manager available");
+    for (const auto* name : {"sd-create", "sd-attach", "sd-import-files",
                              "serial-connect", "serial-connect-host"}) {
         auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
         require(action && !action->isEnabled(), "Unqualified GIII desktop action disabled");

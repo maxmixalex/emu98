@@ -1598,8 +1598,8 @@ void CalculatorWindow::update_actions() {
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool giii = loaded && observed.profile.id == giii_sh4a_research.id;
-    const bool card_available =
-        loaded && !giii && !linked && !import_future_ && !storage_dialog_active_;
+    const bool storage_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    const bool card_available = storage_available && !giii;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
     for (auto* action :
@@ -1613,16 +1613,14 @@ void CalculatorWindow::update_actions() {
     state_fork_action_->setEnabled(loaded && !linked && !observed.sd_file_backed);
     for (auto* action : {reset_action_, step_action_})
         action->setEnabled(loaded && !linked);
-    storage_action_->setEnabled(card_available);
-    import_action_->setEnabled(card_available);
+    storage_action_->setEnabled(storage_available);
+    import_action_->setEnabled(storage_available);
     serial_connect_action_->setEnabled(card_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
-    storage_panel_->set_import_allowed(!linked && !giii);
+    storage_panel_->set_import_allowed(!linked);
     storage_panel_->set_optimization_allowed(!giii);
-    storage_panel_->set_available(!giii && !linked && !import_future_ && !storage_dialog_active_);
-    if (giii)
-        storage_dock_->hide();
+    storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
     refresh_backlight();
     update_skin_checks();
@@ -1659,7 +1657,7 @@ void CalculatorWindow::update_actions() {
                       : ui("Unknown OS"))
                : QString{});
 
-    storage_panel_->set_loaded(loaded && !giii);
+    storage_panel_->set_loaded(loaded);
     split_action_->setEnabled(loaded);
     auto_skin_action_->setEnabled(loaded && !import_future_ && !storage_dialog_active_);
     sync_calculator_docks();
@@ -3306,8 +3304,7 @@ void CalculatorWindow::fork_window() {
 }
 
 bool CalculatorWindow::storage_drop_at(const QPoint& global) const {
-    return observation().profile.id != giii_sh4a_research.id && storage_dock_ &&
-           storage_dock_->isVisible() &&
+    return storage_dock_ && storage_dock_->isVisible() &&
            storage_dock_->rect().contains(storage_dock_->mapFromGlobal(global));
 }
 
@@ -3329,7 +3326,6 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
     const auto kind = classify_drop(*event.mimeData(), observation().loaded, paths);
     if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
         kind == DropKind::invalid ||
-        (kind == DropKind::storage && observation().profile.id == giii_sh4a_research.id) ||
         (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
         if (!commit)
             static_cast<QDragMoveEvent&>(event).ignore(
@@ -3457,8 +3453,6 @@ void CalculatorWindow::stop_gif() {
 }
 
 void CalculatorWindow::browse_storage() {
-    if (observation().profile.id == giii_sh4a_research.id)
-        return;
     if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
         return;
     storage_dock_->show();
@@ -3481,8 +3475,6 @@ void CalculatorWindow::storage_busy(bool busy, const QString& message) {
 }
 
 void CalculatorWindow::import_files(std::string directory) {
-    if (observation().profile.id == giii_sh4a_research.id)
-        return;
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3495,8 +3487,6 @@ void CalculatorWindow::import_files(std::string directory) {
 }
 
 void CalculatorWindow::import_paths(const QStringList& paths, std::string directory) {
-    if (observation().profile.id == giii_sh4a_research.id)
-        return;
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3508,9 +3498,15 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             throw Fault(ui("Select at most 16 files").toStdString());
         std::vector<StorageFile> files;
         files.reserve(std::size_t(paths.size()));
+        const auto limit = observation().profile.id == giii_sh4a_research.id
+                               ? Session::export_byte_limit : 128 * 1024;
+        std::size_t total = 0;
         for (const auto& path : paths) {
-            files.push_back(
-                {QFileInfo(path).fileName().toStdString(), load_bytes(path, 128 * 1024)});
+            auto bytes = load_bytes(path, limit);
+            if (bytes.size() > Session::export_byte_limit - total)
+                throw Fault("Storage import exceeds transaction size limit");
+            total += bytes.size();
+            files.push_back({QFileInfo(path).fileName().toStdString(), std::move(bytes)});
         }
         QDialog preview(this);
         preview.setWindowTitle(ui("Import files"));
