@@ -14,6 +14,32 @@ constexpr std::array catalog{
 };
 constexpr u64 external_end = 0x20000000;
 constexpr std::size_t max_image = 64 * 1024 * 1024;
+struct PortDescriptor {
+    char port;
+    u32 control, data;
+    u16 reset, control_mask;
+    u8 pins;
+};
+// CPU7291.dll register descriptors and initialization handlers, not
+// inherited from the fx-series PFC. In particular M is at +0x118/+0x138
+// rather than +0x116/+0x136; the latter pair is the SC port.
+constexpr PortDescriptor ports[] = {
+    {'A', 0xa4000100, 0xa4000120, 0x0000, 0xffff, 0xff},
+    {'B', 0xa4000102, 0xa4000122, 0x0000, 0xffff, 0xff},
+    {'C', 0xa4000104, 0xa4000124, 0xf000, 0xffff, 0xff},
+    {'D', 0xa4000106, 0xa4000126, 0xf0cc, 0xffff, 0xff},
+    {'E', 0xa4000108, 0xa4000128, 0xa0ba, 0xffff, 0xff},
+    {'F', 0xa400010a, 0xa400012a, 0x22aa, 0xffff, 0xff},
+    {'G', 0xa400010c, 0xa400012c, 0x0200, 0xffff, 0xff},
+    {'H', 0xa400010e, 0xa400012e, 0x3c00, 0x3fff, 0x7f},
+    {'J', 0xa4000110, 0xa4000130, 0x0000, 0xffff, 0xff},
+    {'K', 0xa4000112, 0xa4000132, 0x0000, 0xffff, 0xff},
+    {'L', 0xa4000114, 0xa4000134, 0x0000, 0x00ff, 0x0f},
+    {'M', 0xa4000118, 0xa4000138, 0x20aa, 0x33ff, 0x5f},
+    {'N', 0xa400011a, 0xa400013a, 0xaaaa, 0xffff, 0xff},
+};
+static_assert(std::size(ports) == 13);
+
 u32 physical(u32 address) noexcept {
     return address >= 0x80000000 && address < 0xc0000000 ? address & 0x1fffffff : address;
 }
@@ -163,6 +189,27 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         for (u32 address : {0xa4000004u, 0xa4000006u, 0xa4000008u})
             boot_registers_[address] = 0;
     }
+    if (map_.sh7291_init) {
+        for (const auto& p : ports)
+            boot_registers_[p.control] = p.reset;
+    }
+    if (map_.pll_seed) {
+        if (!map_.sh7305_reset)
+            throw Fault("PLL seed requires SH7305 reset mode");
+        boot_registers_[0xa4150024] = *map_.pll_seed;
+        boot_registers_[0xa4150060] = 0; // stable before the first transition
+    }
+    if (map_.frq_seed) {
+        if (!map_.pll_seed)
+            throw Fault("FRQCR seed requires explicit PLL seed");
+        boot_registers_[0xa4150000] = *map_.frq_seed & 0x7fffffffu;
+    }
+    if (map_.sh7291_init) {
+        boot_registers_[0xffffff80] = 0x1003; // CPU7291 FRQCR reset
+        for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u,
+                            0xa4000116u})
+            boot_registers_[address] = 0;
+    }
     validate_map(rom.size(), map_);
     ram_.resize(map_.ram_size);
     if (map_.ram_load)
@@ -203,6 +250,9 @@ Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) 
 bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     if (map_.sh7291_init && width == 2) {
         switch (address) {
+        case 0xffffff80: // FRQCR
+        case 0xfffffee0: case 0xa4000010: case 0xa4000012: case 0xa4000014: // INTC config
+        case 0xa4000116: // SCPCR config, no serial function
         case 0xfffffee2: case 0xfffffee4: // IPRA/B
         case 0xa4000016: case 0xa4000018: case 0xa400001a: // IPRC/D/E
         case 0xa4080000: case 0xa4080002: case 0xa4080004: // IPRF/G/H
@@ -247,6 +297,10 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     if (address >= 0xfec10000 && address <= 0xfec10050 && !(address & 3))
         return true;
     switch (address) {
+    case 0xa4150000: // FRQCR
+    case 0xa4150024: // PLLCR
+    case 0xa4150050: // FLLFRQ
+        return map_.pll_seed.has_value();
     case 0xa4150020: // STBCR, observed longword access by the reset code.
     case 0xa4150030: // MSTPCR0
     case 0xa4150034: // MSTPCR1
@@ -289,6 +343,86 @@ u32 Probe::translate(u32 address, bool write) {
     return mmu_.translate(address, write, (cpu_.sr & MD) != 0,
                           register_value(0xff000000), register_value(0xff000010));
 }
+void Probe::gpio_inputs(char port, u8 mask, u8 levels) {
+    if (!map_.sh7291_init)
+        throw Fault("SH7291 GPIO is not enabled");
+    for (unsigned i = 0; i < std::size(ports); ++i) {
+        if (ports[i].port != port)
+            continue;
+        if ((mask & ~ports[i].pins) || (levels & ~mask))
+            throw Fault("invalid GPIO input mask or value");
+        gpio_masks_[i] = mask;
+        gpio_levels_[i] = levels;
+        return;
+    }
+    throw Fault("unknown SH7291 GPIO port");
+}
+void Probe::connect_pen_detect(char port, unsigned pin, bool active_low) {
+    if (!map_.sh7291_init || pin >= 8)
+        throw Fault("invalid pen-detect wiring");
+    for (unsigned i = 0; i < std::size(ports); ++i) {
+        if (ports[i].port == port && (ports[i].pins & (1u << pin))) {
+            pen_wire_ = PenWire{i, pin, active_low};
+            return;
+        }
+    }
+    throw Fault("pen-detect pin is unavailable");
+}
+std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
+    if (!map_.sh7291_init)
+        return {};
+    for (unsigned i = 0; i < std::size(ports); ++i) {
+        const auto& p = ports[i];
+        if (address == p.control && width == 2)
+            return boot_registers_.at(p.control);
+        if (address != p.data || width != 1)
+            continue;
+        const u32 modes = boot_registers_.at(p.control);
+        u8 result = 0;
+        for (unsigned pin = 0; pin < 8; ++pin) {
+            const u8 bit = u8(1u << pin);
+            if (!(p.pins & bit))
+                continue;
+            const unsigned mode = (modes >> (2 * pin)) & 3;
+            // The reference GPIO read handler selects the output latch for
+            // mode 0/1, and pin level for input modes 2/3. Alternate function
+            // side effects remain unmodeled.
+            if (mode < 2) {
+                // PLDR is input-only and does not expose an output latch.
+                if (p.port != 'L')
+                    result |= gpio_latches_[i] & bit;
+            } else if (pen_wire_ && pen_wire_->port == i && pen_wire_->pin == pin) {
+                if (pen_.state().down != pen_wire_->active_low)
+                    result |= bit;
+            } else if (gpio_masks_[i] & bit) {
+                result |= gpio_levels_[i] & bit;
+            } else if (mode == 2) {
+                result |= bit; // internal pull-up
+            } else {
+                stop_access(Access::read, address, width, "floating GPIO input has no board level");
+            }
+        }
+        return result;
+    }
+    return {};
+}
+bool Probe::gpio_write(u32 address, unsigned width, u32 value) {
+    if (!map_.sh7291_init)
+        return false;
+    for (unsigned i = 0; i < std::size(ports); ++i) {
+        const auto& p = ports[i];
+        if (address == p.control && width == 2) {
+            boot_registers_[address] = value & p.control_mask;
+            return true;
+        }
+        if (address == p.data && width == 1) {
+            // The original PLDR handler masks all write bits to zero.
+            gpio_latches_[i] = p.port == 'L' ? 0 : u8(value) & p.pins;
+            return true;
+        }
+    }
+    return false;
+}
 u32 Probe::access_read(Access access, u32 address, unsigned width) {
     check_access(access, address, width);
     address = translate(address, false);
@@ -302,8 +436,18 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
         return rwdt_counter_;
     else if (access == Access::read && map_.sh7305_reset && width == 1 && address == 0xa4520004)
         return rwdt_control_;
-    else if (access == Access::read && boot_register(address, width)) {
-        return register_value(address, width);
+    else if (access == Access::read) {
+        if (const auto value = gpio_read(address, width))
+            return *value;
+        if (map_.sh7291_init && width == 2 && address == 0xffffff84)
+            return sh7291_wdt_counter_;
+        if (map_.sh7291_init && width == 2 && address == 0xffffff86)
+            return sh7291_wdt_control_;
+        if (map_.pll_seed && width == 4 && address == 0xa4150060)
+            return cpu_.cycles < clock_busy_until_ ? 1u : 0u;
+        if (boot_register(address, width))
+            return register_value(address, width);
+        stop_access(access, address, width, "unmapped address");
     } else
         stop_access(access, address, width, "unmapped address");
     u32 value = 0;
@@ -319,6 +463,31 @@ void Probe::write(u32 address, unsigned width, u32 value) {
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
+        if (gpio_write(address, width, value))
+            return;
+        if (map_.sh7291_init && width == 2 && address == 0xffffff84) {
+            if ((value & 0xff00u) == 0x5a00)
+                sh7291_wdt_counter_ = u8(value);
+            return;
+        }
+        if (map_.sh7291_init && width == 2 && address == 0xffffff86) {
+            if ((value & 0xff00u) != 0xa500)
+                return;
+            if (value & 0xf8u)
+                stop_access(Access::write, address, width,
+                            "active SH7291 watchdog or status operation not modeled", value);
+            sh7291_wdt_control_ = u8(value & 7u);
+            return;
+        }
+        if (map_.pll_seed && width == 4 &&
+            (address == 0xa4150024 || address == 0xa4150050 || address == 0xa4150000)) {
+            // Diagnostic transition model: status remains busy for a small
+            // deterministic interval, never immediately returns ready after
+            // a change. Exact oscillator/lock timing still needs hardware.
+            boot_registers_[address] = address == 0xa4150000 ? value & 0x7fffffffu : value;
+            clock_busy_until_ = cpu_.cycles + 32;
+            return;
+        }
         if (map_.sh7305_reset && width == 2 && address == 0xa4520000) {
             if ((value & 0xff00) == 0x5a00)
                 rwdt_counter_ = u8(value);
@@ -345,6 +514,19 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 value &= ~0x808u;
             if (address == 0xff000010)
                 value = mmu_.write_control(value);
+            if (map_.sh7291_init) {
+                switch (address) {
+                case 0xffffff80: value &= 0x1333; break;
+                case 0xfffffee0: value = (value & 0x0100) | (register_value(address, width) & 0x8000); break;
+                case 0xfffffee4: value &= 0xff00; break;
+                case 0xa4000010: value &= 0xefff; break;
+                case 0xa4080000: value &= 0x00ff; break;
+                case 0xa4080002: value &= 0xff00; break;
+                case 0xa4080004: value &= 0xfff0; break;
+                case 0xa4000116: value &= 0x0fff; break;
+                default: break;
+                }
+            }
             if (width == 1)
                 value &= 0xffu;
             else if (width == 2)

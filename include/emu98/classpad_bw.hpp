@@ -72,6 +72,10 @@ struct Map {
     std::optional<u32> ram_load;
     // SH7291 interrupt-priority register initialization, not IRQ delivery.
     bool sh7291_init = false;
+    // Explicit diagnostic seed for the SH7305 clock registers. Not a
+    // board-qualified reset configuration; no clock frequency claimed.
+    std::optional<u32> pll_seed = {};
+    std::optional<u32> frq_seed = {};
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -101,6 +105,11 @@ class Probe {
     const Digitizer& digitizer() const noexcept { return pen_; }
     RunResult run(u64 budget);
     void initialize_ram(u32 address, std::span<const u8> data);
+    // External logic levels for the explicitly enabled SH7291 GPIO model.
+    // mask identifies pins driven by the external board, not output latches.
+    void gpio_inputs(char port, u8 mask, u8 levels);
+    // Explicit board diagnostic wiring. No ClassPad pen-detect pin is assumed.
+    void connect_pen_detect(char port, unsigned pin, bool active_low);
     Frame capture(u32 address, unsigned stride = lcd_stride,
                   bool lsb_first = false, bool invert = false) const;
 
@@ -123,6 +132,16 @@ class Probe {
     std::map<u32, u32> boot_registers_;
     Sh4Mmu mmu_{};
     u8 rwdt_counter_ = 0, rwdt_control_ = 0;
+    std::array<u8, 13> gpio_latches_{}, gpio_masks_{}, gpio_levels_{};
+    u64 clock_busy_until_ = 0;
+    u8 sh7291_wdt_counter_ = 0, sh7291_wdt_control_ = 0;
+    struct PenWire {
+        unsigned port, pin;
+        bool active_low;
+    };
+    std::optional<PenWire> pen_wire_;
+    std::optional<u32> gpio_read(u32 address, unsigned width);
+    bool gpio_write(u32 address, unsigned width, u32 value);
     u32 register_value(u32 address, unsigned width = 4) const;
     u32 translate(u32 address, bool write);
     bool boot_register(u32 address, unsigned width) const noexcept;

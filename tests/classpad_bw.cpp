@@ -224,6 +224,74 @@ void sh7291_init_test() {
     require(second.read(0xa4000016, 2) == 0, "IPR isolated");
     rejects([&]{ Probe wrong(Model::cp330_plus, code, map); }, "SH7291 model gate");
 }
+void sh7291_gpio_test() {
+    // Guest reads PHCR, then reads PHDR through ordinary MOV instructions.
+    constexpr std::array<u8, 20> code{0xd1, 0x02, 0x60, 0x11, 0xd2, 0x02, 0x63, 0x20,
+                                      0x00, 0x1b, 0x00, 0x09, 0xa4, 0x00, 0x01, 0x0e,
+                                      0xa4, 0x00, 0x01, 0x2e};
+    constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
+    Probe probe(Model::cp330, code, map);
+    require(probe.read(0xa400010e, 2) == 0x3c00 &&
+            probe.read(0xa4000118, 2) == 0x20aa, "reference GPIO reset values");
+    probe.write(0xa400010e, 2, 0xffff);
+    require(probe.read(0xa400010e, 2) == 0x3fff, "PHCR reserved bits");
+    rejects([&]{ (void)probe.read(0xa400012e, 1); }, "unknown floating pin not fabricated");
+    probe.gpio_inputs('H', 0x7f, 0x02);
+    require(probe.run(10).stop == Stop::sleep && probe.cpu().r[0] == 0x3fff &&
+            probe.cpu().r[3] == 2, "guest GPIO input and mode register read");
+    probe.write(0xa400010e, 2, 0x1555);
+    probe.write(0xa400012e, 1, 0xff);
+    require(probe.read(0xa400012e, 1) == 0x7f, "GPIO output latch and valid pin mask");
+    probe.gpio_inputs('M', 0x0f, 0);
+    probe.write(0xa4000118, 2, 0xffff);
+    require(probe.read(0xa4000118, 2) == 0x33ff, "PMCR valid bits");
+    rejects([&]{ probe.gpio_inputs('M', 0x20, 0); }, "nonexistent pin");
+    probe.write(0xa4000114, 2, 0x55);
+    probe.write(0xa4000134, 1, 0xff);
+    require(probe.read(0xa4000134, 1) == 0, "PLDR has no output latch");
+    probe.write(0xa4000114, 2, 0xaa);
+    probe.gpio_inputs('L', 0xf, 0xa);
+    probe.connect_pen_detect('L', 0, true);
+    require(probe.read(0xa4000134, 1) == 0xb, "pen-up GPIO level");
+    probe.digitizer().contact(12000, 42000, true);
+    require(probe.read(0xa4000134, 1) == 0xa, "pen-down GPIO level");
+    probe.digitizer().cancel();
+    require(probe.read(0xa4000134, 1) == 0xb, "pen release GPIO level");
+    rejects([&]{ probe.connect_pen_detect('L', 4, false); }, "invalid pen wiring");
+    probe.write(0xffffff84, 2, 0x5a42);
+    probe.write(0xffffff86, 2, 0xa503);
+    probe.write(0xffffff86, 2, 0x0000);
+    require(probe.read(0xffffff84, 2) == 0x42 && probe.read(0xffffff86, 2) == 3,
+            "SH7291 keyed stopped watchdog");
+    rejects([&]{ probe.write(0xffffff86, 2, 0xa580); }, "active watchdog not invented");
+    require(probe.read(0xffffff80, 2) == 0x1003, "SH7291 FRQCR reset");
+    probe.write(0xffffff80, 2, 0xffff);
+    require(probe.read(0xffffff80, 2) == 0x1333, "SH7291 FRQCR mask");
+    probe.write(0xa4000010, 2, 0xffff);
+    require(probe.read(0xa4000010, 2) == 0xefff, "ICR1 mask");
+    Probe other(Model::cp330, code, map);
+    require(other.read(0xa400010e, 2) == 0x3c00, "GPIO isolated");
+    rejects([&]{ (void)other.read(0xa400010e, 1); }, "GPIO wrong access width");
+}
+void diagnostic_clock_test() {
+    constexpr std::array<u8, 4> code{0xaf, 0xfe, 0x00, 0x09};
+    auto map = Map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
+    Probe strict(Model::cp330_plus, code, map);
+    rejects([&]{ (void)strict.read(0xa4150024, 4); }, "unknown PLL reset not invented");
+    map.pll_seed = 0x5000;
+    map.frq_seed = 0x0f011112;
+    Probe probe(Model::cp330_plus, code, map);
+    require(probe.read(0xa4150024, 4) == 0x5000 && probe.read(0xa4150060, 4) == 0 &&
+            probe.read(0xa4150000, 4) == 0x0f011112,
+            "explicit PLL seed");
+    probe.write(0xa4150050, 4, 0x123);
+    require(probe.read(0xa4150060, 4) == 1, "clock transition busy");
+    require(probe.run(32).stop == Stop::budget && probe.read(0xa4150060, 4) == 0,
+            "clock transition completes in diagnostic time");
+    probe.write(0xa4150000, 4, 0x8f011112);
+    require(probe.read(0xa4150000, 4) == 0x0f011112 &&
+            probe.read(0xa4150060, 4) == 1, "FRQCR kick self-clear");
+}
 } // namespace
 int main() {
     try {
@@ -234,6 +302,8 @@ int main() {
         reset_mmu_test();
         ram_entry_test();
         sh7291_init_test();
+        sh7291_gpio_test();
+        diagnostic_clock_test();
         std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {

@@ -277,3 +277,63 @@ regressions pass for f4e3d92. The four Python updater tests pass,
 and local ZIP extraction agrees byte-for-byte with the independent
 CRC-verified restoration. The later IRR change passes native targeted
 C++ tests. Full-repository and Qt regressions have not been run.
+
+
+## SH7291 GPIO, pen-detect plumbing and SH7305 clock diagnostics
+
+Static examination of CPU7291.dll's register initialization/write
+handlers establishes the following PFC reset values and masks (reference
+SoC, not measured ClassPad board straps):
+
+| Port | Control reset | Control mask | Data pins |
+|---|---:|---:|---:|
+| A/B | 0000 | ffff | ff |
+| C | f000 | ffff | ff |
+| D | f0cc | ffff | ff |
+| E | a0ba | ffff | ff |
+| F | 22aa | ffff | ff |
+| G | 0200 | ffff | ff |
+| H | 3c00 | 3fff | 7f |
+| J/K | 0000 | ffff | ff |
+| L | 0000 | 00ff | 0f (input only) |
+| M | 20aa | 33ff | 5f |
+| N | aaaa | ffff | ff |
+
+PLDR has no writable data bits. GPIO reads distinguish output latch,
+external input and internal pull-up; unresolved floating inputs stop.
+The explicitly configured pen-detect wire exposes press/release
+to a GPIO input. It is diagnostic wiring, **not** a qualified ClassPad
+touch circuit. Axis conversion and interrupt delivery remain unmodeled.
+
+SH7291 FRQCR reset 0x1003/mask 0x1333, masked interrupt configuration,
+and disabled keyed watchdog accesses follow original simulator handler
+evidence. Active watchdog operation stops with the write value.
+The SH7305 clock experiment uses explicit --pll-seed and --frq-seed
+values. It models a provisional 32-cycle busy interval and self-clearing
+FRQCR kick; it does not assert actual oscillator frequency, clock
+settling time or hardware reset defaults. Without the seed, unknown
+clock values still stop. Register references:
+https://www.casiopeia.net/forum/viewtopic.php?p=14258
+and https://cemetech.gitlab.io/wikiprizm/Technical_Documentation/Peripherals/Clock_Pulse_Generator/.
+
+### Firmware replay
+
+Using the shared 3.06.4000 PVOS RAM entry from above, GPIO alone reaches
+34 cycles at PHDR (floating input). With explicit experimental H pin
+levels --gpio H:0x7f:0x7f, and the new disabled WDT/INTC/FRQCR model, each
+of the three old model identities reaches 64 cycles and stops on the
+active WDT write 0xa585 to 0xffffff86, instruction PC 0x8c05634c.
+The external levels are a diagnostic hypothesis, not a verified board
+strap. The three identities still share one firmware/mapping experiment.
+
+With CRC-verified 330 Plus region 3070, --sh7305-reset --pll-seed 0x5000
+--frq-seed 0 (or 0x0f011112), ROM base 0, entry 0xa0000000, physical
+RAM base 0x08000000/size 0x1000000, execution reaches 162 model cycles
+at the EXPEVT read (0xff000024, PC 0xa0000040). This is a diagnostic
+clock configuration, not a qualified cold boot.
+
+GCC 15.2 C++20 warning-as-error build and targeted C++ tests passed on
+these exact source files, including pen press/release, GPIO masks,
+stopped watchdog and clock seed/settling behavior. Full project/Qt
+regressions are not yet established. The optional formatter in the
+Bridge environment could not run due to missing shared libraries.

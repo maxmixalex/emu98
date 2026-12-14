@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <tuple>
 
 using namespace emu98;
 using namespace emu98::classpad_bw;
@@ -65,6 +66,8 @@ void usage() {
                  "      [--offset BYTES] [--length BYTES] (run-ram only)\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init]\n"
+                 "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE]\n"
+                 "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y] (diagnostics only)\n"
                  "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
 }
 } // namespace
@@ -99,6 +102,9 @@ int main(int argc, char** argv) {
         u32 offset = 0;
         std::optional<u32> length;
         bool lsb = false, invert = false;
+        std::vector<std::tuple<char, u8, u8>> pins;
+        std::optional<std::tuple<char, unsigned, bool>> pen_pin;
+        std::optional<std::pair<u16, u16>> pen;
         for (int i = 9; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--sh7305-reset")
@@ -110,10 +116,45 @@ int main(int argc, char** argv) {
             else if (option == "--invert")
                 invert = true;
             else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
-                     option == "--stride" || (ram_entry && (option == "--offset" || option == "--length"))) {
+                     option == "--stride" || option == "--gpio" || option == "--pll-seed" || option == "--frq-seed" ||
+                     option == "--pen-pin" || option == "--pen" || (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
                     throw Fault("missing option value");
-                if (option == "--sp")
+                if (option == "--pll-seed")
+                    map.pll_seed = number(argv[i]);
+                else if (option == "--frq-seed")
+                    map.frq_seed = number(argv[i]);
+                else if (option == "--pen") {
+                    const std::string_view arg(argv[i]);
+                    const auto colon = arg.find(':');
+                    if (colon == std::string_view::npos)
+                        throw Fault("expected normalized X:Y");
+                    const auto x = number(arg.substr(0, colon)), y = number(arg.substr(colon + 1));
+                    if (x > 65535 || y > 65535)
+                        throw Fault("pen coordinates must fit 16 bits");
+                    pen = {u16(x), u16(y)};
+                } else if (option == "--pen-pin") {
+                    const std::string_view arg(argv[i]);
+                    const auto colon = arg.find(':', 2);
+                    if (arg.size() < 5 || arg[1] != ':' || colon == std::string_view::npos)
+                        throw Fault("expected PORT:PIN:ACTIVE_LOW");
+                    const auto pin = number(arg.substr(2, colon - 2));
+                    const auto active_low = number(arg.substr(colon + 1));
+                    if (pin >= 8 || active_low > 1)
+                        throw Fault("invalid pen pin or polarity");
+                    pen_pin = {arg[0], pin, bool(active_low)};
+                }
+                else if (option == "--gpio") {
+                    const std::string_view arg(argv[i]);
+                    const auto colon = arg.find(':', 2);
+                    if (arg.size() < 5 || arg[1] != ':' || colon == std::string_view::npos)
+                        throw Fault("expected PORT:MASK:LEVELS");
+                    const auto mask = number(arg.substr(2, colon - 2));
+                    const auto levels = number(arg.substr(colon + 1));
+                    if (mask > 255 || levels > 255)
+                        throw Fault("GPIO mask and levels must fit a byte");
+                    pins.emplace_back(arg[0], u8(mask), u8(levels));
+                } else if (option == "--sp")
                     map.stack = number(argv[i]);
                 else if (option == "--lcd")
                     lcd = number(argv[i]);
@@ -135,6 +176,17 @@ int main(int argc, char** argv) {
             throw Fault("initial RAM image slice is outside the input file");
         const auto image = std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
         Probe probe(info.model, image, map);
+        for (const auto& [port, mask, levels] : pins)
+            probe.gpio_inputs(port, mask, levels);
+        if (pen_pin) {
+            const auto& [port, pin, active_low] = *pen_pin;
+            probe.connect_pen_detect(port, pin, active_low);
+        }
+        if (pen) {
+            if (!pen_pin)
+                throw Fault("--pen requires explicit --pen-pin diagnostic wiring");
+            probe.digitizer().contact(pen->first, pen->second, true);
+        }
         const auto result = probe.run(steps);
         std::cout << "model=" << info.id << " mode=" << (ram_entry ? "ram-entry" : "rom-entry") << " stop=" << stop_name(result.stop)
                   << " executed=" << result.executed << " instruction_pc=0x" << std::hex
