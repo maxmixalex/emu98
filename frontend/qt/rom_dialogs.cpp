@@ -434,7 +434,10 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         value->setTextInteractionFlags(Qt::TextSelectableByMouse);
         form->addRow(field_title, value);
     };
-    field(ui("Machine profile"), from_view(identity.profile_id), "rom-profile");
+    field(ui("Machine profile"),
+          profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
+                                                       : QStringLiteral("GII (SH4A)"),
+          "rom-profile");
     field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
     const auto id =
         identity.os_hardware_id.empty() ? identity.boot_hardware_id : identity.os_hardware_id;

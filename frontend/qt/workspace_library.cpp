@@ -463,6 +463,12 @@ class PreviewImage final : public QLabel {
         setAlignment(Qt::AlignCenter);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     }
+    QSize sizeHint() const override {
+        return QSize(360, 220);
+    }
+    QSize minimumSizeHint() const override {
+        return QSize(0, 0);
+    }
     void set_source(const QPixmap& source, bool native_scale = false) {
         native_scale_ = native_scale;
         setAlignment(native_scale ? Qt::AlignLeft | Qt::AlignTop : Qt::AlignCenter);
@@ -551,7 +557,12 @@ struct LayoutPreview {
 LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& window,
                                     const QPixmap& calculator, const QPixmap& keypad,
                                     QSize available) {
-    QMainWindow preview;
+    QWidget preview_host(nullptr, Qt::Tool | Qt::FramelessWindowHint |
+                                      Qt::WindowDoesNotAcceptFocus);
+    preview_host.setAttribute(Qt::WA_DontShowOnScreen);
+    preview_host.setAttribute(Qt::WA_ShowWithoutActivating);
+    QMainWindow preview(&preview_host, Qt::Widget);
+    preview.setWindowFlags(Qt::Widget);
     preview.setAttribute(Qt::WA_DontShowOnScreen);
     preview.setAttribute(Qt::WA_ShowWithoutActivating);
     preview.setDockNestingEnabled(true);
@@ -576,6 +587,7 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
                 tools->addAction(action->icon(), action->text())->setEnabled(action->isEnabled());
         }
     }
+    preview.statusBar()->setMinimumHeight(window.statusBar()->sizeHint().height());
     for (auto* original :
          window.statusBar()->findChildren<QLabel*>(QString{}, Qt::FindDirectChildrenOnly)) {
         if (!original->isHidden())
@@ -622,7 +634,6 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
                 body->set_source(original->widget()->grab(), true);
             dock->setWidget(body);
         }
-        dock->setToolTip(ui(dock_description(name)));
         docks.insert(name, dock);
         return dock;
     };
@@ -708,7 +719,13 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
         if (geometry_probe.restoreGeometry(item.geometry))
             target = geometry_probe.normalGeometry().size();
     }
-    preview.resize(target.expandedTo(QSize(400, 300)).boundedTo(QSize(2560, 1600)));
+    const auto size = target.expandedTo(QSize(400, 300))
+                          .boundedTo(available.expandedTo(QSize(400, 300)))
+                          .boundedTo(QSize(2560, 1600));
+    preview.layout()->setSizeConstraint(QLayout::SetNoConstraint);
+    preview_host.resize(size);
+    preview.resize(size);
+    preview_host.show();
     preview.show();
     preview.layout()->activate();
     if (!sides.empty())
@@ -757,7 +774,8 @@ LayoutPreview render_layout_preview(const LayoutEntry& item, const QMainWindow& 
                 }
             }
         }
-        result.components.append({dock->windowTitle(), position, dock->toolTip(), highlight});
+        result.components.append(
+            {dock->windowTitle(), position, ui(dock_description(dock->objectName())), highlight});
     }
     return result;
 }
@@ -1210,6 +1228,10 @@ void CalculatorWindow::rebuild_layout_menu() {
 void CalculatorWindow::manage_layouts() {
     if (storage_dialog_active_ || import_future_)
         return;
+    const auto sync_fullscreen = qScopeGuard([this] {
+        if (isFullScreen())
+            queue_fullscreen_sync();
+    });
     auto library = layouts();
     const auto presets = builtin_layouts();
     const int preset_count = int(presets.size());
@@ -1225,7 +1247,8 @@ void CalculatorWindow::manage_layouts() {
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Manage layouts…"));
     dialog.setObjectName(QStringLiteral("layout-manager"));
-    dialog.resize(1040, 780);
+    dialog.resize(QSize(1040, 780).boundedTo(
+        (screen()->availableGeometry().size() - QSize(48, 64)).expandedTo(QSize(400, 300))));
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);

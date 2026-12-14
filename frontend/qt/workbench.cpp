@@ -32,6 +32,8 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QInputDialog>
 #include <QIcon>
 #include <QPixmap>
@@ -336,8 +338,6 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     build_actions();
     build_docks();
     debug_workspace_ = std::make_unique<DebugWorkspace>(*this);
-    for (auto* dock : findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
-        hint(dock, dock_description(dock->objectName()));
     update_identity();
     if (!test_mode_ && QFileInfo(source_).isFile())
         remember_path(source_);
@@ -1543,7 +1543,7 @@ void CalculatorWindow::build_docks() {
         storage_dock_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
                                    sd_copy_action_, sd_export_action_, sd_eject_action_);
-    storage_dock_->setWidget(storage_panel_);
+    set_scrollable_debug_page(storage_dock_, storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
     auto* storage_menu = findChild<QMenu*>(QStringLiteral("storage-menu"));
@@ -1620,9 +1620,7 @@ void CalculatorWindow::update_actions() {
     profile_status_->setText(loaded ? (sh3 ? QStringLiteral("SH3") : QStringLiteral("GII (SH4A)"))
                                     : QString{});
     profile_status_->setToolTip(
-        loaded ? ui("Machine profile (candidate, not a verified retail model)") +
-                     QStringLiteral("\n") + QString::fromStdString(std::string(observed.profile.id))
-               : QString{});
+        loaded ? ui("Machine profile (candidate, not a verified retail model)") : QString{});
     rom_status_->setText(loaded ? QFileInfo(source_).fileName() : QString{});
     rom_status_->setToolTip(loaded ? source_ : QString{});
     firmware_status_->setText(
@@ -2361,6 +2359,23 @@ bool CalculatorWindow::event(QEvent* event) {
 
 bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
+    if (type == QEvent::ToolTip) {
+        auto* dock = qobject_cast<QDockWidget*>(watched);
+        if (dock && dock->parentWidget() == this && !dock->isFloating() && dock->widget()) {
+            const auto* help = static_cast<QHelpEvent*>(event);
+            auto title = dock->rect();
+            const auto body = dock->widget()->geometry();
+            if (dock->features().testFlag(QDockWidget::DockWidgetVerticalTitleBar))
+                title.setRight(body.left() - 1);
+            else
+                title.setBottom(body.top() - 1);
+            if (title.contains(help->pos())) {
+                QToolTip::showText(help->globalPos(), ui(dock_description(dock->objectName())),
+                                   dock, title);
+                return true;
+            }
+        }
+    }
     if (storage_panel_ && (type == QEvent::DragEnter || type == QEvent::DragMove ||
                            type == QEvent::Drop || type == QEvent::DragLeave)) {
         auto* widget = qobject_cast<QWidget*>(watched);
@@ -2374,8 +2389,11 @@ bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
             } else {
                 auto* drop = static_cast<QDropEvent*>(event);
                 if (drop->mimeData()->hasUrls()) {
-                    dispatch_file_drop(*drop, widget->mapToGlobal(drop->position().toPoint()),
-                                       type == QEvent::Drop);
+                    const auto global = widget->mapToGlobal(drop->position().toPoint());
+                    if (widget == storage_panel_ || storage_panel_->isAncestorOf(widget))
+                        storage_panel_->handle_file_drop(*drop, global, type == QEvent::Drop);
+                    else
+                        dispatch_file_drop(*drop, global, type == QEvent::Drop);
                     return true;
                 }
             }

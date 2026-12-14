@@ -1618,7 +1618,6 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
     else
         next_view_ = std::max(next_view_, id);
     panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(id));
-    hint(panel, dock_description(panel->objectName()));
     panel->setProperty("extraViewId", id);
     panel->setProperty("extraViewVisual", visual);
     panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
