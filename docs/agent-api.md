@@ -135,3 +135,14 @@ snapshots remain readable but refuse writes. Browse/export never reset or modify
 the current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.
+
+## GIII research runtime
+
+On the GIII development branch, `Calculator(rom, research_giii=True)` opens a
+matching supported GIII retail board in the explicit research runtime. Its
+native transport is `emu98-cli --research-giii ROM --agent-session`. The
+`protocol.describe` result reports `research_giii: true` and excludes
+unqualified SD, Protocol 7 storage and native BASIC semantic debug methods.
+CPU debugging, key input, 128×64 LCD capture, restart and v14 snapshots use
+the same typed SDK interfaces. The original ROM is read-only. Do not combine
+this mode with a legacy model override, NOR override or SD configuration.

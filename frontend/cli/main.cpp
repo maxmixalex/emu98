@@ -219,11 +219,20 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     in >> cmd;
     if (cmd.empty() || cmd[0] == '#')
         return;
+    if (m.profile.id == giii_sh4a_research.id &&
+        (cmd.starts_with("storage-") || cmd.starts_with("sd-") || cmd.starts_with("usb-") ||
+         cmd.starts_with("basic-")))
+        throw Fault("This operation is not qualified for the GIII research runtime");
     if (cmd == "status")
         out << m.status_json() << '\n';
     else if (cmd == "profile") {
         out << "{\"id\":" << json_string(m.profile.id) << ",\"soc\":" << json_string(m.profile.soc)
-            << ",\"model_ips\":" << m.profile.model_ips << "}\n";
+            << ",\"model_ips\":" << m.profile.model_ips;
+        if (m.profile.id == giii_sh4a_research.id)
+            out << ",\"research_only\":true,\"board_code\":"
+                << json_string(session.baseline_identity().observed_board_code)
+                << ",\"port_q_inputs\":" << unsigned(m.profile.port_q_inputs);
+        out << "}\n";
     } else if (cmd == "step-cycle")
         session.step_cycle();
     else if (cmd == "wait" || cmd == "step") {
@@ -1092,9 +1101,13 @@ void agent_session(Session& session) {
                     throw Fault("Agent run budget must be 0..50000000 model cycles");
             }
             std::ostringstream result;
-            if (cmd == "capabilities")
-                result << "{\"transport\":1,\"max_cycles\":50000000}";
-            else {
+            if (cmd == "capabilities") {
+                result << "{\"transport\":1,\"max_cycles\":50000000";
+                if (session.machine().profile.id == giii_sh4a_research.id)
+                    result << ",\"research_giii\":true,\"storage\":false,\"sd\":false,"
+                              "\"basic_debugger\":false";
+                result << '}';
+            } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
                 command(session, line, result);
             }
@@ -1176,11 +1189,26 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc >= 3 && (std::string_view(argv[1]) == "--research-graph35e2" ||
-                          std::string_view(argv[1]) == "--research-fx9750giii")) {
-            const auto board = std::string_view(argv[1]) == "--research-fx9750giii"
-                                   ? Machine::GiiiResearchBoard::fx9750giii
-                                   : Machine::GiiiResearchBoard::graph35e2;
-            Session session(Machine::open_giii_research(load_flash(argv[2]), board));
+                          std::string_view(argv[1]) == "--research-fx9750giii" ||
+                          std::string_view(argv[1]) == "--research-giii")) {
+            using Board = Machine::GiiiResearchBoard;
+            const auto image = load_flash(argv[2]);
+            const std::string_view option = argv[1];
+            auto board = option == "--research-fx9750giii" ? Board::fx9750giii : Board::graph35e2;
+            if (option == "--research-giii") {
+                const auto identity = identify_rom(image);
+                if (identity.observed_board_code == "835A")
+                    board = Board::graph35e2;
+                else if (identity.observed_board_code == "838A")
+                    board = Board::fx9750giii;
+                else
+                    throw Fault("No matching GIII research board for this firmware");
+            }
+            Session session(Machine::open_giii_research(image, board));
+            if (argc == 4 && std::string_view(argv[3]) == "--agent-session") {
+                agent_session(session);
+                return 0;
+            }
             for (int i = 3; i < argc; ++i) {
                 const std::string_view op = argv[i];
                 if (op == "--restart") {
@@ -1202,6 +1230,20 @@ int main(int argc, char** argv) {
                     output(argv[i], session.save_snapshot());
                 } else if (op == "--load-state") {
                     session.load_snapshot(load_state(argv[i]));
+                } else if (op == "--replay") {
+                    std::ifstream file;
+                    std::istream* input = &std::cin;
+                    if (std::string_view(argv[i]) != "-") {
+                        file.open(argv[i]);
+                        if (!file)
+                            throw Fault("replay open failed");
+                        input = &file;
+                    }
+                    std::string line;
+                    while (std::getline(*input, line)) {
+                        command(session, line);
+                        std::cout.flush();
+                    }
                 } else
                     throw Fault("Unknown GIII research option");
             }
@@ -1232,9 +1274,11 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                   "GIII research: --research-graph35e2|--research-fx9750giii ROM "
+                   "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
-                   "--load-state FILE]...\n"
+                   "--load-state FILE|--replay FILE|-]...\n"
+                   "GIII research also supports --agent-session as the sole operation. "
+                   "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"

@@ -99,6 +99,7 @@ class Calculator:
         *,
         executable: str | Path = "emu98-cli",
         model: str = PROFILE,
+        research_giii: bool = False,
         timed_nor: bool = False,
         sd_image: str | Path | None = None,
         sd_empty: bool = False,
@@ -106,6 +107,11 @@ class Calculator:
         sd_file_writable: bool = False,
         timeout: float = 30.0,
     ) -> None:
+        if research_giii and (
+            model != PROFILE or timed_nor or sd_image is not None or sd_empty or sd_file is not None
+        ):
+            raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
+        self._research_giii = research_giii
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
         if sd_file_writable and sd_file is None:
@@ -123,7 +129,11 @@ class Calculator:
             exe = str(executable)
             if Path(exe).is_file():
                 exe = str(Path(exe).resolve())
-            command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
+            command = (
+                [exe, "--research-giii", path_arg(rom), "--agent-session"]
+                if research_giii
+                else [exe, path_arg(rom), "--model", token(model), "--agent-session"]
+            )
             if timed_nor:
                 command.append("--nor-timed")
             if sd_image is not None:
@@ -150,8 +160,11 @@ class Calculator:
                 target=pump, args=(self._process.stdout, self._messages), daemon=True
             )
             self._reader.start()
-            if object_record(self._request("capabilities")).get("transport") != 1:
+            capabilities = object_record(self._request("capabilities"))
+            if capabilities.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
+            if research_giii and capabilities.get("research_giii") is not True:
+                raise AgentError("Native executable does not support GIII research transport")
         except BaseException:
             self.close()
             raise
@@ -260,8 +273,18 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
+        unavailable = ("sd.", "storage.", "debug.basic.")
+        if self._research_giii and method.startswith(unavailable):
+            raise AgentError("This operation is not qualified for the GIII research runtime")
         if method == "protocol.describe":
             fields(set())
+            if self._research_giii:
+                return {
+                    "version": 1,
+                    "max_cycles": MAX_CYCLES,
+                    "research_giii": True,
+                    "methods": [name for name in METHODS if not name.startswith(unavailable)],
+                }
             return {"version": 1, "max_cycles": MAX_CYCLES, "methods": METHODS}
         if method == "machine.info":
             fields(set())

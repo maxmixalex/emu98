@@ -247,6 +247,29 @@ board codes, checksum mismatch, cross-model rejection and reset strap
 preservation, alongside all seven skin packages. This is a headless
 boot/calculation result, not full desktop, application or USB qualification.
 
+## Research CLI and SDK
+
+The opt-in `--research-giii ROM` entry chooses the matching supported retail
+board from its native descriptor. Existing explicit board options remain
+available and still reject mismatches. The normal GII/SH3 ROM admission is
+unchanged. Ordered `--replay FILE` and exclusive `--agent-session` use the
+shared CLI/session implementation, including native key input, CPU and memory
+inspection, breakpoints, LCD capture, restart and v14 snapshots.
+
+    from emu98_agent import Calculator
+    with Calculator("owned-rom.bin", research_giii=True) as calc:
+        print(calc.info())
+        for _ in range(4):
+            calc.run(50_000_000)
+        calc.screenshot("boot.png")
+        calc.save_state("boot.e98state")
+
+The agent capability response explicitly marks GIII research, and the SDK
+advertises only available methods. SD, GII Protocol 7 storage, and native BASIC
+semantic debugging are rejected at the command boundary until independently
+qualified; the guest can still run its own applications. This is the headless
+research runtime, not normal desktop support.
+
 ## Hardware qualification sequence
 
 - Collect lawfully obtained full dumps, read-only metadata, and hardware

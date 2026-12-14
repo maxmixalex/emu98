@@ -283,6 +283,70 @@ def verify_offline_sd(exe: Path, directory: Path) -> None:
     require(refused.returncode != 0, "Offline conversion refuses overwrite")
 
 
+def verify_giii(exe: Path, directory: Path) -> None:
+    # Synthetic descriptor and instruction loop, not stock firmware.
+    rom = directory / "giii fixture.bin"
+    image = bytearray(b"\xff" * 0x3B0000)
+    image[:8] = bytes.fromhex("e0027003affe0009")
+    image[0x300:0x304] = b"838A"
+    image[0x304:0x308] = b"\x00\x55\xff\xff"
+    image[0x337] = 2
+    image[0x338:0x340] = b"CASIOABS"
+    image[0xFFB0:0xFFBE] = b"2019.0318.1507"
+    image[0x10000:0x10008] = b"CASIOWIN"
+    image[0x10020:0x1002A] = b"03.50.0000"
+    image[0xFFFC:0x10000] = (sum(image[:0x300]) + sum(image[0x340:0xFFC0])).to_bytes(
+        4, "big"
+    )
+    image[0x3AFFF8:0x3AFFFC] = sum(image[0x10000:0x3AFFF8]).to_bytes(4, "big")
+    rom.write_bytes(image)
+    snapshot = directory / "giii agent.e98state"
+    with Calculator(rom, executable=exe, research_giii=True) as calc:
+        info = calc.info()
+        require(
+            info["research_only"] is True and info["board_code"] == "838A"
+            and info["model_ips"] == 59_000_000 and info["port_q_inputs"] == 6,
+            "GIII auto-selected matching board",
+        )
+        desc = object_record(calc.call("protocol.describe", {}))
+        methods = desc["methods"]
+        require(
+            desc["research_giii"] is True and isinstance(methods, list)
+            and "snapshot.save" in methods and "storage.list" not in methods
+            and "debug.basic.programs" not in methods and "sd.insert" not in methods,
+            "GIII capability discovery",
+        )
+        calc.run(10)
+        before = calc.status()
+        calc.save_state(snapshot)
+        require(len(calc.capture("raw")) == 1024, "GIII SDK LCD frame")
+        for method in ("storage.list", "sd.eject", "debug.basic.programs"):
+            try:
+                calc.call(method, {})
+            except AgentError as exc:
+                require(not exc.faulted, "Unsupported operation must not fault the guest")
+            else:
+                raise RuntimeError("GIII accepted an unqualified operation")
+        require(calc.status() == before, "GIII unsupported operations leave guest intact")
+    with Calculator(rom, executable=exe, research_giii=True) as calc:
+        calc.load_state(snapshot)
+        require(calc.status() == before, "GIII snapshot restored across SDK processes")
+    native = subprocess.run(
+        [exe, "--research-giii", rom, "--agent-session"],
+        input="capabilities\nstorage-list\nbasic-programs\nsd-eject\nstatus\nquit\n",
+        text=True, capture_output=True, timeout=30, check=True,
+    )
+    replies = [object_record(json.loads(line)) for line in native.stdout.splitlines()]
+    require(
+        len(replies) == 6 and replies[0]["ok"] is True
+        and object_record(replies[0]["result"])["research_giii"] is True
+        and all(reply["ok"] is False and reply["faulted"] is False for reply in replies[1:4])
+        and replies[4]["ok"] is True and replies[5]["ok"] is True,
+        "Native GIII agent guards cannot be bypassed through raw transport",
+    )
+    require(rom.read_bytes() == image, "GIII original input preserved")
+
+
 def main() -> None:
     exe = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
@@ -294,6 +358,7 @@ def main() -> None:
         verify(exe, rom)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)
+        verify_giii(exe, rom.parent)
         require(rom.read_bytes() == image, "Original input preserved")
     print("Agent SDK and JSON Lines requests passed")
 
