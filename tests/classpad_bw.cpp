@@ -68,7 +68,7 @@ void probe_test() {
     // MOV.L at 2 uses aligned (PC+4) + 4 = 8.
     constexpr std::array<u8, 12> code{0xe0, 0x7f, 0xd1, 0x01, 0x21, 0x00,
                                       0x00, 0x1b, 0xa8, 0x00, 0x00, 0x00};
-    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, 0xa8002000};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, 0xa8002000, false, {}};
     std::set<std::string_view> ids;
     for (const auto& info : models()) {
         ids.insert(info.id);
@@ -86,9 +86,9 @@ void probe_test() {
     }
     require(ids.size() == 4, "four distinct ClassPad identities");
     rejects([&]{ (void)model_info("classpad-400"); }, "unrelated model admitted");
-    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}}); },
+    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}, false, {}}); },
             "overlapping regions");
-    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000001, 0x08000000, 8192, {}}); },
+    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000001, 0x08000000, 8192, {}, false, {}}); },
             "unaligned entry");
     // MOV.L literal,R1; MOV.L @R1,R0; literal at 4 = 0xffe00000.
     constexpr std::array<u8, 8> unknown{0xd1, 0x00, 0x60, 0x12, 0xff, 0xe0, 0x00, 0x00};
@@ -107,7 +107,7 @@ void probe_test() {
 void reset_hardware_test() {
     constexpr std::array<u8, 12> code{0xe0, 0x42, 0xd1, 0x01, 0x21, 0x02,
                                       0x00, 0x1b, 0xfe, 0xc1, 0x00, 0x00};
-    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
     Probe probe(Model::cp330_plus, code, map);
     require(probe.run(10).stop == Stop::sleep, "BSC configuration write from guest");
     require(probe.read(0xfec10000, 4) == 0x42, "BSC readback");
@@ -116,8 +116,16 @@ void reset_hardware_test() {
     probe.write(0xfd800ffc, 4, 0x11223344);
     require(probe.read(0xfd800ffd, 1) == 0x22 && probe.read(0xfd800ffe, 2) == 0x3344,
             "RS RAM big-endian access");
+    // Drive strength is latched as a 16-bit PFC register, not GPIO data.
+    probe.write(0xa4050186, 2, 0xabcd5555);
+    probe.write(0xa4050190, 1, 0x123456a5);
+    require(probe.read(0xa4050186, 2) == 0x5555 &&
+            probe.read(0xa4050190, 1) == 0xa5, "PFC configuration widths");
+    rejects([&]{ probe.write(0xa4050186, 4, 0); }, "unaligned/wrong PFC width");
+    rejects([&]{ probe.write(0xa40501f3, 1, 0); }, "unknown touch register not guessed");
     Probe second(Model::cp330_plus, code, map);
     require(second.read(0xfd800ffc, 4) == 0, "RS RAM isolated per instance");
+    rejects([&]{ (void)second.read(0xa4050186, 2); }, "PFC reset not invented");
     rejects([&]{ (void)second.read(0xfec10000, 4); }, "unknown register reset read");
     rejects([&]{ second.write(0xfec10054, 4, 0); }, "unknown BSC register write");
     rejects([&]{ second.write(0xfec10000, 2, 0); }, "wrong BSC access width");
@@ -131,7 +139,7 @@ void reset_mmu_test() {
     // Guest LDTLB, MOV.L literal,R1, MOV.L @R1,R0, SLEEP.
     constexpr std::array<u8, 12> code{0x00, 0x38, 0xd1, 0x01, 0x60, 0x12,
                                       0x00, 0x1b, 0x01, 0x00, 0x00, 0x00};
-    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
     const auto configure = [](Probe& probe) {
         probe.write(0xff000000, 4, 0x01000000);
         probe.write(0xff000004, 4, 0x08000174);
@@ -164,6 +172,27 @@ void reset_mmu_test() {
             "unhandled guest MMU fault stops with virtual address");
 }
 
+void ram_entry_test() {
+    // Execute original bytes from writable RAM, with a PC-relative literal
+    // and a P2-aliased RAM store, then stop in SLEEP.
+    constexpr std::array<u8, 12> code{0xe0, 0x7f, 0xd1, 0x01, 0x21, 0x00,
+                                      0x00, 0x1b, 0xac, 0x00, 0x10, 0x00};
+    constexpr Map map{0, 0x8c000000, 0x0c000000, 8192, 0x8c002000, false, 0x8c000000};
+    for (const auto model : {Model::cp300, Model::cp300_plus, Model::cp330}) {
+        Probe probe(model, code, map);
+        require(probe.run(10).stop == Stop::sleep && probe.cpu().cycles == 4,
+                "native RAM-entry execution");
+        require(probe.read(0x8c001000, 1) == 0x7f, "RAM image writes share physical alias");
+        rejects([&]{ (void)probe.read(0, 2); }, "no fake flash at zero");
+        rejects([&]{ probe.initialize_ram(0x8c000000, code); }, "no reload after execution");
+    }
+    auto bad = map;
+    bad.entry += 0x1000;
+    rejects([&]{ Probe probe(Model::cp300, code, bad); }, "entry outside loaded image");
+    bad = map;
+    bad.ram_load = 0x8c001ff8;
+    rejects([&]{ Probe probe(Model::cp300, code, bad); }, "image exceeds RAM");
+}
 } // namespace
 int main() {
     try {
@@ -172,6 +201,7 @@ int main() {
         probe_test();
         reset_hardware_test();
         reset_mmu_test();
+        ram_entry_test();
         std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {

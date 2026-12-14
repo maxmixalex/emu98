@@ -61,6 +61,8 @@ void usage() {
     std::cout << "ClassPad BW research probe (not a supported calculator session)\n"
                  "  emu98-cp-bw-probe models\n"
                  "  emu98-cp-bw-probe run MODEL ROM ROM_BASE ENTRY RAM_BASE RAM_SIZE STEPS\n"
+                 "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
+                 "      [--offset BYTES] [--length BYTES] (run-ram only)\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset]\n"
                  "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
@@ -78,18 +80,24 @@ int main(int argc, char** argv) {
                           << " (unverified SoC candidate)\t160x240\tpen\n";
             return 0;
         }
-        if (argc < 9 || std::string_view(argv[1]) != "run") {
+        const bool ram_entry = std::string_view(argv[1]) == "run-ram";
+        if (argc < 9 || (!ram_entry && std::string_view(argv[1]) != "run")) {
             usage();
             return 2;
         }
         const auto& info = model_info(argv[2]);
-        Map map{number(argv[4]), number(argv[5]), number(argv[6]), number(argv[7]), {}};
+        Map map{ram_entry ? 0u : number(argv[4]), number(argv[5]), number(argv[6]),
+                number(argv[7]), {}, false, {}};
+        if (ram_entry)
+            map.ram_load = number(argv[4]);
         const auto steps = number(argv[8]);
         if (steps > 100'000'000)
             throw Fault("step budget exceeds 100 million");
         std::optional<u32> lcd;
         std::filesystem::path pbm;
         unsigned stride = lcd_stride;
+        u32 offset = 0;
+        std::optional<u32> length;
         bool lsb = false, invert = false;
         for (int i = 9; i < argc; ++i) {
             const std::string_view option(argv[i]);
@@ -99,7 +107,8 @@ int main(int argc, char** argv) {
                 lsb = true;
             else if (option == "--invert")
                 invert = true;
-            else if (option == "--sp" || option == "--lcd" || option == "--pbm" || option == "--stride") {
+            else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
+                     option == "--stride" || (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
                     throw Fault("missing option value");
                 if (option == "--sp")
@@ -108,6 +117,10 @@ int main(int argc, char** argv) {
                     lcd = number(argv[i]);
                 else if (option == "--pbm")
                     pbm = argv[i];
+                else if (option == "--offset")
+                    offset = number(argv[i]);
+                else if (option == "--length")
+                    length = number(argv[i]);
                 else
                     stride = number(argv[i]);
             } else
@@ -116,9 +129,12 @@ int main(int argc, char** argv) {
         if (lcd.has_value() != !pbm.empty())
             throw Fault("--lcd and --pbm must be supplied together");
         const auto rom = load(argv[3]);
-        Probe probe(info.model, rom, map);
+        if (offset > rom.size() || (length && *length > rom.size() - offset))
+            throw Fault("initial RAM image slice is outside the input file");
+        const auto image = std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
+        Probe probe(info.model, image, map);
         const auto result = probe.run(steps);
-        std::cout << "model=" << info.id << " stop=" << stop_name(result.stop)
+        std::cout << "model=" << info.id << " mode=" << (ram_entry ? "ram-entry" : "rom-entry") << " stop=" << stop_name(result.stop)
                   << " executed=" << result.executed << " instruction_pc=0x" << std::hex
                   << result.instruction_pc << " pc=0x" << probe.cpu().pc;
         if (result.bus)

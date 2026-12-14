@@ -68,6 +68,8 @@ struct Map {
     std::optional<u32> stack;
     // Explicit research mode for the observed SH7305 reset path.
     bool sh7305_reset = false;
+    // Optional initial RAM image: no ROM mapping or cold-boot assumptions.
+    std::optional<u32> ram_load;
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -117,7 +119,7 @@ class Probe {
     std::array<u8, 0x4000> rs_ram_{};
     std::map<u32, u32> boot_registers_;
     Sh4Mmu mmu_{};
-    u32 register_value(u32 address) const;
+    u32 register_value(u32 address, unsigned width = 4) const;
     u32 translate(u32 address, bool write);
     bool boot_register(u32 address, unsigned width) const noexcept;
     std::span<u8> mapped_ram(u32 address, unsigned width);

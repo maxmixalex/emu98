@@ -25,11 +25,18 @@ void validate_map(std::size_t rom_size, const Map& m) {
     if (!rom_size || rom_size > max_image || !m.ram_size || m.ram_size > max_image ||
         u64(m.rom_base) + rom_size > external_end || u64(m.ram_base) + m.ram_size > external_end)
         throw Fault("invalid external ROM/RAM mapping");
-    if (u64(m.rom_base) < u64(m.ram_base) + m.ram_size &&
-        u64(m.ram_base) < u64(m.rom_base) + rom_size)
-        throw Fault("ROM and RAM mappings overlap");
-    if ((m.entry & 1) || !covers(m.rom_base, rom_size, physical(m.entry), 2))
-        throw Fault("entry is not an aligned ROM address");
+    if (m.ram_load) {
+        if (!covers(m.ram_base, m.ram_size, physical(*m.ram_load), rom_size))
+            throw Fault("initial image is outside mapped RAM");
+        if ((m.entry & 1) || !covers(physical(*m.ram_load), rom_size, physical(m.entry), 2))
+            throw Fault("entry is not an aligned address in the loaded RAM image");
+    } else {
+        if (u64(m.rom_base) < u64(m.ram_base) + m.ram_size &&
+            u64(m.ram_base) < u64(m.rom_base) + rom_size)
+            throw Fault("ROM and RAM mappings overlap");
+        if ((m.entry & 1) || !covers(m.rom_base, rom_size, physical(m.entry), 2))
+            throw Fault("entry is not an aligned ROM address");
+    }
     if (m.stack && ((*m.stack & 3) || !covers(m.ram_base, m.ram_size, physical(*m.stack), 0)))
         throw Fault("stack is outside mapped RAM or unaligned");
 }
@@ -145,8 +152,11 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     if (map_.sh7305_reset && model_ != Model::cp330_plus)
         throw Fault("SH7305 reset hardware is only available for ClassPad 330 Plus");
     validate_map(rom.size(), map_);
-    rom_.assign(rom.begin(), rom.end());
     ram_.resize(map_.ram_size);
+    if (map_.ram_load)
+        initialize_ram(*map_.ram_load, rom);
+    else
+        rom_.assign(rom.begin(), rom.end());
     cpu_.pc = map_.entry;
     if (map_.stack)
         cpu_.r[15] = *map_.stack;
@@ -179,7 +189,32 @@ Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) 
 // register addresses and widths. Bus wait cycles and module clocks are not
 // simulated; reads of unknown reset values still stop rather than inventing 0.
 bool Probe::boot_register(u32 address, unsigned width) const noexcept {
-    if (!map_.sh7305_reset || width != 4)
+    if (!map_.sh7305_reset)
+        return false;
+    // SH7305 PFC configuration registers (not data registers or pin wiring).
+    // Names and access widths: SimonLothar's SH7305 register inventory,
+    // corroborated by the gint PFC layout. In particular 0xa4050186 is DRVCRA.
+    if (width == 2) {
+        if ((address >= 0xa4050100 && address <= 0xa405011e) ||
+            (address >= 0xa405014c && address <= 0xa405015e) ||
+            (address >= 0xa4050180 && address <= 0xa405018a))
+            return true;
+        switch (address) {
+        case 0xa4050140: // PTCR
+        case 0xa4050142: // PUCR
+        case 0xa4050144: // PVCR
+        case 0xa40501c8: // PSELG
+        case 0xa40501d6: // PSELH
+            return true;
+        default:
+            return false;
+        }
+    }
+    if (width == 1)
+        return (address >= 0xa4050190 && address <= 0xa405019f) ||
+               (address >= 0xa40501c0 && address <= 0xa40501c3) ||
+               address == 0xa40501c5 || address == 0xa40501c6;
+    if (width != 4)
         return false;
     // CMNCR, CS0..6B BCR/WCR, SDCR and SDRAM refresh control.
     if (address >= 0xfec10000 && address <= 0xfec10050 && !(address & 3))
@@ -215,10 +250,10 @@ std::span<const u8> Probe::mapped_ram(u32 address, unsigned width) const {
         return std::span<const u8>(rs_ram_).subspan(address - 0xfd800000, width);
     return {};
 }
-u32 Probe::register_value(u32 address) const {
+u32 Probe::register_value(u32 address, unsigned width) const {
     const auto it = boot_registers_.find(address);
     if (it == boot_registers_.end())
-        stop_access(Access::read, address, 4, "unverified register reset value");
+        stop_access(Access::read, address, width, "unverified register reset value");
     return it->second;
 }
 u32 Probe::translate(u32 address, bool write) {
@@ -237,7 +272,7 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
     else if (const auto ram = mapped_ram(address, width); !ram.empty())
         bytes = ram;
     else if (access == Access::read && boot_register(address, width)) {
-        return register_value(address);
+        return register_value(address, width);
     } else
         stop_access(access, address, width, "unmapped address");
     u32 value = 0;
@@ -259,6 +294,10 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 value &= ~0x808u;
             if (address == 0xff000010)
                 value = mmu_.write_control(value);
+            if (width == 1)
+                value &= 0xffu;
+            else if (width == 2)
+                value &= 0xffffu;
             boot_registers_[address] = value;
             return;
         }
