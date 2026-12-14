@@ -1,4 +1,4 @@
-# GIII development (dev/giii)
+# GIII development (giii)
 
 This branch separates third-generation products from the 02.xx release line.
 It adds a research intake profile and physical appearance catalog, plus an
@@ -460,3 +460,43 @@ repository.
 - Infineon [S29GL064S rev. K, section 8.9](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s29gl064s-64-mbit8-mbyte3-datasheet-en.pdf) (write-buffer command and polling semantics).
 
 - TI-Planet [Graph 35+E II / fx-9750GIII retail hardware comparison](https://tiplanet.org/forum/newspage.php?archive=07_2021&f=51) (same-model hardware observations).
+
+## Host-mounted MSC staging disk (experimental)
+
+On Windows, from an administrator terminal, a booted GIII session can
+attach its captured logical USB disk through the operating system's native
+fixed-VHD provider:
+
+    emu98-cli --research-giii owned-rom.bin --load-state menu.e98state --msc-mount calculator.vhd --save-state edited.e98state
+
+The destination must be a new .vhd file. The guest session is suspended while
+the host edits the staging disk. Close every file and Explorer window on
+the drive, then type `commit` in the terminal to apply changes. Emu98 locks
+and flushes the staging volume, dismounts it, detaches the VHD, and reopens
+the file exclusively. It reconstructs ordinary FAT file and directory
+changes on the original captured logical disk, writes changed sectors via
+the guest's native USB device, ejects, and checks the file tree on an
+independent cold restart. No live guest flash is shared with the host.
+Existing files may be replaced if explicitly modified during the mount.
+Partition/geometry changes, protected @MainMem content changes, malformed
+FAT allocation, and more than 64 file edits are refused. Newly generated
+host-only System Volume Information and $RECYCLE.BIN directories are ignored;
+host timestamps, attributes and disk identifiers are not synchronized.
+The VHD is retained on success or failure; a non-commit answer discards the
+guest changes. This is a staged, exclusive mount, not a concurrent USB
+passthrough device.
+
+The portable `--msc-mount-manual` variant creates the same VHD but leaves
+mounting and safe detachment to the host operator. Detach it before typing
+commit. On POSIX, the image lock is advisory and does not replace safe
+unmounting of an OS loop device. The Windows attachment/drive-letter path
+requires actual Windows acceptance; Qt integration is still pending.
+
+The portable msc-mount test covers container integrity, metadata isolation,
+file replacements, recursive directory changes and protected-file refusal.
+The independent host FAT12 writer in tests/native_giii_mount.py can exercise
+the complete transaction with an owned stock 3.50 firmware:
+
+    python tests/native_giii_mount.py path/to/emu98-cli path/to/owned-350-rom.bin
+
+Both Graph 35+E II and fx-9750GIII pass this native cold-readback test.

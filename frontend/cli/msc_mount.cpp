@@ -1,0 +1,179 @@
+#include "msc_mount.hpp"
+#include "emu98/msc_mount.hpp"
+#include <iostream>
+#include <string>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <virtdisk.h>
+#include <winioctl.h>
+#endif
+
+namespace emu98 {
+namespace {
+#ifdef _WIN32
+class Handle {
+  public:
+    explicit Handle(HANDLE handle = INVALID_HANDLE_VALUE) : handle_(handle) {}
+    ~Handle() {
+        if (valid())
+            CloseHandle(handle_);
+    }
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    bool valid() const {
+        return handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr;
+    }
+    HANDLE get() const {
+        return handle_;
+    }
+    HANDLE* out() {
+        return &handle_;
+    }
+
+  private:
+    HANDLE handle_;
+};
+void require_win(DWORD error, const char* operation) {
+    if (error != ERROR_SUCCESS)
+        throw Fault(std::string(operation) + " failed (Windows error " + std::to_string(error) +
+                    "); run with administrator permissions and close open disk files");
+}
+bool device_number(HANDLE handle, DWORD& number) {
+    STORAGE_DEVICE_NUMBER device{};
+    DWORD bytes = 0;
+    if (!DeviceIoControl(handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &device,
+                         DWORD(sizeof(device)), &bytes, nullptr) ||
+        device.DeviceType != FILE_DEVICE_DISK)
+        return false;
+    number = device.DeviceNumber;
+    return true;
+}
+class NativeMount {
+  public:
+    explicit NativeMount(const std::filesystem::path& path) {
+        VIRTUAL_STORAGE_TYPE type{VIRTUAL_STORAGE_TYPE_DEVICE_VHD,
+                                  VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT};
+        OPEN_VIRTUAL_DISK_PARAMETERS open{};
+        open.Version = OPEN_VIRTUAL_DISK_VERSION_1;
+        open.Version1.RWDepth = 1;
+        const auto access =
+            VIRTUAL_DISK_ACCESS_MASK(VIRTUAL_DISK_ACCESS_ATTACH_RW | VIRTUAL_DISK_ACCESS_DETACH |
+                                     VIRTUAL_DISK_ACCESS_GET_INFO);
+        require_win(OpenVirtualDisk(&type, path.c_str(), access, OPEN_VIRTUAL_DISK_FLAG_NONE, &open,
+                                    disk_.out()),
+                    "OpenVirtualDisk");
+        ATTACH_VIRTUAL_DISK_PARAMETERS attach{};
+        attach.Version = ATTACH_VIRTUAL_DISK_VERSION_1;
+        // No permanent lifetime: closing our last handle also detaches on
+        // cancellation or an exception. The staging file itself is retained.
+        require_win(AttachVirtualDisk(disk_.get(), nullptr, ATTACH_VIRTUAL_DISK_FLAG_NONE, 0,
+                                      &attach, nullptr),
+                    "AttachVirtualDisk");
+    }
+
+    void detach() {
+        // Lock and flush only the drive letter whose device number matches
+        // the VHD we just attached. Never dismount an unrelated host disk.
+        wchar_t physical[1024]{};
+        ULONG bytes = ULONG(sizeof(physical));
+        require_win(GetVirtualDiskPhysicalPath(disk_.get(), &bytes, physical),
+                    "GetVirtualDiskPhysicalPath");
+        DWORD wanted = 0;
+        {
+            Handle device(CreateFileW(physical, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                      OPEN_EXISTING, 0, nullptr));
+            if (!device.valid() || !device_number(device.get(), wanted))
+                throw Fault("Cannot identify the attached MSC staging disk");
+        }
+        std::wstring volume;
+        const auto drives = GetLogicalDrives();
+        for (unsigned i = 0; i < 26; ++i) {
+            if (!(drives & (1u << i)))
+                continue;
+            auto name = std::wstring(L"\\\\.\\X:");
+            name[4] = wchar_t(L'A' + i);
+            Handle candidate(CreateFileW(name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                         nullptr, OPEN_EXISTING, 0, nullptr));
+            DWORD number = 0;
+            if (candidate.valid() && device_number(candidate.get(), number) && number == wanted) {
+                if (!volume.empty())
+                    throw Fault("MSC staging disk has multiple mounted volumes");
+                volume = std::move(name);
+            }
+        }
+        if (volume.empty())
+            throw Fault("MSC staging volume has no drive letter; detach it manually");
+        {
+            Handle mounted(CreateFileW(volume.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                       0, nullptr));
+            DWORD number = 0;
+            if (!mounted.valid() || !device_number(mounted.get(), number) || number != wanted)
+                throw Fault("MSC staging volume changed before dismount");
+            DWORD returned = 0;
+            if (!DeviceIoControl(mounted.get(), FSCTL_LOCK_VOLUME, nullptr, 0, nullptr, 0,
+                                 &returned, nullptr))
+                require_win(GetLastError(), "Lock staging volume");
+            if (!FlushFileBuffers(mounted.get()))
+                require_win(GetLastError(), "Flush staging volume");
+            if (!DeviceIoControl(mounted.get(), FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0,
+                                 &returned, nullptr))
+                require_win(GetLastError(), "Dismount staging volume");
+        }
+        require_win(DetachVirtualDisk(disk_.get(), DETACH_VIRTUAL_DISK_FLAG_NONE, 0),
+                    "DetachVirtualDisk");
+    }
+
+  private:
+    Handle disk_;
+};
+#endif
+} // namespace
+
+void mount_msc_storage(Session& session, const std::filesystem::path& path, bool manual) {
+#ifndef _WIN32
+    if (!manual)
+        throw Fault("Automatic system mounting is currently available on Windows only; "
+                    "use --msc-mount-manual for offline staging");
+#endif
+    const auto absolute = std::filesystem::absolute(path);
+    (void)session.edit_giii_usb_volume([&](std::span<const u8> disk) {
+        write_msc_mount_image(absolute, disk);
+        std::cerr << "Created staging VHD: " << absolute << "\n";
+        bool commit = false;
+        const auto confirm = [&] {
+            std::cerr << "Close all files and Explorer windows on the staging drive.\n"
+                         "Type commit to apply the changes, or anything else to discard: "
+                      << std::flush;
+            std::string answer;
+            commit = bool(std::getline(std::cin, answer)) && answer == "commit";
+        };
+#ifdef _WIN32
+        if (!manual) {
+            {
+                NativeMount mount(absolute);
+                std::cerr << "Windows attached the disk. Edit it in File Explorer.\n"
+                             "Do not format or edit @MainMem.\n";
+                confirm();
+                mount.detach();
+            } // Release the VHD handle before exclusive readback.
+        } else
+#endif
+        {
+            std::cerr << "Mount the VHD using the host OS, edit ordinary files, then safely "
+                         "unmount it before continuing. Do not edit @MainMem.\n";
+            confirm();
+        }
+        if (!commit) {
+            std::cerr << "Discarded changes; staging VHD retained.\n";
+            return std::vector<u8>(disk.begin(), disk.end());
+        }
+        std::cerr << "Verifying detached staging disk and native storage transaction...\n";
+        return read_msc_mount_image(absolute, disk.size());
+    });
+    std::cerr << "MSC mount session finished; staging VHD retained.\n";
+}
+} // namespace emu98

@@ -1,0 +1,157 @@
+#include "emu98/msc_mount.hpp"
+#include "emu98/sd_catalog.hpp"
+#include "emu98/sd_file.hpp"
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iostream>
+#include <random>
+
+using namespace emu98;
+namespace {
+void check(bool condition, const char* message) {
+    if (!condition)
+        throw Fault(message);
+}
+template <class F> void rejects(F f) {
+    try {
+        f();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault("Expected refusal");
+}
+struct TempDir {
+    std::filesystem::path path;
+    TempDir() {
+        const auto root = std::filesystem::temp_directory_path();
+        std::random_device random;
+        for (int i = 0; i < 10; ++i) {
+            path = root / ("emu98-msc-mount-" + std::to_string(random()));
+            if (std::filesystem::create_directory(path))
+                return;
+        }
+        throw Fault("Could not create MSC mount test directory");
+    }
+    ~TempDir() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+void put(std::span<u8> data, std::size_t offset, u32 value, unsigned count) {
+    for (unsigned i = 0; i < count; ++i)
+        data[offset + i] = u8(value >> (8 * i));
+}
+std::vector<u8> fixture() {
+    // Synthetic GIII-size partitioned FAT12 disk; no ROM or proprietary data.
+    std::vector<u8> disk(6177 * 512);
+    disk[510] = 0x55;
+    disk[511] = 0xaa;
+    disk[450] = 1;
+    put(disk, 454, 29, 4);
+    put(disk, 458, 6148, 4);
+    auto boot = std::span(disk).subspan(29 * 512, 512);
+    boot[0] = 0xeb;
+    boot[1] = 0x3c;
+    boot[2] = 0x90;
+    put(boot, 11, 512, 2);
+    boot[13] = 8;
+    put(boot, 14, 5, 2);
+    boot[16] = 2;
+    put(boot, 17, 512, 2);
+    put(boot, 19, 6148, 2);
+    boot[21] = 0xf8;
+    put(boot, 22, 3, 2);
+    put(boot, 28, 29, 4);
+    boot[510] = 0x55;
+    boot[511] = 0xaa;
+    for (const auto lba : {34u, 37u}) {
+        disk[lba * 512] = 0xf8;
+        disk[lba * 512 + 1] = 0xff;
+        disk[lba * 512 + 2] = 0xff;
+    }
+    const std::array<SdEditRequest, 5> initial{{
+        {SdEdit::create_directory, {u"@MainMem"}, {}, {}, {}},
+        {SdEdit::import_file, {u"@MainMem", u"A.g1m"}, {}, {1, 2, 3}, {}},
+        {SdEdit::create_directory, {u"Old"}, {}, {}, {}},
+        {SdEdit::import_file, {u"Old", u"Child.txt"}, {}, {4, 5}, {}},
+        {SdEdit::import_file, {u"Replace.txt"}, {}, {6, 7}, {}},
+    }};
+    return edit_fat_image(disk, initial);
+}
+std::vector<u8> get(std::span<const u8> disk, const std::vector<std::u16string>& path) {
+    return read_fat_image_file(disk, path);
+}
+void reconcile(const std::vector<u8>& original, const std::filesystem::path& vhd) {
+    check(merge_msc_mount_image(original, original) == original, "Unchanged mount must be a no-op");
+    const std::array<SdEditRequest, 8> host_edits{{
+        {SdEdit::remove, {u"Old", u"Child.txt"}, {}, {}, 2},
+        {SdEdit::remove, {u"Old"}, {}, {}, {}, true},
+        {SdEdit::remove, {u"Replace.txt"}, {}, {}, 2},
+        {SdEdit::import_file, {u"Replace.txt"}, {}, {8, 9, 10}, {}},
+        {SdEdit::create_directory, {u"New Folder"}, {}, {}, {}},
+        {SdEdit::import_file, {u"New Folder", u"long name.py"}, {}, {11, 12}, {}},
+        {SdEdit::create_directory, {u"System Volume Information"}, {}, {}, {}},
+        {SdEdit::import_file, {u"System Volume Information", u"IndexerVolumeGuid"}, {}, {13}, {}},
+    }};
+    auto edited = edit_fat_image(original, host_edits);
+    edited[440] = 0xa5;           // Host MBR signature must never reach the guest.
+    edited[29 * 512 + 39] = 0x5a; // Volume ID is host-only metadata as well.
+    write_msc_mount_image(vhd, original);
+    check(std::filesystem::file_size(vhd) == original.size() + 512, "Fixed VHD size");
+    check(read_msc_mount_image(vhd, original.size()) == original, "Exact VHD round trip");
+    rejects([&] { write_msc_mount_image(vhd, original); });
+    rejects([&] { (void)FileSdImage::open(vhd, false); });
+    {
+        std::fstream host(vhd, std::ios::binary | std::ios::in | std::ios::out);
+        host.write(reinterpret_cast<const char*>(edited.data()), std::streamsize(edited.size()));
+        host.flush();
+        check(bool(host), "Host staging disk edit");
+    }
+    const auto result = merge_msc_mount_image(original, read_msc_mount_image(vhd, original.size()));
+    check(result[440] == original[440] && result[29 * 512 + 39] == original[29 * 512 + 39],
+          "Guest geometry and volume metadata remain original");
+    check(get(result, {u"@MainMem", u"A.g1m"}) == std::vector<u8>({1, 2, 3}),
+          "Main Memory preserved");
+    check(get(result, {u"Replace.txt"}) == std::vector<u8>({8, 9, 10}), "File replacement");
+    check(get(result, {u"New Folder", u"long name.py"}) == std::vector<u8>({11, 12}),
+          "New nested file");
+    const auto entries = inspect_fat_image(result).entries;
+    check(entries.size() == 3 && std::ranges::none_of(entries,
+                                                      [](const auto& entry) {
+                                                          return entry.name == u"Old" ||
+                                                                 entry.name ==
+                                                                     u"System Volume Information";
+                                                      }),
+          "Removed directory and filtered host-generated metadata");
+    auto invalid = edited;
+    invalid[454] ^= 1;
+    rejects([&] { (void)merge_msc_mount_image(original, invalid); });
+    invalid = edited;
+    invalid[29 * 512 + 13] = 4;
+    rejects([&] { (void)merge_msc_mount_image(original, invalid); });
+    const SdEditRequest forbidden{SdEdit::remove, {u"@MainMem", u"A.g1m"}, {}, {}, 3};
+    invalid = edit_fat_image(original, std::span(&forbidden, 1));
+    rejects([&] { (void)merge_msc_mount_image(original, invalid); });
+    rejects([&] { (void)merge_msc_mount_image(original, edited, [] { return true; }); });
+    rejects([&] { (void)read_msc_mount_image(vhd, original.size() + 512); });
+    // A damaged container is not a logical disk.
+    {
+        std::fstream host(vhd, std::ios::binary | std::ios::in | std::ios::out);
+        host.seekp(std::streamoff(original.size()));
+        host.put('x');
+    }
+    rejects([&] { (void)read_msc_mount_image(vhd, original.size()); });
+}
+} // namespace
+int main() {
+    try {
+        TempDir temp;
+        reconcile(fixture(), temp.path / "staging.vhd");
+        std::cout << "MSC mount fixed VHD, file reconciliation and atomic refusal tests passed\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

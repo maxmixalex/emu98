@@ -1,5 +1,6 @@
 #include "emu98/machine.hpp"
 #include "emu98/sd_file.hpp"
+#include "emu98/msc_mount.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -331,6 +332,40 @@ void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hol
     });
 }
 } // namespace
+
+namespace {
+void check_msc_vhd(const std::filesystem::path& path, std::size_t bytes) {
+    // The current monochrome MSC profile exposes roughly 3 MiB. Do not
+    // admit these small, non-SD geometries through FileSdImage::open().
+    if (requested_format(path) != SdImageFormat::FixedVhd || bytes < 3 * chunk_size ||
+        bytes > 8 * chunk_size || bytes % 512)
+        throw Fault("MSC mount requires a fixed VHD of 3..8 MiB");
+}
+} // namespace
+void write_msc_mount_image(const std::filesystem::path& path, std::span<const u8> disk) {
+    check_msc_vhd(path, disk.size());
+    create_image(path, disk.size(), [&](std::FILE* file, bool) { write_exact(file, 0, disk); });
+}
+std::vector<u8> read_msc_mount_image(const std::filesystem::path& path, std::size_t bytes) {
+    check_msc_vhd(path, bytes);
+    auto file = open_locked(path, false);
+    const auto stamp = file_stamp(file.get());
+    if (stamp.size != bytes + 512)
+        throw Fault("MSC staging disk size changed");
+    Footer footer{};
+    read_exact(file.get(), bytes, footer);
+    if (!std::equal(footer.begin(), footer.begin() + 8, "conectix") ||
+        get_be(footer, 12, 4) != 0x00010000 ||
+        get_be(footer, 16, 8) != std::numeric_limits<u64>::max() ||
+        get_be(footer, 40, 8) != bytes || get_be(footer, 48, 8) != bytes ||
+        get_be(footer, 60, 4) != 2 || get_be(footer, 64, 4) != checksum(footer) || footer[84])
+        throw Fault("Invalid fixed VHD staging disk; detach it without resizing or converting");
+    std::vector<u8> disk(bytes);
+    read_exact(file.get(), 0, disk);
+    if (file_stamp(file.get()) != stamp)
+        throw Fault("MSC staging disk changed during readback");
+    return disk;
+}
 
 struct FileSdImage::Impl {
     File file;

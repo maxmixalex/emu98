@@ -1,6 +1,7 @@
 #include "usb_msc.hpp"
 #include "emu98/session.hpp"
 #include "emu98/storage_path.hpp"
+#include "emu98/msc_mount.hpp"
 #include <algorithm>
 #include <map>
 
@@ -336,11 +337,56 @@ Files storage_contents(std::span<const u8> disk) {
     collect_files(result, disk, inspect_fat_image(disk).entries);
     return result;
 }
-bool mainmem_name(std::u16string name) {
+std::u16string ascii_lower(std::u16string name) {
     for (auto& c : name)
         if (c >= u'A' && c <= u'Z')
             c = char16_t(c + (u'a' - u'A'));
-    return name == u"@mainmem";
+    return name;
+}
+bool mainmem_name(const std::u16string& name) {
+    return ascii_lower(name) == u"@mainmem";
+}
+bool host_metadata_name(const std::u16string& name) {
+    const auto lower = ascii_lower(name);
+    return lower == u"system volume information" || lower == u"$recycle.bin";
+}
+// The host may write an MBR disk signature, timestamps and FAT bookkeeping.
+// Do not permit repartitioning or a changed BPB geometry, even if the new
+// disk happens to have readable files and an equal total capacity.
+void check_mount_geometry(std::span<const u8> before, std::span<const u8> after) {
+    if (before.size() < 512 || before.size() != after.size() || before.size() % 512)
+        throw Fault("MSC staging disk geometry changed");
+    const auto le16 = [](std::span<const u8> b, std::size_t pos) {
+        return u32(b[pos]) | u32(b[pos + 1]) << 8;
+    };
+    const auto bpb = [&](std::span<const u8> b) {
+        return (b[0] == 0xeb || b[0] == 0xe9) && le16(b, 11) == 512;
+    };
+    const auto first = before.first(512);
+    std::size_t boot = 0;
+    if (!bpb(first)) {
+        if (!std::ranges::equal(first.subspan(446, 64), after.subspan(446, 64)))
+            throw Fault("MSC staging partition table changed");
+        bool found = false;
+        for (std::size_t pos = 446; pos < 510; pos += 16) {
+            const auto type = first[pos + 4];
+            if (type != 1 && type != 4 && type != 6 && type != 0x0b && type != 0x0c && type != 0x0e)
+                continue;
+            const auto lba = little32(first.subspan(pos + 8, 4));
+            if (!lba || lba >= before.size() / 512)
+                throw Fault("Invalid MSC staging partition");
+            boot = std::size_t(lba) * 512;
+            found = true;
+            break;
+        }
+        if (!found)
+            throw Fault("No FAT partition in MSC staging disk");
+    }
+    const auto a = before.subspan(boot, 512);
+    const auto b = after.subspan(boot, 512);
+    const auto bytes = le16(a, 22) ? 25u : 41u;
+    if (!bpb(a) || !bpb(b) || !std::ranges::equal(a.subspan(11, bytes), b.subspan(11, bytes)))
+        throw Fault("MSC staging FAT geometry changed");
 }
 void verify_guest(const Machine& guest, std::span<const u8> firmware) {
     const auto nor = guest.nor_status();
@@ -349,6 +395,88 @@ void verify_guest(const Machine& guest, std::span<const u8> firmware) {
         throw Fault("GIII native USB transaction changed firmware or encountered a guest fault");
 }
 } // namespace
+std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<const u8> edited,
+                                      const std::function<bool()>& cancelled) {
+    check_mount_geometry(original, edited);
+    // Validate allocation ownership (including file-chain overlaps) before
+    // trusting a host-produced directory catalog.
+    (void)edit_fat_image(edited, {}, cancelled);
+    const auto before = storage_contents(original);
+    auto after = storage_contents(edited);
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("MSC mount cancelled");
+    };
+    // Windows creates these root directories on some attached volumes.
+    // Ignore only newly generated directories, not pre-existing guest data
+    // or an ordinary file bearing the same name.
+    std::vector<std::u16string> ignored;
+    for (const auto& [path, data] : after) {
+        (void)data;
+        if (path.size() == 2 && path.back().empty() && host_metadata_name(path.front()) &&
+            std::ranges::none_of(before, [&](const auto& entry) {
+                return ascii_lower(entry.first.front()) == ascii_lower(path.front());
+            }))
+            ignored.push_back(path.front());
+    }
+    std::erase_if(after, [&](const auto& entry) {
+        return std::ranges::find(ignored, entry.first.front()) != ignored.end();
+    });
+    std::vector<SdEditRequest> requests;
+    const auto add = [&](SdEditRequest request) {
+        check_cancelled();
+        if (requests.size() >= 64)
+            throw Fault("MSC mount exceeds 64 file edits; split the changes");
+        requests.push_back(std::move(request));
+    };
+    // Reverse path order removes children before their directory. A changed
+    // file is replaced only because the user explicitly committed the mount.
+    for (auto it = before.rbegin(); it != before.rend(); ++it) {
+        check_cancelled();
+        const auto& [path, data] = *it;
+        const auto target = after.find(path);
+        if (target != after.end() && target->second == data)
+            continue;
+        if (mainmem_name(path.front()))
+            throw Fault("The native @MainMem projection is read-only");
+        const bool directory = path.back().empty();
+        auto target_path = path;
+        if (directory)
+            target_path.pop_back();
+        add({SdEdit::remove,
+             std::move(target_path),
+             {},
+             {},
+             directory ? std::nullopt : std::optional<u32>(u32(data.size())),
+             directory});
+    }
+    // Parent directory markers sort before their children.
+    for (const auto& [path, data] : after) {
+        check_cancelled();
+        const auto source = before.find(path);
+        if (source != before.end() && source->second == data)
+            continue;
+        if (mainmem_name(path.front()))
+            throw Fault("The native @MainMem projection is read-only");
+        const bool directory = path.back().empty();
+        auto target_path = path;
+        if (directory)
+            target_path.pop_back();
+        add({directory ? SdEdit::create_directory : SdEdit::import_file,
+             std::move(target_path),
+             {},
+             data,
+             {},
+             {}});
+    }
+    if (requests.empty())
+        return {original.begin(), original.end()};
+    auto result = edit_fat_image(original, requests, cancelled);
+    if (storage_contents(result) != after)
+        throw Fault("MSC mount file reconciliation mismatch");
+    return result;
+}
+
 std::vector<u8>
 Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
     check_msc_source(machine());
@@ -361,11 +489,19 @@ StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> req
     return transact_giii_usb_storage(requests, {}, cancelled);
 }
 
+StorageCatalog
+Session::edit_giii_usb_volume(const std::function<std::vector<u8>(std::span<const u8>)>& editor,
+                              const std::function<bool()>& cancelled) {
+    if (!editor)
+        throw Fault("MSC mount editor missing");
+    return transact_giii_usb_storage({}, {}, cancelled, {}, editor);
+}
+
 StorageCatalog Session::transact_giii_usb_storage(
     std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
-    const std::function<bool()>& cancelled,
-    const std::function<void(StorageEditStage)>& observe) {
-    if (requests.empty() || requests.size() > 64 ||
+    const std::function<bool()>& cancelled, const std::function<void(StorageEditStage)>& observe,
+    const std::function<std::vector<u8>(std::span<const u8>)>& editor) {
+    if ((requests.empty() && !editor) || requests.size() > 64 || (editor && !requests.empty()) ||
         (!sources.empty() && sources.size() != requests.size()))
         throw Fault("GIII storage transaction requires 1..64 edits");
     check_msc_source(machine());
@@ -405,7 +541,11 @@ StorageCatalog Session::transact_giii_usb_storage(
         }
         requests = std::span<const SdEditRequest>(staged);
     }
-    const auto expected = edit_fat_image(before, requests, cancelled);
+    const auto expected = editor ? merge_msc_mount_image(before, editor(before), cancelled)
+                                 : edit_fat_image(before, requests, cancelled);
+    check_cancelled();
+    if (editor && expected == before)
+        return detail::msc_storage_catalog(before);
     const auto files = storage_contents(expected);
     for (u32 lba = 0; lba < host.blocks(); ++lba) {
         check_cancelled();
@@ -436,8 +576,7 @@ StorageCatalog Session::transact_giii_usb_storage(
     // Never retry past an invalid descriptor, transport failure, or mismatch.
     // The original live eject/registration notice is left for the user.
     constexpr std::array<std::string_view, 3> addin_ack{"EXE", "EXIT", "EXE"};
-    for (const auto keys : {std::span(addin_ack).subspan(1, 1),
-                            std::span(addin_ack).first(2),
+    for (const auto keys : {std::span(addin_ack).subspan(1, 1), std::span(addin_ack).first(2),
                             std::span<const std::string_view>(addin_ack)}) {
         check_cancelled();
         auto verification = boot.fork();

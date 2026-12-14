@@ -80,6 +80,13 @@ class Session {
     StorageCatalog edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                          const std::function<bool()>& cancelled = {});
 
+    // Suspend the owner session while an external editor works on a staged
+    // logical disk. Reconcile file changes, never raw external disk metadata.
+    // The callback must not reenter or mutate this Session.
+    StorageCatalog
+    edit_giii_usb_volume(const std::function<std::vector<u8>(std::span<const u8>)>& editor,
+                         const std::function<bool()>& cancelled = {});
+
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
@@ -116,7 +123,8 @@ class Session {
     StorageCatalog transact_giii_usb_storage(
         std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
         const std::function<bool()>& cancelled,
-        const std::function<void(StorageEditStage)>& observe = {});
+        const std::function<void(StorageEditStage)>& observe = {},
+        const std::function<std::vector<u8>(std::span<const u8>)>& editor = {});
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});

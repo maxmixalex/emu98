@@ -4,6 +4,7 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/runtime.hpp"
 #include "emu98/host_serial.hpp"
+#include "msc_mount.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -1282,6 +1283,8 @@ int main(int argc, char** argv) {
                     const SdEditRequest request{
                         SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
+                } else if (op == "--msc-mount" || op == "--msc-mount-manual") {
+                    mount_msc_storage(session, argv[i], op == "--msc-mount-manual");
                 } else if (op == "--replay") {
                     std::ifstream file;
                     std::istream* input = &std::cin;
@@ -1328,7 +1331,8 @@ int main(int argc, char** argv) {
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
-                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--replay FILE|-]...\n"
+                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|"
+                   "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"
                    "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII research also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"
