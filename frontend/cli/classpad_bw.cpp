@@ -37,24 +37,32 @@ void save_pbm(const std::filesystem::path& path, const Frame& frame) {
         throw Fault("refusing to overwrite an existing PBM output");
     std::ofstream out(path, std::ios::binary);
     out << "P4\n160 240\n";
-    out.write(reinterpret_cast<const char*>(frame.bytes.data()), std::streamsize(frame.bytes.size()));
+    out.write(reinterpret_cast<const char*>(frame.bytes.data()),
+              std::streamsize(frame.bytes.size()));
     if (!out)
         throw Fault("failed to write PBM");
 }
 std::string_view access_name(Access access) {
     switch (access) {
-    case Access::fetch: return "fetch";
-    case Access::read: return "read";
-    case Access::write: return "write";
+    case Access::fetch:
+        return "fetch";
+    case Access::read:
+        return "read";
+    case Access::write:
+        return "write";
     }
     return "unknown";
 }
 std::string_view stop_name(Stop stop) {
     switch (stop) {
-    case Stop::budget: return "budget";
-    case Stop::sleep: return "sleep";
-    case Stop::bus: return "bus";
-    case Stop::cpu_fault: return "cpu-fault";
+    case Stop::budget:
+        return "budget";
+    case Stop::sleep:
+        return "sleep";
+    case Stop::bus:
+        return "bus";
+    case Stop::cpu_fault:
+        return "cpu-fault";
     }
     return "unknown";
 }
@@ -63,11 +71,14 @@ void usage() {
                  "  emu98-cp-bw-probe models\n"
                  "  emu98-cp-bw-probe run MODEL ROM ROM_BASE ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
-                 "      [--offset BYTES] [--length BYTES] (run-ram only)\n"
+                 "      [--offset BYTES] [--length BYTES] [--boot-rom PATH] [--boot-rom-base "
+                 "ADDRESS] (run-ram only)\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init]\n"
                  "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE]\n"
-                 "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y] (diagnostics only)\n"
+                 "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y]\n"
+                 "      [--adc-level CHANNEL:VALUE] [--adc-pen CHANNEL:X_OR_Y:REVERSE:RELEASED] "
+                 "(diagnostics only)\n"
                  "Addresses and sizes must be supplied from evidence. Decimal or 0x hex.\n";
 }
 } // namespace
@@ -89,8 +100,13 @@ int main(int argc, char** argv) {
             return 2;
         }
         const auto& info = model_info(argv[2]);
-        Map map{ram_entry ? 0u : number(argv[4]), number(argv[5]), number(argv[6]),
-                number(argv[7]), {}, false, {}};
+        Map map{ram_entry ? 0u : number(argv[4]),
+                number(argv[5]),
+                number(argv[6]),
+                number(argv[7]),
+                {},
+                false,
+                {}};
         if (ram_entry)
             map.ram_load = number(argv[4]);
         const auto steps = number(argv[8]);
@@ -105,6 +121,10 @@ int main(int argc, char** argv) {
         std::vector<std::tuple<char, u8, u8>> pins;
         std::optional<std::tuple<char, unsigned, bool>> pen_pin;
         std::optional<std::pair<u16, u16>> pen;
+        std::filesystem::path boot_rom;
+        std::optional<u32> boot_base;
+        std::vector<std::pair<unsigned, u16>> adc_levels;
+        std::vector<std::tuple<unsigned, bool, bool, u16>> adc_axes;
         for (int i = 9; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--sh7305-reset")
@@ -116,11 +136,47 @@ int main(int argc, char** argv) {
             else if (option == "--invert")
                 invert = true;
             else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
-                     option == "--stride" || option == "--gpio" || option == "--pll-seed" || option == "--frq-seed" ||
-                     option == "--pen-pin" || option == "--pen" || (ram_entry && (option == "--offset" || option == "--length"))) {
+                     option == "--stride" || option == "--gpio" || option == "--pll-seed" ||
+                     option == "--frq-seed" || option == "--pen-pin" || option == "--pen" ||
+                     option == "--adc-level" || option == "--adc-pen" ||
+                     (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
+                     (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
                     throw Fault("missing option value");
-                if (option == "--pll-seed")
+                if (option == "--boot-rom")
+                    boot_rom = argv[i];
+                else if (option == "--boot-rom-base")
+                    boot_base = number(argv[i]);
+                else if (option == "--adc-level" || option == "--adc-pen") {
+                    std::string_view rest(argv[i]);
+                    std::vector<std::string_view> fields;
+                    while (true) {
+                        const auto colon = rest.find(':');
+                        fields.push_back(rest.substr(0, colon));
+                        if (colon == std::string_view::npos)
+                            break;
+                        rest.remove_prefix(colon + 1);
+                    }
+                    const bool axis = option == "--adc-pen";
+                    if (fields.size() != (axis ? 4u : 2u))
+                        throw Fault("invalid ADC binding");
+                    const auto channel = number(fields[0]);
+                    if (channel > 3)
+                        throw Fault("ADC channel outside 0..3");
+                    if (axis) {
+                        const auto reverse = number(fields[2]), released = number(fields[3]);
+                        if ((fields[1] != "X" && fields[1] != "Y") || reverse > 1 ||
+                            released > 1023)
+                            throw Fault("invalid ADC axis, polarity or released level");
+                        adc_axes.emplace_back(channel, fields[1] == "Y", bool(reverse),
+                                              u16(released));
+                    } else {
+                        const auto level = number(fields[1]);
+                        if (level > 1023)
+                            throw Fault("ADC level outside 0..1023");
+                        adc_levels.emplace_back(channel, u16(level));
+                    }
+                } else if (option == "--pll-seed")
                     map.pll_seed = number(argv[i]);
                 else if (option == "--frq-seed")
                     map.frq_seed = number(argv[i]);
@@ -143,8 +199,7 @@ int main(int argc, char** argv) {
                     if (pin >= 8 || active_low > 1)
                         throw Fault("invalid pen pin or polarity");
                     pen_pin = {arg[0], pin, bool(active_low)};
-                }
-                else if (option == "--gpio") {
+                } else if (option == "--gpio") {
                     const std::string_view arg(argv[i]);
                     const auto colon = arg.find(':', 2);
                     if (arg.size() < 5 || arg[1] != ':' || colon == std::string_view::npos)
@@ -174,8 +229,18 @@ int main(int argc, char** argv) {
         const auto rom = load(argv[3]);
         if (offset > rom.size() || (length && *length > rom.size() - offset))
             throw Fault("initial RAM image slice is outside the input file");
-        const auto image = std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
+        const auto image =
+            std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
         Probe probe(info.model, image, map);
+        if (!boot_rom.empty()) {
+            const auto bytes = load(boot_rom);
+            probe.attach_boot_rom(boot_base.value_or(0), bytes);
+        } else if (boot_base)
+            throw Fault("--boot-rom-base requires --boot-rom");
+        for (const auto& [channel, level] : adc_levels)
+            probe.adc_input(channel, level);
+        for (const auto& [channel, y_axis, reverse, released] : adc_axes)
+            probe.connect_pen_axis(channel, y_axis, reverse, released);
         for (const auto& [port, mask, levels] : pins)
             probe.gpio_inputs(port, mask, levels);
         if (pen_pin) {
@@ -183,14 +248,15 @@ int main(int argc, char** argv) {
             probe.connect_pen_detect(port, pin, active_low);
         }
         if (pen) {
-            if (!pen_pin)
-                throw Fault("--pen requires explicit --pen-pin diagnostic wiring");
+            if (!pen_pin && adc_axes.empty())
+                throw Fault("--pen requires explicit --pen-pin or --adc-pen diagnostic wiring");
             probe.digitizer().contact(pen->first, pen->second, true);
         }
         const auto result = probe.run(steps);
-        std::cout << "model=" << info.id << " mode=" << (ram_entry ? "ram-entry" : "rom-entry") << " stop=" << stop_name(result.stop)
-                  << " executed=" << result.executed << " instruction_pc=0x" << std::hex
-                  << result.instruction_pc << " pc=0x" << probe.cpu().pc;
+        std::cout << "model=" << info.id << " mode=" << (ram_entry ? "ram-entry" : "rom-entry")
+                  << " stop=" << stop_name(result.stop) << " executed=" << result.executed
+                  << " instruction_pc=0x" << std::hex << result.instruction_pc << " pc=0x"
+                  << probe.cpu().pc;
         if (result.bus)
             std::cout << " access=" << access_name(result.bus->access) << " address=0x"
                       << result.bus->address << " width=" << std::dec << result.bus->width;
@@ -198,6 +264,10 @@ int main(int argc, char** argv) {
             std::cout << " value=0x" << std::hex << *result.bus->value;
         if (!result.detail.empty())
             std::cout << " reason=" << result.detail;
+        if (result.stop == Stop::bus || result.stop == Stop::cpu_fault)
+            std::cout << " pr=0x" << std::hex << probe.cpu().pr << " r0=0x" << probe.cpu().r[0]
+                      << " r1=0x" << probe.cpu().r[1] << " r4=0x" << probe.cpu().r[4] << " sr=0x"
+                      << probe.cpu().sr;
         std::cout << '\n';
         if (lcd)
             save_pbm(pbm, probe.capture(*lcd, stride, lsb, invert));

@@ -337,3 +337,59 @@ these exact source files, including pen press/release, GPIO masks,
 stopped watchdog and clock seed/settling behavior. Full project/Qt
 regressions are not yet established. The optional formatter in the
 Bridge environment could not run due to missing shared libraries.
+
+
+## Timed WDT, ADC and independent boot ROM (2026-12-14 UTC)
+
+SH7291 WDT uses the independently inspected reference divisor table
+(1, 4, 16, 32, 64, 256, 1024, 4096), a running counter, keyed writes,
+interval overflow and write-zero-to-clear flags. One model cycle is
+provisionally treated as one peripheral clock tick; physical clock
+ratios, reset dispatch and interrupt dispatch are not qualified.
+Pending enabled interrupt/reset conditions stop rather than disappear.
+
+The SH7291 ADC uses the reference register masks and reset values,
+single/scan conversion, 10-bit left-aligned samples and nonzero
+conversion latency (32 selected peripheral clocks, divider 4/8/16/16).
+Custom triggers and IRQ delivery remain strict stops. Explicit analog
+channel levels and pen-axis bindings can be configured via --adc-level
+and --adc-pen; released levels and polarity are supplied by the caller.
+The guest regression starts a conversion with MOV.W, polls ADF and
+loads the converted sample. The ClassPad board channel/electrode mapping
+and physical calibration have not been established. No fixed wiring is
+inferred from the PV-S1600.
+
+The RAM-entry probe can now map an independently supplied read-only Boot
+ROM using --boot-rom PATH [--boot-rom-base ADDRESS]. The synthetic
+regression calls a genuine ROM instruction sequence from RAM and returns;
+overlapping mappings and writes/replacement are rejected. This does not
+synthesize the ClassPad Boot ROM or implement its services as host shims.
+
+Native firmware replay with the previous diagnostic GPIO/clock seeds:
+
+- 3.06.4000 PVOS shared RAM-entry experiment: all three older model
+  identities execute 4,714 model cycles, including the original WDT
+  polling loop. They stop at fetch 0xa0009f00, PR=0x8c056202, R0=0x2a,
+  R4=8. Multiple call sites in the PVOS image and the separate
+  28,384-byte updater helper (MSI stream 14) use this Boot ROM entry.
+  The helper itself calls the missing service; it is not the missing
+  ROM. A genuine matching boot region is needed. No service was skipped.
+- CRC-verified 330 Plus 3.10.7000 region 3070: architectural EXPEVT
+  power-on value and masks, disabled PLL2/SSCG, and diagnostic module
+  clock configuration advance execution to 209 model cycles at PFCR
+  0xa405010a (PC 0xa0000888). PFCR reset value remains unknown.
+  External RAM base 0x08000000, 16 MiB trial size, explicit PLL seed
+  0x5000 and FRQ seed 0. The size and oscillator settings remain
+  hypotheses. The guest accesses 0x8804ca24 before this point;
+  a 0x0c000000-only RAM mapping stops there.
+
+GCC 15.2 C++20 -Wall -Wextra -Wpedantic -Werror builds and targeted
+regressions pass. The four touched C++ files were formatted with the
+existing wheel-local clang-format and compiled/tested again. No
+proprietary firmware bytes are committed. Full project/Qt acceptance
+and actual ClassPad OS touch handling remain unverified.
+
+References: SH4A software architecture EXPEVT reset/event semantics
+(https://www.renesas.com/en/document/mas/sh-4-software-manual);
+SH7305 register inventory (https://www.casiopeia.net/forum/viewtopic.php?p=20681);
+the original PV-S1600 SDK CPU7291 register and conversion handlers.

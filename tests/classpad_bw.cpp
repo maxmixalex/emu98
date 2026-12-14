@@ -10,7 +10,7 @@ void require(bool ok, const char* message) {
     if (!ok)
         throw Fault(message);
 }
-template<class F> void rejects(F operation, const char* message) {
+template <class F> void rejects(F operation, const char* message) {
     try {
         operation();
     } catch (const Fault&) {
@@ -23,21 +23,22 @@ void frame_test() {
     frame.set_pixel(0, 0, true);
     frame.set_pixel(159, 239, true);
     frame.set_pixel(8, 0, true);
-    require(frame.bytes.front() == 0x80 && frame.bytes[1] == 0x80 &&
-            frame.bytes.back() == 1 && !frame.pixel(1, 0), "canonical framebuffer order");
+    require(frame.bytes.front() == 0x80 && frame.bytes[1] == 0x80 && frame.bytes.back() == 1 &&
+                !frame.pixel(1, 0),
+            "canonical framebuffer order");
     frame.set_pixel(0, 0, false);
     require(!frame.pixel(0, 0), "clear pixel");
-    rejects([&]{ frame.set_pixel(160, 0, true); }, "out of range pixel accepted");
+    rejects([&] { frame.set_pixel(160, 0, true); }, "out of range pixel accepted");
     std::vector<u8> rows(24 * lcd_height);
     rows[0] = 1;
     rows[239 * 24 + 19] = 128;
     auto decoded = Frame::from_rows(rows, 24, true);
-    require(decoded.pixel(0, 0) && decoded.pixel(159, 239) &&
-            !decoded.pixel(1, 0), "padded, reversed guest rows");
+    require(decoded.pixel(0, 0) && decoded.pixel(159, 239) && !decoded.pixel(1, 0),
+            "padded, reversed guest rows");
     auto inverted = Frame::from_rows(rows, 24, true, true);
     require(!inverted.pixel(0, 0) && inverted.pixel(1, 0), "inverted guest rows");
-    rejects([&]{ (void)Frame::from_rows(rows, 19); }, "short stride accepted");
-    rejects([&]{ (void)Frame::from_rows(std::span<const u8>(rows).first(30), 24); },
+    rejects([&] { (void)Frame::from_rows(rows, 19); }, "short stride accepted");
+    rejects([&] { (void)Frame::from_rows(std::span<const u8>(rows).first(30), 24); },
             "truncated framebuffer accepted");
 }
 void pen_test() {
@@ -45,23 +46,24 @@ void pen_test() {
     // Synthetic host geometry including an extra icon strip below the LCD.
     constexpr PanelRect panel{10, 20, 320, 540};
     require(!pen.press(panel, 9, 20) && !pen.move(panel, 100, 100), "outside/hover press");
-    require(pen.press(panel, 10, 20) && pen.state().down &&
-            pen.state().x == 0 && pen.state().y == 0, "top left contact");
+    require(pen.press(panel, 10, 20) && pen.state().down && pen.state().x == 0 &&
+                pen.state().y == 0,
+            "top left contact");
     require(pen.sample(false, 10) == 0 && pen.sample(false, 10, true) == 1023, "ADC endpoints");
     require(!pen.press(panel, 20, 30) && !pen.move(panel, 10, 20), "duplicate contact");
     require(pen.move(panel, 329, 559) && pen.state().x == 65535 && pen.state().y == 65535,
             "icon strip and far corner");
     require(pen.sample(true, 12) == 4095 && !other.state().down, "ADC and instance isolation");
-    require(pen.release(panel, 10000, -10000) && !pen.state().down &&
-            pen.state().x == 65535 && pen.state().y == 0 && !pen.sample(true, 10),
+    require(pen.release(panel, 10000, -10000) && !pen.state().down && pen.state().x == 65535 &&
+                pen.state().y == 0 && !pen.sample(true, 10),
             "release outside panel");
     require(pen.state().generation == 3 && !pen.release(panel, 10, 20), "ordered events");
     require(pen.contact(32768, 32768, true) && pen.sample(false, 10) == 512,
             "normalized headless input");
-    require(pen.release({0, 0, 0, 0}, 0, 0) && !pen.state().down &&
-            pen.state().x == 32768, "lost capture");
-    rejects([&]{ (void)pen.sample(false, 17); }, "invalid ADC width");
-    rejects([&]{ (void)pen.press({0, 0, 1, 1}, 0, 0); }, "invalid panel");
+    require(pen.release({0, 0, 0, 0}, 0, 0) && !pen.state().down && pen.state().x == 32768,
+            "lost capture");
+    rejects([&] { (void)pen.sample(false, 17); }, "invalid ADC width");
+    rejects([&] { (void)pen.press({0, 0, 1, 1}, 0, 0); }, "invalid panel");
 }
 void probe_test() {
     // MOV #0x7f,R0; MOV.L literal,R1; MOV.B R0,@R1; SLEEP.
@@ -85,24 +87,27 @@ void probe_test() {
         require(isolated.capture(0x08000000).bytes.front() == 0, "independent RAM");
     }
     require(ids.size() == 4, "four distinct ClassPad identities");
-    rejects([&]{ (void)model_info("classpad-400"); }, "unrelated model admitted");
-    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}, false, {}}); },
+    rejects([&] { (void)model_info("classpad-400"); }, "unrelated model admitted");
+    rejects([&] { Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}, false, {}}); },
             "overlapping regions");
-    rejects([&]{ Probe bad(Model::cp300, code, {0, 0xa0000001, 0x08000000, 8192, {}, false, {}}); },
-            "unaligned entry");
+    rejects(
+        [&] { Probe bad(Model::cp300, code, {0, 0xa0000001, 0x08000000, 8192, {}, false, {}}); },
+        "unaligned entry");
     // MOV.L literal,R1; MOV.L @R1,R0; literal at 4 = 0xffe00000.
     constexpr std::array<u8, 8> unknown{0xd1, 0x00, 0x60, 0x12, 0xff, 0xe0, 0x00, 0x00};
     Probe stopped(Model::cp300, unknown, map);
     const auto fault = stopped.run(9);
     require(fault.stop == Stop::bus && fault.executed == 1 && fault.instruction_pc == 0xa0000002 &&
-            fault.bus && fault.bus->access == Access::read && fault.bus->address == 0xffe00000 &&
-            fault.bus->width == 4, "first unknown MMIO diagnostic");
+                fault.bus && fault.bus->access == Access::read &&
+                fault.bus->address == 0xffe00000 && fault.bus->width == 4,
+            "first unknown MMIO diagnostic");
     require(stopped.run(9).executed == 0, "faulted instruction is never silently retried");
     constexpr std::array<u8, 8> rom_write{0xd1, 0x00, 0x21, 0x00, 0xa0, 0x00, 0x00, 0x00};
     Probe immutable(Model::cp330_plus, rom_write, map);
     const auto denied = immutable.run(9);
     require(denied.bus && denied.bus->access == Access::write &&
-            denied.bus->reason == "ROM is read-only", "guest ROM write must stop");
+                denied.bus->reason == "ROM is read-only",
+            "guest ROM write must stop");
 }
 void reset_hardware_test() {
     constexpr std::array<u8, 12> code{0xe0, 0x42, 0xd1, 0x01, 0x21, 0x02,
@@ -119,25 +124,25 @@ void reset_hardware_test() {
     // Drive strength is latched as a 16-bit PFC register, not GPIO data.
     probe.write(0xa4050186, 2, 0xabcd5555);
     probe.write(0xa4050190, 1, 0x123456a5);
-    require(probe.read(0xa4050186, 2) == 0x5555 &&
-            probe.read(0xa4050190, 1) == 0xa5, "PFC configuration widths");
-    rejects([&]{ probe.write(0xa4050186, 4, 0); }, "unaligned/wrong PFC width");
-    rejects([&]{ probe.write(0xa40501f3, 1, 0); }, "unknown touch register not guessed");
+    require(probe.read(0xa4050186, 2) == 0x5555 && probe.read(0xa4050190, 1) == 0xa5,
+            "PFC configuration widths");
+    rejects([&] { probe.write(0xa4050186, 4, 0); }, "unaligned/wrong PFC width");
+    rejects([&] { probe.write(0xa40501f3, 1, 0); }, "unknown touch register not guessed");
     // RWDT uses keyed word writes and byte reads; it may remain disabled.
     probe.write(0xa4520004, 2, 0xa507);
     probe.write(0xa4520004, 2, 0x0001);
     probe.write(0xa4520000, 2, 0x5a3b);
     require(probe.read(0xa4520004, 1) == 7 && probe.read(0xa4520000, 1) == 0x3b,
             "keyed stopped watchdog");
-    rejects([&]{ probe.write(0xa4520004, 2, 0xa587); }, "active watchdog not fabricated");
-    rejects([&]{ probe.write(0xa4520004, 1, 0); }, "wrong watchdog width");
+    rejects([&] { probe.write(0xa4520004, 2, 0xa587); }, "active watchdog not fabricated");
+    rejects([&] { probe.write(0xa4520004, 1, 0); }, "wrong watchdog width");
     Probe second(Model::cp330_plus, code, map);
     require(second.read(0xfd800ffc, 4) == 0, "RS RAM isolated per instance");
-    rejects([&]{ (void)second.read(0xa4050186, 2); }, "PFC reset not invented");
-    rejects([&]{ (void)second.read(0xfec10000, 4); }, "unknown register reset read");
-    rejects([&]{ second.write(0xfec10054, 4, 0); }, "unknown BSC register write");
-    rejects([&]{ second.write(0xfec10000, 2, 0); }, "wrong BSC access width");
-    rejects([&]{ Probe wrong(Model::cp330, code, map); }, "wrong SoC configuration");
+    rejects([&] { (void)second.read(0xa4050186, 2); }, "PFC reset not invented");
+    rejects([&] { (void)second.read(0xfec10000, 4); }, "unknown register reset read");
+    rejects([&] { second.write(0xfec10054, 4, 0); }, "unknown BSC register write");
+    rejects([&] { second.write(0xfec10000, 2, 0); }, "wrong BSC access width");
+    rejects([&] { Probe wrong(Model::cp330, code, map); }, "wrong SoC configuration");
     auto array_map = map;
     array_map.sh7305_reset = false;
     Probe strict(Model::cp330_plus, code, array_map);
@@ -191,15 +196,26 @@ void ram_entry_test() {
         require(probe.run(10).stop == Stop::sleep && probe.cpu().cycles == 4,
                 "native RAM-entry execution");
         require(probe.read(0x8c001000, 1) == 0x7f, "RAM image writes share physical alias");
-        rejects([&]{ (void)probe.read(0, 2); }, "no fake flash at zero");
-        rejects([&]{ probe.initialize_ram(0x8c000000, code); }, "no reload after execution");
+        rejects([&] { (void)probe.read(0, 2); }, "no fake flash at zero");
+        rejects([&] { probe.initialize_ram(0x8c000000, code); }, "no reload after execution");
     }
+    // RAM calls actual caller-supplied ROM instructions, not a service shim.
+    constexpr std::array<u8, 12> caller{0xd1, 0x01, 0x41, 0x0b, 0x00, 0x09,
+                                        0x00, 0x1b, 0xa0, 0x00, 0x00, 0x00};
+    constexpr std::array<u8, 6> boot{0xe0, 0x42, 0x00, 0x0b, 0x00, 0x09};
+    Probe attached(Model::cp300, caller, map);
+    rejects([&] { attached.attach_boot_rom(0x0c000000, boot); }, "Boot ROM overlaps RAM");
+    attached.attach_boot_rom(0, boot);
+    require(attached.run(10).stop == Stop::sleep && attached.cpu().r[0] == 0x42,
+            "actual ROM subroutine returns into RAM caller");
+    rejects([&] { attached.write(0xa0000000, 2, 0); }, "Boot ROM remains read-only");
+    rejects([&] { attached.attach_boot_rom(0, boot); }, "Boot ROM cannot be replaced");
     auto bad = map;
     bad.entry += 0x1000;
-    rejects([&]{ Probe probe(Model::cp300, code, bad); }, "entry outside loaded image");
+    rejects([&] { Probe probe(Model::cp300, code, bad); }, "entry outside loaded image");
     bad = map;
     bad.ram_load = 0x8c001ff8;
-    rejects([&]{ Probe probe(Model::cp300, code, bad); }, "image exceeds RAM");
+    rejects([&] { Probe probe(Model::cp300, code, bad); }, "image exceeds RAM");
 }
 void sh7291_init_test() {
     constexpr std::array<u8, 16> code{0xd1, 0x02, 0x60, 0x11, 0xcb, 0x03, 0x21, 0x01,
@@ -216,36 +232,36 @@ void sh7291_init_test() {
         require(probe.read(address, 1) == 0, "IRR write cannot set a request");
         probe.write(address, 1, 0);
         require(probe.read(address, 1) == 0, "IRR clear while idle");
-        rejects([&]{ (void)probe.read(address, 2); }, "IRR width");
+        rejects([&] { (void)probe.read(address, 2); }, "IRR width");
     }
-    rejects([&]{ probe.write(0xa4000016, 1, 0); }, "IPR width");
-    rejects([&]{ (void)probe.read(0xa4000088, 2); }, "ADC still unmodeled");
+    rejects([&] { probe.write(0xa4000016, 1, 0); }, "IPR width");
+    require(probe.read(0xa4000088, 2) == 0x40, "ADC control reset");
     Probe second(Model::cp330, code, map);
     require(second.read(0xa4000016, 2) == 0, "IPR isolated");
-    rejects([&]{ Probe wrong(Model::cp330_plus, code, map); }, "SH7291 model gate");
+    rejects([&] { Probe wrong(Model::cp330_plus, code, map); }, "SH7291 model gate");
 }
 void sh7291_gpio_test() {
     // Guest reads PHCR, then reads PHDR through ordinary MOV instructions.
-    constexpr std::array<u8, 20> code{0xd1, 0x02, 0x60, 0x11, 0xd2, 0x02, 0x63, 0x20,
-                                      0x00, 0x1b, 0x00, 0x09, 0xa4, 0x00, 0x01, 0x0e,
-                                      0xa4, 0x00, 0x01, 0x2e};
+    constexpr std::array<u8, 20> code{0xd1, 0x02, 0x60, 0x11, 0xd2, 0x02, 0x63, 0x20, 0x00, 0x1b,
+                                      0x00, 0x09, 0xa4, 0x00, 0x01, 0x0e, 0xa4, 0x00, 0x01, 0x2e};
     constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
     Probe probe(Model::cp330, code, map);
-    require(probe.read(0xa400010e, 2) == 0x3c00 &&
-            probe.read(0xa4000118, 2) == 0x20aa, "reference GPIO reset values");
+    require(probe.read(0xa400010e, 2) == 0x3c00 && probe.read(0xa4000118, 2) == 0x20aa,
+            "reference GPIO reset values");
     probe.write(0xa400010e, 2, 0xffff);
     require(probe.read(0xa400010e, 2) == 0x3fff, "PHCR reserved bits");
-    rejects([&]{ (void)probe.read(0xa400012e, 1); }, "unknown floating pin not fabricated");
+    rejects([&] { (void)probe.read(0xa400012e, 1); }, "unknown floating pin not fabricated");
     probe.gpio_inputs('H', 0x7f, 0x02);
     require(probe.run(10).stop == Stop::sleep && probe.cpu().r[0] == 0x3fff &&
-            probe.cpu().r[3] == 2, "guest GPIO input and mode register read");
+                probe.cpu().r[3] == 2,
+            "guest GPIO input and mode register read");
     probe.write(0xa400010e, 2, 0x1555);
     probe.write(0xa400012e, 1, 0xff);
     require(probe.read(0xa400012e, 1) == 0x7f, "GPIO output latch and valid pin mask");
     probe.gpio_inputs('M', 0x0f, 0);
     probe.write(0xa4000118, 2, 0xffff);
     require(probe.read(0xa4000118, 2) == 0x33ff, "PMCR valid bits");
-    rejects([&]{ probe.gpio_inputs('M', 0x20, 0); }, "nonexistent pin");
+    rejects([&] { probe.gpio_inputs('M', 0x20, 0); }, "nonexistent pin");
     probe.write(0xa4000114, 2, 0x55);
     probe.write(0xa4000134, 1, 0xff);
     require(probe.read(0xa4000134, 1) == 0, "PLDR has no output latch");
@@ -257,13 +273,15 @@ void sh7291_gpio_test() {
     require(probe.read(0xa4000134, 1) == 0xa, "pen-down GPIO level");
     probe.digitizer().cancel();
     require(probe.read(0xa4000134, 1) == 0xb, "pen release GPIO level");
-    rejects([&]{ probe.connect_pen_detect('L', 4, false); }, "invalid pen wiring");
+    rejects([&] { probe.connect_pen_detect('L', 4, false); }, "invalid pen wiring");
     probe.write(0xffffff84, 2, 0x5a42);
     probe.write(0xffffff86, 2, 0xa503);
     probe.write(0xffffff86, 2, 0x0000);
     require(probe.read(0xffffff84, 2) == 0x42 && probe.read(0xffffff86, 2) == 3,
             "SH7291 keyed stopped watchdog");
-    rejects([&]{ probe.write(0xffffff86, 2, 0xa580); }, "active watchdog not invented");
+    probe.write(0xffffff86, 2, 0xa580);
+    require(probe.read(0xffffff86, 1) == 0x80, "WDT active mode");
+    probe.write(0xffffff86, 2, 0xa500);
     require(probe.read(0xffffff80, 2) == 0x1003, "SH7291 FRQCR reset");
     probe.write(0xffffff80, 2, 0xffff);
     require(probe.read(0xffffff80, 2) == 0x1333, "SH7291 FRQCR mask");
@@ -271,26 +289,78 @@ void sh7291_gpio_test() {
     require(probe.read(0xa4000010, 2) == 0xefff, "ICR1 mask");
     Probe other(Model::cp330, code, map);
     require(other.read(0xa400010e, 2) == 0x3c00, "GPIO isolated");
-    rejects([&]{ (void)other.read(0xa400010e, 1); }, "GPIO wrong access width");
+    rejects([&] { (void)other.read(0xa400010e, 1); }, "GPIO wrong access width");
+}
+void timed_sh7291_test() {
+    constexpr std::array<u8, 4> loop{0xaf, 0xfe, 0x00, 0x09};
+    constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
+    Probe probe(Model::cp300, loop, map);
+    probe.write(0xffffff84, 2, 0x5afe);
+    probe.write(0xffffff86, 2, 0xa581); // interval /4
+    require(probe.run(7).stop == Stop::budget && probe.read(0xffffff84, 1) == 0xff &&
+                probe.read(0xffffff86, 1) == 0x81,
+            "interval WDT count");
+    require(probe.run(1).stop == Stop::budget && probe.read(0xffffff84, 1) == 0 &&
+                probe.read(0xffffff86, 1) == 0x89,
+            "interval WDT overflow");
+    probe.write(0xffffff86, 2, 0xa581);
+    require(probe.read(0xffffff86, 1) == 0x81, "WDT overflow W0C");
+    probe.write(0xffffff86, 2, 0xa500);
+    probe.connect_pen_axis(0, false, false, 1023);
+    probe.connect_pen_axis(1, true, true, 0);
+    probe.digitizer().contact(16384, 49151, true);
+    probe.write(0xa4000088, 2, 0x2011); // scan channels 0..1, divider 4
+    require(probe.run(127).stop == Stop::budget && probe.read(0xa4000088, 2) == 0x2011,
+            "ADC has nonzero conversion latency");
+    require(probe.run(129).stop == Stop::budget && probe.read(0xa4000088, 2) == 0x8011 &&
+                probe.read(0xa4000080, 2) == (256 << 6) && probe.read(0xa4000082, 2) == (256 << 6),
+            "10-bit left-aligned pen scan");
+    probe.digitizer().cancel();
+    probe.write(0xa4000088, 2, 0x2000);
+    require(probe.run(128).stop == Stop::budget && probe.read(0xa4000080, 2) == (1023 << 6),
+            "explicit open-circuit analog level");
+    // Guest starts a conversion, polls ADF through MOV.W, and reads ADDRA.
+    constexpr std::array<u8, 32> poll{0xd1, 0x05, 0x90, 0x07, 0x21, 0x01, 0x60, 0x11,
+                                      0x40, 0x11, 0x89, 0xfc, 0xd2, 0x03, 0x63, 0x21,
+                                      0x00, 0x1b, 0x00, 0x09, 0x20, 0x00, 0x00, 0x00,
+                                      0xa4, 0x00, 0x00, 0x88, 0xa4, 0x00, 0x00, 0x80};
+    Probe guest_adc(Model::cp300, poll, map);
+    guest_adc.connect_pen_axis(0, false, false, 0);
+    guest_adc.digitizer().contact(32768, 0, true);
+    const auto outcome = guest_adc.run(1000);
+    require(outcome.stop == Stop::sleep && guest_adc.cpu().r[3] == 0xffff8000,
+            "guest polls real ADF and loads left-aligned 10-bit sample");
+    Probe missing(Model::cp330, loop, map);
+    missing.write(0xa4000088, 2, 0x2002);
+    require(missing.run(128).stop == Stop::cpu_fault,
+            "unconnected analog input does not invent a voltage");
+    Probe wdt_reset(Model::cp330, loop, map);
+    wdt_reset.write(0xffffff84, 2, 0x5aff);
+    wdt_reset.write(0xffffff86, 2, 0xa5c0);
+    require(wdt_reset.run(2).stop == Stop::cpu_fault,
+            "watchdog reset request is not silently ignored");
 }
 void diagnostic_clock_test() {
     constexpr std::array<u8, 4> code{0xaf, 0xfe, 0x00, 0x09};
     auto map = Map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
     Probe strict(Model::cp330_plus, code, map);
-    rejects([&]{ (void)strict.read(0xa4150024, 4); }, "unknown PLL reset not invented");
+    require(strict.read(0xff000024, 4) == 0, "SH4A power-on reset event");
+    strict.write(0xff000024, 4, 0xffffffff);
+    require(strict.read(0xff000024, 4) == 0xfff, "EXPEVT reserved bits");
+    rejects([&] { (void)strict.read(0xa4150024, 4); }, "unknown PLL reset not invented");
     map.pll_seed = 0x5000;
     map.frq_seed = 0x0f011112;
     Probe probe(Model::cp330_plus, code, map);
     require(probe.read(0xa4150024, 4) == 0x5000 && probe.read(0xa4150060, 4) == 0 &&
-            probe.read(0xa4150000, 4) == 0x0f011112,
+                probe.read(0xa4150000, 4) == 0x0f011112,
             "explicit PLL seed");
     probe.write(0xa4150050, 4, 0x123);
     require(probe.read(0xa4150060, 4) == 1, "clock transition busy");
     require(probe.run(32).stop == Stop::budget && probe.read(0xa4150060, 4) == 0,
             "clock transition completes in diagnostic time");
     probe.write(0xa4150000, 4, 0x8f011112);
-    require(probe.read(0xa4150000, 4) == 0x0f011112 &&
-            probe.read(0xa4150060, 4) == 1, "FRQCR kick self-clear");
+    require(probe.read(0xa4150000, 4) == 0x0f011112 && probe.read(0xa4150060, 4) == 1,
+            "FRQCR kick self-clear");
 }
 } // namespace
 int main() {
@@ -303,8 +373,10 @@ int main() {
         ram_entry_test();
         sh7291_init_test();
         sh7291_gpio_test();
+        timed_sh7291_test();
         diagnostic_clock_test();
-        std::cout << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
+        std::cout
+            << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

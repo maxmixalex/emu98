@@ -33,8 +33,8 @@ struct Frame {
     std::array<u8, lcd_bytes> bytes{};
     bool pixel(unsigned x, unsigned y) const;
     void set_pixel(unsigned x, unsigned y, bool dark);
-    static Frame from_rows(std::span<const u8> data, unsigned stride,
-                           bool lsb_first = false, bool invert = false);
+    static Frame from_rows(std::span<const u8> data, unsigned stride, bool lsb_first = false,
+                           bool invert = false);
 };
 
 // Entire active digitizer, including the printed icon strip, not just LCD.
@@ -49,7 +49,9 @@ struct PenState {
 };
 class Digitizer {
   public:
-    const PenState& state() const noexcept { return state_; }
+    const PenState& state() const noexcept {
+        return state_;
+    }
     bool press(PanelRect panel, int x, int y);
     bool move(PanelRect panel, int x, int y);
     bool release(PanelRect panel, int x, int y);
@@ -57,6 +59,7 @@ class Digitizer {
     bool contact(u16 x, u16 y, bool down) noexcept;
     // Generic ratiometric sample; no guessed ADC channels or wiring.
     std::optional<u16> sample(bool y_axis, unsigned bits, bool reverse = false) const;
+
   private:
     PenState state_{};
 };
@@ -99,26 +102,43 @@ struct RunResult {
 class Probe {
   public:
     Probe(Model model, std::span<const u8> rom, Map map);
-    const ModelInfo& info() const { return model_info(model_); }
-    const CpuState& cpu() const noexcept { return cpu_; }
-    Digitizer& digitizer() noexcept { return pen_; }
-    const Digitizer& digitizer() const noexcept { return pen_; }
+    const ModelInfo& info() const {
+        return model_info(model_);
+    }
+    const CpuState& cpu() const noexcept {
+        return cpu_;
+    }
+    Digitizer& digitizer() noexcept {
+        return pen_;
+    }
+    const Digitizer& digitizer() const noexcept {
+        return pen_;
+    }
     RunResult run(u64 budget);
     void initialize_ram(u32 address, std::span<const u8> data);
+    // Independent, caller-supplied Boot ROM for a RAM-entry PVOS session.
+    // No firmware service shims or inferred ROM contents.
+    void attach_boot_rom(u32 physical_base, std::span<const u8> image);
     // External logic levels for the explicitly enabled SH7291 GPIO model.
     // mask identifies pins driven by the external board, not output latches.
     void gpio_inputs(char port, u8 mask, u8 levels);
     // Explicit board diagnostic wiring. No ClassPad pen-detect pin is assumed.
     void connect_pen_detect(char port, unsigned pin, bool active_low);
-    Frame capture(u32 address, unsigned stride = lcd_stride,
-                  bool lsb_first = false, bool invert = false) const;
+    // Diagnostic analog wiring: input voltage expressed as a 10-bit ratio.
+    // No fixed ClassPad channel assignment or open-circuit voltage assumed.
+    void adc_input(unsigned channel, u16 sample);
+    void connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 released);
+    Frame capture(u32 address, unsigned stride = lcd_stride, bool lsb_first = false,
+                  bool invert = false) const;
 
     // Compile-time CPU port contract.
     u16 fetch(u32 address);
     u32 read(u32 address, unsigned width);
     void write(u32 address, unsigned width, u32 value);
     void load_tlb();
-    bool translation_enabled() const noexcept { return mmu_.enabled(); }
+    bool translation_enabled() const noexcept {
+        return mmu_.enabled();
+    }
     void record_mmu_fault(MmuFault fault);
 
   private:
@@ -135,6 +155,22 @@ class Probe {
     std::array<u8, 13> gpio_latches_{}, gpio_masks_{}, gpio_levels_{};
     u64 clock_busy_until_ = 0;
     u8 sh7291_wdt_counter_ = 0, sh7291_wdt_control_ = 0;
+    u64 wdt_tick_ = 0;
+    void advance_wdt();
+    struct AnalogWire {
+        bool y_axis, reverse;
+        u16 released;
+    };
+    std::array<std::optional<u16>, 4> adc_inputs_{};
+    std::array<std::optional<AnalogWire>, 4> adc_wires_{};
+    std::array<u16, 4> adc_results_{};
+    u16 adc_control_ = 0x40, adc_custom_ = 0x20aa, adc_mode_ = 0, adc_ports_ = 0;
+    unsigned adc_channel_ = 0, adc_last_ = 0;
+    std::optional<u64> adc_deadline_;
+    void advance_adc();
+    void start_adc();
+    std::optional<u32> adc_read(u32 address, unsigned width);
+    bool adc_write(u32 address, unsigned width, u32 value);
     struct PenWire {
         unsigned port, pin;
         bool active_low;

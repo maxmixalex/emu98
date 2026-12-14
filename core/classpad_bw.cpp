@@ -8,9 +8,12 @@ namespace emu98::classpad_bw {
 namespace {
 constexpr std::array catalog{
     ModelInfo{Model::cp300, "classpad-300", "ClassPad 300", CpuFamily::sh3_candidate, "SH7291"},
-    ModelInfo{Model::cp300_plus, "classpad-300-plus", "ClassPad 300 Plus", CpuFamily::sh3_candidate, "SH7291 / SH7337 (conflicting reports)"},
-    ModelInfo{Model::cp330, "classpad-330", "ClassPad 330", CpuFamily::sh3_candidate, "SH7291 / SH7337 (conflicting reports)"},
-    ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus", CpuFamily::sh4a_candidate, "SH7305"},
+    ModelInfo{Model::cp300_plus, "classpad-300-plus", "ClassPad 300 Plus", CpuFamily::sh3_candidate,
+              "SH7291 / SH7337 (conflicting reports)"},
+    ModelInfo{Model::cp330, "classpad-330", "ClassPad 330", CpuFamily::sh3_candidate,
+              "SH7291 / SH7337 (conflicting reports)"},
+    ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus",
+              CpuFamily::sh4a_candidate, "SH7305"},
 };
 constexpr u64 external_end = 0x20000000;
 constexpr std::size_t max_image = 64 * 1024 * 1024;
@@ -44,8 +47,7 @@ u32 physical(u32 address) noexcept {
     return address >= 0x80000000 && address < 0xc0000000 ? address & 0x1fffffff : address;
 }
 bool covers(u32 base, std::size_t size, u32 address, std::size_t count) noexcept {
-    return address >= base && u64(address) - base <= size &&
-           count <= size - (u64(address) - base);
+    return address >= base && u64(address) - base <= size && count <= size - (u64(address) - base);
 }
 void validate_map(std::size_t rom_size, const Map& m) {
     if (!rom_size || rom_size > max_image || !m.ram_size || m.ram_size > max_image ||
@@ -87,8 +89,8 @@ void validate_rect(PanelRect p) {
         throw Fault("digitizer rectangle must be at least 2x2");
 }
 bool inside(PanelRect p, int x, int y) noexcept {
-    return std::int64_t(x) >= p.x && std::int64_t(x) - p.x < p.width &&
-           std::int64_t(y) >= p.y && std::int64_t(y) - p.y < p.height;
+    return std::int64_t(x) >= p.x && std::int64_t(x) - p.x < p.width && std::int64_t(y) >= p.y &&
+           std::int64_t(y) - p.y < p.height;
 }
 u16 normalize(int v, int origin, int size) noexcept {
     const auto extent = std::int64_t(size) - 1;
@@ -97,7 +99,9 @@ u16 normalize(int v, int origin, int size) noexcept {
 }
 } // namespace
 
-std::span<const ModelInfo> models() noexcept { return catalog; }
+std::span<const ModelInfo> models() noexcept {
+    return catalog;
+}
 const ModelInfo& model_info(Model model) {
     for (const auto& item : catalog)
         if (item.model == model)
@@ -183,8 +187,8 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     if (map_.sh7291_init) {
         // SH7291 CPU7291.dll register descriptors and SH7705 INTC semantics:
         // 16-bit priorities, power-on value zero; no interrupts generated yet.
-        for (u32 address : {0xfffffee2u, 0xfffffee4u, 0xa4000016u, 0xa4000018u,
-                            0xa400001au, 0xa4080000u, 0xa4080002u, 0xa4080004u})
+        for (u32 address : {0xfffffee2u, 0xfffffee4u, 0xa4000016u, 0xa4000018u, 0xa400001au,
+                            0xa4080000u, 0xa4080002u, 0xa4080004u})
             boot_registers_[address] = 0;
         for (u32 address : {0xa4000004u, 0xa4000006u, 0xa4000008u})
             boot_registers_[address] = 0;
@@ -199,6 +203,8 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         boot_registers_[0xa4150024] = *map_.pll_seed;
         boot_registers_[0xa4150060] = 0; // stable before the first transition
     }
+    if (map_.sh7305_reset)
+        boot_registers_[0xff000024] = 0; // SH4A architectural power-on EXPEVT
     if (map_.frq_seed) {
         if (!map_.pll_seed)
             throw Fault("FRQCR seed requires explicit PLL seed");
@@ -206,8 +212,7 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     }
     if (map_.sh7291_init) {
         boot_registers_[0xffffff80] = 0x1003; // CPU7291 FRQCR reset
-        for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u,
-                            0xa4000116u})
+        for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u, 0xa4000116u})
             boot_registers_[address] = 0;
     }
     validate_map(rom.size(), map_);
@@ -232,6 +237,16 @@ std::span<const u8> Probe::ram_at(u32 address, std::size_t size) const {
         throw Fault("requested span is outside mapped RAM");
     return std::span<const u8>(ram_).subspan(p - map_.ram_base, size);
 }
+void Probe::attach_boot_rom(u32 base, std::span<const u8> image) {
+    if (!map_.ram_load || cpu_.cycles || terminal_ || !rom_.empty())
+        throw Fault("Boot ROM can only be attached once before RAM-entry execution");
+    if (image.empty() || image.size() > max_image || u64(base) + image.size() > external_end ||
+        (u64(base) < u64(map_.ram_base) + map_.ram_size &&
+         u64(map_.ram_base) < u64(base) + image.size()))
+        throw Fault("invalid or overlapping Boot ROM mapping");
+    rom_.assign(image.begin(), image.end());
+    map_.rom_base = base;
+}
 void Probe::initialize_ram(u32 address, std::span<const u8> data) {
     if (cpu_.cycles || terminal_)
         throw Fault("RAM initialization only permitted before execution");
@@ -251,13 +266,22 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     if (map_.sh7291_init && width == 2) {
         switch (address) {
         case 0xffffff80: // FRQCR
-        case 0xfffffee0: case 0xa4000010: case 0xa4000012: case 0xa4000014: // INTC config
+        case 0xfffffee0:
+        case 0xa4000010:
+        case 0xa4000012:
+        case 0xa4000014: // INTC config
         case 0xa4000116: // SCPCR config, no serial function
-        case 0xfffffee2: case 0xfffffee4: // IPRA/B
-        case 0xa4000016: case 0xa4000018: case 0xa400001a: // IPRC/D/E
-        case 0xa4080000: case 0xa4080002: case 0xa4080004: // IPRF/G/H
+        case 0xfffffee2:
+        case 0xfffffee4: // IPRA/B
+        case 0xa4000016:
+        case 0xa4000018:
+        case 0xa400001a: // IPRC/D/E
+        case 0xa4080000:
+        case 0xa4080002:
+        case 0xa4080004: // IPRF/G/H
             return true;
-        default: break;
+        default:
+            break;
         }
     }
     // SH7291 IRR0..2 are byte-wide interrupt request flags. This initial
@@ -289,8 +313,8 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     }
     if (width == 1)
         return (address >= 0xa4050190 && address <= 0xa405019f) ||
-               (address >= 0xa40501c0 && address <= 0xa40501c3) ||
-               address == 0xa40501c5 || address == 0xa40501c6;
+               (address >= 0xa40501c0 && address <= 0xa40501c3) || address == 0xa40501c5 ||
+               address == 0xa40501c6;
     if (width != 4)
         return false;
     // CMNCR, CS0..6B BCR/WCR, SDCR and SDRAM refresh control.
@@ -301,6 +325,13 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xa4150024: // PLLCR
     case 0xa4150050: // FLLFRQ
         return map_.pll_seed.has_value();
+    case 0xa4150008: // FSICLKCR
+    case 0xa4150010: // DDCLKCR
+    case 0xa4150014: // USBCLKCR
+    case 0xa415003c: // SPUCLKCR
+        return map_.pll_seed.has_value();
+    case 0xa4150028: // PLL2CR
+    case 0xa4150044: // SSCGCR
     case 0xa4150020: // STBCR, observed longword access by the reset code.
     case 0xa4150030: // MSTPCR0
     case 0xa4150034: // MSTPCR1
@@ -308,6 +339,9 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xff000000: // PTEH
     case 0xff000004: // PTEL
     case 0xff000010: // MMUCR
+    case 0xff000024: // EXPEVT
+    case 0xff000020: // TRA
+    case 0xff000028: // INTEVT
     case 0xff000034: // PTEA
     case 0xff00001c: // CCR
         return true;
@@ -340,8 +374,8 @@ u32 Probe::register_value(u32 address, unsigned width) const {
 u32 Probe::translate(u32 address, bool write) {
     if (!mmu_.translates(address))
         return address;
-    return mmu_.translate(address, write, (cpu_.sr & MD) != 0,
-                          register_value(0xff000000), register_value(0xff000010));
+    return mmu_.translate(address, write, (cpu_.sr & MD) != 0, register_value(0xff000000),
+                          register_value(0xff000010));
 }
 void Probe::gpio_inputs(char port, u8 mask, u8 levels) {
     if (!map_.sh7291_init)
@@ -423,6 +457,138 @@ bool Probe::gpio_write(u32 address, unsigned width, u32 value) {
     }
     return false;
 }
+void Probe::advance_wdt() {
+    if (!map_.sh7291_init || !(sh7291_wdt_control_ & 0x80))
+        return;
+    // CPU7291.dll divisor table at 0x3d71c. Until the peripheral/CPU clock
+    // relationship is qualified, one model cycle is one peripheral tick.
+    constexpr std::array<u32, 8> div{1, 4, 16, 32, 64, 256, 1024, 4096};
+    const auto divisor = div[sh7291_wdt_control_ & 7u];
+    const auto ticks = (cpu_.cycles - wdt_tick_) / divisor;
+    if (!ticks)
+        return;
+    wdt_tick_ += ticks * divisor;
+    const auto total = u64(sh7291_wdt_counter_) + ticks;
+    sh7291_wdt_counter_ = u8(total);
+    if (total >= 256) {
+        if (sh7291_wdt_control_ & 0x40) {
+            sh7291_wdt_control_ |= 0x10;
+            throw Fault("SH7291 watchdog reset requested (reset dispatch not qualified)");
+        }
+        sh7291_wdt_control_ |= 8;
+    }
+    // IPRA/B state is modeled, but never drop an enabled interval IRQ.
+    const u32 priority = (register_value(0xfffffee4, 2) >> 12) & 15u;
+    if ((sh7291_wdt_control_ & 8) && !(cpu_.sr & BL) && priority > ((cpu_.sr & IMASK) >> 4))
+        throw Fault("SH7291 watchdog interval interrupt pending (IRQ dispatch not qualified)");
+}
+void Probe::adc_input(unsigned channel, u16 sample) {
+    if (!map_.sh7291_init || channel >= 4 || sample > 1023)
+        throw Fault("invalid SH7291 analog input");
+    adc_inputs_[channel] = sample;
+    adc_wires_[channel].reset();
+}
+void Probe::connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 released) {
+    if (!map_.sh7291_init || channel >= 4 || released > 1023)
+        throw Fault("invalid SH7291 analog pen wiring");
+    adc_wires_[channel] = AnalogWire{y_axis, reverse, released};
+}
+void Probe::start_adc() {
+    // CPU7291 reference: ADST bit13, ADF bit15, SCAN bit4,
+    // channel bits1:0, clock select bits7:6. Custom mode requires
+    // separate trigger routing; reject it rather than faking results.
+    if (adc_mode_ & 0x8000)
+        throw Fault("SH7291 custom ADC mode not implemented");
+    adc_last_ = adc_control_ & 3;
+    adc_channel_ = adc_control_ & 0x10 ? 0 : adc_last_;
+    constexpr std::array<u32, 4> div{4, 8, 16, 16};
+    // Reference conversion is 32 selected peripheral clocks. Same
+    // provisional model-cycle/peripheral-tick relationship as WDT.
+    adc_deadline_ = cpu_.cycles + 32u * div[(adc_control_ >> 6) & 3];
+}
+void Probe::advance_adc() {
+    if (!adc_deadline_ || cpu_.cycles < *adc_deadline_)
+        return;
+    const auto ch = adc_channel_;
+    auto sample = adc_inputs_[ch];
+    if (const auto& wire = adc_wires_[ch])
+        sample = pen_.sample(wire->y_axis, 10, wire->reverse).value_or(wire->released);
+    if (!sample)
+        throw Fault("SH7291 ADC conversion requires a connected analog input");
+    adc_results_[ch] = u16(*sample << 6);
+    constexpr std::array<u32, 4> div{4, 8, 16, 16};
+    if (ch < adc_last_) {
+        ++adc_channel_;
+        *adc_deadline_ += 32u * div[(adc_control_ >> 6) & 3];
+        return;
+    }
+    adc_control_ |= 0x8000;
+    if ((adc_control_ & 0x30) == 0x30) {
+        adc_channel_ = 0;
+        *adc_deadline_ += 32u * div[(adc_control_ >> 6) & 3];
+    } else {
+        adc_control_ &= ~0x2000u;
+        adc_deadline_.reset();
+    }
+    if (adc_control_ & 0x4000)
+        throw Fault("SH7291 ADC interrupt requested (IRQ dispatch not qualified)");
+}
+std::optional<u32> Probe::adc_read(u32 address, unsigned width) {
+    if (!map_.sh7291_init || width != 2)
+        return {};
+    if (address >= 0xa4000080 && address <= 0xa4000086)
+        return adc_results_[(address - 0xa4000080) / 2];
+    switch (address) {
+    case 0xa4000088:
+        return adc_control_;
+    case 0xa400008a:
+        return adc_custom_;
+    case 0xa400008c:
+        return adc_mode_;
+    case 0xa400008e:
+        return adc_ports_;
+    default:
+        return {};
+    }
+}
+bool Probe::adc_write(u32 address, unsigned width, u32 value) {
+    if (!map_.sh7291_init || width != 2)
+        return false;
+    if (address >= 0xa4000080 && address <= 0xa4000086)
+        return true; // read-only result latches
+    switch (address) {
+    case 0xa4000088: {
+        const auto old = adc_control_;
+        const auto next = u16((value & 0x70f3u) | (old & value & 0x8000u));
+        if (next & 0x1000)
+            stop_access(Access::write, address, width, "external ADC trigger not modeled", value);
+        if ((old & 0x2000) && (next & 0x2000) && ((old ^ next) & 0x00f3))
+            stop_access(Access::write, address, width, "ADC configuration changed while active",
+                        value);
+        adc_control_ = next;
+        if (!(next & 0x2000))
+            adc_deadline_.reset();
+        else if (!(old & 0x2000))
+            start_adc();
+        return true;
+    }
+    case 0xa400008a:
+        if (adc_mode_ || (value & 0x4000))
+            stop_access(Access::write, address, width, "custom ADC mode not modeled", value);
+        adc_custom_ = u16((value & 0x63ffu) | (adc_custom_ & value & 0x8000u));
+        return true;
+    case 0xa400008c:
+        if (value & 0x8000)
+            stop_access(Access::write, address, width, "custom ADC mode not modeled", value);
+        adc_mode_ = 0;
+        return true;
+    case 0xa400008e:
+        adc_ports_ = u16(value & 0x1ffu);
+        return true;
+    default:
+        return false;
+    }
+}
 u32 Probe::access_read(Access access, u32 address, unsigned width) {
     check_access(access, address, width);
     address = translate(address, false);
@@ -439,10 +605,12 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
     else if (access == Access::read) {
         if (const auto value = gpio_read(address, width))
             return *value;
-        if (map_.sh7291_init && width == 2 && address == 0xffffff84)
+        if (map_.sh7291_init && (width == 1 || width == 2) && address == 0xffffff84)
             return sh7291_wdt_counter_;
-        if (map_.sh7291_init && width == 2 && address == 0xffffff86)
+        if (map_.sh7291_init && (width == 1 || width == 2) && address == 0xffffff86)
             return sh7291_wdt_control_;
+        if (const auto value = adc_read(address, width))
+            return *value;
         if (map_.pll_seed && width == 4 && address == 0xa4150060)
             return cpu_.cycles < clock_busy_until_ ? 1u : 0u;
         if (boot_register(address, width))
@@ -455,28 +623,56 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
         value = (value << 8) | byte;
     return value;
 }
-u16 Probe::fetch(u32 address) { return u16(access_read(Access::fetch, address, 2)); }
-u32 Probe::read(u32 address, unsigned width) { return access_read(Access::read, address, width); }
+u16 Probe::fetch(u32 address) {
+    return u16(access_read(Access::fetch, address, 2));
+}
+u32 Probe::read(u32 address, unsigned width) {
+    return access_read(Access::read, address, width);
+}
 void Probe::write(u32 address, unsigned width, u32 value) {
     check_access(Access::write, address, width);
     address = translate(address, true);
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
-        if (gpio_write(address, width, value))
+        if (gpio_write(address, width, value) || adc_write(address, width, value))
             return;
         if (map_.sh7291_init && width == 2 && address == 0xffffff84) {
-            if ((value & 0xff00u) == 0x5a00)
+            if ((value & 0xff00u) == 0x5a00) {
                 sh7291_wdt_counter_ = u8(value);
+                wdt_tick_ = cpu_.cycles;
+            }
             return;
         }
         if (map_.sh7291_init && width == 2 && address == 0xffffff86) {
             if ((value & 0xff00u) != 0xa500)
                 return;
-            if (value & 0xf8u)
+            // Overflow flags are W0C; writes cannot set them.
+            const u8 old = sh7291_wdt_control_;
+            const u8 next = u8((value & 0xe7u) | (value & old & 0x18u));
+            if ((old & next & 0x80u) && ((old ^ next) & 7u))
+                stop_access(Access::write, address, width, "WDT divisor changed while active",
+                            value);
+            sh7291_wdt_control_ = next;
+            if ((old ^ next) & 0x87u)
+                wdt_tick_ = cpu_.cycles;
+            return;
+        }
+        if (map_.sh7305_reset && width == 4 && (address == 0xa4150044 || address == 0xa4150028)) {
+            // SSCGCR, spread spectrum clock control. Only the disabled
+            // configuration is modeled; modulation is not a no-op.
+            if (value)
                 stop_access(Access::write, address, width,
-                            "active SH7291 watchdog or status operation not modeled", value);
-            sh7291_wdt_control_ = u8(value & 7u);
+                            "enabled secondary PLL or spread spectrum not modeled", value);
+            boot_registers_[address] = 0;
+            return;
+        }
+        if (map_.pll_seed && width == 4 &&
+            (address == 0xa4150008 || address == 0xa4150010 || address == 0xa4150014 ||
+             address == 0xa415003c)) {
+            // Diagnostic module clock configuration. The corresponding
+            // devices are still strict, and their timing is not inferred.
+            boot_registers_[address] = value;
             return;
         }
         if (map_.pll_seed && width == 4 &&
@@ -514,17 +710,38 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 value &= ~0x808u;
             if (address == 0xff000010)
                 value = mmu_.write_control(value);
+            if (address == 0xff000024 || address == 0xff000028)
+                value &= 0x0fffu;
+            if (address == 0xff000020)
+                value &= 0x03fcu;
             if (map_.sh7291_init) {
                 switch (address) {
-                case 0xffffff80: value &= 0x1333; break;
-                case 0xfffffee0: value = (value & 0x0100) | (register_value(address, width) & 0x8000); break;
-                case 0xfffffee4: value &= 0xff00; break;
-                case 0xa4000010: value &= 0xefff; break;
-                case 0xa4080000: value &= 0x00ff; break;
-                case 0xa4080002: value &= 0xff00; break;
-                case 0xa4080004: value &= 0xfff0; break;
-                case 0xa4000116: value &= 0x0fff; break;
-                default: break;
+                case 0xffffff80:
+                    value &= 0x1333;
+                    break;
+                case 0xfffffee0:
+                    value = (value & 0x0100) | (register_value(address, width) & 0x8000);
+                    break;
+                case 0xfffffee4:
+                    value &= 0xff00;
+                    break;
+                case 0xa4000010:
+                    value &= 0xefff;
+                    break;
+                case 0xa4080000:
+                    value &= 0x00ff;
+                    break;
+                case 0xa4080002:
+                    value &= 0xff00;
+                    break;
+                case 0xa4080004:
+                    value &= 0xfff0;
+                    break;
+                case 0xa4000116:
+                    value &= 0x0fff;
+                    break;
+                default:
+                    break;
                 }
             }
             if (width == 1)
@@ -535,7 +752,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             return;
         }
         stop_access(Access::write, address, width,
-                    covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only" : "unmapped address",
+                    covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only"
+                                                                 : "unmapped address",
                     value);
     }
     for (unsigned i = 0; i < width; ++i)
@@ -550,8 +768,8 @@ void Probe::load_tlb() {
 void Probe::record_mmu_fault(MmuFault fault) {
     // The probe is not an exception-capable board yet. Stop before dispatch.
     std::ostringstream message;
-    message << "unhandled ClassPad MMU exception: VA=0x" << std::hex << fault.va
-            << " code=0x" << fault.code << " vector=0x" << fault.vector;
+    message << "unhandled ClassPad MMU exception: VA=0x" << std::hex << fault.va << " code=0x"
+            << fault.code << " vector=0x" << fault.vector;
     throw Fault(message.str());
 }
 
@@ -568,15 +786,22 @@ RunResult Probe::run(u64 budget) {
         while (cpu_.cycles - start < budget && !cpu_.sleeping) {
             pc = cpu_.pc;
             executor.execute_next();
+            advance_wdt();
+            advance_adc();
         }
     } catch (const StopAccess& failure) {
-        terminal_ = RunResult{Stop::bus, cpu_.cycles - start, pc, failure.stop, failure.stop.reason};
+        terminal_ =
+            RunResult{Stop::bus, cpu_.cycles - start, pc, failure.stop, failure.stop.reason};
         return *terminal_;
     } catch (const Fault& failure) {
-        terminal_ = RunResult{Stop::cpu_fault, cpu_.cycles - start, pc, std::nullopt, failure.what()};
+        terminal_ =
+            RunResult{Stop::cpu_fault, cpu_.cycles - start, pc, std::nullopt, failure.what()};
         return *terminal_;
     }
-    return {cpu_.sleeping ? Stop::sleep : Stop::budget, cpu_.cycles - start,
-            cpu_.sleeping ? pc : cpu_.pc, std::nullopt, {}};
+    return {cpu_.sleeping ? Stop::sleep : Stop::budget,
+            cpu_.cycles - start,
+            cpu_.sleeping ? pc : cpu_.pc,
+            std::nullopt,
+            {}};
 }
 } // namespace emu98::classpad_bw
