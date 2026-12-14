@@ -80,6 +80,9 @@ class Machine final {
                                                std::string_view profile_id = {});
     // Explicit, same-model cold-boot research; does not admit the general GIII runtime.
     // Missing flash tail is erased in a private copy, never written to the input.
+    enum class GiiiResearchBoard { graph35e2, fx9750giii };
+    static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
+                                                       GiiiResearchBoard model);
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {

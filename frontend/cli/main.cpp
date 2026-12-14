@@ -1175,8 +1175,12 @@ int main(int argc, char** argv) {
             print_identity(std::cout, identify_rom(load_flash(argv[2])));
             return 0;
         }
-        if (argc >= 3 && std::string_view(argv[1]) == "--research-graph35e2") {
-            auto m = Machine::open_graph35e2_research(load_flash(argv[2]));
+        if (argc >= 3 && (std::string_view(argv[1]) == "--research-graph35e2" ||
+                          std::string_view(argv[1]) == "--research-fx9750giii")) {
+            const auto board = std::string_view(argv[1]) == "--research-fx9750giii"
+                                   ? Machine::GiiiResearchBoard::fx9750giii
+                                   : Machine::GiiiResearchBoard::graph35e2;
+            auto m = Machine::open_giii_research(load_flash(argv[2]), board);
             for (int i = 3; i < argc; ++i) {
                 const std::string_view op = argv[i];
                 if (op == "--restart") {
@@ -1185,18 +1189,18 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 if (++i == argc)
-                    throw Fault("Missing Graph 35+E II research argument");
+                    throw Fault("Missing GIII research argument");
                 if (op == "--cycles") {
                     const auto cycles = num(argv[i]);
                     if (cycles > 500'000'000)
-                        throw Fault("Graph 35+E II research cycle budget exceeds 500 million");
+                        throw Fault("GIII research cycle budget exceeds 500 million");
                     m->run(cycles);
                 } else if (op == "--key") {
                     m->key(argv[i], "tap");
                 } else if (op == "--frame") {
                     output(argv[i], m->visible_lcd(), true);
                 } else
-                    throw Fault("Unknown Graph 35+E II research option");
+                    throw Fault("Unknown GIII research option");
             }
             std::cout << m->status_json() << '\n';
             return 0;
@@ -1225,8 +1229,8 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                   "GIII research: --research-graph35e2 ROM [--cycles N|--key KEY|--frame "
-                   "FILE|--restart]...\n"
+                   "GIII research: --research-graph35e2|--research-fx9750giii ROM "
+                   "[--cycles N|--key KEY|--frame FILE|--restart]...\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"

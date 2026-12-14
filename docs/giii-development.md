@@ -2,7 +2,7 @@
 
 This branch separates third-generation products from the 02.xx release line.
 It adds a research intake profile and physical appearance catalog, plus an
-explicit Graph 35+E II cold-boot research entry. Normal desktop/CLI GIII
+explicit Graph 35+E II and fx-9750GIII cold-boot research entries. Normal desktop/CLI GIII
 execution and storage integration remain disabled. Existing SH3/SH4A paths
 stay intact.
 
@@ -206,6 +206,24 @@ are not offered by this entry.
 The missing complete physical ROM tail, exact clock/power and LCD behavior
 remain unqualified. Do not treat first-boot initialization or basic
 calculation as proof of all applications, USB or daily-use correctness.
+
+## fx-9750GIII board research
+
+The [2021 TI-Planet retail comparison](https://tiplanet.org/forum/viewtopic.php?p=262345)
+reports the same CY835 board layout and 8 MiB S29GL064S70 NOR on Graph 35+E II
+and fx-9750GIII, but distinct Q diagnostic values: 010 and 110 respectively.
+The international retail model does not have the French exam LED hardware.
+The two explicit research entries share the SH7305, NOR and ML9801A models,
+while selecting their own observed GPIO straps and matching ROM descriptors
+(835A and 838A). The new entry is:
+
+    emu98-cli --research-fx9750giii owned-rom.bin --cycles 200000000 --frame boot.pbm
+
+The strap selection is a board property, not an OS version check or a guest
+patch. The fx-9860GIII (837A) is still intake-only pending independent
+board evidence. The same provisional clock, incomplete flash-tail and LCD
+limitations apply; this entry alone does not establish successful stock
+fx-9750GIII boot, application or USB qualification.
 
 ## Hardware qualification sequence
 

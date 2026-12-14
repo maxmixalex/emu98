@@ -91,20 +91,29 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
 }
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
+    return open_giii_research(image, GiiiResearchBoard::graph35e2);
+}
+std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
+                                                     GiiiResearchBoard board) {
+    if (board != GiiiResearchBoard::graph35e2 && board != GiiiResearchBoard::fx9750giii)
+        throw Fault("Unknown GIII research board");
+    const bool fx9750 = board == GiiiResearchBoard::fx9750giii;
     const auto identity = identify_rom(image);
     if (image.size() < giii_firmware_bytes || identity.profile_id != giii_sh4a_research.id ||
-        identity.observed_board_code != "835A" ||
+        identity.observed_board_code != (fx9750 ? "838A" : "835A") ||
         identity.boot_checksum != RomChecksumStatus::valid ||
         identity.os_checksum != RomChecksumStatus::valid)
-        throw Fault("Graph 35+E II research requires its matching checksum-valid firmware");
+        throw Fault("GIII research requires matching checksum-valid firmware for the selected board");
     // Fixed matching retail board, not a user-adjustable identity. Clocks and
     // the remaining hardware parameters are provisional research values.
     auto model = gii_sh4a;
     model.id = giii_sh4a_research.id;
-    model.soc = "SH7305 (Graph 35+E II research)";
+    model.soc = fx9750 ? "SH7305 (fx-9750GIII research)" : "SH7305 (Graph 35+E II research)";
     model.flash_bytes = giii_sh4a_research.flash_bytes;
     model.model_ips = 59'000'000;
-    model.port_q_inputs = 0b010; // Same-model TI-Planet retail diagnostic observation.
+    // TI-Planet retail diagnostics: CY835 boards report distinct Q straps
+    // for the international fx-9750GIII and French Graph 35+E II.
+    model.port_q_inputs = fx9750 ? 0b110 : 0b010;
     model.execution_supported = false;
     // S29GL064S model 04, datasheet reference only, not a captured chip dump.
     NorIdentification id;
@@ -1456,7 +1465,8 @@ std::string Machine::status_json() const {
           << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected << '}';
     }
     if (ml_lcd_)
-        s << ",\"lcd_dialect\":\"ml9801a-research\",\"lcd_enable_qualified\":false";
+        s << ",\"lcd_dialect\":\"ml9801a-research\",\"lcd_enable_qualified\":false"
+          << ",\"research_port_q_inputs\":" << unsigned(profile.port_q_inputs);
     if (audit_boot_)
         s << ",\"boot_fetches\":" << boot_fetches_ << ",\"boot_first_outside\":"
           << (boot_outside_ ? std::to_string(*boot_outside_) : "null");

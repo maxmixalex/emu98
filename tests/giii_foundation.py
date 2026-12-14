@@ -151,22 +151,28 @@ def main() -> None:
                     rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
                 )
                 # Construct but do not execute the synthetic firmware.
-                probe = subprocess.run(
-                    [str(cli), "--research-graph35e2", str(rom), "--restart"],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                if board == "835A" and length >= 0x3B0000:
-                    assert probe.returncode == 0, probe.stderr
-                    status = json.loads(probe.stdout)
-                    assert status["cycles"] == 0
-                    assert status["lcd_dialect"] == "ml9801a-research"
-                    assert status["lcd_enable_qualified"] is False
-                    assert status["lcd_display_enabled"] is False
-                    assert status["usb"]["attached"] is False
-                else:
-                    assert probe.returncode != 0
+                # A restart must preserve the selected retail board's straps.
+                for option, code, straps in (
+                    ("--research-graph35e2", "835A", 0b010),
+                    ("--research-fx9750giii", "838A", 0b110),
+                ):
+                    probe = subprocess.run(
+                        [str(cli), option, str(rom), "--restart"],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    if board == code and length >= 0x3B0000:
+                        assert probe.returncode == 0, probe.stderr
+                        status = json.loads(probe.stdout)
+                        assert status["cycles"] == 0
+                        assert status["lcd_dialect"] == "ml9801a-research"
+                        assert status["lcd_enable_qualified"] is False
+                        assert status["lcd_display_enabled"] is False
+                        assert status["research_port_q_inputs"] == straps
+                        assert status["usb"]["attached"] is False
+                    else:
+                        assert probe.returncode != 0
                 assert rom.read_bytes() == data
             prefix[0x20000] ^= 1
             rom.write_bytes(prefix)
@@ -178,13 +184,14 @@ def main() -> None:
                 timeout=10,
             )
             assert json.loads(result.stdout)["os_checksum"] == "mismatch"
-            rejected = subprocess.run(
-                [str(cli), "--research-graph35e2", str(rom)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            assert rejected.returncode != 0
+            for option in ("--research-graph35e2", "--research-fx9750giii"):
+                rejected = subprocess.run(
+                    [str(cli), option, str(rom)],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                assert rejected.returncode != 0
     print("GIII intake, structured prefixes, and seven deterministic skin packages passed")
 
 
