@@ -30,14 +30,14 @@ MscInterface parse_msc_configuration(std::span<const u8> data) {
             throw Fault("Invalid USB mass-storage descriptor length");
         auto d = data.subspan(pos, len);
         if (d[1] == 4) {
-            if (len < 9 || matched || d[3] != 0 || d[4] != 2 || d[5] != 8 ||
-                d[6] != 6 || d[7] != 0x50)
+            if (len < 9 || matched || d[3] != 0 || d[4] != 2 || d[5] != 8 || d[6] != 6 ||
+                d[7] != 0x50)
                 throw Fault("Expected one SCSI Bulk-Only mass-storage interface");
             result.interface_number = d[2];
             matched = true;
         } else if (d[1] == 5) {
-            if (!matched || len < 7 || (d[3] & 3) != 2 || d[4] != packet_bytes ||
-                d[5] != 0 || (d[2] & 0x70) || !(d[2] & 15))
+            if (!matched || len < 7 || (d[3] & 3) != 2 || d[4] != packet_bytes || d[5] != 0 ||
+                (d[2] & 0x70) || !(d[2] & 15))
                 throw Fault("Unsupported mass-storage bulk endpoint");
             auto& endpoint = d[2] & 0x80 ? result.in_endpoint : result.out_endpoint;
             if (endpoint)
@@ -128,8 +128,8 @@ void UsbMassStorageHost::enumerate() {
     u_.reset_bus();
     run(2'000'000);
     const auto device = control_read(0x80, 6, 0x100, 0, 18);
-    if (device[0] != 18 || device[1] != 1 || device[7] != packet_bytes ||
-        device[8] != 0xcf || device[9] != 7 || device[17] != 1)
+    if (device[0] != 18 || device[1] != 1 || device[7] != packet_bytes || device[8] != 0xcf ||
+        device[9] != 7 || device[17] != 1)
         throw Fault("Unsupported native USB mass-storage device");
     control_write(5, 7);
     const auto header = control_read(0x80, 6, 0x200, 0, 9);
@@ -210,15 +210,14 @@ std::vector<u8> UsbMassStorageHost::command(std::span<const u8> cdb, u32 bytes) 
     return data;
 }
 std::vector<u8> UsbMassStorageHost::read_blocks(u32 lba, unsigned count) {
-    if (!blocks_ || !count || count > max_read_blocks || lba >= blocks_ ||
-        count > blocks_ - lba)
+    if (!blocks_ || !count || count > max_read_blocks || lba >= blocks_ || count > blocks_ - lba)
         throw Fault("USB mass-storage read outside logical disk");
-    const std::array<u8, 10> cdb{0x28, 0, u8(lba >> 24), u8(lba >> 16), u8(lba >> 8),
-                                 u8(lba), 0, u8(count >> 8), u8(count), 0};
+    const std::array<u8, 10> cdb{0x28,    0, u8(lba >> 24),  u8(lba >> 16), u8(lba >> 8),
+                                 u8(lba), 0, u8(count >> 8), u8(count),     0};
     return command(cdb, count * block_bytes);
 }
-std::vector<u8> UsbMassStorageHost::read_volume(
-    const std::function<void(std::size_t, std::size_t)>& progress) {
+std::vector<u8>
+UsbMassStorageHost::read_volume(const std::function<void(std::size_t, std::size_t)>& progress) {
     if (!blocks_)
         throw Fault("Enumerate the mass-storage device first");
     std::vector<u8> disk;
@@ -235,8 +234,8 @@ std::vector<u8> UsbMassStorageHost::read_volume(
     }
     return disk;
 }
-std::vector<u8> Session::read_giii_usb_volume(
-    const std::function<void(std::size_t, std::size_t)>& progress) const {
+std::vector<u8>
+Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
     const auto& original = machine();
     if (original.profile.id != giii_sh4a_research.id || !original.usb() ||
         original.usb()->attached() || original.serial_attached() || original.cpu.exceptions ||

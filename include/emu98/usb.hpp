@@ -156,15 +156,14 @@ class UsbHost final : public Protocol7Host {
 // This host operates only on a virtual controller; it exposes read-only commands.
 class UsbMassStorageHost {
   public:
-    UsbMassStorageHost(Machine& machine, UsbController& controller)
-        : m_(machine), u_(controller) {}
+    UsbMassStorageHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
     void enumerate();
     std::uint32_t blocks() const noexcept {
         return blocks_;
     }
     std::vector<std::uint8_t> read_blocks(std::uint32_t lba, unsigned count);
-    std::vector<std::uint8_t> read_volume(
-        const std::function<void(std::size_t, std::size_t)>& progress = {});
+    std::vector<std::uint8_t>
+    read_volume(const std::function<void(std::size_t, std::size_t)>& progress = {});
 
   private:
     Machine& m_;
@@ -174,11 +173,10 @@ class UsbMassStorageHost {
     std::uint8_t out_endpoint_ = 0;
     void run(std::uint64_t cycles);
     std::vector<std::uint8_t> control_read(std::uint8_t bm, std::uint8_t request,
-                                          std::uint16_t value, std::uint16_t index,
-                                          std::uint16_t length);
+                                           std::uint16_t value, std::uint16_t index,
+                                           std::uint16_t length);
     void control_write(std::uint8_t request, std::uint16_t value);
     std::vector<std::uint8_t> packet(unsigned pipe);
-    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb,
-                                     std::uint32_t bytes);
+    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb, std::uint32_t bytes);
 };
 } // namespace emu98

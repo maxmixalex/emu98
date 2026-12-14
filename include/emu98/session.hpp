@@ -71,8 +71,8 @@ class Session {
     RomIdentity baseline_identity() const;
     // Read the original OS's USB logical disk on a disposable running-state fork.
     // The original session, original ROM and its virtual flash remain untouched.
-    std::vector<u8> read_giii_usb_volume(
-        const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
+    std::vector<u8>
+    read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.
