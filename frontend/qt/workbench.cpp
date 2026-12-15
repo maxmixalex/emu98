@@ -2,6 +2,7 @@
 #include "desktop_shell.hpp"
 #include "debug_workspace.hpp"
 #include "storage_dialog.hpp"
+#include "../cli/msc_mount.hpp"
 #include "skin.hpp"
 #include "faceplate.hpp"
 #include "localization.hpp"
@@ -1179,6 +1180,10 @@ void CalculatorWindow::build_actions() {
     import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
                           QStyle::SP_DialogOpenButton);
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
+    msc_mount_action_ =
+        icon(action(storage, "Mount storage to system…", [this] { mount_storage(); }),
+             QStyle::SP_DriveHDIcon);
+    msc_mount_action_->setObjectName(QStringLiteral("msc-mount"));
     sd_import_action_ =
         action(storage, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
     sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
@@ -1614,6 +1619,7 @@ void CalculatorWindow::update_actions() {
     for (auto* action : {reset_action_, step_action_})
         action->setEnabled(loaded && !linked);
     storage_action_->setEnabled(storage_available);
+    msc_mount_action_->setEnabled(storage_available && giii);
     import_action_->setEnabled(storage_available);
     serial_connect_action_->setEnabled(card_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
@@ -3458,6 +3464,93 @@ void CalculatorWindow::browse_storage() {
     storage_dock_->show();
     storage_dock_->raise();
     storage_panel_->reload();
+}
+
+void CalculatorWindow::mount_storage() {
+    if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded ||
+        observation().profile.id != giii_sh4a_research.id)
+        return;
+    auto filename = QFileDialog::getSaveFileName(this, ui("Mount storage to system…"), {},
+                                                 ui("Virtual disk (*.vhd)"));
+    if (filename.isEmpty())
+        return;
+    if (!filename.endsWith(QStringLiteral(".vhd"), Qt::CaseInsensitive))
+        filename += QStringLiteral(".vhd");
+    const auto path = std::filesystem::path(filename.toStdU16String());
+    storage_busy(true, ui("Preparing storage mount…"));
+    storage_panel_->set_available(false);
+    const auto wait = [this](auto& task, const QString& message) {
+        QProgressDialog progress(message, QString{}, 0, 0, this);
+        progress.setWindowTitle(ui("Mount storage to system…"));
+        progress.setWindowModality(Qt::WindowModal);
+        progress.setCancelButton(nullptr);
+        progress.setWindowFlag(Qt::WindowCloseButtonHint, false);
+        progress.setMinimumDuration(0);
+        progress.show();
+        QEventLoop ready;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &ready, [&] {
+            if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                ready.quit();
+        });
+        poll.start(25);
+        ready.exec();
+        progress.hide();
+        return task.get();
+    };
+    try {
+        auto prepare = runtime_.submit([](Session& session) {
+            const auto state = sha256(session.save_snapshot());
+            return std::pair{state, session.read_giii_usb_volume()};
+        });
+        auto [identity, original] = wait(prepare, ui("Preparing storage mount…"));
+#ifdef Q_OS_WIN
+        constexpr bool manual = false;
+#else
+        constexpr bool manual = true;
+#endif
+        const auto edited =
+            edit_host_msc_disk(path, original, manual, [this](const auto& location) {
+                const auto shown = QString::fromStdU16String(location.u16string());
+                if (!manual)
+                    QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
+                QMessageBox dialog(
+                    QMessageBox::Information, ui("Mount storage to system…"),
+                    (manual
+                         ? ui("Mount this VHD using your operating system, edit files, and safely "
+                              "unmount it before applying changes: %1")
+                         : ui("Edit files on the mounted drive %1. Close all files and Explorer "
+                              "windows before applying changes."))
+                            .arg(QDir::toNativeSeparators(shown)) +
+                        QStringLiteral("\n\n") +
+                        ui("Do not format the disk or modify @MainMem. The calculator is paused."),
+                    QMessageBox::NoButton, this);
+                auto* apply = dialog.addButton(ui("Apply and unmount"), QMessageBox::AcceptRole);
+                dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
+                dialog.exec();
+                return dialog.clickedButton() == apply;
+            });
+        if (edited) {
+            auto commit =
+                runtime_.submit([identity = std::move(identity), original = std::move(original),
+                                 disk = *edited](Session& session) {
+                    if (sha256(session.save_snapshot()) != identity)
+                        throw Fault("Calculator state changed during the storage mount");
+                    return session.edit_giii_usb_volume([&](std::span<const u8> before) {
+                        if (!std::ranges::equal(before, original))
+                            throw Fault("Calculator storage changed during the storage mount");
+                        return disk;
+                    });
+                });
+            (void)wait(commit, ui("Verifying storage after cold boot…"));
+            note(ui("Storage updated."));
+            storage_panel_->invalidate();
+        }
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, ui("Storage mount failed"), localized_error(e.what()));
+    }
+    storage_busy(false);
+    refresh();
 }
 
 void CalculatorWindow::storage_busy(bool busy, const QString& message) {

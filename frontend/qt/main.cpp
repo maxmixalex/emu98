@@ -2247,6 +2247,8 @@ void giii_desktop_test(QApplication& app) {
     require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
     auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
     require(storage && storage->isEnabled(), "GIII native storage manager available");
+    auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
+    require(mount && mount->isEnabled(), "GIII native mount action available");
     for (const auto* name :
          {"sd-create", "sd-attach", "sd-import-files", "serial-connect", "serial-connect-host"}) {
         auto* action = window.findChild<QAction*>(QString::fromLatin1(name));

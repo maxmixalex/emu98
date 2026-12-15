@@ -704,5 +704,16 @@
   "Copied %1 files": "%1 arquivos copiados",
   "Copying files…": "Copiando arquivos…",
   "Choose a new filename": "Escolher um novo nome de arquivo",
-  "Invalid or existing filename": "Nome de arquivo inválido ou existente"
+  "Invalid or existing filename": "Nome de arquivo inválido ou existente",
+  "Mount storage to system…": "Montar armazenamento no sistema…",
+  "Virtual disk (*.vhd)": "Disco virtual (*.vhd)",
+  "Preparing storage mount…": "A preparar a montagem do armazenamento…",
+  "Mount this VHD using your operating system, edit files, and safely unmount it before applying changes: %1": "Monte este VHD no seu sistema operativo, edite os ficheiros e desmonte-o em segurança antes de aplicar as alterações: %1",
+  "Edit files on the mounted drive %1. Close all files and Explorer windows before applying changes.": "Edite os ficheiros na unidade montada %1. Feche todos os ficheiros e janelas do Explorador antes de aplicar as alterações.",
+  "Do not format the disk or modify @MainMem. The calculator is paused.": "Não formate o disco nem modifique @MainMem. A calculadora está em pausa.",
+  "Apply and unmount": "Aplicar e desmontar",
+  "Discard changes": "Descartar alterações",
+  "Storage mount failed": "Falha ao montar o armazenamento",
+  "Calculator state changed during the storage mount": "O estado da calculadora mudou durante a montagem do armazenamento",
+  "Calculator storage changed during the storage mount": "O armazenamento da calculadora mudou durante a montagem"
 }

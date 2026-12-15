@@ -704,5 +704,16 @@
   "Copied %1 files": "%1 Dateien kopiert",
   "Copying files…": "Dateien werden kopiert…",
   "Choose a new filename": "Neuen Dateinamen wählen",
-  "Invalid or existing filename": "Ungültiger oder vorhandener Dateiname"
+  "Invalid or existing filename": "Ungültiger oder vorhandener Dateiname",
+  "Mount storage to system…": "Speicher im System einbinden…",
+  "Virtual disk (*.vhd)": "Virtueller Datenträger (*.vhd)",
+  "Preparing storage mount…": "Speichereinbindung wird vorbereitet…",
+  "Mount this VHD using your operating system, edit files, and safely unmount it before applying changes: %1": "Binden Sie diese VHD über Ihr Betriebssystem ein, bearbeiten Sie die Dateien und werfen Sie sie sicher aus, bevor Sie die Änderungen anwenden: %1",
+  "Edit files on the mounted drive %1. Close all files and Explorer windows before applying changes.": "Bearbeiten Sie die Dateien auf dem eingebundenen Laufwerk %1. Schließen Sie vor dem Anwenden alle Dateien und Explorer-Fenster.",
+  "Do not format the disk or modify @MainMem. The calculator is paused.": "Formatieren Sie den Datenträger nicht und ändern Sie @MainMem nicht. Der Rechner ist pausiert.",
+  "Apply and unmount": "Anwenden und auswerfen",
+  "Discard changes": "Änderungen verwerfen",
+  "Storage mount failed": "Speichereinbindung fehlgeschlagen",
+  "Calculator state changed during the storage mount": "Der Rechnerzustand hat sich während der Speichereinbindung geändert",
+  "Calculator storage changed during the storage mount": "Der Rechnerspeicher hat sich während der Speichereinbindung geändert"
 }

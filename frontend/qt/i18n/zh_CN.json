@@ -704,5 +704,16 @@
   "Copied %1 files": "已复制 %1 个文件",
   "Copying files…": "正在复制文件…",
   "Choose a new filename": "选择新文件名",
-  "Invalid or existing filename": "文件名无效或已存在"
+  "Invalid or existing filename": "文件名无效或已存在",
+  "Mount storage to system…": "挂载存储到系统…",
+  "Virtual disk (*.vhd)": "虚拟磁盘 (*.vhd)",
+  "Preparing storage mount…": "正在准备存储挂载…",
+  "Mount this VHD using your operating system, edit files, and safely unmount it before applying changes: %1": "请使用操作系统挂载此 VHD，编辑文件后安全卸载，再应用更改：%1",
+  "Edit files on the mounted drive %1. Close all files and Explorer windows before applying changes.": "请在已挂载的磁盘 %1 中编辑文件。应用更改前关闭所有文件和资源管理器窗口。",
+  "Do not format the disk or modify @MainMem. The calculator is paused.": "请勿格式化磁盘或修改 @MainMem。计算器已暂停。",
+  "Apply and unmount": "应用并卸载",
+  "Discard changes": "放弃更改",
+  "Storage mount failed": "存储挂载失败",
+  "Calculator state changed during the storage mount": "挂载期间计算器状态发生变化",
+  "Calculator storage changed during the storage mount": "挂载期间计算器存储发生变化"
 }

@@ -704,5 +704,16 @@
   "Copied %1 files": "%1 個のファイルをコピーしました",
   "Copying files…": "ファイルをコピー中…",
   "Choose a new filename": "新しいファイル名を選択",
-  "Invalid or existing filename": "無効または既存のファイル名"
+  "Invalid or existing filename": "無効または既存のファイル名",
+  "Mount storage to system…": "ストレージをシステムにマウント…",
+  "Virtual disk (*.vhd)": "仮想ディスク (*.vhd)",
+  "Preparing storage mount…": "ストレージのマウントを準備中…",
+  "Mount this VHD using your operating system, edit files, and safely unmount it before applying changes: %1": "OS でこの VHD をマウントし、ファイルを編集してから安全にアンマウントし、変更を適用してください：%1",
+  "Edit files on the mounted drive %1. Close all files and Explorer windows before applying changes.": "マウントされたドライブ %1 でファイルを編集してください。変更を適用する前に、すべてのファイルとエクスプローラーのウィンドウを閉じてください。",
+  "Do not format the disk or modify @MainMem. The calculator is paused.": "ディスクをフォーマットしたり、@MainMem を変更したりしないでください。電卓は一時停止中です。",
+  "Apply and unmount": "適用してアンマウント",
+  "Discard changes": "変更を破棄",
+  "Storage mount failed": "ストレージのマウントに失敗しました",
+  "Calculator state changed during the storage mount": "マウント中に電卓の状態が変化しました",
+  "Calculator storage changed during the storage mount": "マウント中に電卓のストレージが変化しました"
 }

@@ -217,6 +217,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* import_action_ = nullptr;
     QAction* sd_import_action_ = nullptr;
     QAction* storage_action_ = nullptr;
+    QAction* msc_mount_action_ = nullptr;
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
     QAction* gif_action_ = nullptr;
@@ -277,6 +278,7 @@ class CalculatorWindow final : public QMainWindow {
     void finish_import();
     void set_busy(bool busy);
     void browse_storage();
+    void mount_storage();
     std::map<int, std::string> keyboard_down_;
     std::map<std::string, unsigned> held_;
 
