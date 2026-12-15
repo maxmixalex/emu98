@@ -675,6 +675,10 @@ void auto_skin_test() {
     require(match(QStringLiteral("fx-9860GIII.bin")).path ==
                 QStringLiteral("builtin:variant/graph35e-ii"),
             "GIII board descriptor overrides contradictory filename");
+    identity.observed_board_code = "837A";
+    require(match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                QStringLiteral("builtin:variant/9860-giii"),
+            "CY837A selects the fx-9860GIII even with a conflicting color hint");
     identity.observed_board_code = "838A";
     require(match({}).path == QStringLiteral("builtin:variant/9750-giii") &&
                 match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
@@ -2330,7 +2334,8 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
     require(selected.has_value(), "Native GIII ROM opened");
     const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
     const auto code = identify_rom(original).observed_board_code;
-    require(code == "835A" || code == "838A", "Expected qualified GIII retail board");
+    require(code == "835A" || code == "838A" || code == "837A",
+            "Expected qualified GIII retail board");
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
     window.resize(430, 820);
     window.show();
@@ -2466,36 +2471,112 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     app.processEvents();
     require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
             "Capture actual GIII storage manager");
-    const auto target = QDir(output).filePath(QStringLiteral("readback.py"));
-    require(export_file->isEnabled(), "GIII export button enabled for long filename");
-    bool picker_seen = false;
-    QTimer save_picker;
-    QObject::connect(&save_picker, &QTimer::timeout, &window, [&] {
-        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            dialog->setDirectory(QFileInfo(target).absolutePath());
-            if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) {
-                name->setText(QFileInfo(target).fileName());
-                picker_seen = dialog->selectedFiles() == QStringList{target};
-            }
-            if (picker_seen)
-                static_cast<QDialog*>(dialog)->accept();
-            else
-                dialog->reject();
+    const auto choose_target = [](QFileDialog* dialog, const QString& target) {
+        dialog->setDirectory(QFileInfo(target).absolutePath());
+        if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+            name->setText(QFileInfo(target).fileName());
+        if (dialog->selectedFiles() != QStringList{target}) {
+            dialog->reject();
+            return false;
         }
-    });
-    save_picker.start(10);
-    export_file->click();
-    save_picker.stop();
-    require(picker_seen, "GIII save picker selected a distinct destination");
-    wait_for([&] { return refresh->isEnabled(); }, "GIII Qt native export completed");
-    require(QFileInfo::exists(target), "GIII Qt native export created output");
-    require(load_bytes(target, 1024) == std::vector<u8>(script.begin(), script.end()) &&
-                load_bytes(path, giii_sh4a_research.flash_bytes) == original,
-            "GIII Qt export byte equality and unchanged input");
+        static_cast<QDialog*>(dialog)->accept();
+        return true;
+    };
+    const auto check_export = [&](const QString& filename, const std::string& expected) {
+        const auto target = QDir(output).filePath(filename);
+        require(export_file->isEnabled(), "GIII export button enabled for long filename");
+        bool picker_seen = false;
+        QTimer save_picker;
+        QObject::connect(&save_picker, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                picker_seen = choose_target(dialog, target);
+            }
+        });
+        save_picker.start(10);
+        export_file->click();
+        save_picker.stop();
+        require(picker_seen, "GIII save picker selected a distinct destination");
+        wait_for([&] { return refresh->isEnabled(); }, "GIII Qt native export completed");
+        require(QFileInfo::exists(target), "GIII Qt native export created output");
+        require(load_bytes(target, 1024) == std::vector<u8>(expected.begin(), expected.end()) &&
+                    load_bytes(path, giii_sh4a_research.flash_bytes) == original,
+                "GIII Qt export byte equality and unchanged input");
+    };
+    check_export(QStringLiteral("readback.py"), script);
+    auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
+    require(mount && mount->isEnabled(), "GIII mount action available");
+    const std::string updated = "print(7*8)\r\n";
+    const auto stage = [&](bool apply) {
+        const auto vhd = QDir(output).filePath(apply ? QStringLiteral("commit.vhd")
+                                                     : QStringLiteral("discard.vhd"));
+        bool edited = false;
+        QString error;
+        QTimer host;
+        QObject::connect(&host, &QTimer::timeout, &window, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            if (auto* dialog = qobject_cast<QFileDialog*>(modal)) {
+                if (!choose_target(dialog, vhd))
+                    error = QStringLiteral("Could not select GIII staging filename");
+            } else if (auto* prompt = qobject_cast<QMessageBox*>(modal)) {
+                if (prompt->icon() != QMessageBox::Information || window.observation().running ||
+                    refresh->isEnabled() || edited) {
+                    error = prompt->text();
+                    prompt->reject();
+                    return;
+                }
+                // Write only the known, unique file payload. The VHD footer,
+                // FAT chains and directory entries stay intact.
+                QFile disk(vhd);
+                const auto needle = QByteArray::fromStdString(script);
+                const auto replacement = QByteArray::fromStdString(updated);
+                if (disk.open(QIODevice::ReadWrite)) {
+                    const auto bytes = disk.readAll();
+                    const auto offset = bytes.indexOf(needle);
+                    edited = offset >= 0 && bytes.lastIndexOf(needle) == offset &&
+                             needle.size() == replacement.size() && disk.seek(offset) &&
+                             disk.write(replacement) == replacement.size() && disk.flush();
+                    disk.close();
+                }
+                const auto role =
+                    apply && edited ? QMessageBox::AcceptRole : QMessageBox::RejectRole;
+                for (auto* button : prompt->buttons()) {
+                    if (prompt->buttonRole(button) == role) {
+                        button->click();
+                        return;
+                    }
+                }
+                prompt->reject();
+            }
+        });
+        host.start(20);
+        mount->trigger();
+        host.stop();
+        if (!error.isEmpty())
+            throw Fault(error.toStdString());
+        require(QFileInfo::exists(vhd), "GIII staging VHD retained");
+        require(edited, "Unique GIII test payload edited on staging VHD");
+        require(!window.observation().running, "GIII paused state preserved after mount");
+    };
+    const auto before = QDir(output).filePath(QStringLiteral("before.e98state"));
+    const auto after = QDir(output).filePath(QStringLiteral("discard.e98state"));
+    window.save_state_file(before);
+    stage(false);
+    window.save_state_file(after);
+    require(load_bytes(before, 16 * 1024 * 1024) == load_bytes(after, 16 * 1024 * 1024),
+            "Discarding a modified staging VHD preserves exact guest state");
+    stage(true);
+    if (refresh->isEnabled())
+        refresh->click();
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
+             "GIII catalog available after applying mount");
+    tree->clearSelection();
+    find(QStringLiteral("Hello world.py"))->setSelected(true);
+    check_export(QStringLiteral("mounted.py"), updated);
     require(window.observation().cpu.exceptions == 0 && window.observation().cpu.illegal == 0,
             "GIII Qt native storage CPU state");
     window.save_state_file(QDir(output).filePath(QStringLiteral("storage.e98state")));
-    std::cout << "PASS native GIII Qt storage catalog, FAT capacity, long-name import and export\n";
+    std::cout << "PASS native GIII Qt storage catalog, FAT capacity, long-name import/export, VHD "
+                 "discard and commit\n";
     window.close();
     return 0;
 }
@@ -2648,40 +2729,43 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(window.observation().cpu.cycles == stopped, "GUI pause barrier");
         auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
         require(storage, "Storage action");
-        bool catalog_refused = false;
+        // Each async operation owns its deadline. A successful early return
+        // must not leave a pending quit on the next operation's event loop.
+        const auto wait_storage = [](const QPushButton* refresh, const char* message) {
+            require(refresh, "Storage refresh control");
+            if (!refresh->isEnabled()) {
+                QEventLoop loop;
+                QTimer poll;
+                QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+                    if (refresh->isEnabled())
+                        loop.quit();
+                });
+                poll.start(10);
+                QTimer::singleShot(10'000, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            require(refresh->isEnabled(), message);
+        };
         storage->trigger();
         auto* code_dock = window.findChild<QDockWidget*>(QStringLiteral("disassembly-dock"));
         require(code_dock, "Disassembly dock");
         code_dock->show();
         code_dock
             ->raise(); // A disabled dock can still emit visibilityChanged during a transaction.
-        QTimer probe;
-        QObject::connect(&probe, &QTimer::timeout, &window, [&] {
-            auto* panel = window.findChild<QWidget*>(QStringLiteral("storage-panel"));
-            auto* refresh = panel->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
-            auto* status = panel->findChild<QLabel*>(QStringLiteral("storage-status"));
-            auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
-            if (refresh && refresh->isEnabled() && status && tree) {
-                catalog_refused =
-                    tree->topLevelItemCount() == 1 &&
-                    tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() ==
-                        QStringLiteral("@sd") &&
-                    tree->topLevelItem(0)->childCount() == 1 &&
-                    tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT") &&
-                    !status->text().isEmpty();
-                events.quit();
-            }
-        });
-        probe.start(20);
-        QTimer::singleShot(4000, &events, &QEventLoop::quit);
-        events.exec();
-        probe.stop();
         auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
         require(dock && dock->isVisible(), "Non-modal storage panel");
         auto* filter = dock->findChild<QLineEdit*>(QStringLiteral("storage-filter"));
         auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+        auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+        auto* catalog_status = dock->findChild<QLabel*>(QStringLiteral("storage-status"));
+        wait_storage(refresh, "Read-only SD catalog completed");
         require(filter && tree && filter->isEnabled(),
                 "SD catalog remains usable when internal storage fails");
+        const bool catalog_refused =
+            catalog_status && !catalog_status->text().isEmpty() && tree->topLevelItemCount() == 1 &&
+            tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() == QStringLiteral("@sd") &&
+            tree->topLevelItem(0)->childCount() == 1 &&
+            tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT");
         require(catalog_refused, "Independent SD read-only catalog after internal refusal");
         tree->topLevelItem(0)->setExpanded(true);
         tree->topLevelItem(0)->child(0)->setSelected(true);
@@ -2719,7 +2803,6 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(sd_output.isValid(), "SD export directory");
         const auto output = sd_output.filePath(QStringLiteral("VIEW.TXT"));
         auto* export_button = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
-        auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
         const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
         const auto export_to_path = [&] {
@@ -2739,15 +2822,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         progress->windowModality() == Qt::WindowModal &&
                         progress->findChild<QProgressBar*>(),
                     "SD export shows a modal progress dialog");
-            QTimer finish;
-            QObject::connect(&finish, &QTimer::timeout, &events, [&] {
-                if (refresh->isEnabled())
-                    events.quit();
-            });
-            finish.start(20);
-            QTimer::singleShot(4000, &events, &QEventLoop::quit);
-            events.exec();
-            require(refresh->isEnabled(), "SD export completion");
+            wait_storage(refresh, "SD export completion");
         };
         export_to_path();
         QFile exported(output);
@@ -2768,10 +2843,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         {
             std::vector<u8> edit_rom(gii_sh4a.flash_bytes, 0xff);
             std::copy_n("CASIOWIN", 8, edit_rom.begin() + 0x10000);
-            edit_rom[0] = 0xaf;
-            edit_rom[1] = 0xfe;
-            edit_rom[2] = 0;
-            edit_rom[3] = 9;
+            // A sleeping guest with no USB stack still refuses internal storage.
+            // Avoid spinning through a full cold-boot timeout on every SD refresh.
+            edit_rom[0] = 0;
+            edit_rom[1] = 0x1b; // SLEEP
+            edit_rom[2] = 0xaf;
+            edit_rom[3] = 0xfd; // BRA back to SLEEP
+            edit_rom[4] = 0;
+            edit_rom[5] = 9; // NOP
             auto editable_machine = std::make_unique<Machine>(edit_rom);
             editable_machine->configure_sd(make_sd_image(16u * 1024 * 1024), true);
             CalculatorWindow editable_window(std::move(editable_machine), {}, true);
@@ -2788,18 +2867,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 edit_dock->findChild<QPushButton*>(QStringLiteral("storage-import"));
             auto* edit_rename = edit_dock->findChild<QAction*>(QStringLiteral("storage-rename"));
             auto* edit_delete = edit_dock->findChild<QAction*>(QStringLiteral("storage-delete"));
-            auto wait_edit = [&] {
-                QEventLoop loop;
-                QTimer watch;
-                QObject::connect(&watch, &QTimer::timeout, &loop, [&] {
-                    if (edit_refresh->isEnabled())
-                        loop.quit();
-                });
-                watch.start(10);
-                QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-                if (!edit_refresh->isEnabled())
-                    loop.exec();
-                require(edit_refresh->isEnabled(), "Writable SD operation completed");
+            const auto wait_edit = [&] {
+                wait_storage(edit_refresh, "Writable SD operation completed");
             };
             editable_window.findChild<QAction*>(QStringLiteral("storage-action"))->trigger();
             wait_edit();

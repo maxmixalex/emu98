@@ -170,6 +170,44 @@ RomRegion board_region(std::span<const u8> image) {
 }
 } // namespace
 
+std::pair<Machine::GiiiResearchBoard, MachineProfile>
+Machine::giii_research_model(std::span<const u8> image) {
+    struct BoardSpec {
+        GiiiResearchBoard board;
+        std::string_view code, soc;
+        u8 port_q;
+    };
+    // The first two Q values are from retail diagnostics. For CY837A
+    // only Q0-low is confirmed by the stock boot experiment. Q2:1 are
+    // provisional and must never be used to reconstruct board identity.
+    static constexpr BoardSpec boards[] = {
+        {GiiiResearchBoard::graph35e2, "835A", "SH7305 (Graph 35+E II research)", 0b010},
+        {GiiiResearchBoard::fx9750giii, "838A", "SH7305 (fx-9750GIII research)", 0b110},
+        {GiiiResearchBoard::fx9860giii, "837A", "SH7305 (fx-9860GIII research)", 0b100},
+    };
+    // Opening, saving and restoring all validate the same native layout.
+    // SnapshotCodec independently hashes the full baseline. Avoid computing
+    // the inventory's three additional SHA-256 hashes on every fork.
+    if (image.size() < giii_firmware_bytes || !giii_prefix(image) || giii_os_version(image).empty())
+        throw Fault("Expected a GIII firmware image with a native CASIOWIN 03.xx header");
+    const auto* spec = std::ranges::find(boards, giii_board_code(image), &BoardSpec::code);
+    RomIdentity identity;
+    identity.boot_date = boot_date(image);
+    inspect_checksums(identity, image, giii_firmware_bytes - 8);
+    if (spec == std::end(boards) || identity.boot_checksum != RomChecksumStatus::valid ||
+        identity.os_checksum != RomChecksumStatus::valid)
+        throw Fault(
+            "GIII research requires matching checksum-valid firmware for the selected board");
+    auto model = gii_sh4a;
+    model.id = giii_sh4a_research.id;
+    model.soc = spec->soc;
+    model.flash_bytes = giii_sh4a_research.flash_bytes;
+    model.model_ips = 59'000'000;
+    model.port_q_inputs = spec->port_q;
+    model.execution_supported = false;
+    return {spec->board, model};
+}
+
 std::span<const MachineProfile> machine_profiles() noexcept {
     return profiles;
 }

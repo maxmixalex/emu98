@@ -624,9 +624,12 @@ std::vector<u8> giii_fixture(char model) {
 
 void giii_snapshot() {
     using Board = Machine::GiiiResearchBoard;
-    const auto french = giii_fixture('5'), us = giii_fixture('8');
-    for (const auto board : {Board::graph35e2, Board::fx9750giii}) {
-        const auto& image = board == Board::graph35e2 ? french : us;
+    const auto french = giii_fixture('5'), us = giii_fixture('8'),
+               international = giii_fixture('7');
+    for (const auto board : {Board::graph35e2, Board::fx9750giii, Board::fx9860giii}) {
+        const auto& image = board == Board::graph35e2    ? french
+                            : board == Board::fx9750giii ? us
+                                                         : international;
         const auto& other = board == Board::graph35e2 ? us : french;
         Session session(Machine::open_giii_research(image, board));
         auto& m = session.machine();
@@ -661,6 +664,9 @@ void giii_snapshot() {
         require(session.save_snapshot() == fork.save_snapshot(), "GIII deterministic continuation");
         rejects([&] { (void)SnapshotCodec::load(state, other); });
         auto invalid = state;
+        invalid[84] = u8(board == Board::fx9750giii ? Board::fx9860giii : Board::fx9750giii);
+        reseal(invalid);
+        rejects([&] { session.load_snapshot(invalid); });
         invalid[84] = 0xff; // Versioned board tag, despite valid payload digest.
         reseal(invalid);
         rejects([&] { session.load_snapshot(invalid); });

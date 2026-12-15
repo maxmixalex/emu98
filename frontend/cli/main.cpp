@@ -1233,20 +1233,18 @@ int main(int argc, char** argv) {
         }
         if (argc >= 3 && (std::string_view(argv[1]) == "--research-graph35e2" ||
                           std::string_view(argv[1]) == "--research-fx9750giii" ||
+                          std::string_view(argv[1]) == "--research-fx9860giii" ||
                           std::string_view(argv[1]) == "--research-giii")) {
             using Board = Machine::GiiiResearchBoard;
             const auto image = load_flash(argv[2]);
             const std::string_view option = argv[1];
-            auto board = option == "--research-fx9750giii" ? Board::fx9750giii : Board::graph35e2;
-            if (option == "--research-giii") {
-                const auto identity = identify_rom(image);
-                if (identity.observed_board_code == "835A")
-                    board = Board::graph35e2;
-                else if (identity.observed_board_code == "838A")
-                    board = Board::fx9750giii;
-                else
-                    throw Fault("No matching GIII research board for this firmware");
-            }
+            std::optional<Board> board;
+            if (option == "--research-fx9750giii")
+                board = Board::fx9750giii;
+            else if (option == "--research-fx9860giii")
+                board = Board::fx9860giii;
+            else if (option == "--research-graph35e2")
+                board = Board::graph35e2;
             Session session(Machine::open_giii_research(image, board));
             if (argc == 4 && std::string_view(argv[3]) == "--agent-session") {
                 agent_session(session);
@@ -1335,7 +1333,8 @@ int main(int argc, char** argv) {
                    "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"
                    "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII research also supports --agent-session as the sole operation. "
-                   "Explicit board options: --research-graph35e2 or --research-fx9750giii.\n"
+                   "Explicit board options: --research-graph35e2, --research-fx9750giii or "
+                   "--research-fx9860giii.\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
@@ -1417,7 +1416,8 @@ int main(int argc, char** argv) {
         const auto baseline = load_flash(rom);
         if (matches_profile(baseline, giii_sh4a_research) ||
             baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
-            throw Fault("GIII research profile: execution is not implemented (use --identify)");
+            throw Fault("GIII image: use --identify ROM to inspect it or --research-giii ROM to "
+                        "start a supported board");
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");

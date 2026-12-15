@@ -3505,18 +3505,19 @@ void CalculatorWindow::mount_storage() {
         });
         auto [identity, original] = wait(prepare, ui("Preparing storage mount…"));
 #ifdef Q_OS_WIN
-        constexpr bool manual = false;
+        // A self-test must never attach a device to the host OS.
+        const bool manual = test_mode_;
 #else
-        constexpr bool manual = true;
+        const bool manual = true;
 #endif
-        const auto edited =
-            edit_host_msc_disk(path, original, manual, [this](const auto& location) {
+        const auto edited = edit_host_msc_disk(
+            path, original, manual, [this, manual_mode = manual](const auto& location) {
                 const auto shown = QString::fromStdU16String(location.u16string());
-                if (!manual)
+                if (!manual_mode)
                     QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
                 QMessageBox dialog(
                     QMessageBox::Information, ui("Mount storage to system…"),
-                    (manual
+                    (manual_mode
                          ? ui("Mount this VHD using your operating system, edit files, and safely "
                               "unmount it before applying changes: %1")
                          : ui("Edit files on the mounted drive %1. Close all files and Explorer "
@@ -3543,13 +3544,15 @@ void CalculatorWindow::mount_storage() {
                     });
                 });
             (void)wait(commit, ui("Verifying storage after cold boot…"));
-            note(ui("Storage updated."));
             storage_panel_->invalidate();
         }
+        storage_busy(false);
+        if (edited)
+            note(ui("Storage updated."));
     } catch (const std::exception& e) {
+        storage_busy(false);
         QMessageBox::warning(this, ui("Storage mount failed"), localized_error(e.what()));
     }
-    storage_busy(false);
     refresh();
 }
 

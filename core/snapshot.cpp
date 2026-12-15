@@ -539,9 +539,7 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     std::optional<Machine::GiiiResearchBoard> research_board;
     if (m.ml_lcd_) {
-        using Board = Machine::GiiiResearchBoard;
-        const auto board = m.profile.port_q_inputs == 0b010 ? Board::graph35e2 : Board::fx9750giii;
-        const auto expected = Machine::giii_research_model(baseline, board);
+        const auto [board, expected] = Machine::giii_research_model(baseline);
         require(m.profile.port_q_inputs == expected.port_q_inputs &&
                     m.profile.model_ips == expected.model_ips && m.timed_nor_.has_value(),
                 "GIII snapshot requires its matching research board and timed NOR");
@@ -764,7 +762,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                 "GIII research snapshot requires an identified timed NOR");
         // The immutable original image, not its mutable flash delta, selects
         // the retail board. Never reconstruct it from a user-adjustable Q value.
-        selected = Machine::giii_research_model(baseline, research_board);
+        const auto [board, model] = Machine::giii_research_model(baseline);
+        require(board == research_board, "GIII snapshot board does not match the original flash");
+        selected = model;
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.

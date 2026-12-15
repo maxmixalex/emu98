@@ -319,6 +319,9 @@ def verify_giii(exe: Path, directory: Path) -> None:
             and "sd.insert" not in methods,
             "GIII capability discovery",
         )
+        calc.call("debug.breakpoint.add", {"address": 0xA0000000})
+        require(calc.boot()["cycles"] == 0, "GIII boot honors the reset-vector breakpoint")
+        calc.call("debug.breakpoint.clear", {})
         calc.run(10)
         before = calc.status()
         calc.save_state(snapshot)

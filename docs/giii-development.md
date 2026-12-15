@@ -1,11 +1,64 @@
 # GIII development (giii)
 
-This branch separates third-generation products from the 02.xx release line.
-It adds a research intake profile and physical appearance catalog, plus an
-explicit Graph 35+E II and fx-9750GIII cold-boot research entries and Qt desktop
-loading for those two boards. The ordinary CLI still requires an explicit
-research flag; GIII storage integration remains disabled. Existing SH3/SH4A
-paths stay intact.
+This branch runs unmodified fx-9860GIII, fx-9750GIII and Graph 35+E II
+firmware in the research runtime. The 3.50 test inputs are 0x3b0000-byte
+boot + OS prefixes. Qt opens them directly and chooses the faceplate from
+the firmware descriptor. Use `--research-giii` in the CLI or
+`research_giii=True` in Python. On these factory images, press EXIT on the
+diagnostic screen to reach the menu. The first run initializes virtual
+storage. Save a state to keep changes across sessions.
+
+**Scope.** The desktop storage dock and the SDK use the OS's native USB
+mass-storage mode. Use **Storage and connectivity → Mount storage to system**
+to edit a staged VHD. See [host mounting](#host-mounted-msc-staging-disk-experimental)
+for attachment and writeback details. The fx-7400GIII and Graph 25+E II
+have skins only. Serial transfer, semantic BASIC debugging, exam behavior,
+physical clock and power accuracy remain outside this validation. The
+historical observations below describe earlier development stages.
+
+## Reproduce the 3.50 acceptance tests
+
+Use fresh stock prefixes you have permission to use. Keep them outside the
+source tree. The list can contain any subset of these three boards.
+
+```sh
+git lfs pull
+cmake -S . -B build-giii -DCMAKE_BUILD_TYPE=Release -DEMU98_REQUIRE_QT=ON \
+  -DEMU98_WARNINGS_AS_ERRORS=ON \
+  '-DEMU98_TEST_GIII_ROMS=/path/9860.bin;/path/9750.bin;/path/graph.bin'
+cmake --build build-giii --config Release
+ctest --test-dir build-giii -C Release --output-on-failure
+```
+
+Python 3.11+ drives the optional native tests. Without local firmware the
+ordinary synthetic suite still runs. Each supplied image adds these tests.
+
+| Test | What it verifies |
+| --- | --- |
+| `native-giii-sdk` | SDK boot, EXIT, RUN-MAT 2+3, reference LCD digest, MENU, exact CLI continuation from an SDK snapshot |
+| `native-giii-storage` | Three separate processes for import and rollback, file and directory rename and copy, cold export and deletion. Checks free space, CPU, NOR and firmware integrity |
+| `native-giii-mount` | Independent host FAT12 writer, manual VHD commit, new-process cold readback, isolation of host metadata |
+| `qt-native-giii` | Actual faceplate controls, LCD split, desktop file dialogs, VHD discard and commit, byte comparison after export |
+
+The Qt tests use detached images on every platform. They never attach a
+drive to the test host. They do not certify drive-letter assignment or
+Explorer integration on Windows.
+
+## Additional fx-9860GIII Add-in check
+
+Build [E98Probe](../tools/giii-probe/README.md) and import the resulting
+`E98PROBE.G1A` into a disposable 837A session via `--msc-import`. Acknowledge
+the stock Add-in registration prompt with EXE and the completion dialog
+with EXIT. From the main menu, open the new Add-in and press EXE. The
+3.50 run reported WRITE, SIZE and READ of 8, CLOSE of 0 and PASS. Exit
+the Add-in and save the state. Restart from that state and acknowledge
+any repeated registration prompts. On the factory diagnostic screen
+press EXIT to reach the menu.
+
+Capture the volume with `--msc-read disk.img` in the restarted session.
+In a separate process, `emu98-cli --msc-get disk.img E98NAT.bin result.bin`
+returned exactly eight bytes, `E98-GIII`. The guest BFile calls created
+the file. This manual check is separate from the CTest suite.
 
 ## Product matrix
 
@@ -47,7 +100,7 @@ compatibility.
 
 `emu98-cli --profiles` reports `giii-sh4a-research` with
 `execution_supported: false`, an 8 MiB image capacity and unqualified runtime
-parameters still unqualified. The public archive contains actual stock firmware
+parameters. The public archive contains actual stock firmware
 prefixes and stand-alone bootcode, rather than complete 8 MiB physical dumps.
 
 | Archived model/version | Bytes | Boot date | Observed board code | Boot/OS additive checks |
@@ -206,11 +259,11 @@ boot script. For the 3.00 archive, follow its visible native initialization
 dialog instead. Research arguments run in order: --cycles (up to 500 million
 model cycles per operation), --key, --frame, and --restart. Firmware input is
 read-only; the missing tail is erased in a disposable in-memory copy.
-Only a matching Graph 35+E II descriptor and matching additive checksums
-are accepted; checksums are not authentication. This is not cross-model
+The explicit Graph option requires the Graph 35+E II descriptor and valid
+additive checksums. These checks cannot authenticate firmware. This is not cross-model
 emulation or a change to the guest's own hardware verification. The normal CLI admission gate is unchanged; the Qt desktop now opens matching
 supported research boards. GII Protocol 7 storage integration, exam LED qualification and full GIII
-runtime support are not offered by this entry. Both research paths support
+runtime support are not offered by this entry. All three research boards support
 v14 snapshots with the ML9801A controller state, retail board, exact padded
 flash baseline and existing NOR/CPU/peripheral state. Use ordered
 `--save-state FILE` and `--load-state FILE` options to save and restore
@@ -234,9 +287,8 @@ while selecting their own observed GPIO straps and matching ROM descriptors
     emu98-cli --research-fx9750giii owned-rom.bin --cycles 200000000 --frame boot.pbm
 
 The strap selection is a board property, not an OS version check or a guest
-patch. The fx-9860GIII (837A) is still intake-only pending independent
-board evidence. The same provisional clock, incomplete flash-tail and LCD
-limitations apply.
+patch. The same provisional clock, incomplete flash-tail and LCD
+limitations apply to all three boards.
 
 Stock fx-9750GIII 3.50 was verified using its unchanged 0x3b0000-byte archive
 (SHA-256 b6cbf893c3b15d4e00386db0adc058e9eb7a7f36e497e3a4c16f35a7659adf6a).
@@ -252,10 +304,32 @@ word programs, with zero CPU exceptions, illegal instructions, unknown MMIO
 and rejected NOR commands. A separate cold restart of initialized flash
 returned to the identical English factory diagnostic after 200 million
 cycles, with no further sector erases or word programs. The input ROM hash
-was unchanged. Synthetic admission tests also passed for both supported
+was unchanged. Synthetic admission tests also passed for the initial two
 board codes, checksum mismatch, cross-model rejection and reset strap
 preservation, alongside all seven skin packages. This is a headless
 boot/calculation result, not full desktop, application or USB qualification.
+
+## fx-9860GIII board research
+
+The 837A descriptor selects the silver fx-9860GIII faceplate and the new
+v14 board tag 3. The existing 835A and 838A tags remain 1 and 2.
+The immutable baseline selects the board during save and restore. A
+mismatched tag is rejected even with a recomputed payload digest.
+An explicit `--research-fx9860giii` also rejects the other two boards.
+
+The unmodified 3.50 prefix used here has SHA-256
+`04770f1b8236de74123ceafa468f5cdc60f79936e806d4e50f66bc16d43d0fbb`.
+A local board experiment held the firmware and all other parameters
+constant. At 200 million cycles, Q0-high configurations remained on
+OSUpdate. All four Q0-low configurations reached CY837A MAIN and displayed
+their own Q readings. After EXIT and a further 120 million cycles, all four
+produced the same 128×64 PBM menu (SHA-256
+`52b37741eb6da4ea357b7449e9b54d659ef573402334826653561ce79b024704`).
+The research profile fixes Q at **100**. Q2 and Q1 are provisional. Only a
+retail diagnostic capture can establish their actual values. Board selection
+never uses Q values, filenames or a patched guest. The same 3.50 RUN-MAT
+frame matched the other two boards and the CLI and SDK agreed byte-for-byte
+on the resulting snapshot.
 
 ## Research CLI and SDK
 
@@ -269,8 +343,7 @@ inspection, breakpoints, LCD capture, restart and v14 snapshots.
     from emu98_agent import Calculator
     with Calculator("owned-rom.bin", research_giii=True) as calc:
         print(calc.info())
-        for _ in range(4):
-            calc.run(50_000_000)
+        calc.boot()
         calc.screenshot("boot.png")
         calc.save_state("boot.e98state")
 
@@ -282,7 +355,7 @@ flag:
 The agent capability response explicitly marks GIII research, and the SDK
 advertises only available methods. SD, GII Protocol 7 storage, and native BASIC
 semantic debugging are rejected at the command boundary until independently
-qualified; the guest can still run its own applications. These are the headless research entry points; Qt supports the same two boards.
+qualified; the guest can still run its own applications. These are the headless research entry points; Qt supports the same three boards.
 
 Stock Graph 35+E II and fx-9750GIII 3.50 were verified across fresh CLI and
 SDK processes: restore the 320-million-cycle menu snapshot, continue through
@@ -296,7 +369,7 @@ refusals passed without changing either ROM or the running guest state.
 ## Qt desktop research runtime
 
 Qt opens checksum-valid firmware prefixes and full virtual flash images for
-the two matching boards through the ordinary Open ROM, startup, recent-file,
+the three matching boards through the ordinary Open ROM, startup, recent-file,
 and file-drop paths. The board descriptor selects the stock faceplate even
 when the filename is ambiguous; only a matching fx-9750GIII cosmetic hint
 can choose its pink or white variant. The original input remains read-only.
@@ -306,11 +379,10 @@ research profile rather than the read-only intake's zero clock/RAM fields.
 CPU and memory debugging, LCD display and capture, speed controls, restart,
 state save/load and independent state forks are available. GII storage,
 SD attachment/import, and unqualified serial and BASIC semantic debugger
-operations are disabled for the research profile; session-level storage
-guards also refuse direct calls. Storage and application compatibility
-are not inferred from successful boot.
+operations are disabled for the research profile. Ordinary storage uses
+FAT12 over the guest USB controller.
 
-The synthetic desktop test and both stock 3.50 native desktop runs passed
+The synthetic desktop test and all three stock 3.50 native desktop runs passed
 using the actual faceplate buttons. Each native test reached the main menu,
 evaluated 2+3=5 with the same LCD digest as the CLI, returned to the original
 menu, restored a v14 state, split the LCD, and confirmed zero CPU exceptions,
@@ -321,11 +393,11 @@ in an empty output directory with:
 
 The full Qt self-test and snapshot regression passed on the Linux offscreen
 backend. This does not yet qualify native Windows rendering, all guest apps,
-hardware clock/LCD accuracy or file transfer for GIII.
+or hardware clock/LCD accuracy.
 
 ## Native USB mass-storage research
 
-The stock 3.50 OS on fx-9750GIII and Graph 35+E II exposes its storage
+The stock 3.50 OS on all three supported boards exposes its storage
 through SCSI Bulk-Only USB (class 08/06/50). After entering the native
 main menu, capture the complete logical disk using the explicit CLI
 research entry:
@@ -342,7 +414,7 @@ USB device is accessed. Capture runs entirely on a disposable session
 fork: the original ROM and live session are not changed by the guest's
 Main Memory export or USB interaction.
 
-Both stock images returned 6,177 logical sectors (3,162,624 bytes).
+All three stock images returned 6,177 logical sectors (3,162,624 bytes).
 The native MBR has a FAT12 partition of 6,148 sectors at LBA 29, with
 eight sectors per cluster, five reserved sectors, two FATs of three
 sectors each and 512 root entries. These are observations, not hardcoded
@@ -350,7 +422,7 @@ filesystem parameters. The captured-image browser reads packed FAT12
 allocation entries, including entries crossing sector boundaries. It
 supports nested catalogs and read-only extraction through the existing
 FAT directory/long-name parser. SD card editing remains FAT16/FAT32-only.
-Both captured stock 3.50 volumes were independently listed and their
+The initial fx-9750GIII and Graph 35+E II captures were listed and their
 native `@MainMem/ALPHAMEM.g1m` (772 bytes) and `@MainMem/SETUP.g2m` (176 bytes)
 were extracted at their exact catalog sizes. Allocatable capacity was
 3,125,248 bytes and free capacity 3,112,960 bytes on each initialized
@@ -377,7 +449,7 @@ must match on a separate cold-restarted copy before the live fork is
 adopted. The reserved @MainMem projection is not an edit target; it
 is included in the readback comparison. Failed edits never adopt a fork.
 
-Native acceptance on both stock 3.50 boards imported a 12-byte Python
+The initial fx-9750GIII and Graph 35+E II runs imported a 12-byte Python
 file containing print(2+3) followed by CRLF. After safe removal and
 independent cold readback, both accepted the running-state fork and
 exported exactly the same file through a new USB capture. Both original
@@ -393,19 +465,22 @@ the native @MainMem projection. Native FAT capacity, UTF-8 names and
 nested paths use the existing Qt storage dock, rather than a separate
 frontend. SD and legacy optimization remain unavailable on GIII.
 
-Both stock 3.50 boards passed SDK storage.list/import/export, including
+All three 3.50 boards passed SDK storage.list/import/export, including
 a long filename containing a space, byte-identical export after snapshot
 restore in a new process, and rejection of an existing filename without
 changing the running state. SDK capability discovery advertises storage
 when the native executable exposes it. Actual Qt Open/Save dialogs,
 import preview, capacity refresh, read-only Main Memory selection and
-file export passed on both boards; the full Qt frontend self-test passed.
-Run the private native desktop acceptance with:
+file export passed on all three boards.
+The storage test takes an empty output directory.
 
     emu98-qt --self-test-giii-storage owned-350-rom.bin output-directory
 
-Other FAT edits are implemented but have not yet completed individual
-stock-firmware acceptance; Add-in execution also remains unqualified. The MSC host drains ready continuous-transfer FIFO packets immediately
+The optional native suite also checks nested imports, a 4,097-byte file,
+duplicate refusal, non-empty directory protection, cancellation at the
+verification stage, same-directory renames, batch copy and deletion.
+Add-in compatibility varies by program. The MSC host drains ready
+continuous-transfer FIFO packets immediately
 and only advances the guest when a new packet is not ready. In a local
 same-state before/after comparison, complete 3,162,624-byte reads took
 29.331 / 5.143 seconds (fx-9750GIII) and 27.565 / 4.744 seconds
@@ -419,21 +494,13 @@ ROM digest checks. The full-volume validation remains enabled; additional perfor
 The USB image contains guest file data and is not distributed in the
 repository.
 
-## Hardware qualification sequence
+## Remaining hardware qualification
 
-- Collect lawfully obtained full dumps, read-only metadata, and hardware
-  observations for the supported retail models; determine actual reset,
-  bootcode/OS boundaries, mapping, and flash erase geometry before enabling
-  execution. Graph 35+E II teardown reports a SH7305-family board with
-  S29GL064S70TFI04 (8 MiB, bottom boot sectors). This is not proof of all variants.
-- Implement and test the GIII NOR geometry and LCD command differences in
-  board/device modules, then qualify input, timer, power and exam behavior.
-- Investigate USB mass-storage/Fugue independently of the existing 02.xx
-  Protocol 7 filesystem. Do not assume a shared on-flash filesystem or patch
-  an OS to work around hardware gaps. Validate against native files and
-  snapshots before enabling write operations.
-- Qualify each verified board using real stock firmware and cross-model
-  regression. 7400 and Graph 25+E II require separate intake and hardware evidence.
+- Confirm the fx-9860GIII Q inputs on a retail diagnostic screen and compare
+  flash geometry and LCD behavior across hardware revisions.
+- Measure clock rates and validate serial, power and exam behavior on hardware.
+- Collect independent board and firmware evidence for fx-7400GIII and
+  Graph 25+E II before enabling execution on those models.
 
 ## Sources
 
@@ -490,7 +557,11 @@ The portable `--msc-mount-manual` variant creates the same VHD but leaves
 mounting and safe detachment to the host operator. Detach it before typing
 commit. On POSIX, the image lock is advisory and does not replace safe
 unmounting of an OS loop device. The Windows attachment/drive-letter path
-requires actual Windows acceptance; Qt integration is still pending.
+still requires actual Windows acceptance. The Qt action uses the same
+staging backend, pauses emulation and verifies both the snapshot and the
+original USB volume before committing. On Linux and macOS, mount the VHD
+manually, then detach it before confirming. Discarding changes keeps the
+VHD and leaves the guest state intact.
 
 The portable msc-mount test covers container integrity, metadata isolation,
 file replacements, recursive directory changes and protected-file refusal.
@@ -499,4 +570,4 @@ the complete transaction with an owned stock 3.50 firmware:
 
     python tests/native_giii_mount.py path/to/emu98-cli path/to/owned-350-rom.bin
 
-Both Graph 35+E II and fx-9750GIII pass this native cold-readback test.
+Graph 35+E II, fx-9750GIII and fx-9860GIII pass this native cold-readback test.

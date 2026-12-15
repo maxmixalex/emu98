@@ -105,7 +105,7 @@ class Calculator:
         sd_empty: bool = False,
         sd_file: str | Path | None = None,
         sd_file_writable: bool = False,
-        timeout: float = 30.0,
+        timeout: float | None = None,
     ) -> None:
         if research_giii and (
             model != PROFILE or timed_nor or sd_image is not None or sd_empty or sd_file is not None
@@ -186,7 +186,11 @@ class Calculator:
         try:
             child.stdin.write(command + "\n")
             child.stdin.flush()
-            line = self._messages.get(timeout=self._timeout)
+            # A GIII write also ejects and reads the entire disk on a cold boot.
+            timeout = self._timeout
+            if timeout is None:
+                timeout = 180.0 if self._giii_storage and command.startswith("storage-") else 30.0
+            line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
             result = object_record(json.loads(line))
@@ -234,7 +238,16 @@ class Calculator:
         return self.status()
 
     def boot(self) -> dict[str, object]:
-        return self.run(25_000_000)
+        """Advance the startup budget without dismissing any firmware prompts."""
+        if not self._research_giii:
+            return self.run(25_000_000)
+        # Keep each native request within the normal SDK cycle limit.
+        status = self.run(MAX_CYCLES)
+        for _ in range(3):
+            if status.get("breakpoint") or status.get("watchpoint_hit") is not None:
+                break
+            status = self.run(MAX_CYCLES)
+        return status
 
     def tap(self, key: str) -> None:
         self._request(f"tap {token(key)}")

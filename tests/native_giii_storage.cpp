@@ -1,0 +1,155 @@
+// Optional regression with an external, uninitialized 3.50 firmware prefix.
+// All writes go through the native USB device on a private virtual flash.
+#include "emu98/session.hpp"
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+using namespace emu98;
+namespace {
+void check(bool condition, const char* message) {
+    if (!condition)
+        throw Fault(message);
+}
+std::vector<u8> read_rom(const char* path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    check(file && file.tellg() == giii_firmware_bytes, "Expected a GIII firmware prefix");
+    std::vector<u8> bytes(giii_firmware_bytes);
+    file.seekg(0);
+    check(bool(file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size()))),
+          "Cannot read firmware");
+    return bytes;
+}
+template <class F> void refused(Session& session, F action) {
+    const auto state = session.save_snapshot();
+    try {
+        action();
+    } catch (const Fault&) {
+        check(session.save_snapshot() == state, "Refused edit changed the live calculator");
+        return;
+    }
+    throw Fault("Unexpectedly accepted storage edit");
+}
+void checkpoint(const Session& session, const char* filename) {
+    check(!std::filesystem::exists(filename), "Use a fresh test directory");
+    const auto bytes = session.save_snapshot();
+    std::ofstream stream(filename, std::ios::binary);
+    stream.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    stream.close();
+    check(bool(stream), "Cannot save GIII checkpoint");
+}
+void restore(Session& session, const char* filename) {
+    std::ifstream stream(filename, std::ios::binary | std::ios::ate);
+    check(stream && stream.tellg() > 0 && stream.tellg() <= 16 * 1024 * 1024,
+          "Invalid GIII test checkpoint");
+    std::vector<u8> bytes(static_cast<std::size_t>(stream.tellg()));
+    stream.seekg(0);
+    check(bool(stream.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size()))),
+          "Cannot read GIII checkpoint");
+    session.load_snapshot(bytes);
+    check(session.save_snapshot() == bytes, "Non-canonical GIII checkpoint");
+}
+void exercise(const char* path, std::string_view stage_name) {
+    const auto rom = read_rom(path);
+    Session session(Machine::open_giii_research(rom));
+    const auto acknowledge = [&] {
+        session.machine().key("EXIT");
+        session.run(120'000'000);
+    };
+    const auto edit = [&](StorageEdit operation, std::initializer_list<std::string> names) {
+        const auto result = session.edit_storage(operation, names);
+        acknowledge();
+        return result;
+    };
+    using enum StorageEdit;
+    const std::array<StorageFile, 2> files{{
+        {"First file.py", {'a', '=', '1', 13, 10}},
+        {"Second.txt", std::vector<u8>(4097, 0x52)},
+    }};
+    if (stage_name == "prepare") {
+        session.run(200'000'000);
+        acknowledge();
+        const auto original = session.storage_catalog();
+        check(original.free_bytes == 3'112'960 && original.capacity_bytes == 3'125'248,
+              "Unexpected factory FAT capacity");
+        edit(create_directory, {"Projects"});
+        std::cout << "PASS create directory" << '\n';
+        session.import_storage(files, "Projects");
+        acknowledge();
+        std::cout << "PASS nested batch import across clusters" << '\n';
+        refused(session, [&] { session.import_storage(files, "Projects"); });
+        refused(session, [&] { edit(delete_empty_directory, {"Projects"}); });
+        refused(session, [&] { edit(rename_directory, {"Projects", "@MainMem"}); });
+        refused(session, [&] { edit(delete_files, {"@mainmem/SETUP.g2m"}); });
+        bool cancel = false;
+        const std::array<std::string, 1> transient{"Cancelled"};
+        refused(session, [&] {
+            session.edit_storage(
+                create_directory, transient, [&] { return cancel; },
+                [&](StorageEditStage stage) { cancel = stage == StorageEditStage::verifying; });
+        });
+        check(cancel, "Cancellation did not reach verification");
+        std::cout << "PASS collision, non-empty directory, Main Memory and late cancellation"
+                  << '\n';
+        checkpoint(session, "prepared.e98state");
+    } else if (stage_name == "copy") {
+        restore(session, "prepared.e98state");
+        edit(rename_file, {"Projects/First file.py", "Projects/Renamed.py"});
+        edit(rename_directory, {"Projects", "Examples"});
+        std::cout << "PASS file and directory rename" << '\n';
+        const std::array<StorageCopyRequest, 2> copies{{
+            {std::string("Examples/Renamed.py"), std::string("Copy.py"), u32(files[0].data.size())},
+            {std::string("Examples/Second.txt"), std::string("Copy.txt"),
+             u32(files[1].data.size())},
+        }};
+        session.copy_storage_files(copies);
+        acknowledge();
+        checkpoint(session, "copied.e98state");
+    } else if (stage_name == "cleanup") {
+        restore(session, "copied.e98state");
+        auto restored = session.fork();
+        restored.restart();
+        restored.run(200'000'000);
+        restored.machine().key("EXIT");
+        restored.run(120'000'000);
+        const std::array<std::string, 4> paths{"Copy.py", "Copy.txt", "Examples/Renamed.py",
+                                               "Examples/Second.txt"};
+        const auto exported = restored.export_storage_batch(paths);
+        check(exported.size() == paths.size(), "Missing cold readback files");
+        for (std::size_t i = 0; i < paths.size(); ++i)
+            check(exported[i].name == paths[i] && exported[i].data == files[i % 2].data,
+                  "Cold file copy mismatch");
+        std::cout << "PASS copy, fork, cold reboot and batch export" << '\n';
+        edit(delete_files, {"Examples/Renamed.py", "Examples/Second.txt", "Copy.py", "Copy.txt"});
+        const auto final_catalog = edit(delete_empty_directory, {"Examples"});
+        check(final_catalog.free_bytes == 3'112'960 &&
+                  std::ranges::all_of(
+                      final_catalog.entries,
+                      [](const auto& entry) { return entry.directory == "@MainMem"; }),
+              "FAT allocation or catalog not restored");
+        std::cout << "PASS native GIII storage cleanup\n";
+    } else {
+        throw Fault("Expected prepare, copy or cleanup");
+    }
+    const auto& m = session.machine();
+    check(!m.cpu.illegal && !m.cpu.exceptions && m.unknown_mmio().empty() && !m.usb()->attached() &&
+              !m.nor_status()->busy && !m.nor_status()->rejected,
+          "Fault or pending transfer after native edits");
+    check(read_rom(path) == rom && std::ranges::equal(rom, m.flash_image().first(rom.size())),
+          "Firmware changed");
+    std::cout << "PASS native GIII firmware integrity\n";
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        check(argc == 3, "Expected a stock GIII 3.50 ROM and test stage");
+        exercise(argv[1], argv[2]);
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

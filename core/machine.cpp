@@ -46,7 +46,7 @@ u32 mmio_alias(u32 a) {
 const MachineProfile& runnable_profile(std::string_view id) {
     const auto& profile = find_profile(id);
     if (!profile.execution_supported)
-        throw Fault("GIII research profile: execution is not implemented (use --identify)");
+        throw Fault("GIII requires explicit board admission through Machine::open_giii_research");
     return profile;
 }
 } // namespace
@@ -90,44 +90,14 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
 }
-std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image) {
-    const auto identity = identify_rom(image);
-    if (identity.observed_board_code == "835A")
-        return open_giii_research(image, GiiiResearchBoard::graph35e2);
-    if (identity.observed_board_code == "838A")
-        return open_giii_research(image, GiiiResearchBoard::fx9750giii);
-    throw Fault("No matching GIII research board for this firmware");
-}
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
 }
-MachineProfile Machine::giii_research_model(std::span<const u8> image, GiiiResearchBoard board) {
-    if (board != GiiiResearchBoard::graph35e2 && board != GiiiResearchBoard::fx9750giii)
-        throw Fault("Unknown GIII research board");
-    const bool fx9750 = board == GiiiResearchBoard::fx9750giii;
-    const auto identity = identify_rom(image);
-    if (image.size() < giii_firmware_bytes || identity.profile_id != giii_sh4a_research.id ||
-        identity.observed_board_code != (fx9750 ? "838A" : "835A") ||
-        identity.boot_checksum != RomChecksumStatus::valid ||
-        identity.os_checksum != RomChecksumStatus::valid)
-        throw Fault(
-            "GIII research requires matching checksum-valid firmware for the selected board");
-    // Fixed matching retail board, not a user-adjustable identity. Clocks and
-    // the remaining hardware parameters are provisional research values.
-    auto model = gii_sh4a;
-    model.id = giii_sh4a_research.id;
-    model.soc = fx9750 ? "SH7305 (fx-9750GIII research)" : "SH7305 (Graph 35+E II research)";
-    model.flash_bytes = giii_sh4a_research.flash_bytes;
-    model.model_ips = 59'000'000;
-    // TI-Planet retail diagnostics: CY835 boards report distinct Q straps
-    // for the international fx-9750GIII and French Graph 35+E II.
-    model.port_q_inputs = fx9750 ? 0b110 : 0b010;
-    model.execution_supported = false;
-    return model;
-}
 std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
-                                                     GiiiResearchBoard board) {
-    const auto model = giii_research_model(image, board);
+                                                     std::optional<GiiiResearchBoard> requested) {
+    const auto [board, model] = giii_research_model(image);
+    if (requested && *requested != board)
+        throw Fault("GIII firmware does not match the selected board");
     // S29GL064S model 04, datasheet reference only, not a captured chip dump.
     NorIdentification id;
     id.source = "S29GL064S model 04 rev K, datasheet reference";

@@ -146,3 +146,25 @@ unqualified SD, Protocol 7 storage and native BASIC semantic debug methods.
 CPU debugging, key input, 128×64 LCD capture, restart and v14 snapshots use
 the same typed SDK interfaces. The original ROM is read-only. Do not combine
 this mode with a legacy model override, NOR override or SD configuration.
+
+On stock 3.50 GIII prefixes, `calc.boot()` advances up to 200 million cycles
+in four ordinary requests and stops at a breakpoint or watchpoint. It
+leaves the factory diagnostic open. Press EXIT to reach the native menu.
+The legacy boot helper retains its 25-million-cycle budget.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("owned-350.bin", research_giii=True) as calc:
+    calc.boot()
+    calc.tap("EXIT")
+    for cycles in (50_000_000, 50_000_000, 20_000_000):
+        calc.run(cycles)
+    print(calc.call("storage.list", {}))
+```
+
+When advertised, `storage.list`, `storage.import` and `storage.export`
+use the native FAT volume. Names are UTF-8, including spaces. The
+`@MainMem` projection is read-only. The default SDK request timeout is
+180 seconds for GIII storage operations to accommodate cold verification,
+and 30 seconds elsewhere. An explicit `timeout=` overrides both.

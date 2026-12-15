@@ -114,7 +114,7 @@ def main() -> None:
         assert info["sha256"] == hashlib.sha256(image).hexdigest()
         assert info["boot_sha256"] == info["os_sha256"] == "" and info["os_version"] is None
         rejected = subprocess.run([str(cli), str(rom)], capture_output=True, text=True, timeout=10)
-        assert rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
+        assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
         assert rom.read_bytes() == image
         image[0x20000] = 0
         rom.write_bytes(image)
@@ -163,14 +163,13 @@ def main() -> None:
                 rejected = subprocess.run(
                     [str(cli), str(rom)], capture_output=True, text=True, timeout=10
                 )
-                assert (
-                    rejected.returncode != 0 and "execution is not implemented" in rejected.stderr
-                )
+                assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
                 # Construct but do not execute the synthetic firmware.
                 # A restart must preserve the selected retail board's straps.
                 for option, code, straps in (
                     ("--research-graph35e2", "835A", 0b010),
                     ("--research-fx9750giii", "838A", 0b110),
+                    ("--research-fx9860giii", "837A", 0b100),
                 ):
                     probe = subprocess.run(
                         [str(cli), option, str(rom), "--restart"],
@@ -190,6 +189,15 @@ def main() -> None:
                     else:
                         assert probe.returncode != 0
                 assert rom.read_bytes() == data
+            # Native checksums alone cannot qualify a missing OS header.
+            broken = prefix.copy()
+            broken[0x10000] ^= 1
+            broken[0x3AFFF8:0x3AFFFC] = sum(broken[0x10000:0x3AFFF8]).to_bytes(4, "big")
+            rom.write_bytes(broken)
+            refused = subprocess.run(
+                [str(cli), "--research-giii", str(rom)], capture_output=True, text=True, timeout=10
+            )
+            assert refused.returncode != 0 and "CASIOWIN" in refused.stderr
             prefix[0x20000] ^= 1
             rom.write_bytes(prefix)
             result = subprocess.run(
@@ -200,7 +208,12 @@ def main() -> None:
                 timeout=10,
             )
             assert json.loads(result.stdout)["os_checksum"] == "mismatch"
-            for option in ("--research-graph35e2", "--research-fx9750giii"):
+            for option in (
+                "--research-graph35e2",
+                "--research-fx9750giii",
+                "--research-fx9860giii",
+                "--research-giii",
+            ):
                 rejected = subprocess.run(
                     [str(cli), option, str(rom)],
                     capture_output=True,
