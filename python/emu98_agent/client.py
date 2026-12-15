@@ -109,7 +109,7 @@ class Calculator:
         sd_empty: bool = False,
         sd_file: str | Path | None = None,
         sd_file_writable: bool = False,
-        timeout: float = 30.0,
+        timeout: float | None = None,
     ) -> None:
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
@@ -187,7 +187,10 @@ class Calculator:
         try:
             child.stdin.write(command + "\n")
             child.stdin.flush()
-            line = self._messages.get(timeout=self._timeout)
+            timeout = self._timeout
+            if timeout is None:
+                timeout = 300.0 if command.startswith("msc-read ") else 30.0
+            line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
             result = object_record(json.loads(line))
@@ -485,6 +488,9 @@ class Calculator:
         if method == "sd.export":
             fields({"path"})
             return self._request(f"sd-save {quoted(path_arg(params['path']))}")
+        if method == "usb.volume.export":
+            fields({"path"})
+            return self._request(f"msc-read {quoted(path_arg(params['path']))}")
         if method == "storage.list":
             fields(set())
             return self._request("storage-list")
@@ -568,6 +574,7 @@ METHODS = [
     "sd.eject",
     "sd.flush",
     "sd.export",
+    "usb.volume.export",
     "storage.import",
     "storage.list",
     "storage.export",

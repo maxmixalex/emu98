@@ -27,6 +27,8 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
 </p>
 <p align="center"><sub>Actual Emu98 0.2.1 desktop · Original BASIC execution, source breakpoints and variable editing.</sub></p>
 
+> **CG branch** · Select `cg10`, `cg20` or `cg50` with your own matching 32 MiB image. The [CG guide](docs/cg-research.md) covers tested firmware, BASIC breakpoints, real variables, G3A storage and USB disk export. The 4 MiB requirement below applies to the monochrome release.
+
 > [!IMPORTANT]
 > **0.2.1 release candidate.** The stable distribution is the published GitHub release, not a version string or a CI artifact. Bring your own compatible 4 MiB flash backup. No ROM or proprietary firmware is distributed with Emu98.
 

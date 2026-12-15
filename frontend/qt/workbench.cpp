@@ -1235,6 +1235,8 @@ void CalculatorWindow::build_actions() {
         action(storage, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
     sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
 
+    cg_usb_export_ = action(storage, "Export USB disk image…", [this] { export_cg_usb(); });
+    cg_usb_export_->setObjectName(QStringLiteral("cg-usb-export"));
     auto* card = submenu(storage, "SD card");
     sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
     sd_attach_action_ =
@@ -1649,6 +1651,8 @@ void CalculatorWindow::update_actions() {
     const bool linked = serial_connected();
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool color = loaded && observed.profile.color_lcd;
+    cg_usb_export_->setVisible(color);
+    cg_usb_export_->setEnabled(color && !linked && !import_future_ && !storage_dialog_active_);
     const bool card_available =
         loaded && !color && !linked && !import_future_ && !storage_dialog_active_;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
@@ -3508,6 +3512,57 @@ void CalculatorWindow::stop_gif() {
         QMessageBox::critical(this, ui("Export failed"), localized_error(error.what()));
     }
     gif_path_.clear();
+}
+
+void CalculatorWindow::export_cg_usb() {
+    const auto observed = observation();
+    if (!observed.loaded || !observed.profile.color_lcd || serial_connected() || import_future_ ||
+        storage_dialog_active_)
+        return;
+    const auto path = QFileDialog::getSaveFileName(
+        this, ui("Export USB disk image…"), QStringLiteral("CASIO.img"), ui("Disk image (*.img)"),
+        nullptr, QFileDialog::DontConfirmOverwrite);
+    if (path.isEmpty())
+        return;
+    const auto message = ui("Reading the calculator’s USB disk…");
+    storage_busy(true, message);
+    try {
+        QProgressDialog progress(message, ui("Cancel"), 0, 100, this);
+        progress.setWindowModality(Qt::WindowModal);
+        progress.setAutoClose(false);
+        progress.setAutoReset(false);
+        progress.setMinimumDuration(0);
+        progress.setValue(0);
+        std::atomic<int> percent{0};
+        std::atomic<bool> cancelled{false};
+        connect(&progress, &QProgressDialog::canceled, this, [&] { cancelled.store(true); });
+        auto task = runtime_.submit([&](Session& session) {
+            return session.read_cg_usb_volume([&](std::size_t done, std::size_t total) {
+                if (cancelled.load())
+                    throw Fault("USB export cancelled");
+                percent.store(int(100 * done / total));
+            });
+        });
+        QEventLoop ready;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &ready, [&] {
+            if (!cancelled.load())
+                progress.setValue(percent.load());
+            if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                ready.quit();
+        });
+        poll.start(50);
+        ready.exec();
+        progress.hide();
+        // Drain the worker before destroying its progress counters, including
+        // application shutdown and cancellation during the final eject.
+        task.wait();
+        if (!cancelled.load())
+            write_new(path, task.get());
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, ui("Export refused"), localized_error(e.what()));
+    }
+    storage_busy(false);
 }
 
 void CalculatorWindow::browse_storage() {

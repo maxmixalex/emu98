@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "../core/usb_msc.hpp"
 #include <algorithm>
 #include <iostream>
 using namespace emu98;
@@ -96,9 +97,46 @@ void test_byte_usb() {
     u.connect(false);
     check(!u.ready() && !u.active() && (r(0x1c) & 1), "byte USB detach");
 }
+void test_mass_storage_wire() {
+    constexpr std::array<u8, 32> config{9,  2, 32, 0, 1, 1,    0, 0xc0, 0x32, 9, 4,
+                                        0,  0, 2,  8, 6, 0x50, 0, 7,    5,    1, 2,
+                                        64, 0, 0,  7, 5, 0x82, 2, 64,   0,    0};
+    const auto iface = detail::parse_msc_configuration(config);
+    check(iface.configuration == 1 && iface.interface_number == 0 && iface.out_endpoint == 1 &&
+              iface.in_endpoint == 0x82,
+          "CG mass-storage descriptor");
+    auto malformed = config;
+    malformed[16] = 0xff;
+    fail([&] { detail::parse_msc_configuration(malformed); });
+    malformed = config;
+    malformed[27] = 1;
+    fail([&] { detail::parse_msc_configuration(malformed); });
+    fail([&] { detail::parse_msc_configuration(std::span(config).first(31)); });
+    constexpr std::array<u8, 10> read{0x28, 0, 0, 0, 0, 29, 0, 0, 8, 0};
+    const auto cbw = detail::make_msc_cbw(0x12345678, 4096, read);
+    check(cbw[0] == 'U' && cbw[3] == 'C' && cbw[4] == 0x78 && cbw[7] == 0x12 && cbw[8] == 0 &&
+              cbw[9] == 16 && cbw[12] == 0x80 && cbw[14] == 10 &&
+              std::ranges::equal(std::span(cbw).subspan(15, read.size()), read),
+          "SCSI READ(10) CBW");
+    auto write = read;
+    write[0] = 0x2a;
+    const auto write_cbw = detail::make_msc_cbw(0x12345678, 4096, write, true);
+    check(write_cbw[12] == 0 && write_cbw[15] == 0x2a && write_cbw[9] == 16,
+          "SCSI WRITE(10) CBW data-out direction");
+    std::array<u8, 13> csw{'U', 'S', 'B', 'S', 0x78, 0x56, 0x34, 0x12};
+    detail::validate_msc_csw(csw, 0x12345678, 4096, 4096);
+    fail([&] { detail::validate_msc_csw(csw, 0x12345679, 4096, 4096); });
+    fail([&] { detail::validate_msc_csw(csw, 0x12345678, 4096, 4032); });
+    csw[9] = 16;
+    fail([&] { detail::validate_msc_csw(csw, 0x12345678, 4096, 4096); });
+    csw[9] = 0;
+    csw[12] = 1;
+    fail([&] { detail::validate_msc_csw(csw, 0x12345678, 4096, 4096); });
+}
 int main() {
     try {
         test_byte_usb();
+        test_mass_storage_wire();
         UsbController u;
         auto w = [&](u32 a, u32 v) { u.write(a, 2, v); };
         auto r = [&](u32 a) { return u.read(a, 2); };

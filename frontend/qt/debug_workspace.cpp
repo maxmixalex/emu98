@@ -861,14 +861,23 @@ DebugWorkspace::~DebugWorkspace() {
         delete panel;
     }
 }
-bool DebugWorkspace::available() const {
+bool DebugWorkspace::basic_available() const {
     return !busy_ && !window_.storage_dialog_active_ && !window_.import_future_ &&
-           window_.observation().loaded && !window_.observation().profile.color_lcd;
+           window_.observation().loaded;
+}
+bool DebugWorkspace::available() const {
+    return basic_available() && !window_.observation().profile.color_lcd;
 }
 void DebugWorkspace::update_available() {
     const auto ready = available();
     for (auto* panel : docks_)
-        panel->widget()->setEnabled(ready);
+        panel->widget()->setEnabled((panel == basic_ || panel == variables_) ? basic_available()
+                                                                             : ready);
+    const bool cg = window_.observation().profile.color_lcd;
+    if (cg && variable_tabs_->currentIndex() != 0)
+        variable_tabs_->setCurrentIndex(0);
+    variable_tabs_->setTabEnabled(1, !cg);
+    variable_tabs_->setTabEnabled(2, !cg);
     for (const auto& panel : extra_)
         if (panel)
             panel->setEnabled(ready);
@@ -940,7 +949,7 @@ void DebugWorkspace::retranslate() {
     refresh();
 }
 void DebugWorkspace::update_basic_actions() {
-    const bool ready = available() && !window_.serial_connected();
+    const bool ready = basic_available() && !window_.serial_connected();
     const bool paused = ready && !window_.observation().running;
     basic_enable_->setEnabled(paused);
     basic_pause_->setEnabled(ready && !paused);
@@ -1198,7 +1207,7 @@ void DebugWorkspace::refresh_basic() {
     update_basic_actions();
 }
 void DebugWorkspace::basic_action(int action) {
-    if (!available() || window_.observation().running || window_.serial_connected())
+    if (!basic_available() || window_.observation().running || window_.serial_connected())
         return;
     try {
         const auto name = basic_programs_->currentText().toStdString();
@@ -1250,9 +1259,9 @@ void DebugWorkspace::basic_action(int action) {
     }
 }
 void DebugWorkspace::update_variable_actions() {
-    const bool ready = available();
+    const bool ready = basic_available();
     const auto* row = variable_table_->item(variable_table_->currentRow(), 0);
-    inspect_variable_->setEnabled(ready && row);
+    inspect_variable_->setEnabled(available() && row);
     edit_variable_->setEnabled(ready && !window_.observation().running &&
                                !window_.serial_connected() && row &&
                                row->data(Qt::UserRole).toBool());
@@ -1269,7 +1278,7 @@ void DebugWorkspace::edit_variable() {
         if (values.size() != 26)
             throw Fault("Native variable layout not recognized");
         const auto& entry = values[std::size_t(row)];
-        if (!entry.value && !entry.complex)
+        if (!entry.value && (!entry.complex || window_.observation().profile.color_lcd))
             return;
         QDialog dialog(&window_);
         dialog.setObjectName(QStringLiteral("debug-variable-editor"));
@@ -1300,7 +1309,8 @@ void DebugWorkspace::edit_variable() {
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
             try {
-                if (!available() || window_.observation().running || window_.serial_connected())
+                if (!basic_available() || window_.observation().running ||
+                    window_.serial_connected())
                     throw Fault("Pause and disconnect links before editing");
                 window_.runtime_.call([entry, r = real->text().trimmed().toStdString(),
                                        i = imaginary ? imaginary->text().trimmed().toStdString()
@@ -1643,14 +1653,67 @@ void DebugWorkspace::refresh() {
         cancelled_.reset();
         update_available();
     }
-    if (!available())
+    if (!basic_available())
         return;
     const auto observed = window_.observation();
     update_basic_actions();
+    update_variable_actions();
+    try {
+        if (basic_->isVisible())
+            refresh_basic();
+        if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
+            const auto values = window_.runtime_.call(
+                [](Session& session) { return inspect_basic_scalars(session.machine()); });
+            variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
+                                                    : QString{});
+            variable_state_->setVisible(values.empty());
+            const bool comparable = variable_table_->rowCount() == int(values.size());
+            std::vector<bool> changed(values.size(), false);
+            variable_table_->setRowCount(int(values.size()));
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                const auto& scalar = values[i];
+                QString value = QStringLiteral("-");
+                if (scalar.value)
+                    value = QString::fromStdString(*scalar.value);
+                else if (scalar.complex) {
+                    const auto& parts = *scalar.complex;
+                    value = QString::fromStdString(parts.real +
+                                                   (parts.imaginary.starts_with('-')
+                                                        ? " - " + parts.imaginary.substr(1)
+                                                        : " + " + parts.imaginary) +
+                                                   "i");
+                }
+                const auto* prior = variable_table_->item(int(i), 2);
+                const auto* address = variable_table_->item(int(i), 3);
+                changed[i] = comparable && prior && address &&
+                             address->text() == hx(scalar.address) && prior->text() != value;
+                set_row(variable_table_, int(i),
+                        {QString(QChar::fromLatin1(scalar.name)),
+                         scalar.value         ? ui("Real")
+                         : scalar.complex     ? ui("Complex")
+                         : scalar.initialized ? ui("Unsupported record")
+                                              : ui("Uninitialized"),
+                         value, hx(scalar.address)});
+                variable_table_->item(int(i), 0)->setData(
+                    Qt::UserRole,
+                    bool(scalar.value || (scalar.complex && !observed.profile.color_lcd)));
+                variable_table_->item(int(i), 2)->setToolTip(value);
+            }
+            if (!comparable || std::ranges::any_of(changed, [](bool v) { return v; }))
+                for (std::size_t i = 0; i < changed.size(); ++i)
+                    mark_value(variable_table_->item(int(i), 2), changed[i]);
+            update_variable_actions();
+        }
+    } catch (const std::exception& error) {
+        variable_state_->setText(QString::fromUtf8(error.what()));
+        variable_state_->show();
+        variable_table_->setRowCount(0);
+    }
+    if (observed.profile.color_lcd)
+        return;
     edit_timer_->setEnabled(!observed.running && !window_.serial_connected());
     edit_port_->setEnabled(!observed.running && !window_.serial_connected());
     freeze_controls_->setEnabled(!observed.running && !window_.serial_connected());
-    update_variable_actions();
     update_array_actions();
     update_string_actions();
     if (observed.cpu.cycles < cycle_origin_)
@@ -1790,54 +1853,10 @@ void DebugWorkspace::refresh() {
                 update_text(port_log_, text);
             }
         }
-        if (basic_->isVisible())
-            refresh_basic();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 1)
             refresh_arrays();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 2)
             refresh_strings();
-        if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
-            const auto values = window_.runtime_.call(
-                [](Session& session) { return inspect_basic_scalars(session.machine()); });
-            variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")
-                                                    : QString{});
-            variable_state_->setVisible(values.empty());
-            const bool comparable = variable_table_->rowCount() == int(values.size());
-            std::vector<bool> changed(values.size(), false);
-            variable_table_->setRowCount(int(values.size()));
-            for (std::size_t i = 0; i < values.size(); ++i) {
-                const auto& scalar = values[i];
-                QString value = QStringLiteral("-");
-                if (scalar.value)
-                    value = QString::fromStdString(*scalar.value);
-                else if (scalar.complex) {
-                    const auto& parts = *scalar.complex;
-                    value = QString::fromStdString(parts.real +
-                                                   (parts.imaginary.starts_with('-')
-                                                        ? " - " + parts.imaginary.substr(1)
-                                                        : " + " + parts.imaginary) +
-                                                   "i");
-                }
-                const auto* prior = variable_table_->item(int(i), 2);
-                const auto* address = variable_table_->item(int(i), 3);
-                changed[i] = comparable && prior && address &&
-                             address->text() == hx(scalar.address) && prior->text() != value;
-                set_row(variable_table_, int(i),
-                        {QString(QChar::fromLatin1(scalar.name)),
-                         scalar.value         ? ui("Real")
-                         : scalar.complex     ? ui("Complex")
-                         : scalar.initialized ? ui("Unsupported record")
-                                              : ui("Uninitialized"),
-                         value, hx(scalar.address)});
-                variable_table_->item(int(i), 0)->setData(Qt::UserRole,
-                                                          bool(scalar.value || scalar.complex));
-                variable_table_->item(int(i), 2)->setToolTip(value);
-            }
-            if (!comparable || std::ranges::any_of(changed, [](bool v) { return v; }))
-                for (std::size_t i = 0; i < changed.size(); ++i)
-                    mark_value(variable_table_->item(int(i), 2), changed[i]);
-            update_variable_actions();
-        }
         if (symbols_->isVisible()) {
             const auto values = window_.runtime_.call([entries = symbol_list_](Session& session) {
                 std::vector<std::optional<u32>> result;

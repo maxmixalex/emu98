@@ -116,6 +116,7 @@ class DebugWorkspace {
     void edit_string();
     void update_array_actions();
     void edit_array_cell();
+    bool basic_available() const;
     bool available() const;
     void set_trace();
     void edit_timer();

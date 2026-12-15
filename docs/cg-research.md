@@ -2,7 +2,8 @@
 
 This branch reuses the SH4A interpreter and starts at the guest's reset vector. No
 firmware patches, host syscall substitution or OS-version-dependent LCD shortcuts
-are used. CG10/20/50 are explicit board candidates, not qualified desktop models.
+are used. CG10/20/50 are selectable in Qt, CLI and the SDK on the cg branch.
+The results here apply to the tested OS images and original R61524 panel.
 
 | Board | Candidate full NOR | Physical RAM | Boot region |
 | --- | --- | --- | --- |
@@ -77,7 +78,7 @@ The shared reset default is zero; the research probe also allows `--reset-event 
 start in a different UI state. The replay supports status/profile, wait/step,
 step-cycle, tap/down/up/release-all, frame/shot, peek, break/clear-break and
 flash-save, snapshots, restart, generic CPU debugging and qualified CG root-file
-operations. Firmware-specific BASIC debugging and other unsupported storage
+operations. BASIC source debugging requires a recognized dispatcher. Unsupported storage
 operations are rejected.
 Output files are exclusively created and cannot overwrite existing files.
 
@@ -87,9 +88,7 @@ display enable, and fixed-destination SH4A auto-request burst DMA.
 Existing monochrome profiles retain their original LCD device. The LCD window
 alias span and GPIO RS selection are based on CG50 research, not separately
 verified on every CG revision. No GRAM read latency, electrical backlight, LCD
-timing, or alternative controller revision is claimed. CG timed NOR,
-normal desktop exposure, automatic ROM identification and USB transport
-qualification are intentionally not yet advertised. The synthetic test exercises
+timing, or alternative controller revision is claimed. CG timed NOR and automatic board identification remain unavailable. The synthetic test exercises
 real reset instructions, RAM aliases, LCD access, and 165888-byte DMA transfer;
 it is not an original OS boot test. A second synthetic program runs real SH
 MOV.B/MOV.W instructions from reset to program the GPIO and panel; early-CG
@@ -145,7 +144,7 @@ CG snapshots use E98STATE v15, wrapping the existing clock/peripheral schema.
 They retain panel registers, all 396x224 RGB565 GRAM pixels, the current index
 and address counter state, flash deltas and CPU/peripheral state. Loading
 requires the exact original flash and same explicitly selected CG board.
-Only disconnected USB and no SD/timed NOR are supported. Existing monochrome
+Save with USB disconnected. SD and timed NOR are unavailable. Existing monochrome
 snapshot versions are unchanged. Version 15 is reserved here to avoid the
 parallel GIII branch's v13/v14 allocation; reconcile when integrating branches.
 
@@ -183,7 +182,7 @@ miss, and reached the debugger at 0x00301006 with R0=0x12345678,
 R1=0x08101000, exactly one exception, no illegal instruction or unknown MMIO.
 Both refused duplicate import without changing CPU status or the LCD, and
 retained the file across cold restart and original OS directory/readback.
-The extended private acceptance passed on CG20 and CG50: rejected a batch
+The extended private acceptance passed on CG10, CG20 and CG50: rejected a batch
 deletion containing a nonexistent file without modifying the source session,
 renamed the G3A with exact content readback, deleted it, and retained an
 unrelated 4096-byte file unchanged. Each successful write now cold-boots a
@@ -210,16 +209,14 @@ ROM and snapshot are never modified.
 CG20 03.11 and CG50 03.81 both entered the stock Program application through
 matrix keys, created a program T containing 1+2, saved it in main memory
 (the list reported 36 bytes) and executed it through F1. Both displayed 3,
-with zero CPU exceptions, illegal instructions and unknown MMIO. This is
-native BASIC execution, not CG-specific source debugger qualification.
+with zero CPU exceptions, illegal instructions and unknown MMIO. The source debugger has an independent regression below.
 
 SessionRuntime now publishes immutable, shared 396x224 RGB565 visible frames
 for color machines. Consumers can retain an observation across panel updates,
 LCD off/on and snapshot restore. Unchanged frames reuse the same allocation;
 monochrome observers keep their original packed 1024-byte LCD array. The
 runtime test verifies hidden GRAM writes, visible color updates, snapshot
-rollback, and replacing a color machine with a monochrome one. The full Qt
-model selector, color faceplate and LCD widget integration are not yet enabled.
+rollback, and replacing a color machine with a monochrome one. The Qt model selector, faceplate and detached display share the same profile.
 
 ## Qt color desktop (initial integration)
 
@@ -233,12 +230,111 @@ are cosmetic selections, not independently qualified hardware profiles.
 The native 396 x 224 RGB565 panel is passed through immutable runtime
 observations, and the joined and detached LCD use the same full-panel image.
 Monochrome palette and GIF recording are not offered for color profiles.
-Generic instruction/register/memory debugging remains available; the
-mono-specific advanced workspace, BASIC debugger, USB acquisition, serial
-cables, SD and storage directory creation are not yet qualified for CG.
+Generic instruction, register and memory debugging remains available. CG
+supports source stepping and the scalar inspector. Physical USB acquisition,
+serial cables, SD and storage directory creation remain unqualified.
 Native root file operations use the existing transactional Bfile interface.
 
 `--self-test-cg` tests each board with synthetic color corner pixels, skin
 selection, snapshot restore and detached display rotation. A private-input
 `--self-test-cg-rom MODEL FLASH STATE OUTPUT_DIR` uses the matching native
 state to capture the actual faceplate and LCD without distributing firmware.
+
+## BASIC source debugging
+
+Pause in Program and open the BASIC debugger. A breakpoint follows a program's
+name, source digest and byte offset. The CG interpreter passes a pointer to the
+cursor in R4 and reads the cursor into R5. The resolver checks the branch
+destination, token classifier and caller together. It observes the outer
+application return independently, so stepping past a final statement can report
+completion even without an explicit end token. Unrecognized bindings fail closed.
+The debugger never inserts a guest instruction or replaces a statement.
+
+CLI replay example for a saved program D selected in the native list:
+
+```text
+basic-programs
+basic-break-add D 0
+tap F1
+wait 20000000
+basic-debug-state
+basic-next
+wait 20000000
+basic-debug-state
+basic-resume
+wait 20000000
+basic-debug-disable
+```
+
+The SDK exposes the corresponding `debug.basic.programs`, `debug.basic.state`,
+breakpoint, step and resume methods. The nested test enters D from A using
+the native Prog instruction. It checks both frames before stepping out to
+the next line of A.
+
+### A–Z variables
+
+Open **Variables → Scalars** or use `basic-scalars`. Two independent OS
+literal pools must agree on the ILRAM table. Missing or ambiguous signatures
+return no rows. The real-number editor only changes recognized, initialized
+slots. Use `basic-scalar-edit A 5` or
+`calc.call("debug.basic.edit", {"name": "A", "value": "5"})` while paused.
+The native regression stores 12345 and 67890 in A and B using Run-Matrix,
+changes A to 5 through the SDK, then executes A+B→C and reads back 67895.
+CG complex, list, matrix and string editing remain disabled.
+
+## Capture the original USB volume
+
+Pause at an idle Run-Matrix screen with debugging and other links off. Use
+**Storage and connectivity → Export USB disk image…**, replay
+`msc-read "CASIO.img"`, or call
+`calc.call("usb.volume.export", {"path": "CASIO.img"})`. Choose a new filename.
+Allow time for the entire disk to travel through the virtual USB controller.
+The SDK default for this operation is 300 seconds. An explicit timeout overrides it.
+
+The operation forks the live session, connects the virtual cable and selects
+F1 after the display changes and the calculator returns to idle. It runs USB
+enumeration and SCSI Bulk-Only Transport, checks capacity, reads up to eight
+512-byte blocks per command, validates CSW status, tag and residue, then ejects.
+Qt cancellation discards the copy. The original machine stays disconnected.
+The result includes the OS-generated `@MainMem` view. Treat the image as private.
+The tested disks have 32,915 sectors, an MBR partition at LBA 29 and a FAT16 root.
+The public export is read-only. Use the transactional Bfile commands for root
+file changes. There is no host drive mounting or automatic write-back on CG.
+
+After a USB transfer, the OS may leave its `@MainMem` directory visible to
+Bfile even after reset. The catalog recognizes this directory and still allows
+ordinary files to be exported. Files marked with the FAT archive attribute
+appear as native type 0x41 instead of 0x01. Both are recognized as files.
+The existing root-only transaction guard refuses
+edits in the presence of any directory, including this one.
+
+The shared transport and packet fixtures derive from the giii branch at
+`3ba8a2a`. Reconcile the host factory's profile gate when merging those branches.
+Keep the different board-specific USB connection and snapshot rules.
+
+### Reproduce with private inputs
+
+Supply the matching original 32 MiB image and an idle Run-Matrix snapshot with
+empty storage and program list. Each test creates its program using calculator
+keys. It stops at three statements (byte offsets 0, 4 and 8), checks the native
+frame, steps through completion, enters and leaves a subprogram and tests division by zero. The optional
+USB phase imports a 6,145-byte file through Bfile, walks the resulting USB
+partition and compares both FAT copies and the payload across clusters.
+
+```sh
+PYTHONPATH=python python tests/native_cg_debug.py build/emu98-cli private-flash.bin cg50 idle.e98state --usb
+build/emu98-native-cg-msc-tests cg50 private-flash.bin idle.e98state
+```
+
+The second command tests low-level writes only on a disposable machine. It
+locates a unique 1,537-byte probe in the guest volume, changes its second sector
+with WRITE(10), sets its FAT archive bit, reads both sectors back immediately,
+disconnects the virtual cable,
+acknowledges the guest and checks the entire file through Bfile after a cold
+boot. This tests cable removal. A separate CG50 trial returned SCSI command
+failure on START STOP UNIT after a write despite successful sector readback.
+Do not treat that response as a successful eject or publish the modified copy.
+
+Repeat with `cg10` and `cg20` and their respective snapshots. The early profiles
+shared one international 03.11 updater resource in this run. CG50 used 03.81.
+These checks do not validate electrical timings or identify a physical unit.

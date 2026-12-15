@@ -3621,12 +3621,37 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
         window.show();
         app.processEvents();
         require(window.current_skin_path() == cg_skin_path(profile.id), "CG automatic skin");
+        auto* usb_export = window.findChild<QAction*>(QStringLiteral("cg-usb-export"));
+        auto* basic = window.findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
+        auto* variables = window.findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
+        require(usb_export && usb_export->isVisible() && usb_export->isEnabled() && basic &&
+                    basic->widget()->isEnabled() && variables && variables->widget()->isEnabled(),
+                "CG USB export, BASIC source and variables");
+        auto* tabs = variables->findChild<QTabWidget*>(QStringLiteral("debug-variable-tabs"));
+        require(tabs && tabs->isTabEnabled(0) && !tabs->isTabEnabled(1) && !tabs->isTabEnabled(2),
+                "CG enables only the qualified scalar tab");
         require(window.test_session([](Session& session) {
             return session.baseline_identity().profile_id;
         }) == profile.id,
                 "CG explicit baseline identity");
         if (native) {
             window.load_state_file(args[4]);
+            variables->show();
+            variables->raise();
+            auto* table =
+                variables->findChild<QTableWidget*>(QStringLiteral("debug-variable-table"));
+            // The inspector samples visible docks on its own timer.
+            QElapsedTimer wait;
+            wait.start();
+            while (table && table->rowCount() != 26 && wait.elapsed() < 5000) {
+                QEventLoop loop;
+                QTimer::singleShot(20, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            require(table && table->rowCount() == 26 &&
+                        table->item(25, 0)->text() == QStringLiteral("Z"),
+                    "CG stock scalar table");
+            variables->hide();
             window.test_machine([](Machine& m) {
                 m.key("MENU");
                 m.run(20'000'000);

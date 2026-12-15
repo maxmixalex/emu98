@@ -217,6 +217,8 @@ class CalculatorWindow final : public QMainWindow {
     QAction* import_action_ = nullptr;
     QAction* sd_import_action_ = nullptr;
     QAction* storage_action_ = nullptr;
+    QAction* cg_usb_export_ = nullptr;
+    void export_cg_usb();
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
     QAction* gif_action_ = nullptr;

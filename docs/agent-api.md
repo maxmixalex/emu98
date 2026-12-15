@@ -5,6 +5,11 @@ core owns every guest state. There is no duplicate emulator and no network liste
 The native executable remains independent of Python. Use one local child per client;
 all requests are serialized. The legacy replay syntax remains supported.
 
+On the [CG branch](cg-research.md), the tested CG10, CG20 and CG50 firmware
+supports BASIC source debugging, A–Z scalar inspection, editing initialized
+real values, root file management and USB image export. Complex, array and
+string edits are unavailable on these profiles.
+
 ## Launch
 
 From a source checkout, `PYTHONPATH=python python -m emu98_agent --exe build/emu98-cli --rom flash.bin`.
@@ -20,8 +25,8 @@ Each line is a JSON object with `id` (integer or string), `method` and optional 
 Each request receives exactly one `id`-correlated result or error, with no unsolicited
 records. `protocol.describe` returns the version and implemented methods. Requests
 are limited to 32,768 characters and native commands to 8,192 UTF-8 bytes. Unknown
-methods/fields and invalid types are rejected. The child has a 30-second request
-response timeout. This is a local trusted-user tool, not a remote multi-tenant service.
+methods/fields and invalid types are rejected. The default request timeout is 30 seconds, or 300 seconds for
+`usb.volume.export`. An explicit SDK timeout overrides both values. This is a local trusted-user tool, not a remote multi-tenant service.
 Host paths must be local and under the caller's authority; no shell is invoked.
 
 ```jsonl
@@ -74,6 +79,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
+| `usb.volume.export` | `path` for a new raw USB disk image, CG only. Pause at idle Run-Matrix and disable debugging. |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 

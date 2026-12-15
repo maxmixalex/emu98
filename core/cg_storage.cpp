@@ -142,16 +142,21 @@ std::vector<UsbEntry> CgStorage::list() {
                 throw Fault("CG storage filename encoding not yet supported");
             name += char(ch);
         }
-        validate_name(name);
+        const auto type = m_.read(scratch_ + info + 2, 2);
+        // The OS can leave its USB projection in storage across a reset.
+        // Expose it as a directory, never as a user-editable filename.
+        if (type != 0 || folded(name) != "@MAINMEM")
+            validate_name(name);
         if (!end || !seen.insert(folded(name)).second || entries.size() >= 4096)
             throw Fault("Invalid CG directory enumeration");
-        const auto type = m_.read(scratch_ + info + 2, 2);
         const auto size = m_.read(scratch_ + info + 4, 4);
         if (size > m_.profile.flash_bytes - storage_begin)
             throw Fault("Invalid CG file size");
         if (type == 0)
             entries.push_back({name, {}, 0});
-        else if (type == 1)
+        // Setting the FAT archive attribute changes the native Bfile
+        // type from 0x01 to 0x41 on both early CG and CG50.
+        else if (type == 1 || type == 0x41)
             entries.push_back({{}, name, size});
         else
             throw Fault("Unknown CG native directory entry type");

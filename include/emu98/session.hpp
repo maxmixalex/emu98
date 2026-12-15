@@ -67,6 +67,9 @@ class Session {
     std::vector<u8> save_snapshot() const;
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
+    // Read the original OS USB disk on a disposable fork, including its @MainMem view.
+    std::vector<u8>
+    read_cg_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
     std::string baseline_digest() const;
     RomIdentity baseline_identity() const;
 

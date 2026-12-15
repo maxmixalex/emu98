@@ -584,22 +584,30 @@ using basic_decimal::decode_basic_decimal;
 using basic_decimal::encode_basic_decimal;
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto flash = machine.flash_image();
-    const auto end = std::min<std::size_t>(flash.size(), 0x250000);
+    const bool cg = machine.profile.color_lcd;
+    const auto end = std::min<std::size_t>(flash.size(), cg ? 0xb60000 : 0x250000);
     const auto word = [&](std::size_t offset) {
         return (u32(flash[offset]) << 24) | (u32(flash[offset + 1]) << 16) |
                (u32(flash[offset + 2]) << 8) | u32(flash[offset + 3]);
     };
     // The two independently observed literal pools describe the variable
     // table and its adjacent bookkeeping. Addresses may move between OSes.
-    const auto low = machine.profile.ram_base | 0x80000000u;
-    const auto high = u64(low) + machine.profile.ram_bytes;
+    // CG keeps the same 24-byte scalar records in on-chip ILRAM.
+    const auto low = cg ? 0xfd800000u : (machine.profile.ram_base | 0x80000000u);
+    const auto high = u64(low) + (cg ? machine.profile.ilram_bytes : machine.profile.ram_bytes);
+    const auto prefix = cg ? 0xf0u : 0xd0u;
+    const auto descriptor_delta = cg ? 0xc8u : 0x64u;
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
         const auto base = word(i + 16);
-        if (base < low + 0xd0 || u64(base) + 0x2cc > high || (base & 3u))
+        if (base < low + prefix || u64(base) + 0x2cc > high || (base & 3u))
             continue;
-        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 8) == base + 0x2c8 &&
-            word(i + 12) == base - 0x64)
+        if (cg) {
+            if (word(i + 4) == base - prefix && word(i + 8) == base - 0xdc &&
+                word(i + 12) == base - descriptor_delta)
+                candidates.insert(base);
+        } else if (word(i) == base - prefix && word(i + 4) == base - 0xbc &&
+                   word(i + 8) == base + 0x2c8 && word(i + 12) == base - 0x64)
             candidates.insert(base);
     }
     if (candidates.size() != 1)
@@ -607,8 +615,8 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto base = *candidates.begin();
     bool descriptor = false;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4)
-        if (word(i) == base - 0x64 && word(i + 4) == base && word(i + 8) == 0x01000000 &&
-            word(i + 12) == 0 && word(i + 16) == 0) {
+        if (word(i) == base - descriptor_delta && word(i + 4) == base &&
+            word(i + 8) == 0x01000000 && word(i + 12) == 0 && word(i + 16) == 0) {
             descriptor = true;
             break;
         }
@@ -649,6 +657,8 @@ void edit_basic_scalar(Machine& machine, char name, std::string_view text) {
 }
 void edit_basic_complex(Machine& machine, char name, std::string_view real,
                         std::string_view imaginary) {
+    if (machine.profile.color_lcd)
+        throw Fault("CG complex scalar edits are not supported");
     if (name < 'A' || name > 'Z')
         throw Fault("Invalid BASIC scalar edit");
     const auto vars = inspect_basic_scalars(machine);

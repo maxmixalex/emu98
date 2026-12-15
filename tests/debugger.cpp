@@ -18,6 +18,71 @@ template <class F> void rejects(F&& fn) {
     }
     throw Fault("Expected refusal");
 }
+void cg_source_breakpoints() {
+    // Deliberately place the validated instruction signatures at unrelated
+    // addresses, past the monochrome OS scan limit. Only the BSR, delay slot
+    // and first MOV.L execute. The rest of the image is erased.
+    std::vector<u8> rom(cg50.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + cg50.signature_offset);
+    const auto instructions = [&](u32 pos, std::initializer_list<u16> words) {
+        for (auto word : words) {
+            rom[pos++] = u8(word >> 8);
+            rom[pos++] = u8(word);
+        }
+    };
+    constexpr u32 entry = 0x340000, call = entry + 0x100;
+    instructions(entry, {0x6542, 0x6250, 0x602c, 0x887f, 0x8d42, 0x6603, 0xe4f7, 0x644c, 0x3640,
+                         0x8909, 0xe4f9, 0x644c, 0x3640, 0x8913});
+    instructions(call,
+                 {0xbf7e, 0x0009, 0x6203, 0x6e2c, 0x60e3, 0x8802, 0x8902, 0x60e3, 0x8837, 0x8b06});
+    const auto setup = [&] {
+        auto m = Machine::open_image(rom, true, std::nullopt, cg50.id);
+        constexpr u32 desc = 0x8c001000, root = desc + 48, end = root + 32;
+        const auto name = [&](u32 at, std::string_view text) {
+            std::array<u8, 8> bytes{};
+            std::ranges::copy(text, bytes.begin());
+            m->debug_write_array(at, bytes);
+        };
+        name(desc, "@RUNMAT");
+        name(desc + 16, "main");
+        name(desc + 32, "@APLWORK");
+        for (auto offset : {8, 24, 40})
+            m->write(desc + offset, 4, end);
+        name(root, "A");
+        m->write(root + 8, 4, 20);
+        m->write(root + 12, 4, 12);
+        m->write(root + 16, 4, 0xc7000093);
+        m->debug_write_array(root + 20, std::array<u8, 12>{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '1', 0});
+        constexpr u32 context = desc + 0x200, cursor = desc + 0x300, frame = desc + 0x400;
+        m->write(context, 4, cursor);
+        m->write(context + 4, 4, frame - 4);
+        m->write(cursor, 4, root + 30);
+        m->write(frame, 4, root + 30);
+        name(frame + 8, "A");
+        m->cpu.pc = 0x80000000u + call;
+        m->cpu.r[3] = context;
+        m->cpu.r[4] = cursor;
+        m->cpu.r[12] = frame;
+        m->cpu.r[14] = 1;
+        return m;
+    };
+    auto m = setup();
+    m->debug_basic_break("A", 0);
+    m->run(10);
+    const auto state = m->debug_basic_inspection();
+    require(m->at_breakpoint() && state.location && state.location->program == "A" &&
+                state.frames.size() == 1 && state.frames.front().line == 1,
+            "CG negative BSR and native source cursor");
+    m->cpu.r[3] = 0xffffffff;
+    require(m->debug_basic_inspection().frames.empty(), "Reject invalid CG frame context");
+    m->cpu.pr += 2;
+    require(!m->at_breakpoint(), "CG classifier return must match the validated caller");
+    rom[call + 1] ^= 1;
+    rejects([&] { setup()->debug_basic_enable(); });
+    rom[call + 1] ^= 1;
+    std::copy_n(rom.begin() + entry, 0x120, rom.begin() + entry + 0x200);
+    rejects([&] { setup()->debug_basic_enable(); });
+}
 void native_strings() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -221,6 +286,7 @@ void native_scalar_layout() {
     bytes[16] = 0x80;
     bytes[17] = 0x01;
     bytes[23] = 0x6b;
+    const auto valid_real = bytes;
     machine.debug_write_array(base, bytes);
     vars = inspect_basic_scalars(machine);
     require(vars[0].initialized && vars[0].value == "-1.23", "Signed exact decimal scalar");
@@ -272,6 +338,27 @@ void native_scalar_layout() {
     put_words(0x40000, {other - 0xd0, other - 0xbc, other + 0x2c8, other - 0x64, other});
     Machine ambiguous(rom);
     require(inspect_basic_scalars(ambiguous).empty(), "Ambiguous scalar table is not guessed");
+
+    rom.assign(cg50.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + cg50.signature_offset);
+    constexpr u32 cg_base = 0xfd801800;
+    put_words(0x310000, {cg_base - 0xf0, cg_base - 0xdc, cg_base - 0xc8, cg_base});
+    const auto open = [&] { return Machine::open_image(rom, true, std::nullopt, cg50.id); };
+    require(inspect_basic_scalars(*open()).empty(), "CG requires an independent descriptor");
+    put_words(0x720000, {cg_base - 0xc8, cg_base, 0x01000000, 0, 0});
+    auto cg = open();
+    cg->debug_write_array(cg_base, valid_real);
+    const auto cg_vars = inspect_basic_scalars(*cg);
+    require(cg_vars.size() == 26 && cg_vars.front().value == "-1.23" &&
+                cg_vars.back().address == cg_base + 25 * 24,
+            "CG ILRAM scalar table");
+    edit_basic_scalar(*cg, 'A', "5");
+    require(inspect_basic_scalars(*cg).front().value == "5" &&
+                debug_read_array(*cg, cg_base + 9, 15) == metadata,
+            "CG real scalar preserves metadata");
+    constexpr auto duplicate = cg_base + 0x400;
+    put_words(0x320000, {duplicate - 0xf0, duplicate - 0xdc, duplicate - 0xc8, duplicate});
+    require(inspect_basic_scalars(*open()).empty(), "CG ambiguous table rejected");
 }
 void frozen_values_and_ports() {
     for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
@@ -732,6 +819,7 @@ int main() {
             require(!disassemble_sh(0xfffffffc, u16(word)).empty(), "Empty decoder output");
         require(session.fork().machine().profile.id == identity.profile_id,
                 "Profile survives fork");
+        cg_source_breakpoints();
         native_strings();
         data_watchpoints();
         std::cout << "Profile registry, disassembly, instruction and data breakpoints passed\n";

@@ -267,7 +267,21 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                                                   "storage-import",
                                                   "storage-export",
                                                   "storage-delete",
-                                                  "storage-rename"};
+                                                  "storage-rename",
+                                                  "msc-read",
+                                                  "basic-scalars",
+                                                  "basic-scalar-edit",
+                                                  "basic-programs",
+                                                  "basic-debug-state",
+                                                  "basic-debug-enable",
+                                                  "basic-debug-disable",
+                                                  "basic-break-add",
+                                                  "basic-break-remove",
+                                                  "basic-break-clear",
+                                                  "basic-next",
+                                                  "basic-step-over",
+                                                  "basic-step-out",
+                                                  "basic-resume"};
         if (std::ranges::find(supported, cmd) == std::end(supported))
             throw Fault("Unsupported CG command: " + cmd);
     }
@@ -732,6 +746,11 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 << '}';
         }
         out << "]}\n";
+    } else if (cmd == "msc-read") {
+        std::string extra;
+        if (!(in >> std::quoted(a)) || a.empty() || (in >> extra))
+            throw Fault("Expected a quoted output path for the USB volume");
+        output(a, session.read_cg_usb_volume());
     } else if (cmd == "storage-list") {
         const auto catalog = session.storage_catalog();
         out << "{\"free_bytes\":" << catalog.free_bytes << ",\"entries\":[";
@@ -1055,7 +1074,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 67> commands{"status",
+    constexpr std::array<std::string_view, 68> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1087,6 +1106,7 @@ void agent_session(Session& session) {
                                                         "sd-flush",
                                                         "sd-save",
                                                         "cold-restart",
+                                                        "msc-read",
                                                         "storage-import",
                                                         "storage-list",
                                                         "storage-export",

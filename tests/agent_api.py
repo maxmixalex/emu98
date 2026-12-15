@@ -312,7 +312,17 @@ def verify_cg(exe: Path, directory: Path) -> None:
         else:
             raise RuntimeError("Unqualified CG storage accepted")
         before = calc.status()
+        require(calc.call("debug.basic.programs", {}) == {"programs": []}, "CG source inspection")
+        debug = object_record(calc.call("debug.basic.state", {}))
+        require(debug["enabled"] is False and debug["frames"] == [], "CG BASIC starts unbound")
+        require(
+            calc.call("debug.basic.scalars", {}) == {"variables": []}, "CG missing scalar table"
+        )
+        volume = directory / "unavailable.img"
         edits: list[tuple[str, dict[str, object]]] = [
+            ("debug.basic.enable", {}),
+            ("debug.basic.edit", {"name": "A", "value": "5"}),
+            ("usb.volume.export", {"path": str(volume)}),
             ("storage.delete", {"guest_paths": ["missing.g3a"]}),
             ("storage.rename", {"guest_path": "missing.g3a", "new_path": "new.g3a"}),
         ]
@@ -324,6 +334,7 @@ def verify_cg(exe: Path, directory: Path) -> None:
             else:
                 raise RuntimeError("Synthetic CG storage edit accepted")
             require(calc.status() == before, "CG edit refusal is atomic")
+        require(not volume.exists(), "Failed USB export must not publish a partial volume")
         calc.run(16)
         state = directory / "cg.e98state"
         calc.save_state(state)

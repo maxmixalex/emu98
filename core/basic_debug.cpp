@@ -223,6 +223,40 @@ BasicArrayCell array_cell(const ArrayView& view, std::size_t index) {
 struct Dispatch {
     u32 pc, return_pc;
 };
+// CG passes the address of the source cursor in R4. Its first MOV.L
+// dereferences that pointer into R5, before the classifier reads a token.
+// Check both ends of the BSR, not an OS-version-specific PC.
+std::optional<Dispatch> resolve_cg_dispatch(std::span<const u8> flash, u32 boot) {
+    constexpr std::array<u16, 9> caller{0x0009, 0x6203, 0x6e2c, 0x60e3, 0x8802,
+                                        0x8902, 0x60e3, 0x8837, 0x8b06};
+    constexpr std::array<u16, 14> classifier{0x6542, 0x6250, 0x602c, 0x887f, 0x8d42,
+                                             0x6603, 0xe4f7, 0x644c, 0x3640, 0x8909,
+                                             0xe4f9, 0x644c, 0x3640, 0x8913};
+    const auto end = std::min<std::size_t>(flash.size(), 0xb60000);
+    const auto match = [&](std::size_t pos, const auto& ops) {
+        for (auto op : ops) {
+            if (half(flash, pos) != op)
+                return false;
+            pos += 2;
+        }
+        return true;
+    };
+    std::optional<Dispatch> result;
+    for (std::size_t call = boot; call + 2 + caller.size() * 2 <= end; call += 2) {
+        const auto op = half(flash, call);
+        if ((op & 0xf000u) != 0xb000u || !match(call + 2, caller))
+            continue;
+        const int disp = (op & 0x800u) ? int(op & 0xfffu) - 4096 : int(op & 0xfffu);
+        const auto entry = std::int64_t(call) + 4 + 2 * disp;
+        if (entry < boot || u64(entry) + classifier.size() * 2 > end ||
+            !match(std::size_t(entry), classifier))
+            continue;
+        if (result)
+            return std::nullopt;
+        result = Dispatch{ram_alias + u32(entry + 2), ram_alias + u32(call + 4)};
+    }
+    return result;
+}
 std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bool sh3) {
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
     constexpr std::array<u16, 5> prefix{0x6442, 0x6240, 0x622c, 0x6023, 0x887f};
@@ -296,6 +330,30 @@ std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bo
 struct Lifecycle {
     u32 return_pc, error_pc;
 };
+// Locate the outer PRGM call separately from the per-statement dispatcher.
+// R9 identifies the native result record relative to the caller's SP. The
+// caller uses the same offset again when inspecting its error marker.
+std::optional<Lifecycle> resolve_cg_lifecycle(std::span<const u8> flash, u32 boot) {
+    const auto end = std::min<std::size_t>(flash.size(), 0xb60000);
+    std::optional<Lifecycle> result;
+    const auto op = [&](std::size_t pos) { return half(flash, pos); };
+    for (std::size_t i = std::size_t(boot) + 38; i + 54 <= end; i += 2) {
+        if (op(i - 4) != 0x4e0b || op(i - 2) != 0x349c || op(i) != 0x6e03 || op(i + 2) != 0x6103 ||
+            op(i + 24) != 0x60e3 || op(i + 26) != 0x8801 || op(i + 28) != 0x8b01 ||
+            op(i + 34) != 0x2ee8 || op(i + 36) != 0x8901 || (op(i - 38) & 0xff00u) != 0x9900 ||
+            (op(i + 42) & 0xff00u) != 0x9000 || op(i + 44) != 0xe5f0 || op(i + 46) != 0x655c ||
+            op(i + 48) != 0x06fc || op(i + 50) != 0x6063 || op(i + 52) != 0xc9f0)
+            continue;
+        const auto offset = i - 38 + 4 + 2 * (op(i - 38) & 255u);
+        const auto check = i + 42 + 4 + 2 * (op(i + 42) & 255u);
+        if (offset + 2 > end || check + 2 > end || offset != check || op(offset) >= 0x8000)
+            continue;
+        if (result)
+            return std::nullopt;
+        result = Lifecycle{ram_alias + u32(i), ram_alias + u32(i + 48)};
+    }
+    return result;
+}
 std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3) {
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
     const auto op = [&](std::size_t pos) { return half(flash, pos); };
@@ -645,13 +703,17 @@ void Machine::debug_basic_enable() {
         throw Fault("Disconnect links before enabling BASIC debugging");
     if (basic_binding_)
         return;
-    const auto dispatch = resolve_dispatch(flash_image(), profile.boot_bytes,
-                                           profile.architecture == CpuArchitecture::sh3);
+    const auto dispatch = profile.color_lcd
+                              ? resolve_cg_dispatch(flash_image(), profile.boot_bytes)
+                              : resolve_dispatch(flash_image(), profile.boot_bytes,
+                                                 profile.architecture == CpuArchitecture::sh3);
     const auto root = directory(memory_.ram_, profile.ram_base | ram_alias);
     if (!dispatch || !root)
         throw Fault("Native BASIC dispatcher or program directory not recognized");
-    const auto lifecycle = resolve_lifecycle(flash_image(), profile.boot_bytes,
-                                             profile.architecture == CpuArchitecture::sh3);
+    const auto lifecycle = profile.color_lcd
+                               ? resolve_cg_lifecycle(flash_image(), profile.boot_bytes)
+                               : resolve_lifecycle(flash_image(), profile.boot_bytes,
+                                                   profile.architecture == CpuArchitecture::sh3);
     basic_binding_ =
         BasicBinding{dispatch->pc, dispatch->return_pc, *root, lifecycle ? lifecycle->return_pc : 0,
                      lifecycle ? lifecycle->error_pc : 0};
@@ -729,7 +791,9 @@ void Machine::debug_basic_step(BasicStep step) {
 std::optional<BasicLocation> Machine::basic_location() const {
     if (!basic_binding_ || cpu.pc != basic_binding_->pc || cpu.pr != basic_binding_->return_pc)
         return std::nullopt;
-    const auto cursor = cpu.r[profile.architecture == CpuArchitecture::sh3 ? 0 : 4];
+    const auto cursor = cpu.r[profile.color_lcd                              ? 5
+                              : profile.architecture == CpuArchitecture::sh3 ? 0
+                                                                             : 4];
     for (const auto& program :
          programs(memory_.ram_, profile.ram_base | ram_alias, basic_binding_->directory)) {
         if (cursor >= program.address && u64(cursor - program.address) < program.code.size()) {
@@ -745,7 +809,7 @@ std::vector<BasicFrame> Machine::basic_frames(const BasicLocation& location) con
         return {};
     constexpr u32 stride = 0x3c;
     const bool sh3 = profile.architecture == CpuArchitecture::sh3;
-    const auto depth = cpu.r[sh3 ? 10 : 2];
+    const auto depth = cpu.r[profile.color_lcd ? 14 : sh3 ? 10 : 2];
     const auto current = cpu.r[sh3 ? 8 : 12];
     const auto ram_base = profile.ram_base | ram_alias;
     const auto ram = std::span<const u8>(memory_.ram_);
@@ -755,7 +819,13 @@ std::vector<BasicFrame> Machine::basic_frames(const BasicLocation& location) con
         u64(current - ram_base) + stride > ram.size())
         return {};
     const auto root = current - (depth - 1) * stride;
-    if (!sh3 && u64(cpu.r[5]) + 4 != root)
+    if (profile.color_lcd) {
+        const auto context = cpu.r[3];
+        if (context < ram_base || u64(context - ram_base) + 8 > ram.size() ||
+            word(ram, context - ram_base) != cpu.r[4] ||
+            u64(word(ram, context - ram_base + 4)) + 4 != root)
+            return {};
+    } else if (!sh3 && u64(cpu.r[5]) + 4 != root)
         return {};
     if (sh3) {
         const auto context = cpu.r[4];
@@ -872,9 +942,19 @@ void Machine::observe_basic_execution() {
         return;
     }
     if (execution.awaiting_error) {
-        if (cpu.pc == basic_binding_->application_error && cpu.pr == ret &&
-            cpu.r[15] == execution.caller_sp) {
-            const auto code = cpu.r[4];
+        if (cpu.pc == basic_binding_->application_error && cpu.r[15] == execution.caller_sp &&
+            (profile.color_lcd || cpu.pr == ret)) {
+            // CG calls a display helper after the validated return, then reads
+            // the result record with MOV.B @(R0,R15),R6. Observe the same bytes.
+            auto code = cpu.r[4];
+            if (profile.color_lcd) {
+                const auto base = profile.ram_base | ram_alias;
+                const auto pos = u64(execution.caller_sp) + cpu.r[0];
+                code = pos >= base && pos + 2 <= u64(base) + memory_.ram_.size() &&
+                               (memory_.ram_[pos - base] & 0xf0) == 0xf0
+                           ? memory_.ram_[pos - base + 1]
+                           : 0;
+            }
             finish_basic_execution(code == 1 ? BasicEndReason::interrupted
                                    : code    ? BasicEndReason::error
                                              : BasicEndReason::unknown,
@@ -897,7 +977,9 @@ void Machine::observe_basic_execution() {
         return;
     // The last entry can be a callee or end marker. Recognize explicit Stop
     // only at its actual native statement entry, not in skipped source text.
-    const auto cursor = cpu.r[profile.architecture == CpuArchitecture::sh3 ? 0 : 4];
+    const auto cursor = cpu.r[profile.color_lcd                              ? 5
+                              : profile.architecture == CpuArchitecture::sh3 ? 0
+                                                                             : 4];
     const auto base = profile.ram_base | ram_alias;
     const auto offset = std::size_t(cursor - base);
     execution.explicit_stop = !location->end && offset < memory_.ram_.size() &&

@@ -4,6 +4,13 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 **Status: 0.2.1 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current release scope: SH3 and SH4A machines running supported CASIOWIN 02.xx firmware, with qualification limited to the tested boot/OS and hardware combinations. No firmware or proprietary ROM assets are included. Physical communication remains experimental; no firmware flashing is performed.
 
+## CG branch
+
+Select `--model cg10`, `--model cg20` or `--model cg50` explicitly for a matching
+32 MiB flash. The replay command `msc-read "CASIO.img"` captures the native USB
+volume from an idle session on a copy. For BASIC source breakpoints, tested
+firmware combinations and limitations see [CG profiles](cg-research.md).
+
 ## Downloads
 
 Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.1-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own compatible 4 MiB flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase and QtSvg sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.

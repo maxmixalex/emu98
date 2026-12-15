@@ -163,7 +163,7 @@ def test_vector(executable: str, folder: Path) -> None:
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
             if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
-                ids = {node.get("id"): node for node in svg.iter() if node.get("id")}
+                ids = {node.attrib["id"]: node for node in svg.iter() if node.get("id")}
                 assert not svg.findall(".//{*}text")
                 assert not svg.findall(".//{*}image")
                 ac_on = ids["ac-on-legend"]
