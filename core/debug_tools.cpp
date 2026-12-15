@@ -586,9 +586,6 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto flash = machine.flash_image();
     const bool giii = machine.profile.id == giii_sh4a_research.id;
     const auto end = std::min<std::size_t>(flash.size(), giii ? giii_firmware_bytes : 0x250000);
-    // OS 03.50 places the auxiliary table farther from the scalar base
-    // and its corroborating descriptor beyond the old 02.xx OS boundary.
-    const u32 auxiliary = giii ? 0x3bcu : 0x2c8u;
     const auto word = [&](std::size_t offset) {
         return (u32(flash[offset]) << 24) | (u32(flash[offset + 1]) << 16) |
                (u32(flash[offset + 2]) << 8) | u32(flash[offset + 3]);
@@ -600,10 +597,16 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
         const auto base = word(i + 16);
-        if (base < low + 0xd0 || u64(base) + auxiliary + 4 > high || (base & 3u))
+        if (base < low + 0xd0 || base >= high || (base & 3u))
             continue;
-        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc &&
-            word(i + 8) == base + auxiliary && word(i + 12) == base - 0x64)
+        // Graph 35+E II 03.00/03.10 and the 03.50 family share both
+        // descriptors but place the auxiliary table at different offsets.
+        const auto auxiliary = word(i + 8);
+        const auto delta = auxiliary - base;
+        if ((giii ? delta != 0x2ccu && delta != 0x3bcu : delta != 0x2c8u) ||
+            u64(auxiliary) + 4 > high)
+            continue;
+        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 12) == base - 0x64)
             candidates.insert(base);
     }
     if (candidates.size() != 1)

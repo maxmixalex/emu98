@@ -245,6 +245,11 @@ factory diagnostic and then the main menu without any guest code changes.
 
 ## Graph 35+E II native boot and calculation
 
+The 03.00 and 03.10 native BASIC scalar tables have an auxiliary literal
+at base + 0x2cc. The corresponding 03.50 literal is at base + 0x3bc.
+The debugger checks both descriptor pools before exposing any A–Z values.
+A match on the older GII offset alone does not identify a GIII table.
+
 The 3.00 archive reaches the main menu after the native filesystem
 initialization and its completion EXIT. The 3.10 and 3.50 archives initialize
 the filesystem, reach the native factory diagnostic, and enter the same main

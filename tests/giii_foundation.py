@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -214,6 +215,38 @@ def main() -> None:
                     else:
                         assert probe.returncode != 0
                 assert rom.read_bytes() == data
+            if board == "835A":
+                # Identify the two GIII layouts by their paired descriptors.
+                # The GII delta and an isolated first match are insufficient.
+                base = 0x88001200
+                for delta, paired, expected_count in (
+                    (0x2CC, True, 26),
+                    (0x3BC, True, 26),
+                    (0x2C8, True, 0),
+                    (0x2CC, False, 0),
+                ):
+                    fixture = prefix.copy()
+                    words = (base - 0xD0, base - 0xBC, base + delta, base - 0x64, base)
+                    struct.pack_into(">5I", fixture, 0x20000, *words)
+                    if paired:
+                        struct.pack_into(
+                            ">5I", fixture, 0x260000, base - 0x64, base, 0x01000000, 0, 0
+                        )
+                    struct.pack_into(">I", fixture, 0x3AFFF8, sum(fixture[0x10000:0x3AFFF8]))
+                    rom.write_bytes(fixture)
+                    listing = subprocess.run(
+                        [str(cli), "--research-giii", str(rom), "--replay", "-"],
+                        input="basic-scalars\n",
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                        timeout=10,
+                    )
+                    entries = json.loads(listing.stdout.splitlines()[0])["variables"]
+                    assert len(entries) == expected_count
+                    if expected_count:
+                        assert entries[0]["address"] == base
+                        assert entries[-1]["address"] == base + 25 * 24
             # Native checksums alone cannot qualify a missing OS header.
             broken = prefix.copy()
             broken[0x10000] ^= 1
