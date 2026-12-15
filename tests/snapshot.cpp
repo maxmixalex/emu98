@@ -697,6 +697,22 @@ void giii_snapshot() {
         session.load_snapshot(state);
         require(session.save_snapshot() == state, "GIII restore rewinds controller and NOR");
     }
+    for (const auto value : {u8{0}, u8{2}, u8{6}}) {
+        Session calibrated(Machine::open_giii_research(international, Board::fx9860giii, value));
+        const auto state = calibrated.save_snapshot();
+        require(le32(state, 8) == 15, "Only a non-default calibration extends v14");
+        auto fork = calibrated.fork();
+        fork.restart();
+        require(fork.machine().profile.port_q_inputs == value, "GIII calibrated restart");
+        require(fork.save_snapshot() == state, "GIII calibrated canonical snapshot");
+        auto invalid = state;
+        invalid[88 + 16 + Ml9801a::rows * Ml9801a::columns] = 7;
+        reseal(invalid);
+        rejects([&] { calibrated.load_snapshot(invalid); });
+        rejects([&] { (void)SnapshotCodec::load(state, us); });
+    }
+    rejects([&] { (void)Machine::open_giii_research(international, {}, u8{1}); });
+    rejects([&] { (void)Machine::open_giii_research(french, {}, u8{4}); });
     std::cout << "PASS GIII snapshot board identity, hidden LCD, cursor and pending NOR\n";
 }
 

@@ -83,7 +83,8 @@ class Machine final {
     // Missing flash tail is erased in a private copy, never written to the input.
     enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2, fx9860giii = 3 };
     static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
-                                                       std::optional<GiiiResearchBoard> model = {});
+                                                       std::optional<GiiiResearchBoard> model = {},
+                                                       std::optional<u8> port_q = {});
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
@@ -254,6 +255,9 @@ class Machine final {
     friend class Sh4Executor<Machine>;
     static std::pair<GiiiResearchBoard, MachineProfile>
     giii_research_model(std::span<const u8> image);
+    static bool valid_giii_q(GiiiResearchBoard board, u8 value) noexcept {
+        return board == GiiiResearchBoard::fx9860giii && (value & ~6u) == 0;
+    }
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,

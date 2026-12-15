@@ -243,6 +243,11 @@ if(BUILD_TESTING)
       add_test(NAME native-giii-exam-${giii_index} COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/native_giii_exam.py" "$<TARGET_FILE:emu98-cli>" "${giii_path}")
       set_tests_properties(native-giii-exam-${giii_index} PROPERTIES TIMEOUT 800)
+      if(UNIX)
+        add_test(NAME native-giii-tty-${giii_index} COMMAND "${Python3_EXECUTABLE}"
+          "${PROJECT_SOURCE_DIR}/tests/native_giii_tty.py" "$<TARGET_FILE:emu98-cli>" "${giii_path}")
+        set_tests_properties(native-giii-tty-${giii_index} PROPERTIES TIMEOUT 420)
+      endif()
       add_test(NAME native-giii-serial-${giii_index} COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/native_giii_serial.py" "$<TARGET_FILE:emu98-cli>" "${giii_path}" "${giii_receiver}")
       set_tests_properties(native-giii-serial-${giii_index} PROPERTIES TIMEOUT 600)
@@ -261,7 +266,7 @@ if(BUILD_TESTING)
         set_tests_properties(qt-native-giii-basic-${giii_index} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
         add_test(NAME qt-native-giii-${giii_index} COMMAND "${Python3_EXECUTABLE}"
           "${PROJECT_SOURCE_DIR}/tests/native_giii_qt.py" "$<TARGET_FILE:emu98-qt>" "${giii_path}")
-        set_tests_properties(qt-native-giii-${giii_index} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600)
+        set_tests_properties(qt-native-giii-${giii_index} PROPERTIES RESOURCE_LOCK giii_qt_storage ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600)
       endif()
     endif()
   endforeach()

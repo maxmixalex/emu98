@@ -12,8 +12,8 @@ storage. Save a state to keep changes across sessions.
 mass-storage mode. Use **Storage and connectivity → Mount storage to system**
 to edit a staged VHD. See [host mounting](#host-mounted-msc-staging-disk-experimental)
 for attachment and writeback details. The fx-7400GIII and Graph 25+E II
-have skins only. Serial transfer, semantic BASIC debugging, exam behavior,
-physical clock and power accuracy remain outside this validation. The
+have skins only. The tests use guest firmware, a virtual UART and model
+cycles. They do not measure electrical signals or wall-clock accuracy. The
 historical observations below describe earlier development stages.
 
 ## Reproduce the 3.50 acceptance tests
@@ -39,6 +39,14 @@ ordinary synthetic suite still runs. Each supplied image adds these tests.
 | `native-giii-storage` | Three separate processes for import and rollback, file and directory rename and copy, cold export and deletion. Checks free space, CPU, NOR and firmware integrity |
 | `native-giii-mount` | Independent host FAT12 writer, manual VHD commit, new-process cold readback, isolation of host metadata |
 | `qt-native-giii` | Actual faceplate controls, LCD split, desktop file dialogs, VHD discard and commit, byte comparison after export |
+| `native-giii-basic` | Guest editor, program discovery, semantic stops and variables |
+| `qt-native-giii-basic` | Qt BASIC debugger on the guest program |
+| `native-giii-serial` | Two native LINK applications exchange a program and compare its contents |
+| `native-giii-tty` (POSIX) | Host sends an 8,193-byte file and receives it from LINK after a cold restart |
+| `native-giii-exam` | Standby, exam entry, board-specific lamp, data isolation, LINK exit and data recovery |
+
+Run just these firmware tests with
+`ctest --test-dir build-giii -C Release -R native-giii -j1 --output-on-failure`.
 
 The Qt tests use detached images on every platform. They never attach a
 drive to the test host. They do not certify drive-letter assignment or
@@ -262,8 +270,7 @@ read-only; the missing tail is erased in a disposable in-memory copy.
 The explicit Graph option requires the Graph 35+E II descriptor and valid
 additive checksums. These checks cannot authenticate firmware. This is not cross-model
 emulation or a change to the guest's own hardware verification. The normal CLI admission gate is unchanged; the Qt desktop now opens matching
-supported research boards. GII Protocol 7 storage integration, exam LED qualification and full GIII
-runtime support are not offered by this entry. All three research boards support
+supported research boards. GIII storage uses native USB mass storage. All three research boards support
 v14 snapshots with the ML9801A controller state, retail board, exact padded
 flash baseline and existing NOR/CPU/peripheral state. Use ordered
 `--save-state FILE` and `--load-state FILE` options to save and restore
@@ -325,8 +332,21 @@ OSUpdate. All four Q0-low configurations reached CY837A MAIN and displayed
 their own Q readings. After EXIT and a further 120 million cycles, all four
 produced the same 128×64 PBM menu (SHA-256
 `52b37741eb6da4ea357b7449e9b54d659ef573402334826653561ce79b024704`).
-The research profile fixes Q at **100**. Q2 and Q1 are provisional. Only a
-retail diagnostic capture can establish their actual values. Board selection
+The 837A default **100** is a hypothesis, not a retail measurement. On
+3.50, the board checks at 0x80056a1e and 0x80056a32 use Q0. The firmware
+also tests Q2 at 0x80056698 and selects an input bit at 0x80056b18.
+The diagnostic routine at 0x80034d62 renders the pins in reverse order.
+We have no independent evidence for Q1 beyond that display.
+
+Supply a measured value in **Q2 Q1 Q0** order immediately after the ROM:
+
+    emu98-cli --research-giii fx9860.bin --port-q 100 --save-state unit.e98state
+
+837A accepts 000, 010, 100 and 110. Other boards retain their own straps.
+A non-default calibration travels with the unit through restart, duplication
+and snapshot v15. Default configurations still write v14. Loading checks
+both the original flash identity and the permitted inputs for that board.
+ Board selection
 never uses Q values, filenames or a patched guest. The same 3.50 RUN-MAT
 frame matched the other two boards and the CLI and SDK agreed byte-for-byte
 on the resulting snapshot.
@@ -353,9 +373,8 @@ flag:
     python -m emu98_agent --exe emu98-cli --rom owned-rom.bin --research-giii
 
 The agent capability response explicitly marks GIII research, and the SDK
-advertises only available methods. SD, GII Protocol 7 storage, and native BASIC
-semantic debugging are rejected at the command boundary until independently
-qualified; the guest can still run its own applications. These are the headless research entry points; Qt supports the same three boards.
+advertises only available methods. The native BASIC debugger uses the guest dispatcher and scalar table.
+SD and GII Protocol 7 storage are unavailable. These are the headless research entry points; Qt supports the same three boards.
 
 Stock Graph 35+E II and fx-9750GIII 3.50 were verified across fresh CLI and
 SDK processes: restore the 320-million-cycle menu snapshot, continue through
@@ -377,9 +396,9 @@ The status bar identifies GIII (SH4A), and ROM information uses the running
 research profile rather than the read-only intake's zero clock/RAM fields.
 
 CPU and memory debugging, LCD display and capture, speed controls, restart,
-state save/load and independent state forks are available. GII storage,
-SD attachment/import, and unqualified serial and BASIC semantic debugger
-operations are disabled for the research profile. Ordinary storage uses
+state save/load and independent state forks are available. The native BASIC debugger and
+serial link operate on the selected GIII board. GII storage and SD
+attachment/import are disabled for this profile. Ordinary storage uses
 FAT12 over the guest USB controller.
 
 The synthetic desktop test and all three stock 3.50 native desktop runs passed
@@ -494,7 +513,37 @@ ROM digest checks. The full-volume validation remains enabled; additional perfor
 The USB image contains guest file data and is not distributed in the
 repository.
 
-## Remaining hardware qualification
+## Standby, exam mode and LINK on 3.50
+
+Factory prefixes with erased unit records normally boot into diagnostics.
+To exercise normal power-on and exam entry, create a separate emulator image:
+
+    emu98-cli --create-giii-image stock.bin virtual.bin
+    emu98-qt virtual.bin
+
+The command fills the erased eight-byte unit record at 0xffd0 with
+`EMU98SIM` and pads the copy to 8 MiB. It preserves the boot and OS checksum
+regions, refuses a populated record or existing output and leaves the source
+unchanged. Use this image only in the emulator. Never flash it to hardware.
+
+1. Store 73 in A. Press SHIFT then AC/ON to enter standby.
+2. Hold COS, 7 and AC/ON through the wake scan (40 million model cycles in
+   the test), release, then confirm with F1, F2 and EXIT.
+3. Check that A is cleared, then store 42 in A. Only the Graph 35+E II
+   presents a blinking physical indicator. The firmware controls both edges.
+4. On each unit open LINK (E) and choose F4, F2 for the three-pin cable.
+   On the exam unit press F2. Connect the units. On the normal unit press
+   F3, F1, F1. Dismiss the prompt on the exam unit with EXIT.
+5. Check that the original menu and A = 73 return. The test also checks
+   both UART directions, dropped bytes and guest exceptions.
+
+For serial file retrieval use the calculator's LINK send operation.
+The 3.50 receiver can respond with metadata followed by Receive ERROR
+for a host-initiated single-file request (0x44). The POSIX round-trip
+test uses host upload followed by calculator-initiated download. It checks
+the payload independently of any on-screen success message.
+
+## Physical hardware evidence
 
 - Confirm the fx-9860GIII Q inputs on a retail diagnostic screen and compare
   flash geometry and LCD behavior across hardware revisions.

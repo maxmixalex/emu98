@@ -1265,12 +1265,22 @@ int main(int argc, char** argv) {
                 board = Board::fx9860giii;
             else if (option == "--research-graph35e2")
                 board = Board::graph35e2;
-            Session session(Machine::open_giii_research(image, board));
-            if (argc == 4 && std::string_view(argv[3]) == "--agent-session") {
+            int first = 3;
+            std::optional<u8> port_q;
+            if (argc > first && std::string_view(argv[first]) == "--port-q") {
+                if (++first >= argc)
+                    throw Fault("Missing GIII port Q reading");
+                const std::string_view bits = argv[first++];
+                if (bits.size() != 3 || bits.find_first_not_of("01") != std::string_view::npos)
+                    throw Fault("Expected three binary digits Q2 Q1 Q0");
+                port_q = u8(4 * (bits[0] - '0') + 2 * (bits[1] - '0') + (bits[2] - '0'));
+            }
+            Session session(Machine::open_giii_research(image, board, port_q));
+            if (argc == first + 1 && std::string_view(argv[first]) == "--agent-session") {
                 agent_session(session);
                 return 0;
             }
-            for (int i = 3; i < argc; ++i) {
+            for (int i = first; i < argc; ++i) {
                 const std::string_view op = argv[i];
                 if (op == "--restart") {
                     session.restart();
@@ -1348,7 +1358,7 @@ int main(int argc, char** argv) {
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
                    "Virtual GIII unit: --create-giii-image PREFIX NEW.bin\n"
-                   "GIII research: --research-giii ROM "
+                   "GIII research: --research-giii ROM [--port-q BITS] "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
                    "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|"
                    "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"

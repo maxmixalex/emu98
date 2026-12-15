@@ -3802,7 +3802,8 @@ void CalculatorWindow::new_window(bool duplicate) {
                 if (m.profile.id == giii_sh4a_research.id) {
                     if (const auto nor = m.nor_status(); nor && nor->busy)
                         throw Fault("Cannot duplicate flash during a pending NOR operation");
-                    return Machine::open_giii_research(m.flash_image());
+                    return Machine::open_giii_research(m.flash_image(), {},
+                                                       m.profile.port_q_inputs);
                 }
                 return Machine::open_image(m.flash_image(), false, std::nullopt, m.profile.id);
             });

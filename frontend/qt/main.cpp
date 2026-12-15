@@ -4125,7 +4125,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (args.size() == 4 && args[1] == "--self-test-giii-storage")
-            return giii_native_storage_test(app, args[2], args[3]);
+            return giii_native_storage_test(app, args[2], QFileInfo(args[3]).absoluteFilePath());
         if (args.size() == 4 && args[1] == "--self-test-giii")
             return giii_native_desktop_test(app, args[2], args[3]);
         if (args.size() == 2 && args[1] == "--self-test")

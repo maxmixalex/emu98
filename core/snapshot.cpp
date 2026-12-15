@@ -11,7 +11,7 @@ constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
               legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13,
-              giii_lcd_version = 14;
+              giii_lcd_version = 14, giii_q_version = 15;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -538,9 +538,12 @@ void SnapshotCodec::validate(const Machine& m) {
 std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseline) {
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
     std::optional<Machine::GiiiResearchBoard> research_board;
+    const auto port_q = m.profile.port_q_inputs;
+    bool calibrated = false;
     if (m.ml_lcd_) {
         const auto [board, expected] = Machine::giii_research_model(baseline);
-        require(m.profile.port_q_inputs == expected.port_q_inputs &&
+        calibrated = port_q != expected.port_q_inputs;
+        require((!calibrated || Machine::valid_giii_q(board, port_q)) &&
                     m.profile.model_ips == expected.model_ips && m.timed_nor_.has_value(),
                 "GIII snapshot requires its matching research board and timed NOR");
         research_board = board;
@@ -675,9 +678,11 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         extended(schema, *research_board, display.selected_, display.row_, display.column_);
         array(extended, display.controls_);
         array(extended, display.ram_);
+        if (calibrated)
+            extended(port_q);
         extended.bytes(payload.data);
         payload = std::move(extended);
-        schema = giii_lcd_version;
+        schema = calibrated ? giii_q_version : giii_lcd_version;
     }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
@@ -702,12 +707,14 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= giii_lcd_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= giii_q_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
-    const bool giii_extension = schema == giii_lcd_version;
+    const bool calibrated = schema == giii_q_version;
+    const bool giii_extension = schema == giii_lcd_version || calibrated;
+    u8 port_q{};
     Machine::GiiiResearchBoard research_board{};
     Ml9801a display;
     if (giii_extension) {
@@ -716,6 +723,8 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
                 "Invalid GIII snapshot base schema");
         array(a, display.controls_);
         array(a, display.ram_);
+        if (calibrated)
+            a(port_q);
     }
     const bool buffer_extension = schema == nor_buffer_version;
     u32 buffer_sector = 0, buffer_remaining = 0;
@@ -765,6 +774,11 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         const auto [board, model] = Machine::giii_research_model(baseline);
         require(board == research_board, "GIII snapshot board does not match the original flash");
         selected = model;
+        if (calibrated) {
+            require(Machine::valid_giii_q(board, port_q) && port_q != model.port_q_inputs,
+                    "Invalid GIII snapshot input calibration");
+            selected.port_q_inputs = port_q;
+        }
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.

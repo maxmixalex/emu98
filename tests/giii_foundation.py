@@ -165,6 +165,18 @@ def main() -> None:
                 )
                 assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
                 if length == 0x3B0000:
+                    args = [str(cli), "--research-giii", str(rom)]
+                    for bits in ("10", "102", "001", "000"):
+                        trial = subprocess.run(
+                            [*args, "--port-q", bits, "--restart"],
+                            capture_output=True,
+                            timeout=10,
+                        )
+                        if board == "837A" and bits == "000":
+                            assert trial.returncode == 0, trial.stderr
+                            assert json.loads(trial.stdout)["research_port_q_inputs"] == 0
+                        else:
+                            assert trial.returncode != 0, bits
                     unit = rom.with_name(f"virtual-{board}.bin")
                     create = [str(cli), "--create-giii-image", str(rom), str(unit)]
                     subprocess.run(create, check=True, timeout=10)

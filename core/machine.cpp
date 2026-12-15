@@ -94,8 +94,14 @@ std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> im
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
 }
 std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
-                                                     std::optional<GiiiResearchBoard> requested) {
-    const auto [board, model] = giii_research_model(image);
+                                                     std::optional<GiiiResearchBoard> requested,
+                                                     std::optional<u8> port_q) {
+    auto [board, model] = giii_research_model(image);
+    if (port_q && *port_q != model.port_q_inputs) {
+        if (!valid_giii_q(board, *port_q))
+            throw Fault("Invalid GIII board input calibration");
+        model.port_q_inputs = *port_q;
+    }
     if (requested && *requested != board)
         throw Fault("GIII firmware does not match the selected board");
     // S29GL064S model 04, datasheet reference only, not a captured chip dump.
