@@ -74,8 +74,9 @@ void usage() {
                  "      [--offset BYTES] [--length BYTES] [--boot-rom PATH] [--boot-rom-base "
                  "ADDRESS] (run-ram only)\n"
                  "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
-                 "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init]\n"
-                 "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE]\n"
+                 "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
+                 "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE] "
+                 "[--pull-seed BYTE] [--rtc-hz HZ]\n"
                  "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y]\n"
                  "      [--adc-level CHANNEL:VALUE] [--adc-pen CHANNEL:X_OR_Y:REVERSE:RELEASED] "
                  "(diagnostics only)\n"
@@ -129,6 +130,8 @@ int main(int argc, char** argv) {
             const std::string_view option(argv[i]);
             if (option == "--sh7305-reset")
                 map.sh7305_reset = true;
+            else if (option == "--sh7724-pfc")
+                map.sh7724_pfc = true;
             else if (option == "--sh7291-init")
                 map.sh7291_init = true;
             else if (option == "--lsb-first")
@@ -137,8 +140,9 @@ int main(int argc, char** argv) {
                 invert = true;
             else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
                      option == "--stride" || option == "--gpio" || option == "--pll-seed" ||
-                     option == "--frq-seed" || option == "--pen-pin" || option == "--pen" ||
-                     option == "--adc-level" || option == "--adc-pen" ||
+                     option == "--frq-seed" || option == "--pull-seed" || option == "--rtc-hz" ||
+                     option == "--pen-pin" || option == "--pen" || option == "--adc-level" ||
+                     option == "--adc-pen" ||
                      (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
                      (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
@@ -180,6 +184,13 @@ int main(int argc, char** argv) {
                     map.pll_seed = number(argv[i]);
                 else if (option == "--frq-seed")
                     map.frq_seed = number(argv[i]);
+                else if (option == "--pull-seed") {
+                    const auto value = number(argv[i]);
+                    if (value > 255)
+                        throw Fault("pull seed must fit a byte");
+                    map.pull_seed = u8(value);
+                } else if (option == "--rtc-hz")
+                    map.rtc_hz = number(argv[i]);
                 else if (option == "--pen") {
                     const std::string_view arg(argv[i]);
                     const auto colon = arg.find(':');

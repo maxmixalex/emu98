@@ -1,4 +1,5 @@
 #include "emu98/classpad_bw.hpp"
+#include "emu98/detail/rtc_divider.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -42,6 +43,38 @@ constexpr PortDescriptor ports[] = {
     {'N', 0xa400011a, 0xa400013a, 0xaaaa, 0xffff, 0xff},
 };
 static_assert(std::size(ports) == 13);
+
+// SH7305 register inventory, SH7724 manual REJ09B0560 section 48.
+// The latter is a reference hypothesis, NOT measured ClassPad reset data.
+// SH7305-specific Port P has no established reset value; leave it strict.
+constexpr PortDescriptor sh7305_ports[] = {
+    {'A', 0xa4050100, 0xa4050120, 0x0000, 0xffff, 0xff},
+    {'B', 0xa4050102, 0xa4050122, 0x0000, 0xffff, 0xff},
+    {'C', 0xa4050104, 0xa4050124, 0xaaaa, 0xffff, 0xff},
+    {'D', 0xa4050106, 0xa4050126, 0xaaaa, 0xffff, 0xff},
+    {'E', 0xa4050108, 0xa4050128, 0xaaaa, 0xffff, 0xff},
+    {'F', 0xa405010a, 0xa405012a, 0xaaaa, 0xffff, 0xff},
+    {'G', 0xa405010c, 0xa405012c, 0x0555, 0x0fff, 0x3f},
+    {'H', 0xa405010e, 0xa405012e, 0xaaaa, 0xffff, 0xff},
+    {'J', 0xa4050110, 0xa4050130, 0x0000, 0xfcff, 0xef},
+    {'K', 0xa4050112, 0xa4050132, 0xaaaa, 0xffff, 0xff},
+    {'L', 0xa4050114, 0xa4050134, 0xaaaa, 0xffff, 0xff},
+    {'M', 0xa4050116, 0xa4050136, 0xaaaa, 0xffff, 0xff},
+    {'N', 0xa4050118, 0xa4050138, 0xaaaa, 0xffff, 0xff},
+    {'Q', 0xa405011a, 0xa405013a, 0x0000, 0xffff, 0xff},
+    {'R', 0xa405011c, 0xa405013c, 0x0000, 0xffff, 0xff},
+    {'S', 0xa405011e, 0xa405013e, 0x2aaa, 0x3fff, 0x7f},
+    {'T', 0xa4050140, 0xa4050160, 0x0000, 0xffff, 0xff},
+    {'U', 0xa4050142, 0xa4050162, 0xaaaa, 0xffff, 0xff},
+    {'V', 0xa4050144, 0xa4050164, 0xaaaa, 0xffff, 0xff},
+};
+std::span<const PortDescriptor> gpio_ports(const Map& map) {
+    if (map.sh7291_init)
+        return ports;
+    if (map.sh7724_pfc)
+        return sh7305_ports;
+    return {};
+}
 
 u32 physical(u32 address) noexcept {
     return address >= 0x80000000 && address < 0xc0000000 ? address & 0x1fffffff : address;
@@ -193,10 +226,21 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         for (u32 address : {0xa4000004u, 0xa4000006u, 0xa4000008u})
             boot_registers_[address] = 0;
     }
-    if (map_.sh7291_init) {
-        for (const auto& p : ports)
-            boot_registers_[p.control] = p.reset;
+    if (map_.sh7724_pfc && !map_.sh7305_reset)
+        throw Fault("SH7724 PFC reference requires SH7305 reset mode");
+    for (const auto& p : gpio_ports(map_))
+        boot_registers_[p.control] = p.reset;
+    if (map_.pull_seed) {
+        if (!map_.sh7724_pfc)
+            throw Fault("pull seed requires explicit PFC reference");
+        for (u32 addr = 0xa4050190; addr <= 0xa405019f; ++addr)
+            boot_registers_[addr] = *map_.pull_seed;
+        for (u32 addr :
+             {0xa40501c0u, 0xa40501c1u, 0xa40501c2u, 0xa40501c3u, 0xa40501c5u, 0xa40501c6u})
+            boot_registers_[addr] = *map_.pull_seed;
     }
+    if (map_.rtc_hz && (!map_.sh7305_reset || *map_.rtc_hz < 128 || *map_.rtc_hz > 1'000'000'000))
+        throw Fault("invalid RTC clock hypothesis");
     if (map_.pll_seed) {
         if (!map_.sh7305_reset)
             throw Fault("PLL seed requires SH7305 reset mode");
@@ -378,24 +422,26 @@ u32 Probe::translate(u32 address, bool write) {
                           register_value(0xff000010));
 }
 void Probe::gpio_inputs(char port, u8 mask, u8 levels) {
-    if (!map_.sh7291_init)
-        throw Fault("SH7291 GPIO is not enabled");
-    for (unsigned i = 0; i < std::size(ports); ++i) {
-        if (ports[i].port != port)
+    const auto selected = gpio_ports(map_);
+    if (selected.empty())
+        throw Fault("GPIO is not enabled");
+    for (unsigned i = 0; i < selected.size(); ++i) {
+        if (selected[i].port != port)
             continue;
-        if ((mask & ~ports[i].pins) || (levels & ~mask))
+        if ((mask & ~selected[i].pins) || (levels & ~mask))
             throw Fault("invalid GPIO input mask or value");
         gpio_masks_[i] = mask;
         gpio_levels_[i] = levels;
         return;
     }
-    throw Fault("unknown SH7291 GPIO port");
+    throw Fault("unknown GPIO port");
 }
 void Probe::connect_pen_detect(char port, unsigned pin, bool active_low) {
-    if (!map_.sh7291_init || pin >= 8)
+    const auto selected = gpio_ports(map_);
+    if (selected.empty() || pin >= 8)
         throw Fault("invalid pen-detect wiring");
-    for (unsigned i = 0; i < std::size(ports); ++i) {
-        if (ports[i].port == port && (ports[i].pins & (1u << pin))) {
+    for (unsigned i = 0; i < selected.size(); ++i) {
+        if (selected[i].port == port && (selected[i].pins & (1u << pin))) {
             pen_wire_ = PenWire{i, pin, active_low};
             return;
         }
@@ -403,10 +449,9 @@ void Probe::connect_pen_detect(char port, unsigned pin, bool active_low) {
     throw Fault("pen-detect pin is unavailable");
 }
 std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
-    if (!map_.sh7291_init)
-        return {};
-    for (unsigned i = 0; i < std::size(ports); ++i) {
-        const auto& p = ports[i];
+    const auto selected = gpio_ports(map_);
+    for (unsigned i = 0; i < selected.size(); ++i) {
+        const auto& p = selected[i];
         if (address == p.control && width == 2)
             return boot_registers_.at(p.control);
         if (address != p.data || width != 1)
@@ -423,7 +468,7 @@ std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
             // side effects remain unmodeled.
             if (mode < 2) {
                 // PLDR is input-only and does not expose an output latch.
-                if (p.port != 'L')
+                if (!map_.sh7291_init || p.port != 'L')
                     result |= gpio_latches_[i] & bit;
             } else if (pen_wire_ && pen_wire_->port == i && pen_wire_->pin == pin) {
                 if (pen_.state().down != pen_wire_->active_low)
@@ -431,7 +476,11 @@ std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
             } else if (gpio_masks_[i] & bit) {
                 result |= gpio_levels_[i] & bit;
             } else if (mode == 2) {
-                result |= bit; // internal pull-up
+                // SH7724 mode 2 uses pull-down on E0..5, N5 and Q.
+                const bool down = map_.sh7724_pfc && ((p.port == 'E' && pin <= 5) ||
+                                                      (p.port == 'N' && pin == 5) || p.port == 'Q');
+                if (!down)
+                    result |= bit;
             } else {
                 stop_access(Access::read, address, width, "floating GPIO input has no board level");
             }
@@ -441,17 +490,16 @@ std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
     return {};
 }
 bool Probe::gpio_write(u32 address, unsigned width, u32 value) {
-    if (!map_.sh7291_init)
-        return false;
-    for (unsigned i = 0; i < std::size(ports); ++i) {
-        const auto& p = ports[i];
+    const auto selected = gpio_ports(map_);
+    for (unsigned i = 0; i < selected.size(); ++i) {
+        const auto& p = selected[i];
         if (address == p.control && width == 2) {
             boot_registers_[address] = value & p.control_mask;
             return true;
         }
         if (address == p.data && width == 1) {
             // The original PLDR handler masks all write bits to zero.
-            gpio_latches_[i] = p.port == 'L' ? 0 : u8(value) & p.pins;
+            gpio_latches_[i] = map_.sh7291_init && p.port == 'L' ? 0 : u8(value) & p.pins;
             return true;
         }
     }
@@ -611,6 +659,8 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
             return sh7291_wdt_control_;
         if (const auto value = adc_read(address, width))
             return *value;
+        if (map_.rtc_hz && width == 1 && address == 0xa413fec0)
+            return detail::rtc_divider(cpu_.cycles, *map_.rtc_hz);
         if (map_.pll_seed && width == 4 && address == 0xa4150060)
             return cpu_.cycles < clock_busy_until_ ? 1u : 0u;
         if (boot_register(address, width))
@@ -629,12 +679,38 @@ u16 Probe::fetch(u32 address) {
 u32 Probe::read(u32 address, unsigned width) {
     return access_read(Access::read, address, width);
 }
+std::optional<u16> Probe::sdram_mode_address_bits(unsigned area) const {
+    if (area != 2 && area != 3)
+        throw Fault("invalid SDRAM chip-select area");
+    return sdram_mode_bits_[area - 2];
+}
 void Probe::write(u32 address, unsigned width, u32 value) {
     check_access(Access::write, address, width);
     address = translate(address, true);
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
+        if (map_.sh7305_reset && address >= 0xfec14000 && address < 0xfec16000) {
+            // BSC SDMR2/3 address-encoded mode command. The write data is
+            // ignored; these windows are not RAM or ordinary readback regs.
+            const auto offset = address & 0xfffu;
+            if (width != 2 ||
+                (offset != 0x40 && offset != 0x60 && offset != 0x80 && offset != 0xc0 &&
+                 offset != 0x440 && offset != 0x460 && offset != 0x880 && offset != 0x8c0))
+                stop_access(Access::write, address, width, "unsupported SDRAM mode command", value);
+            sdram_mode_bits_[(address - 0xfec14000) >> 12] = u16(offset);
+            return;
+        }
+        if (map_.sh7305_reset && width == 4 &&
+            (address == 0xfec10048 || address == 0xfec1004c || address == 0xfec10050)) {
+            // Protected refresh-register writes. The key is not stored.
+            // Refresh scheduling and retention effects are not qualified.
+            if ((value >> 16) == 0xa55a)
+                boot_registers_[address] = value & 0xffu;
+            return;
+        }
+        if (map_.rtc_hz && width == 1 && address == 0xa413fec0)
+            return; // R64CNT read-only
         if (gpio_write(address, width, value) || adc_write(address, width, value))
             return;
         if (map_.sh7291_init && width == 2 && address == 0xffffff84) {

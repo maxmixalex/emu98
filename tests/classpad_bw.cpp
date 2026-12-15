@@ -340,6 +340,70 @@ void timed_sh7291_test() {
     require(wdt_reset.run(2).stop == Stop::cpu_fault,
             "watchdog reset request is not silently ignored");
 }
+void sh7305_gpio_reference_test() {
+    constexpr std::array<u8, 4> code{0xaf, 0xfe, 0x00, 0x09};
+    Map map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
+    Probe strict(Model::cp330_plus, code, map);
+    rejects([&] { (void)strict.read(0xa405010a, 2); }, "PFC reference must be opted in");
+    map.sh7724_pfc = true;
+    Probe unseeded(Model::cp330_plus, code, map);
+    rejects([&] { (void)unseeded.read(0xa4050195, 1); }, "SH7305 pull reset remains unknown");
+    map.pull_seed = 0xff;
+    map.rtc_hz = 1280;
+    Probe probe(Model::cp330_plus, code, map);
+    require(probe.read(0xa4050195, 1) == 0xff, "explicit pull reset");
+    probe.write(0xa4050195, 1, 0xc1);
+    require(probe.read(0xa4050195, 1) == 0xc1 && probe.read(0xa4050194, 1) == 0xff,
+            "pull latches are independent");
+    require(probe.read(0xa413fec0, 1) == 0, "RTC initial phase");
+    require(probe.run(9).stop == Stop::budget && probe.read(0xa413fec0, 1) == 0,
+            "RTC before carry");
+    require(probe.run(1).stop == Stop::budget && probe.read(0xa413fec0, 1) == 1,
+            "RTC carries at 128 Hz");
+    probe.write(0xa413fec0, 1, 0xff);
+    require(probe.read(0xa413fec0, 1) == 1, "RTC divider is read-only");
+    require(probe.run(1270).stop == Stop::budget && probe.read(0xa413fec0, 1) == 0,
+            "RTC divider wraps each second");
+    require(probe.read(0xa405010a, 2) == 0xaaaa && probe.read(0xa405010c, 2) == 0x0555 &&
+                probe.read(0xa405012a, 1) == 0xff,
+            "neighboring SoC PFC reset and pull-up");
+    require(probe.read(0xa4050128, 1) == 0xc0, "Port E reference pull-down");
+    probe.write(0xa405010c, 2, 0xffff);
+    require(probe.read(0xa405010c, 2) == 0x0fff, "Port G reserved bits");
+    probe.write(0xa405010a, 2, 0x5555);
+    probe.write(0xa405012a, 1, 0xab);
+    require(probe.read(0xa405012a, 1) == 0xab, "Port F output");
+    probe.write(0xa405010a, 2, 0xffff);
+    rejects([&] { (void)probe.read(0xa405012a, 1); }, "floating reference input");
+    probe.gpio_inputs('F', 0xff, 0x42);
+    probe.connect_pen_detect('F', 0, false);
+    require(probe.read(0xa405012a, 1) == 0x42, "released pen");
+    probe.digitizer().contact(123, 456, true);
+    require(probe.read(0xa405012a, 1) == 0x43, "guest can read contact");
+    probe.digitizer().cancel();
+    require(probe.read(0xa405012a, 1) == 0x42, "release");
+    map.sh7305_reset = false;
+    rejects([&] { Probe bad(Model::cp330, code, map); }, "reference SoC mode gate");
+}
+void sdram_command_test() {
+    constexpr std::array<u8, 4> code{0xaf, 0xfe, 0x00, 0x09};
+    constexpr Map map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
+    Probe probe(Model::cp330_plus, code, map);
+    require(!probe.sdram_mode_address_bits(3), "no invented SDRAM mode");
+    probe.write(0xfec15040, 2, 0xffff);
+    require(probe.sdram_mode_address_bits(3) == 0x40, "MRS is address encoded");
+    probe.write(0xfec14060, 2, 0);
+    require(probe.sdram_mode_address_bits(2) == 0x60 && probe.sdram_mode_address_bits(3) == 0x40,
+            "separate SDRAM chip selects");
+    rejects([&] { (void)probe.read(0xfec15040, 2); }, "MRS is not readable RAM");
+    rejects([&] { probe.write(0xfec15040, 4, 0); }, "wrong MRS width");
+    rejects([&] { probe.write(0xfec15002, 2, 0); }, "unsupported MRS mode");
+    probe.write(0xfec10048, 4, 0xa55a0008);
+    probe.write(0xfec10048, 4, 0x0);
+    require(probe.read(0xfec10048, 4) == 8, "refresh control key not latched");
+    probe.write(0xfec10050, 4, 0xa55a007c);
+    require(probe.read(0xfec10050, 4) == 0x7c, "refresh constant");
+}
 void diagnostic_clock_test() {
     constexpr std::array<u8, 4> code{0xaf, 0xfe, 0x00, 0x09};
     auto map = Map{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
@@ -374,6 +438,8 @@ int main() {
         sh7291_init_test();
         sh7291_gpio_test();
         timed_sh7291_test();
+        sh7305_gpio_reference_test();
+        sdram_command_test();
         diagnostic_clock_test();
         std::cout
             << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";

@@ -393,3 +393,48 @@ References: SH4A software architecture EXPEVT reset/event semantics
 (https://www.renesas.com/en/document/mas/sh-4-software-manual);
 SH7305 register inventory (https://www.casiopeia.net/forum/viewtopic.php?p=20681);
 the original PV-S1600 SDK CPU7291 register and conversion handlers.
+
+
+## SH7305 PFC reference, RTC wait, and SDRAM mode initialization
+
+The optional --sh7724-pfc mode reuses the SH7291 GPIO implementation
+with a separate 19-port SH7305 register table and neighboring SH7724
+reference reset values (REJ09B0560 section 48). SH7305-specific PULCR
+reset values are unknown; --pull-seed explicitly supplies a byte seed
+for these configuration latches. Their electrical effects are not
+qualified. The reference port masks and pulls are not a measured
+ClassPad board pinout. Port P is not assigned an invented reset value.
+
+The R64CNT subsecond divider is shared with Machine::rtc_read; the
+probe's --rtc-hz sets the model-cycle rate for the running oscillator.
+Calendar registers, alarm and interrupt delivery are not implemented.
+BSC SDMR2/3 are write-only address-encoded SDRAM mode commands, and
+protected refresh configuration words require the 0xa55a key.
+Actual DRAM geometry, refresh timing and retention are unqualified.
+References: https://www.casiopeia.net/forum/viewtopic.php?p=14588 ,
+https://prizm.cemetech.net/Technical_Documentation/Peripherals/Real-Time_Clock/ ,
+https://www.renesas.com/en/document/apn/sh7705-group-sh7720-group-sdram-interface-application-note
+(table 3.1, related SoCs).
+
+Using verified CP330+ region 3070 (3.10.7000), the following reference
+experiment advances through the genuine RTC wait and SDRAM mode write:
+
+    emu98-cp-bw-probe run classpad-330-plus IMAGE 0 0xa0000000 0x08000000 0x1000000 10000000 --sh7305-reset --pll-seed 0x5000 --frq-seed 0 --sh7724-pfc --pull-seed 0 --rtc-hz 30000000
+
+Both pull seeds 0 and 255 reached the SDMR3 write after 703145 model
+cycles before that command was implemented. With the command model
+the seed-0 run reaches 703157 cycles, stopping at EXPMASK
+(0xff2f0004, PC 0xa000047c, value zero). This is not a complete
+boot; the provisional clock rate, pull reset, RAM extent, SDRAM
+behavior and ClassPad board signals are not qualified.
+
+The original PV-S1600 SDK DLSimMem containers use sequential raw and
+repeat records, with a zero-length terminator. The ROM records expand
+to 4 MiB but non-fill sections remain encoded; their content at offset
+0x9f00 is not verified executable code. The loader at 0x10008136 in
+DLSim32A.dll dispatches data to the device callback. No ROM substituted
+for the missing ClassPad Boot ROM. The older PVOS path remains blocked
+on that real boot dependency.
+
+Targeted GCC 15.2 -Werror core and CLI builds and C++ regressions passed
+for the applied patch. Full project/Qt testing is not established.

@@ -79,6 +79,12 @@ struct Map {
     // board-qualified reset configuration; no clock frequency claimed.
     std::optional<u32> pll_seed = {};
     std::optional<u32> frq_seed = {};
+    // Explicit neighboring-SH7724 reset hypothesis. Not ClassPad board data.
+    bool sh7724_pfc = false;
+    // SH7305-specific pull-control latches: explicit reset hypothesis only.
+    std::optional<u8> pull_seed = {};
+    // Model cycles/second for an explicitly running 32.768kHz RTC divider.
+    std::optional<u32> rtc_hz = {};
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -115,11 +121,13 @@ class Probe {
         return pen_;
     }
     RunResult run(u64 budget);
+    // External address bits latched by the write-only BSC SDMR2/3 command.
+    std::optional<u16> sdram_mode_address_bits(unsigned area) const;
     void initialize_ram(u32 address, std::span<const u8> data);
     // Independent, caller-supplied Boot ROM for a RAM-entry PVOS session.
     // No firmware service shims or inferred ROM contents.
     void attach_boot_rom(u32 physical_base, std::span<const u8> image);
-    // External logic levels for the explicitly enabled SH7291 GPIO model.
+    // External logic levels for the explicitly enabled GPIO model.
     // mask identifies pins driven by the external board, not output latches.
     void gpio_inputs(char port, u8 mask, u8 levels);
     // Explicit board diagnostic wiring. No ClassPad pen-detect pin is assumed.
@@ -152,8 +160,9 @@ class Probe {
     std::map<u32, u32> boot_registers_;
     Sh4Mmu mmu_{};
     u8 rwdt_counter_ = 0, rwdt_control_ = 0;
-    std::array<u8, 13> gpio_latches_{}, gpio_masks_{}, gpio_levels_{};
+    std::array<u8, 20> gpio_latches_{}, gpio_masks_{}, gpio_levels_{};
     u64 clock_busy_until_ = 0;
+    std::array<std::optional<u16>, 2> sdram_mode_bits_{};
     u8 sh7291_wdt_counter_ = 0, sh7291_wdt_control_ = 0;
     u64 wdt_tick_ = 0;
     void advance_wdt();

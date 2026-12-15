@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "emu98/detail/rtc_divider.hpp"
 
 #include <chrono>
 
@@ -79,7 +80,7 @@ u32 Machine::rtc_read(u32 offset) const {
     if (offset <= 0x0e && !(offset & 1u)) {
         const auto clock = rtc_at();
         if (!offset)
-            return u32((clock.phase % profile.model_ips) * 128 / profile.model_ips);
+            return detail::rtc_divider(clock.phase, profile.model_ips);
         return clock.calendar.at(offset / 2 - 1);
     }
     if (offset == 0x1c)
