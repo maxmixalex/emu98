@@ -72,7 +72,7 @@ void exercise(const char* path, std::string_view stage_name) {
         session.run(200'000'000);
         acknowledge();
         const auto original = session.storage_catalog();
-        check(original.free_bytes == 3'112'960 && original.capacity_bytes == 3'125'248,
+        check(original.free_bytes == 3'112'960u && original.capacity_bytes == 3'125'248u,
               "Unexpected factory FAT capacity");
         edit(create_directory, {"Projects"});
         std::cout << "PASS create directory" << '\n';
@@ -124,7 +124,7 @@ void exercise(const char* path, std::string_view stage_name) {
         std::cout << "PASS copy, fork, cold reboot and batch export" << '\n';
         edit(delete_files, {"Examples/Renamed.py", "Examples/Second.txt", "Copy.py", "Copy.txt"});
         const auto final_catalog = edit(delete_empty_directory, {"Examples"});
-        check(final_catalog.free_bytes == 3'112'960 &&
+        check(final_catalog.free_bytes == 3'112'960u &&
                   std::ranges::all_of(
                       final_catalog.entries,
                       [](const auto& entry) { return entry.directory == "@MainMem"; }),

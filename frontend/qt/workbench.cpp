@@ -3535,17 +3535,17 @@ void CalculatorWindow::mount_storage() {
                 return dialog.clickedButton() == apply;
             });
         if (edited) {
-            auto commit =
-                runtime_.submit([identity = std::move(identity), original = std::move(original),
-                                 disk = *edited](Session& session) {
-                    if (sha256(session.save_snapshot()) != identity)
-                        throw Fault("Calculator state changed during the storage mount");
-                    return session.edit_giii_usb_volume([&](std::span<const u8> before) {
-                        if (!std::ranges::equal(before, original))
-                            throw Fault("Calculator storage changed during the storage mount");
-                        return disk;
-                    });
+            auto commit = runtime_.submit([expected_state = std::move(identity),
+                                           expected_disk = std::move(original),
+                                           disk = *edited](Session& session) {
+                if (sha256(session.save_snapshot()) != expected_state)
+                    throw Fault("Calculator state changed during the storage mount");
+                return session.edit_giii_usb_volume([&](std::span<const u8> before) {
+                    if (!std::ranges::equal(before, expected_disk))
+                        throw Fault("Calculator storage changed during the storage mount");
+                    return disk;
                 });
+            });
             (void)wait(commit, ui("Verifying storage after cold boot…"));
             storage_panel_->invalidate();
         }
