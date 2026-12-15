@@ -148,9 +148,9 @@ def test_vector(executable: str, folder: Path) -> None:
                     assert xml.attrib["finish"] == "School Property"
                     assert xml.attrib["display-marking"] == "SCHOOL PROPERTY"
                 if package.stem == "fxcg20-cn":
-                    assert [key.attrib["shift_legend"] for key in keys if key.attrib["role"] == "soft"] == [
-                        "追踪", "缩放", "查看窗", "草图", "图解", "图→表"
-                    ]
+                    assert [
+                        key.attrib["shift_legend"] for key in keys if key.attrib["role"] == "soft"
+                    ] == ["追踪", "缩放", "查看窗", "草图", "图解", "图→表"]
                 validate_color = subprocess.run(
                     [executable, "--validate-skin", str(package)], capture_output=True, timeout=15
                 )
@@ -170,7 +170,17 @@ def test_vector(executable: str, folder: Path) -> None:
                 assert [node.get("id") for node in ac_on] == ["ac-on-ac", "ac-on-suffix"]
                 assert len(ids["a-lock-legend"]) > 1
                 assert len(ids["fd-shift-legend"]) > 1
+                fitted_legends = [
+                    node.attrib["transform"]
+                    for ident, node in ids.items()
+                    if ident.startswith("legend-fit-")
+                ]
+                assert len(fitted_legends) >= 100
+                assert any("scale(0.83)" in transform for transform in fitted_legends)
+                assert any("scale(0.88)" in transform for transform in fitted_legends)
                 if xml.attrib["profile"] in {"cg10", "cg20"}:
+                    assert any("rotate(6)" in transform for transform in fitted_legends)
+                    assert any("rotate(-6)" in transform for transform in fitted_legends)
                     # The seam may curve independently, but both surfaces must
                     # use the same continuous outer-side and bottom boundary.
                     fascia = ids["lower-fascia"][0].attrib["d"]

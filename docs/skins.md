@@ -411,3 +411,12 @@ edges. The SVG and hit rectangles are updated together. The 266 x 150 active
 raster is an estimate from the straight-on [Casio fx-CG20 product photograph](https://www.casio.com/jp/scientific-calculators/product.FX-CG20/),
 not a physical panel measurement; the six soft-key centers follow this raster.
 CG50-family artwork is unchanged by this calibration.
+
+All nine CG vector faceplates use optical legend scaling (83% for primary
+key legends, 88% for secondary legends). On early Prizm numeric bands the
+legend paths follow the local key-row tangent (6, 3, 0, -3, -6 degrees),
+including the modifier symbols. The curved scientific keys retain their
+existing key rotation, while adjacent printed legends follow that rotation.
+CG50-family keyboard typography remains horizontal. The early F-key cap
+outlines are translated with the faceplate and hit rectangles; no controller
+geometry or key mapping changes with these optical adjustments.
