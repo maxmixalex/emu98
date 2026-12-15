@@ -648,6 +648,17 @@ void plus_input_test() {
         require(p.read(0xff000000 + offset, 4) == 0, "standby MMU context");
     p.write(0xff000008, 4, 0x88001000);
     require(p.read(0xff000008, 4) == 0x88001000, "TTB readback");
+    p.write(0xa414001c, 2, 0x1000);
+    p.usb_connect(true);
+    require(p.usb_attached() && !p.usb_ready() && (p.read(0xa4140024, 1) & 0x40),
+            "IRQ1 attach edge");
+    p.write(0xa4140024, 1, 0);
+    p.usb_connect(true);
+    require(!p.read(0xa4140024, 1), "attached cable does not repeat edge");
+    p.write(0xa414001c, 2, 0);
+    p.usb_connect(false);
+    require(!p.usb_attached() && (p.read(0xa4140024, 1) & 0x40), "IRQ1 detach edge");
+    p.write(0xa4140024, 1, 0);
     p.key_matrix(7, 11, true);
     p.key_matrix(0, 10, true);
     rejects([&] { p.key_matrix(8, 0, true); }, "invalid scanner row");

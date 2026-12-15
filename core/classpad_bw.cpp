@@ -293,7 +293,8 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         scif_->configure_clock(*map_.pclk_hz, true, 0);
         adc_custom_ = 0; // No SH7305 custom conversion is running at reset.
         dsp_ram_.resize(2 * dsp_bytes + 0x5000);
-        for (u32 addr : {0xfe008060u, 0xfe008070u, 0xfe008074u, 0xfe008078u, 0xfe00807cu})
+        for (u32 addr :
+             {0xfe008060u, 0xfe008070u, 0xfe008074u, 0xfe008078u, 0xfe00807cu, 0xfe00808cu})
             boot_registers_[addr] = 0;
         for (u32 addr = 0xa44b000c; addr <= 0xa44b001c; addr += 2)
             boot_registers_[addr] = 0;
@@ -314,6 +315,7 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
             boot_registers_[0xa4080080 + 4 * i] = 0xff;
         boot_registers_[0xa4cb0000] = 0; // BCD carry
         boot_registers_[0xa4140010] = 0;
+        boot_registers_[0xa414001c] = 0;
         boot_registers_[0xa4140044] = 0xff;
         boot_registers_[0xa4140024] = 0;
         // CS4, CS5A/B and CS6A/B have no memory mapped in this model.
@@ -496,6 +498,7 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
             case 0xfe008070:
             case 0xfe008074:
             case 0xfe008078:
+            case 0xfe00808c: // CHCR5, sampled and disabled during USB setup
             case 0xfe00807c:
             case 0xa4150040: // BAR
             case 0xa4140010: // external IRQ priorities
@@ -1070,6 +1073,17 @@ void Probe::advance_calendar() {
     }
     rtc_second_ = seconds;
 }
+void Probe::usb_connect(bool attached) {
+    if (!usb_)
+        throw Fault("ClassPad USB controller not enabled");
+    if (attached == usb_->attached())
+        return;
+    usb_->connect(attached);
+    usb_poll_ = true;
+    const auto mode = (boot_registers_[0xa414001c] >> 12) & 3;
+    if (mode == unsigned(attached))
+        boot_registers_.at(0xa4140024) |= 0x40;
+}
 // Only the IRQ sources implemented below can vector. Use the same event
 // numbers, masks, bank switch and saved context as the SH4A scheduler.
 void Probe::update_interrupts() {
@@ -1098,6 +1112,22 @@ void Probe::update_interrupts() {
             break;
         }
     };
+    if (usb_poll_) {
+        // IRQ1 cable detection is independent of the USB function IRQ.
+        const auto mode = (boot_registers_.at(0xa414001c) >> 12) & 3;
+        auto& flags = boot_registers_.at(0xa4140024);
+        if (mode >= 2)
+            flags = (flags & ~0x40u) | (usb_->attached() == (mode == 3) ? 0x40u : 0u);
+        const auto priority = (boot_registers_.at(0xa4140010) >> 24) & 15;
+        if ((flags & 0x40) && !(boot_registers_.at(0xa4140044) & 0x40) && priority > level) {
+            level = priority;
+            event = 0x620;
+        }
+        if (usb_->irq())
+            consider(0xa20);
+        else if (!usb_->attached() && !(flags & 0x40) && mode != 2)
+            usb_poll_ = false;
+    }
     if (pen_irq_ && !(boot_registers_.at(0xa4140044) & 0x80)) {
         const auto priority = boot_registers_.at(0xa4140010) >> 28;
         if (priority > level) {
@@ -1483,8 +1513,7 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             }
             if (address >= UsbController::base && address < UsbController::base + 0x100) {
                 usb_->write(address - UsbController::base, width, value);
-                if (usb_->irq())
-                    throw Fault("unmodeled USB interrupt");
+                usb_poll_ |= usb_->irq();
                 return;
             }
             if (address >= Scif::base && address < Scif::base + 0x100) {
@@ -1639,6 +1668,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             if (address == 0xff2f0004)
                 value &= 0x1f;
             if (map_.pclk_hz) {
+                if (address == 0xfe00808c && (value & 1))
+                    throw Fault("SH7305 DMA channel 5 transfer unavailable");
                 if (address >= 0xfe008060 && address <= 0xfe00807c) {
                     if (address == 0xfe008060) {
                         if (value & 0xfff8)
@@ -1807,9 +1838,9 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
                     continue;
                 }
             }
-            if (map_.pclk_hz &&
-                (periodic_due_ || scan_due_ || pen_irq_ || key_irq_ || adc_irq_ || timer_irq_ ||
-                 cpu_.cycles >= timer_due_ || scif_->irq() || scif_->deadline() <= cpu_.cycles))
+            if (map_.pclk_hz && (periodic_due_ || scan_due_ || usb_poll_ || pen_irq_ || key_irq_ ||
+                                 adc_irq_ || timer_irq_ || cpu_.cycles >= timer_due_ ||
+                                 scif_->irq() || scif_->deadline() <= cpu_.cycles))
                 update_interrupts();
             pc = cpu_.pc;
             executor.execute_next();

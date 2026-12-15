@@ -84,6 +84,50 @@ The replay format supports one hour of accumulated simulated time, 64
 cold restarts and up to 16 MiB of state. Save and load enforce the same
 bounds. `machine.status` includes `held_keys` and `pen_down`.
 
+## Virtual USB Flash
+
+With the 330 Plus running in Main, choose Virtual USB → Connect cable
+and tap USB Flash in the firmware dialog. Choose Identify USB Flash,
+then Save sector to inspect a 512-byte block. Use Eject USB Flash before
+Disconnect cable. The controller runs entirely inside the emulator.
+Connecting the virtual cable does not mount anything on the host.
+
+The same operation in a CLI replay starting in Main is
+
+```text
+usb-connect on
+wait 45000000
+pen-tap 75 104
+wait 55000000
+usb-enumerate
+usb-read 0
+usb-eject
+wait 55000000
+usb-connect off
+wait 25000000
+```
+
+| Agent method | Parameters | Effect |
+| --- | --- | --- |
+| `usb.connect` | `attached` boolean | Raise the cable edge in the emulated interrupt controller |
+| `usb.enumerate` | none | Read descriptors, configure the device and return usable sector count and size |
+| `usb.read` | `sector` integer | Return 512 bytes in the `hex` field |
+| `usb.write` | `sector` integer, `hex` string | Send one 512-byte block to the guest |
+| `usb.eject` | none | Send SCSI START STOP UNIT with eject set |
+
+The SDK limits each `machine.run` to 50 million cycles, so split the
+55 million cycle waits into 50 million and 5 million. Clear breakpoints
+before transactions. The controller needs the guest CPU running to service
+each USB request. Do not use the other connection modes for block I/O.
+
+Raw writes (`usb-write LBA HEX` or `usb.write`) can damage the virtual
+filesystem. Work on a copy. The input file stays read-only, and a state
+saved after a write contains the transmitted bytes. On fresh 3.10.7000
+media the MBR identifies a FAT partition at sector 29, 14,036 sectors
+long. The host bounds access to sectors 0–14,064, including the MBR.
+The larger range advertised by READ CAPACITY returned stale data outside
+the partition during testing.
+
 ## Verification
 
 Set `-DEMU98_TEST_CP330_PLUS_REGION=/absolute/path/to/rc3070-1033.bin`

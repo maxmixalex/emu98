@@ -309,6 +309,28 @@ class Calculator:
         if self._touch and method == "touch.up":
             fields(set())
             return self._request("pen-up")
+        if self._touch and method == "usb.connect":
+            fields({"attached"})
+            attached = params["attached"]
+            if not isinstance(attached, bool):
+                raise AgentError("Expected a boolean cable state")
+            return self._request("usb-connect on" if attached else "usb-connect off")
+        if self._touch and method in ("usb.enumerate", "usb.eject"):
+            fields(set())
+            return self._request(method.replace(".", "-"))
+        if self._touch and method == "usb.read":
+            fields({"sector"})
+            return self._request(f"usb-read {uint(params['sector'], 65535)}")
+        if self._touch and method == "usb.write":
+            fields({"sector", "hex"})
+            data = params["hex"]
+            if (
+                not isinstance(data, str)
+                or len(data) != 1024
+                or any(c not in "0123456789ABCDEFabcdef" for c in data)
+            ):
+                raise AgentError("USB writes require one 512-byte sector in hexadecimal")
+            return self._request(f"usb-write {uint(params['sector'], 65535)} {data}")
         if self._touch and method == "flash.save":
             fields({"path"})
             return self._request("flash-save " + path_arg(params["path"]))
@@ -613,4 +635,9 @@ CLASSPAD_METHODS = [
     "snapshot.save",
     "snapshot.load",
     "flash.save",
+    "usb.connect",
+    "usb.enumerate",
+    "usb.read",
+    "usb.write",
+    "usb.eject",
 ]

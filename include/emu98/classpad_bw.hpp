@@ -162,6 +162,14 @@ class Probe {
     void connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 released);
     // Raw SH7305 scanner coordinates. No ClassPad key-name mapping assumed.
     void key_matrix(unsigned row, unsigned column, bool down);
+    // Virtual cable only. No access to the host's USB bus.
+    void usb_connect(bool attached);
+    bool usb_attached() const {
+        return usb_ && usb_->attached();
+    }
+    bool usb_ready() const {
+        return usb_ && usb_->ready();
+    }
     // Raw panel window written by the SH7305 guest, independent of CPU RAM.
     Frame panel_frame() const;
     u64 panel_writes() const noexcept {
@@ -198,7 +206,9 @@ class Probe {
         bool enabled = false, matched = false, configured = false;
     } delay_;
     std::optional<Scif> scif_;
+    friend class ClassPadSession;
     std::optional<UsbController> usb_;
+    bool usb_poll_ = false;
     std::array<detail::Timer, 6> etmu_{};
     std::array<detail::Timer, 3> tmu_{};
     u8 tstr_ = 0;

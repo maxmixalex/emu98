@@ -193,6 +193,29 @@ void command(ClassPadSession& s, const std::string& line, std::ostream& out = st
         s.key(a, cmd);
     } else if (cmd == "release-all")
         s.release_all();
+    else if (cmd == "usb-connect") {
+        if (!(in >> a) || (a != "on" && a != "off") || (in >> b))
+            throw Fault("expected usb-connect on|off");
+        s.usb_connect(a == "on");
+    } else if (cmd == "usb-enumerate") {
+        const auto sectors = s.usb_enumerate();
+        out << R"({"sectors":)" << sectors << R"(,"sector_bytes":512})" << '\n';
+    } else if (cmd == "usb-read") {
+        if (!(in >> a) || (in >> b))
+            throw Fault("Expected USB sector number");
+        const auto bytes = s.usb_read(address(a));
+        constexpr std::string_view hex = "0123456789abcdef";
+        out << R"({"hex":")";
+        for (const auto byte : bytes)
+            out << hex[byte >> 4] << hex[byte & 15];
+        out << "\"}\n";
+    } else if (cmd == "usb-write") {
+        std::string extra;
+        if (!(in >> a >> b) || (in >> extra))
+            throw Fault("Expected USB sector number and hex bytes");
+        s.usb_write(address(a), b);
+    } else if (cmd == "usb-eject")
+        s.usb_eject();
     else if (cmd == "pen-up")
         s.release();
     else if (cmd == "pen-down" || cmd == "pen-move" || cmd == "pen-tap") {
@@ -1170,6 +1193,8 @@ template <class T> void agent_session(T& session) {
         "call-stack-list",  "basic-scalars",  "break-if-list",     "freeze-list",
         "port-list",        "basic-programs", "basic-debug-state", "basic-arrays",
         "basic-array-read", "basic-strings"};
+    constexpr std::array<std::string_view, 5> cp_usb{"usb-connect", "usb-enumerate", "usb-read",
+                                                     "usb-write", "usb-eject"};
     bool faulted = false;
     for (;;) {
         std::string line;
@@ -1188,7 +1213,8 @@ template <class T> void agent_session(T& session) {
         bool running_guest = false;
         try {
             if (oversized || line.find('\0') != std::string::npos || cmd.empty() ||
-                std::ranges::find(commands, cmd) == commands.end())
+                (std::ranges::find(commands, cmd) == commands.end() &&
+                 !(cp && std::ranges::find(cp_usb, cmd) != cp_usb.end())))
                 throw Fault("Invalid or unsupported agent command");
             if (cmd == "quit") {
                 std::cout << "{\"ok\":true,\"result\":null}\n" << std::flush;
@@ -1330,6 +1356,8 @@ int main(int argc, char** argv) {
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "ClassPad USB Flash: usb-connect on|off | usb-enumerate | usb-read LBA | "
+                   "usb-write LBA HEX | usb-eject\n"
                    "ClassPad 330 Plus: pen-down X Y | pen-move X Y | pen-up | pen-tap X Y "
                    "(160x270)\n"
                    "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"

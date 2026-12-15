@@ -29,6 +29,11 @@ class ClassPadSession {
     void release();
     void key(std::string_view name, std::string_view action);
     void release_all();
+    void usb_connect(bool attached);
+    u32 usb_enumerate();
+    std::vector<u8> usb_read(u32 sector);
+    void usb_write(u32 sector, std::string_view hex);
+    void usb_eject();
     void tap(unsigned x, unsigned y);
     std::set<u32> breakpoints;
     std::vector<u8> snapshot() const;
@@ -36,6 +41,8 @@ class ClassPadSession {
 
   private:
     std::set<unsigned> held_;
+    u32 sectors_ = 0;
+    std::vector<u8> usb_command(char op, u32 sector, std::string_view hex = {});
     void matrix(unsigned index, bool down);
     std::vector<u8> initial_;
     std::string digest_;
@@ -44,6 +51,7 @@ class ClassPadSession {
         u64 cycle;
         char type;
         unsigned x, y;
+        std::string payload{};
     };
     std::vector<Input> events_;
     void execute(u64 cycles, const std::set<u32>& stops);

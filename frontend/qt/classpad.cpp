@@ -206,6 +206,45 @@ class Window final : public QMainWindow {
         addDockWidget(Qt::RightDockWidgetArea, dock);
         dock->hide();
         tools->addAction(dock->toggleViewAction());
+        auto* usb = menuBar()->addMenu(ui("Virtual &USB"));
+        usb->addAction(ui("Connect cable"), this, [this] {
+            guard([this] {
+                session.usb_connect(true);
+                running(true);
+            });
+        });
+        usb->addAction(ui("Identify USB Flash"), this, [this] {
+            running(false);
+            guard([this] {
+                const auto sectors = session.usb_enumerate();
+                QMessageBox::information(this, ui("USB Flash"),
+                                         ui("%1 sectors of 512 bytes").arg(sectors));
+            });
+        });
+        usb->addAction(ui("Save sector…"), this, [this] {
+            running(false);
+            bool ok = false;
+            const auto sector = QInputDialog::getInt(this, ui("USB Flash"), ui("Sector number"), 0,
+                                                     0, 65535, 1, &ok);
+            if (!ok)
+                return;
+            const auto name = QFileDialog::getSaveFileName(
+                this, ui("Save sector"), QStringLiteral("sector-%1.bin").arg(sector));
+            if (!name.isEmpty())
+                guard([&] { write_new(name, session.usb_read(u32(sector))); });
+        });
+        usb->addAction(ui("Eject USB Flash"), this, [this] {
+            guard([this] {
+                session.usb_eject();
+                running(true);
+            });
+        });
+        usb->addAction(ui("Disconnect cable"), this, [this] {
+            guard([this] {
+                session.usb_connect(false);
+                running(true);
+            });
+        });
         auto* debug = menuBar()->addMenu(ui("&Debug"));
         debug->addAction(ui("Toggle breakpoint"), this, [this] {
             running(false);

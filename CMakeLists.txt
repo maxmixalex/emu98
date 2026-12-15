@@ -30,7 +30,7 @@ add_executable(emu98-cli frontend/cli/main.cpp)
 target_link_libraries(emu98-cli PRIVATE emu98_core)
 target_compile_definitions(emu98-cli PRIVATE EMU98_VERSION="${PROJECT_VERSION}")
 # ClassPad research tool: no ClassPad ROM is admitted to Machine yet.
-target_sources(emu98_core PRIVATE core/classpad_bw.cpp core/classpad_session.cpp)
+target_sources(emu98_core PRIVATE core/classpad_bw.cpp core/classpad_session.cpp core/classpad_usb.cpp)
 add_executable(emu98-cp-bw-probe frontend/cli/classpad_bw.cpp)
 target_link_libraries(emu98-cp-bw-probe PRIVATE emu98_core)
 if(EMU98_QT)

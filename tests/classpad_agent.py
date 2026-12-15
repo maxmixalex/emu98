@@ -17,6 +17,67 @@ def check(condition: bool, label: str) -> None:
         raise RuntimeError(label)
 
 
+def check_usb(exe: Path, flash: Path, root: Path) -> None:
+    # Only the disposable in-memory medium is modified, and the original
+    # sector is written back through the same SCSI command.
+    with Calculator(flash, executable=exe, model="classpad-330-plus", timeout=360) as calc:
+        calc.setup_classpad()
+        calc.touch(34, 38)
+        calc.run(29_600_000)
+        calc.call("usb.connect", {"attached": True})
+        calc.run(45_000_000)
+        check(calc.status()["usb_attached"] is True, "Cable attach")
+        check(
+            hashlib.sha256(calc.capture("pbm")).hexdigest()
+            == "b20eea0094140d2a4e71e382af5a6da0462635195a2e35391d28f93c256872f8",
+            "Connection mode",
+        )
+        calc.touch(75, 104)
+        calc.run(50_000_000)
+        calc.run(5_000_000)
+        check(calc.status()["usb_ready"] is True, "USB pull-up")
+        geometry = object_record(calc.call("usb.enumerate", {}))
+        check(geometry == {"sectors": 14065, "sector_bytes": 512}, "MBR volume bounds")
+
+        def read(sector: int) -> str:
+            data = object_record(calc.call("usb.read", {"sector": sector}))["hex"]
+            if not isinstance(data, str) or len(data) != 1024:
+                raise RuntimeError("Incomplete USB sector")
+            return data
+
+        check(read(0).endswith("55aa"), "MBR")
+        check(bytes.fromhex(read(29))[3:11] == b"MSDOS5.0", "FAT boot sector")
+        try:
+            read(14065)
+        except AgentError:
+            pass
+        else:
+            raise RuntimeError("Accepted sector beyond volume")
+        original = read(128)
+        check(original == "ff" * 512, "Unused sector in the fresh fixture")
+        payload = bytes(range(256)).hex() * 2
+        calc.call("usb.write", {"sector": 128, "hex": payload})
+        check(read(128) == payload, "WRITE(10) and READ(10)")
+        state = root / "usb.e98state"
+        calc.save_state(state)
+        calc.call("usb.write", {"sector": 128, "hex": original})
+        check(read(128) == original, "Restore sector")
+        calc.load_state(state)
+        check(read(128) == payload, "USB state replay")
+        calc.call("usb.write", {"sector": 128, "hex": original})
+        calc.call("usb.eject", {})
+        calc.run(50_000_000)
+        calc.call("usb.connect", {"attached": False})
+        final = calc.run(25_000_000)
+        check(
+            not final["usb_attached"]
+            and not final["usb_ready"]
+            and not final["illegal"]
+            and not final["exceptions"],
+            "Eject",
+        )
+
+
 def main() -> None:
     exe, image = (Path(arg).resolve() for arg in sys.argv[1:])
     identity = json.loads(subprocess.check_output([exe, "--identify", image]))
@@ -96,6 +157,7 @@ def main() -> None:
         calc.call("machine.restart", {})
         calc.run(50000000)
         check(calc.status()["nor_erases"] == 0, "Cold restart reformatted flash")
+        check_usb(exe, root / "formatted.bin", root)
 
     requests = [
         {"id": 1, "method": "protocol.describe"},

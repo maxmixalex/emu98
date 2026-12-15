@@ -74,6 +74,7 @@ void ClassPadSession::cold_restart() {
     auto next = reset_board(board_->flash_image());
     events_.push_back({board_->cpu().cycles, 'R', 0, 0});
     held_.clear();
+    sectors_ = 0;
     board_ = std::move(next);
 }
 void ClassPadSession::pen(unsigned x, unsigned y, bool move) {
@@ -139,9 +140,10 @@ std::string ClassPadSession::status_json() const {
         << cpu.interrupts << R"(,"exceptions":)" << cpu.exceptions << R"(,"illegal":)"
         << cpu.illegal << R"(,"sleeping":)" << std::boolalpha << cpu.sleeping << R"(,"breakpoint":)"
         << breakpoints.contains(cpu.pc) << R"(,"pen_down":)" << board_->digitizer().state().down
-        << R"(,"panel_writes":)" << board_->panel_writes() << R"(,"nor_programs":)"
-        << board_->nor_programs() << R"(,"nor_erases":)" << board_->nor_erases()
-        << R"(,"registers":[)";
+        << R"(,"usb_attached":)" << board_->usb_attached() << R"(,"usb_ready":)"
+        << board_->usb_ready() << R"(,"usb_sectors":)" << sectors_ << R"(,"panel_writes":)"
+        << board_->panel_writes() << R"(,"nor_programs":)" << board_->nor_programs()
+        << R"(,"nor_erases":)" << board_->nor_erases() << R"(,"registers":[)";
     for (unsigned i = 0; i < 16; ++i)
         out << (i ? "," : "") << cpu.r[i];
     out << R"(],"held_keys":[)";
@@ -162,7 +164,10 @@ std::vector<u8> ClassPadSession::snapshot() const {
                 throw Fault("ClassPad snapshot replay limit exceeded");
             remaining -= e.cycle;
         }
-        out << e.cycle << ' ' << e.type << ' ' << e.x << ' ' << e.y << '\n';
+        out << e.cycle << ' ' << e.type << ' ' << e.x << ' ' << e.y;
+        if (!e.payload.empty())
+            out << ' ' << e.payload;
+        out << '\n';
     }
     if (board_->cpu().cycles > remaining)
         throw Fault("ClassPad snapshot replay limit exceeded");
@@ -201,6 +206,19 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
             candidate.pen(x, y, tag == "M");
         else if (tag == "K" && y <= 1)
             candidate.matrix(x, y != 0);
+        else if (tag == "C" && x <= 1)
+            candidate.usb_connect(x != 0);
+        else if (tag == "E")
+            candidate.usb_enumerate();
+        else if (tag == "B")
+            candidate.usb_read(x);
+        else if (tag == "W") {
+            std::string payload;
+            if (!(in >> payload))
+                throw Fault("Missing USB sector");
+            candidate.usb_write(x, payload);
+        } else if (tag == "J")
+            candidate.usb_eject();
         else if (tag == "U")
             candidate.release();
         else if (tag == "R" && ++resets <= replay_resets) {
@@ -213,6 +231,7 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
         throw Fault("Trailing ClassPad state data");
     board_.swap(candidate.board_);
     held_.swap(candidate.held_);
+    sectors_ = candidate.sectors_;
     events_.swap(candidate.events_);
 }
 } // namespace emu98::classpad_bw
