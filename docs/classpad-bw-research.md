@@ -1,11 +1,8 @@
 # Monochrome ClassPad bring-up (cp-bw)
 
-This branch starts hardware research for ClassPad 300, 300 Plus, 330, and
-330 Plus. None is admitted as a normal Emu98 calculator session yet.
-The 330 Plus now reaches the four-cross calibration page in the headless probe.
-See [the current reproduction steps](#330-plus-native-display-and-storage-initialization)
-for the optional board assumptions. Earlier milestones below record the
-stops observed during bring-up and may have been superseded.
+For the current 330 Plus Qt, CLI and Agent instructions, see
+[ClassPad B&W](classpad-bw.md). The following notes record earlier
+bring-up experiments. Later measurements supersede earlier stops.
 
 The older ClassPad updater uses PVOS containers; the 330 Plus updater has
 CASIOABS/CASIOWIN markers. Neither establishes fx-series memory maps,

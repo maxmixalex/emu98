@@ -1,0 +1,25 @@
+wait 516500000
+pen-tap 19 11
+pen-tap 148 29
+pen-tap 11 210
+pen-tap 140 228
+wait 114600000
+pen-tap 55 119
+wait 19600000
+pen-tap 55 169
+wait 19600000
+pen-tap 55 123
+wait 29600000
+pen-tap 79 119
+wait 39600000
+pen-tap 55 169
+wait 54600000
+pen-tap 34 38
+wait 29600000
+tap 2
+tap +
+tap 3
+tap EXE
+wait 7400000
+status
+shot classpad-answer.pbm

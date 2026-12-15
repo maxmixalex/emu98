@@ -74,7 +74,7 @@ See the [installation guide](docs/getting-started.md), [ROM acquisition companio
 | SH4A / SH7305 | Qualified combinations of CASIOWIN 02.xx; full-system execution, native storage and debugging |
 | SH3 | Tested stock classic, AU, Slim and GII combinations; native applications, USB, SD and BASIC coverage vary by model |
 | GIII / OS 03.xx | Separate research branch; not included in 0.2.1 |
-| [ClassPad B&W](docs/classpad-bw-research.md#330-plus-native-display-and-storage-initialization) | Research probe only. 330 Plus 3.10.7000 reaches setup, menu and soft-keyboard calculation. Earlier models need a Boot ROM. |
+| [ClassPad B&W](docs/classpad-bw.md) | 330 Plus OS 3.10.7000 via Qt, CLI and Agent. ClassPad 300, 300 Plus and 330 remain probe targets. |
 
 Internal profile IDs are stable technical identifiers, not user-facing product names. See [platform validation](docs/platform-validation.md) and the [SH3 checkpoint](docs/sh3-parity-checkpoint.md) for exact limitations. Physical links and ROM acquisition are still experimental; Emu98 does not flash hardware firmware.
 

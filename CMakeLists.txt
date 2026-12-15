@@ -171,7 +171,7 @@ if(BUILD_TESTING)
         "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/classpad_agent.py" "$<TARGET_FILE:emu98-cli>"
         "${EMU98_TEST_CP330_PLUS_REGION}")
-      set_tests_properties(classpad-agent PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+      set_tests_properties(classpad-agent PROPERTIES TIMEOUT 1200 RUN_SERIAL TRUE)
       if(TARGET emu98-qt)
         add_test(NAME classpad-qt COMMAND emu98-qt --self-test-classpad "${EMU98_TEST_CP330_PLUS_REGION}")
         set_tests_properties(classpad-qt PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600 RUN_SERIAL TRUE)

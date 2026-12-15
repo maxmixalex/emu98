@@ -1,0 +1,92 @@
+# ClassPad B&W on the cp-bw branch
+
+## Run a ClassPad 330 Plus
+
+Use an independently obtained OS 3.10.7000 updater ZIP, or its OSupdateDLL.dll.
+The extractor verifies the resource streams. The runtime accepts the decoded
+RCDATA 3070 region with SHA-256
+`bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51`
+or a 32 MiB virtual flash with that exact prefix. A fresh region gets an
+erased tail. The original input stays read-only.
+
+```sh
+python tools/classpad_bw_firmware.py update.zip --output local
+emu98-cli --identify local/rc3070-1033.bin
+emu98-qt local/rc3070-1033.bin
+```
+
+Qt also accepts Open ROM and drag-and-drop in the workbench. The portrait
+window provides the LCD, a separate seven-icon touch strip, a keypad,
+pause and step, CPU registers, disassembly and address breakpoints.
+Use the mouse or one touch point. Calibrate on the four crosses. The
+printed strip is outside the 160 × 240 LCD. Click Menu to select an
+application, or Main to calculate. F1 toggles Keyboard, Home opens Menu,
+Enter presses EXE, Esc clears, and Backspace deletes. A window losing focus
+releases its inputs.
+
+## Replay and automate
+
+Run the supplied first-use replay from the repository root with a fresh
+region. It selects English, QWERTY and alkaline cells, starts Main, and
+enters 2 + 3 using the hardware key matrix. It creates a new PBM in the
+working directory. Choose a fresh output name on subsequent runs.
+
+```sh
+emu98-cli local/rc3070-1033.bin --replay tests/classpad_calculate.txt
+```
+
+Panel coordinates are zero based. X ranges from 0 to 159. Y ranges from
+0 to 239 on the LCD and 240 to 269 in the icon strip. Use `pen-tap X Y` or
+`pen-down X Y`, `wait N`, `pen-move X Y`, `wait N`, `pen-up`. A tap advances
+3,600,000 model cycles down and 5,400,000 released. The same timing applies
+to `tap KEY`. Use `down`, `up` and `release-all` to control holds explicitly.
+These timings and the 160 × 270 digitizer geometry are simulation parameters.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("local/rc3070-1033.bin", model="classpad-330-plus", timeout=180) as cp:
+    cp.setup_classpad()
+    cp.touch(34, 38)
+    cp.run(29_600_000)
+    for key in ("2", "+", "3", "EXE"):
+        cp.tap(key)
+    cp.run(7_400_000)
+    cp.screenshot("answer.png")
+    cp.save_state("answer.e98state")
+```
+
+The JSON Lines adapter takes the same `--model classpad-330-plus`. Query
+`protocol.describe` for the methods on the running board. `machine.setup`
+performs the explicit first-use sequence. `touch.tap`, `touch.down`,
+`touch.move` take x and y, while `touch.up` takes no parameters.
+`display.capture` returns raw (4,800 bytes before base64), PBM or PNG.
+`keyboard.tap` accepts the keypad labels, using * and / for multiplication
+and division, NEG for unary minus and KEYBOARD for the soft keyboard.
+Read RAM and flash without device side effects through `memory.read`.
+A breakpoint stops before the instruction. Step once before resuming.
+
+`flash-save PATH` or `flash.save` exports a separate flash image. Restart
+preserves the programmed tail and resets volatile hardware, including RAM.
+Expect the setup wizard again after a hard reset. For exact continuation,
+use snapshot save/load with the same initial image. ClassPad states contain
+a baseline digest, timestamped input and reset history and a checksum.
+Loading re-executes the original firmware, so elapsed time depends on
+session length. Debugger breakpoints are local to each session.
+
+## Verification
+
+Set `-DEMU98_TEST_CP330_PLUS_REGION=/absolute/path/to/rc3070-1033.bin`
+when configuring CMake. Run `ctest --test-dir build -R classpad --output-on-failure`.
+To capture the actual Qt window after touch input, use
+`emu98-qt --self-test-classpad local/rc3070-1033.bin window.png`.
+Firmware is never included in the repository or needed by public CI.
+
+The 300, 300 Plus and 330 share a PVOS update format. The updater lacks
+the boot service reached at 0xa0009f00. These three remain probe targets.
+Do not use a 330 Plus image as a substitute. See the
+[hardware experiments](classpad-bw-research.md) for the RAM-entry commands,
+board assumptions, original firmware traces, and limits of the device models.
+The ClassPad frontends expose their own display and memory model. The
+CASIOWIN BASIC symbol maps, fx-series storage formats and transfer protocols
+are not applicable to this firmware.

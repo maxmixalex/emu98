@@ -184,6 +184,18 @@ void reset_mmu_test() {
     const auto fault = missing.run(10);
     require(fault.stop == Stop::cpu_fault && fault.detail.find("VA=0x1000000") != std::string::npos,
             "unhandled guest MMU fault stops with virtual address");
+    // Clear BL in privileged mode and read a VA with no translation.
+    constexpr std::array<u8, 16> miss_code{0xd0, 1, 0x40, 0x0e, 0xd1, 1, 0x60, 0x12,
+                                           0x40, 0, 0,    0,    1,    0, 4,    0x20};
+    Probe dispatch(Model::cp330_plus, miss_code, map);
+    configure(dispatch);
+    dispatch.write(0xff000000, 4, 0x42);
+    const auto result = dispatch.run(4);
+    require(result.stop == Stop::budget && dispatch.cpu().exceptions == 1 &&
+                dispatch.cpu().pc == 0x400 && dispatch.cpu().spc == 0xa0000006 &&
+                dispatch.read(0xff00000c, 4) == 0x01000420 &&
+                dispatch.read(0xff000000, 4) == 0x01000442 && dispatch.read(0xff000024, 4) == 0x40,
+            "guest TLB miss dispatch preserves ASID, VA and PC");
 }
 
 void ram_entry_test() {

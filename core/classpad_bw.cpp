@@ -555,6 +555,7 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xff2f0004: // EXPMASK
     case 0xff000000: // PTEH
     case 0xff000004: // PTEL
+    case 0xff00000c: // TEA
     case 0xff000010: // MMUCR
     case 0xff000024: // EXPEVT
     case 0xff000020: // TRA
@@ -1734,7 +1735,14 @@ void Probe::load_tlb() {
                     register_value(0xff000004), register_value(0xff000034));
 }
 void Probe::record_mmu_fault(MmuFault fault) {
-    // The probe is not an exception-capable board yet. Stop before dispatch.
+    // Keep the failing address in the error when dispatch would itself
+    // require an unmodelled reset. Otherwise let Sh4Executor enter the vector.
+    if (!(cpu_.sr & BL)) {
+        boot_registers_[0xff00000c] = fault.va;
+        boot_registers_[0xff000000] =
+            (register_value(0xff000000) & 255u) | (fault.va & 0xfffffc00u);
+        return;
+    }
     std::ostringstream message;
     message << "unhandled ClassPad MMU exception: VA=0x" << std::hex << fault.va << " code=0x"
             << fault.code << " vector=0x" << fault.vector;
