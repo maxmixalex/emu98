@@ -73,10 +73,13 @@ void usage() {
                  "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "      [--offset BYTES] [--length BYTES] [--boot-rom PATH] [--boot-rom-base "
                  "ADDRESS] (run-ram only)\n"
-                 "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES]\n"
+                 "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES] "
+                 "[--panel-pbm NEW_FILE]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
                  "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE] "
-                 "[--pull-seed BYTE] [--rtc-hz HZ]\n"
+                 "[--pull-seed BYTE] [--rtc-hz HZ] [--sh7305-boot PCLK_HZ] [--nor-x16] "
+                 "[--erased-to BYTES] [--nor-buffer] [--s29gl256p]\n"
+                 "      [--follow-sleep] [--cp330-pen] [--contact CYCLE:X:Y:DOWN]\n"
                  "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y]\n"
                  "      [--adc-level CHANNEL:VALUE] [--adc-pen CHANNEL:X_OR_Y:REVERSE:RELEASED] "
                  "(diagnostics only)\n"
@@ -111,17 +114,19 @@ int main(int argc, char** argv) {
         if (ram_entry)
             map.ram_load = number(argv[4]);
         const auto steps = number(argv[8]);
-        if (steps > 100'000'000)
-            throw Fault("step budget exceeds 100 million");
+
         std::optional<u32> lcd;
-        std::filesystem::path pbm;
+        std::filesystem::path pbm, panel;
         unsigned stride = lcd_stride;
+        std::optional<u32> erased_to;
+        bool nor_buffer = false;
         u32 offset = 0;
         std::optional<u32> length;
         bool lsb = false, invert = false;
         std::vector<std::tuple<char, u8, u8>> pins;
         std::optional<std::tuple<char, unsigned, bool>> pen_pin;
         std::optional<std::pair<u16, u16>> pen;
+        std::vector<std::tuple<u32, u16, u16, bool>> contacts;
         std::filesystem::path boot_rom;
         std::optional<u32> boot_base;
         std::vector<std::pair<unsigned, u16>> adc_levels;
@@ -130,6 +135,18 @@ int main(int argc, char** argv) {
             const std::string_view option(argv[i]);
             if (option == "--sh7305-reset")
                 map.sh7305_reset = true;
+            else if (option == "--follow-sleep")
+                map.follow_sleep = true;
+            else if (option == "--cp330-pen")
+                map.paired_pen = true;
+            else if (option == "--s29gl256p") {
+                map.s29gl256p = true;
+                map.nor_x16 = true;
+                nor_buffer = true;
+            } else if (option == "--nor-buffer")
+                nor_buffer = true;
+            else if (option == "--nor-x16")
+                map.nor_x16 = true;
             else if (option == "--sh7724-pfc")
                 map.sh7724_pfc = true;
             else if (option == "--sh7291-init")
@@ -141,17 +158,23 @@ int main(int argc, char** argv) {
             else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
                      option == "--stride" || option == "--gpio" || option == "--pll-seed" ||
                      option == "--frq-seed" || option == "--pull-seed" || option == "--rtc-hz" ||
-                     option == "--pen-pin" || option == "--pen" || option == "--adc-level" ||
-                     option == "--adc-pen" ||
+                     option == "--panel-pbm" || option == "--erased-to" ||
+                     option == "--sh7305-boot" || option == "--pen-pin" || option == "--pen" ||
+                     option == "--contact" || option == "--adc-level" || option == "--adc-pen" ||
                      (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
                      (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
                     throw Fault("missing option value");
-                if (option == "--boot-rom")
+                if (option == "--panel-pbm")
+                    panel = argv[i];
+                else if (option == "--erased-to")
+                    erased_to = number(argv[i]);
+                else if (option == "--boot-rom")
                     boot_rom = argv[i];
                 else if (option == "--boot-rom-base")
                     boot_base = number(argv[i]);
-                else if (option == "--adc-level" || option == "--adc-pen") {
+                else if (option == "--contact" || option == "--adc-level" ||
+                         option == "--adc-pen") {
                     std::string_view rest(argv[i]);
                     std::vector<std::string_view> fields;
                     while (true) {
@@ -160,6 +183,17 @@ int main(int argc, char** argv) {
                         if (colon == std::string_view::npos)
                             break;
                         rest.remove_prefix(colon + 1);
+                    }
+                    if (option == "--contact") {
+                        if (fields.size() != 4)
+                            throw Fault("expected CYCLE:X:Y:DOWN");
+                        const auto cycle = number(fields[0]), x = number(fields[1]),
+                                   y = number(fields[2]), down = number(fields[3]);
+                        if (x > 65535 || y > 65535 || down > 1 || cycle >= steps ||
+                            (!contacts.empty() && std::get<0>(contacts.back()) >= cycle))
+                            throw Fault("invalid or unordered pen contact");
+                        contacts.emplace_back(cycle, u16(x), u16(y), bool(down));
+                        continue;
                     }
                     const bool axis = option == "--adc-pen";
                     if (fields.size() != (axis ? 4u : 2u))
@@ -189,7 +223,9 @@ int main(int argc, char** argv) {
                     if (value > 255)
                         throw Fault("pull seed must fit a byte");
                     map.pull_seed = u8(value);
-                } else if (option == "--rtc-hz")
+                } else if (option == "--sh7305-boot")
+                    map.pclk_hz = number(argv[i]);
+                else if (option == "--rtc-hz")
                     map.rtc_hz = number(argv[i]);
                 else if (option == "--pen") {
                     const std::string_view arg(argv[i]);
@@ -235,9 +271,24 @@ int main(int argc, char** argv) {
             } else
                 throw Fault("unknown option");
         }
+        const auto limit = map.s29gl256p ? 1'000'000'000u : 100'000'000u;
+        if (steps > limit)
+            throw Fault("step budget exceeds " + std::to_string(limit));
         if (lcd.has_value() != !pbm.empty())
             throw Fault("--lcd and --pbm must be supplied together");
-        const auto rom = load(argv[3]);
+        auto rom = load(argv[3]);
+        if (nor_buffer && !erased_to)
+            throw Fault("--nor-buffer requires --erased-to");
+        if (erased_to) {
+            if (!map.nor_x16 || ram_entry || *erased_to <= rom.size() ||
+                *erased_to > 64 * 1024 * 1024)
+                throw Fault("erased extension requires x16 ROM and a larger size up to 64 MiB");
+            std::cout << "experimental erased tail from=" << rom.size() << " to=" << *erased_to
+                      << '\n';
+            if (nor_buffer)
+                map.nor_buffer_start = u32(rom.size());
+            rom.resize(*erased_to, 0xff);
+        }
         if (offset > rom.size() || (length && *length > rom.size() - offset))
             throw Fault("initial RAM image slice is outside the input file");
         const auto image =
@@ -258,16 +309,36 @@ int main(int argc, char** argv) {
             const auto& [port, pin, active_low] = *pen_pin;
             probe.connect_pen_detect(port, pin, active_low);
         }
+        if (map.paired_pen && (pen_pin || !adc_axes.empty()))
+            throw Fault("conflicting pen wiring");
+        if ((pen || !contacts.empty()) && !pen_pin && adc_axes.empty() && !map.paired_pen)
+            throw Fault("pen requires explicit diagnostic wiring");
         if (pen) {
-            if (!pen_pin && adc_axes.empty())
-                throw Fault("--pen requires explicit --pen-pin or --adc-pen diagnostic wiring");
             probe.digitizer().contact(pen->first, pen->second, true);
         }
-        const auto result = probe.run(steps);
+        auto replay = [&]() {
+            for (const auto& [cycle, x, y, down] : contacts) {
+                if (cycle > probe.cpu().cycles) {
+                    auto interim = probe.run(cycle - probe.cpu().cycles);
+                    if (interim.stop == Stop::bus || interim.stop == Stop::cpu_fault ||
+                        probe.cpu().cycles != cycle)
+                        return interim;
+                }
+                probe.digitizer().contact(x, y, down);
+            }
+            return probe.run(steps - probe.cpu().cycles);
+        };
+        const auto result = replay();
         std::cout << "model=" << info.id << " mode=" << (ram_entry ? "ram-entry" : "rom-entry")
-                  << " stop=" << stop_name(result.stop) << " executed=" << result.executed
+                  << " stop=" << stop_name(result.stop) << " executed=" << probe.cpu().cycles
                   << " instruction_pc=0x" << std::hex << result.instruction_pc << " pc=0x"
                   << probe.cpu().pc;
+        std::cout << " exceptions=" << std::dec << probe.cpu().exceptions
+                  << " illegal=" << probe.cpu().illegal << " interrupts=" << probe.cpu().interrupts
+                  << " nor_idle_writes=" << probe.nor_idle_writes()
+                  << " nor_erases=" << probe.nor_erases()
+                  << " nor_programs=" << probe.nor_programs()
+                  << " panel_writes=" << probe.panel_writes() << std::hex;
         if (result.bus)
             std::cout << " access=" << access_name(result.bus->access) << " address=0x"
                       << result.bus->address << " width=" << std::dec << result.bus->width;
@@ -280,6 +351,8 @@ int main(int argc, char** argv) {
                       << " r1=0x" << probe.cpu().r[1] << " r4=0x" << probe.cpu().r[4] << " sr=0x"
                       << probe.cpu().sr;
         std::cout << '\n';
+        if (!panel.empty())
+            save_pbm(panel, probe.panel_frame());
         if (lcd)
             save_pbm(pbm, probe.capture(*lcd, stride, lsb, invert));
         return result.stop == Stop::bus || result.stop == Stop::cpu_fault ? 3 : 0;

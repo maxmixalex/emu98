@@ -1,7 +1,11 @@
 #include "emu98/classpad_bw.hpp"
 #include "emu98/detail/rtc_divider.hpp"
+#include "emu98/detail/rtc_calendar.hpp"
+#include "emu98/detail/sh4_irq.hpp"
+#include "emu98/detail/sh_bcd.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <sstream>
 #include <utility>
 
@@ -16,6 +20,27 @@ constexpr std::array catalog{
     ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus",
               CpuFamily::sh4a_candidate, "SH7305"},
 };
+// The six regions cleared by the 330 Plus boot code are disjoint.
+// Keep the holes unmapped and pack only the observed ranges in host memory.
+constexpr unsigned dsp_bytes = 0x28000 + 0x2a000 + 0xc000;
+std::optional<unsigned> dsp_offset(u32 address) {
+    for (auto [base, offset, size] : {std::array<u32, 3>{0xe5007000, 0, 0x2000},
+                                      {0xe5017000, 0x2000, 0x2000},
+                                      {0xe5200000, 0x4000, 0x1000}})
+        if (address >= base && address < base + size)
+            return 2 * dsp_bytes + offset + (address - base);
+    if (address < 0xfe200000 || address >= 0xfe400000)
+        return {};
+    const unsigned bank = address >= 0xfe300000 ? dsp_bytes : 0;
+    const auto offset = address & 0xfffff;
+    if (offset < 0x28000)
+        return bank + offset;
+    if (offset >= 0x40000 && offset < 0x6a000)
+        return bank + 0x28000 + offset - 0x40000;
+    if (offset >= 0x80000 && offset < 0x8c000)
+        return bank + 0x52000 + offset - 0x80000;
+    return {};
+}
 constexpr u64 external_end = 0x20000000;
 constexpr std::size_t max_image = 64 * 1024 * 1024;
 struct PortDescriptor {
@@ -241,14 +266,67 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     }
     if (map_.rtc_hz && (!map_.sh7305_reset || *map_.rtc_hz < 128 || *map_.rtc_hz > 1'000'000'000))
         throw Fault("invalid RTC clock hypothesis");
+    if (map_.nor_x16 && (!map_.sh7305_reset || map_.ram_load || (map_.rom_base & 1)))
+        throw Fault("x16 read-array mode requires an aligned SH7305 ROM");
+    if ((map_.follow_sleep || map_.paired_pen) && !map_.pclk_hz)
+        throw Fault("sleep scheduling and paired pen require SH7305 boot mode");
+    if (map_.paired_pen)
+        connect_pen_detect('L', 0, true);
+    if (map_.s29gl256p && (!map_.nor_buffer_start || rom.size() != 0x2000000 || map_.rom_base))
+        throw Fault("S29GL256P trial requires a 32 MiB array at zero with a volatile tail");
+    if (map_.nor_buffer_start &&
+        (!map_.nor_x16 || !*map_.nor_buffer_start || (*map_.nor_buffer_start & 1) ||
+         *map_.nor_buffer_start >= rom.size()))
+        throw Fault("invalid volatile NOR tail");
+    if (map_.pclk_hz) {
+        if (!map_.rtc_hz || !*map_.pclk_hz || *map_.pclk_hz > 1'000'000'000)
+            throw Fault("peripheral clock requires a running RTC and a valid P-clock");
+        // Bound the rational timer arithmetic at the slowest TMU divisor.
+        if (u64(*map_.rtc_hz) * 256 > (~u64{0} / *map_.pclk_hz))
+            throw Fault("clock product exceeds timer range");
+        for (auto& t : etmu_)
+            t.counter = t.reload = 0xffffffff;
+        for (auto& t : tmu_)
+            t.counter = t.reload = 0xffffffff;
+        usb_.emplace();
+        scif_.emplace(*map_.rtc_hz);
+        scif_->configure_clock(*map_.pclk_hz, true, 0);
+        adc_custom_ = 0; // No SH7305 custom conversion is running at reset.
+        dsp_ram_.resize(2 * dsp_bytes + 0x5000);
+        for (u32 addr : {0xfe008060u, 0xfe008070u, 0xfe008074u, 0xfe008078u, 0xfe00807cu})
+            boot_registers_[addr] = 0;
+        for (u32 addr = 0xa44b000c; addr <= 0xa44b001c; addr += 2)
+            boot_registers_[addr] = 0;
+        boot_registers_[0xa44b001a] = 0xfff;
+        boot_registers_[0xa44b001c] = 0xff;
+        // Diagnostic initial states, not measured reset values.
+        for (u32 addr = 0xa413fed0; addr <= 0xa413feda; addr += 2)
+            boot_registers_[addr] = 0;
+        boot_registers_[0xa413fee0] = 0;
+        boot_registers_[0xa413fee4] = 0;
+        for (u32 addr :
+             {0xa4050154u, 0xa44c0004u, 0xa4050150u, 0xa40501d6u, 0xa4150014u, 0xa405014eu,
+              0xa4050158u, 0xa4050180u, 0xfe2ffd1cu, 0xfe3ffd1cu, 0xfe2ffc24u})
+            boot_registers_[addr] = 0;
+        for (unsigned i = 0; i < 12; ++i)
+            boot_registers_[0xa4080000 + 4 * i] = 0;
+        for (unsigned i = 0; i < 13; ++i)
+            boot_registers_[0xa4080080 + 4 * i] = 0xff;
+        boot_registers_[0xa4cb0000] = 0; // BCD carry
+        boot_registers_[0xa4140010] = 0;
+        boot_registers_[0xa4140044] = 0xff;
+        boot_registers_[0xa4140024] = 0;
+    }
     if (map_.pll_seed) {
         if (!map_.sh7305_reset)
             throw Fault("PLL seed requires SH7305 reset mode");
         boot_registers_[0xa4150024] = *map_.pll_seed;
         boot_registers_[0xa4150060] = 0; // stable before the first transition
     }
-    if (map_.sh7305_reset)
-        boot_registers_[0xff000024] = 0; // SH4A architectural power-on EXPEVT
+    if (map_.sh7305_reset) {
+        boot_registers_[0xff2f0004] = 0x1f; // EXPMASK, SH7724 reference section 5
+        boot_registers_[0xff000024] = 0;    // SH4A architectural power-on EXPEVT
+    }
     if (map_.frq_seed) {
         if (!map_.pll_seed)
             throw Fault("FRQCR seed requires explicit PLL seed");
@@ -297,6 +375,50 @@ void Probe::initialize_ram(u32 address, std::span<const u8> data) {
     const auto dest = ram_at(address, data.size());
     std::copy(data.begin(), data.end(), dest.begin());
 }
+// CP330+ 03.10.7000 uses PR4 to select two little-endian address
+// bytes or sequential display data. Its pixel routine issues a dummy read
+// after setting the address. Do not infer the panel layout from fx-series.
+bool Probe::panel_data() const {
+    for (unsigned i = 0; i < std::size(sh7305_ports); ++i)
+        if (sh7305_ports[i].port == 'R') {
+            if (((boot_registers_.at(sh7305_ports[i].control) >> 8) & 3) != 1)
+                throw Fault("LCD select is not configured as an output");
+            return gpio_latches_[i] & 0x10;
+        }
+    throw Fault("LCD select port unavailable");
+}
+void Probe::panel_write(u8 value) {
+    if (!panel_data()) {
+        if (!panel_low_) {
+            panel_low_ = value;
+            panel_addressed_ = false;
+        } else {
+            panel_cursor_ = *panel_low_ | (unsigned(value) << 8);
+            panel_low_.reset();
+            panel_addressed_ = panel_dummy_ = true;
+        }
+        return;
+    }
+    if (!panel_addressed_ || panel_cursor_ >= display_ram_.size())
+        stop_access(Access::write, 0xb4008000, 1, "invalid LCD data cursor", value);
+    display_ram_[panel_cursor_++] = value;
+    panel_dummy_ = false;
+    ++panel_writes_;
+}
+u8 Probe::panel_read() {
+    if (!panel_data() || !panel_addressed_ || panel_cursor_ >= display_ram_.size())
+        stop_access(Access::read, 0xb4008000, 1, "invalid LCD read");
+    if (panel_dummy_) {
+        panel_dummy_ = false;
+        return 0;
+    }
+    return display_ram_[panel_cursor_++];
+}
+Frame Probe::panel_frame() const {
+    if (!map_.pclk_hz || !map_.sh7724_pfc)
+        throw Fault("panel capture requires SH7305 boot and PFC reference");
+    return Frame::from_rows(std::span<const u8>(display_ram_).subspan(10), 30);
+}
 Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) const {
     const u64 size = u64(stride) * (lcd_height - 1) + lcd_stride;
     if (stride < lcd_stride || size > ram_.size())
@@ -336,6 +458,50 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
         return true;
     if (!map_.sh7305_reset)
         return false;
+    if (map_.pclk_hz) {
+        if ((width == 1 && ((address >= 0xa413fed0 && address <= 0xa413feda && !(address & 1)) ||
+                            address == 0xa413fee4)) ||
+            (width == 2 && address == 0xa413fee0))
+            return true;
+        if (width == 2 &&
+            (address == 0xa40501d4 || address == 0xa44c0004 || address == 0xfe008060 ||
+             (address >= 0xa44b000c && address <= 0xa44b001c && address != 0xa44b0012)))
+            return true;
+        if (width == 1 && ((address >= 0xa4080080 && address <= 0xa40800b0 && !(address & 3)) ||
+                           address == 0xa4140044 || address == 0xa4140024 ||
+                           address == 0xa44c0020 || address == 0xa44c0006))
+            return true;
+        if (width == 2 && ((address >= 0xa4080000 && address <= 0xa408002c && !(address & 3)) ||
+                           address == 0xa414001c))
+            return true;
+        if (width == 4) {
+            switch (address) {
+            case 0xfe008070:
+            case 0xfe008074:
+            case 0xfe008078:
+            case 0xfe00807c:
+            case 0xa4150040: // BAR
+            case 0xa4140010: // external IRQ priorities
+            case 0xfe2ffc00:
+            case 0xfe2ffc04: // SPU P bank control
+            case 0xfe2ffc10:
+            case 0xfe2ffc14: // SPU X bank control
+            case 0xfe2ffc24: // SPUSRST
+            case 0xfe2ffd00:
+            case 0xfe3ffd00: // DSPRST
+            case 0xfe2ffd04:
+            case 0xfe3ffd04: // DSPCORERST
+            case 0xfe2ffd1c:
+            case 0xfe3ffd1c: // IMASKC
+            case 0xfe3c0210:
+            case 0xfe3c0214: // FSI clock/software reset
+            case 0xfe3c0000:
+            case 0xfe3c000c:
+            case 0xfe3c0018: // FSI A format and clock
+                return true;
+            }
+        }
+    }
     // SH7305 PFC configuration registers (not data registers or pin wiring).
     // Names and access widths: SimonLothar's SH7305 register inventory,
     // corroborated by the gint PFC layout. In particular 0xa4050186 is DRVCRA.
@@ -380,6 +546,7 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xa4150030: // MSTPCR0
     case 0xa4150034: // MSTPCR1
     case 0xa4150038: // MSTPCR2
+    case 0xff2f0004: // EXPMASK
     case 0xff000000: // PTEH
     case 0xff000004: // PTEL
     case 0xff000010: // MMUCR
@@ -397,6 +564,9 @@ std::span<u8> Probe::mapped_ram(u32 address, unsigned width) {
     const auto p = physical(address);
     if (covers(map_.ram_base, ram_.size(), p, width))
         return ram_at(address, width);
+    if (map_.pclk_hz)
+        if (auto offset = dsp_offset(address))
+            return std::span<u8>(dsp_ram_).subspan(*offset, width);
     if (map_.sh7305_reset && covers(0xfd800000, rs_ram_.size(), address, width))
         return std::span<u8>(rs_ram_).subspan(address - 0xfd800000, width);
     return {};
@@ -531,14 +701,14 @@ void Probe::advance_wdt() {
         throw Fault("SH7291 watchdog interval interrupt pending (IRQ dispatch not qualified)");
 }
 void Probe::adc_input(unsigned channel, u16 sample) {
-    if (!map_.sh7291_init || channel >= 4 || sample > 1023)
-        throw Fault("invalid SH7291 analog input");
+    if ((!map_.sh7291_init && !map_.pclk_hz) || channel >= 4 || sample > 1023)
+        throw Fault("invalid analog input");
     adc_inputs_[channel] = sample;
     adc_wires_[channel].reset();
 }
 void Probe::connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 released) {
-    if (!map_.sh7291_init || channel >= 4 || released > 1023)
-        throw Fault("invalid SH7291 analog pen wiring");
+    if ((!map_.sh7291_init && !map_.pclk_hz) || channel >= 4 || released > 1023)
+        throw Fault("invalid analog pen wiring");
     adc_wires_[channel] = AnalogWire{y_axis, reverse, released};
 }
 void Probe::start_adc() {
@@ -561,13 +731,25 @@ void Probe::advance_adc() {
     auto sample = adc_inputs_[ch];
     if (const auto& wire = adc_wires_[ch])
         sample = pen_.sample(wire->y_axis, 10, wire->reverse).value_or(wire->released);
+    // Firmware reads 2/3 as Y, 0/1 as X. Each pair should sum to
+    // 1023. Normal channel 2 conversions sense supply, even during a tap.
+    if (map_.paired_pen && adc_custom_active_)
+        sample = pen_.sample(ch >= 2, 10, (ch & 1) == 0).value_or(0);
     if (!sample)
-        throw Fault("SH7291 ADC conversion requires a connected analog input");
+        throw Fault("ADC conversion requires a connected analog input on channel " +
+                    std::to_string(ch));
     adc_results_[ch] = u16(*sample << 6);
     constexpr std::array<u32, 4> div{4, 8, 16, 16};
     if (ch < adc_last_) {
         ++adc_channel_;
         *adc_deadline_ += 32u * div[(adc_control_ >> 6) & 3];
+        return;
+    }
+    if (adc_custom_active_) {
+        adc_custom_active_ = false;
+        adc_custom_ = (adc_custom_ & ~0x2000u) | 0x8000;
+        adc_irq_ = (adc_custom_ & 0x4000) != 0;
+        adc_deadline_.reset();
         return;
     }
     adc_control_ |= 0x8000;
@@ -578,11 +760,17 @@ void Probe::advance_adc() {
         adc_control_ &= ~0x2000u;
         adc_deadline_.reset();
     }
-    if (adc_control_ & 0x4000)
+    if (map_.pclk_hz)
+        adc_irq_ = adc_control_ & 0x4000;
+    else if (adc_control_ & 0x4000)
         throw Fault("SH7291 ADC interrupt requested (IRQ dispatch not qualified)");
 }
 std::optional<u32> Probe::adc_read(u32 address, unsigned width) {
-    if (!map_.sh7291_init || width != 2)
+    if (width != 2)
+        return {};
+    if (map_.pclk_hz && address >= 0xa4610080 && address <= 0xa461008e)
+        address -= 0x610000;
+    else if (!map_.sh7291_init)
         return {};
     if (address >= 0xa4000080 && address <= 0xa4000086)
         return adc_results_[(address - 0xa4000080) / 2];
@@ -600,7 +788,40 @@ std::optional<u32> Probe::adc_read(u32 address, unsigned width) {
     }
 }
 bool Probe::adc_write(u32 address, unsigned width, u32 value) {
-    if (!map_.sh7291_init || width != 2)
+    const u32 bus_address = address;
+    if (width != 2)
+        return false;
+    if (map_.pclk_hz && address >= 0xa4610080 && address <= 0xa461008e) {
+        // CP330+ starts normal conversions through ADCSR and scans all
+        // four result words via ADCCSR with ADCUST bit 15 set.
+        if (address == 0xa461008c) {
+            if ((value & 0x7fff) || adc_deadline_)
+                stop_access(Access::write, address, width, "unsupported ADC mode change", value);
+            adc_mode_ = u16(value);
+            return true;
+        }
+        if (address == 0xa461008a) {
+            const auto next = u16((value & 0x63ff) | (value & adc_custom_ & 0x8000));
+            if ((next & 0x2000) && !(adc_custom_ & 0x2000)) {
+                if (!adc_mode_ || adc_deadline_ || (next & 0x3ff) != 0x1cf)
+                    stop_access(Access::write, address, width, "unsupported SH7305 ADC scan",
+                                value);
+                adc_custom_active_ = true;
+                adc_channel_ = 0;
+                adc_last_ = 3;
+                adc_deadline_ = cpu_.cycles + 256;
+            } else if (!(next & 0x2000) && adc_custom_active_) {
+                adc_custom_active_ = false;
+                adc_deadline_.reset();
+            }
+            adc_custom_ = next;
+            adc_irq_ = (adc_custom_ & 0xc000) == 0xc000 || (adc_control_ & 0xc000) == 0xc000;
+            return true;
+        }
+        if (address == 0xa4610088 && adc_custom_active_)
+            stop_access(Access::write, address, width, "ADC scan in progress", value);
+        address -= 0x610000;
+    } else if (!map_.sh7291_init)
         return false;
     if (address >= 0xa4000080 && address <= 0xa4000086)
         return true; // read-only result latches
@@ -609,11 +830,14 @@ bool Probe::adc_write(u32 address, unsigned width, u32 value) {
         const auto old = adc_control_;
         const auto next = u16((value & 0x70f3u) | (old & value & 0x8000u));
         if (next & 0x1000)
-            stop_access(Access::write, address, width, "external ADC trigger not modeled", value);
+            stop_access(Access::write, bus_address, width, "external ADC trigger not modeled",
+                        value);
         if ((old & 0x2000) && (next & 0x2000) && ((old ^ next) & 0x00f3))
-            stop_access(Access::write, address, width, "ADC configuration changed while active",
+            stop_access(Access::write, bus_address, width, "ADC configuration changed while active",
                         value);
         adc_control_ = next;
+        if (map_.pclk_hz)
+            adc_irq_ = (adc_custom_ & 0xc000) == 0xc000 || (adc_control_ & 0xc000) == 0xc000;
         if (!(next & 0x2000))
             adc_deadline_.reset();
         else if (!(old & 0x2000))
@@ -622,26 +846,348 @@ bool Probe::adc_write(u32 address, unsigned width, u32 value) {
     }
     case 0xa400008a:
         if (adc_mode_ || (value & 0x4000))
-            stop_access(Access::write, address, width, "custom ADC mode not modeled", value);
+            stop_access(Access::write, bus_address, width, "custom ADC mode not modeled", value);
         adc_custom_ = u16((value & 0x63ffu) | (adc_custom_ & value & 0x8000u));
         return true;
     case 0xa400008c:
         if (value & 0x8000)
-            stop_access(Access::write, address, width, "custom ADC mode not modeled", value);
+            stop_access(Access::write, bus_address, width, "custom ADC mode not modeled", value);
         adc_mode_ = 0;
         return true;
     case 0xa400008e:
-        adc_ports_ = u16(value & 0x1ffu);
+        adc_ports_ = u16(value & (map_.pclk_hz ? 0xffffu : 0x1ffu));
         return true;
     default:
         return false;
     }
+}
+namespace {
+struct TimerField {
+    bool ext;
+    unsigned index, field;
+};
+std::optional<TimerField> timer_field(u32 address, unsigned width) {
+    if (address >= 0xa44d0030 && address < 0xa44d00f0) {
+        const auto offset = address - 0xa44d0030, field = offset % 32;
+        if ((width == 1 && (field == 0 || field == 12)) ||
+            (width == 4 && (field == 4 || field == 8)))
+            return TimerField{true, offset / 32, field};
+    }
+    if (address >= 0xa4490008 && address < 0xa449002c) {
+        const auto offset = address - 0xa4490008, field = offset % 12 + 4;
+        if ((width == 2 && field == 12) || (width == 4 && (field == 4 || field == 8)))
+            return TimerField{false, offset / 12, field};
+    }
+    return {};
+}
+bool delay_register(u32 address, unsigned width) {
+    return (width == 2 && (address == 0xa44a0000 || address == 0xa44a0060)) ||
+           (width == 4 && (address == 0xa44a0064 || address == 0xa44a0068));
+}
+} // namespace
+detail::TimerClock Probe::timer_clock(const detail::Timer& t, bool extended) const {
+    if (extended)
+        return {*map_.rtc_hz, 32768};
+    const auto cycles = u64(*map_.rtc_hz) << (2 + 2 * (t.control & 3));
+    const auto common = std::gcd(cycles, *map_.pclk_hz);
+    return {cycles / common, *map_.pclk_hz / common};
+}
+void Probe::sync_timers() {
+    timer_irq_ = false;
+    timer_due_ = ~u64{0};
+    auto sync = [&](detail::Timer& t, bool ext) {
+        const auto flag = ext ? 2u : 0x100u;
+        if (t.active) {
+            t.advance(cpu_.cycles, timer_clock(t, ext), flag);
+            timer_due_ = std::min(timer_due_, t.deadline);
+        }
+        const auto mask = flag | (ext ? 1u : 0x20u);
+        timer_irq_ |= (t.control & mask) == mask;
+    };
+    for (auto& t : etmu_)
+        sync(t, true);
+    for (auto& t : tmu_)
+        sync(t, false);
+}
+void Probe::advance_timers() {
+    const u64 hz = *map_.rtc_hz;
+    if (delay_.enabled && !delay_.matched) {
+        const auto now = detail::TimerClock{hz * 32, *map_.pclk_hz}.tick_at(cpu_.cycles);
+        const auto delta = now - delay_.origin;
+        const auto remaining = delay_.compare > delay_.count ? delay_.compare - delay_.count : 1u;
+        if (delta >= remaining) {
+            delay_.matched = true;
+            delay_.count = delay_.compare;
+        } else
+            delay_.count += u32(delta);
+        delay_.origin = now;
+    }
+}
+std::optional<u32> Probe::timer_read(u32 address, unsigned width) {
+    if (address == 0xa4490004 && width == 1)
+        return tstr_;
+    if (auto reg = timer_field(address, width)) {
+        auto [ext, index, field] = *reg;
+        auto& t = ext ? etmu_[index] : tmu_[index];
+        sync_timers();
+        switch (field) {
+        case 0:
+            return t.active;
+        case 4:
+            return t.reload;
+        case 8:
+            return t.value(cpu_.cycles, timer_clock(t, ext));
+        default:
+            return t.control;
+        }
+    }
+    if (!delay_register(address, width))
+        return {};
+    advance_timers();
+    switch (address) {
+    case 0xa44a0000:
+        return delay_.enabled ? 0x20u : 0u;
+    case 0xa44a0060:
+        return (delay_.matched ? 0x8000u : 0u) |
+               (delay_.enabled && !delay_.matched ? 0x2000u : 0u) | (delay_.configured ? 5u : 0u);
+    case 0xa44a0064:
+        return delay_.count;
+    default:
+        return delay_.compare;
+    }
+}
+bool Probe::timer_write(u32 address, unsigned width, u32 value) {
+    if (address == 0xa4490004 && width == 1) {
+        sync_timers();
+        tstr_ = value & 7;
+        for (unsigned i = 0; i < tmu_.size(); ++i)
+            tmu_[i].start(tstr_ & (1u << i), cpu_.cycles, timer_clock(tmu_[i], false));
+        sync_timers();
+        return true;
+    }
+    if (auto reg = timer_field(address, width)) {
+        auto [ext, index, field] = *reg;
+        auto& t = ext ? etmu_[index] : tmu_[index];
+        sync_timers();
+        const auto clock = timer_clock(t, ext);
+        const auto count = t.value(cpu_.cycles, clock);
+        switch (field) {
+        case 0:
+            t.start(value & 1, cpu_.cycles, clock);
+            break;
+        case 4:
+            t.reload = value;
+            if (t.active)
+                t.rebase(count, cpu_.cycles, clock);
+            break;
+        case 8:
+            t.rebase(value, cpu_.cycles, clock);
+            break;
+        default: {
+            const auto flag = ext ? 2u : 0x100u;
+            if ((ext && (value & 0xfc)) || (!ext && (value & 7) > 3))
+                stop_access(Access::write, address, width, "unmodeled timer control", value);
+            t.control = ((value & ~flag) | (value & t.control & flag)) & (ext ? 255u : 65535u);
+            const auto next = timer_clock(t, ext);
+            if (t.active && clock != next)
+                t.rebase(count, cpu_.cycles, next);
+        }
+        }
+        sync_timers();
+        return true;
+    }
+    if (!delay_register(address, width))
+        return false;
+    advance_timers();
+    const auto origin =
+        detail::TimerClock{u64(*map_.rtc_hz) * 32, *map_.pclk_hz}.tick_at(cpu_.cycles);
+    switch (address) {
+    case 0xa44a0000:
+        if ((value & 0xffffu) != 0 &&
+            ((value & 0xffffu) != 0x20 || !delay_.configured ||
+             !boot_registers_.contains(0xa4150030) || (boot_registers_.at(0xa4150030) & 0x4000)))
+            stop_access(Access::write, address, width, "unsupported timer start or gated clock",
+                        value);
+        delay_.enabled = value & 0x20;
+        delay_.origin = origin;
+        break;
+    case 0xa44a0060:
+        if ((value & 0x5fff) != 5 && (value & 0x5fff) != 0)
+            stop_access(Access::write, address, width, "unsupported compare timer mode", value);
+        if (delay_.enabled && !(value & 5))
+            stop_access(Access::write, address, width, "cannot reconfigure active timer", value);
+        delay_.configured = (value & 5) == 5;
+        delay_.matched = delay_.matched && (value & 0x8000);
+        delay_.origin = origin;
+        break;
+    case 0xa44a0064:
+        delay_.count = value;
+        delay_.origin = origin;
+        break;
+    case 0xa44a0068:
+        delay_.compare = value;
+        break;
+    }
+    return true;
+}
+void Probe::key_matrix(unsigned row, unsigned col, bool down) {
+    if (!map_.pclk_hz || row >= 8 || col >= 12)
+        throw Fault("invalid SH7305 key matrix input");
+    advance_scanner();
+    auto& word = keys_[col / 2];
+    const u16 bit = u16(1u << (row + 8 * (col % 2)));
+    word = down ? u16(word | bit) : u16(word & ~bit);
+}
+void Probe::advance_calendar() {
+    const u64 seconds = (cpu_.cycles - rtc_origin_) / *map_.rtc_hz;
+    if ((rtc_control_ & 1) && seconds != rtc_second_) {
+        detail::rtc::add_seconds(calendar_, seconds - rtc_second_);
+        rtc_status_ |= 0x80;
+    }
+    rtc_second_ = seconds;
+}
+// Only the IRQ sources implemented below can vector. Use the same event
+// numbers, masks, bank switch and saved context as the SH4A scheduler.
+void Probe::update_interrupts() {
+    if (periodic_due_ && cpu_.cycles >= *periodic_due_) {
+        rtc_control_ |= 0x80;
+        *periodic_due_ += periodic_period_;
+    }
+    if (scan_due_ && cpu_.cycles >= *scan_due_)
+        advance_scanner();
+    if (cpu_.cycles >= timer_due_)
+        sync_timers();
+    if ((cpu_.sr & BL) && !cpu_.sleeping)
+        return;
+    u32 level = cpu_.sleeping ? 0 : (cpu_.sr & IMASK) >> 4;
+    u32 event = 0;
+    const auto consider = [&](u32 id) {
+        for (const auto& irq : detail::irqmap) {
+            if (irq.event != id)
+                continue;
+            const auto priority = (boot_registers_.at(0xa4080000 + irq.pri * 4) >> irq.shift) & 15;
+            if ((priority > level || (event && priority == level && id > event)) &&
+                !(boot_registers_.at(0xa4080080 + irq.maskidx * 4) & irq.bit)) {
+                event = id;
+                level = priority;
+            }
+            break;
+        }
+    };
+    if (pen_irq_ && !(boot_registers_.at(0xa4140044) & 0x80)) {
+        const auto priority = boot_registers_.at(0xa4140010) >> 28;
+        if (priority > level) {
+            level = priority;
+            event = 0x600;
+        }
+    }
+    if (scif_->deadline() <= cpu_.cycles)
+        scif_->advance(cpu_.cycles);
+    if (scif_->irq())
+        consider(Scif::event);
+    if (adc_irq_)
+        consider(0x560);
+    if (key_irq_)
+        consider(0xbe0);
+    if (periodic_due_ && (rtc_control_ & 128))
+        consider(0xaa0);
+    if (timer_irq_) {
+        constexpr u32 events[] = {0x9e0, 0xc20, 0xc40, 0x900, 0xd00, 0xfa0};
+        for (unsigned i = 0; i < etmu_.size(); ++i)
+            if ((etmu_[i].control & 3) == 3)
+                consider(events[i]);
+        for (unsigned i = 0; i < tmu_.size(); ++i)
+            if ((tmu_[i].control & 0x120) == 0x120)
+                consider(0x400 + i * 32);
+    }
+    if (!event)
+        return;
+    // SLEEP resumes on an enabled request. With BL set the guest must
+    // execute its own SR restore before we can enter the interrupt vector.
+    if (cpu_.sleeping) {
+        cpu_.sleeping = false;
+        if ((cpu_.sr & BL) || level <= ((cpu_.sr & IMASK) >> 4))
+            return;
+    }
+    cpu_.ssr = cpu_.sr;
+    cpu_.spc = cpu_.pc;
+    cpu_.sgr = cpu_.r[15];
+    cpu_.reservation = false;
+    boot_registers_[0xff000028] = event;
+    sh4_set_sr(cpu_, cpu_.sr | MD | RB | BL);
+    cpu_.pc = cpu_.vbr + 0x600;
+    ++cpu_.interrupts;
+}
+void Probe::advance_scanner() {
+    if (!scan_due_ || cpu_.cycles < *scan_due_)
+        return;
+    const auto cols = boot_registers_.at(0xa44b001a);
+    const auto rows = boot_registers_.at(0xa44b001c) & 255;
+    for (unsigned i = 0; i < 6; ++i) {
+        const auto pair = cols >> (2 * i);
+        const auto mask = ((pair & 1) ? rows : 0) | ((pair & 2) ? rows << 8 : 0);
+        scanned_keys_[i] = u16(keys_[i] & mask);
+    }
+    auto& irq = boot_registers_.at(0xa44b0014);
+    irq |= 2;
+    key_irq_ = irq & 0x200;
+    scan_due_.reset();
+}
+// SH4A channel 4, fixed source to incrementing RAM in 32-byte units.
+// As in Machine, the copy is synchronous. Validate the entire transfer first.
+void Probe::service_dma() {
+    auto& control = boot_registers_.at(0xfe00807c);
+    if ((boot_registers_.at(0xfe008060) & 7) != 1 || (control & 3) != 1)
+        return;
+    const auto source = boot_registers_.at(0xfe008070);
+    auto& dest = boot_registers_.at(0xfe008074);
+    auto& count = boot_registers_.at(0xfe008078);
+    if (control != 0x104421 || !count || count > 0x20000)
+        throw Fault("unsupported SH7305 DMA mode or count");
+    if ((source | dest) & 31) {
+        boot_registers_.at(0xfe008060) |= 4;
+        return;
+    }
+    auto data = mapped_ram(source, 32);
+    if (data.size() != 32 || !covers(map_.ram_base, ram_.size(), dest, count * 32))
+        throw Fault("SH7305 DMA outside mapped RAM");
+    auto out = ram_at(dest, count * 32);
+    std::array<u8, 32> unit{};
+    std::copy(data.begin(), data.end(), unit.begin());
+    for (unsigned i = 0; i < count; ++i)
+        std::copy(unit.begin(), unit.end(), out.begin() + i * 32);
+    dest += count * 32;
+    count = 0;
+    control |= 2;
 }
 u32 Probe::access_read(Access access, u32 address, unsigned width) {
     check_access(access, address, width);
     address = translate(address, false);
     const auto p = physical(address);
     std::span<const u8> bytes;
+    // S29GL256P x16 autoselect and CFI geometry words. Only answer
+    // documented addresses. Instruction fetches in query mode are invalid.
+    if ((nor_step_ == NorStep::autoselect || nor_step_ == NorStep::cfi) && p < rom_.size()) {
+        if (access == Access::read && width == 2) {
+            if (nor_step_ == NorStep::autoselect) {
+                switch (p / 2) {
+                case 0:
+                    return 0x0001;
+                case 1:
+                    return 0x227e;
+                case 14:
+                    return 0x2222;
+                case 15:
+                    return 0x2201;
+                }
+            } else {
+                constexpr u16 geometry[] = {0x19, 2, 0, 6, 0, 1, 0xff, 0, 0, 2};
+                if (p / 2 >= 0x27 && p / 2 < 0x27 + std::size(geometry))
+                    return geometry[p / 2 - 0x27];
+            }
+        }
+        stop_access(access, address, width, "unsupported NOR identification read");
+    }
     if (covers(map_.rom_base, rom_.size(), p, width))
         bytes = std::span<const u8>(rom_).subspan(p - map_.rom_base, width);
     else if (const auto ram = mapped_ram(address, width); !ram.empty())
@@ -651,6 +1197,51 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
     else if (access == Access::read && map_.sh7305_reset && width == 1 && address == 0xa4520004)
         return rwdt_control_;
     else if (access == Access::read) {
+        if (map_.pclk_hz) {
+            if (address >= 0xa4cb0000 && address < 0xa4cb0020) {
+                const auto off = address & 15;
+                if (off == 12 && width == 4)
+                    return register_value(0xa4cb000c);
+                if (off == 0 && (width == 2 || width == 4)) {
+                    auto status = detail::bcd_status(register_value(0xa4cb0000));
+                    return width == 2 ? status >> 16 : status;
+                }
+            }
+            if (address >= UsbController::base && address < UsbController::base + 0x100)
+                return usb_->read(address - UsbController::base, width);
+            if (address >= Scif::base && address < Scif::base + 0x100)
+                return scif_->read(address - Scif::base, width, cpu_.cycles);
+            if (map_.sh7724_pfc && width == 1 && address == 0xb4008000)
+                return panel_read();
+            if (map_.sh7724_pfc && width == 1 && address >= 0xb7000000 && address <= 0xb7000003) {
+                if (auto v = display_control_[address & 3])
+                    return *v;
+                stop_access(Access::read, address, width, "unknown LCD control reset");
+            }
+            if (width == 1 && ((address >= 0xa40800c0 && address <= 0xa40800f0 && !(address & 3)) ||
+                               address == 0xa4140064))
+                return 0; // IMCR is a clear command, not a mirror of IMR
+            if (auto value = timer_read(address, width))
+                return *value;
+            if (width == 2 && address >= 0xa44b0000 && address <= 0xa44b001c) {
+                advance_scanner();
+                if (address == 0xa44b0012)
+                    return scan_due_ ? 1u : 2u; // scanning or idle
+                if (address < 0xa44b000c)
+                    return scanned_keys_[(address - 0xa44b0000) / 2];
+            }
+            if (address >= 0xa413fec2 && address <= 0xa413fece && !(address & 1) &&
+                width == (address == 0xa413fece ? 2u : 1u)) {
+                advance_calendar();
+                return calendar_[(address - 0xa413fec2) / 2];
+            }
+            if (address == 0xa413fedc && width == 1) {
+                advance_calendar();
+                return rtc_status_;
+            }
+            if (address == 0xa413fede && width == 1)
+                return rtc_control_;
+        }
         if (const auto value = gpio_read(address, width))
             return *value;
         if (map_.sh7291_init && (width == 1 || width == 2) && address == 0xffffff84)
@@ -660,7 +1251,7 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
         if (const auto value = adc_read(address, width))
             return *value;
         if (map_.rtc_hz && width == 1 && address == 0xa413fec0)
-            return detail::rtc_divider(cpu_.cycles, *map_.rtc_hz);
+            return detail::rtc_divider(cpu_.cycles - rtc_origin_, *map_.rtc_hz);
         if (map_.pll_seed && width == 4 && address == 0xa4150060)
             return cpu_.cycles < clock_busy_until_ ? 1u : 0u;
         if (boot_register(address, width))
@@ -684,12 +1275,242 @@ std::optional<u16> Probe::sdram_mode_address_bits(unsigned area) const {
         throw Fault("invalid SDRAM chip-select area");
     return sdram_mode_bits_[area - 2];
 }
+// CP330+ uses a 16-word buffered program command. Keep the source region
+// immutable. Accept only the observed 128 KiB sector addressing hypothesis,
+// stage a contiguous line, and publish it atomically on confirmation.
+// The named reference profile also enables word programming and sector
+// erase on this tail. There is no persistence or busy timing.
+void Probe::nor_write(u32 address, u32 offset, unsigned width, u32 value) {
+    const auto fail = [&](const char* reason) {
+        nor_step_ = NorStep::idle;
+        stop_access(Access::write, address, width, reason, value);
+    };
+    const auto word = u16(value);
+    const u32 line_bytes = map_.s29gl256p ? 64 : 32;
+    if (nor_step_ == NorStep::idle) {
+        if (map_.s29gl256p && offset == 0xaa && width == 2 && word == 0x98) {
+            nor_step_ = NorStep::cfi;
+            return;
+        }
+        for (unsigned i = 0; i < width; i += 2) {
+            const auto off = (offset + i) & 0xfff;
+            const auto cmd = u8(value >> ((width - 2 - i) * 8));
+            if ((off & 0xff) == 0xaa && cmd == 0x98)
+                return fail("NOR query requires device identification");
+            if (off == 0xaaa && cmd == 0xaa) {
+                if (!map_.nor_buffer_start || width != 2 || offset != 0xaaa || word != 0xaa)
+                    return fail("unsupported NOR unlock");
+                nor_step_ = NorStep::unlock;
+                return;
+            }
+        }
+        ++nor_idle_writes_;
+        return;
+    }
+    if (width != 2)
+        return fail("expected x16 command");
+    const u32 sector = nor_target_ & ~0x1ffffu;
+    switch (nor_step_) {
+    case NorStep::unlock:
+        if (offset != 0x554 || word != 0x55)
+            return fail("expected NOR unlock 55");
+        nor_step_ = NorStep::command;
+        return;
+    case NorStep::autoselect:
+    case NorStep::cfi:
+        if (word != 0xf0)
+            return fail("expected NOR query reset");
+        nor_step_ = NorStep::idle;
+        return;
+    case NorStep::bypass:
+        if (word == 0x90)
+            nor_step_ = NorStep::bypass_exit;
+        else if (word == 0xa0)
+            nor_step_ = NorStep::bypass_program;
+        else
+            return fail("expected NOR bypass command");
+        return;
+    case NorStep::bypass_exit:
+        if (word != 0)
+            return fail("expected NOR bypass exit");
+        nor_step_ = NorStep::idle;
+        return;
+    case NorStep::program:
+    case NorStep::bypass_program:
+        if (offset < *map_.nor_buffer_start)
+            return fail("program outside volatile tail");
+        rom_[offset] &= u8(word >> 8);
+        rom_[offset + 1] &= u8(word);
+        ++nor_programs_;
+        nor_step_ = nor_step_ == NorStep::program ? NorStep::idle : NorStep::bypass;
+        return;
+    case NorStep::erase_aa:
+        if (offset != 0xaaa || word != 0xaa)
+            return fail("expected NOR erase AA");
+        nor_step_ = NorStep::erase_55;
+        return;
+    case NorStep::erase_55:
+        if (offset != 0x554 || word != 0x55)
+            return fail("expected NOR erase 55");
+        nor_step_ = NorStep::erase_sector;
+        return;
+    case NorStep::erase_sector: {
+        const auto start = offset & ~0x1ffffu;
+        if (word != 0x30 || start < *map_.nor_buffer_start || u64(start) + 0x20000 > rom_.size())
+            return fail("expected sector erase in volatile tail");
+        std::fill_n(rom_.begin() + start, 0x20000, 0xff);
+        ++nor_erases_;
+        nor_step_ = NorStep::idle;
+        return;
+    }
+    case NorStep::command:
+        if (map_.s29gl256p && offset == 0xaaa) {
+            switch (word) {
+            case 0xf0:
+                nor_step_ = NorStep::idle;
+                return;
+            case 0xa0:
+                nor_step_ = NorStep::program;
+                return;
+            case 0x20:
+                nor_step_ = NorStep::bypass;
+                return;
+            case 0x80:
+                nor_step_ = NorStep::erase_aa;
+                return;
+            }
+        }
+        if (word == 0x90 && offset == 0xaaa) {
+            if (!map_.s29gl256p)
+                return fail("NOR autoselect requires explicit identification");
+            nor_step_ = NorStep::autoselect;
+            return;
+        }
+        if (word != 0x25 || offset < *map_.nor_buffer_start)
+            return fail("expected buffer load in volatile tail");
+        nor_target_ = offset;
+        nor_step_ = NorStep::count;
+        return;
+    case NorStep::count:
+        if (offset != sector || word >= nor_buffer_.size() ||
+            (nor_target_ % line_bytes) + 2u * (word + 1) > line_bytes ||
+            u64(nor_target_) + 2u * (word + 1) > rom_.size())
+            return fail("invalid NOR buffer count or boundary");
+        nor_count_ = word + 1;
+        nor_used_ = 0;
+        nor_step_ = NorStep::words;
+        return;
+    case NorStep::words:
+        if (offset != nor_target_ + 2 * nor_used_)
+            return fail("non-contiguous NOR buffer");
+        nor_buffer_[nor_used_++] = word;
+        if (nor_used_ == nor_count_)
+            nor_step_ = NorStep::confirm;
+        return;
+    case NorStep::confirm:
+        if (offset != sector || word != 0x29)
+            return fail("expected NOR buffer confirm");
+        for (u32 i = 0; i < nor_count_; ++i) {
+            rom_[nor_target_ + 2 * i] &= u8(nor_buffer_[i] >> 8);
+            rom_[nor_target_ + 2 * i + 1] &= u8(nor_buffer_[i]);
+        }
+        ++nor_programs_;
+        nor_step_ = NorStep::idle;
+        return;
+    case NorStep::idle:
+        break;
+    }
+    return fail("invalid NOR command state");
+}
+
 void Probe::write(u32 address, unsigned width, u32 value) {
     check_access(Access::write, address, width);
     address = translate(address, true);
     const auto p = physical(address);
     auto bytes = mapped_ram(address, width);
     if (bytes.empty()) {
+        if (map_.pclk_hz) {
+            // The 330 Plus math routines use the second register window
+            // (0x8059bb48). Both windows share packed-decimal state.
+            if (address >= 0xa4cb0000 && address < 0xa4cb0020) {
+                const auto off = address & 15;
+                if (width == 4 && (off == 4 || off == 8)) {
+                    boot_registers_[0xa4cb0000 + off] = value;
+                    return;
+                }
+                if (width == 2 && off == 0 && !(value & 0xfff8)) {
+                    const auto result =
+                        detail::packed_bcd(register_value(0xa4cb0004), register_value(0xa4cb0008),
+                                           value, register_value(0xa4cb0000));
+                    boot_registers_[0xa4cb000c] = result.value;
+                    boot_registers_[0xa4cb0000] = result.carry;
+                    return;
+                }
+            }
+            if (address >= UsbController::base && address < UsbController::base + 0x100) {
+                usb_->write(address - UsbController::base, width, value);
+                if (usb_->irq())
+                    throw Fault("unmodeled USB interrupt");
+                return;
+            }
+            if (address >= Scif::base && address < Scif::base + 0x100) {
+                scif_->write(address - Scif::base, width, value, cpu_.cycles);
+                return;
+            }
+            if (map_.sh7724_pfc && width == 1 && address == 0xb4008000) {
+                panel_write(u8(value));
+                return;
+            }
+            if (map_.sh7724_pfc && width == 1 && address >= 0xb7000000 && address <= 0xb7000003) {
+                display_control_[address & 3] = u8(value);
+                return;
+            }
+            if (width == 1 && address == 0xa413fede) {
+                if (!(value & 8) || (value & 4))
+                    stop_access(Access::write, address, width,
+                                "RTC oscillator stop or adjustment not modeled", value);
+                advance_calendar();
+                if (value & 2) {
+                    rtc_second_ = 0;
+                    rtc_origin_ = cpu_.cycles;
+                }
+                constexpr unsigned rates[]{0, 256, 64, 16, 4, 2, 1, 0};
+                const auto select = (value >> 4) & 7;
+                const auto period = select == 7 ? 2ull * *map_.rtc_hz
+                                    : select    ? std::max(1u, *map_.rtc_hz / rates[select])
+                                                : 0;
+                if (period != periodic_period_ || (value & 2)) {
+                    periodic_period_ = period;
+                    periodic_due_.reset();
+                    if (period)
+                        periodic_due_ = cpu_.cycles + period - (cpu_.cycles - rtc_origin_) % period;
+                }
+                rtc_control_ = u8(value & 0xf9);
+                return;
+            }
+            if (address >= 0xa413fec2 && address <= 0xa413fece && !(address & 1) &&
+                width == (address == 0xa413fece ? 2u : 1u)) {
+                const auto i = (address - 0xa413fec2) / 2;
+                if (!(rtc_control_ & 1) && detail::rtc::valid_field(i, value))
+                    calendar_[i] = u16(value);
+                return;
+            }
+            if (width == 1 && address == 0xa413fedc) {
+                if (value & 0x18)
+                    stop_access(Access::write, address, width, "RTC interrupt routing unavailable",
+                                value);
+                advance_calendar();
+                rtc_status_ &= u8(value & 0x81);
+                return;
+            }
+            if (timer_write(address, width, value))
+                return;
+            if (width == 1 && ((address >= 0xa40800c0 && address <= 0xa40800f0 && !(address & 3)) ||
+                               address == 0xa4140064)) {
+                boot_registers_.at(address - (address == 0xa4140064 ? 0x20 : 0x40)) &= ~u8(value);
+                return;
+            }
+        }
         if (map_.sh7305_reset && address >= 0xfec14000 && address < 0xfec16000) {
             // BSC SDMR2/3 address-encoded mode command. The write data is
             // ignored; these windows are not RAM or ordinary readback regs.
@@ -781,6 +1602,61 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 boot_registers_[address] &= value;
                 return;
             }
+            if (address == 0xff2f0004)
+                value &= 0x1f;
+            if (map_.pclk_hz) {
+                if (address >= 0xfe008060 && address <= 0xfe00807c) {
+                    if (address == 0xfe008060) {
+                        if (value & 0xfff8)
+                            stop_access(Access::write, address, width, "unsupported DMA operation",
+                                        value);
+                        value = (value & 1) | (boot_registers_.at(address) & value & 6);
+                    }
+                    if (address == 0xfe008078)
+                        value &= 0xffffff;
+                    if (address == 0xfe00807c)
+                        value = (value & ~2u) | (boot_registers_.at(address) & value & 2u);
+                    boot_registers_[address] = value;
+                    service_dma();
+                    return;
+                }
+                if (address >= 0xa44b000c && address <= 0xa44b001c) {
+                    advance_scanner();
+                    if (address == 0xa44b0014)
+                        value = (value & 0xff00) | (boot_registers_.at(address) & ~value & 255);
+                    if (address == 0xa44b0014)
+                        key_irq_ =
+                            (value & 0x202) == 0x202 && (boot_registers_.at(0xa44b000c) & 0x8000);
+                    if (address == 0xa44b000c || address == 0xa44b0010) {
+                        boot_registers_[address] = u16(value);
+                        key_irq_ = (boot_registers_.at(0xa44b0014) & 0x202) == 0x202 &&
+                                   (boot_registers_.at(0xa44b000c) & 0x8000);
+                        scan_due_.reset();
+                        if ((boot_registers_.at(0xa44b000c) & 0x8000) &&
+                            (boot_registers_.at(0xa44b0010) & 0x800))
+                            scan_due_ = cpu_.cycles + std::max(1u, *map_.rtc_hz / 1000u);
+                        return;
+                    }
+                }
+                if ((address >= 0xa4080080 && address <= 0xa40800b0) || address == 0xa4140044)
+                    value |= boot_registers_.at(address);
+                if (address == 0xa4140024) {
+                    value &= boot_registers_.at(address);
+                    pen_irq_ = value & 0x80;
+                }
+                if (address == 0xa4150030 && delay_.enabled && (value & 0x4000))
+                    stop_access(Access::write, address, width, "cannot gate active delay timer",
+                                value);
+                if (address == 0xa40501d4 && !(value & 0x600))
+                    usb_->power_off();
+                if (address == 0xa4150030)
+                    scif_->configure_clock(*map_.pclk_hz, !(value & 0x80), cpu_.cycles);
+                if (address >= 0xfe3c0000 && address <= 0xfe3c0214)
+                    value &= 0xffffff;
+                if ((address == 0xfe2ffd04 || address == 0xfe3ffd04) && value != 1)
+                    stop_access(Access::write, address, width, "DSP execution is not modeled",
+                                value);
+            }
             // ICI/OCI are invalidate commands rather than persistent bits.
             if (address == 0xff00001c)
                 value &= ~0x808u;
@@ -827,6 +1703,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             boot_registers_[address] = value;
             return;
         }
+        if (map_.nor_x16 && width >= 2 && covers(map_.rom_base, rom_.size(), p, width))
+            return nor_write(address, p - map_.rom_base, width, value);
         stop_access(Access::write, address, width,
                     covers(map_.rom_base, rom_.size(), p, width) ? "ROM is read-only"
                                                                  : "unmapped address",
@@ -859,7 +1737,36 @@ RunResult Probe::run(u64 budget) {
     Sh4Executor<Probe> executor(cpu_, pipeline_, *this);
     u32 pc = cpu_.pc;
     try {
-        while (cpu_.cycles - start < budget && !cpu_.sleeping) {
+        if (map_.paired_pen && pen_down_ != pen_.state().down) {
+            pen_down_ = pen_.state().down;
+            if (pen_down_) {
+                boot_registers_.at(0xa4140024) |= 0x80;
+                pen_irq_ = true;
+            }
+        }
+        while (cpu_.cycles - start < budget) {
+            if (cpu_.sleeping) {
+                if (!map_.follow_sleep)
+                    break;
+                update_interrupts();
+                if (cpu_.sleeping) {
+                    constexpr auto never = ~u64{0};
+                    const auto next = std::min({timer_due_, periodic_due_.value_or(never),
+                                                scan_due_.value_or(never),
+                                                adc_deadline_.value_or(never), scif_->deadline()});
+                    if (next <= cpu_.cycles)
+                        throw Fault("stalled sleep clock");
+                    const auto delay = std::min(next - cpu_.cycles, budget - (cpu_.cycles - start));
+                    cpu_.cycles += delay;
+                    cpu_.idle += delay;
+                    advance_adc();
+                    continue;
+                }
+            }
+            if (map_.pclk_hz &&
+                (periodic_due_ || scan_due_ || pen_irq_ || key_irq_ || adc_irq_ || timer_irq_ ||
+                 cpu_.cycles >= timer_due_ || scif_->irq() || scif_->deadline() <= cpu_.cycles))
+                update_interrupts();
             pc = cpu_.pc;
             executor.execute_next();
             advance_wdt();

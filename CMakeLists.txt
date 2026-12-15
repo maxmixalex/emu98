@@ -165,6 +165,15 @@ if(BUILD_TESTING)
     add_test(NAME classpad-bw-firmware COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tools/test_classpad_bw_firmware.py")
     set_tests_properties(classpad-bw-firmware PROPERTIES TIMEOUT 15)
+    set(EMU98_TEST_CP330_PLUS_REGION "" CACHE FILEPATH "Local ClassPad 330 Plus RCDATA 3070 for original firmware regressions")
+    if(EMU98_TEST_CP330_PLUS_REGION)
+      foreach(stage IN ITEMS splash storage calibrate menu main calculate)
+        add_test(NAME classpad-bw-native-${stage} COMMAND "${Python3_EXECUTABLE}"
+          "${PROJECT_SOURCE_DIR}/tests/classpad_bw_boot.py" "$<TARGET_FILE:emu98-cp-bw-probe>"
+          "${EMU98_TEST_CP330_PLUS_REGION}" "--${stage}")
+        set_tests_properties(classpad-bw-native-${stage} PROPERTIES TIMEOUT 370 RUN_SERIAL TRUE)
+      endforeach()
+    endif()
   endif()
   if(TARGET emu98-qt)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)

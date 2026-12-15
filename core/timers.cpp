@@ -4,56 +4,6 @@
 #include <limits>
 #include <numeric>
 namespace emu98 {
-u64 Machine::TimerClock::tick_at(u64 now) const {
-    if (!cycles)
-        throw Fault("Timer clock has no cycle period");
-    return (now / cycles) * ticks + (now % cycles) * ticks / cycles;
-}
-u64 Machine::TimerClock::cycle_at(u64 tick) const {
-    if (!ticks)
-        throw Fault("Timer clock has no tick rate");
-    return (tick / ticks) * cycles + ((tick % ticks) * cycles + ticks - 1) / ticks;
-}
-u32 Machine::Timer::value(u64 now, TimerClock clock) const {
-    if (!active || now < origin)
-        return counter;
-    const u64 ticks = clock.tick_at(now) - clock.tick_at(origin);
-    if (ticks <= counter)
-        return counter - u32(ticks);
-    return reload - u32((ticks - counter - 1) % (u64(reload) + 1));
-}
-void Machine::Timer::rebase(u32 count, u64 now, TimerClock clock) {
-    counter = count;
-    origin = now;
-    deadline = clock.cycle_at(clock.tick_at(now) + u64(count) + 1);
-}
-void Machine::Timer::start(bool enabled, u64 now, TimerClock clock) {
-    if (enabled == active)
-        return;
-    if (enabled)
-        rebase(counter, now, clock);
-    else
-        counter = value(now, clock);
-    active = enabled;
-}
-bool Machine::Timer::advance(u64 now, TimerClock clock, u32 flag) {
-    if (!active || now < deadline)
-        return false;
-    if (clock.ticks > clock.cycles) {
-        rebase(value(now, clock), now, clock);
-        control |= flag;
-        return true;
-    }
-    const auto first = clock.tick_at(deadline);
-    const auto period = u64(reload) + 1;
-    const auto last = first + (clock.tick_at(now) - first) / period * period;
-    // Anchor to the last underflow, not a rounded period in model cycles.
-    counter = reload;
-    origin = clock.cycle_at(last);
-    deadline = clock.cycle_at(last + period);
-    control |= flag;
-    return true;
-}
 u64 Machine::nominal_peripheral_hz() const {
     // SH7305 FRQCR.STC and P1FC. Nominal FLL input remains the existing
     // 14.7456 MHz approximation; PLL/FLL transition times are not modeled.

@@ -1,6 +1,9 @@
 #pragma once
 #include "emu98/cpu.hpp"
+#include "emu98/detail/sh_timer.hpp"
 #include "emu98/mmu.hpp"
+#include "emu98/scif.hpp"
+#include "emu98/usb.hpp"
 
 #include <array>
 #include <optional>
@@ -85,6 +88,13 @@ struct Map {
     std::optional<u8> pull_seed = {};
     // Model cycles/second for an explicitly running 32.768kHz RTC divider.
     std::optional<u32> rtc_hz = {};
+    // Opt into the SH7305 reset-path peripheral assumptions (P-clock in Hz).
+    std::optional<u32> pclk_hz = {};
+    bool follow_sleep = false; // run the SH7305 event clock through SLEEP
+    bool paired_pen = false;   // complementary custom ADC scan, normal ADC unchanged
+    bool s29gl256p = false;    // explicit reference geometry, not an observed board ID
+    bool nor_x16 = false;      // diagnostic AMD-style read-array mode
+    std::optional<u32> nor_buffer_start = {}; // first writable byte of the volatile tail
 };
 enum class Access { fetch, read, write };
 struct BusStop {
@@ -103,8 +113,8 @@ struct RunResult {
     std::string detail;
 };
 
-// Strict bring-up port sharing Emu98's SuperH executor. No fabricated MMIO,
-// flash commands, IRQs, or OS-specific bypasses. A fault is terminal.
+// Strict bring-up port sharing Emu98's SuperH executor. Explicit MMIO and
+// board hypotheses. No OS-specific bypasses. A fault is terminal.
 class Probe {
   public:
     Probe(Model model, std::span<const u8> rom, Map map);
@@ -121,6 +131,15 @@ class Probe {
         return pen_;
     }
     RunResult run(u64 budget);
+    u64 nor_erases() const noexcept {
+        return nor_erases_;
+    }
+    u64 nor_programs() const noexcept {
+        return nor_programs_;
+    }
+    u64 nor_idle_writes() const noexcept {
+        return nor_idle_writes_;
+    }
     // External address bits latched by the write-only BSC SDMR2/3 command.
     std::optional<u16> sdram_mode_address_bits(unsigned area) const;
     void initialize_ram(u32 address, std::span<const u8> data);
@@ -136,6 +155,13 @@ class Probe {
     // No fixed ClassPad channel assignment or open-circuit voltage assumed.
     void adc_input(unsigned channel, u16 sample);
     void connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 released);
+    // Raw SH7305 scanner coordinates. No ClassPad key-name mapping assumed.
+    void key_matrix(unsigned row, unsigned column, bool down);
+    // Raw panel window written by the SH7305 guest, independent of CPU RAM.
+    Frame panel_frame() const;
+    u64 panel_writes() const noexcept {
+        return panel_writes_;
+    }
     Frame capture(u32 address, unsigned stride = lcd_stride, bool lsb_first = false,
                   bool invert = false) const;
 
@@ -159,8 +185,71 @@ class Probe {
     std::array<u8, 0x4000> rs_ram_{};
     std::map<u32, u32> boot_registers_;
     Sh4Mmu mmu_{};
+    // Per-instance DSP memory allocated only in the peripheral experiment.
+    std::vector<u8> dsp_ram_;
+    struct {
+        u64 origin = 0;
+        u32 count = 0, compare = 0xffffffff;
+        bool enabled = false, matched = false, configured = false;
+    } delay_;
+    std::optional<Scif> scif_;
+    std::optional<UsbController> usb_;
+    std::array<detail::Timer, 6> etmu_{};
+    std::array<detail::Timer, 3> tmu_{};
+    u8 tstr_ = 0;
+    u64 timer_due_ = ~u64{0};
+    bool timer_irq_ = false;
+    detail::TimerClock timer_clock(const detail::Timer& t, bool extended) const;
+    void sync_timers();
+    std::array<u16, 6> keys_{}, scanned_keys_{};
+    std::optional<u64> scan_due_;
+    std::array<u16, 7> calendar_{0, 0, 0, 5, 1, 1, 0x2010};
+    u64 rtc_second_ = 0, rtc_origin_ = 0;
+    u8 rtc_status_ = 0;
+    void advance_calendar();
+    u8 rtc_control_ = 9; // running oscillator and calendar
+    std::optional<u64> periodic_due_;
+    u64 periodic_period_ = 0;
+    void update_interrupts();
+    bool key_irq_ = false, pen_irq_ = false, pen_down_ = false;
+    void advance_scanner();
+    void service_dma();
+    void advance_timers();
+    std::optional<u32> timer_read(u32 address, unsigned width);
+    bool timer_write(u32 address, unsigned width, u32 value);
     u8 rwdt_counter_ = 0, rwdt_control_ = 0;
     std::array<u8, 20> gpio_latches_{}, gpio_masks_{}, gpio_levels_{};
+    std::array<u8, 30 * 320 * 2 + 10> display_ram_{};
+    std::array<std::optional<u8>, 4> display_control_{};
+    unsigned panel_cursor_ = 0;
+    std::optional<u8> panel_low_;
+    bool panel_dummy_ = false, panel_addressed_ = false;
+    u64 panel_writes_ = 0;
+    bool panel_data() const;
+    u8 panel_read();
+    void panel_write(u8 value);
+    u64 nor_idle_writes_ = 0, nor_programs_ = 0, nor_erases_ = 0;
+    enum class NorStep {
+        idle,
+        unlock,
+        command,
+        count,
+        words,
+        confirm,
+        autoselect,
+        cfi,
+        program,
+        bypass,
+        bypass_program,
+        bypass_exit,
+        erase_aa,
+        erase_55,
+        erase_sector
+    };
+    NorStep nor_step_ = NorStep::idle;
+    std::array<u16, 32> nor_buffer_{};
+    u32 nor_target_ = 0, nor_count_ = 0, nor_used_ = 0;
+    void nor_write(u32 address, u32 offset, unsigned width, u32 value);
     u64 clock_busy_until_ = 0;
     std::array<std::optional<u16>, 2> sdram_mode_bits_{};
     u8 sh7291_wdt_counter_ = 0, sh7291_wdt_control_ = 0;
@@ -176,6 +265,8 @@ class Probe {
     u16 adc_control_ = 0x40, adc_custom_ = 0x20aa, adc_mode_ = 0, adc_ports_ = 0;
     unsigned adc_channel_ = 0, adc_last_ = 0;
     std::optional<u64> adc_deadline_;
+    bool adc_custom_active_ = false;
+    bool adc_irq_ = false;
     void advance_adc();
     void start_adc();
     std::optional<u32> adc_read(u32 address, unsigned width);

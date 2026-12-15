@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/cpu.hpp"
+#include "emu98/detail/sh_timer.hpp"
 #include "emu98/debug_tools.hpp"
 #include "emu98/mmu.hpp"
 #include "emu98/nor.hpp"
@@ -343,23 +344,8 @@ class Machine final {
     u32 rtc_read(u32 offset) const;
     void rtc_write(u32 offset, u32 value);
     void rtc_latch_periodic();
-    struct TimerClock {
-        // Rational model-cycle period. The RTC oscillator must not accumulate
-        // the error from rounding a 32768-Hz tick to an integer cycle count.
-        u64 cycles, ticks;
-        u64 tick_at(u64 now) const;
-        u64 cycle_at(u64 tick) const;
-        bool operator==(const TimerClock&) const = default;
-    };
-    struct Timer {
-        u32 reload = 0, counter = 0, control = 0;
-        u64 origin = 0, deadline = 0;
-        bool active = false, configured = false;
-        u32 value(u64 now, TimerClock clock) const;
-        void start(bool enabled, u64 now, TimerClock clock);
-        void rebase(u32 count, u64 now, TimerClock clock);
-        bool advance(u64 now, TimerClock clock, u32 flag);
-    };
+    using Timer = detail::Timer;
+    using TimerClock = detail::TimerClock;
     std::array<Timer, 6> etmu_{};
     std::array<Timer, 3> tmu_{};
     TimerClock timer_clock(const Timer&, bool extended) const;

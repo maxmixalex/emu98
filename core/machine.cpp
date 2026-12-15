@@ -1,6 +1,8 @@
 // Native mono machine and bus, using the archived 0.34 implementation as a
 // behavioral reference. MIT notices for that lineage are in licenses/.
 #include "emu98/machine.hpp"
+#include "emu98/detail/sh4_irq.hpp"
+#include "emu98/detail/sh_bcd.hpp"
 #include "emu98/keymap.hpp"
 #include <algorithm>
 #include <cctype>
@@ -21,16 +23,6 @@ std::string hex(u32 a) {
     s << std::hex << std::setw(8) << std::setfill('0') << a;
     return s.str();
 }
-struct IrqMap {
-    u32 event;
-    unsigned pri, shift, maskidx, bit;
-};
-constexpr IrqMap irqmap[] = {
-    {0x400, 0, 12, 4, 0x10}, {0x420, 0, 8, 4, 0x20}, {0x440, 0, 4, 4, 0x40}, {0x9e0, 9, 12, 6, 8},
-    {0xc20, 6, 8, 5, 2},     {0xc40, 6, 4, 5, 4},    {0x900, 4, 4, 2, 1},    {0xd00, 8, 12, 6, 16},
-    {0xfa0, 11, 12, 8, 2},   {0x800, 4, 12, 1, 1},   {0x820, 4, 12, 1, 2},   {0x840, 4, 12, 1, 4},
-    {0x860, 4, 12, 1, 8},    {0xb80, 5, 8, 5, 16},   {0xba0, 5, 8, 5, 32},   {0xaa0, 10, 12, 10, 2},
-    {0xa20, 5, 4, 9, 2},     {0xbe0, 5, 12, 5, 128}, {0x560, 1, 12, 4, 8},   {0xc00, 6, 12, 5, 1}};
 constexpr u32 sh4a_dmaor = 0xfe008060;
 constexpr std::array<u32, 6> sh4a_dma_channels{0xfe008020, 0xfe008030, 0xfe008040,
                                                0xfe008050, 0xfe008070, 0xfe008080};
@@ -397,7 +389,7 @@ int Machine::irq_priority(u32 event, bool& masked) const {
             return int(reg(0xa4080000) & 15u);
         return 0;
     }
-    for (auto x : irqmap)
+    for (auto x : detail::irqmap)
         if (x.event == event) {
             masked = (imr_[x.maskidx] & x.bit) != 0;
             return (ipr_[x.pri] >> x.shift) & 15;
@@ -680,7 +672,7 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if ((o & 15) == 12)
             return reg(0xa4cb000c);
         if ((o & 15) == 0)
-            return reg(0xa4cb0000) ? 0x10040000 : 0x10000;
+            return detail::bcd_status(reg(0xa4cb0000));
     }
     if (std::find(std::begin(regblock), std::end(regblock), b) != std::end(regblock)) {
         ++shadow_mmio_[a][0];
@@ -948,22 +940,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             return;
         }
         if (off == 0) {
-            u32 x = reg(0xa4cb0004), y = reg(0xa4cb0008), res = 0;
-            int f = v & 4 ? 1 : v & 2 ? int(reg(0xa4cb0000)) : 0;
-            for (unsigned i = 0; i < 8; ++i) {
-                int s =
-                    int((x >> (4 * i)) & 15) + (v & 1 ? 1 : -1) * (int((y >> (4 * i)) & 15) + f);
-                if (v & 1) {
-                    f = s >= 10;
-                    if (f)
-                        s -= 10;
-                } else {
-                    f = s < 0;
-                    if (f)
-                        s += 10;
-                }
-                res |= u32(s) << (4 * i);
-            }
+            const auto [res, f] =
+                detail::packed_bcd(reg(0xa4cb0004), reg(0xa4cb0008), v, reg(0xa4cb0000));
             regs_[0xa4cb000c] = res;
             regs_[0xa4cb0000] = u32(f);
             return;

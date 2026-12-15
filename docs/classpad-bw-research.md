@@ -2,6 +2,11 @@
 
 This branch starts hardware research for ClassPad 300, 300 Plus, 330, and
 330 Plus. None is admitted as a normal Emu98 calculator session yet.
+The 330 Plus now reaches the four-cross calibration page in the headless probe.
+See [the current reproduction steps](#330-plus-native-display-and-storage-initialization)
+for the optional board assumptions. Earlier milestones below record the
+stops observed during bring-up and may have been superseded.
+
 The older ClassPad updater uses PVOS containers; the 330 Plus updater has
 CASIOABS/CASIOWIN markers. Neither establishes fx-series memory maps,
 keypads, LCD controller behavior, or peripheral defaults.
@@ -37,9 +42,9 @@ its format and covered address ranges. No proprietary ROM bytes are added.
 
 The research executable emu98-cp-bw-probe shares Emu98's SuperH instruction
 executor. Its external ROM/RAM mappings, entry point and optional SP are
-explicit arguments, not assumptions from an unrelated model. The ROM is
-read-only; P1/P2 aliases resolve to physical memory. Unknown bus accesses,
-exceptions requiring unmodeled hardware, or ROM writes stop the probe.
+explicit arguments, not assumptions from an unrelated model. The input image stays
+read-only. By default, P1/P2 aliases resolve to physical memory. Unknown bus accesses,
+exceptions requiring unmodeled hardware, or unmodeled ROM writes stop the probe.
 It does not continue after a partially executed fault.
 
     cmake -S . -B build-cp -DEMU98_QT=OFF -DEMU98_WARNINGS_AS_ERRORS=ON
@@ -57,8 +62,8 @@ The digitizer provides independent normalized full-panel contact coordinates,
 press/drag/release/cancel, generation, and generic ADC sample resolution and
 polarity. This preserves the lower touch-icon strip rather than turning it
 into keyboard shortcuts or squeezing it into the LCD. The frontend supplies
-the measured panel rectangle. Real ADC channels and pen IRQs are not invented;
-the actual firmware cannot yet receive these inputs.
+the measured panel rectangle. The diagnostic ADC and pen-detect GPIO can receive these inputs.
+Physical channel assignments, pen IRQ wiring and OS calibration remain open.
 
 ## Bring-up gates
 
@@ -438,3 +443,199 @@ on that real boot dependency.
 
 Targeted GCC 15.2 -Werror core and CLI builds and C++ regressions passed
 for the applied patch. Full project/Qt testing is not established.
+
+## 330 Plus native display and storage initialization
+
+Use the verified **3.10.7000 RCDATA 3070** region described above.
+The updater region ends at physical 0x00d60000. With the options below
+but no erased extension, execution stops at the first absent read,
+0xa1000000 after 8,060,397 model cycles. This is the expected result for
+the partial image. No OS entry point, return value or instruction is patched.
+
+To test a blank tail and save the guest's boot splash, use a fresh output
+filename. The script checks the size and SHA-256 of the input, runs twice
+with opposite port R input levels and compares the complete binary P4 frames.
+
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --save splash.pbm
+
+The same test is available in CTest by configuring
+`-DEMU98_TEST_CP330_PLUS_REGION=/absolute/path/to/IMAGE`. It is opt-in.
+A direct probe invocation for the second run is
+
+    ./build-cp/emu98-cp-bw-probe run classpad-330-plus IMAGE 0 0xa0000000 0x08000000 0x1000000 22571523 \
+      --sh7305-reset --pll-seed 0x5000 --frq-seed 0 --sh7724-pfc --pull-seed 0 \
+      --rtc-hz 30000000 --sh7305-boot 14745600 --nor-x16 --erased-to 0x2000000 \
+      --gpio R:255:255 --panel-pbm panel.pbm
+
+At this checkpoint the guest has written 24,962 display data bytes.
+The panel shows the four icons and ClassPad logo. The PBM hash is
+`dfdf1a799065ad9f20e9cdb0d11a0232e95fbd9fb9515e06af275c624deb2d3d`.
+The panel is reconstructed from bus traffic. PR4 selects address vs data
+on the 8-bit port at 0xb4008000. The guest issues low then high address
+bytes, performs a dummy read before pixel reads and increments the cursor
+on data. The 160x240 MSB-first window begins at byte 10 with a 30-byte
+pitch. See guest routines near 0x800366fc, 0x80036c2e and 0x80036c94.
+This is independent of the earlier RAM capture option. Scrolling, contrast,
+panel power and the complete extent of controller memory are unverified.
+
+The clock rates, RAM extent, PFC reset and pin levels are hypotheses.
+`--sh7305-boot` takes a trial peripheral clock and requires `--rtc-hz`
+(model cycles per second). It enables these specific experiments:
+
+- SH4A priority/mask routing, saved interrupt context, periodic RTC,
+  BCD calendar, CMT wait counter, three TMUs and six extended timers.
+  RTC alarms and full standby power transitions remain open.
+- DSP memory ranges and configuration latches, synchronous fixed-source
+  32-byte-unit DMA on channel 4, SCIF and a disconnected USB controller.
+  This does not establish audio playback or USB transfer support.
+- Masked one-shot keyboard scans with raw matrix coordinates and ADC
+  single/scan conversions including the observed custom four-channel scan.
+  Use `--adc-level`, `--adc-pen`, `--pen-pin` and `--pen` only with explicit
+  test wiring. A guest interrupt test checks vector entry independently
+  of the firmware. The specific pen trial below requires separate opt-in.
+
+### Volatile storage trials
+
+The input file never receives writes. `--nor-x16` permits non-command
+stores in read-array mode and stops on unlock or CFI queries.
+`--erased-to 0x2000000` appends 0xff in a private in-memory array.
+This is an experiment with missing flash contents, not a recovered dump.
+With port U also driven high (`--gpio U:255:255`) and a longer run:
+
+- Without programming enabled, the first unlock stops at 25,119,061 cycles.
+- Adding `--nor-buffer` allows contiguous 16-word-line buffered writes in
+  the extension only. The guest issues AA/55/25, count, data, then 29.
+  It writes a CASIOMEMDATA header at 0x00d80000. After 27 commits,
+  autoselect stops the run at 25,640,503 cycles.
+- Using `--s29gl256p` instead enables a **reference** 32 MiB x16 device
+  with a 64-byte write buffer and 128 KiB sectors. It implies the preceding
+  command options but still requires explicit erased extension. The guest
+  reads ID words 0, 1, 14 and 15 and CFI words 0x28 and 0x2a. The values
+  come from the reference part's datasheet. The actual board chip remains
+  unidentified. Only the volatile tail can be programmed or sector-erased.
+  Operations complete synchronously. Busy timing, wear and persistence
+  across invocations are outside this trial.
+
+At 100,000,000 cycles, the reference device trial shows the guest's
+“DRV0 INITIALIZE / Now Formatting...” screen with 55,684 panel writes
+and five interrupt entries. Two input sets gave identical frames, one
+with R and U high, the other with both low and ADC levels 0, 0, 453, 0.
+The P4 SHA-256 is
+`ef247c8a3e2d82686b6764f1475c531fc4f16e23d7ada7e6823454dc7c735ef9`.
+
+The PVOS 3.06.4000 RAM-entry experiments on 300, 300 Plus and 330
+still stop at 4,714 cycles on the absent Boot ROM fetch at 0xa0009f00.
+Do not substitute 330 Plus code for that boot service.
+
+References for the register and flash trials:
+
+- [SH7724 hardware manual](https://www.renesas.com/en/document/mat/sh7724-users-manual-hardware), section 5, EXPMASK.
+- [gint SPU register inventory](https://classpaddev.github.io/wiki/gint/reference/kernel/mpu/spu/).
+- [SH7305 register notes](https://www.casiopeia.net/forum/viewtopic.php?p=14258).
+- [S29GL-P family datasheet](https://www.infineon.com/assets/row/public/documents/10/49/infineon-s29gl01gp-s29gl512p-s29gl256p-s29gl128p-1-gbit512256128-mbit-3-v-page-flash-with-90-nm-mirrorbit-process-technology-datasheet-en.pdf), autoselect and CFI device geometry tables.
+
+### Original OS calibration page
+
+For the reference part, the probe allows up to one billion model cycles.
+The following command stops at the first guest SLEEP after initializing
+the volatile storage area:
+
+    ./build-cp/emu98-cp-bw-probe run classpad-330-plus IMAGE 0 0xa0000000 0x08000000 0x1000000 570000000 \
+      --sh7305-reset --pll-seed 0x5000 --frq-seed 0 --sh7724-pfc --pull-seed 0 \
+      --rtc-hz 30000000 --sh7305-boot 14745600 --s29gl256p --erased-to 0x2000000 \
+      --gpio R:255:255 --gpio U:255:255 --gpio Q:255:255 \
+      --adc-level 2:453 --adc-level 0:0 --adc-level 1:0 --adc-level 3:0 --panel-pbm crosses.pbm
+
+At 516,494,337 cycles the guest has completed 80 sector erases and
+8,804 program operations, entered 27 interrupts, and written 153,610
+panel data bytes. The four-cross PBM SHA-256 is
+`dea1d033c8f441502ba34d1b32c16771288c9e749927ce9de17b2d436d65cb4f`.
+These counts include single-word, unlock-bypass and buffered programming
+and describe one fresh in-memory session. No pre-formatted disk is supplied.
+
+The optional `--follow-sleep` advances the sleeping CPU to the next
+scheduled peripheral deadline or the end of the requested interval. An
+enabled interrupt can resume SLEEP while BL is set. Vectoring waits for
+the guest to restore SR. `--cp330-pen` enables the trial PL0 active-low
+contact and IRQ0 press latch. The handler at 0x800583ac masks IRQ0 and
+calls 0x8007015c, which samples PL0 five times. The custom ADC path at
+0x8002a466 reads channels 2/3 then 0/1. Code at 0x8002a2fe checks that
+each pair sums to 1023 within 64 counts. Code at 0x8002a256 computes X
+from channels 0/1 and Y from 2/3. Model each pair as complementary 10-bit
+readings. Normal channel 2 remains a separate supply input even while
+the pen is down. Actual electrical bounds and noise are unmeasured.
+
+Repeat `--contact CYCLE:X:Y:DOWN` in increasing absolute cycle order.
+X and Y are normalized 0..65535, DOWN is 1 for press or drag and 0
+for release. Set `--follow-sleep` to deliver events beyond the first SLEEP.
+
+### First-run setup and application launch
+
+The optional firmware suite replays actual stylus events through the
+input devices. Use the probe built above and a locally extracted region:
+
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --storage
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --calibrate --save contrast.pbm
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --menu --save menu.pbm
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --main --save main.pbm
+
+Each invocation starts from a new blank tail. The test fixture maps the
+four cross centers through a trial 160x270 digitizer with a 10% margin
+on each ADC rail. This is an input stimulus, not a measured panel size.
+It releases the stylus between crosses, accepts the displayed contrast,
+English, QWERTY and alkaline settings, confirms the battery prompt and
+opens Main. None of those choices, screen coordinates or cycle numbers
+live in the CPU or device models. The operating system performs the
+calibration, setup and drawing. The hash checks cover the entire screen.
+
+| Checkpoint | Model cycles | Interrupt entries | Panel data writes |
+|---|---:|---:|---:|
+| Contrast after calibration | 667,100,000 | 154 | 204,250 |
+| Application menu | 875,100,000 | 271 | 351,202 |
+| Main editor | 913,700,000 | 296 | 419,194 |
+
+All three end in ordinary interruptible sleep with zero CPU exceptions
+and zero illegal instructions. The step totals include idle time.
+The elapsed time is not a benchmark for a physical ClassPad.
+
+The decimal routines at 0x8059bb48 and 0x8059c800 use the second
+0xa4cb0010 register window. The probe shares the packed BCD adder,
+subtractor and carry/borrow chain with the existing SH4A machine.
+This does not qualify numeric accuracy across all applications.
+
+### Application checks and soft keyboard
+
+`--app NAME` selects an individual cold-start regression. The available
+names are listed by `python3 tests/classpad_bw_boot.py --help`. For example:
+
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --app geometry --save geometry.pbm
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --app system --save system.pbm
+    python3 tests/classpad_bw_boot.py ./build-cp/emu98-cp-bw-probe IMAGE --calculate --save result.pbm
+
+The six optional CTest stages are splash, storage, calibrate, menu,
+main and calculate. Individual app checks are separate so a default
+firmware test run does not repeat the blank-disk initialization 17 more
+times. The input is never distributed with the test suite.
+
+The 17 application start screens were captured from copies of one
+in-memory menu state. All reached interruptible sleep with no CPU
+exceptions. The lower group uses a scroll before opening the app.
+eActivity first shows a loading dialog and needs a longer interval.
+Checks repeated from cold start include Main, Graph & Table, eActivity
+and System. Opening an application does not exercise all of its features.
+
+| Menu group | Observed initial screens |
+|---|---|
+| First page | Main, eActivity, Statistics, Spreadsheet, Graph & Table, 3D Graph, Geometry, Conics, DiffEqGraph, NumSolve |
+| After scrolling | Sequence, Financial, Program, Presentation, E-Con EA200, Communication, System |
+
+Additional touch checks placed points A and B in Geometry and selected
+B10 in Spreadsheet. In Main, a tap below the LCD opens the system menu.
+Selecting Keyboard brings up the OS soft keyboard. The calculation
+regression taps 2, +, 3 and EXE and checks the full frame showing 5 at
+999,300,000 cycles. A further session entered 2 squared and displayed 4.
+
+Remaining gates include an actual flash/board capture, persistent user
+storage and restart, physical key mapping, standby power, USB and sensor
+I/O, broad numeric and document testing, and normal runtime and Qt
+integration. The trial applies only to the specified 330 Plus image.

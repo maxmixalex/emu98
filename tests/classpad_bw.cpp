@@ -1,5 +1,6 @@
 #include "emu98/classpad_bw.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <set>
 
@@ -426,9 +427,375 @@ void diagnostic_clock_test() {
     require(probe.read(0xa4150000, 4) == 0x0f011112 && probe.read(0xa4150060, 4) == 1,
             "FRQCR kick self-clear");
 }
+Map plus_map() {
+    Map m{0, 0xa0000000, 0x08000000, 8192, {}, true, {}};
+    m.rtc_hz = 32768;
+    m.pclk_hz = 32768;
+    return m;
+}
+// BRA to self with NOP slot, one model cycle per iteration.
+constexpr std::array<u8, 4> loop{0xaf, 0xfe, 0x00, 0x09};
+void plus_buffer_test() {
+    auto map = plus_map();
+    std::vector<u8> source(0x40000, 0xff);
+    map.nor_buffer_start = 0x20000;
+    rejects([&] { Probe bad(Model::cp330_plus, source, map); }, "buffer without x16");
+    map.nor_x16 = true;
+    Probe p(Model::cp330_plus, source, map);
+    const auto load = [&](u32 address) {
+        p.write(0xa0000aaa, 2, 0xaa);
+        p.write(0xa0000554, 2, 0x55);
+        p.write(address, 2, 0x25);
+    };
+    rejects([&] { load(0x1fffe); }, "source must remain read-only");
+    load(0x2001e);
+    rejects([&] { p.write(0x20000, 2, 1); }, "program crosses line");
+    load(0x20020);
+    p.write(0x20000, 2, 1);
+    p.write(0x20020, 2, 0xffffabcd);
+    rejects([&] { p.write(0x20024, 2, 0x1234); }, "non-sequential program");
+    load(0x20020);
+    p.write(0x20000, 2, 0);
+    p.write(0x20020, 2, 0);
+    rejects([&] { p.write(0x20000, 2, 0x28); }, "wrong confirmation");
+    load(0xa0020020);
+    p.write(0x20000, 2, 1);
+    p.write(0x20020, 2, 0xffffabcd);
+    p.write(0x20022, 2, 0x1234);
+    require(p.read(0x20020, 4) == 0xffffffff && !p.nor_programs(), "unconfirmed program leaked");
+    p.write(0x20000, 2, 0x29);
+    require(p.read(0x80020020, 4) == 0xabcd1234 && p.nor_programs() == 1, "confirmed program");
+    load(0x20020);
+    p.write(0x20000, 2, 0);
+    p.write(0x20020, 2, 0xff00);
+    p.write(0x20000, 2, 0x29);
+    require(p.read(0x20020, 4) == 0xab001234 && source[0x20020] == 0xff,
+            "NOR one-way programming in private copy");
+}
+void plus_flash_id_test() {
+    auto map = plus_map();
+    map.s29gl256p = map.nor_x16 = true;
+    map.nor_buffer_start = 0x1000000;
+    rejects([&] { Probe wrong(Model::cp330_plus, loop, map); }, "trial geometry size");
+    std::vector<u8> source(0x2000000, 0xff);
+    Probe p(Model::cp330_plus, source, map);
+    p.write(0xaaa, 2, 0xaa);
+    p.write(0x554, 2, 0x55);
+    p.write(0xaaa, 2, 0x90);
+    require(p.read(0xa0000000, 2) == 1 && p.read(2, 2) == 0x227e && p.read(28, 2) == 0x2222 &&
+                p.read(30, 2) == 0x2201,
+            "S29GL256P reference IDs");
+    rejects([&] { p.read(4, 2); }, "unknown protection state");
+    rejects([&] { p.fetch(0); }, "execute autoselect");
+    p.write(0, 2, 0xf0);
+    p.write(0xaa, 2, 0x98);
+    require(p.read(0x4e, 2) == 25 && p.read(0x50, 2) == 2 && p.read(0x54, 2) == 6 &&
+                p.read(0x5a, 2) == 255,
+            "CFI geometry");
+    p.write(0, 2, 0xf0);
+    require(p.read(0x50, 2) == 0xffff, "array after query reset");
+    const auto command = [&](u16 cmd) {
+        p.write(0xaaa, 2, 0xaa);
+        p.write(0x554, 2, 0x55);
+        p.write(0xaaa, 2, cmd);
+    };
+    command(0xf0);
+    command(0xa0);
+    rejects([&] { p.write(0xfffffe, 2, 0); }, "single word in source");
+    command(0xa0);
+    p.write(0x1000000, 2, 0xf0);
+    command(0x20);
+    p.write(0, 2, 0xa0);
+    p.write(0x1000002, 2, 0xabcd);
+    p.write(0, 2, 0xa0);
+    p.write(0x1020000, 2, 0x4321);
+    p.write(0x1020002, 2, 0x90);
+    p.write(0, 2, 0);
+    require(p.read(0x1000000, 4) == 0x00f0abcd && p.nor_programs() == 3,
+            "word and bypass programming");
+    const auto erase = [&](u32 addr) {
+        command(0x80);
+        p.write(0xaaa, 2, 0xaa);
+        p.write(0x554, 2, 0x55);
+        p.write(addr, 2, 0x30);
+    };
+    rejects([&] { erase(0xfffffe); }, "erase in source");
+    erase(0x1000000);
+    require(p.read(0x1000000, 4) == 0xffffffff && p.read(0x1020000, 2) == 0x4321 &&
+                p.nor_erases() == 1,
+            "sector isolation");
+}
+void plus_bus_test() {
+    auto map = plus_map();
+    auto off = map;
+    off.pclk_hz.reset();
+    Probe strict(Model::cp330_plus, loop, off);
+    rejects([&] { strict.read(0xfe200000, 4); }, "SPU used without explicit boot mode");
+    rejects([&] { strict.read(0xa4080000, 2); }, "INTC used without explicit boot mode");
+    require(strict.read(0xff2f0004, 4) == 31, "EXPMASK reset");
+    strict.write(0xff2f0004, 4, 0xffffffe2);
+    require(strict.read(0xff2f0004, 4) == 2, "EXPMASK reserved bits");
+    rejects([&] { strict.write(0xff2f0004, 2, 0); }, "EXPMASK width");
+    auto invalid = map;
+    invalid.rtc_hz.reset();
+    rejects([&] { Probe bad(Model::cp330_plus, loop, invalid); }, "missing RTC");
+    map.nor_x16 = true;
+    std::vector<u8> flash(4096, 0xff);
+    Probe p(Model::cp330_plus, flash, map);
+    rejects([&] { p.read(0xa4cb001c, 4); }, "BCD before first operation");
+    p.write(0xa4cb0014, 4, 0x99999999);
+    p.write(0xa4cb0018, 4, 1);
+    p.write(0xa4cb0010, 2, 1);
+    require(!p.read(0xa4cb001c, 4) && p.read(0xa4cb0000, 4) == 0x10040000, "BCD carry");
+    p.write(0xa4cb0014, 4, 0x12);
+    p.write(0xa4cb0010, 2, 3);
+    require(p.read(0xa4cb001c, 4) == 0x14, "BCD chained addition");
+    p.write(0xa4cb0014, 4, 0);
+    p.write(0xa4cb0010, 2, 0);
+    require(p.read(0xa4cb001c, 4) == 0x99999999, "BCD borrow");
+    p.write(0xa4cb0014, 4, 0x100);
+    p.write(0xa4cb0010, 2, 2);
+    require(p.read(0xa4cb001c, 4) == 0x98, "BCD chained subtraction");
+    rejects([&] { p.write(0xa4cb0010, 2, 8); }, "invalid BCD operation");
+    p.write(0x80000004, 4, 0x12345678);
+    require(p.read(0xa0000004, 4) == 0xffffffff && p.nor_idle_writes() == 1,
+            "immutable read array");
+    rejects([&] { p.write(0xaaa, 2, 0xaa); }, "flash unlock");
+    rejects([&] { p.write(0xaa8, 4, 0xaa); }, "longword unlock");
+    rejects([&] { p.write(0xaa, 2, 0x98); }, "CFI query");
+    rejects([&] { p.write(4096, 4, 0); }, "store outside mapped NOR");
+    for (u32 base : {0xfe200000u, 0xfe300000u}) {
+        for (auto offset : {0u, 0x27ffcu, 0x40000u, 0x69ffcu, 0x80000u, 0x8bffcu}) {
+            p.write(base + offset, 4, base + offset);
+            require(p.read(base + offset, 4) == base + offset, "DSP memory boundary");
+        }
+        for (auto offset : {0x28000u, 0x6a000u, 0x8c000u})
+            rejects([&] { p.read(base + offset, 1); }, "DSP gap");
+    }
+    require(p.read(0xfe200000, 4) == 0xfe200000, "DSP bank alias");
+    for (u32 i = 0; i < 32; ++i)
+        p.write(0xe5007000 + i, 1, i + 1);
+    p.write(0xfe008070, 4, 0xe5007000);
+    p.write(0xfe008074, 4, 0x08000020);
+    p.write(0xfe008078, 4, 2);
+    p.write(0xfe00807c, 4, 0x104423);
+    require(p.read(0xfe00807c, 4) == 0x104421 && !p.read(0x88000020, 4),
+            "DMA gated, TE not forgeable");
+    p.write(0xfe008060, 2, 1);
+    require(p.read(0xfe00807c, 4) == 0x104423 && !p.read(0xfe008078, 4) &&
+                p.read(0xfe008074, 4) == 0x08000060,
+            "DMA completion");
+    for (u32 i = 0; i < 64; ++i)
+        require(p.read(0x88000020 + i, 1) == 1 + i % 32, "DMA repeated fixed unit");
+    p.write(0xfe008074, 4, 0x08001fe0);
+    p.write(0xfe008078, 4, 2);
+    rejects([&] { p.write(0xfe00807c, 4, 0x104421); }, "DMA range overflow");
+    require(!p.read(0x88001fe0, 4), "no partial copy");
+}
+void plus_clock_test() {
+    Probe p(Model::cp330_plus, loop, plus_map());
+    p.write(0xa4150030, 4, 0x4000);
+    p.write(0xa44a0060, 2, 0x8005);
+    p.write(0xa44a0068, 4, 2);
+    rejects([&] { p.write(0xa44a0000, 2, 32); }, "CMT gate");
+    p.write(0xa4150030, 4, 0);
+    p.write(0xa44a0000, 2, 32);
+    for (int i = 0; i < 63; ++i) {
+        p.run(1);
+        require(p.read(0xa44a0060, 2) == 0x2005 && p.read(0xa44a0064, 4) == u32(i + 1) / 32,
+                "CMT fractional progress");
+    }
+    p.run(1);
+    require(p.read(0xa44a0060, 2) == 0x8005, "compare match deadline");
+    p.write(0xa44a0000, 2, 0);
+    p.write(0xa44a0060, 2, 5);
+    require(p.read(0xa44a0060, 2) == 5, "CMT W0C");
+    p.write(0xa44d0034, 4, 3);
+    p.write(0xa44d0038, 4, 1);
+    p.write(0xa44d0030, 1, 1);
+    p.run(7);
+    require(p.read(0xa44d0038, 4) == 2 && p.read(0xa44d003c, 1) == 2, "ETMU reload and latch");
+    p.write(0xa44d0030, 1, 0);
+    p.write(0xa44d003c, 1, 0);
+    p.write(0xa449000c, 4, 2);
+    p.write(0xa4490004, 1, 1);
+    p.run(12);
+    require(!p.read(0xa44d003c, 1) && p.read(0xa44d0038, 4) == 2 && (p.read(0xa4490010, 2) & 256),
+            "TMU divide-by-four");
+    rejects([&] { p.read(0xa44d0030, 2); }, "wrong timer width");
+    p.run(32768 * 65);
+    require(p.read(0xa413fec2, 1) == 5 && p.read(0xa413fec4, 1) == 1 &&
+                p.read(0xa413fedc, 1) == 128,
+            "RTC BCD and carry");
+    p.write(0xa413fedc, 1, 0);
+    require(!p.read(0xa413fedc, 1), "RTC carry clear");
+}
+void plus_input_test() {
+    Probe p(Model::cp330_plus, loop, plus_map());
+    p.key_matrix(7, 11, true);
+    p.key_matrix(0, 10, true);
+    rejects([&] { p.key_matrix(8, 0, true); }, "invalid scanner row");
+    p.write(0xa44b001a, 2, 0x800);
+    p.write(0xa44b000c, 2, 0x8000);
+    p.write(0xa44b0010, 2, 0x800);
+    p.run(31);
+    require(p.read(0xa44b0012, 2) == 1 && !p.read(0xa44b0014, 2), "no instant scan");
+    p.run(1);
+    require(p.read(0xa44b0012, 2) == 2 && p.read(0xa44b0014, 2) == 2 &&
+                p.read(0xa44b000a, 2) == 0x8000,
+            "scan complete, masked column");
+    p.write(0xa44b0014, 2, 2);
+    require(!p.read(0xa44b0014, 2), "scanner W1C");
+    p.connect_pen_axis(0, false, false, 34);
+    p.connect_pen_axis(1, true, true, 56);
+    p.adc_input(2, 453);
+    p.adc_input(3, 1023);
+    p.digitizer().contact(65535, 65535, true);
+    p.write(0xa461008c, 2, 0x8000);
+    p.write(0xa461008a, 2, 0x21cf);
+    p.run(1023);
+    require(!(p.read(0xa461008a, 2) & 0x8000), "ADC scan needs all four channels");
+    p.run(1);
+    require(p.read(0xa461008a, 2) == 0x81cf && p.read(0xa4610080, 2) == 0xffc0 &&
+                !p.read(0xa4610082, 2) && p.read(0xa4610084, 2) == (453u << 6) &&
+                p.read(0xa4610086, 2) == 0xffc0,
+            "ADC results and polarity");
+    p.digitizer().cancel();
+    p.write(0xa461008a, 2, 0x1cf);
+    p.write(0xa461008c, 2, 0);
+    p.write(0xa4610088, 2, 0x2041);
+    p.run(256);
+    require(p.read(0xa4610082, 2) == (56u << 6), "released sample");
+    rejects([&] { p.read(0xa4000082, 2); }, "no SH7291 ADC alias");
+}
+void plus_pen_test() {
+    auto map = plus_map();
+    map.sh7724_pfc = true;
+    map.paired_pen = true;
+    map.follow_sleep = true;
+    Probe p(Model::cp330_plus, loop, map);
+    p.adc_input(2, 453);
+    p.write(0xa4050114, 2, 3);
+    require(p.read(0xa4050134, 1) & 1, "PL0 released");
+    p.digitizer().contact(0, 65535, true);
+    p.write(0xa461008c, 2, 0x8000);
+    p.write(0xa461008a, 2, 0x21cf);
+    p.run(1024);
+    require(!(p.read(0xa4050134, 1) & 1) && p.read(0xa4140024, 1) == 128, "PL0 and IRQ0 press");
+    require(p.read(0xa4610080, 2) == 0xffc0 && !p.read(0xa4610082, 2) && !p.read(0xa4610084, 2) &&
+                p.read(0xa4610086, 2) == 0xffc0,
+            "complementary custom scan");
+    p.write(0xa4140024, 1, 0);
+    p.digitizer().contact(31000, 32000, true);
+    p.write(0xa461008c, 2, 0);
+    p.write(0xa4610088, 2, 0x2042);
+    p.run(256);
+    require(p.read(0xa4610084, 2) == (453u << 6) && !p.read(0xa4140024, 1),
+            "drag preserves supply and does not retrigger IRQ0");
+    p.digitizer().cancel();
+    p.run(1);
+    require((p.read(0xa4050134, 1) & 1) && !p.read(0xa4140024, 1), "release");
+    p.digitizer().contact(32000, 33000, true);
+    p.run(1);
+    require(p.read(0xa4140024, 1) == 128, "new press IRQ0");
+
+    // Sleep with BL set, then restore SR. IRQ entry must wait for LDC.
+    std::vector<u8> code(0x604);
+    constexpr std::array<u8, 12> start{0, 0x1b, 0xd0, 1, 0x40, 0x0e, 0, 9, 0x40, 0, 0, 0};
+    std::copy(start.begin(), start.end(), code.begin());
+    code[0x600] = 0xe1;
+    code[0x601] = 42;
+    code[0x603] = 0x1b;
+    Probe wake(Model::cp330_plus, code, map);
+    wake.write(0xa4140010, 4, 0xc0000000);
+    wake.write(0xa4140064, 1, 128);
+    require(wake.run(100).stop == Stop::sleep && wake.cpu().idle == 99, "sleep clock");
+    wake.digitizer().contact(1, 1, true);
+    wake.run(4);
+    require(wake.cpu().interrupts == 1 && wake.cpu().spc == 0xa0000006 && wake.cpu().r[1] == 42 &&
+                wake.read(0xff000028, 4) == 0x600,
+            "external press wake and deferred vector");
+
+    Probe clock(Model::cp330_plus, code, map);
+    clock.write(0xa4080028, 2, 0xd000);
+    clock.write(0xa40800e8, 1, 2);
+    clock.write(0xa413fede, 1, 0x59);
+    clock.run(16384);
+    require(clock.cpu().sleeping && !clock.cpu().interrupts && clock.cpu().idle == 16383,
+            "RTC deadline before delivery");
+    clock.run(4);
+    require(clock.cpu().interrupts == 1 && clock.read(0xff000028, 4) == 0xaa0, "RTC sleep wake");
+}
+void plus_display_test() {
+    auto map = plus_map();
+    map.sh7724_pfc = true;
+    Probe p(Model::cp330_plus, loop, map);
+    constexpr u32 port = 0xb4008000;
+    p.write(0xa405011c, 2, 0x1d01);
+    auto locate = [&](unsigned addr) {
+        p.write(0xa405013c, 1, 0);
+        p.write(port, 1, addr & 255);
+        p.write(port, 1, addr >> 8);
+        p.write(0xa405013c, 1, 16);
+    };
+    locate(9);
+    p.write(port, 1, 255);
+    p.write(port, 1, 0x80);
+    p.write(port, 1, 1);
+    locate(239 * 30 + 29);
+    p.write(port, 1, 1);
+    auto frame = p.panel_frame();
+    require(p.panel_writes() == 4 && frame.pixel(0, 0) && !frame.pixel(1, 0) &&
+                frame.pixel(15, 0) && frame.pixel(159, 239),
+            "LCD window, stride and bit order");
+    locate(10);
+    (void)p.read(port, 1);
+    require(p.read(port, 1) == 0x80 && p.read(port, 1) == 1, "LCD dummy read and increment");
+    rejects([&] { p.write(port, 2, 0); }, "wrong LCD width");
+    locate(65535);
+    rejects([&] { p.write(port, 1, 255); }, "LCD overflow");
+    Probe other(Model::cp330_plus, loop, map);
+    require(!other.panel_writes() && !other.panel_frame().pixel(0, 0), "independent LCDs");
+}
+void plus_interrupt_test() {
+    // Clear BL and IMASK in supervisor mode. Loop at 4 until the interrupt;
+    // VBR+0x600 executes MOV #42,R1 then SLEEP in the interrupt bank.
+    std::vector<u8> code(0x604);
+    constexpr std::array<u8, 12> init{0xd0, 1, 0x40, 0x0e, 0xaf, 0xfe, 0, 9, 0x40, 0, 0, 0};
+    std::copy(init.begin(), init.end(), code.begin());
+    code[0x600] = 0xe1;
+    code[0x601] = 42;
+    code[0x603] = 0x1b;
+    Probe p(Model::cp330_plus, code, plus_map());
+    p.write(0xa4080028, 2, 0xd000);
+    p.write(0xa413fede, 1, 0x59);
+    p.run(16384);
+    p.run(4);
+    require(p.cpu().interrupts == 0 && p.read(0xa413fede, 1) == 0xd9, "masked RTC still latched");
+    p.write(0xa40800e8, 1, 2);
+    require(p.run(10).stop == Stop::sleep && p.cpu().interrupts == 1 && p.cpu().spc == 0xa0000004 &&
+                p.cpu().r[1] == 42 && p.read(0xff000028, 4) == 0xaa0,
+            "RTC interrupt entry after unmask");
+    Probe adc(Model::cp330_plus, code, plus_map());
+    adc.write(0xa4080004, 2, 0xc000);
+    adc.write(0xa40800d0, 1, 8);
+    adc.adc_input(2, 333);
+    adc.write(0xa4610088, 2, 0x6042);
+    require(adc.run(300).stop == Stop::sleep && adc.read(0xff000028, 4) == 0x560 &&
+                adc.read(0xa4610084, 2) == (333u << 6),
+            "ADC interrupt and result");
+}
 } // namespace
 int main() {
     try {
+        plus_buffer_test();
+        plus_flash_id_test();
+        plus_bus_test();
+        plus_pen_test();
+        plus_display_test();
+        plus_interrupt_test();
+        plus_input_test();
+        plus_clock_test();
         frame_test();
         pen_test();
         probe_test();
