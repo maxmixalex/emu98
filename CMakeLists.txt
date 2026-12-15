@@ -128,6 +128,8 @@ endif()
 install(TARGETS emu98-cli RUNTIME DESTINATION .)
 install(FILES README.md LICENSE pyproject.toml DESTINATION .)
 install(DIRECTORY tools/rom-dumper DESTINATION tools)
+install(FILES tools/classpad_bw_firmware.py DESTINATION tools)
+install(FILES tests/classpad_calculate.txt DESTINATION tests)
 install(DIRECTORY licenses docs python DESTINATION . PATTERN "__pycache__" EXCLUDE
   PATTERN "*.egg-info" EXCLUDE)
 
@@ -153,6 +155,9 @@ if(BUILD_TESTING)
       "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/agent_api.py" "$<TARGET_FILE:emu98-cli>")
     set_tests_properties(agent-api PROPERTIES TIMEOUT 90)
+    add_test(NAME classpad-usb COMMAND ${CMAKE_COMMAND} -E env
+      "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tests/classpad_usb.py")
     add_test(NAME release-assembler COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tools/test_assemble_release.py")
     set_tests_properties(release-assembler PROPERTIES TIMEOUT 30)

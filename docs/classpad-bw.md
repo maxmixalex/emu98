@@ -128,6 +128,36 @@ long. The host bounds access to sectors 0–14,064, including the MBR.
 The larger range advertised by READ CAPACITY returned stale data outside
 the partition during testing.
 
+### Transfer files with Python
+
+Use Python 3.11 or later. From a distribution directory set
+`$env:PYTHONPATH = "python"` in PowerShell, or `export PYTHONPATH=python`
+in a POSIX shell. Substitute the paths to your CLI, local OS region and a
+small host file. The first command lists the root. The second creates a
+file and saves a **new** flash image. The third starts a separate session
+from that flash and retrieves the file.
+
+```sh
+python -m emu98_agent.classpad_usb local/rc3070-1033.bin --exe ./emu98-cli --screens captures
+python -m emu98_agent.classpad_usb local/rc3070-1033.bin --exe ./emu98-cli --path CHECK.TXT --put input.txt --save-flash new.bin
+python -m emu98_agent.classpad_usb new.bin --exe ./emu98-cli --path CHECK.TXT --out readback.txt
+```
+
+On Windows use `.\emu98-cli.exe` for `--exe`. Each command performs a cold
+boot and first-use setup, connects the virtual cable, selects USB Flash
+and ejects before closing. The CLI child drives the guest during SCSI
+transfers. No disk is attached to the host. Compare the returned SHA-256
+values or the original and retrieved files. The optional screenshots
+directory and all output files must be new.
+
+The FAT12 reader accepts nested paths using the short names shown by
+the directory listing. Creation accepts new root files with ASCII 8.3
+names (letters, digits and underscores). It checks both FAT copies, writes
+the data before the directory entry, reads back the sectors and verifies
+the file before export. This copies bytes without converting a document
+or importing it into a ClassPad application. Existing images and files
+are never replaced. Use a backup of your own data.
+
 ## Verification
 
 Set `-DEMU98_TEST_CP330_PLUS_REGION=/absolute/path/to/rc3070-1033.bin`
