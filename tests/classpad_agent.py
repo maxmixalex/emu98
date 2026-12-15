@@ -38,6 +38,17 @@ def main() -> None:
         check(calc.status()["cycles"] == 1, "Step")
         calc.load_state(state)
         check(calc.status()["cycles"] == 0, "Restore")
+        calc.call("keyboard.down", {"key": "2"})
+        calc.call("touch.down", {"x": 0, "y": 269})
+        held = root / "held.e98state"
+        calc.save_state(held)
+        calc.call("keyboard.release_all", {})
+        check(calc.status()["held_keys"] == [] and not calc.status()["pen_down"], "Release")
+        calc.load_state(held)
+        check(
+            calc.status()["held_keys"] == ["2"] and calc.status()["pen_down"] is True, "Held inputs"
+        )
+        calc.load_state(state)
         original = state.read_bytes()
         state.write_bytes(original[:-1] + b"?")
         try:
@@ -121,7 +132,33 @@ def main() -> None:
     )
     check(replies[4]["error"]["code"] == "request_error", "Invalid key")
     with tempfile.TemporaryDirectory() as tmp:
-        replay = Path(__file__).resolve().with_name("classpad_calculate.txt")
+        arithmetic = Path(__file__).resolve().with_name("classpad_calculate.txt")
+        replay = Path(tmp) / "power.txt"
+        replay.write_text(
+            arithmetic.read_text(encoding="ascii")
+            + """
+tap ON/OFF
+wait 300000000
+shot off.pbm
+tap ON/OFF
+wait 200000000
+shot resume.pbm
+tap 7
+tap *
+tap 6
+tap EXE
+wait 7400000
+shot product.pbm
+tap ON/OFF
+wait 300000000
+shot off2.pbm
+tap ON/OFF
+wait 200000000
+shot resume2.pbm
+status
+""",
+            encoding="ascii",
+        )
         completed = subprocess.run(
             [exe, image, "--replay", replay],
             cwd=tmp,
@@ -137,6 +174,24 @@ def main() -> None:
             == "1c475272a2f8fb32d4e02ea52c172f3b932aae61321032a90a544be38bac697c",
             "Physical 2+3",
         )
+        for name, expected in [
+            ("off", "4f61e2c21d333a70dcef8504c8d7962d1a78e0cf675f71076ed50e73509a2e36"),
+            ("product", "49a92eaacf8c86580c35476d1bba2fff65890b83d392700abef40f4ff55b55d4"),
+        ]:
+            check(
+                hashlib.sha256((Path(tmp) / f"{name}.pbm").read_bytes()).hexdigest() == expected,
+                name,
+            )
+        for before, after in [
+            ("classpad-answer", "resume"),
+            ("off", "off2"),
+            ("product", "resume2"),
+        ]:
+            check(
+                (Path(tmp) / f"{before}.pbm").read_bytes()
+                == (Path(tmp) / f"{after}.pbm").read_bytes(),
+                after,
+            )
 
 
 if __name__ == "__main__":

@@ -4,6 +4,9 @@
 
 namespace emu98::classpad_bw {
 namespace {
+constexpr std::size_t state_bytes = 16 * 1024 * 1024;
+constexpr u64 replay_cycles = 3600ULL * 30000000;
+constexpr unsigned replay_resets = 64;
 // Column and row in KEYSC scan order, verified with the guest Main editor.
 struct MatrixKey {
     std::string_view name;
@@ -141,6 +144,9 @@ std::string ClassPadSession::status_json() const {
         << R"(,"registers":[)";
     for (unsigned i = 0; i < 16; ++i)
         out << (i ? "," : "") << cpu.r[i];
+    out << R"(],"held_keys":[)";
+    for (const auto index : held_)
+        out << (index == *held_.begin() ? "" : ",") << '"' << keys[index].name << '"';
     out << "]}";
     return out.str();
 }
@@ -148,17 +154,29 @@ std::string ClassPadSession::status_json() const {
 std::vector<u8> ClassPadSession::snapshot() const {
     std::ostringstream out;
     out << "E98CP1 " << digest_ << '\n';
-    for (const auto& e : events_)
+    u64 remaining = replay_cycles;
+    unsigned resets = 0;
+    for (const auto& e : events_) {
+        if (e.type == 'R') {
+            if (e.cycle > remaining || ++resets > replay_resets)
+                throw Fault("ClassPad snapshot replay limit exceeded");
+            remaining -= e.cycle;
+        }
         out << e.cycle << ' ' << e.type << ' ' << e.x << ' ' << e.y << '\n';
+    }
+    if (board_->cpu().cycles > remaining)
+        throw Fault("ClassPad snapshot replay limit exceeded");
     out << board_->cpu().cycles << " END\n";
     auto body = out.str();
     std::vector<u8> bytes(body.begin(), body.end());
     const auto hash = sha256(bytes);
+    if (bytes.size() > state_bytes - hash.size())
+        throw Fault("ClassPad snapshot size limit exceeded");
     bytes.insert(bytes.end(), hash.begin(), hash.end());
     return bytes;
 }
 void ClassPadSession::restore(std::span<const u8> bytes) {
-    if (bytes.size() < 64 || bytes.size() > 16 * 1024 * 1024)
+    if (bytes.size() < 64 || bytes.size() > state_bytes)
         throw Fault("Invalid ClassPad state size");
     const auto body = bytes.first(bytes.size() - 64);
     if (sha256(body) != std::string(bytes.end() - 64, bytes.end()))
@@ -172,7 +190,7 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
     unsigned x = 0, y = 0, resets = 0;
     for (;;) {
         if (!(in >> cycle >> tag) || cycle < candidate.board().cpu().cycles ||
-            cycle > 108000000000ULL - total)
+            cycle > replay_cycles - total)
             throw Fault("Invalid ClassPad event clock");
         candidate.run(cycle - candidate.board().cpu().cycles);
         if (tag == "END")
@@ -185,7 +203,7 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
             candidate.matrix(x, y != 0);
         else if (tag == "U")
             candidate.release();
-        else if (tag == "R" && ++resets <= 64) {
+        else if (tag == "R" && ++resets <= replay_resets) {
             total += cycle;
             candidate.cold_restart();
         } else

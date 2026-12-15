@@ -316,6 +316,17 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         boot_registers_[0xa4140010] = 0;
         boot_registers_[0xa4140044] = 0xff;
         boot_registers_[0xa4140024] = 0;
+        // CS4, CS5A/B and CS6A/B have no memory mapped in this model.
+        // Give their bus/wait latches a deterministic initial value so the
+        // guest can save and restore them along with the active chip selects.
+        for (u32 offset = 0x10; offset <= 0x20; offset += 4) {
+            boot_registers_[0xfec10000 + offset] = 0;
+            boot_registers_[0xfec10020 + offset] = 0;
+        }
+        // SH-4A section 7.2. The OS saves these registers before standby.
+        // Choose zero for undefined power-on fields on this virtual board.
+        for (u32 offset : {0u, 4u, 8u, 12u, 16u, 0x34u, 0x70u, 0x78u})
+            boot_registers_[0xff000000 + offset] = 0;
     }
     if (map_.pll_seed) {
         if (!map_.sh7305_reset)
@@ -555,6 +566,9 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
     case 0xff2f0004: // EXPMASK
     case 0xff000000: // PTEH
     case 0xff000004: // PTEL
+    case 0xff000008: // TTB
+    case 0xff000070: // PASCR
+    case 0xff000078: // IRMCR
     case 0xff00000c: // TEA
     case 0xff000010: // MMUCR
     case 0xff000024: // EXPEVT
@@ -1239,8 +1253,14 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
                 return *value;
             if (width == 2 && address >= 0xa44b0000 && address <= 0xa44b001c) {
                 advance_scanner();
-                if (address == 0xa44b0012)
-                    return scan_due_ ? 1u : 2u; // scanning or idle
+                if (address == 0xa44b0012) {
+                    // In automatic mode the IRQ handler and standby task poll
+                    // bit 0 for release even when the edge has been acknowledged.
+                    const bool automatic = (boot_registers_.at(0xa44b0010) & 0x200) != 0;
+                    const bool released =
+                        std::ranges::none_of(scanned_keys_, [](u16 bits) { return bits != 0; });
+                    return scan_due_ || (automatic && released) ? 1u : 2u;
+                }
                 if (address < 0xa44b000c)
                     return scanned_keys_[(address - 0xa44b0000) / 2];
             }

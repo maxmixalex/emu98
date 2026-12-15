@@ -24,6 +24,13 @@ application, or Main to calculate. F1 toggles Keyboard, Home opens Menu,
 Enter presses EXE, Esc clears, and Backspace deletes. A window losing focus
 releases its inputs.
 
+Use ON/OFF to suspend and resume without losing the current worksheet.
+The firmware writes its own "See You" screen, saves the bus and MMU
+configuration, then enters standby. The ordinary idle loop also uses SLEEP,
+so a true `sleeping` status alone does not identify standby. In a CLI replay,
+use `tap ON/OFF`, `wait 300000000`, `tap ON/OFF`, then `wait 200000000`
+to exercise both transitions. The waits specify simulated cycles.
+
 ## Replay and automate
 
 Run the supplied first-use replay from the repository root with a fresh
@@ -73,6 +80,9 @@ use snapshot save/load with the same initial image. ClassPad states contain
 a baseline digest, timestamped input and reset history and a checksum.
 Loading re-executes the original firmware, so elapsed time depends on
 session length. Debugger breakpoints are local to each session.
+The replay format supports one hour of accumulated simulated time, 64
+cold restarts and up to 16 MiB of state. Save and load enforce the same
+bounds. `machine.status` includes `held_keys` and `pen_down`.
 
 ## Verification
 

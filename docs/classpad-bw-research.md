@@ -636,3 +636,24 @@ Remaining gates include an actual flash/board capture, persistent user
 storage and restart, physical key mapping, standby power, USB and sensor
 I/O, broad numeric and document testing, and normal runtime and Qt
 integration. The trial applies only to the specified 330 Plus image.
+
+
+## Runtime and suspend/resume follow-up
+
+See [ClassPad B&W](classpad-bw.md) for the current Qt, CLI and Agent paths.
+On 3.10.7000 the KEYSC interrupt handler reads KIUSTATEREG bit 0 after
+acknowledging an edge. The standby task samples the same bit repeatedly
+at 0x8003ab88. Automatic scanning must report release when no enabled
+contact is held, including after a masked key changes. In this mode the
+model separates the level from the write-one-to-clear interrupt flags.
+
+The firmware saves the unused chip-select latches and the MMU context
+before the SLEEP at 0x8006bb1c. The clocked board seeds unused CS4–6
+latches and undefined MMU fields with zero. This is a deterministic
+choice for this virtual board. See Renesas SH-4A Core Extended Functions
+R01UH0450EJ0200 section 7.2 for register widths and reset semantics.
+
+The opt-in Agent test also runs a CLI replay. It compares the full panel
+after 2+3, ON/OFF twice, 7×6 and another suspend/resume. Each resumed
+frame must match the corresponding worksheet, and both suspended frames
+must match the firmware's farewell bitmap.

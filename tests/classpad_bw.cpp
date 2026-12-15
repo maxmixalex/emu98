@@ -644,6 +644,10 @@ void plus_clock_test() {
 }
 void plus_input_test() {
     Probe p(Model::cp330_plus, loop, plus_map());
+    for (u32 offset : {0u, 4u, 8u, 12u, 16u, 0x34u, 0x70u, 0x78u})
+        require(p.read(0xff000000 + offset, 4) == 0, "standby MMU context");
+    p.write(0xff000008, 4, 0x88001000);
+    require(p.read(0xff000008, 4) == 0x88001000, "TTB readback");
     p.key_matrix(7, 11, true);
     p.key_matrix(0, 10, true);
     rejects([&] { p.key_matrix(8, 0, true); }, "invalid scanner row");
@@ -662,10 +666,12 @@ void plus_input_test() {
     p.key_matrix(7, 11, false);
     p.run(32);
     require(p.read(0xa44b0014, 2) == 2 && !p.read(0xa44b000a, 2), "release in automatic scan");
+    require(p.read(0xa44b0012, 2) == 1, "masked contacts do not hold automatic scanner");
     p.key_matrix(7, 11, true);
     p.run(32);
     require(p.read(0xa44b0014, 2) == 10 && p.read(0xa44b000a, 2) == 0x8000, "KEYSC press edge");
     p.write(0xa44b0014, 2, 10);
+    require(p.read(0xa44b0012, 2) == 2, "acknowledging edge does not release held key");
     p.key_matrix(7, 11, true);
     p.run(32);
     require(p.read(0xa44b0014, 2) == 2, "held key is not a second edge");
