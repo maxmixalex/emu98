@@ -315,7 +315,7 @@ def verify_giii(exe: Path, directory: Path) -> None:
             and isinstance(methods, list)
             and "snapshot.save" in methods
             and "storage.list" in methods
-            and "debug.basic.programs" not in methods
+            and "debug.basic.programs" in methods
             and "sd.insert" not in methods,
             "GIII capability discovery",
         )
@@ -328,7 +328,11 @@ def verify_giii(exe: Path, directory: Path) -> None:
         require(len(calc.capture("raw")) == 1024, "GIII SDK LCD frame")
         # Storage is exposed, but an unbooted synthetic guest cannot perform
         # native USB. Its refusal must not change the original state.
-        for method in ("storage.list", "sd.eject", "debug.basic.programs"):
+        require(
+            calc.call("debug.basic.programs", {}) == {"programs": []},
+            "Blank guest has no BASIC programs",
+        )
+        for method in ("storage.list", "sd.eject", "debug.basic.enable"):
             try:
                 calc.call(method, {})
             except AgentError as exc:
@@ -341,7 +345,7 @@ def verify_giii(exe: Path, directory: Path) -> None:
         require(calc.status() == before, "GIII snapshot restored across SDK processes")
     native = subprocess.run(
         [exe, "--research-giii", rom, "--agent-session"],
-        input="capabilities\nstorage-list\nbasic-programs\nsd-eject\nstatus\nquit\n",
+        input="capabilities\nstorage-list\nbasic-debug-enable\nsd-eject\nstatus\nquit\n",
         text=True,
         capture_output=True,
         timeout=30,

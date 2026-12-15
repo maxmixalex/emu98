@@ -872,9 +872,6 @@ void DebugWorkspace::update_available() {
     for (const auto& panel : extra_)
         if (panel)
             panel->setEnabled(ready);
-    const bool basic_ready = ready && window_.observation().profile.id != giii_sh4a_research.id;
-    basic_->widget()->setEnabled(basic_ready);
-    variables_->widget()->setEnabled(basic_ready);
     update_basic_actions();
     edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     edit_port_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
@@ -943,8 +940,7 @@ void DebugWorkspace::retranslate() {
     refresh();
 }
 void DebugWorkspace::update_basic_actions() {
-    const bool ready = available() && !window_.serial_connected() &&
-                       window_.observation().profile.id != giii_sh4a_research.id;
+    const bool ready = available() && !window_.serial_connected();
     const bool paused = ready && !window_.observation().running;
     basic_enable_->setEnabled(paused);
     basic_pause_->setEnabled(ready && !paused);
@@ -1036,8 +1032,6 @@ void DebugWorkspace::mark_basic_row(std::optional<int> row) {
         mark(*row, true);
 }
 void DebugWorkspace::refresh_basic() {
-    if (window_.observation().profile.id == giii_sh4a_research.id)
-        return;
     const auto observed = window_.observation();
     if (observed.running) {
         const auto& completion = observed.basic_completion;
@@ -1204,8 +1198,7 @@ void DebugWorkspace::refresh_basic() {
     update_basic_actions();
 }
 void DebugWorkspace::basic_action(int action) {
-    if (window_.observation().profile.id == giii_sh4a_research.id || !available() ||
-        window_.observation().running || window_.serial_connected())
+    if (!available() || window_.observation().running || window_.serial_connected())
         return;
     try {
         const auto name = basic_programs_->currentText().toStdString();
@@ -1257,7 +1250,7 @@ void DebugWorkspace::basic_action(int action) {
     }
 }
 void DebugWorkspace::update_variable_actions() {
-    const bool ready = available() && window_.observation().profile.id != giii_sh4a_research.id;
+    const bool ready = available();
     const auto* row = variable_table_->item(variable_table_->currentRow(), 0);
     inspect_variable_->setEnabled(ready && row);
     edit_variable_->setEnabled(ready && !window_.observation().running &&
@@ -1346,10 +1339,8 @@ QString array_name(const BasicArrayInfo& info) {
 } // namespace
 void DebugWorkspace::update_array_actions() {
     const auto* cell = array_model_->cell(array_grid_->currentIndex());
-    edit_array_->setEnabled(available() &&
-                            window_.observation().profile.id != giii_sh4a_research.id &&
-                            !window_.observation().running && !window_.serial_connected() && cell &&
-                            cell->real.has_value());
+    edit_array_->setEnabled(available() && !window_.observation().running &&
+                            !window_.serial_connected() && cell && cell->real.has_value());
 }
 void DebugWorkspace::update_string_actions() {
     const int row = string_table_->currentRow();
@@ -1360,9 +1351,8 @@ void DebugWorkspace::update_string_actions() {
         editable =
             !raw.isEmpty() && std::ranges::all_of(raw, [](char c) { return c >= 32 && c <= 126; });
     }
-    edit_string_->setEnabled(
-        available() && window_.observation().profile.id != giii_sh4a_research.id &&
-        !window_.observation().running && !window_.serial_connected() && editable);
+    edit_string_->setEnabled(available() && !window_.observation().running &&
+                             !window_.serial_connected() && editable);
 }
 void DebugWorkspace::edit_string() {
     if (!edit_string_->isEnabled())
@@ -1387,8 +1377,6 @@ void DebugWorkspace::edit_string() {
     }
 }
 void DebugWorkspace::refresh_strings() {
-    if (window_.observation().profile.id == giii_sh4a_research.id)
-        return;
     const auto values = window_.runtime_.call(
         [](Session& session) { return session.machine().debug_basic_strings(); });
     string_state_->setText(values.empty() ? ui("No recognized strings")
@@ -1416,8 +1404,6 @@ void DebugWorkspace::refresh_strings() {
     update_string_actions();
 }
 void DebugWorkspace::refresh_arrays() {
-    if (window_.observation().profile.id == giii_sh4a_research.id)
-        return;
     std::string selected;
     const auto row = array_catalog_->currentRow();
     if (row >= 0 && std::size_t(row) < array_infos_.size())
@@ -1810,8 +1796,7 @@ void DebugWorkspace::refresh() {
             refresh_arrays();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 2)
             refresh_strings();
-        if (observed.profile.id != giii_sh4a_research.id && variables_->isVisible() &&
-            variable_tabs_->currentIndex() == 0) {
+        if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
             const auto values = window_.runtime_.call(
                 [](Session& session) { return inspect_basic_scalars(session.machine()); });
             variable_state_->setText(values.empty() ? ui("Native variable layout not recognized")

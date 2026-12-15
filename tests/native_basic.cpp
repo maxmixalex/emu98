@@ -23,6 +23,21 @@ Session start(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file), "Open native ROM or stock archive");
     const auto size = file.tellg();
+    if (size == giii_firmware_bytes || size == giii_sh4a_research.flash_bytes) {
+        static const Session editor = [&] {
+            std::vector<u8> firmware(static_cast<std::size_t>(size));
+            file.seekg(0);
+            require(bool(file.read(reinterpret_cast<char*>(firmware.data()), size)),
+                    "Read GIII ROM");
+            Session s(Machine::open_giii_research(firmware));
+            s.run(200'000'000);
+            s.machine().key("EXIT");
+            s.run(120'000'000);
+            keys(s, {"B", "F3", "SIN", "EXE"});
+            return s;
+        }();
+        return editor.fork();
+    }
     require(size == gii_sh4a.flash_bytes || size == 0x250000 || size == 0x270000,
             "Expected complete owned ROM or stock archive prefix");
     std::vector<u8> bytes(gii_sh4a.flash_bytes, 0xff);

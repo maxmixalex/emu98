@@ -243,7 +243,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
     if (cmd.empty() || cmd[0] == '#')
         return;
     if (m.profile.id == giii_sh4a_research.id &&
-        (cmd.starts_with("sd-") || cmd.starts_with("usb-") || cmd.starts_with("basic-")))
+        (cmd.starts_with("sd-") || cmd.starts_with("usb-")))
         throw Fault("This operation is not qualified for the GIII research runtime");
     if (cmd == "status")
         out << m.status_json() << '\n';
@@ -846,15 +846,21 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         throw Fault("unknown command: " + cmd);
 }
 // Deliberately separate from the stable single-machine replay and Agent API.
+Session serial_endpoint(const std::string& path, bool timed) {
+    const auto image = load_flash(path);
+    if (matches_profile(image, giii_sh4a_research)) {
+        if (!timed)
+            throw Fault("GIII serial endpoints require timed NOR");
+        return Session(Machine::open_giii_research(image));
+    }
+    return Session(
+        Machine::open_image(image, has_sh3_boot_layout(image),
+                            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+}
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
                          const std::string& script, bool timed = true) {
-    const auto endpoint = [timed](const std::string& path) {
-        const auto image = load(path);
-        return Session(
-            Machine::open_image(image, has_sh3_boot_layout(image),
-                                timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
-    };
-    SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
+    SessionRuntime left(serial_endpoint(left_path, timed)),
+        right(serial_endpoint(right_path, timed));
     auto cable = std::make_unique<SerialRuntimeLink>(left, right);
     std::optional<SerialPairClock> unplugged_clock;
     std::ifstream file;
@@ -865,9 +871,10 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
             throw Fault("Serial pair replay open failed");
         input = &file;
     }
-    constexpr std::array<std::string_view, 12> allowed{
-        "tap",           "down",  "up",   "release-all", "status",       "profile",
-        "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
+    constexpr std::array<std::string_view, 14> allowed{
+        "basic-scalars",  "tap",           "down",  "up",   "release-all", "status",
+        "profile",        "serial-status", "frame", "shot", "flash-save",  "storage-list",
+        "storage-export", "basic-programs"};
     std::string line;
     while (std::getline(*input, line)) {
         if (line.size() > 8192)
@@ -929,10 +936,7 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
 // Physical I/O is intentionally separate from deterministic replays and agents.
 void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
     using namespace std::chrono_literals;
-    const auto image = load(rom);
-    Session session(
-        Machine::open_image(image, has_sh3_boot_layout(image),
-                            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+    auto session = serial_endpoint(rom, timed);
     std::unique_ptr<HostSerialLink> link;
     bool accelerate = false;
     std::ifstream file;
@@ -1132,7 +1136,7 @@ void agent_session(Session& session) {
                 result << "{\"transport\":1,\"max_cycles\":50000000";
                 if (session.machine().profile.id == giii_sh4a_research.id)
                     result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
-                              "\"basic_debugger\":false";
+                              "\"basic_debugger\":true";
                 result << '}';
             } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
@@ -1225,6 +1229,22 @@ int main(int argc, char** argv) {
         }
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
+            return 0;
+        }
+        if (argc == 4 && std::string_view(argv[1]) == "--create-giii-image") {
+            auto image = load_flash(argv[2]);
+            if (image.size() != giii_firmware_bytes)
+                throw Fault("Expected an uninitialized GIII firmware prefix");
+            // Validate the original board and both checksums before allocating a virtual unit.
+            (void)Machine::open_giii_research(image);
+            auto slot = std::span(image).subspan(0xffd0, 32);
+            if (!std::ranges::all_of(slot, [](u8 byte) { return byte == 0xff; }))
+                throw Fault("Refusing to replace an existing GIII unit record");
+            // The unit field is outside both native checksum ranges. Erased units
+            // return to the service menu on every wake, including exam entry.
+            std::copy_n("EMU98SIM", 8, slot.begin());
+            image.resize(giii_sh4a_research.flash_bytes, 0xff);
+            output(argv[3], image);
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--identify") {
@@ -1327,6 +1347,7 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                   "Virtual GIII unit: --create-giii-image PREFIX NEW.bin\n"
                    "GIII research: --research-giii ROM "
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
                    "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|"

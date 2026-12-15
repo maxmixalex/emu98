@@ -721,6 +721,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if (o == 0x44)
             return 0x00002c00;
     }
+    // The SH7305 OFF routine walks 1024 operand-cache tags at a 32-byte stride.
+    // Memory is coherent in this interpreter and has no resident dirty lines.
+    if (profile.architecture == CpuArchitecture::sh4a && n == 4 && a >= 0xf4000000 &&
+        a < 0xf4008000 && (a & 31u) == 0)
+        return 0;
     if (a >= 0xf6000000 && a < 0xf8000000)
         return mmu_.read_array(a);
     if (b == 0xa4cb0000) {
@@ -750,7 +755,10 @@ const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
     return lcd_display_enabled() ? lcd : blank;
 }
 u8 Machine::exam_led_level() const noexcept {
-    if (board == BoardVariant::generic_gii || cpu.cycles >= exam_led_until_ ||
+    // 835A explicitly gates each pulse off (Cmod 5 -> 4). Respect the
+    // full native interval instead of the older boards' 100 ms envelope.
+    if (board == BoardVariant::generic_gii ||
+        (board != BoardVariant::graph35e2 && cpu.cycles >= exam_led_until_) ||
         !(reg(0xa44c0020) & 1u))
         return 0;
     switch (reg(0xa44c0000)) {
@@ -815,7 +823,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         regs_[a] = v;
         if (!(v & 1u))
             exam_led_until_ = 0;
-        else if (rising && board != BoardVariant::generic_gii)
+        else if (rising && board != BoardVariant::generic_gii && board != BoardVariant::graph35e2)
             exam_led_until_ = cpu.cycles + profile.model_ips / 10;
         return;
     }

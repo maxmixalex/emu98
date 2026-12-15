@@ -251,6 +251,9 @@ bool matches_reference_os(std::span<const u8> image) {
            sha256(image.subspan(gii_sh4a.boot_bytes, os_bytes)) == os_digest;
 }
 BoardVariant identify_board(std::span<const u8> image) noexcept {
+    if (image.size() >= giii_firmware_bytes && giii_prefix(image) &&
+        giii_board_code(image) == "835A")
+        return BoardVariant::graph35e2;
     if (image.size() != gii_sh4a.flash_bytes || board_region(image) != RomRegion::france)
         return BoardVariant::generic_gii;
     const std::string_view code(reinterpret_cast<const char*>(image.data() + 0x300), 4);
@@ -285,6 +288,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
             // descriptors permit read-only inspection of the observed 03.xx layout.
             if (giii_prefix(image)) {
                 result.observed_board_code = giii_board_code(image);
+                result.board = identify_board(image);
                 result.boot_sha256 = sha256(image.first(giii_boot_bytes));
                 result.boot_date = boot_date(image);
                 result.region = board_region(image);

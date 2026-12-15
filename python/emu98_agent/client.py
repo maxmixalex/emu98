@@ -113,6 +113,7 @@ class Calculator:
             raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
         self._research_giii = research_giii
         self._giii_storage = False
+        self._giii_basic = False
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
         if sd_file_writable and sd_file is None:
@@ -167,6 +168,7 @@ class Calculator:
             if research_giii and capabilities.get("research_giii") is not True:
                 raise AgentError("Native executable does not support GIII research transport")
             self._giii_storage = research_giii and capabilities.get("storage") is True
+            self._giii_basic = research_giii and capabilities.get("basic_debugger") is True
         except BaseException:
             self.close()
             raise
@@ -288,9 +290,11 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
-        unavailable = (
-            ("sd.", "debug.basic.") if self._giii_storage else ("sd.", "storage.", "debug.basic.")
-        )
+        unavailable: tuple[str, ...] = ("sd.",)
+        if not self._giii_storage:
+            unavailable += ("storage.",)
+        if not self._giii_basic:
+            unavailable += ("debug.basic.",)
         if self._research_giii and method.startswith(unavailable):
             raise AgentError("This operation is not qualified for the GIII research runtime")
         if method == "protocol.describe":

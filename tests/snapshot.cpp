@@ -633,6 +633,21 @@ void giii_snapshot() {
         const auto& other = board == Board::graph35e2 ? us : french;
         Session session(Machine::open_giii_research(image, board));
         auto& m = session.machine();
+        // A board strap is visible on inputs only. Output and peripheral
+        // functions must retain their latched values on all three models.
+        m.write(0xa405011a, 2, 0x2a);
+        m.write(0xa405013a, 1, 0xf9);
+        require(m.read(0xa405013a, 1) == (0xf8u | m.profile.port_q_inputs), "GIII Q2:0 input mode");
+        m.write(0xa405011a, 2, 0x15);
+        require(m.read(0xa405013a, 1) == 0xf9u, "GIII Q output latch");
+        require(m.read(0xf4000000, 4) == 0 && m.read(0xf4007fe0, 4) == 0,
+                "GIII standby cache scan");
+        rejects([&] { (void)m.read(0xf4000004, 4); });
+        rejects([&] { (void)m.read(0xf4008000, 4); });
+        m.write(0xa44c0000, 2, 0xc003);
+        m.write(0xa44c0020, 1, 5);
+        require(m.exam_led_level() == (board == Board::graph35e2 ? 1u : 0u),
+                "Only Graph 35+E II has a physical exam lamp");
         auto command = [](Machine& guest, u8 reg, u8 value) {
             guest.write(0xb4000000, 1, reg);
             guest.write(0xb4010000, 1, value);
@@ -647,12 +662,21 @@ void giii_snapshot() {
         require(le32(state, 8) == 14, "GIII snapshot uses v14");
         auto fork = session.fork();
         require(fork.save_snapshot() == state, "GIII snapshot canonical round trip");
+        require(fork.machine().exam_led_level() == m.exam_led_level(),
+                "Preserve GIII exam lamp across a snapshot");
         require(fork.machine().profile.port_q_inputs == m.profile.port_q_inputs &&
                     fork.machine().visible_lcd()[0] == 0x81 && fork.machine().nor_status()->busy,
                 "GIII board, visible LCD, pending NOR restored");
         for (auto* guest : {&m, &fork.machine()}) {
             guest->write(0xb4010000, 1, 0x42);
             require(guest->visible_lcd()[1] == 0x42, "ML9801A cursor restored");
+            command(*guest, 1, 0x33);
+            require(!guest->lcd_display_enabled() && guest->lcd[0] == 0x81,
+                    "ML9801A standby preserves RAM");
+            command(*guest, 1, 0x35);
+            require(guest->lcd_display_enabled(), "ML9801A wake restores output");
+            guest->write(0xa44c0020, 1, 4);
+            require(!guest->exam_led_level(), "GIII lamp clock gate closes");
             command(*guest, 8, 0x80);
             command(*guest, 8, 3);
             guest->write(0xb4000000, 1, 10);

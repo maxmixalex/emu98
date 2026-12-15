@@ -1621,7 +1621,7 @@ void CalculatorWindow::update_actions() {
     storage_action_->setEnabled(storage_available);
     msc_mount_action_->setEnabled(storage_available && giii);
     import_action_->setEnabled(storage_available);
-    serial_connect_action_->setEnabled(card_available);
+    serial_connect_action_->setEnabled(storage_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
     storage_panel_->set_import_allowed(!linked);
@@ -1728,9 +1728,6 @@ void CalculatorWindow::choose_serial_peer() {
 }
 
 void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
-    if (observation().profile.id == giii_sh4a_research.id ||
-        peer.observation().profile.id == giii_sh4a_research.id)
-        throw Fault("Serial transfer is not qualified for the GIII research runtime");
     if (&peer == this || serial_connected() || peer.serial_connected() || import_future_ ||
         peer.import_future_ || storage_dialog_active_ || peer.storage_dialog_active_ ||
         !observation().loaded || !peer.observation().loaded)
@@ -1765,8 +1762,6 @@ void CalculatorWindow::connect_serial(CalculatorWindow& peer) {
 }
 
 void CalculatorWindow::connect_host_serial(const QString& path) {
-    if (observation().profile.id == giii_sh4a_research.id)
-        throw Fault("Serial transfer is not qualified for the GIII research runtime");
     if (serial_connected() || import_future_ || storage_dialog_active_ || !observation().loaded)
         throw Fault("An idle unlinked calculator is required");
     const bool running = observation().running;

@@ -1926,14 +1926,22 @@ int basic_ui_test(QApplication& app, const QString& path) {
     QFile file(path);
     require(file.open(QIODevice::ReadOnly), "Open native BASIC test ROM");
     const auto bytes = file.readAll();
-    require(bytes.size() == gii_sh4a.flash_bytes || bytes.size() == 0x250000 ||
+    const bool giii = bytes.size() == giii_firmware_bytes;
+    require(giii || bytes.size() == gii_sh4a.flash_bytes || bytes.size() == 0x250000 ||
                 bytes.size() == 0x270000,
             "Native BASIC test ROM size");
-    std::vector<u8> image(gii_sh4a.flash_bytes, 0xff);
+    std::vector<u8> image(giii ? giii_firmware_bytes : gii_sh4a.flash_bytes, 0xff);
     std::copy(bytes.begin(), bytes.end(), image.begin());
-    Session session(Machine::open_image(image, false, NorProfile{}));
+    Session session(giii ? Machine::open_giii_research(image)
+                         : Machine::open_image(image, false, NorProfile{}));
     auto& m = session.machine();
-    session.run(m.profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
+    if (giii) {
+        session.run(200'000'000);
+        m.key("EXIT");
+        session.run(120'000'000);
+    } else {
+        session.run(m.profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
+    }
     if (m.profile.architecture == CpuArchitecture::sh3)
         for (auto key : {"F6", "EXE", "MENU"}) {
             m.key(key);
@@ -2257,15 +2265,17 @@ void giii_desktop_test(QApplication& app) {
     require(storage && storage->isEnabled(), "GIII native storage manager available");
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
     require(mount && mount->isEnabled(), "GIII native mount action available");
-    for (const auto* name :
-         {"sd-create", "sd-attach", "sd-import-files", "serial-connect", "serial-connect-host"}) {
+    for (const auto* name : {"serial-connect", "serial-connect-host"}) {
+        auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
+        require(action && action->isEnabled(), "GIII serial transport available");
+    }
+    for (const auto* name : {"sd-create", "sd-attach", "sd-import-files"}) {
         auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
         require(action && !action->isEnabled(), "Unqualified GIII desktop action disabled");
     }
     for (const auto* name : {"debug-basic-dock", "debug-variables-dock"}) {
         auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
-        require(dock && !dock->widget()->isEnabled(),
-                "Unqualified GIII semantic debugger disabled");
+        require(dock && dock->widget()->isEnabled(), "GIII semantic debugger available");
     }
     auto* save = window.findChild<QAction*>(QStringLiteral("state-save"));
     require(save && save->isEnabled(), "GIII snapshot action available");
@@ -2341,6 +2351,8 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
     require(code == "835A" || code == "838A" || code == "837A",
             "Expected qualified GIII retail board");
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    require(window.current_skin_path() == match_rom_skin(identify_rom(original), path).path,
+            "Native GIII faceplate matches board and finish");
     window.resize(430, 820);
     window.show();
     app.processEvents();
@@ -2387,7 +2399,7 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
                 window.observation().cpu.illegal == 0 &&
                 load_bytes(path, giii_sh4a_research.flash_bytes) == original,
             "Native GIII GUI remains deterministic and preserves input");
-    std::cout << "PASS native GIII Qt " << code
+    std::cout << "PASS native GIII Qt " << code << " " << window.current_skin_path().toStdString()
               << " menu, faceplate keys, calculation, state and split LCD\n";
     window.close();
     return 0;

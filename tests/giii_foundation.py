@@ -164,6 +164,19 @@ def main() -> None:
                     [str(cli), str(rom)], capture_output=True, text=True, timeout=10
                 )
                 assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
+                if length == 0x3B0000:
+                    unit = rom.with_name(f"virtual-{board}.bin")
+                    create = [str(cli), "--create-giii-image", str(rom), str(unit)]
+                    subprocess.run(create, check=True, timeout=10)
+                    expected = data[:0xFFD0] + b"EMU98SIM" + data[0xFFD8:]
+                    assert unit.read_bytes() == expected.ljust(0x800000, b"\xff")
+                    assert subprocess.run(create, capture_output=True, timeout=10).returncode
+                    assert rom.read_bytes() == data
+                    rom.write_bytes(expected)
+                    create[-1] = str(rom.with_name("refused.bin"))
+                    assert subprocess.run(create, capture_output=True, timeout=10).returncode
+                    assert not Path(create[-1]).exists()
+                    rom.write_bytes(data)
                 # Construct but do not execute the synthetic firmware.
                 # A restart must preserve the selected retail board's straps.
                 for option, code, straps in (

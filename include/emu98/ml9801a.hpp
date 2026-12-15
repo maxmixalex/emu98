@@ -22,9 +22,10 @@ class Ml9801a {
     }
 
     bool preview_enabled() const noexcept {
-        // 0x2c is the observed active initialization setting, not a proven
-        // display-enable bit definition. Other modes are unqualified.
-        return controls_[0] == 0x2c;
+        // R0 stays at 0x2c during native SHIFT + AC. The OS switches R1
+        // from 0x35 to 0x33 for standby and back on wake. Retain the
+        // R0-only preview for software that never programs R1.
+        return controls_[0] == 0x2c && controls_[1] != 0x33;
     }
 
     u8 status() const noexcept {

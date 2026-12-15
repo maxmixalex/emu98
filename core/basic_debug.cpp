@@ -296,7 +296,8 @@ std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bo
 struct Lifecycle {
     u32 return_pc, error_pc;
 };
-std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3) {
+std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3,
+                                           bool giii) {
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
     const auto op = [&](std::size_t pos) { return half(flash, pos); };
     std::optional<Lifecycle> result;
@@ -314,8 +315,15 @@ std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, 
                 continue;
             branch = i + 32;
         } else {
+            // The stack slot is unchanged, but 03.50 moved its literal pool.
+            // Check the referenced offset as well as the addressing mode.
+            const auto load = op(i + 8);
+            const auto literal = i + 12 + 2 * (load & 0xffu);
+            const bool stack_slot =
+                giii ? (load & 0xff00u) == 0x9000u && literal + 2 <= end && op(literal) == 0x0384
+                     : load == 0x900a;
             if (op(i) != 0x6203 || op(i + 2) != 0xe062 || op(i + 4) != 0x4008 ||
-                op(i + 6) != 0x01fe || op(i + 8) != 0x900a || op(i + 10) != 0x0f16 ||
+                op(i + 6) != 0x01fe || !stack_slot || op(i + 10) != 0x0f16 ||
                 op(i + 12) != 0x6023 || op(i + 14) != 0x8801 || (op(i + 16) & 0xff00u) != 0x8900u ||
                 op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
                 continue;
@@ -651,7 +659,8 @@ void Machine::debug_basic_enable() {
     if (!dispatch || !root)
         throw Fault("Native BASIC dispatcher or program directory not recognized");
     const auto lifecycle = resolve_lifecycle(flash_image(), profile.boot_bytes,
-                                             profile.architecture == CpuArchitecture::sh3);
+                                             profile.architecture == CpuArchitecture::sh3,
+                                             profile.id == giii_sh4a_research.id);
     basic_binding_ =
         BasicBinding{dispatch->pc, dispatch->return_pc, *root, lifecycle ? lifecycle->return_pc : 0,
                      lifecycle ? lifecycle->error_pc : 0};
