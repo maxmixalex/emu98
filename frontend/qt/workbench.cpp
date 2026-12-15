@@ -177,11 +177,10 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, bool color, QStringLi
             next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
             next = DropKind::state;
-        else if (loaded && ((color && (suffix == QStringLiteral("g3a") ||
-                                       suffix == QStringLiteral("g3m"))) ||
-                            (!color && (suffix == QStringLiteral("g1a") ||
-                                        suffix == QStringLiteral("g1l") ||
-                                        suffix == QStringLiteral("g1n")))))
+        else if (loaded &&
+                 ((color && (suffix == QStringLiteral("g3a") || suffix == QStringLiteral("g3m"))) ||
+                  (!color && (suffix == QStringLiteral("g1a") || suffix == QStringLiteral("g1l") ||
+                              suffix == QStringLiteral("g1n")))))
             next = DropKind::storage;
         if (next == DropKind::invalid || (kind != DropKind::invalid && kind != next))
             return DropKind::invalid;

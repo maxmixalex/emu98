@@ -3679,22 +3679,22 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
             window.load_state_file(path);
             window.refresh();
             require(window.rendered() == saved, "CG snapshot restores the native panel");
-            const auto identity = window.test_session(
-                [](Session& session) { return session.baseline_identity(); });
+            const auto identity =
+                window.test_session([](Session& session) { return session.baseline_identity(); });
             const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
-            const std::array variants{
-                std::pair{"fx-CG10 School Property.bin", "fxcg10-school"},
-                std::pair{"fx-CG20 AU.bin", "fxcg20-au"},
-                std::pair{"fx-CG20 CN.bin", "fxcg20-cn"},
-                std::pair{"fx-CG50 School Property.bin", "fxcg50-school"},
-                std::pair{"fx-CG50 AU.bin", "fxcg50-au"},
-                std::pair{"GRAPH 90+E.bin", "graph90e"}};
+            const std::array variants{std::pair{"fx-CG10 School Property.bin", "fxcg10-school"},
+                                      std::pair{"fx-CG20 AU.bin", "fxcg20-au"},
+                                      std::pair{"fx-CG20 CN.bin", "fxcg20-cn"},
+                                      std::pair{"fx-CG50 School Property.bin", "fxcg50-school"},
+                                      std::pair{"fx-CG50 AU.bin", "fxcg50-au"},
+                                      std::pair{"GRAPH 90+E.bin", "graph90e"}};
             for (const auto& [filename, id] : variants) {
                 const auto variant = QStringLiteral("builtin:variant/") + QString::fromLatin1(id);
                 const auto match = match_rom_skin(identity, QString::fromLatin1(filename));
                 const auto appearance = load_skin(variant);
                 if (appearance.profile.toStdString() != profile.id) {
-                    require(match.path == cg_skin_path(profile.id), "CG variant cannot infer hardware");
+                    require(match.path == cg_skin_path(profile.id),
+                            "CG variant cannot infer hardware");
                     continue;
                 }
                 require(match.path == variant && match.evidence == SkinMatchEvidence::filename,
@@ -3707,8 +3707,10 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
                         "CG variant keeps the complete native panel");
                 for (const auto& group : appearance.groups)
                     for (const auto& key : group.keys) {
-                        auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + key.key);
-                        require(button && button->isVisible() && body->rect().contains(button->geometry()),
+                        auto* button =
+                            body->findChild<QPushButton*>(QStringLiteral("key-") + key.key);
+                        require(button && button->isVisible() &&
+                                    body->rect().contains(button->geometry()),
                                 "CG variant key hit area");
                     }
             }
