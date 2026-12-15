@@ -704,5 +704,14 @@
   "Copied %1 files": "%1 個のファイルをコピーしました",
   "Copying files…": "ファイルをコピー中…",
   "Choose a new filename": "新しいファイル名を選択",
-  "Invalid or existing filename": "無効または既存のファイル名"
+  "Invalid or existing filename": "無効または既存のファイル名",
+  "Virtual &USB": "仮想 USB(&U)",
+  "Connect cable": "ケーブルを接続",
+  "Identify USB Flash": "USB メモリーを認識",
+  "USB Flash": "USB メモリー",
+  "%1 sectors of 512 bytes": "%1 セクター（各 512 バイト）",
+  "Save sector…": "セクターを保存…",
+  "Sector number": "セクター番号",
+  "Save sector": "セクターを保存",
+  "Eject USB Flash": "USB メモリーを取り出す"
 }

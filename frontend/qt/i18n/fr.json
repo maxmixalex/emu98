@@ -704,5 +704,14 @@
   "Copied %1 files": "%1 fichiers copiés",
   "Copying files…": "Copie des fichiers…",
   "Choose a new filename": "Choisir un nouveau nom de fichier",
-  "Invalid or existing filename": "Nom de fichier invalide ou existant"
+  "Invalid or existing filename": "Nom de fichier invalide ou existant",
+  "Virtual &USB": "&USB virtuel",
+  "Connect cable": "Brancher le câble",
+  "Identify USB Flash": "Identifier la clé USB",
+  "USB Flash": "Clé USB",
+  "%1 sectors of 512 bytes": "%1 secteurs de 512 octets",
+  "Save sector…": "Enregistrer le secteur…",
+  "Sector number": "Numéro du secteur",
+  "Save sector": "Enregistrer le secteur",
+  "Eject USB Flash": "Éjecter la clé USB"
 }

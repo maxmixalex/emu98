@@ -704,5 +704,14 @@
   "Copied %1 files": "已复制 %1 个文件",
   "Copying files…": "正在复制文件…",
   "Choose a new filename": "选择新文件名",
-  "Invalid or existing filename": "文件名无效或已存在"
+  "Invalid or existing filename": "文件名无效或已存在",
+  "Virtual &USB": "虚拟 USB(&U)",
+  "Connect cable": "连接数据线",
+  "Identify USB Flash": "识别 USB 闪存",
+  "USB Flash": "USB 闪存",
+  "%1 sectors of 512 bytes": "共 %1 个扇区，每个 512 字节",
+  "Save sector…": "保存扇区…",
+  "Sector number": "扇区号",
+  "Save sector": "保存扇区",
+  "Eject USB Flash": "弹出 USB 闪存"
 }
