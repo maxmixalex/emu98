@@ -349,7 +349,7 @@ void sh7305_gpio_reference_test() {
     map.sh7724_pfc = true;
     Probe unseeded(Model::cp330_plus, code, map);
     rejects([&] { (void)unseeded.read(0xa4050195, 1); }, "SH7305 pull reset remains unknown");
-    map.pull_seed = 0xff;
+    map.pull_seed = u8{0xff};
     map.rtc_hz = 1280;
     Probe probe(Model::cp330_plus, code, map);
     require(probe.read(0xa4050195, 1) == 0xff, "explicit pull reset");

@@ -23,14 +23,14 @@ std::unique_ptr<Probe> reset_board(std::span<const u8> bytes) {
     map.pll_seed = 0x5000;
     map.frq_seed = 0;
     map.sh7724_pfc = true;
-    map.pull_seed = 0;
+    map.pull_seed = u8{0};
     map.rtc_hz = 30000000;
     map.pclk_hz = 14745600;
     map.follow_sleep = true;
     map.paired_pen = true;
     map.s29gl256p = true;
     map.nor_x16 = true;
-    map.nor_buffer_start = ClassPadSession::region_bytes;
+    map.nor_buffer_start = u32(ClassPadSession::region_bytes);
     auto p = std::make_unique<Probe>(Model::cp330_plus, bytes, map);
     for (char port : std::string_view("RUQL"))
         p->gpio_inputs(port, 255, 255);

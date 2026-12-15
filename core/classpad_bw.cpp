@@ -1371,7 +1371,7 @@ void Probe::nor_write(u32 address, u32 offset, unsigned width, u32 value) {
         const auto start = offset & ~0x1ffffu;
         if (word != 0x30 || start < *map_.nor_buffer_start || u64(start) + 0x20000 > rom_.size())
             return fail("expected sector erase in volatile tail");
-        std::fill_n(rom_.begin() + start, 0x20000, 0xff);
+        std::fill_n(rom_.begin() + start, 0x20000, u8{0xff});
         ++nor_erases_;
         nor_step_ = NorStep::idle;
         return;

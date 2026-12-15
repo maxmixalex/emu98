@@ -158,6 +158,11 @@ class Window final : public QMainWindow {
   public:
     ClassPadSession session;
     Panel* panel;
+    ~Window() override {
+        timer_.stop();
+        // The panel borrows the session. Destroy it before QWidget tears down focus.
+        delete takeCentralWidget();
+    }
     explicit Window(const QString& path)
         : session(load_bytes(path, ClassPadSession::flash_bytes)), panel(new Panel(session)) {
         setWindowTitle(
@@ -301,10 +306,10 @@ class Window final : public QMainWindow {
         add(1, 0, 9, "DEL", "Del");
         add(0, 21, 9, "ON/OFF", "ON/OFF");
         add(1, 21, 9, "CLEAR", "Clear");
-        add(0, 9, 4, "LEFT", QStringLiteral("◀"));
-        add(0, 13, 4, "UP", QStringLiteral("▲"));
-        add(0, 17, 4, "RIGHT", QStringLiteral("▶"));
-        add(1, 13, 4, "DOWN", QStringLiteral("▼"));
+        add(0, 9, 4, "LEFT", QStringLiteral("←"));
+        add(0, 13, 4, "UP", QStringLiteral("↑"));
+        add(0, 17, 4, "RIGHT", QStringLiteral("→"));
+        add(1, 13, 4, "DOWN", QStringLiteral("↓"));
         constexpr std::array math = {"=", "x", "y", "z", "^", "/"};
         for (int i = 0; i < 6; ++i) {
             auto* name = math[std::size_t(i)];

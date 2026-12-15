@@ -16,8 +16,8 @@
 
 namespace emu98::classpad_bw {
 // Research identities, not admitted fx-series MachineProfiles.
-enum class Model { cp300, cp300_plus, cp330, cp330_plus };
-enum class CpuFamily { sh3_candidate, sh4a_candidate };
+enum class Model : u8 { cp300, cp300_plus, cp330, cp330_plus };
+enum class CpuFamily : u8 { sh3_candidate, sh4a_candidate };
 struct ModelInfo {
     Model model;
     std::string_view id, name;
@@ -97,7 +97,7 @@ struct Map {
     bool nor_x16 = false;      // diagnostic AMD-style read-array mode
     std::optional<u32> nor_buffer_start = {}; // first writable byte of the volatile tail
 };
-enum class Access { fetch, read, write };
+enum class Access : u8 { fetch, read, write };
 struct BusStop {
     Access access;
     u32 address;
@@ -105,7 +105,7 @@ struct BusStop {
     std::string reason;
     std::optional<u32> value; // original value on a failed guest write
 };
-enum class Stop { budget, sleep, bus, cpu_fault };
+enum class Stop : u8 { budget, sleep, bus, cpu_fault };
 struct RunResult {
     Stop stop;
     u64 executed;
@@ -234,7 +234,7 @@ class Probe {
     u8 panel_read();
     void panel_write(u8 value);
     u64 nor_idle_writes_ = 0, nor_programs_ = 0, nor_erases_ = 0;
-    enum class NorStep {
+    enum class NorStep : u8 {
         idle,
         unlock,
         command,
