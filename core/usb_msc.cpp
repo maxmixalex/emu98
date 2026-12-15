@@ -75,6 +75,8 @@ void validate_msc_csw(std::span<const u8> csw, u32 tag, u32 requested, u32 recei
 }
 } // namespace detail
 
+UsbMassStorageHost::UsbMassStorageHost(Machine& machine, UsbController& controller)
+    : m_(machine), u_(controller), exception_baseline_(machine.cpu.exceptions) {}
 UsbMassStorageHost Machine::usb_mass_storage_host() {
     if (profile.id != giii_sh4a_research.id || !usb_ || has_debug_stops())
         throw Fault("Mass-storage host requires an enabled GIII controller and debugger off");
@@ -82,7 +84,7 @@ UsbMassStorageHost Machine::usb_mass_storage_host() {
 }
 void UsbMassStorageHost::run(u64 cycles) {
     m_.run(cycles);
-    if (m_.at_breakpoint() || m_.cpu.illegal || m_.cpu.exceptions)
+    if (m_.at_breakpoint() || m_.cpu.illegal || m_.cpu.exceptions != exception_baseline_)
         throw Fault("Guest stopped or faulted during USB mass-storage transfer");
 }
 std::vector<u8> UsbMassStorageHost::packet(unsigned pipe) {
@@ -284,21 +286,42 @@ UsbMassStorageHost::read_volume(const std::function<void(std::size_t, std::size_
 namespace {
 void check_msc_source(const Machine& original) {
     if (original.profile.id != giii_sh4a_research.id || !original.usb() ||
-        original.usb()->attached() || original.serial_attached() || original.cpu.exceptions ||
+        original.usb()->attached() || original.serial_attached() ||
+        // A completed demand-TLB refill in an Add-in is not an active fault.
+        // Require a privileged idle context and a recoverable last MMU event.
+        // The transport itself permits no new exception.
+        (original.cpu.exceptions &&
+         (!(original.cpu.sr & MD) ||
+          (original.cpu.last_exception != 0x40u && original.cpu.last_exception != 0x60u &&
+           original.cpu.last_exception != 0x80u))) ||
         original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
         !original.storage_transfer_idle() || !original.lcd_display_enabled() ||
         (original.nor_status() && original.nor_status()->busy))
         throw Fault("GIII USB capture requires a booted, detached, fault-free calculator");
 }
 std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
+    const auto exceptions = guest.cpu.exceptions;
     auto host = guest.usb_mass_storage_host();
+    const auto previous_frame = guest.visible_lcd();
     guest.usb_connect(true);
-    guest.run(20'000'000);
-    if (!guest.usb()->ready())
+    // The original OS presents a connection-mode prompt asynchronously.
+    // After an Add-in returns, the prompt can appear substantially later
+    // than the ordinary cold-boot case. Do not send F1 into the main menu.
+    bool prompt = false;
+    for (unsigned i = 0; i < 30 && !guest.usb()->ready(); ++i) {
+        guest.run(10'000'000);
+        if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
+            throw Fault("Guest fault while opening native USB storage");
+        if (guest.cpu.sleeping && guest.visible_lcd() != previous_frame) {
+            prompt = true;
+            break;
+        }
+    }
+    if (!guest.usb()->ready() && prompt)
         guest.key("F1");
-    for (unsigned i = 0; i < 60 && !guest.usb()->ready(); ++i)
+    for (unsigned i = 0; i < 60 && !guest.usb()->ready() && prompt; ++i)
         guest.run(5'000'000);
-    if (guest.cpu.exceptions || guest.cpu.illegal)
+    if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
         throw Fault("Guest fault while opening native USB storage");
     if (!guest.usb()->ready())
         return std::nullopt;
@@ -388,10 +411,10 @@ void check_mount_geometry(std::span<const u8> before, std::span<const u8> after)
     if (!bpb(a) || !bpb(b) || !std::ranges::equal(a.subspan(11, bytes), b.subspan(11, bytes)))
         throw Fault("MSC staging FAT geometry changed");
 }
-void verify_guest(const Machine& guest, std::span<const u8> firmware) {
+void verify_guest(const Machine& guest, std::span<const u8> firmware, u64 exception_baseline) {
     const auto nor = guest.nor_status();
-    if (guest.cpu.exceptions || guest.cpu.illegal || !nor || nor->busy || nor->rejected ||
-        !std::ranges::equal(guest.flash_image().first(firmware.size()), firmware))
+    if (guest.cpu.exceptions != exception_baseline || guest.cpu.illegal || !nor || nor->busy ||
+        nor->rejected || !std::ranges::equal(guest.flash_image().first(firmware.size()), firmware))
         throw Fault("GIII native USB transaction changed firmware or encountered a guest fault");
 }
 } // namespace
@@ -563,7 +586,7 @@ StorageCatalog Session::transact_giii_usb_storage(
     if (host.read_volume(progress) != expected)
         throw Fault("USB mass-storage volume write readback mismatch");
     host.eject();
-    verify_guest(guest, firmware);
+    verify_guest(guest, firmware, machine().cpu.exceptions);
     check_cancelled();
     // Cold validation is isolated. The live fork retains its original OS
     // execution context, after the original firmware handled safe removal.
@@ -591,7 +614,7 @@ StorageCatalog Session::transact_giii_usb_storage(
         const auto persisted = verifier->read_volume(progress);
         if (storage_contents(persisted) != files)
             throw Fault("GIII USB files failed independent cold readback");
-        verify_guest(verification.machine(), firmware);
+        verify_guest(verification.machine(), firmware, 0);
         auto catalog = detail::msc_storage_catalog(persisted);
         check_cancelled();
         adopt_machine(std::move(copy.machine_));

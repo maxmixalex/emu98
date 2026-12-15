@@ -156,7 +156,7 @@ class UsbHost final : public Protocol7Host {
 // This host operates only on a virtual controller, never a physical USB device.
 class UsbMassStorageHost {
   public:
-    UsbMassStorageHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
+    UsbMassStorageHost(Machine& machine, UsbController& controller);
     void enumerate();
     std::uint32_t blocks() const noexcept {
         return blocks_;
@@ -172,6 +172,7 @@ class UsbMassStorageHost {
   private:
     Machine& m_;
     UsbController& u_;
+    std::uint64_t exception_baseline_;
     std::uint32_t tag_ = 0, blocks_ = 0;
     unsigned in_pipe_ = 0;
     std::uint8_t out_endpoint_ = 0;
