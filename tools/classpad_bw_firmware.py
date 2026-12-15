@@ -82,8 +82,10 @@ def decode_resource(data: bytes) -> bytes:
     require(len(inflater.unused_data) == 8, "Expected eight-byte DEFLATE trailer")
     crc, size = struct.unpack("<II", inflater.unused_data)
     actual = zlib.crc32(output)
-    require(size == len(output) and crc == actual,
-            f"DEFLATE integrity mismatch: size {len(output):#x}/{size:#x}, CRC {actual:08x}/{crc:08x}")
+    require(
+        size == len(output) and crc == actual,
+        f"DEFLATE integrity mismatch: size {len(output):#x}/{size:#x}, CRC {actual:08x}/{crc:08x}",
+    )
     return output
 
 
@@ -137,8 +139,10 @@ def rcdata(data: bytes) -> Iterator[tuple[int, int, bytes]]:
     require(span(data, pe, 4) == b"PE\0\0", "Invalid PE signature")
     count, optional = u16(data, pe + 6), pe + 24
     optional_size = u16(data, pe + 20)
-    require(0 < count <= 96 and optional_size >= 120 and u16(data, optional) == 0x10B,
-            "Expected PE32 with resource directory")
+    require(
+        0 < count <= 96 and optional_size >= 120 and u16(data, optional) == 0x10B,
+        "Expected PE32 with resource directory",
+    )
     require(u32(data, optional + 92) >= 3, "Missing PE resource directory")
     sections = []
     for i in range(count):
@@ -189,10 +193,15 @@ def inputs(path: Path) -> Iterator[tuple[str, bytes, tuple[int, ...]]]:
     require(path.stat().st_size <= MAX_BYTES, "Input exceeds 64 MiB")
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
-            dlls = [entry for entry in archive.infolist()
-                    if entry.filename.rsplit("/", 1)[-1].lower() == "osupdatedll.dll"]
-            require(len(dlls) == 1 and dlls[0].file_size <= MAX_BYTES,
-                    "Expected one bounded OSupdateDLL.dll member")
+            dlls = [
+                entry
+                for entry in archive.infolist()
+                if entry.filename.rsplit("/", 1)[-1].lower() == "osupdatedll.dll"
+            ]
+            require(
+                len(dlls) == 1 and dlls[0].file_size <= MAX_BYTES,
+                "Expected one bounded OSupdateDLL.dll member",
+            )
             yield from pe_inputs(archive.read(dlls[0]))
         return
     data = path.read_bytes()
@@ -209,8 +218,11 @@ def inspect(path: Path, output: Path | None) -> int:
     decoded: dict[str, bytes] = {}
     failed = False
     for label, data, candidates in inputs(path):
-        report: dict[str, str | int] = {"resource": label, "compressed_bytes": len(data),
-                                       "compressed_sha256": hashlib.sha256(data).hexdigest()}
+        report: dict[str, str | int] = {
+            "resource": label,
+            "compressed_bytes": len(data),
+            "compressed_sha256": hashlib.sha256(data).hexdigest(),
+        }
         try:
             require(label not in decoded, "Duplicate firmware resource")
             if label == "pvos":

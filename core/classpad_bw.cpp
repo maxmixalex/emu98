@@ -359,6 +359,12 @@ std::span<const u8> Probe::ram_at(u32 address, std::size_t size) const {
         throw Fault("requested span is outside mapped RAM");
     return std::span<const u8>(ram_).subspan(p - map_.ram_base, size);
 }
+std::span<const u8> Probe::inspect(u32 address, std::size_t size) const {
+    const auto p = physical(address);
+    if (covers(map_.rom_base, rom_.size(), p, size))
+        return std::span<const u8>(rom_).subspan(p - map_.rom_base, size);
+    return ram_at(address, size);
+}
 void Probe::attach_boot_rom(u32 base, std::span<const u8> image) {
     if (!map_.ram_load || cpu_.cycles || terminal_ || !rom_.empty())
         throw Fault("Boot ROM can only be attached once before RAM-entry execution");
@@ -639,12 +645,12 @@ std::optional<u32> Probe::gpio_read(u32 address, unsigned width) {
             if (mode < 2) {
                 // PLDR is input-only and does not expose an output latch.
                 if (!map_.sh7291_init || p.port != 'L')
-                    result |= gpio_latches_[i] & bit;
+                    result |= u8(gpio_latches_[i] & bit);
             } else if (pen_wire_ && pen_wire_->port == i && pen_wire_->pin == pin) {
                 if (pen_.state().down != pen_wire_->active_low)
                     result |= bit;
             } else if (gpio_masks_[i] & bit) {
-                result |= gpio_levels_[i] & bit;
+                result |= u8(gpio_levels_[i] & bit);
             } else if (mode == 2) {
                 // SH7724 mode 2 uses pull-down on E0..5, N5 and Q.
                 const bool down = map_.sh7724_pfc && ((p.port == 'E' && pin <= 5) ||
@@ -747,7 +753,7 @@ void Probe::advance_adc() {
     }
     if (adc_custom_active_) {
         adc_custom_active_ = false;
-        adc_custom_ = (adc_custom_ & ~0x2000u) | 0x8000;
+        adc_custom_ = u16((adc_custom_ & 0xdfff) | 0x8000);
         adc_irq_ = (adc_custom_ & 0x4000) != 0;
         adc_deadline_.reset();
         return;
@@ -757,7 +763,7 @@ void Probe::advance_adc() {
         adc_channel_ = 0;
         *adc_deadline_ += 32u * div[(adc_control_ >> 6) & 3];
     } else {
-        adc_control_ &= ~0x2000u;
+        adc_control_ &= 0xdfff;
         adc_deadline_.reset();
     }
     if (map_.pclk_hz)
@@ -1037,6 +1043,9 @@ void Probe::key_matrix(unsigned row, unsigned col, bool down) {
     auto& word = keys_[col / 2];
     const u16 bit = u16(1u << (row + 8 * (col % 2)));
     word = down ? u16(word | bit) : u16(word & ~bit);
+    if (!scan_due_ && (boot_registers_.at(0xa44b000c) & 0x8000) &&
+        (boot_registers_.at(0xa44b0010) & 0x200))
+        scan_due_ = cpu_.cycles + std::max(1u, *map_.rtc_hz / 1000u);
 }
 void Probe::advance_calendar() {
     const u64 seconds = (cpu_.cycles - rtc_origin_) / *map_.rtc_hz;
@@ -1121,6 +1130,7 @@ void Probe::update_interrupts() {
 void Probe::advance_scanner() {
     if (!scan_due_ || cpu_.cycles < *scan_due_)
         return;
+    const bool held = std::ranges::any_of(scanned_keys_, [](u16 bits) { return bits != 0; });
     const auto cols = boot_registers_.at(0xa44b001a);
     const auto rows = boot_registers_.at(0xa44b001c) & 255;
     for (unsigned i = 0; i < 6; ++i) {
@@ -1130,7 +1140,10 @@ void Probe::advance_scanner() {
     }
     auto& irq = boot_registers_.at(0xa44b0014);
     irq |= 2;
-    key_irq_ = irq & 0x200;
+    if (!held && (boot_registers_.at(0xa44b0010) & 0x200) &&
+        std::ranges::any_of(scanned_keys_, [](u16 bits) { return bits != 0; }))
+        irq |= 8;
+    key_irq_ = (irq & (irq >> 8) & 10) != 0;
     scan_due_.reset();
 }
 // SH4A channel 4, fixed source to incrementing RAM in 32-byte units.
@@ -1625,11 +1638,12 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                     if (address == 0xa44b0014)
                         value = (value & 0xff00) | (boot_registers_.at(address) & ~value & 255);
                     if (address == 0xa44b0014)
-                        key_irq_ =
-                            (value & 0x202) == 0x202 && (boot_registers_.at(0xa44b000c) & 0x8000);
+                        key_irq_ = (value & (value >> 8) & 10) != 0 &&
+                                   (boot_registers_.at(0xa44b000c) & 0x8000);
                     if (address == 0xa44b000c || address == 0xa44b0010) {
                         boot_registers_[address] = u16(value);
-                        key_irq_ = (boot_registers_.at(0xa44b0014) & 0x202) == 0x202 &&
+                        key_irq_ = (boot_registers_.at(0xa44b0014) &
+                                    (boot_registers_.at(0xa44b0014) >> 8) & 10) != 0 &&
                                    (boot_registers_.at(0xa44b000c) & 0x8000);
                         scan_due_.reset();
                         if ((boot_registers_.at(0xa44b000c) & 0x8000) &&
@@ -1727,7 +1741,7 @@ void Probe::record_mmu_fault(MmuFault fault) {
     throw Fault(message.str());
 }
 
-RunResult Probe::run(u64 budget) {
+RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
     if (terminal_) {
         auto result = *terminal_;
         result.executed = 0;
@@ -1745,6 +1759,8 @@ RunResult Probe::run(u64 budget) {
             }
         }
         while (cpu_.cycles - start < budget) {
+            if (!stops.empty() && stops.contains(cpu_.pc))
+                break;
             if (cpu_.sleeping) {
                 if (!map_.follow_sleep)
                     break;

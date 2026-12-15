@@ -31,7 +31,9 @@ def literal_szdd(data: bytes) -> bytes:
 
 def deflate(data: bytes) -> bytes:
     encoder = zlib.compressobj(wbits=-15)
-    return encoder.compress(data) + encoder.flush() + struct.pack("<II", zlib.crc32(data), len(data))
+    return (
+        encoder.compress(data) + encoder.flush() + struct.pack("<II", zlib.crc32(data), len(data))
+    )
 
 
 def pe_fixture(payload: bytes) -> bytes:
@@ -59,7 +61,12 @@ class FirmwareTests(unittest.TestCase):
         self.assertEqual(decode_szdd(packed), original)
         repeated = SZDD + b"\0" + struct.pack("<I", 5) + b"\x01A\xf0\xf1"
         self.assertEqual(decode_szdd(repeated), b"AAAAA")
-        for broken in (packed[:-1], packed + b"\0", repeated[:-1], repeated[:10] + struct.pack("<I", 4) + repeated[14:]):
+        for broken in (
+            packed[:-1],
+            packed + b"\0",
+            repeated[:-1],
+            repeated[:10] + struct.pack("<I", 4) + repeated[14:],
+        ):
             with self.assertRaises(ValueError):
                 decode_szdd(broken)
 
@@ -67,7 +74,12 @@ class FirmwareTests(unittest.TestCase):
         original = b"\x12\x34" * 2048
         packed = deflate(original)
         self.assertEqual(decode_resource(packed), original)
-        for broken in (packed[:-1], packed + b"\0", packed[:-8] + b"\0" * 4 + packed[-4:], packed[:-4] + b"\0" * 4):
+        for broken in (
+            packed[:-1],
+            packed + b"\0",
+            packed[:-8] + b"\0" * 4 + packed[-4:],
+            packed[:-4] + b"\0" * 4,
+        ):
             with self.assertRaises(ValueError):
                 decode_resource(broken)
 
@@ -75,7 +87,7 @@ class FirmwareTests(unittest.TestCase):
         original = random.Random(42).randbytes(20000)
         intact = deflate(original)
         byte = intact[RESTORE_OFFSET]
-        omitted = intact[:RESTORE_OFFSET] + intact[RESTORE_OFFSET + 1:]
+        omitted = intact[:RESTORE_OFFSET] + intact[RESTORE_OFFSET + 1 :]
         wrong = byte ^ 0xFF
         with self.assertRaises((ValueError, zlib.error)):
             decode_resource(omitted)
@@ -90,8 +102,21 @@ class FirmwareTests(unittest.TestCase):
         pe.extend(opcode)
         struct.pack_into("<H", pe, 0x86, 2)
         section = 0x178 + 40
-        struct.pack_into("<8sIIIIIIHHI", pe, section, b".text", len(opcode), 0x8000,
-                         len(opcode), start, 0, 0, 0, 0, 0x60000020)
+        struct.pack_into(
+            "<8sIIIIIIHHI",
+            pe,
+            section,
+            b".text",
+            len(opcode),
+            0x8000,
+            len(opcode),
+            start,
+            0,
+            0,
+            0,
+            0,
+            0x60000020,
+        )
         self.assertEqual(restore_candidates(bytes(pe)), (byte,))
         with tempfile.TemporaryDirectory() as work:
             source = Path(work) / "update.dll"

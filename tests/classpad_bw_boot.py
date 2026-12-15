@@ -1,11 +1,10 @@
 """Opt-in regression using an independently extracted CP330+ 3.10.7000 region."""
 
 import argparse
-from hashlib import sha256
-from pathlib import Path
 import subprocess
 import tempfile
-
+from hashlib import sha256
+from pathlib import Path
 
 IMAGE_SHA256 = "bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51"
 SPLASH_SHA256 = "dfdf1a799065ad9f20e9cdb0d11a0232e95fbd9fb9515e06af275c624deb2d3d"
@@ -27,7 +26,11 @@ APPS = {
     "geometry": (34, 161, "858d7c923fe5740e2e211aea7ed8595684ee59cfd560053ec5eabb1ad72bfe34"),
     "conics": (112, 161, "0a3424a44dbaa7926e4621cb433d5f2a193b0a90e2d4ae97488490c338f05935"),
     "differential": (34, 205, "0100520659a7f9cf6461d2faca13e9c3c97a4715c177dd901def400b04b14220"),
-    "numeric-solver": (112, 205, "92549b43d6f727ee4fb632a04c686b1e4e4c38501d94331277e89297819d53c6"),
+    "numeric-solver": (
+        112,
+        205,
+        "92549b43d6f727ee4fb632a04c686b1e4e4c38501d94331277e89297819d53c6",
+    ),
     "sequence": (34, 78, "40f94c9ad8ff52c3d088795bb729651d9287c895d0b8403a88736dbe2306d703"),
     "financial": (112, 78, "31e64486e97076b13e330120b3e1be353f386fa146ab1f5be2c39e2b71304abf"),
     "program": (34, 121, "11997053e14bf939587df9ab6a62e20cdbb9617a72d40fa4db849b0eeff2aa82"),
@@ -41,8 +44,7 @@ APPS = {
 def tap(options: list[str], cycle: int, x: int, y: int) -> None:
     # Test fixture only. Leave 10% rail margins on a trial 160x270 digitizer.
     pos = f"{6554 + x * 52427 // 159}:{6554 + y * 52427 // 269}"
-    options.extend(["--contact", f"{cycle}:{pos}:1",
-                    "--contact", f"{cycle + 3_600_000}:{pos}:0"])
+    options.extend(["--contact", f"{cycle}:{pos}:1", "--contact", f"{cycle + 3_600_000}:{pos}:0"])
 
 
 def main() -> None:
@@ -53,19 +55,28 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--splash", action="store_true", help="check the initial splash (default)")
     mode.add_argument("--storage", action="store_true", help="check the formatting screen")
-    mode.add_argument("--calibrate", action="store_true", help="tap all four crosses and check Contrast")
+    mode.add_argument(
+        "--calibrate", action="store_true", help="tap all four crosses and check Contrast"
+    )
     mode.add_argument("--menu", action="store_true", help="complete first-run setup")
     mode.add_argument("--main", action="store_true", help="open Main through the application menu")
     mode.add_argument("--app", choices=APPS, help="open a menu application from a cold start")
     mode.add_argument("--calculate", action="store_true", help="enter 2+3 on the soft keyboard")
     args = parser.parse_args()
     lower = args.app in {
-        "sequence", "financial", "program", "presentation",
-        "econ-ea200", "communication", "system",
+        "sequence",
+        "financial",
+        "program",
+        "presentation",
+        "econ-ea200",
+        "communication",
+        "system",
     }
     through_menu = args.menu or args.main or args.app or args.calculate
-    if (args.image.stat().st_size != 0xD60000
-            or sha256(args.image.read_bytes()).hexdigest() != IMAGE_SHA256):
+    if (
+        args.image.stat().st_size != 0xD60000
+        or sha256(args.image.read_bytes()).hexdigest() != IMAGE_SHA256
+    ):
         parser.error("expected the verified 3.10.7000 RCDATA 3070 region")
     steps = "100000000" if args.storage else "22571523"
     if args.calibrate:
@@ -79,30 +90,68 @@ def main() -> None:
     elif args.app:
         steps = "967300000" if lower else "993700000" if args.app == "eactivity" else "913700000"
     command = [
-        str(args.probe.resolve()), "run", "classpad-330-plus", str(args.image),
-        "0", "0xa0000000", "0x08000000", "0x1000000", steps,
-        "--sh7305-reset", "--pll-seed", "0x5000", "--frq-seed", "0",
-        "--sh7724-pfc", "--pull-seed", "0", "--rtc-hz", "30000000",
-        "--sh7305-boot", "14745600", "--nor-x16", "--erased-to", "0x2000000",
+        str(args.probe.resolve()),
+        "run",
+        "classpad-330-plus",
+        str(args.image),
+        "0",
+        "0xa0000000",
+        "0x08000000",
+        "0x1000000",
+        steps,
+        "--sh7305-reset",
+        "--pll-seed",
+        "0x5000",
+        "--frq-seed",
+        "0",
+        "--sh7724-pfc",
+        "--pull-seed",
+        "0",
+        "--rtc-hz",
+        "30000000",
+        "--sh7305-boot",
+        "14745600",
+        "--nor-x16",
+        "--erased-to",
+        "0x2000000",
     ]
     expected = FORMAT_SHA256 if args.storage else SPLASH_SHA256
     required = {
-        "stop": "budget", "executed": steps, "exceptions": "0", "illegal": "0",
+        "stop": "budget",
+        "executed": steps,
+        "exceptions": "0",
+        "illegal": "0",
         "interrupts": "5" if args.storage else "0",
         "nor_programs": "27" if args.storage else "0",
         "panel_writes": "55684" if args.storage else "24962",
     }
-    levels = (0, 255)
+    levels: tuple[int, ...] = (0, 255)
     if args.calibrate or through_menu:
         levels = (255,)
         expected = CONTRAST_SHA256
         required.update(stop="sleep", interrupts="154", nor_erases="80", panel_writes="204250")
         required["nor_programs"] = "9106"
-        command.extend([
-            "--s29gl256p", "--gpio", "U:255:255", "--gpio", "Q:255:255",
-            "--gpio", "L:255:255", "--adc-level", "0:0", "--adc-level", "1:0",
-            "--adc-level", "2:453", "--adc-level", "3:0", "--cp330-pen", "--follow-sleep",
-        ])
+        command.extend(
+            [
+                "--s29gl256p",
+                "--gpio",
+                "U:255:255",
+                "--gpio",
+                "Q:255:255",
+                "--gpio",
+                "L:255:255",
+                "--adc-level",
+                "0:0",
+                "--adc-level",
+                "1:0",
+                "--adc-level",
+                "2:453",
+                "--adc-level",
+                "3:0",
+                "--cp330-pen",
+                "--follow-sleep",
+            ]
+        )
         for i, (x, y) in enumerate(((19, 11), (148, 29), (11, 210), (140, 228))):
             tap(command, 516_500_000 + i * 9_000_000, x, y)
         if through_menu:
@@ -110,8 +159,10 @@ def main() -> None:
             expected = MENU_SHA256
             required.update(interrupts="271", panel_writes="351202")
             for cycle, x, y in (
-                (667_100_000, 55, 119), (695_700_000, 55, 169),
-                (724_300_000, 55, 123), (762_900_000, 79, 119),
+                (667_100_000, 55, 119),
+                (695_700_000, 55, 169),
+                (724_300_000, 55, 123),
+                (762_900_000, 79, 119),
                 (811_500_000, 55, 169),
             ):
                 tap(command, cycle, x, y)
@@ -124,9 +175,12 @@ def main() -> None:
             required.update(interrupts="396", panel_writes="557602")
             # Main, lower touch strip, Keyboard, 2, +, 3, EXE.
             for cycle, x, y in (
-                (875_100_000, 34, 38), (913_700_000, 12, 254),
-                (932_300_000, 45, 138), (955_900_000, 110, 195),
-                (964_900_000, 140, 195), (973_900_000, 124, 195),
+                (875_100_000, 34, 38),
+                (913_700_000, 12, 254),
+                (932_300_000, 45, 138),
+                (955_900_000, 110, 195),
+                (964_900_000, 140, 195),
+                (973_900_000, 124, 195),
                 (982_900_000, 148, 221),
             ):
                 tap(command, cycle, x, y)
@@ -144,7 +198,11 @@ def main() -> None:
             if args.storage:
                 options.extend(["--s29gl256p", "--gpio", f"U:255:{level}"])
             result = subprocess.run(
-                command + options, text=True, capture_output=True, timeout=180, check=False,
+                command + options,
+                text=True,
+                capture_output=True,
+                timeout=180,
+                check=False,
             )
             print(result.stdout, end="")
             fields = dict(item.split("=", 1) for item in result.stdout.split() if "=" in item)

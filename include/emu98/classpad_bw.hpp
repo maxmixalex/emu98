@@ -9,6 +9,7 @@
 #include <optional>
 #include <map>
 #include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -130,7 +131,11 @@ class Probe {
     const Digitizer& digitizer() const noexcept {
         return pen_;
     }
-    RunResult run(u64 budget);
+    RunResult run(u64 budget, const std::set<u32>& stops = {});
+    std::span<const u8> flash_image() const noexcept {
+        return rom_;
+    }
+    std::span<const u8> inspect(u32 address, std::size_t size) const;
     u64 nor_erases() const noexcept {
         return nor_erases_;
     }

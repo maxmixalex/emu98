@@ -1,3 +1,4 @@
+#include "classpad.hpp"
 #include "rom_dialogs.hpp"
 #include "skin.hpp"
 #include "host_usb_rom.hpp"
@@ -328,6 +329,8 @@ std::optional<RomSelection> open_rom_file(QWidget* parent) {
 }
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
+    if (is_classpad_size(path))
+        return RomSelection{path, {}};
     try {
         auto capture =
             decode_rom_capture(load_bytes(path, gii_sh4a.flash_bytes + capture_overhead));

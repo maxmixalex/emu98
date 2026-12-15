@@ -1,3 +1,4 @@
+#include "classpad.hpp"
 #include "workbench.hpp"
 #include "desktop_shell.hpp"
 #include "debug_workspace.hpp"
@@ -2881,6 +2882,14 @@ void CalculatorWindow::choose_open() {
 }
 
 void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> inspected) {
+    if (!inspected && is_classpad_size(path)) {
+        try {
+            open_classpad(path);
+        } catch (const std::exception& e) {
+            QMessageBox::warning(this, ui("Unable to open flash"), localized_error(e.what()));
+        }
+        return;
+    }
     const bool running = observation().running;
     set_running(false);
     try {

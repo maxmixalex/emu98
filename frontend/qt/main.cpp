@@ -1,3 +1,4 @@
+#include "classpad.hpp"
 #include "workbench.hpp"
 #include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
@@ -3602,6 +3603,7 @@ int main(int argc, char** argv) {
     try {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||
+                          args.contains(QStringLiteral("--self-test-classpad")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
@@ -3718,6 +3720,8 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
+        if ((args.size() == 3 || args.size() == 4) && args[1] == "--self-test-classpad")
+            return test_classpad(args[2], args.value(3));
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")
@@ -3728,6 +3732,10 @@ int main(int argc, char** argv) {
             throw Fault("Usage: emu98-qt [owned-flash.bin]");
         initialize_desktop_shell();
         QString source = args.size() == 2 ? args[1] : QString{};
+        if (!source.isEmpty() && is_classpad_size(source)) {
+            open_classpad(source);
+            return app.exec();
+        }
         std::unique_ptr<Machine> machine;
         if (!source.isEmpty()) {
             machine = open_image(source);

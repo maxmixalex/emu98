@@ -646,6 +646,17 @@ void plus_input_test() {
             "scan complete, masked column");
     p.write(0xa44b0014, 2, 2);
     require(!p.read(0xa44b0014, 2), "scanner W1C");
+    p.write(0xa44b0010, 2, 0x200);
+    p.key_matrix(7, 11, false);
+    p.run(32);
+    require(p.read(0xa44b0014, 2) == 2 && !p.read(0xa44b000a, 2), "release in automatic scan");
+    p.key_matrix(7, 11, true);
+    p.run(32);
+    require(p.read(0xa44b0014, 2) == 10 && p.read(0xa44b000a, 2) == 0x8000, "KEYSC press edge");
+    p.write(0xa44b0014, 2, 10);
+    p.key_matrix(7, 11, true);
+    p.run(32);
+    require(p.read(0xa44b0014, 2) == 2, "held key is not a second edge");
     p.connect_pen_axis(0, false, false, 34);
     p.connect_pen_axis(1, true, true, 56);
     p.adc_input(2, 453);

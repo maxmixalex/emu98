@@ -30,7 +30,7 @@ add_executable(emu98-cli frontend/cli/main.cpp)
 target_link_libraries(emu98-cli PRIVATE emu98_core)
 target_compile_definitions(emu98-cli PRIVATE EMU98_VERSION="${PROJECT_VERSION}")
 # ClassPad research tool: no ClassPad ROM is admitted to Machine yet.
-target_sources(emu98_core PRIVATE core/classpad_bw.cpp)
+target_sources(emu98_core PRIVATE core/classpad_bw.cpp core/classpad_session.cpp)
 add_executable(emu98-cp-bw-probe frontend/cli/classpad_bw.cpp)
 target_link_libraries(emu98-cp-bw-probe PRIVATE emu98_core)
 if(EMU98_QT)
@@ -66,7 +66,7 @@ if(EMU98_QT)
         message(FATAL_ERROR "Missing Emu98 PNG icon data. Run git lfs pull.")
       endif()
     endforeach()
-    add_executable(emu98-qt WIN32 frontend/qt/main.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc)
+    add_executable(emu98-qt WIN32 frontend/qt/classpad.cpp frontend/qt/main.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc)
     if(WIN32)
       enable_language(RC)
       file(READ "${EMU98_ICON_DIR}/emu98.ico" icon_magic LIMIT 4 HEX)
@@ -167,6 +167,15 @@ if(BUILD_TESTING)
     set_tests_properties(classpad-bw-firmware PROPERTIES TIMEOUT 15)
     set(EMU98_TEST_CP330_PLUS_REGION "" CACHE FILEPATH "Local ClassPad 330 Plus RCDATA 3070 for original firmware regressions")
     if(EMU98_TEST_CP330_PLUS_REGION)
+      add_test(NAME classpad-agent COMMAND ${CMAKE_COMMAND} -E env
+        "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/classpad_agent.py" "$<TARGET_FILE:emu98-cli>"
+        "${EMU98_TEST_CP330_PLUS_REGION}")
+      set_tests_properties(classpad-agent PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+      if(TARGET emu98-qt)
+        add_test(NAME classpad-qt COMMAND emu98-qt --self-test-classpad "${EMU98_TEST_CP330_PLUS_REGION}")
+        set_tests_properties(classpad-qt PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600 RUN_SERIAL TRUE)
+      endif()
       foreach(stage IN ITEMS splash storage calibrate menu main calculate)
         add_test(NAME classpad-bw-native-${stage} COMMAND "${Python3_EXECUTABLE}"
           "${PROJECT_SOURCE_DIR}/tests/classpad_bw_boot.py" "$<TARGET_FILE:emu98-cp-bw-probe>"

@@ -1,0 +1,51 @@
+#pragma once
+#include "emu98/classpad_bw.hpp"
+
+#include <memory>
+
+namespace emu98::classpad_bw {
+// Validated 330 Plus updater region, optionally followed by persistent flash.
+class ClassPadSession {
+  public:
+    static constexpr std::string_view profile = "classpad-330-plus";
+    static constexpr std::size_t region_bytes = 0xd60000, flash_bytes = 0x2000000;
+    static constexpr unsigned panel_height = 270;
+    static bool image_size(u64 bytes) {
+        return bytes == region_bytes || bytes == flash_bytes;
+    }
+    static bool recognizes(std::span<const u8> image);
+    explicit ClassPadSession(std::vector<u8> image);
+    const Probe& board() const {
+        return *board_;
+    }
+    const std::string& baseline_digest() const {
+        return digest_;
+    }
+    std::string status_json() const;
+    void run(u64 cycles);
+    void step();
+    void cold_restart();
+    void pen(unsigned x, unsigned y, bool move = false);
+    void release();
+    void key(std::string_view name, std::string_view action);
+    void release_all();
+    void tap(unsigned x, unsigned y);
+    std::set<u32> breakpoints;
+    std::vector<u8> snapshot() const;
+    void restore(std::span<const u8> bytes);
+
+  private:
+    std::set<unsigned> held_;
+    void matrix(unsigned index, bool down);
+    std::vector<u8> initial_;
+    std::string digest_;
+    std::unique_ptr<Probe> board_;
+    struct Input {
+        u64 cycle;
+        char type;
+        unsigned x, y;
+    };
+    std::vector<Input> events_;
+    void execute(u64 cycles, const std::set<u32>& stops);
+};
+} // namespace emu98::classpad_bw

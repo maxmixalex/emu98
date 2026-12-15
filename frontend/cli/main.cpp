@@ -1,3 +1,4 @@
+#include "emu98/classpad_session.hpp"
 #include "emu98/session.hpp"
 #include "emu98/bfile.hpp"
 #include "emu98/rom_capture.hpp"
@@ -113,7 +114,9 @@ void output(const std::string& path, std::span<const u8> data, bool pbm = false)
 #endif
     if (!file)
         throw Fault("refusing to overwrite existing output or cannot create: " + path);
-    bool ok = !pbm || std::fputs("P4\n128 64\n", file) >= 0;
+    bool ok =
+        !pbm || std::fputs(data.size() == classpad_bw::lcd_bytes ? "P4\n160 240\n" : "P4\n128 64\n",
+                           file) >= 0;
     if (ok && !data.empty())
         ok = std::fwrite(data.data(), 1, data.size(), file) == data.size();
     if (std::fclose(file) != 0)
@@ -159,6 +162,109 @@ std::string json_string(std::string_view s) {
     o << '"';
     return o.str();
 }
+using classpad_bw::ClassPadSession;
+constexpr std::string_view cp_profile =
+    R"({"id":"classpad-330-plus","soc":"SH7305","architecture":"SH4A","flash_bytes":33554432,"ram_bytes":16777216,"model_ips":30000000,"width":160,"height":240,"panel_height":270})";
+void command(ClassPadSession& s, const std::string& line, std::ostream& out = std::cout) {
+    std::istringstream in(line);
+    std::string cmd, a, b;
+    in >> cmd;
+    const auto& board = s.board();
+    if (cmd.empty() || cmd[0] == '#')
+        return;
+    if (cmd == "status")
+        out << s.status_json() << '\n';
+    else if (cmd == "profile")
+        out << cp_profile << '\n';
+    else if (cmd == "snapshot-base")
+        out << R"({"baseline_sha256":)" << json_string(s.baseline_digest()) << "}\n";
+    else if (cmd == "wait" || cmd == "step") {
+        in >> a;
+        s.run(num(a));
+    } else if (cmd == "step-cycle")
+        s.step();
+    else if (cmd == "cold-restart") {
+        if (in >> a)
+            throw Fault("ClassPad restart takes no NOR cut argument");
+        s.cold_restart();
+    } else if (cmd == "tap" || cmd == "down" || cmd == "up") {
+        if (!(in >> a))
+            throw Fault("ClassPad key required");
+        s.key(a, cmd);
+    } else if (cmd == "release-all")
+        s.release_all();
+    else if (cmd == "pen-up")
+        s.release();
+    else if (cmd == "pen-down" || cmd == "pen-move" || cmd == "pen-tap") {
+        if (!(in >> a >> b))
+            throw Fault("Panel coordinates required");
+        if (cmd == "pen-tap")
+            s.tap(address(a), address(b));
+        else
+            s.pen(address(a), address(b), cmd == "pen-move");
+    } else if (cmd == "shot" || cmd == "frame" || cmd == "snapshot-save" ||
+               cmd == "snapshot-load" || cmd == "flash-save") {
+        if (!std::getline(in >> std::ws, a) || a.empty())
+            throw Fault("Expected file path");
+        if (cmd == "snapshot-save")
+            output(a, s.snapshot());
+        else if (cmd == "snapshot-load")
+            s.restore(load_state(a));
+        else if (cmd == "flash-save")
+            output(a, board.flash_image());
+        else
+            output(a, board.panel_frame().bytes, cmd == "shot");
+    } else if (cmd == "break" || cmd == "break-add" || cmd == "break-remove") {
+        in >> a;
+        auto pc = address(a);
+        if (pc & 1)
+            throw Fault("Unaligned breakpoint");
+        if (cmd == "break-remove")
+            s.breakpoints.erase(pc);
+        else
+            s.breakpoints.insert(pc);
+    } else if (cmd == "clear-break")
+        s.breakpoints.clear();
+    else if (cmd == "break-list") {
+        out << R"({"addresses":[)";
+        for (auto pc : s.breakpoints)
+            out << (pc == *s.breakpoints.begin() ? "" : ",") << pc;
+        out << "]}\n";
+    } else if (cmd == "memory-read" || cmd == "peek" || cmd == "disassemble") {
+        if (!(in >> a >> b))
+            throw Fault("Address and count required");
+        auto addr = address(a);
+        auto count = address(b);
+        const bool dis = cmd == "disassemble";
+        if (!count || count > (dis ? 256u : 4096u) || (dis && (addr & 1)) ||
+            (cmd == "peek" && count != 1 && count != 2 && count != 4))
+            throw Fault("Invalid memory range");
+        const auto bytes = board.inspect(addr, dis ? 2 * count : count);
+        if (dis) {
+            out << R"({"rows":[)";
+            for (unsigned i = 0; i < count; ++i, addr += 2) {
+                auto opcode = u16((bytes[2 * i] << 8) | bytes[2 * i + 1]);
+                out << (i ? "," : "") << R"({"address":)" << addr << R"(,"opcode":)" << opcode
+                    << R"(,"text":)" << json_string(disassemble_sh(addr, opcode)) << R"(,"pc":)"
+                    << (board.cpu().pc == addr ? "true" : "false") << R"(,"breakpoint":)"
+                    << (s.breakpoints.contains(addr) ? "true" : "false") << '}';
+            }
+            out << "]}\n";
+        } else if (cmd == "peek") {
+            u32 value = 0;
+            for (auto byte : bytes)
+                value = (value << 8) | byte;
+            out << R"({"value":)" << value << "}\n";
+        } else {
+            constexpr std::string_view hex = "0123456789abcdef";
+            out << R"({"hex":")";
+            for (auto byte : bytes)
+                out << hex[byte >> 4] << hex[byte & 15];
+            out << "\"}\n";
+        }
+    } else
+        throw Fault("Unsupported ClassPad command: " + cmd);
+}
 void print_profiles(std::ostream& out) {
     out << "{\"profiles\":[";
     bool first = true;
@@ -172,7 +278,7 @@ void print_profiles(std::ostream& out) {
             << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
             << ",\"model_ips\":" << profile.model_ips << '}';
     }
-    out << "]}\n";
+    out << ',' << cp_profile << "]}\n";
 }
 void print_identity(std::ostream& out, const RomIdentity& identity) {
     const auto checksum = [](RomChecksumStatus status) -> std::string_view {
@@ -968,10 +1074,32 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
     link.reset();
     std::cout << session.machine().status_json() << '\n';
 }
+template <class T> void replay_commands(T& session, const std::string& script) {
+    if (!script.empty()) {
+        std::ifstream file;
+        std::istream* in = &std::cin;
+        if (script != "-") {
+            file.open(script);
+            if (!file)
+                throw Fault("replay open failed");
+            in = &file;
+        }
+        std::string line;
+        while (std::getline(*in, line)) {
+            command(session, line);
+            std::cout.flush();
+        }
+    }
+}
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
-void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 65> commands{"status",
+template <class T> void agent_session(T& session) {
+    constexpr bool cp = std::is_same_v<T, ClassPadSession>;
+    constexpr std::array<std::string_view, 69> commands{"pen-down",
+                                                        "pen-move",
+                                                        "pen-up",
+                                                        "pen-tap",
+                                                        "status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1076,7 +1204,10 @@ void agent_session(Session& session) {
                     throw Fault("Agent run budget must be 0..50000000 model cycles");
             }
             std::ostringstream result;
-            if (cmd == "capabilities")
+            if (cmd == "capabilities" && cp)
+                result
+                    << R"({"transport":1,"max_cycles":50000000,"width":160,"height":240,"panel_height":270})";
+            else if (cmd == "capabilities")
                 result << "{\"transport\":1,\"max_cycles\":50000000}";
             else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
@@ -1156,7 +1287,15 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--identify") {
-            print_identity(std::cout, identify_rom(load(argv[2])));
+            const auto size = std::filesystem::file_size(argv[2]);
+            if (ClassPadSession::image_size(size)) {
+                const auto bytes = load(argv[2], std::size_t(size));
+                if (!ClassPadSession::recognizes(bytes))
+                    throw Fault("Unknown ClassPad image");
+                std::cout << R"({"profile":"classpad-330-plus","os_version":"3.10.7000","sha256":)"
+                          << json_string(sha256(bytes)) << "}\n";
+            } else
+                print_identity(std::cout, identify_rom(load(argv[2])));
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
@@ -1191,6 +1330,8 @@ int main(int argc, char** argv) {
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "ClassPad 330 Plus: pen-down X Y | pen-move X Y | pen-up | pen-tap X Y "
+                   "(160x270)\n"
                    "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
                    "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";
@@ -1261,6 +1402,24 @@ int main(int argc, char** argv) {
         }
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
+        const auto file_bytes = std::filesystem::file_size(rom);
+        if (model == ClassPadSession::profile ||
+            (model.empty() && ClassPadSession::image_size(file_bytes))) {
+            if (!ClassPadSession::image_size(file_bytes) || recovery || large_addin || bfile ||
+                !imports.empty() || nor || !sd_path.empty() || sd_empty || sd_new || sd_create_mib)
+                throw Fault("Invalid ClassPad image or incompatible fx-series options");
+            ClassPadSession session(load(rom, std::size_t(file_bytes)));
+            if (agent)
+                agent_session(session);
+            else {
+                session.run(cycles);
+                replay_commands(session, script);
+                if (!frame.empty())
+                    output(frame, session.board().panel_frame().bytes);
+                std::cout << session.status_json() << '\n';
+            }
+            return 0;
+        }
         const auto baseline = load(rom, gii_sh4a.flash_bytes);
         auto image = baseline;
         if (recovery && !imports.empty())
@@ -1317,21 +1476,7 @@ int main(int argc, char** argv) {
         try {
             auto start = std::chrono::steady_clock::now();
             session.run(cycles);
-            if (!script.empty()) {
-                std::ifstream file;
-                std::istream* in = &std::cin;
-                if (script != "-") {
-                    file.open(script);
-                    if (!file)
-                        throw Fault("replay open failed");
-                    in = &file;
-                }
-                std::string line;
-                while (std::getline(*in, line)) {
-                    command(session, line);
-                    std::cout.flush();
-                }
-            }
+            replay_commands(session, script);
             if (const auto* sd = session.machine().sd())
                 sd->flush_media();
             if (!frame.empty())

@@ -69,7 +69,7 @@ def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
         messages.put(None)
 
 
-def png_frame(frame: bytes) -> bytes:
+def png_frame(frame: bytes, width: int = 128, height: int = 64) -> bytes:
     """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -81,10 +81,11 @@ def png_frame(frame: bytes) -> bytes:
         )
 
     pixels = bytes(value ^ 255 for value in frame)
-    scanlines = b"".join(b"\0" + pixels[y * 16 : (y + 1) * 16] for y in range(64))
+    stride = width // 8
+    scanlines = b"".join(b"\0" + pixels[y * stride : (y + 1) * stride] for y in range(height))
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 64, 1, 0, 0, 0, 0))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(scanlines))
         + chunk(b"IEND", b"")
     )
@@ -150,7 +151,10 @@ class Calculator:
                 target=pump, args=(self._process.stdout, self._messages), daemon=True
             )
             self._reader.start()
-            if object_record(self._request("capabilities")).get("transport") != 1:
+            caps = object_record(self._request("capabilities"))
+            self._touch = caps.get("panel_height") == 270
+            self.width, self.height = (160, 240) if self._touch else (128, 64)
+            if caps.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
         except BaseException:
             self.close()
@@ -219,7 +223,43 @@ class Calculator:
         return self.status()
 
     def boot(self) -> dict[str, object]:
-        return self.run(25_000_000)
+        if not self._touch:
+            return self.run(25_000_000)
+        return self._advance_to(516_500_000)
+
+    def _advance_to(self, target: int) -> dict[str, object]:
+        state = self.status()
+        while (remaining := target - uint(state["cycles"], 2**64 - 1)) > 0:
+            state = self.run(min(remaining, MAX_CYCLES))
+            if state.get("breakpoint"):
+                break
+        return state
+
+    def setup_classpad(self) -> dict[str, object]:
+        """First use only. Tap calibration targets, English, QWERTY and alkaline."""
+        if not self._touch or self.status()["cycles"] != 0:
+            raise AgentError("Setup needs a fresh ClassPad region at reset")
+        for cycle, x, y in (
+            (516_500_000, 19, 11),
+            (525_500_000, 148, 29),
+            (534_500_000, 11, 210),
+            (543_500_000, 140, 228),
+            (667_100_000, 55, 119),
+            (695_700_000, 55, 169),
+            (724_300_000, 55, 123),
+            (762_900_000, 79, 119),
+            (811_500_000, 55, 169),
+        ):
+            state = self._advance_to(cycle)
+            if state.get("breakpoint"):
+                return state
+            self.touch(x, y)
+            if self.status().get("breakpoint"):
+                return self.status()
+        return self._advance_to(875_100_000)
+
+    def touch(self, x: int, y: int) -> None:
+        self.call("touch.tap", {"x": x, "y": y})
 
     def tap(self, key: str) -> None:
         self._request(f"tap {token(key)}")
@@ -234,13 +274,13 @@ class Calculator:
             frame = path.read_bytes()
         finally:
             path.unlink(missing_ok=True)
-        if len(frame) != 1024:
+        if len(frame) != self.width * self.height // 8:
             raise AgentError("Invalid LCD frame size")
         if fmt == "raw":
             return frame
         if fmt == "pbm":
-            return b"P4\n128 64\n" + frame
-        return png_frame(frame)
+            return f"P4\n{self.width} {self.height}\n".encode("ascii") + frame
+        return png_frame(frame, self.width, self.height)
 
     def screenshot(self, path: str | Path) -> None:
         data = self.capture()
@@ -260,9 +300,28 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
+        if self._touch and method not in CLASSPAD_METHODS:
+            raise AgentError("Method unavailable on ClassPad")
+        if self._touch and method in ("touch.down", "touch.move", "touch.tap"):
+            fields({"x", "y"})
+            x, y = uint(params["x"], 159), uint(params["y"], 269)
+            return self._request(f"pen-{method.split('.')[1]} {x} {y}")
+        if self._touch and method == "touch.up":
+            fields(set())
+            return self._request("pen-up")
+        if self._touch and method == "flash.save":
+            fields({"path"})
+            return self._request("flash-save " + path_arg(params["path"]))
+        if self._touch and method == "machine.setup":
+            fields(set())
+            return self.setup_classpad()
         if method == "protocol.describe":
             fields(set())
-            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": METHODS}
+            return {
+                "version": 1,
+                "max_cycles": MAX_CYCLES,
+                "methods": CLASSPAD_METHODS if self._touch else METHODS,
+            }
         if method == "machine.info":
             fields(set())
             return self.info()
@@ -295,8 +354,8 @@ class Calculator:
             data = self.capture(fmt)
             return {
                 "format": fmt,
-                "width": 128,
-                "height": 64,
+                "width": self.width,
+                "height": self.height,
                 "encoding": "base64",
                 "data": base64.b64encode(data).decode("ascii"),
             }
@@ -526,4 +585,32 @@ METHODS = [
     "storage.import",
     "storage.list",
     "storage.export",
+]
+
+CLASSPAD_METHODS = [
+    "protocol.describe",
+    "machine.info",
+    "machine.status",
+    "machine.run",
+    "machine.step",
+    "machine.restart",
+    "machine.setup",
+    "touch.down",
+    "touch.move",
+    "touch.up",
+    "touch.tap",
+    "keyboard.tap",
+    "keyboard.down",
+    "keyboard.up",
+    "keyboard.release_all",
+    "display.capture",
+    "memory.read",
+    "debug.disassemble",
+    "debug.breakpoint.add",
+    "debug.breakpoint.remove",
+    "debug.breakpoint.list",
+    "debug.breakpoint.clear",
+    "snapshot.save",
+    "snapshot.load",
+    "flash.save",
 ]
