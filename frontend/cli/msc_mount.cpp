@@ -54,8 +54,11 @@ bool device_number(HANDLE handle, DWORD& number) {
 class NativeMount {
   public:
     explicit NativeMount(const std::filesystem::path& path) {
-        VIRTUAL_STORAGE_TYPE type{VIRTUAL_STORAGE_TYPE_DEVICE_VHD,
-                                  VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT};
+        // Microsoft VHD provider GUID (virtdisk.h). Defining it locally avoids
+        // relying on an SDK-specific external GUID definition at link time.
+        constexpr GUID microsoft{0xec984aec, 0xa0f9, 0x47e9,
+                                 {0x90, 0x1f, 0x71, 0x41, 0x5a, 0x66, 0x34, 0x5b}};
+        VIRTUAL_STORAGE_TYPE type{VIRTUAL_STORAGE_TYPE_DEVICE_VHD, microsoft};
         OPEN_VIRTUAL_DISK_PARAMETERS open{};
         open.Version = OPEN_VIRTUAL_DISK_VERSION_1;
         open.Version1.RWDepth = 1;

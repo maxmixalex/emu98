@@ -309,7 +309,7 @@ UsbMassStorageHost open_msc(Machine& guest) {
     auto host = try_open_msc(guest);
     if (!host)
         throw Fault("Native USB storage is unavailable; acknowledge calculator prompts and retry");
-    return std::move(*host);
+    return *host;
 }
 // Compare file identities and bytes, not FAT allocation positions or timestamps.
 // The native @MainMem projection is generated on each USB connection. It is

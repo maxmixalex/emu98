@@ -35,7 +35,7 @@ def host_edit(path: Path) -> None:
 
     def get_fat(cluster: int) -> int:
         word = struct.unpack_from("<H", disk, (start + reserved) * 512 + cluster * 3 // 2)[0]
-        return (word >> 4) if cluster & 1 else (word & 0xFFF)
+        return int(word >> 4) if cluster & 1 else int(word & 0xFFF)
 
     cluster = next(c for c in range(2, clusters + 2) if get_fat(c) == 0)
     for fat in range(fats):
