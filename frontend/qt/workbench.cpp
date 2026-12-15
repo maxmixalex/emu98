@@ -1647,8 +1647,11 @@ void CalculatorWindow::update_actions() {
     const auto title = loaded ? QStringLiteral("%1 - Emu98").arg(name) : QStringLiteral("Emu98");
     if (windowTitle() != title)
         setWindowTitle(title);
-    model_status_->setText(loaded ? QString::fromStdString(std::string(observed.profile.soc))
-                                  : QString{});
+    const auto processor =
+        loaded ? QString::fromStdString(std::string(observed.profile.soc)) : QString{};
+    // The board annotation otherwise crowds the run state out of a narrow status bar.
+    model_status_->setText(giii ? processor.section(QStringLiteral(" ("), 0, 0) : processor);
+    model_status_->setToolTip(giii ? processor : QString{});
     profile_status_->setText(loaded ? (giii  ? QStringLiteral("GIII (SH4A)")
                                        : sh3 ? QStringLiteral("SH3")
                                              : QStringLiteral("GII (SH4A)"))

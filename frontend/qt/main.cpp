@@ -2249,6 +2249,10 @@ void giii_desktop_test(QApplication& app) {
             "GIII skin selected by board, not filename");
     auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));
     require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
+    auto* processor = window.findChild<QLabel*>(QStringLiteral("status-cpu"));
+    require(processor && processor->text() == QStringLiteral("SH7305") &&
+                processor->toolTip().contains(QStringLiteral("fx-9750GIII")),
+            "Compact GIII processor label retains board details");
     auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
     require(storage && storage->isEnabled(), "GIII native storage manager available");
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
