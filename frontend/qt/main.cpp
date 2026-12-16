@@ -2349,7 +2349,8 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
     auto selected = open_rom_path(nullptr, path);
     require(selected.has_value(), "Native GIII ROM opened");
     const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
-    const auto code = identify_rom(original).observed_board_code;
+    const auto identity = identify_rom(original);
+    const auto& code = identity.observed_board_code;
     require(code == "835A" || code == "838A" || code == "837A",
             "Expected qualified GIII retail board");
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
@@ -2387,8 +2388,14 @@ int giii_native_desktop_test(QApplication& app, const QString& path, const QStri
     const std::string header = "P4\n128 64\n";
     std::vector<u8> pbm(header.begin(), header.end());
     pbm.insert(pbm.end(), result.begin(), result.end());
-    require(sha256(pbm) == "d6ece9b02185af5fa8b0b2bd51446ed50c9124a08c79cccb47fb39a262012243",
-            "Native GIII RUN-MAT calculation frame matches CLI reference");
+    // Graph 35+E II 3.71 uses CALCUL, whose F1 label is SUPP.
+    // Select one exact reference frame before comparing the LCD.
+    const bool calcul =
+        identity.os_sha256 == "c098a8cc8329218adb06709b71895a726689e305d0f99fc2873c56d42f8bcea2";
+    const auto expected = calcul
+                              ? "bf33992707f97c50a5020f8196c98a6e8064aae6ca21c60c2731bcade5afd90c"
+                              : "d6ece9b02185af5fa8b0b2bd51446ed50c9124a08c79cccb47fb39a262012243";
+    require(sha256(pbm) == expected, "Native GIII calculation frame matches CLI reference");
     capture(QStringLiteral("calculation.png"));
     tap("MENU");
     require(window.observation().lcd == menu, "Return to original GIII menu");

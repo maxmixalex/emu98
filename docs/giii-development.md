@@ -74,7 +74,7 @@ well, set `-DEMU98_TEST_GIII_Q_ADDIN=/path/to/E98Q.G1A` after building
 | Test | What it verifies |
 | --- | --- |
 | `native-giii-gpio` (optional Add-in) | G1A registration, two GPIO readings, reference LCD, pin readback and native USB export |
-| `native-giii-sdk` | SDK boot, EXIT, RUN-MAT 2+3, reference LCD digest, MENU, exact CLI continuation from an SDK snapshot |
+| `native-giii-sdk` | SDK boot, EXIT, RUN-MAT or CALCUL 2+3, exact per-app LCD digest, MENU, exact CLI continuation from an SDK snapshot |
 | `native-giii-storage` | Three separate processes for import and rollback, file and directory rename and copy, cold export and deletion. Checks free space, CPU, NOR and firmware integrity |
 | `native-giii-mount` | Independent host FAT12 writer, manual VHD commit, new-process cold readback, isolation of host metadata |
 | `qt-native-giii` | Actual faceplate controls, LCD split, desktop file dialogs, VHD discard and commit, byte comparison after export |
@@ -593,7 +593,7 @@ new host file. For example, with a previously saved virtual unit state,
     emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-export TEST.py copy.py
 
 For serial file retrieval use the calculator's LINK send operation.
-The 3.50 receiver can respond with metadata followed by Receive ERROR
+The 3.50 and 3.71 receivers can respond with metadata followed by Receive ERROR
 for a host-initiated single-file request (0x44). The POSIX round-trip
 test uses host upload followed by calculator-initiated download. It checks
 the payload independently of any on-screen success message.

@@ -8,11 +8,17 @@ from pathlib import Path
 
 from emu98_agent import Calculator
 
+# Graph 35+E II 3.71 CALCUL shows SUPP over F1. Keep an exact oracle for each app.
+CALCUL_OS = "c098a8cc8329218adb06709b71895a726689e305d0f99fc2873c56d42f8bcea2"
+CALCUL = "bf33992707f97c50a5020f8196c98a6e8064aae6ca21c60c2731bcade5afd90c"
 CALCULATION = "d6ece9b02185af5fa8b0b2bd51446ed50c9124a08c79cccb47fb39a262012243"
 
 
 def run(cli: Path, rom: Path, folder: Path) -> None:
-    digest = hashlib.sha256(rom.read_bytes()).digest()
+    original = rom.read_bytes()
+    digest = hashlib.sha256(original).digest()
+    os_hash = hashlib.sha256(original[0x10000:0x3B0000]).hexdigest()
+    expected = CALCUL if os_hash == CALCUL_OS else CALCULATION
     menu = folder / "menu.state"
     result = folder / "calculation.state"
     restored = folder / "restored.state"
@@ -33,7 +39,7 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
         status = calc.run(30_000_000)
         assert status["cycles"] == 500_000_000
         assert status["exceptions"] == status["illegal"] == 0 and status["unknown_mmio"] == {}
-        assert hashlib.sha256(calc.capture("pbm")).hexdigest() == CALCULATION
+        assert hashlib.sha256(calc.capture("pbm")).hexdigest() == expected
         calc.save_state(result)
         calc.tap("MENU")
         calc.run(30_000_000)
@@ -46,7 +52,7 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
     )
     assert restored.read_bytes() == result.read_bytes()
     assert hashlib.sha256(rom.read_bytes()).digest() == digest
-    print(f"PASS {board} SDK boot, RUN-MAT, menu return and cross-process CLI state")
+    print(f"PASS {board} SDK boot, calculation, menu return and cross-process CLI state")
 
 
 if __name__ == "__main__":

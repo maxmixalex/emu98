@@ -31,20 +31,30 @@ def run(cli: Path, rom: Path, addin: Path, folder: Path) -> None:
     ]
     # Complete the OS registration dialog. Start next to LINK, move to the
     # first installed Add-in and request another sample with EXE.
-    for key, cycles in (
+    keys = [
         ("EXE", 150),
         ("EXIT", 100),
         ("MENU", 40),
         ("DOWN", 30),
         ("DOWN", 30),
         ("RIGHT", 30),
-        ("EXE", 50),
-        ("EXE", 30),
-    ):
+    ]
+    # The French 3.71 menu adds EXE-MAT before PROBA. E98Q moves
+    # one column to the right, while the probe LCD must stay identical.
+    if board == "835A" and original[0x10020:0x10025] == b"03.71":
+        keys.append(("RIGHT", 30))
+    keys.append(("EXE", 50))
+    for key, cycles in keys:
         args.extend(("--key", key, "--cycles", str(cycles * 1_000_000)))
     result = subprocess.run(
         [
             *args,
+            "--frame",
+            "first.pbm",
+            "--key",
+            "EXE",
+            "--cycles",
+            "30000000",
             "--frame",
             "q.pbm",
             "--replay",
@@ -69,6 +79,7 @@ def run(cli: Path, rom: Path, addin: Path, folder: Path) -> None:
     values = {p["name"]: p for p in ports["ports"]}
     assert values["PQCR"]["value"] == 255
     assert values["PQDR"]["pins"] == level
+    assert (folder / "first.pbm").read_bytes() == (folder / "q.pbm").read_bytes()
     assert hashlib.sha256((folder / "q.pbm").read_bytes()).hexdigest() == digest
     assert (folder / "copy.g1a").read_bytes() == addin.read_bytes()
     assert rom.read_bytes() == original
