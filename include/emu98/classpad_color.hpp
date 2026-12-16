@@ -48,7 +48,7 @@ class ColorIic {
     void contact(u16 x, u16 y);
 
   private:
-    enum class Phase { idle, address, index, transmit, receive };
+    enum class Phase : u8 { idle, address, index, transmit, receive };
     Phase phase_ = Phase::idle;
     std::array<u8, 6> regs_{};
     std::array<u8, 256> device_{};
