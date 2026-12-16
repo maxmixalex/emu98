@@ -861,6 +861,9 @@ DebugWorkspace::~DebugWorkspace() {
     while (!extra_.empty()) {
         auto* panel = extra_.back();
         extra_.pop_back();
+        // Qt 6.4 can retain the tab's QWidgetItem until the next layout
+        // pass. Detach synchronously before destroying its widget.
+        window_.removeDockWidget(panel);
         delete panel;
     }
 }
@@ -1881,20 +1884,20 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
         window_.report_error(ui("Close an additional memory view first."));
         return nullptr;
     }
-    auto* panel = new QDockWidget(&window_);
-    panel->setAttribute(Qt::WA_DeleteOnClose);
     if (!restoring)
         id = ++next_view_;
     else
         next_view_ = std::max(next_view_, id);
+    // Changing a dock title while it has a QMainWindow ancestor searches
+    // all dock areas synchronously on Qt 6.4. Construct the replacement
+    // outside the window until it has its final title and content.
+    auto* panel = new QDockWidget(ui(visual ? "Memory visualizer" : "Memory view") +
+                                  QStringLiteral(" %1").arg(id));
+    panel->setAttribute(Qt::WA_DeleteOnClose);
     panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(id));
     panel->setProperty("extraViewId", id);
     panel->setProperty("extraViewVisual", visual);
-    // A title change in a visible main window can run the dock layout
-    // synchronously. Give the dock its content widget first (Qt 6.4).
     auto* layout = page(panel);
-    panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
-                          QStringLiteral(" %1").arg(id));
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
@@ -2108,6 +2111,9 @@ bool DebugWorkspace::restore_layout_views(const QVariantList& views) {
     while (!extra_.empty()) {
         auto* panel = extra_.back();
         extra_.pop_back();
+        // Qt 6.4 can retain the tab's QWidgetItem until the next layout
+        // pass. Detach synchronously before destroying its widget.
+        window_.removeDockWidget(panel);
         delete panel;
     }
     for (const auto& item : views) {
