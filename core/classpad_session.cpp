@@ -191,6 +191,8 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
     if (!(in >> tag >> base) || tag != "E98CP1" || base != digest_)
         throw Fault("ClassPad state baseline mismatch");
     ClassPadSession candidate(initial_);
+    // Failed replay discards the candidate, so sector requests share this checkpoint.
+    candidate.transferring_ = true;
     u64 cycle = 0, total = 0;
     unsigned x = 0, y = 0, resets = 0;
     for (;;) {

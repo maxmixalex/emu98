@@ -128,7 +128,53 @@ long. The host bounds access to sectors 0–14,064, including the MBR.
 The larger range advertised by READ CAPACITY returned stale data outside
 the partition during testing.
 
-### Transfer files with Python
+### Manage files from Qt, CLI or Agent
+
+In Main choose **Virtual USB → Connect cable**, tap **USB Flash** on the
+calculator, then open **Virtual USB → Storage** (Ctrl+Shift+S). Open a folder
+by double-clicking. **Back** goes up one level. **Import** adds up to 16
+files to the displayed directory. **Export** copies the selected file to a
+new local path. **Cancel** discards a pending transfer. Close the browser,
+eject in the Virtual USB menu, and disconnect. Use **File → Export flash**
+to keep the changes for a cold restart.
+
+With the same USB Flash screen active, file operations enumerate the device
+on demand. For example, a CLI replay can include the following lines after
+the cable and screen selection steps above, before ejecting.
+
+```text
+storage-list
+storage-list AUTOIM~1
+storage-import "CHECK.TXT" "MULTI.BIN"
+storage-export MULTI.BIN "read back.bin"
+```
+
+The Agent exposes the same commands in Python and JSON Lines.
+
+```python
+print(cp.call("storage.list", {}))
+cp.call("storage.import", {"paths": ["CHECK.TXT", "MULTI.BIN"]})
+cp.call("storage.export", {"guest_path": "MULTI.BIN", "path": "read back.bin"})
+```
+
+Use `storage-import --directory DIR PATH...` or the optional `directory`
+parameter on `storage.import` and `storage.list` to use an existing folder.
+The firmware may process files in AutoImport on eject. Use the root for
+ordinary file transfers. The catalog reports free bytes, short names,
+sizes and `is_directory`. Qt also displays validated long names. Use short
+names in paths. New files use ASCII 8.3 names with letters, digits and
+underscores. There is no overwrite or automatic document conversion.
+
+All three frontends use the same FAT12 implementation over the running
+guest's USB controller. It checks both FAT copies and validates allocation,
+directory slots and filenames before a batch. It writes data, then FATs,
+then directory entries, verifying each write and the resulting files.
+A failed transfer restores the device and its snapshot event log. Qt runs
+the transaction on a private copy so the original stays available for
+repainting and cancellation. For an opt-in browser test on a fresh region,
+run `emu98-qt --self-test-classpad-storage local/rc3070-1033.bin files.png`.
+
+### Standalone Python sector utility
 
 Use Python 3.11 or later. From a distribution directory set
 `$env:PYTHONPATH = "python"` in PowerShell, or `export PYTHONPATH=python`
@@ -150,7 +196,7 @@ transfers. No disk is attached to the host. Compare the returned SHA-256
 values or the original and retrieved files. The optional screenshots
 directory and all output files must be new.
 
-The FAT12 reader accepts nested paths using the short names shown by
+The standalone Python reader accepts nested paths using the short names shown by
 the directory listing. Creation accepts new root files with ASCII 8.3
 names (letters, digits and underscores). It checks both FAT copies, writes
 the data before the directory entry, reads back the sectors and verifies

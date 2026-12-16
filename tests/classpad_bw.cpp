@@ -1,4 +1,5 @@
 #include "emu98/classpad_bw.hpp"
+#include "../core/classpad_volume.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -18,6 +19,97 @@ template <class F> void rejects(F operation, const char* message) {
         return;
     }
     throw Fault(message);
+}
+void volume_test() {
+    using Volume = emu98::classpad_bw::detail::FlashVolume;
+    using Block = Volume::Block;
+    std::vector<Block> disk(512, Block(512));
+    auto put16 = [](Block& b, unsigned at, unsigned n) {
+        b[at] = u8(n);
+        b[at + 1] = u8(n >> 8);
+    };
+    auto& mbr = disk[0];
+    auto& boot = disk[1];
+    put16(mbr, 510, 0xaa55);
+    put16(boot, 510, 0xaa55);
+    mbr[450] = 1;
+    put16(mbr, 454, 1);
+    put16(mbr, 458, 511);
+    put16(boot, 11, 512);
+    boot[13] = 1;
+    put16(boot, 14, 1);
+    boot[16] = 2;
+    put16(boot, 17, 32);
+    put16(boot, 19, 511);
+    boot[21] = 248;
+    put16(boot, 22, 2);
+    auto& fat = disk[2];
+    fat[0] = 248;
+    fat[1] = fat[2] = fat[3] = 255;
+    fat[4] = 15;
+    disk[4] = fat;
+    std::copy_n("AUTOIM~1   ", 11, disk[6].begin());
+    disk[6][11] = 16;
+    disk[6][26] = 2;
+    unsigned writes = 0;
+    auto open = [&] {
+        return Volume(
+            u32(disk.size()), [&](u32 lba) { return disk.at(lba); },
+            [&](u32 lba, const Block& b) {
+                disk.at(lba) = b;
+                ++writes;
+            });
+    };
+    require(open().list("").entries.front().folder, "USB Flash subdirectory");
+    const auto saved = disk[6];
+    auto& root = disk[6];
+    std::copy_n(saved.begin(), 32, root.begin() + 32);
+    std::fill_n(root.begin(), 32, 0);
+    root[0] = 0x41;
+    root[11] = 15;
+    root[13] = 0x72;
+    constexpr std::array<unsigned, 10> positions{1, 3, 5, 7, 9, 14, 16, 18, 20, 22};
+    for (unsigned i = 0; i < positions.size(); ++i)
+        root[positions[i]] = u8("AutoImport"[i]);
+    require(open().list("").entries.front().display_name == u"AutoImport" &&
+                open().list("autoimport").entries.empty(),
+            "USB Flash long name");
+    ++root[13];
+    rejects([&] { open().list("autoimport"); }, "USB Flash invalid long name checksum");
+    root = saved;
+    Volume dropped(
+        u32(disk.size()), [&](u32 index) { return disk.at(index); }, [](u32, const Block&) {});
+    const std::array<StorageFile, 1> probe{{{"TEST", {42}}}};
+    rejects([&] { dropped.put(probe, ""); }, "USB Flash dropped write");
+    require(root == saved, "USB Flash readback precedes directory publication");
+    std::vector<StorageFile> files{{"Hello.Txt", {1, 2, 3}}, {"CROSS.BIN", Block(341 * 512 + 3)}};
+    for (unsigned i = 0; i < files.back().data.size(); ++i)
+        files.back().data[i] = u8(i * 13);
+    const auto before = open().list("").free_bytes;
+    const auto after = open().put(files, "/");
+    require(before - after.free_bytes == 343 * 512 && disk[2] == disk[4] && disk[3] == disk[5],
+            "USB Flash FAT12 boundary and allocation");
+    require(open().get("/cross.bin") == files.back().data, "USB Flash multi-sector FAT chain");
+    open().put(std::span(files).first(1), "autoim~1");
+    require(open().get("autoim~1/HELLO.txt") == files[0].data, "USB Flash nested path");
+    const auto previous = writes;
+    files[0].name = "NEW.TXT";
+    rejects([&] { open().put(files, ""); }, "USB Flash overwrite");
+    rejects([&] { open().put(files, "../"); }, "USB Flash invalid destination");
+    files[1].name = "TOO_BIG.BIN";
+    rejects([&] { open().put(files, ""); }, "USB Flash space refusal");
+    files[1].name = "new.txt";
+    rejects([&] { open().put(files, ""); }, "USB Flash batch collision");
+    disk[4][1] = 0;
+    rejects([&] { open(); }, "USB Flash split FAT");
+    disk[4] = disk[2];
+    disk[6][32 + 26] = 2;
+    rejects([&] { open().put(std::span(files).first(1), ""); }, "USB Flash cross-link");
+    disk[6][32 + 26] = 3;
+    put16(disk[2], 4, 0x003f);
+    disk[4] = disk[2];
+    rejects([&] { open().get("HELLO.TXT"); }, "USB Flash FAT loop");
+    require(writes == previous, "USB Flash preflight wrote media");
 }
 void frame_test() {
     Frame frame;
@@ -212,6 +304,12 @@ void ram_entry_test() {
         rejects([&] { (void)probe.read(0, 2); }, "no fake flash at zero");
         rejects([&] { probe.initialize_ram(0x8c000000, code); }, "no reload after execution");
     }
+    auto entry = map;
+    entry.entry_sr = 0x400000f0;
+    rejects([&] { Probe wrong(Model::cp300, code, entry); }, "SR without SH7291 init");
+    entry.sh7291_init = true;
+    Probe initialized(Model::cp300, code, entry);
+    require(initialized.cpu().sr == 0x400000f0, "Explicit SH7291 handoff SR");
     // RAM calls actual caller-supplied ROM instructions, not a service shim.
     constexpr std::array<u8, 12> caller{0xd1, 0x01, 0x41, 0x0b, 0x00, 0x09,
                                         0x00, 0x1b, 0xa0, 0x00, 0x00, 0x00};
@@ -235,6 +333,32 @@ void sh7291_init_test() {
                                       0x00, 0x1b, 0x00, 0x09, 0xa4, 0x00, 0x00, 0x16};
     constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
     Probe probe(Model::cp300, code, map);
+    require(probe.read(0xa4fd0000, 4) == 16 && probe.read(0xa4fd0014, 4) == 0x36db0600 &&
+                probe.read(0xa4fd0034, 4) == 0x500,
+            "SH7291 BSC reset");
+    probe.write(0xa4fd0014, 4, 0x224a0200);
+    probe.write(0xa4fd0034, 4, 0xd41);
+    require(probe.read(0xa4fd0014, 4) == 0x224a0200 && probe.read(0xa4fd0034, 4) == 0xd41,
+            "SH7291 CS5A timing");
+    probe.write(0xa4fd0018, 4, 0x2000);
+    probe.write(0xa4fd0038, 4, 0xffffffff);
+    require(probe.read(0xa4fd0038, 4) == 0x171fc3 && probe.read(0xa4fd0034, 4) == 0xd41,
+            "SH7291 memory type controls independent wait fields");
+    probe.write(0xa4fd5440, 4, 0x4002);
+    probe.write(0xffffff88, 1, 0xc0);
+    probe.write(0xa40a0000, 1, 0x97);
+    require(probe.read(0xffffff88, 1) == 0xc0 && probe.read(0xa40a0000, 1) == 0x97,
+            "SH7291 standby latches");
+    probe.write(0xa40a0008, 2, 0x5a42);
+    require(probe.read(0xa40a0008, 1) == 0xe0, "SH7291 invalid clock key");
+    probe.write(0xa40a0008, 2, 0xa500);
+    probe.write(0xa40a000c, 2, 0x5a55);
+    require(probe.read(0xa40a0008, 1) == 0 && probe.read(0xa40a000c, 1) == 0x55,
+            "SH7291 clock keys");
+    rejects([&] { probe.write(0xa40a0008, 1, 0x42); }, "UCLKCR byte write");
+    require(probe.sdram_mode_address_bits(3) == 0x440, "SH7291 SDMR3 command");
+    rejects([&] { probe.read(0xa4fd0014, 2); }, "BSC short read");
+    rejects([&] { probe.read(0xa4fd5440, 2); }, "SDMR3 read");
     require(probe.read(0xa4000016, 2) == 0, "IPRC reset");
     require(probe.run(10).stop == Stop::sleep && probe.read(0xa4000016, 2) == 3,
             "guest read-modify-write IPRC");
@@ -261,6 +385,15 @@ void sh7291_gpio_test() {
     Probe probe(Model::cp330, code, map);
     require(probe.read(0xa400010e, 2) == 0x3c00 && probe.read(0xa4000118, 2) == 0x20aa,
             "reference GPIO reset values");
+    probe.write(0xa4050148, 1, 0xff);
+    probe.write(0xa405015c, 1, 0xff);
+    require(probe.read(0xa4050148, 1) == 0xf1 && probe.read(0xa405015c, 1) == 3,
+            "SH7291 secondary pin fields");
+    probe.write(0xa4000136, 1, 0xff);
+    require(probe.read(0xa4000136, 1) == 0x3f, "SC serial port latch");
+    probe.write(0xa4000116, 2, 0xffff);
+    probe.gpio_inputs('S', 0x3f, 0x10);
+    require(probe.read(0xa4000116, 2) == 0xfff && probe.read(0xa4000136, 1) == 0x10, "SC input");
     probe.write(0xa400010e, 2, 0xffff);
     require(probe.read(0xa400010e, 2) == 0x3fff, "PHCR reserved bits");
     rejects([&] { (void)probe.read(0xa400012e, 1); }, "unknown floating pin not fabricated");
@@ -836,6 +969,7 @@ int main() {
         plus_interrupt_test();
         plus_input_test();
         plus_clock_test();
+        volume_test();
         frame_test();
         pen_test();
         probe_test();

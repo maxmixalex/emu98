@@ -96,6 +96,7 @@ struct Map {
     bool s29gl256p = false;    // explicit reference geometry, not an observed board ID
     bool nor_x16 = false;      // diagnostic AMD-style read-array mode
     std::optional<u32> nor_buffer_start = {}; // first writable byte of the volatile tail
+    std::optional<u32> entry_sr = {};         // explicit SH7291 RAM handoff, never a reset default
 };
 enum class Access : u8 { fetch, read, write };
 struct BusStop {

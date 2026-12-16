@@ -6,6 +6,12 @@
 #include "emu98/storage.hpp"
 
 #include <QApplication>
+#include <QDialog>
+#include <QLabel>
+#include <QProgressDialog>
+#include <QStyle>
+#include <QTreeWidget>
+#include <future>
 #include <QBuffer>
 #include <QDockWidget>
 #include <QElapsedTimer>
@@ -149,6 +155,163 @@ class Panel final : public QWidget {
         }
     }
 };
+// The modal dialog pauses normal dispatch. The LCD and window can still repaint
+// from the original session while a private copy runs the firmware's USB IRQs.
+class FlashDialog final : public QDialog {
+    ClassPadSession& session_;
+    QTreeWidget tree_;
+    QLabel path_, free_;
+    QPushButton back_{ui("Back")}, refresh_{ui("Refresh")}, import_{ui("Import…")},
+        export_{ui("Export…")}, close_{ui("Close")};
+    std::string directory_;
+    template <class F> auto transact(const QString& label, F operation) {
+        QProgressDialog progress(label, ui("Cancel"), 0, 0, this);
+        progress.setWindowTitle(ui("USB Flash"));
+        progress.setWindowModality(Qt::WindowModal);
+        progress.setMinimumDuration(0);
+        progress.setAutoClose(false);
+        std::atomic_bool stop{false};
+        auto candidate = session_.fork();
+        auto task = std::async(std::launch::async, [&] { return operation(candidate, &stop); });
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &progress, [&] {
+            if (task.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+                progress.accept();
+        });
+        poll.start(30);
+        if (progress.exec() != QDialog::Accepted) {
+            stop = true;
+            task.wait();
+            throw Fault("Storage operation cancelled");
+        }
+        auto result = task.get();
+        session_ = std::move(candidate);
+        return result;
+    }
+    template <class F> void attempt(F action) {
+        try {
+            action();
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, ui("Error"), localized_error(error.what()));
+        }
+    }
+    void show_catalog(const FlashCatalog& catalog) {
+        path_.setText(QStringLiteral("/") + QString::fromStdString(directory_));
+        back_.setEnabled(!directory_.empty());
+        tree_.clear();
+        export_.setEnabled(false);
+        free_.setText(ui("Free: %1 KiB").arg(catalog.free_bytes / 1024));
+        for (const auto& item : catalog.entries) {
+            auto* row = new QTreeWidgetItem(&tree_);
+            row->setText(0, QString::fromStdU16String(item.display_name));
+            row->setData(0, Qt::UserRole + 1, QString::fromStdString(item.name));
+            if (row->text(0) != QString::fromStdString(item.name))
+                row->setToolTip(0, QString::fromStdString(item.name));
+            row->setText(1, item.folder ? ui("Folder")
+                                        : QLocale().toString(item.size) + QStringLiteral(" B"));
+            row->setData(0, Qt::UserRole, item.folder);
+            row->setIcon(
+                0, style()->standardIcon(item.folder ? QStyle::SP_DirIcon : QStyle::SP_FileIcon));
+        }
+    }
+    std::string child(const QTreeWidgetItem& row) const {
+        return (directory_.empty() ? std::string{} : directory_ + "/") +
+               row.data(0, Qt::UserRole + 1).toString().toStdString();
+    }
+
+  public:
+    FlashDialog(QWidget* parent, ClassPadSession& session) : QDialog(parent), session_(session) {
+        setWindowTitle(ui("Storage") + QStringLiteral(" — ") + ui("USB Flash"));
+        resize(500, 400);
+        auto* column = new QVBoxLayout(this);
+        auto* location = new QHBoxLayout;
+        auto* buttons = new QHBoxLayout;
+        location->addWidget(&back_);
+        location->addWidget(&path_, 1);
+        location->addWidget(&refresh_);
+        path_.setTextFormat(Qt::PlainText);
+        path_.setWordWrap(true);
+        tree_.setObjectName(QStringLiteral("classpad-storage-tree"));
+        tree_.setHeaderLabels({ui("Name"), ui("Size")});
+        tree_.setRootIsDecorated(false);
+        tree_.setColumnWidth(0, 290);
+        tree_.setAlternatingRowColors(true);
+        buttons->addWidget(&free_, 1);
+        for (auto* b : {&import_, &export_, &close_})
+            buttons->addWidget(b);
+        column->addLayout(location);
+        column->addWidget(&tree_, 1);
+        column->addLayout(buttons);
+        connect(&back_, &QPushButton::clicked, this, [this] {
+            const auto slash = directory_.rfind('/');
+            attempt([&] { navigate(slash == directory_.npos ? "" : directory_.substr(0, slash)); });
+        });
+        connect(&refresh_, &QPushButton::clicked, this,
+                [this] { attempt([this] { navigate(directory_); }); });
+        connect(&tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* row) {
+            export_.setEnabled(row && !row->data(0, Qt::UserRole).toBool());
+        });
+        connect(&tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* row) {
+            if (row->data(0, Qt::UserRole).toBool())
+                attempt([&] { navigate(child(*row)); });
+            else
+                export_.click();
+        });
+        connect(&close_, &QPushButton::clicked, this, &QDialog::accept);
+        connect(&import_, &QPushButton::clicked, this, [this] {
+            auto names = QFileDialog::getOpenFileNames(this, ui("Import files"));
+            if (names.empty())
+                return;
+            if (names.size() > 16) {
+                QMessageBox::warning(this, ui("Error"), ui("Select at most 16 files"));
+                return;
+            }
+            if (QMessageBox::question(this, ui("Import files"),
+                                      ui("Import via USB? Existing files are preserved.")) !=
+                QMessageBox::Yes)
+                return;
+            attempt([&] {
+                std::vector<StorageFile> files;
+                qint64 remaining = ClassPadSession::flash_bytes;
+                for (const auto& name : names) {
+                    auto bytes = load_bytes(name, remaining);
+                    remaining -= qint64(bytes.size());
+                    files.push_back({QFileInfo(name).fileName().toStdString(), std::move(bytes)});
+                }
+                import_files(files);
+            });
+        });
+        connect(&export_, &QPushButton::clicked, this, [this] {
+            const auto* row = tree_.currentItem();
+            if (!row || row->data(0, Qt::UserRole).toBool())
+                return;
+            const auto path = child(*row);
+            const auto name = QFileDialog::getSaveFileName(this, ui("Export file"), row->text(0));
+            if (!name.isEmpty())
+                attempt([&] { write_new(name, export_file(path)); });
+        });
+    }
+    void navigate(const std::string& path) {
+        auto catalog = transact(ui("Reading storage…"),
+                                [&](ClassPadSession& copy, const std::atomic_bool* stop) {
+                                    return copy.storage_list(path, stop);
+                                });
+        directory_ = path;
+        show_catalog(catalog);
+    }
+    void import_files(std::span<const StorageFile> files) {
+        show_catalog(
+            transact(ui("Importing…"), [&](ClassPadSession& copy, const std::atomic_bool* stop) {
+                return copy.storage_import(files, directory_, stop);
+            }));
+    }
+    std::vector<u8> export_file(const std::string& path) {
+        return transact(ui("Exporting…"), [&](ClassPadSession& copy, const std::atomic_bool* stop) {
+            return copy.storage_export(path, stop);
+        });
+    }
+};
+
 class Window final : public QMainWindow {
     QTimer timer_;
     QElapsedTimer clock_, paint_;
@@ -221,6 +384,17 @@ class Window final : public QMainWindow {
                                          ui("%1 sectors of 512 bytes").arg(sectors));
             });
         });
+        auto* storage = usb->addAction(ui("Storage…"), this, [this] {
+            running(false);
+            guard([this] {
+                clear_inputs();
+                FlashDialog dialog(this, session);
+                dialog.navigate("");
+                dialog.exec();
+            });
+        });
+        storage->setObjectName(QStringLiteral("classpad-storage-action"));
+        storage->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+S")));
         usb->addAction(ui("Save sector…"), this, [this] {
             running(false);
             bool ok = false;
@@ -511,7 +685,7 @@ void open_classpad(const QString& path) {
     window->show();
     window->running(true);
 }
-int test_classpad(const QString& path, const QString& capture) {
+int test_classpad(const QString& path, const QString& capture, bool storage) {
     Window window(path);
     window.show();
     QApplication::processEvents();
@@ -540,6 +714,50 @@ int test_classpad(const QString& path, const QString& capture) {
     tap(762900000, 79, 119);
     tap(811500000, 55, 169);
     tap(875100000, 34, 38);
+    if (storage) {
+        session.run(913700000 - session.board().cpu().cycles);
+        session.usb_connect(true);
+        session.run(45000000);
+        tap(958700000, 75, 104);
+        session.run(60400000);
+        window.refresh();
+        if (!window.findChild<QAction*>(QStringLiteral("classpad-storage-action")))
+            throw Fault("Missing USB Flash browser");
+        FlashDialog dialog(&window, session);
+        dialog.show();
+        dialog.navigate("");
+        auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("classpad-storage-tree"));
+        if (!tree || tree->topLevelItemCount() != 1 ||
+            !tree->topLevelItem(0)->data(0, Qt::UserRole).toBool())
+            throw Fault("Missing ClassPad USB Flash directory");
+        auto sub = tree->topLevelItem(0)->text(0).toStdString();
+        if (sub != "AutoImport")
+            throw Fault("ClassPad long directory name");
+        dialog.navigate(sub);
+        if (tree->topLevelItemCount())
+            throw Fault("Unexpected ClassPad USB Flash contents");
+        dialog.navigate("");
+        std::vector<StorageFile> batch{{"CHECK.TXT", {'E', '9', '8'}},
+                                       {"MULTI.BIN", std::vector<u8>(8291)}};
+        for (unsigned i = 0; i < batch.back().data.size(); ++i)
+            batch.back().data[i] = u8(i * 7 + 13);
+        dialog.import_files(batch);
+        if (tree->topLevelItemCount() != 3 || dialog.export_file("MULTI.BIN") != batch.back().data)
+            throw Fault("ClassPad USB Flash browser transfer failed");
+        tree->setCurrentItem(tree->topLevelItem(2));
+        QApplication::processEvents();
+        if (!capture.isEmpty() && !dialog.grab().save(capture))
+            throw Fault("Qt capture failed");
+        dialog.close();
+        session.usb_eject();
+        session.run(50000000);
+        session.usb_connect(false);
+        session.run(25000000);
+        if (session.board().cpu().illegal || session.board().cpu().exceptions ||
+            session.board().usb_ready())
+            throw Fault("USB Flash browser eject failed");
+        return 0;
+    }
     tap(913700000, 12, 254);
     tap(932300000, 45, 138);
     tap(955900000, 110, 195);

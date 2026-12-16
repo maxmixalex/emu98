@@ -657,3 +657,31 @@ The opt-in Agent test also runs a CLI replay. It compares the full panel
 after 2+3, ON/OFF twice, 7×6 and another suspend/resume. Each resumed
 frame must match the corresponding worksheet, and both suspended frames
 must match the firmware's farewell bitmap.
+
+## SH7291 bus and port initialization after the boot service
+
+The PV-S1600 SDK CPU7291 device describes the SH7291 bus controller at
+physical 0x04fd0000. The probe models the CMNCR, eight CS BCR and WCR
+pairs and SDCR configuration latches. WCR writable fields depend on the
+corresponding BCR memory type. The observed 32-bit store at 0xa4fd5440
+is an area-3 SDRAM mode command. It does not modify RAM. The same device
+descriptors give the six SC pins (probe port S), secondary pin registers,
+standby control and keyed UCLKCR/FCLKCR writes. Timing, module gating and
+the serial data path are separate from these configuration latches.
+
+The 3.06.4000 entry calls service 0x2a at 0xa0009f00 through a stub at
+0x8c07f698, then compares the low 16 bits of its result to 0x0200.
+Unmodified runs of all three SH7291 profiles still stop at the missing
+fetch after 4,714 cycles. For peripheral tests only, isolated local
+experiments supplied synthetic service returns of zero (with J driven
+low) and 0x0200. Both paths reached the firmware's context-switch code
+at 0x8c0259ea with no CPU exceptions. These experiments neither identify
+the board version nor establish a real boot. No substitute service is
+included in the emulator.
+
+For RAM-entry experiments, `--entry-sr VALUE` explicitly specifies the
+processor state handed off by a loader. It requires `--sh7291-init` and
+`run-ram`. An omitted value retains the CPU reset state. A trial SR of
+0x400000f0 changes the bank used by context-switch code but leaves the
+initial task pointer unresolved. Use an independently obtained boot ROM
+to evaluate the actual loader contract.

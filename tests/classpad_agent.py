@@ -17,6 +17,46 @@ def check(condition: bool, label: str) -> None:
         raise RuntimeError(label)
 
 
+def check_files(calc: Calculator, root: Path) -> None:
+    def catalog(directory: str = "/") -> dict[str, object]:
+        return object_record(calc.call("storage.list", {"directory": directory}))
+
+    initial = catalog()
+    small = root / "OK.TXT"
+    large = root / "MULTI.BIN"
+    small.write_bytes(b"Emu98\n")
+    large.write_bytes(bytes((7 * i + 13) % 256 for i in range(8291)))
+    calc.call("storage.import", {"paths": [small, large]})
+    after = catalog()
+    check(
+        int(str(initial["free_bytes"])) - int(str(after["free_bytes"])) == 4 * 4096,
+        "Cluster allocation",
+    )
+    other = root / "OTHER.BIN"
+    other.write_bytes(b"Rollback")
+    before = root / "pre.e98state"
+    rejected = root / "reject.e98state"
+    calc.save_state(before)
+    try:
+        calc.call("storage.import", {"paths": [other, small]})
+    except AgentError:
+        pass
+    else:
+        raise RuntimeError("Accepted a duplicate guest name")
+    calc.save_state(rejected)
+    check(before.read_bytes() == rejected.read_bytes(), "Rollback including replay history")
+    calc.call("storage.import", {"paths": [small], "directory": "AUTOIM~1"})
+    check(
+        catalog("autoim~1")["entries"]
+        == [{"directory": "autoim~1", "name": "OK.TXT", "size": 6, "is_directory": False}],
+        "Nested directory",
+    )
+    for guest, original in [("multi.bin", large), ("AUTOIM~1/OK.TXT", small)]:
+        target = root / ("export " + original.name)
+        calc.call("storage.export", {"guest_path": guest, "path": target})
+        check(target.read_bytes() == original.read_bytes(), "ClassPad file contents")
+
+
 def check_usb(exe: Path, flash: Path, root: Path) -> None:
     # Only the disposable in-memory medium is modified, and the original
     # sector is written back through the same SCSI command.
@@ -65,6 +105,7 @@ def check_usb(exe: Path, flash: Path, root: Path) -> None:
         calc.load_state(state)
         check(read(128) == payload, "USB state replay")
         calc.call("usb.write", {"sector": 128, "hex": original})
+        check_files(calc, root)
         calc.call("usb.eject", {})
         calc.run(50_000_000)
         calc.call("usb.connect", {"attached": False})
@@ -187,7 +228,12 @@ def main() -> None:
     )
     replies = [json.loads(line) for line in answers.stdout.splitlines()]
     check([reply["id"] for reply in replies] == list(range(1, 7)), "JSON Lines correlation")
-    check("touch.tap" in replies[0]["result"]["methods"], "Capability discovery")
+    check(
+        {"touch.tap", "storage.list", "storage.import", "storage.export"}.issubset(
+            replies[0]["result"]["methods"]
+        ),
+        "Capability discovery",
+    )
     check(
         replies[2]["result"]["pen_down"] is True and replies[5]["result"]["pen_down"] is False,
         "JSON Lines pen",

@@ -533,18 +533,22 @@ class Calculator:
             fields({"path"})
             return self._request(f"sd-save {quoted(path_arg(params['path']))}")
         if method == "storage.list":
-            fields(set())
-            return self._request("storage-list")
+            fields(set(), {"directory"} if self._touch else None)
+            suffix = " " + token(params["directory"]) if "directory" in params else ""
+            return self._request("storage-list" + suffix)
         if method == "storage.export":
             fields({"guest_path", "path"})
             guest = token(params["guest_path"])
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method == "storage.import":
-            fields({"paths"})
+            fields({"paths"}, {"directory"} if self._touch else None)
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
                 raise AgentError("Expected 1..16 paths")
-            return self._request("storage-import " + " ".join(quoted(path_arg(p)) for p in paths))
+            prefix = "storage-import "
+            if "directory" in params:
+                prefix += "--directory " + token(params["directory"]) + " "
+            return self._request(prefix + " ".join(quoted(path_arg(p)) for p in paths))
         raise AgentError(f"Unknown method: {method}")
 
 
@@ -640,4 +644,7 @@ CLASSPAD_METHODS = [
     "usb.read",
     "usb.write",
     "usb.eject",
+    "storage.list",
+    "storage.import",
+    "storage.export",
 ]

@@ -697,8 +697,9 @@ void StoragePanel::update_capacity() {
         formatted->setText(value && size_style_ != 2 ? display_size(*value, size_style_)
                                                      : QString{});
     };
-    const auto occupied =
-        total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
+    std::optional<u64> occupied;
+    if (total && free && *free <= *total)
+        occupied = *total - *free;
     const auto pending = obsolete_;
     const auto reclaimable =
         sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)

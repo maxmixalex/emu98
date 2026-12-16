@@ -73,7 +73,8 @@ void usage() {
                  "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "      [--offset BYTES] [--length BYTES] [--boot-rom PATH] [--boot-rom-base "
                  "ADDRESS] (run-ram only)\n"
-                 "      [--sp ADDRESS] [--lcd ADDRESS --pbm NEW_FILE] [--stride BYTES] "
+                 "      [--sp ADDRESS] [--entry-sr VALUE] [--lcd ADDRESS --pbm NEW_FILE] [--stride "
+                 "BYTES] "
                  "[--panel-pbm NEW_FILE]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
                  "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE] "
@@ -155,10 +156,10 @@ int main(int argc, char** argv) {
                 lsb = true;
             else if (option == "--invert")
                 invert = true;
-            else if (option == "--sp" || option == "--lcd" || option == "--pbm" ||
-                     option == "--stride" || option == "--gpio" || option == "--pll-seed" ||
-                     option == "--frq-seed" || option == "--pull-seed" || option == "--rtc-hz" ||
-                     option == "--panel-pbm" || option == "--erased-to" ||
+            else if (option == "--entry-sr" || option == "--sp" || option == "--lcd" ||
+                     option == "--pbm" || option == "--stride" || option == "--gpio" ||
+                     option == "--pll-seed" || option == "--frq-seed" || option == "--pull-seed" ||
+                     option == "--rtc-hz" || option == "--panel-pbm" || option == "--erased-to" ||
                      option == "--sh7305-boot" || option == "--pen-pin" || option == "--pen" ||
                      option == "--contact" || option == "--adc-level" || option == "--adc-pen" ||
                      (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
@@ -256,7 +257,9 @@ int main(int argc, char** argv) {
                     if (mask > 255 || levels > 255)
                         throw Fault("GPIO mask and levels must fit a byte");
                     pins.emplace_back(arg[0], u8(mask), u8(levels));
-                } else if (option == "--sp")
+                } else if (option == "--entry-sr")
+                    map.entry_sr = number(argv[i]);
+                else if (option == "--sp")
                     map.stack = number(argv[i]);
                 else if (option == "--lcd")
                     lcd = number(argv[i]);

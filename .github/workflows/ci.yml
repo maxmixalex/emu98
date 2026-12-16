@@ -148,9 +148,11 @@ jobs:
           Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE,pyproject.toml -Destination dist
           Copy-Item licenses -Destination dist/licenses -Recurse
           Copy-Item $env:EMU98_LIBUSB_DLL -Destination dist
-          New-Item -ItemType Directory -Path dist/libusb-source,dist/tools | Out-Null
+          New-Item -ItemType Directory -Path dist/libusb-source,dist/tools,dist/tests | Out-Null
           Copy-Item $env:EMU98_LIBUSB_SOURCE,$env:EMU98_LIBUSB_LICENSE -Destination dist/libusb-source
           Copy-Item tools/rom-dumper -Destination dist/tools -Recurse
+          Copy-Item tools/classpad_bw_firmware.py -Destination dist/tools
+          Copy-Item tests/classpad_calculate.txt -Destination dist/tests
           Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A,rom-companion/BUILD.txt -Destination dist/tools/rom-dumper
           Copy-Item docs -Destination dist/docs -Recurse
           Copy-Item build-qt/Release/data -Destination dist/data -Recurse

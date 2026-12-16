@@ -3604,6 +3604,7 @@ int main(int argc, char** argv) {
         const auto args = app.arguments();
         const bool test = args.contains(QStringLiteral("--self-test")) ||
                           args.contains(QStringLiteral("--self-test-classpad")) ||
+                          args.contains(QStringLiteral("--self-test-classpad-storage")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
@@ -3720,8 +3721,9 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
-        if ((args.size() == 3 || args.size() == 4) && args[1] == "--self-test-classpad")
-            return test_classpad(args[2], args.value(3));
+        if ((args.size() == 3 || args.size() == 4) &&
+            (args[1] == "--self-test-classpad" || args[1] == "--self-test-classpad-storage"))
+            return test_classpad(args[2], args.value(3), args[1] == "--self-test-classpad-storage");
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")

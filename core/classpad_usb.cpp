@@ -162,7 +162,7 @@ std::vector<u8> ClassPadSession::usb_command(char op, u32 sector, std::string_vi
     const auto cycle = board_->cpu().cycles;
     // Failed host requests must not leave a half-delivered transaction in
     // the controller or create an unreplayable state.
-    auto backup = std::make_unique<Probe>(*board_);
+    auto backup = transferring_ ? nullptr : std::make_unique<Probe>(*board_);
     try {
         // Reserve eight distinct tags per event for the
         // enumeration sequence and keep them deterministic on snapshot replay.
@@ -192,7 +192,8 @@ std::vector<u8> ClassPadSession::usb_command(char op, u32 sector, std::string_vi
         sectors_ = count;
         return result;
     } catch (...) {
-        board_.swap(backup);
+        if (backup)
+            board_.swap(backup);
         throw;
     }
 }

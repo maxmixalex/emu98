@@ -193,7 +193,42 @@ void command(ClassPadSession& s, const std::string& line, std::ostream& out = st
         s.key(a, cmd);
     } else if (cmd == "release-all")
         s.release_all();
-    else if (cmd == "usb-connect") {
+    else if (cmd == "storage-list") {
+        if ((in >> a) && (in >> b))
+            throw Fault("Expected at most one USB Flash directory");
+        const auto catalog = s.storage_list(a);
+        out << "{\"free_bytes\":" << catalog.free_bytes << ",\"entries\":[";
+        bool first = true;
+        for (const auto& item : catalog.entries) {
+            if (!first)
+                out << ',';
+            first = false;
+            out << "{\"directory\":" << json_string(a) << ",\"name\":" << json_string(item.name)
+                << ",\"size\":" << item.size
+                << ",\"is_directory\":" << (item.folder ? "true" : "false") << '}';
+        }
+        out << "]}\n";
+    } else if (cmd == "storage-export") {
+        std::string extra;
+        if (!(in >> a >> std::quoted(b)) || b.empty() || (in >> extra))
+            throw Fault("Expected guest path and quoted output path");
+        output(b, s.storage_export(a));
+    } else if (cmd == "storage-import") {
+        std::vector<StorageFile> files;
+        in >> std::ws;
+        if (in.peek() == '-') {
+            if (!(in >> a >> b) || a != "--directory")
+                throw Fault("Expected --directory and a guest folder");
+        }
+        std::size_t remaining = ClassPadSession::flash_bytes;
+        while (in >> std::ws && !in.eof()) {
+            if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
+                throw Fault("Expected 1..16 quoted input paths");
+            files.push_back(storage_file(a, remaining));
+            remaining -= files.back().data.size();
+        }
+        s.storage_import(files, b);
+    } else if (cmd == "usb-connect") {
         if (!(in >> a) || (a != "on" && a != "off") || (in >> b))
             throw Fault("expected usb-connect on|off");
         s.usb_connect(a == "on");
@@ -1222,7 +1257,8 @@ template <class T> void agent_session(T& session) {
             }
             if (faulted && cmd != "cold-restart" && cmd != "snapshot-load" &&
                 cmd != "capabilities" &&
-                std::ranges::find(observational, cmd) == observational.end())
+                ((cp && cmd == "storage-list") ||
+                 std::ranges::find(observational, cmd) == observational.end()))
                 throw Fault("Guest execution fault; restore a state or cold-restart first");
             if (cmd == "wait") {
                 std::string count, extra;
@@ -1356,6 +1392,8 @@ int main(int argc, char** argv) {
                    "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
                    "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
                    "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "ClassPad files: storage-list [DIR] | storage-export GUEST PATH | "
+                   "storage-import [--directory DIR] PATH...\n"
                    "ClassPad USB Flash: usb-connect on|off | usb-enumerate | usb-read LBA | "
                    "usb-write LBA HEX | usb-eject\n"
                    "ClassPad 330 Plus: pen-down X Y | pen-move X Y | pen-up | pen-tap X Y "

@@ -64,10 +64,37 @@ constexpr PortDescriptor ports[] = {
     {'J', 0xa4000110, 0xa4000130, 0x0000, 0xffff, 0xff},
     {'K', 0xa4000112, 0xa4000132, 0x0000, 0xffff, 0xff},
     {'L', 0xa4000114, 0xa4000134, 0x0000, 0x00ff, 0x0f},
+    {'S', 0xa4000116, 0xa4000136, 0x0000, 0x0fff, 0x3f}, // SCPCR/SCPDR
     {'M', 0xa4000118, 0xa4000138, 0x20aa, 0x33ff, 0x5f},
     {'N', 0xa400011a, 0xa400013a, 0xaaaa, 0xffff, 0xff},
 };
-static_assert(std::size(ports) == 13);
+static_assert(std::size(ports) == 14);
+
+// Secondary pin selection and external interrupt enable, separate from the
+// two-bit GPIO direction fields. Pin alternate functions are not driven here.
+constexpr std::array<std::pair<u32, u8>, 7> sh7291_pin_fields{{{0xa4050146, 0xc0},
+                                                               {0xa4050148, 0xf1},
+                                                               {0xa405014a, 0x0f},
+                                                               {0xa405014e, 0x40},
+                                                               {0xa405015a, 0x7f},
+                                                               {0xa405015c, 0x03},
+                                                               {0xa405015e, 0xff}}};
+// SH7291 configuration fields from the CPU7291 reference device. The wait
+// register layout depends on the memory type selected in its paired BCR.
+constexpr u32 sh7291_bsc = 0xa4fd0000;
+constexpr std::array<std::array<u32, 8>, 8> wait_fields{{
+    {0x1fc3, 0x307c0, 0, 0, 0, 0, 0, 0},
+    {0x7c0, 0, 0, 0, 0x180, 0, 0, 0},
+    {0x7c0, 0, 0, 0, 0x6d8b, 0, 0, 0},
+    {0x71fc3, 0x31fc3, 0, 0x71fc3, 0, 0, 0, 0},
+    {0x71fc3, 0, 0, 0, 0, 0, 0, 0},
+    {0x71fc3, 0, 0x171fc3, 0x71fc3, 0, 0, 0, 0},
+    {0x1fc3, 0, 0, 0, 0, 0, 0, 0},
+    {0x1fc3, 0, 0, 0, 0, 0, 0, 0},
+}};
+constexpr bool sh7291_bus_register(u32 address, unsigned width) {
+    return width == 4 && !(address & 3) && address >= sh7291_bsc && address <= sh7291_bsc + 0x44;
+}
 
 // SH7305 register inventory, SH7724 manual REJ09B0560 section 48.
 // The latter is a reference hypothesis, NOT measured ClassPad reset data.
@@ -243,6 +270,18 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     if (map_.sh7291_init && model_ == Model::cp330_plus)
         throw Fault("SH7291 initialization is not available for ClassPad 330 Plus");
     if (map_.sh7291_init) {
+        for (u32 address : {0xffffff82u, 0xffffff88u, 0xa40a0000u, 0xa40a0004u})
+            boot_registers_[address] = 0;
+        for (const auto& pin : sh7291_pin_fields)
+            boot_registers_[pin.first] = 0;
+        boot_registers_[0xa40a0008] = 0xe0;
+        boot_registers_[0xa40a000c] = 0x43;
+        boot_registers_[sh7291_bsc] = 0x10;
+        boot_registers_[sh7291_bsc + 0x44] = 0;
+        for (unsigned i = 0; i < wait_fields.size(); ++i) {
+            boot_registers_[sh7291_bsc + 4 + i * 4] = 0x36db0600;
+            boot_registers_[sh7291_bsc + 0x24 + i * 4] = 0x500;
+        }
         // SH7291 CPU7291.dll register descriptors and SH7705 INTC semantics:
         // 16-bit priorities, power-on value zero; no interrupts generated yet.
         for (u32 address : {0xfffffee2u, 0xfffffee4u, 0xa4000016u, 0xa4000018u, 0xa400001au,
@@ -347,7 +386,7 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     }
     if (map_.sh7291_init) {
         boot_registers_[0xffffff80] = 0x1003; // CPU7291 FRQCR reset
-        for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u, 0xa4000116u})
+        for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u})
             boot_registers_[address] = 0;
     }
     validate_map(rom.size(), map_);
@@ -356,6 +395,11 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         initialize_ram(*map_.ram_load, rom);
     else
         rom_.assign(rom.begin(), rom.end());
+    if (map_.entry_sr) {
+        if (!map_.ram_load || !map_.sh7291_init)
+            throw Fault("Entry SR requires an SH7291 RAM entry");
+        sh4_set_sr(cpu_, *map_.entry_sr);
+    }
     cpu_.pc = map_.entry;
     if (map_.stack)
         cpu_.r[15] = *map_.stack;
@@ -448,6 +492,16 @@ Frame Probe::capture(u32 address, unsigned stride, bool lsb_first, bool invert) 
 // register addresses and widths. Bus wait cycles and module clocks are not
 // simulated; reads of unknown reset values still stop rather than inventing 0.
 bool Probe::boot_register(u32 address, unsigned width) const noexcept {
+    if (map_.sh7291_init && sh7291_bus_register(address, width))
+        return true;
+    if (map_.sh7291_init && width == 1)
+        for (const auto& pin : sh7291_pin_fields)
+            if (address == pin.first)
+                return true;
+    if (map_.sh7291_init && width == 1 &&
+        (address == 0xffffff82 || address == 0xffffff88 || address == 0xa40a0000 ||
+         address == 0xa40a0004 || address == 0xa40a0008 || address == 0xa40a000c))
+        return true;
     if (map_.sh7291_init && width == 2) {
         switch (address) {
         case 0xffffff80: // FRQCR
@@ -455,7 +509,6 @@ bool Probe::boot_register(u32 address, unsigned width) const noexcept {
         case 0xa4000010:
         case 0xa4000012:
         case 0xa4000014: // INTC config
-        case 0xa4000116: // SCPCR config, no serial function
         case 0xfffffee2:
         case 0xfffffee4: // IPRA/B
         case 0xa4000016:
@@ -1574,6 +1627,20 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 return;
             }
         }
+        if (map_.sh7291_init && (address == 0xa40a0008 || address == 0xa40a000c)) {
+            // UCLKCR/FCLKCR have byte readback and keyed word writes.
+            if (width != 2)
+                stop_access(Access::write, address, width, "clock register requires keyed word",
+                            value);
+            if ((value >> 8) == (address == 0xa40a0008 ? 0xa5u : 0x5au))
+                boot_registers_.at(address) = u8(value);
+            return;
+        }
+        if (map_.sh7291_init && width == 4 && address == 0xa4fd5440) {
+            // PVOS uses MOV.L to issue the area 3 SDRAM mode command.
+            sdram_mode_bits_[1] = u16(address & 0xfff);
+            return;
+        }
         if (map_.sh7305_reset && address >= 0xfec14000 && address < 0xfec16000) {
             // BSC SDMR2/3 address-encoded mode command. The write data is
             // ignored; these windows are not RAM or ordinary readback regs.
@@ -1659,6 +1726,25 @@ void Probe::write(u32 address, unsigned width, u32 value) {
             return;
         }
         if (boot_register(address, width)) {
+            if (map_.sh7291_init && width == 1)
+                for (const auto& pin : sh7291_pin_fields)
+                    if (address == pin.first)
+                        value &= pin.second;
+            if (map_.sh7291_init && sh7291_bus_register(address, width)) {
+                const auto offset = address - sh7291_bsc;
+                if (!offset)
+                    value = (value & 0x7b) | 0x10;
+                else if (offset <= 0x20)
+                    value &= 0x36db7600;
+                else if (offset == 0x44)
+                    value &= 0x91d09;
+                else {
+                    const u32 type = (boot_registers_.at(address - 0x20) >> 12) & 7;
+                    value &= wait_fields[(offset - 0x24) / 4][type];
+                }
+                boot_registers_.at(address) = value;
+                return;
+            }
             if (map_.sh7291_init && width == 1 &&
                 (address == 0xa4000004 || address == 0xa4000006 || address == 0xa4000008)) {
                 // No IRQ sources are attached yet. W0C never sets a flag.
@@ -1754,9 +1840,6 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                     break;
                 case 0xa4080004:
                     value &= 0xfff0;
-                    break;
-                case 0xa4000116:
-                    value &= 0x0fff;
                     break;
                 default:
                     break;

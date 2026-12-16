@@ -1,9 +1,21 @@
 #pragma once
 #include "emu98/classpad_bw.hpp"
 
+#include "emu98/storage.hpp"
 #include <memory>
+#include <atomic>
 
 namespace emu98::classpad_bw {
+struct FlashEntry {
+    std::string name;
+    u32 size;
+    bool folder;
+    std::u16string display_name;
+};
+struct FlashCatalog {
+    std::vector<FlashEntry> entries;
+    u32 free_bytes = 0;
+};
 // Validated 330 Plus updater region, optionally followed by persistent flash.
 class ClassPadSession {
   public:
@@ -34,6 +46,12 @@ class ClassPadSession {
     std::vector<u8> usb_read(u32 sector);
     void usb_write(u32 sector, std::string_view hex);
     void usb_eject();
+    ClassPadSession fork() const;
+    FlashCatalog storage_list(std::string_view directory = {},
+                              const std::atomic_bool* stop = nullptr);
+    std::vector<u8> storage_export(std::string_view path, const std::atomic_bool* stop = nullptr);
+    FlashCatalog storage_import(std::span<const StorageFile> files, std::string_view directory = {},
+                                const std::atomic_bool* stop = nullptr);
     void tap(unsigned x, unsigned y);
     std::set<u32> breakpoints;
     std::vector<u8> snapshot() const;
@@ -41,6 +59,9 @@ class ClassPadSession {
 
   private:
     std::set<unsigned> held_;
+    ClassPadSession() = default;
+    bool transferring_ = false;
+    template <typename F> auto transfer(const std::atomic_bool* stop, F operation);
     u32 sectors_ = 0;
     std::vector<u8> usb_command(char op, u32 sector, std::string_view hex = {});
     void matrix(unsigned index, bool down);
