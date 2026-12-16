@@ -1890,6 +1890,9 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
     panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(id));
     panel->setProperty("extraViewId", id);
     panel->setProperty("extraViewVisual", visual);
+    // A title change in a visible main window can run the dock layout
+    // synchronously. Give the dock its content widget first (Qt 6.4).
+    auto* layout = page(panel);
     panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
                           QStringLiteral(" %1").arg(id));
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
@@ -1901,7 +1904,6 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
     // on destruction; the member timer is a context that dies with this workspace.
     QObject::connect(panel, &QObject::destroyed, &timer_,
                      [this, panel] { std::erase(extra_, panel); });
-    auto* layout = page(panel);
     auto* fields = new QHBoxLayout;
     layout->addLayout(fields);
     auto* location = new QLineEdit(hx(address));

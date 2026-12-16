@@ -2642,27 +2642,6 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     const std::string script = "print(6*7)\r\n";
     write_new(source, std::vector<u8>(script.begin(), script.end()));
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
-    QTimer picker;
-    QObject::connect(&picker, &QTimer::timeout, &window, [&] {
-        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            dialog->selectFile(source);
-            static_cast<QDialog*>(dialog)->accept();
-        } else if (auto* preview = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                   preview && preview->objectName() == QStringLiteral("import-preview"))
-            preview->accept();
-    });
-    picker.start(10);
-    import->click();
-    picker.stop();
-    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
-             "GIII Qt native import and refreshed catalog");
-    require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
-            "GIII FAT capacity after import");
-    tree->clearSelection();
-    find(QStringLiteral("Hello world.py"))->setSelected(true);
-    app.processEvents();
-    require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
-            "Capture actual GIII storage manager");
     const auto choose_target = [](QFileDialog* dialog, const QString& target) {
         dialog->setDirectory(QFileInfo(target).absolutePath());
         if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
@@ -2674,6 +2653,35 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
         static_cast<QDialog*>(dialog)->accept();
         return true;
     };
+    QTimer picker;
+    QString picker_error;
+    bool picked = false;
+    QObject::connect(&picker, &QTimer::timeout, &window, [&] {
+        auto* modal = QApplication::activeModalWidget();
+        if (auto* dialog = qobject_cast<QFileDialog*>(modal))
+            picked = choose_target(dialog, source);
+        else if (auto* error = qobject_cast<QMessageBox*>(modal)) {
+            picker_error = error->text();
+            error->reject();
+        } else if (auto* preview = qobject_cast<QDialog*>(modal);
+                   preview && preview->objectName() == QStringLiteral("import-preview"))
+            preview->accept();
+    });
+    picker.start(10);
+    import->click();
+    picker.stop();
+    if (!picker_error.isEmpty())
+        throw Fault(picker_error.toStdString());
+    require(picked, "GIII import picker selected the exact test file");
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
+             "GIII Qt native import and refreshed catalog");
+    require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
+            "GIII FAT capacity after import");
+    tree->clearSelection();
+    find(QStringLiteral("Hello world.py"))->setSelected(true);
+    app.processEvents();
+    require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
+            "Capture actual GIII storage manager");
     const auto check_export = [&](const QString& filename, const std::string& expected) {
         const auto target = QDir(output).filePath(filename);
         require(export_file->isEnabled(), "GIII export button enabled for long filename");
