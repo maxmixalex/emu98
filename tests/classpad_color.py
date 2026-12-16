@@ -23,6 +23,20 @@ def check(ok: bool, what: str) -> None:
         raise RuntimeError(what)
 
 
+def connect_flash(calc: Calculator) -> None:
+    calc.call("usb.connect", {"attached": True})
+    for _ in range(2):
+        calc.run(45_000_000)
+    calc.touch(154, 220)
+    for _ in range(5):
+        if calc.run(38_000_000)["usb_ready"]:
+            break
+    check(
+        calc.call("usb.enumerate", {}) == {"sectors": 49532, "sector_bytes": 512},
+        "color USB Flash geometry",
+    )
+
+
 def main() -> None:
     cli, image = (Path(arg).resolve(strict=True) for arg in sys.argv[1:3])
     identity = json.loads(subprocess.check_output([cli, "--identify", image]))
@@ -85,17 +99,7 @@ def main() -> None:
             status = calc.setup_classpad()
             check(status["nor_erases"] == 0, "cold boot reformatted flash")
             check(hashlib.sha256(calc.capture("ppm")).hexdigest() == MENU, "cold boot menu")
-            calc.call("usb.connect", {"attached": True})
-            for _ in range(2):
-                calc.run(45_000_000)
-            calc.touch(154, 220)
-            for _ in range(5):
-                if calc.run(38_000_000)["usb_ready"]:
-                    break
-            check(
-                calc.call("usb.enumerate", {}) == {"sectors": 49532, "sector_bytes": 512},
-                "color USB Flash geometry",
-            )
+            connect_flash(calc)
             src, dest = Path(tmp) / "E98TEST.TXT", Path(tmp) / "readback.txt"
             src.write_bytes((b"Emu98 ClassPad II USB Flash." + bytes(range(256))) * 17)
             calc.call("storage.list", {})
@@ -105,6 +109,19 @@ def main() -> None:
             calc.call("usb.eject", {})
             calc.call("usb.connect", {"attached": False})
             check(not calc.run(40_000_000)["usb_attached"], "cable disconnect")
+            for _ in range(2):
+                calc.run(40_000_000)
+            saved = Path(tmp) / "written.bin"
+            calc.call("flash.save", {"path": str(saved)})
+        with Calculator(saved, executable=cli, model="fx-cp400+e", timeout=360) as calc:
+            status = calc.setup_classpad()
+            check(status["cycles"] == 402_000_000, "unexpected repeat format")
+            connect_flash(calc)
+            reopened = Path(tmp) / "reopened.txt"
+            calc.call("storage.export", {"guest_path": src.name, "path": str(reopened)})
+            check(src.read_bytes() == reopened.read_bytes(), "FAT16 cold readback")
+            calc.call("usb.eject", {})
+            calc.call("usb.connect", {"attached": False})
         if len(sys.argv) > 3:
             screen = Path(tmp) / "window.png"
             subprocess.run(

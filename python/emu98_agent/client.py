@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, cast
 
 MAX_CYCLES = 50_000_000
+COLOR_LANGUAGE = "e013d00de8a769f1d6125039ac329a4727c272c676e14f5129b0d7003147d7f0"
 PROFILE = "gii-sh4a-experimental"
 
 
@@ -239,9 +240,13 @@ class Calculator:
             return self.run(25_000_000)
         if not self._rgb:
             return self._advance_to(516_500_000)
-        # A previously formatted 64 MiB image skips both format passes.
+        # A formatted image can still erase sectors during USB housekeeping.
+        # Use the visible selector to distinguish this from first format.
         state = self._advance_to(160_000_000)
-        if state.get("breakpoint") or not state["nor_erases"]:
+        if (
+            state.get("breakpoint")
+            or hashlib.sha256(self.capture("ppm")).hexdigest() == COLOR_LANGUAGE
+        ):
             return state
         return self._advance_to(1_115_000_000)
 
@@ -259,11 +264,11 @@ class Calculator:
             raise AgentError("Setup needs a fresh ClassPad region at reset")
         if self._rgb:
             state = self.boot()
-            if state.get("breakpoint") or state["nor_erases"] not in (0, 303):
+            if state.get("breakpoint"):
                 raise AgentError("ClassPad II setup interrupted")
             # Only confirm the defaults when the guest is really in the wizard.
             wizard = (
-                ("language", "e013d00de8a769f1d6125039ac329a4727c272c676e14f5129b0d7003147d7f0"),
+                ("language", COLOR_LANGUAGE),
                 ("keyboard", "738f6cbaf92bd545fbaf04edfa1e05f5871b81019d2c6dc788fb44df890eae4b"),
                 ("battery", "19fd47e4cdcba6058069e3c241012d58bd8289d7e3e81094bb2085f7313a573e"),
                 (
