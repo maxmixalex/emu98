@@ -1053,44 +1053,55 @@ Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(pare
             if (key.role == QStringLiteral("replay") && skin_.housing != HousingStyle::slim &&
                 (key.cap_path.isEmpty() || skin_.generation == SkinGeneration::giii)) {
                 QRectF pad(skin_.replay_bounds);
-                auto c = pad.center();
-                QPainterPath rim;
-                if (skin_.generation == SkinGeneration::giii) {
-                    // Scale the eight facets with the skin's replay box,
-                    // including on imported and rotated faceplates.
-                    const QPolygonF outline{{25, 7},  {57, 7},  {74, 21}, {74, 55},
-                                            {57, 69}, {25, 69}, {8, 55},  {8, 21}};
-                    QTransform fit;
-                    fit.translate(pad.x(), pad.y());
-                    fit.scale(pad.width() / 82, pad.height() / 76);
-                    rim.addPolygon(fit.map(outline));
-                    rim.closeSubpath();
-                    pad = rim.boundingRect();
-                    c = pad.center();
-                } else if (skin_.housing == HousingStyle::gii)
-                    rim.addRoundedRect(pad.adjusted(2, 2, -2, -2), 10, 10);
-                else
-                    rim.addEllipse(pad.adjusted(2, 2, -2, -2));
-                QPainterPath sector;
-                sector.moveTo(c);
-                sector.lineTo(pad.left() - 1, pad.top() - 1);
-                sector.lineTo(pad.right() + 1, pad.top() - 1);
-                sector.closeSubpath();
+                const auto c = pad.center();
+                const bool vertical =
+                    key.key == QStringLiteral("UP") || key.key == QStringLiteral("DOWN");
                 QTransform turn;
                 turn.translate(c.x(), c.y());
-                turn.scale(pad.width(), pad.height());
+                QPainterPath sector;
+                if (skin_.generation == SkinGeneration::giii) {
+                    // Divide the bevels at their midpoints. Keep the complete
+                    // stationary octagon clear, including at noninteger scales.
+                    turn.scale(pad.width() / 82, pad.height() / 76);
+                    const double edge = vertical ? 31 : 33;
+                    const double half = vertical ? 16 : 17;
+                    const double inset = vertical ? 17 : 18;
+                    const double x = vertical ? 24.5 : 24;
+                    const double y = vertical ? 24 : 24.5;
+                    const double ix = vertical ? 12.5 : 12;
+                    const double iy = vertical ? 12 : 12.5;
+                    sector.addPolygon(QPolygonF{{-x, -y},
+                                                {-half, -edge},
+                                                {half, -edge},
+                                                {x, -y},
+                                                {ix, -iy},
+                                                {7, -inset},
+                                                {-7, -inset},
+                                                {-ix, -iy}});
+                } else {
+                    // An explicit arc for each button avoids coincident edges
+                    // when performing path boolean operations at the pivot.
+                    turn.scale(pad.width() / 2 - 2, pad.height() / 2 - 2);
+                    if (skin_.housing == HousingStyle::gii) {
+                        sector.moveTo(-0.93, -0.93);
+                        sector.quadTo(-0.86, -1, -0.75, -1);
+                        sector.lineTo(0.75, -1);
+                        sector.quadTo(0.86, -1, 0.93, -0.93);
+                    } else {
+                        const QRectF rim(-1, -1, 2, 2);
+                        sector.arcMoveTo(rim, 135);
+                        sector.arcTo(rim, 135, -90);
+                    }
+                    const double radius =
+                        skin_.profile == QStringLiteral("fx-fd10-pro") ? 0.46 : 0.20;
+                    sector.arcTo(QRectF(-radius, -radius, 2 * radius, 2 * radius), 45, 90);
+                }
+                sector.closeSubpath();
                 turn.rotate(key.key == QStringLiteral("UP")      ? 0
                             : key.key == QStringLiteral("RIGHT") ? 90
                             : key.key == QStringLiteral("DOWN")  ? 180
                                                                  : 270);
-                turn.scale(1 / pad.width(), 1 / pad.height());
-                turn.translate(-c.x(), -c.y());
-                QPainterPath center;
-                const double radius = skin_.generation == SkinGeneration::giii         ? 0.26
-                                      : skin_.profile == QStringLiteral("fx-fd10-pro") ? 0.23
-                                                                                       : 0.10;
-                center.addEllipse(c, pad.width() * radius, pad.height() * radius);
-                key.cap_path = turn.map(sector).intersected(rim).subtracted(center);
+                key.cap_path = turn.map(sector);
                 key.bounds = key.cap_path.boundingRect().toAlignedRect();
             }
             buttons_.emplace_back(new FaceKey(key, skin_.refined, skin_.housing, this,

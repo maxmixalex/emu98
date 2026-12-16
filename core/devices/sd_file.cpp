@@ -17,7 +17,9 @@
 #endif
 #include <fcntl.h>
 #include <io.h>
+#include <cstdlib>
 #include <share.h>
+#include <thread>
 #include <windows.h>
 #include <winioctl.h>
 #else
@@ -179,11 +181,22 @@ Footer make_footer(u64 capacity) {
     put_be(footer, 64, 4, checksum(footer));
     return footer;
 }
-File open_locked(const std::filesystem::path& path, bool writable) {
+File open_locked(const std::filesystem::path& path, bool writable, bool after_detach = false) {
     std::FILE* raw = nullptr;
 #ifdef _WIN32
-    raw = _wfsopen(path.c_str(), writable ? L"r+b" : L"rb", _SH_DENYRW);
+    // The Windows virtual disk driver can still hold the backing file
+    // briefly after DetachVirtualDisk and CloseHandle return. Retry only
+    // transient sharing conflicts. Never relax the exclusive readback.
+    for (unsigned attempt = 0;; ++attempt) {
+        raw = _wfsopen(path.c_str(), writable ? L"r+b" : L"rb", _SH_DENYRW);
+        unsigned long error = 0;
+        if (raw || !after_detach || attempt >= 40 || _get_doserrno(&error) != 0 ||
+            error != ERROR_SHARING_VIOLATION)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
 #else
+    (void)after_detach;
     // Nonblocking open avoids getting stuck on a named pipe. Reject devices.
     const int fd = ::open(path.c_str(), (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NONBLOCK);
     if (fd >= 0) {
@@ -348,7 +361,7 @@ void write_msc_mount_image(const std::filesystem::path& path, std::span<const u8
 }
 std::vector<u8> read_msc_mount_image(const std::filesystem::path& path, std::size_t bytes) {
     check_msc_vhd(path, bytes);
-    auto file = open_locked(path, false);
+    auto file = open_locked(path, false, true);
     const auto stamp = file_stamp(file.get());
     if (stamp.size != bytes + 512)
         throw Fault("MSC staging disk size changed");

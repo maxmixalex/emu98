@@ -302,6 +302,7 @@ class CalculatorWindow final : public QMainWindow {
         u64 delay_ms;
         std::string key;
         bool down;
+        bool tap = false;
     };
     using Macro = std::vector<KeyEvent>;
     Macro recording_, playing_;

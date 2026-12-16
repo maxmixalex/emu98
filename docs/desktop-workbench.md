@@ -80,7 +80,8 @@ main menu or standby. The examination and RESET ALL sequences stop at
 the guest prompt. OS ERROR cold-restarts the guest and uses the boot GPIO
 scanner. Diagnostic mode stops at the native confirmation. GIII self-test
 requires the destructive factory sequence and asks for confirmation first.
-Some firmware revisions omit the user-name reset chord.
+On GII 2.09 and GIII 3.71, **Clear user name** enters SYSTEM → Version →
+User Name and clears the edit buffer. Press EXE to save or EXIT to cancel.
 
 Choose **Record keyboard macro**, use the calculator, then **Stop and save
 macro**. **Play keyboard macro** opens a picker. Use **Stop playback** or

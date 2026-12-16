@@ -21,7 +21,7 @@ namespace {
 constexpr std::size_t max_events = 4096;
 constexpr u64 max_delay = 600000;
 const auto category = QStringLiteral("macro");
-enum Chord { exam, recovery, diagnostic, self_test, reset_all, clear_user };
+enum Chord : u8 { exam, recovery, diagnostic, self_test, reset_all, clear_user };
 } // namespace
 
 CalculatorWindow::Macro CalculatorWindow::read_macro(const QString& path) {
@@ -76,7 +76,9 @@ void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
     connect(menu, &QMenu::aboutToShow, this, [this, chords, manage] {
         const bool available = observation().loaded && !storage_dialog_active_ && !import_future_ &&
                                !serial_connected();
-        chords->setEnabled(available && !recording_keys_ && playing_.empty());
+        // The surveying keyboard lacks COS and EXP and has a different SYSTEM menu.
+        chords->setEnabled(available && rom_identity_.board != BoardVariant::fd10_pro &&
+                           !recording_keys_ && playing_.empty());
         chords->setTitle(ui("Key combinations"));
         record_keys_->setEnabled(recording_keys_ || (available && playing_.empty()));
         record_keys_->setText(recording_keys_ ? ui("Stop and save macro…")
@@ -152,6 +154,15 @@ void CalculatorWindow::play_macro(Macro events) {
     if (events.empty() || !observation().loaded || import_future_ || storage_dialog_active_ ||
         serial_connected() || recording_keys_)
         return;
+    const auto bindings = key_bindings(
+        rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
+    for (const auto& event : events) {
+        if (!(event.tap && event.key == "G") &&
+            std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end()) {
+            report_error(ui("Invalid keyboard macro"));
+            return;
+        }
+    }
     release_inputs();
     playing_ = std::move(events);
     play_index_ = 0;
@@ -169,7 +180,11 @@ void CalculatorWindow::play_next() {
     // the next timed press into one batch.
     while (!playing_.empty() && observation().cpu.cycles >= next_event_cycle_) {
         const auto event = playing_[play_index_++];
-        if (event.down)
+        if (event.tap) {
+            // The machine releases taps after the required scan periods.
+            // Holding AC across standby can immediately wake a GII again.
+            runtime_.call([key = event.key](Session& session) { session.machine().key(key); });
+        } else if (event.down)
             press(event.key);
         else
             release(event.key);
@@ -203,7 +218,10 @@ void CalculatorWindow::key_chord(int mode) {
         }
         wait = after;
     };
-    const auto tap = [&](const char* key) { chord({key}, 145, 800); };
+    const auto tap = [&](const char* key, u64 after = 800) {
+        events.push_back({wait, key, true, true});
+        wait = after;
+    };
     if (mode == recovery) {
         if (QMessageBox::question(this, ui("OS ERROR mode"),
                                   ui("Keep virtual flash, discard volatile RAM, and restart?")) !=
@@ -227,6 +245,16 @@ void CalculatorWindow::key_chord(int mode) {
             tap("9");
             tap("*");
         }
+    } else if (mode == clear_user) {
+        // Open SYSTEM > Version > User Name, clear the edit buffer and
+        // leave EXE (commit) or EXIT (cancel) to the user.
+        if (!state.lcd_enabled || state.deep_standby)
+            tap("AC/ON", 1800);
+        tap("MENU");
+        tap("G");
+        tap("F4");
+        tap("F1");
+        tap("AC/ON");
     } else {
         if (mode == self_test && giii &&
             QMessageBox::warning(this, ui("Self-test mode"),
@@ -235,17 +263,13 @@ void CalculatorWindow::key_chord(int mode) {
                                  QMessageBox::No) != QMessageBox::Yes)
             return;
         if (state.lcd_enabled && !state.deep_standby) {
-            chord({"SHIFT"}, 145, 480);
-            chord({"AC/ON"}, 145, 2200);
+            tap("SHIFT", 600);
+            tap("AC/ON", 2450);
         }
         if (mode == exam)
             chord({"COS", "7", "AC/ON"}, 1300, 0);
         if (mode == reset_all)
             chord({"1", "3", "AC/ON"}, 1300, 0);
-        if (mode == clear_user) {
-            chord({"F2", "UP", "AC/ON"}, 1300, 900);
-            tap("9");
-        }
         if (mode == diagnostic || mode == self_test) {
             chord({"OPTN", "EXP", "AC/ON"}, 1300, 900);
             if (mode == diagnostic)
