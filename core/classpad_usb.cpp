@@ -4,7 +4,8 @@
 
 namespace emu98::classpad_bw {
 namespace {
-// ClassPad USB Flash uses bulk-only SCSI (07cf:6102), not Protocol 7.
+// USB Flash uses bulk-only SCSI. ClassPad II 02.01.7003 enumerates
+// as 07cf:6103. The configuration and endpoints are checked below.
 // All packets go through the function controller and the guest IRQ handler.
 class FlashHost {
     ClassPadSession& session_;
@@ -40,7 +41,7 @@ class FlashHost {
         session_.run(2000000);
         auto dev = descriptor(0x100, 18);
         if (dev.size() != 18 || dev[0] != 18 || dev[1] != 1 || dev[8] != 0xcf || dev[9] != 7 ||
-            dev[10] != 2 || dev[11] != 0x61)
+            (dev[10] != 2 && !(session_.color() && dev[10] == 3)) || dev[11] != 0x61)
             throw Fault("Select USB Flash on the ClassPad");
         device_.setup(0, 5, 7, 0, 0);
         session_.run(1000000);

@@ -70,7 +70,8 @@ The Agent checks each wizard page before sending EXE and verifies the resulting 
 
 From the menu choose Virtual USB → Connect cable, then touch USB Flash on
 the guest. Wait for the connection screen and open Virtual USB → Storage.
-The color OS exposes a 49,532-sector FAT16 device. File operations go
+The color OS exposes a 49,532-sector FAT16 device. USB Flash reports
+07cf:6102 on 02.01.6000 and 07cf:6103 on 02.01.7003. File operations go
 through the guest and check both FAT copies. After transfer eject USB Flash
 and disconnect the virtual cable. This is an in-process USB host, not an
 operating-system drive letter. No physical USB device is used.
