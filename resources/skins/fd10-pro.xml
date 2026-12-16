@@ -49,4 +49,9 @@
     <key id="+" row="3" column="3" label="+" role="number" x="190" y="538" w="43" h="34" fill="#1e1e20" ink="#eeeeee" paint="artwork" shift_legend="Rec" alpha_legend="" />
     <key id="EXE" row="3" column="4" label="EXE" role="execute" x="242" y="538" w="43" h="34" fill="#34548a" ink="#eeeeee" paint="artwork" shift_legend="" alpha_legend="" />
   </group>
+  <group rows="3" columns="1">
+    <key id="SIDE_UP" row="0" column="0" label="▲" role="function" x="300" y="329" w="19" h="49" fill="#3a3a3d" ink="#eeeeee" paint="artwork" />
+    <key id="SIDE_DOWN" row="1" column="0" label="▼" role="function" x="300" y="384" w="19" h="49" fill="#3a3a3d" ink="#eeeeee" paint="artwork" />
+    <key id="SIDE_EXE" row="2" column="0" label="EXE" role="execute" x="300" y="439" w="19" h="49" fill="#3a3a3d" ink="#eeeeee" paint="artwork" />
+  </group>
 </skin>

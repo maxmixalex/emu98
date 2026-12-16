@@ -337,8 +337,9 @@ class CalculatorWindow final : public QMainWindow {
     QAction* sd_eject_action_ = nullptr;
     bool save_flash();
     void save_screen();
-    void import_files(std::string directory = {});
-    void import_paths(const QStringList& paths, std::string directory = {});
+    void import_files(std::string directory = {}, bool main_memory = false);
+    void import_paths(const QStringList& paths, std::string directory = {},
+                      bool main_memory = false);
     void save_state();
     void load_state(const QString& selected = {});
     void fork_window();

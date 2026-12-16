@@ -1559,11 +1559,11 @@ void CalculatorWindow::build_docks() {
     storage_dock_->setObjectName(QStringLiteral("storage-dock"));
     storage_panel_ = new StoragePanel(
         runtime_, [this](bool busy, const QString& message) { storage_busy(busy, message); },
-        [this](const QStringList& paths, std::string directory) {
+        [this](const QStringList& paths, std::string directory, bool main_memory) {
             if (paths.empty())
-                import_files(std::move(directory));
+                import_files(std::move(directory), main_memory);
             else
-                import_paths(paths, std::move(directory));
+                import_paths(paths, std::move(directory), main_memory);
         },
         [this] {
             memory_->clear();
@@ -1625,7 +1625,8 @@ void CalculatorWindow::update_actions() {
     serial_connect_action_->setEnabled(storage_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
-    storage_panel_->set_import_allowed(!linked);
+    storage_panel_->set_import_allowed(!linked, observed.profile.id == gii_sh4a.id &&
+                                                    rom_identity_.board != BoardVariant::fd10_pro);
     storage_panel_->set_optimization_allowed(!giii);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
     update_serial_status();
@@ -2279,7 +2280,9 @@ void CalculatorWindow::press(const std::string& key) {
             if (key == "SHIFT") {
                 shift_pending_ = !shift_pending_;
             } else {
-                if (key == "OPTN" && (shift_pending_ || held_.contains("SHIFT")))
+                const auto light_key =
+                    rom_identity_.board == BoardVariant::fd10_pro ? "ALPHA" : "OPTN";
+                if (key == light_key && (shift_pending_ || held_.contains("SHIFT")))
                     toggle_backlight();
                 shift_pending_ = false;
             }
@@ -2561,6 +2564,13 @@ void CalculatorWindow::update_identity() {
     rom_identity_ = {};
     if (observation().loaded)
         rom_identity_ = runtime_.call([](Session& session) { return session.baseline_identity(); });
+    const bool surveying = rom_identity_.board == BoardVariant::fd10_pro;
+    if (bindings_.contains("SIDE_EXE") != surveying)
+        bindings_ = load_host_bindings(surveying);
+    if (backlight_action_)
+        hint(backlight_action_, rom_identity_.board == BoardVariant::fd10_pro
+                                    ? "Toggle backlight (SHIFT, then ALPHA)"
+                                    : "Toggle backlight (SHIFT, then OPTN)");
 }
 
 void CalculatorWindow::preferences() {
@@ -3587,19 +3597,21 @@ void CalculatorWindow::storage_busy(bool busy, const QString& message) {
     }
 }
 
-void CalculatorWindow::import_files(std::string directory) {
+void CalculatorWindow::import_files(std::string directory, bool main_memory) {
     if (serial_connected())
         return;
     const bool running = observation().running;
     set_running(false);
-    const auto paths = QFileDialog::getOpenFileNames(this, ui("Import native calculator files"),
-                                                     file_dialog_directory(), ui("All files (*)"));
+    const auto paths = QFileDialog::getOpenFileNames(
+        this, ui("Import native calculator files"), file_dialog_directory(),
+        main_memory ? QStringLiteral("G1M (*.g1m *.G1M)") : ui("All files (*)"));
     set_running(running);
     if (!paths.isEmpty())
-        import_paths(paths, std::move(directory));
+        import_paths(paths, std::move(directory), main_memory);
 }
 
-void CalculatorWindow::import_paths(const QStringList& paths, std::string directory) {
+void CalculatorWindow::import_paths(const QStringList& paths, std::string directory,
+                                    bool main_memory) {
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3627,9 +3639,28 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         preview.setObjectName(QStringLiteral("import-preview"));
         preview.resize(520, 340);
         auto* layout = new QVBoxLayout(&preview);
-        auto* heading = new QLabel(ui("Import into %1").arg(target), &preview);
-        heading->setTextFormat(Qt::PlainText);
-        layout->addWidget(heading);
+        const auto heading_text = ui("Import into %1").arg(target);
+        const bool offer_main =
+            directory.empty() && observation().profile.id == gii_sh4a.id &&
+            rom_identity_.board != BoardVariant::fd10_pro &&
+            std::ranges::all_of(paths, [](const auto& path) {
+                return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
+            });
+        if (main_memory && !offer_main)
+            throw Fault("Main memory import requires normal BASIC programs");
+        QComboBox* destination = nullptr;
+        if (offer_main) {
+            destination = new QComboBox(&preview);
+            destination->setObjectName(QStringLiteral("import-destination"));
+            destination->addItem(heading_text);
+            destination->addItem(ui("Import into %1").arg(ui("Main memory")));
+            destination->setCurrentIndex(main_memory ? 1 : 0);
+            layout->addWidget(destination);
+        } else {
+            auto* heading = new QLabel(heading_text, &preview);
+            heading->setTextFormat(Qt::PlainText);
+            layout->addWidget(heading);
+        }
         auto* list = new QListWidget(&preview);
         list->setSelectionMode(QAbstractItemView::NoSelection);
         list->setSpacing(5);
@@ -3703,14 +3734,19 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             set_running(running);
             return;
         }
+        main_memory = destination && destination->currentIndex() == 1;
         note(ui("Starting native USB import."), LogLevel::debug);
         resume_after_import_ = running;
         import_total_ = int(files.size());
         import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
-        import_future_.emplace(runtime_.submit([files = std::move(files),
+        import_future_.emplace(runtime_.submit([main_memory, files = std::move(files),
                                                 directory = std::move(directory),
                                                 count = import_progress_count_](Session& session) {
-            session.import_storage(files, directory, [count](std::size_t n) { count->store(n); });
+            const auto progress = [count](std::size_t n) { count->store(n); };
+            if (main_memory)
+                session.import_main_programs(files, progress);
+            else
+                session.import_storage(files, directory, progress);
         }));
         set_busy(true);
         import_progress_ =
@@ -3873,7 +3909,7 @@ void CalculatorWindow::restore_preferences() {
     display.skin_background = display_.skin_background;
     display_ = std::move(display);
     apply_lcd_palette();
-    bindings_ = load_host_bindings();
+    bindings_ = load_host_bindings(rom_identity_.board == BoardVariant::fd10_pro);
     auto_accelerate_link_ =
         settings.value(QStringLiteral("serial/auto-accelerate"), false).toBool();
     storage_size_style_ =

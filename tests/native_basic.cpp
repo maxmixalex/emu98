@@ -60,6 +60,44 @@ BasicProgram program(Machine& m, std::string_view name) {
     require(found != catalog.end(), "Native program missing");
     return *found;
 }
+void main_transfer(const char* path) {
+    auto s = start(path);
+    if (s.machine().profile.id != gii_sh4a.id)
+        return;
+    keys(s, {"7", "EXIT", "MENU"});
+    for (int i = 0; i < 50 && !s.machine().storage_transfer_idle(); ++i)
+        s.run(1'000'000);
+    const auto files = s.machine().main_memory_files();
+    const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);
+    require(d != files.end(), "Native main memory source program");
+    auto copy = *d;
+    copy.data[60] = 'X';
+    const auto old = s.save_snapshot();
+    bool interrupted = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1), [&](std::size_t done) {
+            interrupted = done == 1;
+            throw Fault("Cancel before commit");
+        });
+    } catch (const Fault&) {
+        if (!interrupted)
+            throw;
+    }
+    require(interrupted && s.save_snapshot() == old,
+            "Interrupted main memory transfer changed state");
+    s.import_main_programs(std::span(&copy, 1));
+    require(program(s.machine(), "D").digest == program(s.machine(), "X").digest,
+            "Native main memory program readback");
+    const auto committed = s.save_snapshot();
+    bool duplicate = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1));
+    } catch (const Fault&) {
+        duplicate = true;
+    }
+    require(duplicate && s.save_snapshot() == committed,
+            "Duplicate main memory transfer changed state");
+}
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);
     const auto state = s.machine().debug_basic_inspection();
@@ -535,6 +573,7 @@ void lifecycle(const char* path) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Usage: emu98-native-basic-tests OWNED_ROM");
+        main_transfer(argv[1]);
         arithmetic(argv[1]);
         token_functions(argv[1]);
         branch(argv[1], true);

@@ -530,6 +530,8 @@ void Machine::key(std::string_view name, std::string_view action) {
                               0x54, 0x55, 0x56, 0x41, 0x42, 0x43, 0x31, 0x32, 0x33,
                               0x34, 0x35, 0x21, 0x22, 0x23, 0x24, 0x25, 0x11};
     if (k.size() == 1 && k[0] >= 'A' && k[0] <= 'Z') {
+        if (board == BoardVariant::fd10_pro)
+            throw Fault("Select letters from the FD10 ALPHA menu");
         if (action != "tap")
             throw Fault("letters require tap");
         tap_queue_.push_back(physical_key_code(profile.id, 0x71));

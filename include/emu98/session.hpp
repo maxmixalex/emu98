@@ -92,6 +92,9 @@ class Session {
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
                         const std::function<void(std::size_t)>& progress = {});
+    // Validate and transfer normal PROGRAM archives to live GII main memory.
+    void import_main_programs(std::span<const StorageFile> files,
+                              const std::function<void(std::size_t)>& progress = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
@@ -128,7 +131,7 @@ class Session {
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});
-    std::unique_ptr<Machine> storage_write_fork() const;
+    std::unique_ptr<Machine> storage_write_fork(bool main_only = false) const;
     void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;
     u64 media_generation_ = 0;

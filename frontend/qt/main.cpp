@@ -385,7 +385,11 @@ void skin_test(CalculatorWindow& window) {
         if (model == QStringLiteral("fx-FD10 Pro")) {
             require(key_for(skin, "PROG").label == QStringLiteral("PROG") &&
                         key_for(skin, "ANS").label == QStringLiteral("Ans") &&
-                        key_for(skin, "DMS").shift_legend == QStringLiteral("←"),
+                        key_for(skin, "DMS").shift_legend == QStringLiteral("←") &&
+                        key_for(skin, "SIDE_UP").bounds.bottom() <
+                            key_for(skin, "SIDE_DOWN").bounds.top() &&
+                        key_for(skin, "SIDE_DOWN").bounds.bottom() <
+                            key_for(skin, "SIDE_EXE").bounds.top(),
                     "FD10 surveying keyboard");
             continue;
         }
@@ -1542,8 +1546,12 @@ void preference_test() {
         bool root_target = false;
         QTimer::singleShot(0, &drop_window, [&] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                for (auto* label : dialog->findChildren<QLabel*>())
-                    root_target |= label->text() == ui("Import into %1").arg(ui("Storage memory"));
+                auto* destinations =
+                    dialog->findChild<QComboBox*>(QStringLiteral("import-destination"));
+                root_target =
+                    destinations && destinations->count() == 2 &&
+                    destinations->currentText() == ui("Import into %1").arg(ui("Storage memory")) &&
+                    destinations->itemText(1) == ui("Import into %1").arg(ui("Main memory"));
                 dialog->reject();
             }
         });
@@ -2941,7 +2949,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         loop.quit();
                 });
                 poll.start(10);
-                QTimer::singleShot(10'000, &loop, &QEventLoop::quit);
+                QTimer::singleShot(30'000, &loop, &QEventLoop::quit);
                 loop.exec();
             }
             require(refresh->isEnabled(), message);
@@ -3518,6 +3526,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(window.observation().lcd == raw_ui,
                     "Whole calculator rotation preserves guest pixels");
         }
+        const auto surveying = default_host_bindings(true);
+        require(valid_host_bindings(surveying) && surveying.size() == 41 &&
+                    surveying.contains("SIDE_EXE") && surveying.contains("ANS") &&
+                    !surveying.contains("VARS"),
+                "FD10 hardware key set");
+        QKeyEvent side_down(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
+        require(host_key(surveying, side_down) == "SIDE_DOWN", "FD10 distinct side key");
         auto bindings = default_host_bindings();
         require(valid_host_bindings(bindings), "Valid default host mappings");
         bindings["EXE"] = {QStringLiteral("A")};

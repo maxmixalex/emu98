@@ -750,5 +750,13 @@
   "fx-9860GIII Series": "Série fx-9860GIII",
   "fx-CG Series": "Série fx-CG",
   "ClassPad Series": "Série ClassPad",
-  "ClassPad II Series": "Série ClassPad II"
+  "ClassPad II Series": "Série ClassPad II",
+  "Import BASIC programs from G1M archives": "Importer des programmes BASIC depuis des archives G1M",
+  "Main memory import requires normal BASIC programs": "Seuls les programmes BASIC normaux sans mot de passe sont acceptés.",
+  "A program with this name already exists": "Un programme de ce nom existe déjà.",
+  "Main memory program readback mismatch": "Échec de la vérification du programme en mémoire principale.",
+  "Invalid G1M archive header": "En-tête G1M non valide.",
+  "Invalid G1M program record": "Programme G1M non valide.",
+  "Main memory archive batch is too large": "La taille totale dépasse 128 Kio.",
+  "Toggle backlight (SHIFT, then ALPHA)": "Basculer le rétroéclairage (SHIFT, puis ALPHA)"
 }

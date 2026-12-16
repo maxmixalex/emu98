@@ -733,7 +733,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (in >> extra)
             throw Fault("Unexpected export argument");
         output(b, session.export_storage(a));
-    } else if (cmd == "storage-import") {
+    } else if (cmd == "storage-import" || cmd == "main-import") {
         std::vector<StorageFile> files;
         while (in >> std::ws && !in.eof()) {
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
@@ -742,7 +742,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                                                 ? Session::export_byte_limit
                                                 : 128 * 1024));
         }
-        session.import_storage(files);
+        if (cmd == "main-import")
+            session.import_main_programs(files);
+        else
+            session.import_storage(files);
     } else if (cmd == "break-add" || cmd == "break-remove") {
         if (!(in >> a))
             throw Fault("address required");
@@ -1034,7 +1037,7 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 65> commands{"status",
+    constexpr std::array<std::string_view, 66> commands{"status",
                                                         "profile",
                                                         "snapshot-base",
                                                         "wait",
@@ -1067,6 +1070,7 @@ void agent_session(Session& session) {
                                                         "sd-save",
                                                         "cold-restart",
                                                         "storage-import",
+                                                        "main-import",
                                                         "storage-list",
                                                         "storage-export",
                                                         "call-stack-capture",
@@ -1144,6 +1148,9 @@ void agent_session(Session& session) {
                 if (session.machine().profile.id == giii_sh4a_research.id)
                     result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
                               "\"basic_debugger\":true";
+                if (session.machine().profile.id == gii_sh4a.id &&
+                    session.machine().board != BoardVariant::fd10_pro)
+                    result << ",\"main_programs\":true";
                 result << '}';
             } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";

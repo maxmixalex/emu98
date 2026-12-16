@@ -74,6 +74,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
+| `storage.import_main` | `paths`, 1–16 G1M archives of normal BASIC programs (128 KiB total). Only when advertised. The live GII SH4A guest must be idle and disconnected. The operation refuses duplicates and verifies each program before committing the batch. Save a snapshot to retain RAM. |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 

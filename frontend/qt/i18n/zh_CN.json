@@ -750,5 +750,13 @@
   "fx-9860GIII Series": "fx-9860GIII 系列",
   "fx-CG Series": "fx-CG 系列",
   "ClassPad Series": "ClassPad 系列",
-  "ClassPad II Series": "ClassPad II 系列"
+  "ClassPad II Series": "ClassPad II 系列",
+  "Import BASIC programs from G1M archives": "从 G1M 文件导入 BASIC 程序",
+  "Main memory import requires normal BASIC programs": "主存储器只支持导入无密码的普通 BASIC 程序。",
+  "A program with this name already exists": "已存在同名程序，取消本次导入。",
+  "Main memory program readback mismatch": "主存储器程序读回校验失败。",
+  "Invalid G1M archive header": "G1M 文件头无效。",
+  "Invalid G1M program record": "G1M 程序记录无效。",
+  "Main memory archive batch is too large": "本次主存储器导入总大小超过 128 KiB。",
+  "Toggle backlight (SHIFT, then ALPHA)": "切换背光（SHIFT，然后 ALPHA）"
 }

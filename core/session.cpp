@@ -214,7 +214,7 @@ RomIdentity Session::baseline_identity() const {
     return identify_rom(baseline_);
 }
 
-std::unique_ptr<Machine> Session::storage_write_fork() const {
+std::unique_ptr<Machine> Session::storage_write_fork(bool main_only) const {
     require_legacy_storage(machine());
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
@@ -229,7 +229,9 @@ std::unique_ptr<Machine> Session::storage_write_fork() const {
             fork->sd_->file_write_blocked_ = true;
         return fork;
     }
-    if (source.serial_attached() || (source.sd() && source.sd()->busy()) || source.nor_status() ||
+    const auto nor = source.nor_status();
+    if (source.serial_attached() || (source.sd() && source.sd()->busy()) ||
+        (nor && (!main_only || nor->busy || nor->rejected || nor->mode != "array")) ||
         !source.storage_transfer_idle() || (source.usb() && source.usb()->attached()))
         throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
     if (!source.usb())

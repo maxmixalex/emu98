@@ -183,6 +183,7 @@ class Calculator:
             self._research_giii = capabilities.get("research_giii") is True
             if giii_requested and not self._research_giii:
                 raise AgentError("Native executable does not support GIII research transport")
+            self._main_programs = capabilities.get("main_programs") is True
             self._giii_storage = self._research_giii and capabilities.get("storage") is True
             self._giii_basic = self._research_giii and capabilities.get("basic_debugger") is True
         except BaseException:
@@ -306,7 +307,7 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
-        unavailable: tuple[str, ...] = ("sd.",)
+        unavailable: tuple[str, ...] = ("sd.", "storage.import_main")
         if not self._giii_storage:
             unavailable += ("storage.",)
         if not self._giii_basic:
@@ -322,7 +323,10 @@ class Calculator:
                     "research_giii": True,
                     "methods": [name for name in METHODS if not name.startswith(unavailable)],
                 }
-            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": METHODS}
+            methods = [
+                name for name in METHODS if self._main_programs or name != "storage.import_main"
+            ]
+            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": methods}
         if method == "machine.info":
             fields(set())
             return self.info()
@@ -529,12 +533,15 @@ class Calculator:
             else:
                 guest = token(guest)
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
-        if method == "storage.import":
+        if method in ("storage.import", "storage.import_main"):
+            if method == "storage.import_main" and not self._main_programs:
+                raise AgentError("Main memory import requires a GII SH4A system")
             fields({"paths"})
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
                 raise AgentError("Expected 1..16 paths")
-            return self._request("storage-import " + " ".join(quoted(path_arg(p)) for p in paths))
+            command = "main-import" if method == "storage.import_main" else "storage-import"
+            return self._request(command + " " + " ".join(quoted(path_arg(p)) for p in paths))
         raise AgentError(f"Unknown method: {method}")
 
 
@@ -595,6 +602,7 @@ METHODS = [
     "sd.flush",
     "sd.export",
     "storage.import",
+    "storage.import_main",
     "storage.list",
     "storage.export",
 ]

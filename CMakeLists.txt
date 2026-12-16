@@ -22,7 +22,7 @@ else()
     add_compile_options(-Werror)
   endif()
 endif()
-add_library(emu98_core core/cpu.cpp core/machine.cpp core/timers.cpp core/rtc.cpp core/devices/nor.cpp core/devices/sd.cpp core/devices/sh3_boot.cpp core/devices/sd_media.cpp core/devices/sd_file.cpp core/devices/sd_catalog.cpp core/storage.cpp core/storage_usage.cpp core/bfile.cpp core/sh3_storage.cpp core/rom_capture.cpp core/usb_rom_capture.cpp core/digest.cpp core/devices/usb.cpp core/devices/usb_byte.cpp core/devices/scif.cpp core/host_serial.cpp core/serial_pair.cpp core/usb_host.cpp core/usb_msc.cpp core/session.cpp core/snapshot.cpp core/profile.cpp core/disassembly.cpp core/debug_tools.cpp core/basic_debug.cpp core/runtime.cpp core/scheduler.cpp core/mmu.cpp core/keymap.cpp)
+add_library(emu98_core core/cpu.cpp core/machine.cpp core/timers.cpp core/rtc.cpp core/devices/nor.cpp core/devices/sd.cpp core/devices/sh3_boot.cpp core/devices/sd_media.cpp core/devices/sd_file.cpp core/devices/sd_catalog.cpp core/storage.cpp core/storage_usage.cpp core/bfile.cpp core/sh3_storage.cpp core/rom_capture.cpp core/usb_rom_capture.cpp core/digest.cpp core/devices/usb.cpp core/devices/usb_byte.cpp core/devices/scif.cpp core/host_serial.cpp core/serial_pair.cpp core/usb_host.cpp core/usb_msc.cpp core/session.cpp core/snapshot.cpp core/profile.cpp core/disassembly.cpp core/debug_tools.cpp core/basic_debug.cpp core/main_memory.cpp core/runtime.cpp core/scheduler.cpp core/mmu.cpp core/keymap.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(emu98_core PUBLIC Threads::Threads)
 target_include_directories(emu98_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -178,7 +178,7 @@ if(BUILD_TESTING)
     add_test(NAME qt-frontend COMMAND emu98-qt --self-test)
     # The full frontend scenario includes asynchronous storage, drag/drop and
     # native dialog/layout checks; leave time for slower Windows CI hosts.
-    set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+    set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME qt-skin-packages COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/skin_packages.py" "$<TARGET_FILE:emu98-qt>"
       "${EMU98_SKIN_PACK_DIR}/fx9860gii.e98skin" "${EMU98_VECTOR_SKIN_DIR}")

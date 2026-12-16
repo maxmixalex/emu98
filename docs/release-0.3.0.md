@@ -16,7 +16,11 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
   and remove keyboard macros. See [the workbench guide](desktop-workbench.md).
 - Drop native files including G1M onto a running calculator to open the
   import preview. GII storage management can also export live main-memory
-  programs and alpha memory. Refresh the snapshot after changing guest data.
+  programs and alpha memory. On GII SH4A, drop a G1M onto Main memory to
+  import a batch of normal BASIC programs over the virtual LINK connection.
+- Windows VHD staging waits for FAT readiness and retries transient locks.
+  An isolated Windows test exercises both apply and discard using real
+  drive letters and synthetic FAT12 images.
 - SD skin selection uses the OS descriptor. Automatic skin selection follows
   each opened image even if the previous image used a manual override.
 
@@ -24,9 +28,9 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
 
 The experimental SH4A path accepts a full 4 MiB image with a CASIOWIN 01.00
 header, the FD10 OS descriptor and the documented checksum through 0x22fff7.
-It uses the 38-key surveying faceplate and its own logical key set. The
-layout test uses a synthetic image. Native boot, key matrix wiring and
-surveying applications still require a matching retail dump. Do not use
+The 38 front keys and 3 right-side keys follow the published Getkey chart.
+Synthetic tests check all six KEYSC words per key. Native boot and surveying
+applications still require a matching retail dump. Do not use
 a renamed GII image to test this board.
 
 Firmware is not included. No release tag is required for testing a CI build.

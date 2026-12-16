@@ -42,14 +42,14 @@ class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime,
                           std::function<void(bool, const QString&)> on_busy,
-                          std::function<void(const QStringList&, std::string)> on_import,
+                          std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
     void reload();
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
     void set_available(bool available);
-    void set_import_allowed(bool allowed);
+    void set_import_allowed(bool allowed, bool main_programs);
     void set_optimization_allowed(bool allowed);
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
@@ -67,7 +67,7 @@ class StoragePanel final : public QWidget {
   private:
     SessionRuntime& runtime_;
     std::function<void(bool, const QString&)> on_busy_;
-    std::function<void(const QStringList&, std::string)> on_import_;
+    std::function<void(const QStringList&, std::string, bool)> on_import_;
     std::function<void()> on_mutated_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
@@ -170,6 +170,7 @@ class StoragePanel final : public QWidget {
     bool fat_storage() const;
     int size_style_ = 0, filename_encoding_ = 0;
     void update_capacity();
+    bool main_programs_ = false;
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
     bool optimization_allowed_ = true;
     void update_controls();

@@ -394,11 +394,51 @@ static void irq_lifecycle(const std::vector<u8>& rom) {
                "ADC request follows conversion end and mask");
     }
 }
+static void surveying_keys(std::vector<u8> image) {
+    std::copy_n("01.00", 5, image.begin() + 0x10020);
+    std::copy_n("CASIOABS", 8, image.begin() + 0x22ff18);
+    u32 sum = 0;
+    for (auto i = 0x10000; i < 0x22fff8; ++i)
+        sum += image[i];
+    for (unsigned i = 0; i < 4; ++i)
+        image[0x22fff8 + i] = u8(sum >> (24 - 8 * i));
+    auto unit = Machine::open_image(image);
+    expect(unit->board == BoardVariant::fd10_pro, "FD10 descriptor");
+    // Independent KEYSC expectations, in physical faceplate order.
+    // Check all six words so a stuck or aliased contact fails too.
+    struct Contact {
+        const char* key;
+        unsigned word, mask;
+    };
+    constexpr Contact contacts[] = {
+        {"F1", 4, 0x4000},        {"F2", 4, 0x2000},      {"F3", 4, 0x0400},
+        {"F4", 4, 0x0200},        {"F5", 4, 0x1000},      {"F6", 4, 0x0800},
+        {"SHIFT", 4, 0x0040},     {"OPTN", 4, 0x0020},    {"MENU", 4, 0x0010},
+        {"AC/ON", 0, 0x0001},     {"ALPHA", 3, 0x4000},   {"PROG", 3, 0x2000},
+        {"EXIT", 3, 0x0800},      {"DEL", 3, 0x1000},     {"UP", 4, 0x0002},
+        {"DOWN", 3, 0x0400},      {"LEFT", 4, 0x0004},    {"RIGHT", 3, 0x0200},
+        {"7", 2, 0x0020},         {"8", 2, 0x0002},       {"9", 2, 0x0010},
+        {"/", 2, 0x0008},         {"DMS", 1, 0x4000},     {"4", 1, 0x2000},
+        {"5", 1, 0x0200},         {"6", 1, 0x1000},       {"*", 1, 0x0800},
+        {"SQUARE", 2, 0x0040},    {"1", 1, 0x0020},       {"2", 1, 0x0002},
+        {"3", 1, 0x0010},         {"-", 1, 0x0008},       {",", 1, 0x0040},
+        {"0", 0, 0x2000},         {".", 0, 0x0200},       {"ANS", 0, 0x4000},
+        {"+", 0, 0x0800},         {"EXE", 0, 0x0400},     {"SIDE_UP", 2, 0x0004},
+        {"SIDE_DOWN", 1, 0x0400}, {"SIDE_EXE", 1, 0x0004}};
+    for (const auto& contact : contacts) {
+        unit->key(contact.key, "down");
+        for (unsigned i = 0; i < 6; ++i)
+            expect(unit->read(0xa44b0000 + 2 * i, 2) == (i == contact.word ? contact.mask : 0u),
+                   contact.key);
+        unit->key("", "release-all");
+    }
+}
 int main() {
     try {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
+        surveying_keys(rom);
         ml9801a_semantics();
         bsc_cmod_semantics(rom);
         peripheral_semantics(rom);

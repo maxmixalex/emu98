@@ -451,7 +451,7 @@ storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, b
 
 StoragePanel::StoragePanel(SessionRuntime& runtime,
                            std::function<void(bool, const QString&)> on_busy,
-                           std::function<void(const QStringList&, std::string)> on_import,
+                           std::function<void(const QStringList&, std::string, bool)> on_import,
                            std::function<void()> on_mutated, QWidget* parent)
     : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
       on_import_(std::move(on_import)), on_mutated_(std::move(on_mutated)) {
@@ -649,8 +649,11 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     connect(import_, &QPushButton::clicked, this, [this] {
         if (auto target = sd_destination())
             import_sd(*target);
+        else if (const auto items = all_selected_items(*tree_);
+                 main_programs_ && items.size() == 1 && main_row(items.front()))
+            on_import_({}, {}, true);
         else if (auto directory = import_directory())
-            on_import_({}, std::move(*directory));
+            on_import_({}, std::move(*directory), false);
     });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { apply_filter(); });
@@ -828,7 +831,8 @@ void StoragePanel::set_available(bool available) {
     update_controls();
 }
 
-void StoragePanel::set_import_allowed(bool allowed) {
+void StoragePanel::set_import_allowed(bool allowed, bool main_programs) {
+    main_programs_ = main_programs;
     import_allowed_ = allowed;
     update_controls();
 }
@@ -908,9 +912,13 @@ void StoragePanel::update_controls() {
     const auto sd_target = sd_destination();
     const auto sd_item = sd_item_selection();
     const bool edit_sd = available && sd_editable() && sd_target.has_value();
-    import_->setEnabled(edit_sd || (available && import_allowed_ && target.has_value()));
+    const auto selection = all_selected_items(*tree_);
+    const bool main_target = main_programs_ && selection.size() == 1 && main_row(selection.front());
+    import_->setEnabled(edit_sd ||
+                        (available && import_allowed_ && (main_target || target.has_value())));
     import_->setToolTip(
-        sd_target ? ui("Import into %1").arg(ui("SD card"))
+        main_target ? ui("Import into %1").arg(ui("Main memory"))
+        : sd_target ? ui("Import into %1").arg(ui("SD card"))
         : target
             ? ui("Import into %1")
                   .arg(target->empty() ? ui("Storage memory") : QString::fromStdString(*target))
@@ -918,7 +926,6 @@ void StoragePanel::update_controls() {
     tree_->setEnabled(available);
     filter_->setEnabled(available &&
                         (catalog_valid_ || !main_files_.empty() || !sd_entries_.empty()));
-    const auto selection = all_selected_items(*tree_);
     const bool main = std::ranges::any_of(selection, main_row);
     const bool one_file =
         selection.size() == 1 && selection.front()->data(0, main_index_role).isValid();
@@ -1117,14 +1124,19 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         else if (tree_->topLevelItemCount() && !sd_row(tree_->topLevelItem(0)))
             item = tree_->topLevelItem(0);
     }
-    if (item && (item->isHidden() || main_row(item))) {
+    const bool main_target = main_row(item);
+    if (item && (item->isHidden() || (main_target && !main_programs_))) {
         reject();
         return;
     }
     const bool sd = sd_row(item);
     std::optional<std::vector<std::u16string>> sd_target;
     std::optional<std::string> internal;
-    if (sd) {
+    if (main_target) {
+        internal = std::string{};
+        if (item->parent())
+            item = item->parent();
+    } else if (sd) {
         if (!sd_editable()) {
             reject();
             return;
@@ -1165,7 +1177,9 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         drop_tree->highlight(item);
         if (!drop_status_)
             drop_status_ = status_->text();
-        QString destination = sd_target ? ui("SD card") : ui("Storage memory");
+        QString destination = main_target ? ui("Main memory")
+                              : sd_target ? ui("SD card")
+                                          : ui("Storage memory");
         if (sd_target) {
             for (const auto& part : *sd_target)
                 destination += QLatin1Char('/') + QString::fromStdU16String(part);
@@ -1181,7 +1195,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     if (sd_target)
         import_sd_paths(*sd_target, paths);
     else
-        on_import_(paths, std::move(*internal));
+        on_import_(paths, std::move(*internal), main_target);
 }
 
 void StoragePanel::show_sd_progress(const QString& title) {
@@ -1777,12 +1791,14 @@ void StoragePanel::populate() {
                : fat_storage()    ? QString{}
                                   : display_size(1536u * 1024u, size_style_));
     }
-    if (!fat_storage() && loaded_ && !main_files_.empty()) {
+    if (!fat_storage() && loaded_ && ((main_programs_ && catalog_valid_) || !main_files_.empty())) {
         auto* root = new QTreeWidgetItem(tree_);
         root->setText(0, ui("Main memory"));
         root->setData(0, path_role, QStringLiteral("@ram"));
         root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
-        root->setToolTip(0, ui("Read-only snapshot of main memory. Refresh to update."));
+        root->setToolTip(0, main_programs_
+                                ? ui("Import BASIC programs from G1M archives")
+                                : ui("Read-only snapshot of main memory. Refresh to update."));
         for (std::size_t i = 0; i < main_files_.size(); ++i) {
             const auto& file = main_files_[i];
             auto* item = new QTreeWidgetItem(root);

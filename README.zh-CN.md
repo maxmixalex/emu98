@@ -21,7 +21,7 @@
 
 支持经验证的 SH3、SH4A CASIOWIN 02.xx 组合。主线还支持 fx-9860GIII、fx-9750GIII 和 Graph 35+E II 的 3.50 和 3.71 原厂固件。Qt、`emu98-cli ROM` 和 Python 的 `Calculator(rom)` 会自动识别主板。在出厂自检页按 EXIT 进入主菜单。也可用 Qt“文件 → 创建 GIII 虚拟机…”另存独立镜像，或用 `emu98-cli ROM --virtual-unit` 在内存里直接正常开机。可用 [3.71 提取工具](docs/giii-development.md#open-the-371-windows-update-offline)离线读取 Windows 更新包。详见 [GIII 机型、USB 挂载与验收](docs/giii-development.md)。具体限制见[平台验证](docs/platform-validation.md)。外观选择不改变模拟的硬件。
 
-fx-FD10 Pro 已加入 SH4 分组，支持 1.00 系统结构识别和 38 键布局。原厂启动和键盘矩阵仍需匹配的完整镜像验证。
+fx-FD10 Pro 已加入 SH4 分组，支持 1.00 系统结构识别。38 枚正面按键和 3 枚侧键按原厂手册映射，原厂启动仍待零售镜像验证。
 
 ## 实际界面
 

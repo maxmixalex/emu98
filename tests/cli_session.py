@@ -170,7 +170,7 @@ def main() -> None:
         require(inspect_variant(fd)["observed_board_code"] == "fx-FD10 Pro", "FD10 OS layout")
         subprocess.run(
             [str(executable), str(directory / "unnamed.bin"), "--replay", "-"],
-            input="down PROG\nrelease-all\ndown ANS\nrelease-all\ndown DMS\nrelease-all\nwait 1000\n",
+            input="down PROG\nrelease-all\ndown ANS\nrelease-all\ndown DMS\nrelease-all\ndown SIDE_EXE\nrelease-all\nwait 1000\n",
             text=True,
             capture_output=True,
             check=True,
