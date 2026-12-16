@@ -3,7 +3,7 @@
 #include <functional>
 
 namespace emu98::classpad_bw::detail {
-// A single operation on the firmware's FAT12 partition. The caller owns rollback.
+// A single operation on the firmware's FAT12 or FAT16 partition. The caller owns rollback.
 class FlashVolume {
   public:
     using Block = std::vector<u8>;
@@ -26,6 +26,7 @@ class FlashVolume {
     Read read_;
     Write write_;
     u32 limit_, stride_, first_fat_, fat_size_, root_, data_, clusters_;
+    u32 end_marker_ = 0xfff;
     Block fat_;
     Block read(u32 lba) const;
     void write(u32 lba, const Block& data) const;

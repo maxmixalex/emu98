@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <map>
 #include <set>
 
 using namespace emu98;
@@ -110,6 +111,53 @@ void volume_test() {
     disk[4] = disk[2];
     rejects([&] { open().get("HELLO.TXT"); }, "USB Flash FAT loop");
     require(writes == previous, "USB Flash preflight wrote media");
+}
+void color_volume_test() {
+    using Volume = emu98::classpad_bw::detail::FlashVolume;
+    using Block = Volume::Block;
+    std::map<u32, Block> blocks;
+    auto sector = [&](u32 lba) -> Block& { return blocks.try_emplace(lba, 512).first->second; };
+    const auto put = [](Block& b, unsigned pos, unsigned value) {
+        b[pos] = u8(value);
+        b[pos + 1] = u8(value >> 8);
+    };
+    auto& mbr = sector(0);
+    auto& b = sector(29);
+    std::copy_n("Fugue FAT File System", 21, mbr.begin() + 32);
+    mbr[450] = 0x0e;
+    put(mbr, 454, 29);
+    put(mbr, 458, 49503);
+    put(mbr, 510, 0xaa55);
+    put(b, 11, 512);
+    b[13] = 8;
+    put(b, 14, 1);
+    b[16] = 2;
+    put(b, 17, 512);
+    put(b, 19, 49503);
+    b[21] = 248;
+    put(b, 22, 25);
+    put(b, 510, 0xaa55);
+    std::copy_n("FAT16   ", 8, b.begin() + 54);
+    auto& fat = sector(30);
+    put(fat, 0, 0xfff8);
+    put(fat, 2, 0xffff);
+    sector(55) = fat;
+    auto open = [&] {
+        return Volume(
+            49532, [&](u32 lba) { return sector(lba); },
+            [&](u32 lba, const Block& data) { sector(lba) = data; });
+    };
+    std::array<StorageFile, 1> batch{{{"HELLO.TXT", Block(5001, 0x2a)}}};
+    const auto free = open().list("").free_bytes;
+    open().put(batch, "");
+    require(open().get("hello.txt") == batch[0].data && open().list("").free_bytes == free - 8192 &&
+                fat == sector(55) && fat[4] == 3 && fat[5] == 0 && fat[6] == 255 && fat[7] == 255,
+            "USB Flash FAT16 allocation and mirrors");
+    put(fat, 6, 2);
+    sector(55) = fat;
+    rejects([&] { open().get("hello.txt"); }, "USB Flash FAT16 loop");
+    put(b, 22, 2);
+    rejects([&] { open(); }, "USB Flash FAT16 short table");
 }
 void frame_test() {
     Frame frame;
@@ -605,6 +653,8 @@ void color_panel_test() {
     panel.write(true, 31);
     panel.write(false, 0xc1);
     require(panel.read() == 0 && panel.read() == 31, "LCD register dummy read");
+    panel.write(false, 0xda);
+    require(panel.read() == 0 && panel.read() == 0, "ClassPad II LCD ID1");
     rejects([&] { range(0x2b, 0, 640); }, "color bounds");
     auto map = plus_map();
     map.sh7724_pfc = true;
@@ -1259,6 +1309,7 @@ int main() {
         plus_input_test();
         plus_clock_test();
         volume_test();
+        color_volume_test();
         frame_test();
         pen_test();
         probe_test();

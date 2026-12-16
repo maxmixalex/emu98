@@ -3,7 +3,7 @@
 
 namespace emu98::classpad_bw {
 u16 ColorPanel::read() {
-    if (command_ != 0xb9 && command_ != 0xc1 && command_ != 0xc3)
+    if (command_ != 0xda && command_ != 0xb9 && command_ != 0xc1 && command_ != 0xc3)
         throw Fault("Unsupported ClassPad II LCD register read");
     if (part_ == 0) {
         ++part_;

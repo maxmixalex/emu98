@@ -67,6 +67,14 @@ std::string_view ClassPadSession::os_version(std::span<const u8> bytes) {
         return {};
     if (bytes.size() >= color_bytes && bytes[0x20021] == '2') {
         const auto hash = sha256(bytes.first(color_bytes));
+        if (hash == "945376a21e114809094f007b765decb26fce35ad3f73ef84dc1bc454c36a4d4b")
+            return "02.01.7003";
+        if (hash == "62c95f96df2c238282a4b208b9a970dbfbfd53c4aa70b938ae5cbb9c4cd06973")
+            return "02.01.7002";
+        if (hash == "1cb26ca12276d7f40d07b65026583b9316da454075377039a3873ea31fb9249a")
+            return "02.01.7001";
+        if (hash == "d907ab744de9bec4ff4cfc6261ce699e5fbf87d7b4c44505d42ef187dc74010a")
+            return "02.01.7000";
         if (hash == "66b70a984e976c1523ed2a31206b7d9d13fd9ddc3aa86ecb64ff6111ba2a3c59")
             return "02.01.6000";
         if (hash == "a1af92948eff82615c9c3295afc5eedcf6cbbdb113cd0546324270aa0332395c")

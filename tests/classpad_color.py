@@ -68,6 +68,9 @@ def main() -> None:
         with Calculator(image, executable=cli, model="fx-cg500", timeout=360) as calc:
             calc.call("machine.setup", {})
             check(hashlib.sha256(calc.capture("ppm")).hexdigest() == MENU, "native menu")
+            flash = Path(tmp) / "formatted.bin"
+            calc.call("flash.save", {"path": str(flash)})
+            check(flash.stat().st_size == 64 * 1024 * 1024, "physical flash size")
             calc.touch(143, 72)
             calc.run(50_000_000)
             for key in ("2", "+", "3", "EXE"):
@@ -78,6 +81,30 @@ def main() -> None:
             # Compare both the expression and the result. Skip the blinking caret.
             rows = calc.capture("raw")[70 * 960 : 122 * 960]
             check(hashlib.sha256(rows).hexdigest() == ANSWER, "Main 2+3=5")
+        with Calculator(flash, executable=cli, model="fx-cp400+e", timeout=360) as calc:
+            status = calc.setup_classpad()
+            check(status["nor_erases"] == 0, "cold boot reformatted flash")
+            check(hashlib.sha256(calc.capture("ppm")).hexdigest() == MENU, "cold boot menu")
+            calc.call("usb.connect", {"attached": True})
+            for _ in range(2):
+                calc.run(45_000_000)
+            calc.touch(154, 220)
+            for _ in range(5):
+                if calc.run(38_000_000)["usb_ready"]:
+                    break
+            check(
+                calc.call("usb.enumerate", {}) == {"sectors": 49532, "sector_bytes": 512},
+                "color USB Flash geometry",
+            )
+            src, dest = Path(tmp) / "E98TEST.TXT", Path(tmp) / "readback.txt"
+            src.write_bytes((b"Emu98 ClassPad II USB Flash." + bytes(range(256))) * 17)
+            calc.call("storage.list", {})
+            calc.call("storage.import", {"paths": [str(src)]})
+            calc.call("storage.export", {"guest_path": src.name, "path": str(dest)})
+            check(src.read_bytes() == dest.read_bytes(), "ClassPad II FAT16 transfer")
+            calc.call("usb.eject", {})
+            calc.call("usb.connect", {"attached": False})
+            check(not calc.run(40_000_000)["usb_attached"], "cable disconnect")
         if len(sys.argv) > 3:
             screen = Path(tmp) / "window.png"
             subprocess.run(

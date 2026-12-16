@@ -3,6 +3,7 @@
 import base64
 import binascii
 import contextlib
+import hashlib
 import json
 import queue
 import struct
@@ -236,7 +237,13 @@ class Calculator:
     def boot(self) -> dict[str, object]:
         if not self._touch:
             return self.run(25_000_000)
-        return self._advance_to(1_015_000_000 if self._rgb else 516_500_000)
+        if not self._rgb:
+            return self._advance_to(516_500_000)
+        # A previously formatted 64 MiB image skips both format passes.
+        state = self._advance_to(160_000_000)
+        if state.get("breakpoint") or not state["nor_erases"]:
+            return state
+        return self._advance_to(1_115_000_000)
 
     def _advance_to(self, target: int) -> dict[str, object]:
         state = self.status()
@@ -252,13 +259,29 @@ class Calculator:
             raise AgentError("Setup needs a fresh ClassPad region at reset")
         if self._rgb:
             state = self.boot()
-            if state.get("breakpoint") or state["nor_erases"] != 303:
-                raise AgentError("Expected a freshly initialized ClassPad II")
-            for _ in range(4):
+            if state.get("breakpoint") or state["nor_erases"] not in (0, 303):
+                raise AgentError("ClassPad II setup interrupted")
+            # Only confirm the defaults when the guest is really in the wizard.
+            wizard = (
+                ("language", "e013d00de8a769f1d6125039ac329a4727c272c676e14f5129b0d7003147d7f0"),
+                ("keyboard", "738f6cbaf92bd545fbaf04edfa1e05f5871b81019d2c6dc788fb44df890eae4b"),
+                ("battery", "19fd47e4cdcba6058069e3c241012d58bd8289d7e3e81094bb2085f7313a573e"),
+                (
+                    "confirmation",
+                    "993eb65c6b18bd79c99da62a1a430e8f018fd73f9ed3b546006de43c56f39c35",
+                ),
+            )
+            for page, digest in wizard:
+                if hashlib.sha256(self.capture("ppm")).hexdigest() != digest:
+                    raise AgentError(f"Expected ClassPad II {page} page")
                 self.tap("EXE")
-                if self.run(28_000_000).get("breakpoint"):
+                if self.run(39_000_000).get("breakpoint"):
                     raise AgentError("ClassPad setup interrupted")
-            return self.run(50_000_000)
+            state = self.run(50_000_000)
+            menu = "e20746fcfb39ba22a6fbd8cc29779ed30828c0a7c536cc7752b5a6ae41e29d77"
+            if state.get("breakpoint") or hashlib.sha256(self.capture("ppm")).hexdigest() != menu:
+                raise AgentError("ClassPad II did not reach the menu")
+            return state
         for cycle, x, y in (
             (516_500_000, 19, 11),
             (525_500_000, 148, 29),

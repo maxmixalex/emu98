@@ -89,7 +89,7 @@ FlashVolume::FlashVolume(u32 sectors, Read read_block, Write write_block)
     : read_(std::move(read_block)), write_(std::move(write_block)), limit_(sectors) {
     const auto mbr = read(0);
     const auto start = le32(mbr, 454);
-    if (limit_ > 65536 || !signature(mbr) || mbr[450] != 1 || !start || start >= limit_ ||
+    if (limit_ > 65536 || !signature(mbr) || !start || start >= limit_ ||
         le32(mbr, 458) != limit_ - start)
         throw Fault("Invalid USB Flash partition");
     const auto b = read(start);
@@ -101,23 +101,35 @@ FlashVolume::FlashVolume(u32 sectors, Read read_block, Write write_block)
     if (!signature(b) || le16(b, 11) != 512 || !std::has_single_bit(stride_) || b[16] != 2 ||
         le16(b, 19) != limit_ - start || le16(b, 17) % 16 || fat_size_ > 32 ||
         !(start < first_fat_ && first_fat_ < root_ && root_ < data_ && data_ < limit_))
-        throw Fault("Invalid USB Flash FAT12 volume");
+        throw Fault("Invalid USB Flash volume");
     clusters_ = (limit_ - data_) / stride_;
-    if (!clusters_ || clusters_ + 1 >= 0xff0 || (clusters_ + 2) * 3 > fat_size_ * 1024)
-        throw Fault("Invalid USB Flash cluster count");
+    // ClassPad II exports a FAT16 LBA partition through USB Flash.
+    if (clusters_ >= 4085) {
+        if (mbr[450] != 0x0e || (clusters_ + 2) * 2 > fat_size_ * 512)
+            throw Fault("Invalid USB Flash FAT16 partition");
+        end_marker_ = 0xffff;
+    } else if (mbr[450] != 1 || !clusters_ || clusters_ + 1 >= 0xff0 ||
+               (clusters_ + 2) * 3 > fat_size_ * 1024)
+        throw Fault("Invalid USB Flash FAT12 partition");
     for (u32 i = 0; i < fat_size_; ++i) {
         const auto block = read(first_fat_ + i);
         if (block != read(first_fat_ + fat_size_ + i))
             throw Fault("USB Flash FAT copies disagree");
         fat_.insert(fat_.end(), block.begin(), block.end());
     }
-    if (fat_[0] != b[21] || next(0) < 0xff0 || next(1) < 0xff8)
+    if (fat_[0] != b[21] || next(0) < end_marker_ - 15 || next(1) < end_marker_ - 7)
         throw Fault("Invalid USB Flash FAT header");
 }
 u32 FlashVolume::next(u32 c) const {
+    if (end_marker_ == 0xffff)
+        return le16(fat_, 2 * c);
     return (le16(fat_, 3 * c / 2) >> ((c & 1) * 4)) & 0xfff;
 }
 void FlashVolume::link(u32 c, u32 value) {
+    if (end_marker_ == 0xffff) {
+        store16(fat_, 2 * c, value);
+        return;
+    }
     const auto pos = 3 * c / 2, shift = (c & 1) * 4;
     store16(fat_, pos, (le16(fat_, pos) & ~(0xfffu << shift)) | (value << shift));
 }
@@ -129,7 +141,7 @@ std::vector<u32> FlashVolume::chain(u32 c) const {
             throw Fault("Invalid USB Flash cluster chain");
         result.push_back(c);
         c = next(c);
-    } while (c < 0xff8);
+    } while (c < end_marker_ - 7);
     return result;
 }
 FlashVolume::Directory FlashVolume::scan(u32 cluster) const {
@@ -323,7 +335,7 @@ FlashCatalog FlashVolume::put(std::span<const StorageFile> files, std::string_vi
                 store16(entry, 26, cursor);
             else
                 link(plan.back(), cursor);
-            link(cursor, 0xfff);
+            link(cursor, end_marker_);
             plan.push_back(cursor++);
         }
     }

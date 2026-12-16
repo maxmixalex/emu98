@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Inspect local monochrome ClassPad updater payloads without running Windows code.
+"""Inspect local ClassPad and ClassPad II updater payloads without running Windows code.
 
 Read a ClassPad updater EXE/MSI (optional olefile), SZDD, OSupdateDLL PE or ZIP.
 It never reconstructs missing flash bytes or labels a PVOS update as a ROM.
@@ -199,7 +199,7 @@ PACKAGES = (
 )
 
 
-def embedded_msi(data: bytes) -> bytes | None:
+def legacy_record(data: bytes) -> tuple[bytes, int, int] | None:
     """Read the legacy InstallShield file record used in the ClassPad downloads.
 
     The filename mask repeats from its start every 1024 bytes. Only accept
@@ -218,8 +218,38 @@ def embedded_msi(data: bytes) -> bytes | None:
     require(u32(header, 260) == 6 and u16(header, 280) == 1, "Unknown installer encoding")
     size = u32(header, 268)
     require(0 < size <= MAX_BYTES, "Invalid installer payload size")
+    return name, at + 312, size
+
+
+def stream_record(data: bytes, at: int) -> tuple[bytes, int, int] | None:
+    """Read an ISSetupStream directory with timestamped UTF-16LE file records."""
+    count = u16(data, at + 14)
+    require(0 < count <= 256, "Invalid setup file count")
+    offset = at + 46
+    result = None
+    for _ in range(count):
+        record = span(data, offset, 48)
+        length, size = u32(record, 0), u32(record, 10)
+        require(0 < length <= 1024 and length % 2 == 0, "Invalid setup name length")
+        name = span(data, offset + 48, length).decode("utf-16le").encode()
+        offset += 48 + length
+        require(size <= len(data) - offset, "Truncated setup file")
+        if name in PACKAGES:
+            require(result is None, "Ambiguous MSI name")
+            require(u32(record, 4) == 6 and u16(record, 22) == 1, "Unknown installer encoding")
+            result = name, offset, size
+        offset += size
+    return result
+
+
+def embedded_msi(data: bytes) -> bytes | None:
+    at = data.rfind(b"ISSetupStream\0")
+    record = stream_record(data, at) if at >= 0 else legacy_record(data)
+    if record is None:
+        return None
+    name, start_at, size = record
     rotate = bytes(((i << 4 | i >> 4) ^ 255) & 255 for i in range(256))
-    packed = bytearray(span(data, at + 312, size).translate(rotate))
+    packed = bytearray(span(data, start_at, size).translate(rotate))
     mask = bytes(b ^ b"\x13\x35\x86\x07"[j % 4] for j, b in enumerate(name))
     block = int.from_bytes((mask * 1024)[:1024], "little")
     # Use fixed-width operations even for the last partial block.

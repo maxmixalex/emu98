@@ -8,8 +8,8 @@ experimental and currently exercise the original OS from reset through first-use
 
 ## Open an image
 
-Use an independently supplied CAS color graphic series 02.01.5000 or
-02.01.6000 Windows updater. No installer code needs to run. The MSI reader
+Use an independently supplied CAS color graphic series 02.01.5000,
+02.01.6000, or 02.01.7000 through 02.01.7003 Windows updater. No installer code needs to run. Both the classic InstallShield container and the newer ISSetupStream layout are supported. The MSI reader
 uses the optional olefile module. Extracted OSupdateDLL.dll files work
 without it. The output directory must be new.
 
@@ -46,7 +46,7 @@ with Calculator("local/rc3070-1033.bin", executable="emu98-cli",
     calc.screenshot("answer.png")
 ```
 
-On a fresh region, `boot()` advances to the language selector at 1,015,000,000
+On a fresh region, `boot()` advances to the language selector at 1,115,000,000
 model cycles. `setup_classpad()` from reset selects English, QWERTY and
 alkaline cells with four EXE key presses. The initial format takes time.
 Use `run(23_800_000)` from reset for the earlier logo checkpoint. Capture returns PNG by default, and supports `ppm` or `raw`
@@ -56,9 +56,26 @@ contact state, the native menu and the rasterized expression and result.
 Qt sends pointer events to all four setup dialogs and checks the menu frame.
 The R5 contact line and IIC0 command 0x84 supply single-contact samples
 using the default OS calibration. Pressure is fixed. Multi-touch, regional
-key differences, exam restrictions and file exchange remain unqualified.
+key differences, and exam restrictions remain unqualified.
 The color keyboard maps Shift to F2, Backspace to DEL and Power/Clear to
 CLEAR. The CLI accepts BACKSPACE and ON/OFF aliases on these models.
+
+### Files and sessions
+
+Use File → Save state to resume in the current application. Load the state
+with the same profile and original input. File → Export flash writes the
+nonvolatile 64 MiB image. Reopening that image starts at reset, skips the
+format if already initialized, and can show the language selector again.
+The Agent checks each wizard page before sending EXE and verifies the resulting menu.
+
+From the menu choose Virtual USB → Connect cable, then touch USB Flash on
+the guest. Wait for the connection screen and open Virtual USB → Storage.
+The color OS exposes a 49,532-sector FAT16 device. File operations go
+through the guest and check both FAT copies. After transfer eject USB Flash
+and disconnect the virtual cable. This is an in-process USB host, not an
+operating-system drive letter. No physical USB device is used.
+
+### Test
 
 Enable the opt-in firmware regression with
 `-DEMU98_TEST_CP_COLOR_REGION=/path/to/rc3070-1033.bin` and run
@@ -67,14 +84,14 @@ enabled it also exercises the offscreen frontend. Test images stay local.
 
 ## Hardware observations
 
-Both reference versions execute from reset with RAM mapped at 0x0c000000.
+The reference versions execute from reset with RAM mapped at 0x0c000000.
 Their DMA initialization clears a region larger than the 330 Plus uses.
 The LCD uses port R bit 4 for command selection and the 16-bit data port
 at 0xb4000000. Commands 2A and 2B set inclusive column and row bounds,
 and 2C starts a memory write. The boot code clears 360 × 640 twice,
 then 320 × 528, followed by a CPU pixel transfer. The visible region starts
 at column 40. At the checkpoint all 798,720 pixel writes are counted.
-C1, C3 and B9 have a dummy read followed by register parameters.
+C1, C3, B9 and DA (panel ID) have a dummy read followed by register parameters.
 IIC0 uses the SH7724 register and interrupt layout as a reference.
 The model handles the observed initialization commands on address 0x40
 and reports missing peripherals with a negative acknowledgement.
@@ -93,3 +110,7 @@ assumptions. No guest code or reset vector is patched.
 - [SH Mobile I2C register definitions](https://github.com/torvalds/linux/blob/master/drivers/i2c/busses/i2c-sh_mobile.c)
 - [02.01.5000 archive listing](https://tiplanet.org/forum/archives_voir.php?id=1679753)
 - [02.01.6000 archive listing](https://tiplanet.org/forum/archives_voir.php?id=2172743)
+- [02.01.7000 archive listing](https://tiplanet.org/forum/archives_voir.php?id=2629650)
+- [02.01.7001 archive listing](https://tiplanet.org/forum/archives_voir.php?id=2680090)
+- [02.01.7002 archive listing](https://tiplanet.org/forum/archives_voir.php?id=3309384)
+- [02.01.7003 archive listing](https://tiplanet.org/forum/archives_voir.php?id=5032905)

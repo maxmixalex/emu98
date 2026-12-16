@@ -58,7 +58,7 @@ def pe_fixture(payload: bytes) -> bytes:
 
 
 class FirmwareTests(unittest.TestCase):
-    def test_legacy_installers(self) -> None:
+    def test_installers(self) -> None:
         original = CFB + random.Random(31).randbytes(3031)
         compressed = zlib.compress(original)
         self.assertIsNone(embedded_msi(pe_fixture(b"ordinary resource")))
@@ -72,7 +72,20 @@ class FirmwareTests(unittest.TestCase):
                 v = byte ^ name[j] ^ (19, 53, 134, 7)[j % 4] ^ 255
                 data.append((v >> 4) | ((v & 15) << 4))
             self.assertEqual(embedded_msi(bytes(data)), original)
-            for bad in (data[:-1], data + header, data[:-1] + bytes([data[-1] ^ 1])):
+            packed = data[-len(compressed) :]
+            modern = bytearray(b"ISSetupStream\0" + struct.pack("<H30x", 2))
+            modern.extend(struct.pack("<II2xI8xH24x", 6, 6, 2, 1))
+            modern.extend("ini".encode("utf-16le") + b"ab")
+            modern.extend(struct.pack("<II2xI8xH24x", 2 * len(name), 6, len(packed), 1))
+            modern.extend(name.decode().encode("utf-16le") + packed)
+            self.assertEqual(embedded_msi(bytes(modern)), original)
+            for bad in (
+                modern[:-1],
+                modern[:47],
+                data[:-1],
+                data + header,
+                data[:-1] + bytes([data[-1] ^ 1]),
+            ):
                 with self.assertRaises((ValueError, zlib.error)):
                     embedded_msi(bytes(bad))
 

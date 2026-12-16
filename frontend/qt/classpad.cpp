@@ -736,14 +736,14 @@ int test_classpad(const QString& path, const QString& capture, bool storage) {
             session.board().cpu().illegal || session.board().panel_writes() != 798720 ||
             std::ranges::all_of(rgb, [&](u8 v) { return v == rgb.front(); }))
             throw Fault("ClassPad II startup display check failed");
-        session.run(1015000000 - session.board().cpu().cycles);
+        session.run(1115000000 - session.board().cpu().cycles);
         if (session.board().cpu().illegal || session.board().cpu().exceptions ||
             session.board().nor_erases() != 303 || session.board().panel_writes() <= 3363840)
             throw Fault("ClassPad II storage initialization failed");
         // Exercise the actual Qt pointer path through the four dialogs.
         for (QPoint point : {QPoint(55, 332), QPoint(55, 233), QPoint(158, 233), QPoint(55, 357)}) {
             tap(session.board().cpu().cycles, point.x(), point.y());
-            session.run(33400000);
+            session.run(44400000);
         }
         session.run(50000000);
         if (session.board().cpu().illegal || session.board().cpu().exceptions ||
