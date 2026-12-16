@@ -1,4 +1,4 @@
-"""Optional cold boot, real USB, G1A and GPIO test with a fresh OS 3.50 prefix."""
+"""Optional cold boot, real USB, G1A and GPIO test with a fresh OS 3.50 or 3.71 prefix."""
 
 import hashlib
 import json

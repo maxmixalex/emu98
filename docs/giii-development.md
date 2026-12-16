@@ -5,7 +5,7 @@ firmware. Qt, `emu98-cli ROM` and Python's `Calculator(rom)` all recognize
 the three boards from validated firmware. Qt selects the corresponding skin.
 The fx-9750GIII default, White and Sakura Pink share a board and OS.
 
-The 3.50 test inputs are 0x3b0000-byte boot + OS prefixes. Open the
+The 3.50 and 3.71 test inputs are 0x3b0000-byte boot + OS prefixes. Open the
 original and press EXIT to leave factory diagnostics, or choose **File →
 Create GIII virtual unit…** in Qt to create and open a separate 8 MiB
 image. The CLI's `--virtual-unit` flag and Python's `virtual_unit=True`
@@ -21,7 +21,38 @@ have skins only. The tests use guest firmware, a virtual UART and model
 cycles. They do not measure electrical signals or wall-clock accuracy. The
 historical observations below describe earlier development stages.
 
-## Reproduce the 3.50 acceptance tests
+## Open the 3.71 Windows update offline
+
+Use the [CASIO fx-9860GIII Series OS update](https://edu.casio.com/download_service/graph/download/)
+for your model. Use the original Windows installer locally. Python 3.11+
+can read this exact release without installing or executing it. Choose
+one model and an unused destination outside the repository.
+
+```sh
+python tools/extract_giii_371.py fx_9860GIII_GRAPH35_Series_OS_Ver.3.71_Update.exe fx-9860giii ../9860.bin
+emu98-cli --identify ../9860.bin
+emu98-cli ../9860.bin --virtual-unit --cycles 300000000 --frame menu.pbm
+```
+
+| Model argument | Board | Prefix SHA-256 |
+| --- | --- | --- |
+| `fx-9860giii` | 837A | `af66d764cdfecf16822040a08f5ae537c9614004342117be2d2737ad6a02624c` |
+| `fx-9750giii` | 838A | `c1823c9984f153ee29c6d4fdb14070948b4fb6b065b7a4dec888e184508eaf19` |
+| `graph35e-ii` | 835A | `d65d6667ee437a0b45b709224488a4b98b9ea3b7b284215aab9d19fa06b82552` |
+
+The supported EXE has SHA-256
+`72bb826c1202dd715d1c13811eaaaeaa14a2655efe7282e63b9cafe93466cc3c`.
+The matching MSI and OSupdateDLL.dll are also accepted. The reader checks
+the container identities, gzip CRC and length, board and full prefix hash.
+Each 64 KiB boot region matches the same board's 3.50 boot region. All
+three OS headers say `03.71.0000`. Keep the unit record and storage
+specific to each image. Never write emulator images to a physical device.
+
+The BASIC debugger matches the interpreter's two stack displacements as
+a pair. Version 3.71 uses a different pair from 3.50. The same program
+tests exercise completion, errors, Stop and AC interruption on both.
+
+## Reproduce the 3.50 and 3.71 acceptance tests
 
 Use fresh stock prefixes you have permission to use. Keep them outside the
 source tree. The list can contain any subset of these three boards.
@@ -36,10 +67,13 @@ ctest --test-dir build-giii -C Release --output-on-failure
 ```
 
 Python 3.11+ drives the optional native tests. Without local firmware the
-ordinary synthetic suite still runs. Each supplied image adds these tests.
+ordinary synthetic suite still runs. To test the separate GPIO Add-in as
+well, set `-DEMU98_TEST_GIII_Q_ADDIN=/path/to/E98Q.G1A` after building
+[the probe](../tools/giii-probe/README.md). Each supplied image adds these tests.
 
 | Test | What it verifies |
 | --- | --- |
+| `native-giii-gpio` (optional Add-in) | G1A registration, two GPIO readings, reference LCD, pin readback and native USB export |
 | `native-giii-sdk` | SDK boot, EXIT, RUN-MAT 2+3, reference LCD digest, MENU, exact CLI continuation from an SDK snapshot |
 | `native-giii-storage` | Three separate processes for import and rollback, file and directory rename and copy, cold export and deletion. Checks free space, CPU, NOR and firmware integrity |
 | `native-giii-mount` | Independent host FAT12 writer, manual VHD commit, new-process cold readback, isolation of host metadata |
@@ -125,7 +159,7 @@ inventory inputs only. The available archive contains the following files.
 | fx-9860GIII 3.50 | 0x3b0000 | 2019.0318.1507 | 837A | valid / valid |
 | fx-9750GIII 3.50 | 0x3b0000 | 2019.0318.1507 | 838A | valid / valid |
 
-All five have the native boot descriptor at 0x300, CASIOWIN at 0x10000,
+All five archived images have the native boot descriptor at 0x300, CASIOWIN at 0x10000,
 a 64 KiB boot region, and the OS additive checksum at 0x3afff8 (summing
 0x10000..0x3afff7), rather than the 02.xx checksum at 0x24fff8. Both standalone
 Graph 35+E II bootcodes exactly match the corresponding archived prefixes.

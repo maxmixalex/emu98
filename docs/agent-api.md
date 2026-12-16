@@ -151,7 +151,7 @@ Q2 Q1 Q0 order. Use your own reading. PQDR in `debug.port.list` reports
 both the output latch (`value`) and CPU readback (`pins`). A non-default
 calibration travels with the snapshot.
 
-On stock 3.50 GIII prefixes, `calc.boot()` advances up to 200 million cycles
+On stock 3.50 and 3.71 GIII prefixes, `calc.boot()` advances up to 200 million cycles
 in four ordinary requests and stops at a breakpoint or watchpoint. It
 leaves the factory diagnostic open. Press EXIT to reach the native menu.
 The legacy boot helper retains its 25-million-cycle budget.

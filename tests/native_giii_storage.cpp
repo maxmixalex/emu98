@@ -1,4 +1,4 @@
-// Optional regression with an external, uninitialized 3.50 firmware prefix.
+// Optional regression with an external, uninitialized 3.50 or 3.71 firmware prefix.
 // All writes go through the native USB device on a private virtual flash.
 #include "emu98/session.hpp"
 #include <algorithm>
@@ -145,7 +145,7 @@ void exercise(const char* path, std::string_view stage_name) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 3, "Expected a stock GIII 3.50 ROM and test stage");
+        check(argc == 3, "Expected a stock GIII 3.50 or 3.71 ROM and test stage");
         exercise(argv[1], argv[2]);
         return 0;
     } catch (const std::exception& e) {

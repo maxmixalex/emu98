@@ -315,17 +315,23 @@ std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, 
                 continue;
             branch = i + 32;
         } else {
-            // The stack slot is unchanged, but 03.50 moved its literal pool.
-            // Check the referenced offset as well as the addressing mode.
+            // Match both stack references as a pair. In 03.71 the SH7305
+            // interpreter changed both the source displacement (shll2)
+            // and the destination word in the PC-relative literal pool.
+            const auto source = op(i + 2);
             const auto load = op(i + 8);
             const auto literal = i + 12 + 2 * (load & 0xffu);
-            const bool stack_slot =
-                giii ? (load & 0xff00u) == 0x9000u && literal + 2 <= end && op(literal) == 0x0384
-                     : load == 0x900a;
-            if (op(i) != 0x6203 || op(i + 2) != 0xe062 || op(i + 4) != 0x4008 ||
-                op(i + 6) != 0x01fe || !stack_slot || op(i + 10) != 0x0f16 ||
-                op(i + 12) != 0x6023 || op(i + 14) != 0x8801 || (op(i + 16) & 0xff00u) != 0x8900u ||
-                op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
+            bool stack_slot = source == 0xe062 && load == 0x900a;
+            if (giii) {
+                if ((load & 0xff00u) != 0x9000u || literal + 2 > end)
+                    continue;
+                const auto dest_slot = op(literal);
+                stack_slot = (source == 0xe062 && dest_slot == 0x0384) ||
+                             (source == 0xe05c && dest_slot == 0x03a0);
+            }
+            if (op(i) != 0x6203 || op(i + 4) != 0x4008 || op(i + 6) != 0x01fe || !stack_slot ||
+                op(i + 10) != 0x0f16 || op(i + 12) != 0x6023 || op(i + 14) != 0x8801 ||
+                (op(i + 16) & 0xff00u) != 0x8900u || op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
                 continue;
             branch = i + 22;
         }

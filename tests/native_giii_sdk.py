@@ -1,4 +1,4 @@
-"""Native 3.50 startup and deterministic SDK/CLI handoff without bundled firmware."""
+"""Native 3.50 or 3.71 startup and deterministic SDK/CLI handoff without bundled firmware."""
 
 import hashlib
 import subprocess

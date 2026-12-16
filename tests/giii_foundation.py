@@ -1,4 +1,4 @@
-"""Headless verification of the read-only GIII intake and generated skin packages."""
+"""Headless verification of the GIII firmware intake and generated skin packages."""
 
 import hashlib
 import json
@@ -27,6 +27,19 @@ def main() -> None:
     cli = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
+        # Even an exact-size input must be identified before reading any
+        # installer offsets. Failure must leave the destination absent.
+        updater = folder / "unknown.exe"
+        with updater.open("wb") as update:
+            update.truncate(13_983_112)
+        dest = folder / "refused-update.bin"
+        failed = subprocess.run(
+            [sys.executable, ROOT / "tools/extract_giii_371.py", updater, "fx-9860giii", dest],
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert failed.returncode and "Unknown or damaged" in failed.stderr and not dest.exists()
         source, packages = folder / "skins", folder / "packages"
         subprocess.run(
             [sys.executable, str(ROOT / "tools/generate_giii_skins.py"), str(source)], check=True
