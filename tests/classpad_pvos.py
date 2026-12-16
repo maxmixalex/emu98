@@ -1,4 +1,4 @@
-"""Opt-in SH7291 negative-path display test. This is NOT a ClassPad boot ROM."""
+"""Opt-in SH7291 display and NAND tests. This is NOT a ClassPad boot ROM."""
 
 import argparse
 import hashlib
@@ -7,14 +7,59 @@ import tempfile
 from pathlib import Path
 
 PVOS_DIGEST = "225bcef8cddafc216dc78b813d9bcb8f8ee0a79ac76380cac7fa29a787b87ac1"
+FIRST_FORMAT = "6b67439d31baae8ee5d98d7f09b55ad3ff937bfefcae35f2c3383046148aa6a1"
 NO_BOOT_BLOCK = "6ba87de67add82e12a18f458f15ec14660c6cdb59952b33688123cf9971ba96b"
+
+
+def run(
+    cmd: list[str],
+    handoff: list[str],
+    source: Path,
+    target: Path,
+    cycles: int,
+    irq: int,
+    writes: int,
+    digest: str,
+    inputs: list[str],
+) -> None:
+    argv = cmd.copy()
+    argv[8] = str(cycles)
+    result = subprocess.check_output(
+        [
+            *argv,
+            *handoff,
+            *inputs,
+            "--nand-9873",
+            str(source),
+            "--panel-pbm",
+            str(target),
+        ],
+        text=True,
+        timeout=120,
+    )
+    if (
+        not all(
+            s in result.split()
+            for s in (
+                "stop=budget",
+                f"executed={cycles}",
+                "exceptions=0",
+                "illegal=0",
+                f"interrupts={irq}",
+                f"panel_writes={writes}",
+            )
+        )
+        or hashlib.sha256(target.read_bytes()).hexdigest() != digest
+    ):
+        raise RuntimeError(f"Unexpected diagnostic LCD: {result}")
+    print(cmd[2], "synthetic handoff", source.name, target.name, digest)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
     parser.add_argument("pvos", type=Path)
-    parser.add_argument("--save", type=Path, help="New directory for the three diagnostic PBMs")
+    parser.add_argument("--save", type=Path, help="New directory for the diagnostic PBMs")
     args = parser.parse_args()
     if hashlib.sha256(args.pvos.read_bytes()).hexdigest() != PVOS_DIGEST:
         raise ValueError("Expected the 3.06.4000 PVOS update region")
@@ -24,6 +69,17 @@ def main() -> None:
         # No machine selects this synthetic handoff or implements services by PC.
         fixture = root / "synthetic.bin"
         fixture.write_bytes(b"\xff" * 0x9F00 + bytes.fromhex("e00140ee9001000b00090200"))
+        with fixture.open("ab") as f:
+            f.write(b"\xff" * (0x40000 - f.tell()))
+        # Synthetic logical-to-physical identity map. PVOS samples the
+        # big-endian block number in OOB bytes 8..9 and the mark at 10.
+        region = args.pvos.read_bytes()
+        mapped = root / "mapped.raw"
+        with mapped.open("xb") as f:
+            for page in range(16384):
+                f.write(region[page * 512 : (page + 1) * 512])
+                f.write(b"\xff" * 8 + (page // 32).to_bytes(2, "big") + b"\xff" * 6)
+            f.write(b"\xff" * (528 * 16384))
         nand = root / "empty.raw"
         nand.write_bytes(b"\xff" * (32768 * 528))
         panels = args.save or root
@@ -58,43 +114,34 @@ def main() -> None:
             ):
                 raise RuntimeError(f"Unexpected bare handoff: {bare.stdout} {bare.stderr}")
             panel = panels / f"{model}.pbm"
-            result = subprocess.check_output(
-                [
-                    *cmd,
-                    "--boot-rom",
-                    str(fixture),
-                    "--entry-sr",
-                    "0x400000f0",
-                    "--rtc-hz",
-                    "30000000",
-                    "--gpio",
-                    "G:255:255",
-                    "--gpio",
-                    "J:255:0",
-                    "--nand-9873",
-                    str(nand),
-                    "--panel-pbm",
-                    str(panel),
-                ],
-                text=True,
-                timeout=90,
+            handoff = [
+                "--boot-rom",
+                str(fixture),
+                "--entry-sr",
+                "0x400000f0",
+                "--rtc-hz",
+                "30000000",
+                "--gpio",
+                "G:255:255",
+                "--gpio",
+                "J:255:0",
+            ]
+
+            run(cmd, handoff, nand, panel, 23000000, 1, 17600, NO_BOOT_BLOCK, [])
+            inputs = ["--gpio", "D:255:255", "--gpio", "S:63:63"]
+            for index, level in enumerate((0, 0, 900, 0)):
+                inputs.extend(["--adc-level", f"{index}:{level}"])
+            run(
+                cmd,
+                handoff,
+                mapped,
+                panels / f"{model}-format.pbm",
+                45000000,
+                2,
+                22400,
+                FIRST_FORMAT,
+                inputs,
             )
-            if (
-                not all(
-                    s in result.split()
-                    for s in (
-                        "stop=budget",
-                        "executed=23000000",
-                        "exceptions=0",
-                        "illegal=0",
-                        "interrupts=1",
-                        "panel_writes=17600",
-                    )
-                )
-                or hashlib.sha256(panel.read_bytes()).hexdigest() != NO_BOOT_BLOCK
-            ):
-                raise RuntimeError(f"Unexpected negative-path LCD: {result}")
-            print(model, "synthetic handoff / blank NAND: No boot block", NO_BOOT_BLOCK)
 
 
 if __name__ == "__main__":

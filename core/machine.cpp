@@ -1,5 +1,6 @@
 // Native mono machine and bus, using the archived 0.34 implementation as a
 // behavioral reference. MIT notices for that lineage are in licenses/.
+#include "emu98/detail/sh3_mmu.hpp"
 #include "emu98/machine.hpp"
 #include "emu98/detail/sh4_irq.hpp"
 #include "emu98/detail/sh_bcd.hpp"
@@ -174,11 +175,7 @@ u32 Machine::translate(u32 a, bool write) {
 }
 void Machine::load_tlb() {
     if (profile.architecture == CpuArchitecture::sh3) {
-        const auto control = reg(0xffffffe0), pteh = reg(0xfffffff0), ptel = reg(0xfffffff4);
-        const u32 set = ((pteh >> 12) ^ ((control & 2u) ? pteh : 0u)) & 31u;
-        const u32 offset = (set << 12) | (((control >> 4) & 3u) << 8);
-        regs_[0xf2000000 | offset] = (pteh & 0xfffe0cffu) | (ptel & 0x100u);
-        regs_[0xf3000000 | offset] = ptel & 0x1ffffc7eu;
+        detail::sh3::load(regs_);
         return;
     }
     mmu_.load_entry(reg(0xff000010), reg(0xff000000), reg(0xff000004), reg(0xff000034));

@@ -1,3 +1,4 @@
+#include "emu98/detail/sh3_mmu.hpp"
 #include "emu98/classpad_bw.hpp"
 #include "emu98/detail/rtc_divider.hpp"
 #include "emu98/detail/rtc_calendar.hpp"
@@ -389,6 +390,10 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         if (map_.rtc_hz) {
             boot_registers_[0xa4000000] = 0; // INTEVT2
             boot_registers_[0xffffffd8] = 0; // INTEVT
+            scif_.emplace(*map_.rtc_hz, true);
+            scif_->configure_clock(*map_.rtc_hz, true, 0);
+            for (auto& timer : tmu_)
+                timer.counter = timer.reload = 0xffffffff;
             etmu_[0].counter = etmu_[0].reload = 0xffffffff;
         }
         boot_registers_[0xffffff80] = 0x1003; // CPU7291 FRQCR reset
@@ -673,6 +678,8 @@ u32 Probe::register_value(u32 address, unsigned width) const {
 u32 Probe::translate(u32 address, bool write) {
     if (!mmu_.translates(address))
         return address;
+    if (map_.sh7291_init)
+        return detail::sh3::translate(boot_registers_, address, write, (cpu_.sr & MD) != 0);
     return mmu_.translate(address, write, (cpu_.sr & MD) != 0, register_value(0xff000000),
                           register_value(0xff000010));
 }
@@ -798,10 +805,9 @@ void Probe::connect_pen_axis(unsigned channel, bool y_axis, bool reverse, u16 re
 }
 void Probe::start_adc() {
     // CPU7291 reference: ADST bit13, ADF bit15, SCAN bit4,
-    // channel bits1:0, clock select bits7:6. Custom mode requires
-    // separate trigger routing; reject it rather than faking results.
+    // channel bits1:0, clock select bits7:6. ADCUST scans use ADCCSR instead.
     if (adc_mode_ & 0x8000)
-        throw Fault("SH7291 custom ADC mode not implemented");
+        throw Fault("Normal ADC start with ADCUST enabled");
     adc_last_ = adc_control_ & 3;
     adc_channel_ = adc_control_ & 0x10 ? 0 : adc_last_;
     constexpr std::array<u32, 4> div{4, 8, 16, 16};
@@ -876,20 +882,25 @@ bool Probe::adc_write(u32 address, unsigned width, u32 value) {
     const u32 bus_address = address;
     if (width != 2)
         return false;
-    if (map_.pclk_hz && address >= 0xa4610080 && address <= 0xa461008e) {
-        // CP330+ starts normal conversions through ADCSR and scans all
+    if (map_.pclk_hz && address >= 0xa4610080 && address <= 0xa461008e)
+        address -= 0x610000;
+    else if (!map_.sh7291_init || address < 0xa4000080 || address > 0xa400008e)
+        return false;
+    if (address == 0xa400008a || address == 0xa400008c) {
+        // Both PVOS and CP330+ start normal conversions through ADCSR and scan all
         // four result words via ADCCSR with ADCUST bit 15 set.
-        if (address == 0xa461008c) {
+        if (address == 0xa400008c) {
             if ((value & 0x7fff) || adc_deadline_)
-                stop_access(Access::write, address, width, "unsupported ADC mode change", value);
+                stop_access(Access::write, bus_address, width, "unsupported ADC mode change",
+                            value);
             adc_mode_ = u16(value);
             return true;
         }
-        if (address == 0xa461008a) {
+        if (address == 0xa400008a) {
             const auto next = u16((value & 0x63ff) | (value & adc_custom_ & 0x8000));
             if ((next & 0x2000) && !(adc_custom_ & 0x2000)) {
                 if (!adc_mode_ || adc_deadline_ || (next & 0x3ff) != 0x1cf)
-                    stop_access(Access::write, address, width, "unsupported SH7305 ADC scan",
+                    stop_access(Access::write, bus_address, width, "unsupported ClassPad ADC scan",
                                 value);
                 adc_custom_active_ = true;
                 adc_channel_ = 0;
@@ -903,11 +914,9 @@ bool Probe::adc_write(u32 address, unsigned width, u32 value) {
             adc_irq_ = (adc_custom_ & 0xc000) == 0xc000 || (adc_control_ & 0xc000) == 0xc000;
             return true;
         }
-        if (address == 0xa4610088 && adc_custom_active_)
-            stop_access(Access::write, address, width, "ADC scan in progress", value);
-        address -= 0x610000;
-    } else if (!map_.sh7291_init)
-        return false;
+    }
+    if (address == 0xa4000088 && adc_custom_active_)
+        stop_access(Access::write, bus_address, width, "ADC scan in progress", value);
     if (address >= 0xa4000080 && address <= 0xa4000086)
         return true; // read-only result latches
     switch (address) {
@@ -929,16 +938,6 @@ bool Probe::adc_write(u32 address, unsigned width, u32 value) {
             start_adc();
         return true;
     }
-    case 0xa400008a:
-        if (adc_mode_ || (value & 0x4000))
-            stop_access(Access::write, bus_address, width, "custom ADC mode not modeled", value);
-        adc_custom_ = u16((value & 0x63ffu) | (adc_custom_ & value & 0x8000u));
-        return true;
-    case 0xa400008c:
-        if (value & 0x8000)
-            stop_access(Access::write, bus_address, width, "custom ADC mode not modeled", value);
-        adc_mode_ = 0;
-        return true;
     case 0xa400008e:
         adc_ports_ = u16(value & (map_.pclk_hz ? 0xffffu : 0x1ffu));
         return true;
@@ -953,6 +952,11 @@ struct TimerField {
 };
 std::optional<TimerField> timer_field(u32 address, unsigned width, bool sh7291) {
     if (sh7291) {
+        if (address >= 0xfffffe94 && address < 0xfffffeb8) {
+            const auto offset = address - 0xfffffe94, field = offset % 12 + 4;
+            if ((width == 2 && field == 12) || (width == 4 && (field == 4 || field == 8)))
+                return TimerField{false, offset / 12, field};
+        }
         const auto field = address - 0xa44c0030;
         if ((width == 1 && (field == 0 || field == 12)) ||
             (width == 4 && (field == 4 || field == 8)))
@@ -980,6 +984,8 @@ bool delay_register(u32 address, unsigned width) {
 detail::TimerClock Probe::timer_clock(const detail::Timer& t, bool extended) const {
     if (extended)
         return {*map_.rtc_hz, 32768};
+    if (map_.sh7291_init)
+        return {4ull << (2 * (t.control & 3)), 1};
     const auto cycles = u64(*map_.rtc_hz) << (2 + 2 * (t.control & 3));
     const auto common = std::gcd(cycles, *map_.pclk_hz);
     return {cycles / common, *map_.pclk_hz / common};
@@ -1016,7 +1022,7 @@ void Probe::advance_timers() {
     }
 }
 std::optional<u32> Probe::timer_read(u32 address, unsigned width) {
-    if (address == 0xa4490004 && width == 1)
+    if (address == (map_.sh7291_init ? 0xfffffe92u : 0xa4490004u) && width == 1)
         return tstr_;
     if (auto reg = timer_field(address, width, map_.sh7291_init)) {
         auto [ext, index, field] = *reg;
@@ -1049,7 +1055,7 @@ std::optional<u32> Probe::timer_read(u32 address, unsigned width) {
     }
 }
 bool Probe::timer_write(u32 address, unsigned width, u32 value) {
-    if (address == 0xa4490004 && width == 1) {
+    if (address == (map_.sh7291_init ? 0xfffffe92u : 0xa4490004u) && width == 1) {
         sync_timers();
         tstr_ = value & 7;
         for (unsigned i = 0; i < tmu_.size(); ++i)
@@ -1168,9 +1174,18 @@ void Probe::update_interrupts() {
             return;
         const auto pri =
             periodic_due_ && (rtc_control_ & 0x80) ? boot_registers_.at(0xfffffee2) & 15 : 0u;
-        const auto ext = timer_irq_ ? boot_registers_.at(0xa4080000) & 15 : 0u;
-        if (std::max(pri, ext) > ((cpu_.sr & IMASK) >> 4))
-            enter_interrupt(pri >= ext ? 0x4a0u : 0xf00u);
+        const auto ext = (etmu_[0].control & 3) == 3 ? boot_registers_.at(0xa4080000) & 15 : 0u;
+        auto best = std::max(pri, ext);
+        u32 vector = pri >= ext ? 0x4a0 : 0xf00;
+        for (unsigned i = 0; i < 3; ++i) {
+            u32 level = (boot_registers_.at(0xfffffee2) >> (12 - i * 4)) & 15;
+            if ((tmu_[i].control & 0x120) == 0x120 && level > best) {
+                best = level;
+                vector = 0x400 + 32 * i;
+            }
+        }
+        if (best > ((cpu_.sr & IMASK) >> 4))
+            enter_interrupt(vector);
         return;
     }
     if (scan_due_ && cpu_.cycles >= *scan_due_)
@@ -1254,7 +1269,7 @@ void Probe::enter_interrupt(u32 event) {
     cpu_.reservation = false;
     if (map_.sh7291_init) {
         boot_registers_.at(0xa4000000) = event;
-        if (event == 0x4a0)
+        if (event <= 0x4c0)
             boot_registers_.at(0xffffffd8) = event;
     } else
         boot_registers_[0xff000028] = event;
@@ -1392,7 +1407,8 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
         if (map_.sh7291_init && map_.rtc_hz) {
             if ((address == 0xa4000000 || address == 0xffffffd8) && width == 4)
                 return boot_registers_.at(address);
-            if (address >= 0xa44c0030 && address <= 0xa44c003c) {
+            if (((address >= 0xa44c0030 && address <= 0xa44c003c) ||
+                 (address >= 0xfffffe92 && address < 0xfffffeb8))) {
                 if (auto value = timer_read(address, width))
                     return *value;
             }
@@ -1643,7 +1659,9 @@ void Probe::write(u32 address, unsigned width, u32 value) {
         }
         if (map_.sh7291_init && sh7291_write(address, width, value))
             return;
-        if (map_.sh7291_init && map_.rtc_hz && address >= 0xa44c0030 && address <= 0xa44c003c &&
+        if (map_.sh7291_init && map_.rtc_hz &&
+            ((address >= 0xa44c0030 && address <= 0xa44c003c) ||
+             (address >= 0xfffffe92 && address < 0xfffffeb8)) &&
             timer_write(address, width, value))
             return;
         if (map_.pclk_hz || (map_.sh7291_init && map_.rtc_hz)) {
@@ -1681,11 +1699,13 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 return;
             }
             if (width == 1 && address == base + 0xdc) {
-                if (value & 0x18)
+                if (!map_.sh7291_init && (value & 0x18))
                     stop_access(Access::write, address, width, "RTC interrupt routing unavailable",
                                 value);
                 advance_calendar();
                 rtc_status_ &= u8(value & 0x81);
+                if (map_.sh7291_init)
+                    rtc_status_ |= u8(value & 0x18);
                 return;
             }
         }
@@ -1925,6 +1945,10 @@ void Probe::write(u32 address, unsigned width, u32 value) {
         bytes[i] = u8(value >> ((width - i - 1) * 8));
 }
 void Probe::load_tlb() {
+    if (map_.sh7291_init) {
+        detail::sh3::load(boot_registers_);
+        return;
+    }
     if (!map_.sh7305_reset)
         throw Fault("ClassPad MMU is not modeled in array-only mode");
     mmu_.load_entry(register_value(0xff000010), register_value(0xff000000),
@@ -1934,6 +1958,12 @@ void Probe::record_mmu_fault(MmuFault fault) {
     // Keep the failing address in the error when dispatch would itself
     // require an unmodelled reset. Otherwise let Sh4Executor enter the vector.
     if (!(cpu_.sr & BL)) {
+        if (map_.sh7291_init) {
+            boot_registers_[0xfffffffc] = fault.va;
+            boot_registers_[0xfffffff0] =
+                (boot_registers_[0xfffffff0] & 255u) | (fault.va & 0xfffffc00u);
+            return;
+        }
         boot_registers_[0xff00000c] = fault.va;
         boot_registers_[0xff000000] =
             (register_value(0xff000000) & 255u) | (fault.va & 0xfffffc00u);

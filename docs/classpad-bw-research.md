@@ -733,3 +733,30 @@ and one interrupt, the guest displays **Data ERROR! / FLASH INITIALIZE /
 No boot block**. All three use the same image and board hypothesis.
 This tests the OS failure path, not three separate hardware dumps or
 successful boots. No fixture is used by the production CLI or Qt.
+
+## Mapped PVOS diagnostic and first-format prompt
+
+The same opt-in test now also builds a temporary identity-mapped image.
+The block scan at 0x8c05f8fa reads the first eight spare areas, tests the
+mark at offset 10 and assembles a big-endian logical block index from bytes
+8 and 9. The experiment places the first 8 MiB of PVOS at logical block
+zero with 32 pages per block. The rest of the reference part stays erased.
+This is an input hypothesis, not a raw flash dump. The synthetic boot area
+is padded to 256 KiB with 0xff. Its only code is the isolated handoff stub.
+No user image is modified.
+
+Sector mode 0x021d uses a page index and delivers main data and spare
+words through separate FIFOs. It does not correct ECC errors. The probe
+uses the shared SH3 MMU for TLB loads, permissions, ASIDs, invalidation
+and fault selection. It also models TMU0..2, four-channel ADCUST scans,
+SCIF2 register access and alarm configuration latches. P-clock equals
+the model clock in this experiment. RTC alarm interrupts and a complete
+SH7291 serial link are not established by this test.
+
+The mapped test drives ports D and S high and supplies ADC values
+0, 0, 900 and 0. The 3.06.4000 OS draws the loading screen, then asks
+for EXP + division + ON/OFF to format drive 0 (Fugue Area). At 45 million
+cycles it has performed 22,400 panel writes and taken two interrupts with
+zero CPU exceptions and zero illegal instructions. The expected LCD hash
+is in `tests/classpad_pvos.py`. The prompt does not establish writable
+storage, keypad wiring or a working desktop. The test never formats media.

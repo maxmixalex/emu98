@@ -198,7 +198,7 @@ class Probe {
     struct {
         std::vector<u8> pages;
         std::array<u32, 12> regs{};
-        unsigned cursor = 0, left = 0;
+        unsigned cursor = 0, left = 0, spare_cursor = 0, spare_left = 0;
     } nand_;
     struct {
         u64 origin = 0;

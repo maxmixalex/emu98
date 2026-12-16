@@ -770,6 +770,16 @@ void sh7291_storage_test() {
     rejects([&] { (void)p.read(fl + 36, 4); }, "NAND cleared FIFO");
     command(0, 0x61d0000, 256, 4);
     require(p.read(fl + 36, 4) == 0x5affffff, "NAND main data");
+    command(0, 0x21d0002, 0, 0);
+    require(p.read(fl + 20, 4) == 0x4800000, "Independent FIFO fill counts");
+    for (unsigned i = 0; i < 128; ++i)
+        require(p.read(fl + 36, 4) == 0xffffffff, "Page zero main area");
+    for (unsigned i = 0; i < 4; ++i)
+        require(p.read(fl + 40, 4) == 0xffffffff, "Page zero spare area");
+    require(p.read(fl + 36, 4) == 0x5affffff && p.read(fl + 40, 4) == 0x1234ffff,
+            "Sector FIFOs skip other area at page boundary");
+    p.write(fl + 24, 4, 0xc0000);
+    rejects([&] { command(0, 0x21d0002, 32767, 0); }, "NAND multi-page overflow");
     command(0x50, 0x61d0000, 0x7fff0c, 4);
     require(p.read(fl + 36, 4) == 0xffffff78, "NAND last page");
     rejects([&] { command(0x50, 0x61d0000, 0x7fff0d, 4); }, "NAND page overflow");
@@ -1033,6 +1043,38 @@ void sh7291_clock_test() {
             "SH7291 auxiliary vector");
     t.write(0xa44c003c, 1, 1);
     require(t.read(0xa44c003c, 1) == 1, "SH7291 auxiliary timer ack");
+    Probe tm(Model::cp330, code, map);
+    tm.write(0xfffffea0, 4, 15);
+    tm.write(0xfffffea4, 4, 3);
+    tm.write(0xfffffea8, 2, 0x20);
+    tm.write(0xfffffee2, 2, 0xc00);
+    tm.write(0xfffffe92, 1, 2);
+    require(tm.run(32).stop == Stop::sleep && tm.cpu().interrupts == 1 &&
+                tm.read(0xa4000000, 4) == 0x420 && tm.read(0xfffffea8, 2) == 0x120,
+            "SH7291 TMU1 IRQ");
+    Probe analog(Model::cp300, loop, map);
+    for (unsigned ch = 0; ch < 4; ++ch)
+        analog.adc_input(ch, u16(100 + ch));
+    analog.write(0xa400008a, 2, 0);
+    analog.write(0xa400008c, 2, 0x8000);
+    analog.write(0xa400008a, 2, 0x21cf);
+    analog.run(1500);
+    require(analog.read(0xa400008a, 2) == 0x81cf && analog.read(0xa4000086, 2) == (103 << 6),
+            "SH7291 four-channel custom scan");
+    analog.write(0xa4410004, 1, 41);
+    require(analog.read(0xa4410004, 1) == 41 && (analog.read(0xa4410014, 2) & 0x60) == 0x60,
+            "SH7291 SCIF2 register layout");
+    Probe mapped(Model::cp330, loop, map);
+    mapped.write(0xfffffff0, 4, 0x10000007);
+    mapped.write(0xfffffff4, 4, 0x0c000174);
+    mapped.write(0xffffffe0, 4, 1);
+    mapped.load_tlb();
+    mapped.write(0x10000044, 4, 0x12345678);
+    require(mapped.read(0xac000044, 4) == 0x12345678 && mapped.read(0xf2000000, 4) == 0x10000107,
+            "SH7291 LDTLB selects RAM and ASID");
+    mapped.write(0xffffffe0, 4, 4);
+    require(!mapped.translation_enabled() && !(mapped.read(0xf2000000, 4) & 256),
+            "SH7291 TI and translation disable");
     Probe c(Model::cp300, code, map);
     c.write(0xfffffede, 1, 8);
     c.write(0xfffffec2, 1, 0x59);

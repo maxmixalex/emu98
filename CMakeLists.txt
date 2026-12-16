@@ -170,12 +170,12 @@ if(BUILD_TESTING)
     add_test(NAME classpad-bw-firmware COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tools/test_classpad_bw_firmware.py")
     set_tests_properties(classpad-bw-firmware PROPERTIES TIMEOUT 15)
-    set(EMU98_TEST_CP_PVOS "" CACHE FILEPATH "Local 3.06.4000 PVOS region for SH7291 negative-path regression")
+    set(EMU98_TEST_CP_PVOS "" CACHE FILEPATH "Local 3.06.4000 PVOS region for SH7291 NAND and display regressions")
     if(EMU98_TEST_CP_PVOS)
-      add_test(NAME classpad-pvos-empty-nand COMMAND "${Python3_EXECUTABLE}"
+      add_test(NAME classpad-pvos-nand COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/classpad_pvos.py" "$<TARGET_FILE:emu98-cp-bw-probe>"
         "${EMU98_TEST_CP_PVOS}")
-      set_tests_properties(classpad-pvos-empty-nand PROPERTIES TIMEOUT 480 RUN_SERIAL TRUE)
+      set_tests_properties(classpad-pvos-nand PROPERTIES TIMEOUT 480 RUN_SERIAL TRUE)
     endif()
     set(EMU98_TEST_CP330_PLUS_REGION "" CACHE FILEPATH "Local ClassPad 330 Plus RCDATA 3070 for original firmware regressions")
     if(EMU98_TEST_CP330_PLUS_REGION)
