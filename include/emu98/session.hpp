@@ -14,6 +14,7 @@ struct StorageCatalog {
     // Allocated extents belonging to deleted records in validated Bfile metadata.
     // This is not a promise about the actual gain of the native optimizer.
     std::optional<u32> obsolete_bytes = std::nullopt;
+    std::optional<u32> capacity_bytes = std::nullopt;
 };
 enum class StorageEdit : u8 {
     create_directory,
@@ -102,6 +103,10 @@ class Session {
                          const std::function<bool()>& cancelled = {}) const;
 
   private:
+    std::vector<u8> read_cg_filesystem(const std::function<bool()>& cancelled = {}) const;
+    StorageCatalog edit_cg_filesystem(std::span<const SdEditRequest> requests,
+                                      const std::function<bool()>& cancelled,
+                                      const std::function<void(StorageEditStage)>& observe = {});
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});

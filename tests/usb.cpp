@@ -144,6 +144,8 @@ int main() {
         u.connect(true);
         w(0, 0x411);
         check(u.ready(), "USB enabled");
+        check(u.read(4, 4) == (r(4) << 16), "USB status pair on the big-endian bus");
+        fail([&] { (void)u.read(6, 4); });
         // gint configures DCP before the host resets the bus.
         w(0x5c, 0x10);
         w(0x5e, 64);

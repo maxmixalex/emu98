@@ -407,6 +407,8 @@ QString cg_skin_path(std::string_view profile) {
         return QStringLiteral("builtin:variant/fxcg10");
     if (profile == cg20.id)
         return QStringLiteral("builtin:variant/fxcg20");
+    if (profile == cg100.id)
+        return QStringLiteral("builtin:variant/fxcg100");
     if (profile == cg50.id)
         return QStringLiteral("builtin:variant/fxcg50");
     return {};

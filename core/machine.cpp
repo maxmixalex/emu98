@@ -480,7 +480,7 @@ void Machine::key(std::string_view name, std::string_view action) {
     if (k.size() == 1 && k[0] >= 'A' && k[0] <= 'Z') {
         if (action != "tap")
             throw Fault("letters require tap");
-        tap_queue_.push_back(physical_key_code(profile.id, 0x71));
+        tap_queue_.push_back(profile.id == cg100.id ? 0x72 : physical_key_code(profile.id, 0x71));
         tap_queue_.push_back(physical_key_code(profile.id, letters[k[0] - 'A']));
         dirty_ = true;
         return;

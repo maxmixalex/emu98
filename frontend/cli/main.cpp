@@ -269,6 +269,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                                                   "storage-delete",
                                                   "storage-rename",
                                                   "msc-read",
+                                                  "usb-connect",
                                                   "basic-scalars",
                                                   "basic-scalar-edit",
                                                   "basic-programs",
@@ -753,7 +754,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         output(a, session.read_cg_usb_volume());
     } else if (cmd == "storage-list") {
         const auto catalog = session.storage_catalog();
-        out << "{\"free_bytes\":" << catalog.free_bytes << ",\"entries\":[";
+        out << "{\"free_bytes\":" << catalog.free_bytes;
+        if (catalog.capacity_bytes)
+            out << ",\"capacity_bytes\":" << *catalog.capacity_bytes;
+        out << ",\"entries\":[";
         bool first = true;
         for (const auto& entry : catalog.entries) {
             if (!first)
@@ -764,7 +768,7 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         }
         out << "]}\n";
     } else if (cmd == "storage-export") {
-        if (!(in >> a >> std::quoted(b)) || b.empty())
+        if (!(in >> std::quoted(a) >> std::quoted(b)) || b.empty())
             throw Fault("Expected guest path and quoted output path");
         std::string extra;
         if (in >> extra)
@@ -780,7 +784,9 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         session.import_storage(files);
     } else if (cmd == "storage-delete" || cmd == "storage-rename") {
         std::vector<std::string> paths;
-        while (in >> a) {
+        while (in >> std::ws && !in.eof()) {
+            if (!(in >> std::quoted(a)) || a.empty())
+                throw Fault("Invalid storage edit path");
             if (paths.size() == Session::export_file_limit)
                 throw Fault("Too many storage edit paths");
             paths.push_back(a);
@@ -1210,7 +1216,7 @@ int main(int argc, char** argv) {
         if (argc >= 2 && std::string_view(argv[1]) == "--cg-probe") {
             if (argc < 5 || std::string_view(argv[3]) != "--model")
                 throw Fault(
-                    "Usage: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
+                    "Usage: --cg-probe ROM --model cg10|cg20|cg50|cg100 [--cycles N] "
                     "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm] "
                     "[--replay FILE|-]");
             const auto& profile = find_profile(argv[4]);
@@ -1368,7 +1374,7 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                   "CG hardware research: --cg-probe ROM --model cg10|cg20|cg50 [--cycles N] "
+                   "CG hardware research: --cg-probe ROM --model cg10|cg20|cg50|cg100 [--cycles N] "
                    "[--frame FILE.ppm] [--replay FILE|-]\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"

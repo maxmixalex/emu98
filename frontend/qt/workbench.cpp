@@ -523,12 +523,14 @@ void CalculatorWindow::install_skin(const QString& path) {
     const auto profile = observed.profile.id;
     // Bundled appearances use the shared logical key names. The machine,
     // not the faceplate, maps them to its physical matrix (including Slim).
-    if ((observed.loaded && skin.color_lcd != observed.profile.color_lcd) ||
+    if ((observed.loaded && !skin.compatible_with(observed.profile)) ||
         (!skin.shared_keymap &&
          skin.profile != QString::fromLatin1(profile.data(), qsizetype(profile.size()))))
         throw Fault(ui("Skin does not match the machine profile").toStdString());
     // Resolve and validate before disturbing the existing keypad or inputs.
     release_inputs();
+    if (bindings_.contains("HOME") != (profile == cg100.id))
+        bindings_ = load_host_bindings(profile == cg100.id);
     auto* replacement = new QWidget(calculator_scroll_);
     replacement->setFocusPolicy(Qt::StrongFocus);
     auto* outer = new QHBoxLayout(replacement);
@@ -2967,7 +2969,8 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         });
         source_ = QFileInfo(path).absoluteFilePath();
         update_identity();
-        if (automatic_skin_ || screen_->color() != observation().profile.color_lcd)
+        if (automatic_skin_ || screen_->color() != observation().profile.color_lcd ||
+            bindings_.contains("HOME") != (observation().profile.id == cg100.id))
             apply_rom_skin();
         storage_panel_->invalidate();
         memory_->clear();
@@ -3861,7 +3864,7 @@ void CalculatorWindow::restore_preferences() {
     display.skin_background = display_.skin_background;
     display_ = std::move(display);
     apply_lcd_palette();
-    bindings_ = load_host_bindings();
+    bindings_ = load_host_bindings(observation().profile.id == cg100.id);
     auto_accelerate_link_ =
         settings.value(QStringLiteral("serial/auto-accelerate"), false).toBool();
     storage_size_style_ =

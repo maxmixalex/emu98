@@ -64,6 +64,11 @@ struct SkinDefinition {
     std::vector<SkinGroup> groups;
     // Version 5 uses the shared named-key interface, independent of its origin.
     bool shared_keymap = false;
+    bool compatible_with(const MachineProfile& board) const {
+        return color_lcd == board.color_lcd &&
+               (profile == QStringLiteral("cg100")) == (board.id == cg100.id) &&
+               (shared_keymap || profile.toStdString() == board.id);
+    }
     bool color_lcd = false;
     CpuArchitecture generation = CpuArchitecture::sh4a;
     QString menu_model, menu_finish;

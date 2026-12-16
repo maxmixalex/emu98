@@ -168,6 +168,9 @@ u32 UsbController::read(u32 off, unsigned n) {
         return byte_read(off, n);
     if (auto sel = fifo_select(off))
         return fifo_read(sel, n);
+    // CG100 samples the status pair with one big-endian longword load.
+    if (n == 4 && off == 4)
+        return (read(4, 2) << 16) | regs_[3];
     if (n != 2 || (off & 1) || off >= 0x100)
         throw Fault("unsupported USB register read");
     switch (off) {

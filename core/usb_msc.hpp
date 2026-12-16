@@ -3,7 +3,11 @@
 #include <array>
 #include <span>
 
+namespace emu98 {
+struct StorageCatalog;
+}
 namespace emu98::detail {
+StorageCatalog msc_storage_catalog(std::span<const u8> disk);
 struct MscInterface {
     u8 configuration, interface_number, out_endpoint, in_endpoint;
 };

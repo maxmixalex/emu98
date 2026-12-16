@@ -1,5 +1,8 @@
 #include "usb_msc.hpp"
 #include "emu98/session.hpp"
+#include "emu98/storage_path.hpp"
+#include "cg_storage.hpp"
+#include <map>
 #include <algorithm>
 
 namespace emu98 {
@@ -281,36 +284,249 @@ UsbMassStorageHost::read_volume(const std::function<void(std::size_t, std::size_
     return disk;
 }
 namespace {
-UsbMassStorageHost open_cg_disk(Machine& guest) {
+std::optional<UsbMassStorageHost> try_open_cg_disk(Machine& guest) {
     const auto exceptions = guest.cpu.exceptions;
     const auto initial = guest.lcd_generation;
     auto host = guest.usb_mass_storage_host();
     guest.usb_connect(true);
-    // Only press F1 once the guest has drawn its connection prompt and gone idle.
+    // Select USB flash once the guest has drawn its connection prompt and gone idle.
     for (unsigned i = 0; i < 30 && !guest.usb()->ready(); ++i) {
         guest.run(10'000'000);
         if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
             throw Fault("Guest fault opening CG USB storage");
-        if (guest.cpu.sleeping && guest.lcd_generation != initial && !guest.usb()->ready()) {
-            guest.key("F1");
-            for (unsigned j = 0; j < 60 && !guest.usb()->ready(); ++j)
+        if (i >= 4 && guest.cpu.sleeping && guest.lcd_generation != initial &&
+            !guest.usb()->ready()) {
+            guest.key(guest.profile.id == cg100.id ? "1" : "F1");
+            for (unsigned j = 0; j < 200 && !guest.usb()->ready(); ++j)
                 guest.run(5'000'000);
             break;
         }
     }
-    if (!guest.usb()->ready() || guest.cpu.exceptions != exceptions || guest.cpu.illegal)
-        throw Fault("Native USB storage unavailable; return to idle Run-Matrix and retry");
+    if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
+        throw Fault("Guest fault selecting CG USB storage");
+    if (!guest.usb()->ready())
+        return std::nullopt;
     host.enumerate();
     return host;
 }
-} // namespace
-std::vector<u8>
-Session::read_cg_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
-    const auto& m = machine();
+UsbMassStorageHost open_cg_disk(Machine& guest) {
+    if (auto host = try_open_cg_disk(guest))
+        return *host;
+    throw Fault("Native USB storage unavailable; return to an idle calculation screen and retry");
+}
+// Compare file identities and bytes, not FAT allocation positions or timestamps.
+// The native @MainMem projection is generated on each USB connection. It is
+// reserved for the guest and never a target of this ordinary storage editor.
+using Files = std::map<std::vector<std::u16string>, std::vector<u8>>;
+void collect_files(Files& files, std::span<const u8> disk,
+                   const std::vector<SdDirectoryEntry>& entries,
+                   const std::vector<std::u16string>& path = {}) {
+    for (const auto& entry : entries) {
+        auto next = path;
+        next.push_back(entry.name);
+        if (entry.directory) {
+            // Distinguish even empty directories using a trailing empty component.
+            auto marker = next;
+            marker.emplace_back();
+            if (!files.emplace(marker, std::vector<u8>{}).second)
+                throw Fault("Duplicate native FAT directory");
+            collect_files(files, disk, entry.children, next);
+        } else if (!files.emplace(next, read_fat_image_file(disk, next)).second)
+            throw Fault("Duplicate native FAT file");
+    }
+}
+Files storage_contents(std::span<const u8> disk) {
+    Files result;
+    collect_files(result, disk, inspect_fat_image(disk).entries);
+    return result;
+}
+std::u16string ascii_lower(std::u16string name) {
+    for (auto& c : name)
+        if (c >= u'A' && c <= u'Z')
+            c = char16_t(c + (u'a' - u'A'));
+    return name;
+}
+bool mainmem_name(const std::u16string& name) {
+    return ascii_lower(name) == u"@mainmem";
+}
+
+void check_source(const Machine& m) {
     if (!m.profile.color_lcd || !m.usb() || m.usb()->attached() || m.serial_attached() ||
         m.cpu.exceptions || m.cpu.illegal || m.has_debug_stops() || !m.storage_transfer_idle() ||
         !m.lcd_display_enabled())
         throw Fault("CG USB capture requires an idle, detached calculator with debugger off");
+}
+void check_cancelled(const std::function<bool()>& cancelled) {
+    if (cancelled && cancelled())
+        throw Fault("CG USB storage operation cancelled");
+}
+// A catalog is not a raw export. Never return this sparse view as a disk
+// image. Fetch both FAT copies and every allocated cluster, skip free LBAs.
+std::vector<u8> read_allocated(UsbMassStorageHost& host, const std::function<bool()>& cancelled) {
+    std::vector<u8> disk(std::size_t(host.blocks()) * block_bytes);
+    std::vector<u8> loaded(host.blocks());
+    const auto fetch = [&](u32 lba, u32 count) {
+        check_cancelled(cancelled);
+        const auto data = host.read_blocks(lba, count);
+        std::ranges::copy(data, disk.begin() + std::ptrdiff_t(lba * block_bytes));
+        std::fill_n(loaded.begin() + lba, count, u8(1));
+    };
+    fetch(0, 1);
+    const auto boot = little32(std::span(disk).subspan(454, 4));
+    if (!boot || boot >= host.blocks() || disk[510] != 0x55 || disk[511] != 0xaa)
+        throw Fault("Expected a CG USB disk with a primary FAT partition");
+    fetch(boot, 1);
+    for (int pass = 0; pass < 2; ++pass) {
+        const auto wanted = fat_image_sectors(disk);
+        for (u32 i = 0; i < host.blocks();) {
+            if (!wanted[i] || loaded[i]) {
+                ++i;
+                continue;
+            }
+            const auto start = i;
+            while (i < host.blocks() && wanted[i] && !loaded[i] && i - start < max_read_blocks)
+                ++i;
+            fetch(start, i - start);
+        }
+    }
+    return disk;
+}
+void verify_guest(const Machine& guest, std::span<const u8> firmware) {
+    if (guest.cpu.exceptions || guest.cpu.illegal || !guest.unknown_mmio().empty() ||
+        guest.nor_status() ||
+        !std::ranges::equal(guest.flash_image().first(firmware.size()), firmware))
+        throw Fault("CG USB transaction changed firmware or encountered a guest fault");
+}
+} // namespace
+std::vector<u8> Session::read_cg_filesystem(const std::function<bool()>& cancelled) const {
+    check_source(machine());
+    check_cancelled(cancelled);
+    auto copy = fork();
+    auto host = open_cg_disk(copy.machine());
+    return read_allocated(host, cancelled);
+}
+StorageCatalog Session::edit_cg_filesystem(std::span<const SdEditRequest> requests,
+                                           const std::function<bool()>& cancelled,
+                                           const std::function<void(StorageEditStage)>& observe) {
+    check_source(machine());
+    if (requests.empty() || requests.size() > 64)
+        throw Fault("CG USB requires 1..64 edits");
+    for (const auto& request : requests)
+        if (request.path.empty() || mainmem_name(request.path.front()) ||
+            (request.path.size() == 1 && mainmem_name(request.new_name)))
+            throw Fault("Main Memory USB projection is reserved for the native OS");
+    check_cancelled(cancelled);
+    auto copy = fork();
+    auto& guest = copy.machine();
+    const auto firmware = machine().flash_image().first(CgStorage::storage_begin);
+    auto host = open_cg_disk(guest);
+    const auto before = read_allocated(host, cancelled);
+    if (observe)
+        observe(StorageEditStage::editing);
+    const auto expected = edit_fat_image(before, requests, cancelled);
+    const auto files = storage_contents(expected);
+    const auto old_map = fat_image_sectors(before);
+    const auto new_map = fat_image_sectors(expected);
+    for (u32 lba = 0; lba < host.blocks(); ++lba) {
+        check_cancelled(cancelled);
+        const auto offset = std::size_t(lba) * block_bytes;
+        const auto wanted = std::span(expected).subspan(offset, block_bytes);
+        // Skipped free sectors contain unknown bytes on the device. Write
+        // every newly allocated sector, even an all-zero final partial block.
+        if (!new_map[lba] || (old_map[lba] && std::ranges::equal(wanted, std::span(before).subspan(
+                                                                             offset, block_bytes))))
+            continue;
+        host.write_block(lba, wanted);
+        if (!std::ranges::equal(host.read_blocks(lba, 1), wanted))
+            throw Fault("CG USB sector write readback mismatch");
+    }
+    if (observe)
+        observe(StorageEditStage::verifying);
+    if (storage_contents(read_allocated(host, cancelled)) != files)
+        throw Fault("CG USB live file readback mismatch");
+    // Exercise cable removal only on the fork. A post-write START STOP
+    // failure must never be interpreted as a successful SCSI eject.
+    guest.run(60'000'000);
+    guest.usb_connect(false);
+    const auto settle = [&](Session& session) {
+        for (unsigned i = 0; i < 40; ++i) {
+            check_cancelled(cancelled);
+            session.run(50'000'000);
+        }
+        for (unsigned i = 0; i < 50 && !session.machine().cpu.sleeping; ++i)
+            session.run(1'000'000);
+    };
+    settle(copy);
+    if (!guest.cpu.sleeping || guest.usb()->attached())
+        throw Fault("CG USB disconnect did not settle");
+    guest.key(guest.profile.id == cg100.id ? "BACK" : "EXIT");
+    guest.run(500'000'000);
+    verify_guest(guest, firmware);
+    auto cold = copy.fork();
+    cold.restart();
+    settle(cold);
+    // Erased updater images can cold-start in the initial setup wizard.
+    // Retry only an unavailable device, on a fresh verification fork. Never
+    // retry a transport failure or change the user's language or settings.
+    for (bool setup : {false, true}) {
+        auto verification = cold.fork();
+        if (setup) {
+            for (const auto key : {"NEXTTAB", "NEXTTAB", "NEXTTAB", "OK", "OK", "NEXTTAB", "OK"}) {
+                check_cancelled(cancelled);
+                verification.machine().key(key);
+                verification.run(50'000'000);
+            }
+        }
+        auto verifier = try_open_cg_disk(verification.machine());
+        if (!verifier)
+            continue;
+        const auto persisted = read_allocated(*verifier, cancelled);
+        // The OS creates a new @MainMem view from volatile variables and
+        // settings at each mount. It was checked in full on the live disk.
+        const auto ordinary = [](Files contents) {
+            std::erase_if(contents,
+                          [](const auto& entry) { return mainmem_name(entry.first.front()); });
+            return contents;
+        };
+        if (ordinary(storage_contents(persisted)) != ordinary(files))
+            throw Fault("CG USB files failed independent cold readback");
+        verify_guest(verification.machine(), firmware);
+        auto catalog = detail::msc_storage_catalog(expected);
+        check_cancelled(cancelled);
+        adopt_machine(std::move(copy.machine_));
+        return catalog;
+    }
+    throw Fault("CG cold boot could not enter native USB storage");
+}
+StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
+    const auto volume = inspect_fat_image(disk);
+    StorageCatalog catalog;
+    catalog.capacity_bytes = u32(volume.usage.capacity_bytes);
+    catalog.free_bytes = u32(volume.usage.free_bytes);
+    catalog.obsolete_bytes = 0;
+    const auto flatten = [&](auto&& self, const std::vector<SdDirectoryEntry>& entries,
+                             const std::string& directory) -> void {
+        for (const auto& entry : entries) {
+            const auto name = fat_storage_name(entry.name);
+            auto path = directory;
+            if (!path.empty())
+                path += '/';
+            path += name;
+            if (!fat_storage_path(path))
+                throw Fault("Invalid FAT catalog path");
+            if (entry.directory) {
+                catalog.entries.push_back({path, {}, 0});
+                self(self, entry.children, path);
+            } else
+                catalog.entries.push_back({directory, name, entry.size});
+        }
+    };
+    flatten(flatten, volume.entries, {});
+    return catalog;
+}
+std::vector<u8>
+Session::read_cg_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
+    check_source(machine());
     auto copy = fork();
     auto host = open_cg_disk(copy.machine());
     auto disk = host.read_volume(progress);

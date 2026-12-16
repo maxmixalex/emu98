@@ -270,8 +270,11 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
                     direction == (key.role == QStringLiteral("replay")) &&
                     keypad.contains(key.bounds) && key.bounds.width() >= 12 &&
                     key.bounds.height() >= 12 &&
-                    (direction ? skin.replay_bounds.contains(key.bounds)
-                               : !skin.replay_bounds.intersects(key.bounds)) &&
+                    ((direction ||
+                      (skin.profile == QStringLiteral("cg100") && key.key == QStringLiteral("OK")))
+                         ? skin.replay_bounds.contains(key.bounds)
+                         : (skin.profile == QStringLiteral("cg100") ||
+                            !skin.replay_bounds.intersects(key.bounds))) &&
                     std::ranges::none_of(
                         occupied, [&](const QRect& other) { return other.intersects(key.bounds); }),
                 "Invalid or overlapping vector skin key");

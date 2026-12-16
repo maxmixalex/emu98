@@ -7,7 +7,7 @@
 namespace emu98 {
 namespace {
 constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
-constexpr std::array cg_profiles{cg10, cg20, cg50};
+constexpr std::array cg_profiles{cg10, cg20, cg50, cg100};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =

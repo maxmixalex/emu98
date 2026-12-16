@@ -10,6 +10,14 @@ supports BASIC source debugging, A–Z scalar inspection, editing initialized
 real values, root file management and USB image export. Complex, array and
 string edits are unavailable on these profiles.
 
+For `cg100`, use the physical key names in the [CG100 guide](cg-research.md#cg100-and-graph-math).
+The OS has a Python app and a separate keyboard. Scalar inspection and real
+editing use the same API. Storage requests use the native USB Flash mode.
+Run them at idle with the virtual cable disconnected. The SDK allows 300
+seconds for storage operations unless an explicit timeout is supplied.
+Guest paths with spaces are passed as one argument. The optional
+`capacity_bytes` in `storage.list` measures the allocatable FAT area.
+
 ## Launch
 
 From a source checkout, `PYTHONPATH=python python -m emu98_agent --exe build/emu98-cli --rom flash.bin`.

@@ -599,6 +599,15 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto descriptor_delta = cg ? 0xc8u : 0x64u;
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
+        if (machine.profile.id == cg100.id) {
+            // The newer literal pool pairs the coordinate workspace and
+            // scalars with a third ILRAM block, 0x4b0 past the first scalar.
+            const auto base = word(i + 4);
+            if (base >= low + descriptor_delta && u64(base) + 0x4b0 < high && !(base & 3u) &&
+                word(i) == base - descriptor_delta && word(i + 8) == base + 0x4b0)
+                candidates.insert(base);
+            continue;
+        }
         const auto base = word(i + 16);
         if (base < low + prefix || u64(base) + 0x2cc > high || (base & 3u))
             continue;
@@ -615,8 +624,9 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto base = *candidates.begin();
     bool descriptor = false;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4)
-        if (word(i) == base - descriptor_delta && word(i + 4) == base &&
-            word(i + 8) == 0x01000000 && word(i + 12) == 0 && word(i + 16) == 0) {
+        if (word(i) == base - descriptor_delta && word(i + 4) == base && word(i + 12) == 0 &&
+            (machine.profile.id == cg100.id ? word(i + 8) == 0 && word(i + 16) == 0xffffffffu
+                                            : word(i + 8) == 0x01000000 && word(i + 16) == 0)) {
             descriptor = true;
             break;
         }

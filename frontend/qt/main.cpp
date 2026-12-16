@@ -153,8 +153,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 45 &&
-                resource_files(QStringLiteral("skins"), true).size() == 45,
+    require(builtin_skins().size() == 46 &&
+                resource_files(QStringLiteral("skins"), true).size() == 46,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -3621,11 +3621,21 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
         window.show();
         app.processEvents();
         require(window.current_skin_path() == cg_skin_path(profile.id), "CG automatic skin");
+        if (profile.id == cg100.id) {
+            const auto modern = default_host_bindings(true);
+            require(valid_host_bindings(modern) && modern.contains("HOME") &&
+                        !modern.contains("MENU"),
+                    "CG100 independent host bindings");
+            require(!load_skin(cg_skin_path(cg50.id)).compatible_with(profile) &&
+                        !load_skin(cg_skin_path(profile.id)).compatible_with(cg50),
+                    "CG100 and CG50 keyboards cannot be interchanged");
+        }
         auto* usb_export = window.findChild<QAction*>(QStringLiteral("cg-usb-export"));
         auto* basic = window.findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
         auto* variables = window.findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
         require(usb_export && usb_export->isVisible() && usb_export->isEnabled() && basic &&
-                    basic->widget()->isEnabled() && variables && variables->widget()->isEnabled(),
+                    (basic->widget()->isEnabled() == (profile.id != cg100.id)) && variables &&
+                    variables->widget()->isEnabled(),
                 "CG USB export, BASIC source and variables");
         auto* tabs = variables->findChild<QTabWidget*>(QStringLiteral("debug-variable-tabs"));
         require(tabs && tabs->isTabEnabled(0) && !tabs->isTabEnabled(1) && !tabs->isTabEnabled(2),
@@ -3653,7 +3663,7 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
                     "CG stock scalar table");
             variables->hide();
             window.test_machine([](Machine& m) {
-                m.key("MENU");
+                m.key(m.profile.id == cg100.id ? "HOME" : "MENU");
                 m.run(20'000'000);
             });
         } else {
@@ -3924,7 +3934,7 @@ int main(int argc, char** argv) {
             return basic_ui_test(app, args[2]);
         const bool explicit_model = args.size() == 4 && args[1] == QStringLiteral("--model");
         if (args.size() > 2 && !explicit_model)
-            throw Fault("Usage: emu98-qt [--model cg10|cg20|cg50] [owned-flash.bin]");
+            throw Fault("Usage: emu98-qt [--model cg10|cg20|cg50|cg100] [owned-flash.bin]");
         initialize_desktop_shell();
         QString source = explicit_model ? args[3] : args.size() == 2 ? args[1] : QString{};
         std::unique_ptr<Machine> machine;

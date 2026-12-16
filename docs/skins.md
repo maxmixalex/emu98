@@ -368,9 +368,18 @@ ROM/board trace is required to establish the output mapping and regress the
 full sequence. See [Graph 75+E hardware announcement](https://www.casiopeia.net/forum/viewtopic.php?f=11&t=1703)
 and [Cahute hardware identifiers](https://cahute.org/topics/protocols/seven/hardware-identifiers.html).
 
+### CG100
+
+The [fx-CG100](https://www.casio.com/us/scientific-calculators/product.FX-CG100/)
+uses a separate 50-key SVG faceplate with a central OK button, a tab pair,
+page controls and distinct AC and ON switches. The keys have individual hit
+areas, including the two ends of the page rocker. Host bindings are saved
+separately. The visible area is 262 by 148 logical units on a 320 by 684
+canvas. This geometry is photo-referenced.
+
 ### CG retail and regional appearances
 
-The nine independent CG XML/SVG packages include the standard fx-CG10, fx-CG20,
+The nine earlier CG XML/SVG packages include the standard fx-CG10, fx-CG20,
 and fx-CG50; CG10/CG50 School Property finishes; fx-CG20 AU and CN; fx-CG50 AU;
 and GRAPH 90+E. School property finishes are grouped under their retail model.
 The CG20 CN faceplate includes localized secondary legends, including the soft

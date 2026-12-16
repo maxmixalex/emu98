@@ -873,6 +873,9 @@ void DebugWorkspace::update_available() {
     for (auto* panel : docks_)
         panel->widget()->setEnabled((panel == basic_ || panel == variables_) ? basic_available()
                                                                              : ready);
+    // CG100 offers Python and calculator variables, but no PRGM interpreter.
+    if (window_.observation().profile.id == cg100.id)
+        basic_->widget()->setEnabled(false);
     const bool cg = window_.observation().profile.color_lcd;
     if (cg && variable_tabs_->currentIndex() != 0)
         variable_tabs_->setCurrentIndex(0);
@@ -1659,7 +1662,7 @@ void DebugWorkspace::refresh() {
     update_basic_actions();
     update_variable_actions();
     try {
-        if (basic_->isVisible())
+        if (basic_->isVisible() && observed.profile.id != cg100.id)
             refresh_basic();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 0) {
             const auto values = window_.runtime_.call(

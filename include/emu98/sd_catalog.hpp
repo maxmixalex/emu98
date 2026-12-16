@@ -27,6 +27,17 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     std::uint32_t expected_size,
                     const std::function<void(std::span<const std::uint8_t>)>& sink,
                     const std::function<bool()>& cancelled = {});
+// A read-only FAT volume on a captured USB logical disk, not an SD controller.
+struct FatImageCatalog {
+    std::vector<SdDirectoryEntry> entries;
+    SdVolumeUsage usage;
+};
+// One byte per LBA. Read metadata first, then recompute after loading the
+// FAT to include all allocated clusters (including directory data).
+std::vector<std::uint8_t> fat_image_sectors(std::span<const std::uint8_t> image);
+FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
+std::vector<std::uint8_t> read_fat_image_file(std::span<const std::uint8_t> image,
+                                              std::span<const std::u16string> path);
 enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };
 struct SdEditRequest {
     SdEdit edit;
@@ -34,7 +45,13 @@ struct SdEditRequest {
     std::u16string new_name;
     std::vector<std::uint8_t> bytes;
     std::optional<std::uint32_t> expected_size;
+    std::optional<bool> expected_directory = std::nullopt;
 };
+// Stage edits to a captured logical disk without changing the input. FAT12 uses
+// the same checked directory and allocation editor as FAT16/FAT32.
+std::vector<std::uint8_t> edit_fat_image(std::span<const std::uint8_t> image,
+                                         std::span<const SdEditRequest> requests,
+                                         const std::function<bool()>& cancelled = {});
 // Stage filesystem edits on a quiescent card; Session simulates card removal and reinsertion.
 // Progress counts staged requests, not committed files. The last callback
 // precedes verification and publication; cancellation remains transactional.

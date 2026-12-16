@@ -6,7 +6,7 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 ## CG branch
 
-Select `--model cg10`, `--model cg20` or `--model cg50` explicitly for a matching
+Select `--model cg10`, `--model cg20`, `--model cg50` or `--model cg100` explicitly for a matching
 32 MiB flash. The replay command `msc-read "CASIO.img"` captures the native USB
 volume from an idle session on a copy. For BASIC source breakpoints, tested
 firmware combinations and limitations see [CG profiles](cg-research.md).

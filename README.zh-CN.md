@@ -10,7 +10,7 @@
 </p>
 <p align="center"><sub>Emu98 0.2.1 实际运行界面 · 原厂 BASIC 断点、源码导航和变量编辑。</sub></p>
 
-> **CG 分支** · 请自备匹配的 32 MiB 镜像，并手动选择 `cg10`、`cg20` 或 `cg50`。[CG 使用说明](docs/cg-research.md)列出了已验证的系统版本、BASIC 断点、实数变量编辑、G3A 存储和 USB 磁盘导出方法。下文的 4 MiB 要求适用于黑白机型。
+> **CG 分支** · 请自备匹配的 32 MiB 镜像，并手动选择 `cg10`、`cg20`、`cg50` 或 `cg100`。[CG 使用说明](docs/cg-research.md)列出了已验证的系统版本、BASIC 断点、实数变量编辑、G3A 存储和 USB 磁盘导出方法。CG100 的 2.20 系统已接入原厂 Python、独立键盘和 USB 文件管理。下文的 4 MiB 要求适用于黑白机型。
 
 **0.2.1 候选版本。** 正式发行以 GitHub Releases 为准。请使用自己合法获得的完整 4 MiB Flash 备份；本项目不附带原厂固件，也不会改写原始 ROM。
 

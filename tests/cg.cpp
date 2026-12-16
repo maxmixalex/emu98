@@ -1,4 +1,6 @@
 #include "emu98/machine.hpp"
+#include "emu98/keymap.hpp"
+#include <set>
 #include "emu98/session.hpp"
 #include <algorithm>
 #include <iostream>
@@ -148,6 +150,23 @@ int main() {
         for (const auto& p : cg_research_profiles()) {
             auto m = Machine::open_image(flash, true, std::nullopt, p.id);
             require(m->profile.id == p.id && m->color_display(), "Explicit CG board");
+            if (p.id == cg100.id) {
+                std::set<u8> codes;
+                const auto bindings = key_bindings(p.id);
+                for (auto binding : bindings)
+                    require(codes.insert(binding.code).second, "Duplicate CG100 physical key");
+                require(codes.size() == 50, "CG100 matrix size");
+                for (auto [name, code] :
+                     {KeyBinding{"HOME", 0x92}, KeyBinding{"ON", 0x91}, KeyBinding{"AC", 7},
+                      KeyBinding{"ALPHA", 0x72}, KeyBinding{"FORMAT", 0x14}, KeyBinding{"OK", 0x84},
+                      KeyBinding{"DOWN", 0x74}}) {
+                    auto key = std::ranges::find(bindings, name, &KeyBinding::name);
+                    require(key != bindings.end() && key->code == code,
+                            "CG100 physical key identity");
+                }
+                require(std::ranges::find(bindings, "F1", &KeyBinding::name) == bindings.end(),
+                        "CG100 has no F1");
+            }
             m->run(16);
             require(m->cpu.pc == 0xa0000000 || m->cpu.pc == 0xa0000002, "Native reset loop");
             m->write(p.ram_base | 0x80000000u, 4, 0x12345678);
@@ -168,7 +187,7 @@ int main() {
                 m->write(p.ram_base + 2 * p.ram_bytes, 4, 0xaabbccdd);
                 require(m->read(p.ram_base, 4) == 0xaabbccdd, "Mirror write reaches chip");
             }
-            const u32 sd_mode = p.id == cg50.id ? 0xfec15040 : 0xfec14040;
+            const u32 sd_mode = p.ram_base == cg50.ram_base ? 0xfec15040 : 0xfec14040;
             m->write(sd_mode, 2, 0);
             require(m->unknown_mmio().empty() && m->shadow_mmio().at(sd_mode)[1] == 1,
                     "Address-encoded SDRAM mode command is tracked");
@@ -232,7 +251,7 @@ int main() {
             m->write(0x94000000, 2, 0x4321);
             require(pixels[8] == 0xabcd && pixels[R61524::width + 8] == 0x4321,
                     "Absolute vertical-first addressing and aliases");
-            if (p.id == cg50.id)
+            if (p.ram_base == cg50.ram_base)
                 test_dma(*m);
         }
         test_cpu_lcd(flash);

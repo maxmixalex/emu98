@@ -2,13 +2,13 @@
 
 This branch reuses the SH4A interpreter and starts at the guest's reset vector. No
 firmware patches, host syscall substitution or OS-version-dependent LCD shortcuts
-are used. CG10/20/50 are selectable in Qt, CLI and the SDK on the cg branch.
+are used. CG10/20/50/100 are selectable in Qt, CLI and the SDK on the cg branch.
 The results here apply to the tested OS images and original R61524 panel.
 
 | Board | Candidate full NOR | Physical RAM | Boot region |
 | --- | --- | --- | --- |
 | CG10 / CG20 | 32 MiB | 2 MiB at 0x08000000 | 0x20000 |
-| CG50 | 32 MiB | 8 MiB at 0x0c000000 | 0x20000 |
+| CG50 and CG100 | 32 MiB | 8 MiB at 0x0c000000 | 0x20000 |
 
 The CG10/20 area-0 NOR and area-2 DRAM chip-select regions are 64 MiB;
 unconnected address lines mirror the 32 MiB and 2 MiB devices, respectively.
@@ -33,12 +33,12 @@ Real firmware is not included in this repository.
 
 ## Private updater-image research
 
-Official CG50 03.81 and CG10/20 03.11 updater resources can be decoded locally.
+Official CG100 02.20, CG50 03.81 and CG10/20 03.11 updater resources can be decoded locally.
 The installer uses raw DEFLATE without the GZIP header and supplies a missing
 compressed byte at offset 0x2ff6 (0x3000 including the ten-byte header).
 Validate the original trailer's CRC32 and uncompressed length (0xb60000 bytes)
 before using any image. A stream that merely inflates can be corrupted, including
-the OS entry and branch targets. In all four verified resources the CASIOWIN
+the OS entry and branch targets. In the verified resources the CASIOWIN
 magic is at 0x20000. Do not repair guest instructions or insert an artificial OS
 checksum. For a private bring-up image, pad the intact payload to 32 MiB with
 0xff; this does not create a real physical Flash backup or factory storage state.
@@ -99,9 +99,65 @@ Hardware references:
 - https://prizm.cemetech.net/ (Prizm hardware documentation)
 - https://prizm.cemetech.net/Technical_Documentation/Peripherals/Bus_State_Controller/ (early CG address decoding)
 
-CG100 / Graph Math+ need separate physical evidence, especially for later LCD
-revisions. Do not assign these models a CG50 profile based solely on software
-compatibility.
+## CG100 and GRAPH MATH+
+
+Select `cg100` for the original-panel configuration. The tested input came
+from the [Casio Japan updater catalog](https://support.casio.jp/download.php?cid=004&pid=1067).
+The shared 02.20.0000 resource (3070, CRC32 65b24bbf) starts in French on
+the erased-tail image. Its padded 32 MiB SHA-256 is
+`2032107b759025abe7b0117b0e9a38ef422cf470565543d980b93bc3bda44a59`.
+This does not establish the default language of a retail unit or qualify
+the Australian variant. Select the board explicitly. Snapshots retain its
+own profile ID and cannot be interchanged with CG50 snapshots.
+
+For this fresh image, wait two billion cycles, then tap each key with 50
+million cycles in between. `EXE EXE` selects English from the initial list.
+`NEXTTAB NEXTTAB NEXTTAB OK OK NEXTTAB` accepts the power and battery settings
+and reaches HOME. Press OK to enter Calculate and save an idle snapshot.
+A restored calculator may already have completed these steps.
+
+| Action | Calculator keys | Qt host default |
+| --- | --- | --- |
+| Open HOME or go back | HOME, BACK | Home, Esc |
+| Confirm or execute | OK, EXE | Space, Enter |
+| Change tabs | PREVTAB, NEXTTAB | F3, F4 |
+| Change pages | PAGEUP, PAGEDOWN | Page Up, Page Down |
+| Use menus | SETTINGS, CATALOG, VARIABLE, TOOLS | F1, F2, F5, F9 |
+| Change format | FORMAT | F6 |
+| Clear or switch on | AC, ON | End, F10 |
+
+The [scan matrix](https://github.com/PointOfPressure/cg100-sdk/blob/main/lib/cg.h)
+has dedicated SQRT and EXPFUN keys. EXP remains the scientific notation key.
+Use SHIFT then XTT for the assignment arrow. Letter taps use the CG100 ALPHA
+coordinate. From Calculate on the tested first run, `HOME DOWN RIGHT OK`
+opens Python. `NEXTTAB 1 + 2 EXE` evaluates 3 in the guest MicroPython shell.
+The BASIC program debugger is disabled for this model. A–Z variable support
+uses two independent ILRAM references specific to the newer layout.
+
+The tested firmware leaves the older Bfile dispatcher entry blank. Storage
+commands therefore use native USB Flash on an isolated copy and select
+option 1. The reported 32,915-sector disk contains a 9,309-sector FAT12
+partition at LBA 29. File operations fetch metadata and allocated clusters.
+A full `msc-read` still returns every sector. The generated `@MainMem`
+directory is accessible for export and protected from edits.
+
+Writes check each updated sector, including zero-filled sectors in newly
+allocated clusters, then compare the mounted file tree. The guest processes
+virtual cable removal and acknowledges its completion screen. A separate
+reset-vector boot must remount and reproduce all ordinary files before the
+live copy can be adopted. The verification boot can repeat initial setup on
+a disposable copy if USB was unavailable. Its regenerated main memory view
+may differ. A failed transfer or comparison discards the writer. The original
+ROM file on the host remains unchanged.
+
+```sh
+PYTHONPATH=python python tests/native_cg100.py build/emu98-cli flash.bin idle.e98state --usb
+build/emu98-qt --self-test-cg-rom cg100 flash.bin idle.e98state captures
+```
+
+The FAT editor, UTF-16 path handling and packed FAT12 regression are shared
+with giii at `a0a850c`. The CG controller, boot workflow and disconnection
+checks are specific to this branch.
 
 ### Later display hardware (December 2026)
 
@@ -121,12 +177,12 @@ alias in the legacy model. Capture a real initialization sequence, ID read,
 window setup, color ordering, partial updates and DMA completion before
 qualifying a new controller. Retain the old model and existing snapshots;
 a new controller must have an explicitly identified machine configuration
-and its own serialized state. A CG100/Graph Math+ profile also needs its own
-keyboard matrix, boot, storage and USB qualification.
+and its own serialized state. The `cg100` results above exercise only the
+original controller selected by the guest.
 
 ## Color CLI and SDK
 
-Select `cg10`, `cg20` or `cg50` explicitly. The normal CLI and Python SDK
+Select `cg10`, `cg20`, `cg50` or `cg100` explicitly. The normal CLI and Python SDK
 use the same machine and snapshot codec as the research probe. CG frames are
 396 by 224 RGB888 PPM on the CLI; SDK capture supports raw RGB888, PPM and
 PNG. Monochrome machines keep their packed 1-bit raw/PBM/PNG output.
@@ -221,19 +277,19 @@ rollback, and replacing a color machine with a monochrome one. The Qt model sele
 ## Qt color desktop (initial integration)
 
 Open a user-owned 32 MiB flash image with an explicit model selection, or pass
-`emu98-qt --model cg50 path/to/backup.bin` (`cg10` / `cg20` also supported).
+`emu98-qt --model cg50 path/to/backup.bin` (`cg10`, `cg20` and `cg100` also supported).
 Model identity is taken from the selected profile; a shared ROM header is not
-proof of a physical board. The normal v5 skin packages now include nine independent vector faceplates
+proof of a physical board. The normal v5 skin packages now include ten independent vector faceplates
 using the shared named-key interface. School Property and regional variants
 are cosmetic selections, not independently qualified hardware profiles.
 
 The native 396 x 224 RGB565 panel is passed through immutable runtime
 observations, and the joined and detached LCD use the same full-panel image.
 Monochrome palette and GIF recording are not offered for color profiles.
-Generic instruction, register and memory debugging remains available. CG
-supports source stepping and the scalar inspector. Physical USB acquisition,
-serial cables, SD and storage directory creation remain unqualified.
-Native root file operations use the existing transactional Bfile interface.
+Generic instruction, register and memory debugging remains available.
+CG10/20/50 support BASIC stepping and transactional root Bfile operations.
+All four support the scalar inspector. Physical USB acquisition, serial cables
+and SD remain unqualified.
 
 `--self-test-cg` tests each board with synthetic color corner pixels, skin
 selection, snapshot restore and detached display rotation. A private-input
@@ -282,7 +338,7 @@ The native regression stores 12345 and 67890 in A and B using Run-Matrix,
 changes A to 5 through the SDK, then executes A+B→C and reads back 67895.
 CG complex, list, matrix and string editing remain disabled.
 
-## Capture the original USB volume
+## USB capture on CG10, CG20 and CG50
 
 Pause at an idle Run-Matrix screen with debugging and other links off. Use
 **Storage and connectivity → Export USB disk image…**, replay

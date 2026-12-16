@@ -48,6 +48,17 @@ def token(value: object) -> str:
     return value
 
 
+def guest_path(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value.encode("utf-8")) > 4096
+        or any(ord(c) < 32 for c in value)
+    ):
+        raise AgentError("Invalid guest path")
+    return quoted(value)
+
+
 def path_arg(value: object) -> str:
     if not isinstance(value, (str, Path)):
         raise AgentError("Expected a local file path")
@@ -189,7 +200,7 @@ class Calculator:
             child.stdin.flush()
             timeout = self._timeout
             if timeout is None:
-                timeout = 300.0 if command.startswith("msc-read ") else 30.0
+                timeout = 300.0 if command.startswith(("msc-read ", "storage-")) else 30.0
             line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
@@ -496,7 +507,7 @@ class Calculator:
             return self._request("storage-list")
         if method == "storage.export":
             fields({"guest_path", "path"})
-            guest = token(params["guest_path"])
+            guest = guest_path(params["guest_path"])
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method == "storage.import":
             fields({"paths"})
@@ -509,11 +520,11 @@ class Calculator:
             paths = params["guest_paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 64:
                 raise AgentError("Expected 1..64 guest paths")
-            return self._request("storage-delete " + " ".join(token(p) for p in paths))
+            return self._request("storage-delete " + " ".join(guest_path(p) for p in paths))
         if method == "storage.rename":
             fields({"guest_path", "new_path"})
             return self._request(
-                f"storage-rename {token(params['guest_path'])} {token(params['new_path'])}"
+                f"storage-rename {guest_path(params['guest_path'])} {guest_path(params['new_path'])}"
             )
         raise AgentError(f"Unknown method: {method}")
 

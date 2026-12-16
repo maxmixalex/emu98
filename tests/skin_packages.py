@@ -109,7 +109,7 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 45
+    assert len(packages) == 46
     cg_variants = {
         "fxcg10": "cg10",
         "fxcg10-school": "cg10",
@@ -117,6 +117,7 @@ def test_vector(executable: str, folder: Path) -> None:
         "fxcg20-au": "cg20",
         "fxcg20-cn": "cg20",
         "fxcg50": "cg50",
+        "fxcg100": "cg100",
         "fxcg50-school": "cg50",
         "fxcg50-au": "cg50",
         "graph90e": "cg50",
@@ -135,7 +136,7 @@ def test_vector(executable: str, folder: Path) -> None:
             ax, ay, aw, ah = (
                 int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
             )
-            if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
+            if xml.attrib["profile"] in {"cg10", "cg20", "cg50", "cg100"}:
                 assert cg_variants.pop(package.stem) == xml.attrib["profile"]
                 assert abs(aw * 224 - ah * 396) <= 396
                 keys = list(xml.iter("key"))
@@ -162,10 +163,25 @@ def test_vector(executable: str, folder: Path) -> None:
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
-            if xml.attrib["profile"] in {"cg10", "cg20", "cg50"}:
+            if xml.attrib["profile"] in {"cg10", "cg20", "cg50", "cg100"}:
                 ids = {node.attrib["id"]: node for node in svg.iter() if node.get("id")}
                 assert not svg.findall(".//{*}text")
                 assert not svg.findall(".//{*}image")
+                if xml.attrib["profile"] == "cg100":
+                    names = {key.attrib["id"] for key in xml.iter("key")}
+                    assert {
+                        "HOME",
+                        "ON",
+                        "AC",
+                        "OK",
+                        "BACK",
+                        "PREVTAB",
+                        "NEXTTAB",
+                        "FORMAT",
+                    } <= names
+                    assert not names.intersection({"MENU", "F1", "AC/ON"})
+                    assert len([name for name in ids if name.startswith("cap-")]) == 50
+                    continue
                 ac_on = ids["ac-on-legend"]
                 assert [node.get("id") for node in ac_on] == ["ac-on-ac", "ac-on-suffix"]
                 assert len(ids["a-lock-legend"]) > 1

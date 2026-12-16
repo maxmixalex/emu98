@@ -893,10 +893,7 @@ void CalculatorWindow::manage_skins() {
             const auto skin = load_skin(path);
             title->setText(skin.name);
             preview->setPixmap(skin_preview(skin, observation().lcd, display_.current()));
-            const auto profile = observation().profile.id;
-            const bool compatible =
-                skin.shared_keymap ||
-                skin.profile == QString::fromLatin1(profile.data(), qsizetype(profile.size()));
+            const bool compatible = skin.compatible_with(observation().profile);
             buttons->button(QDialogButtonBox::Ok)->setEnabled(compatible);
             if (!compatible)
                 title->setText(skin.name + QStringLiteral("\n") +

@@ -3,6 +3,7 @@
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
 #include "cg_storage.hpp"
+#include "usb_msc.hpp"
 #include "storage_usage.hpp"
 
 #include <algorithm>
@@ -13,6 +14,12 @@
 
 namespace emu98 {
 namespace {
+std::vector<std::u16string> msc_path(std::string_view path) {
+    auto parsed = fat_storage_path(path);
+    if (!parsed)
+        throw Fault("Invalid FAT storage path");
+    return std::move(*parsed);
+}
 void prepare_usb(Machine& machine) {
     // The native OS initializes its USB controller during boot. The controller
     // is present from reset, but no cable is attached until a transfer.
@@ -337,9 +344,7 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 } // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress) {
-    if (machine().profile.color_lcd)
-        CgStorage::validate_import(files, directory);
-    else
+    if (!machine().profile.color_lcd)
         detail::validate_storage_import(files, directory, 128 * 1024);
     import_storage_files(files, directory, progress);
 }
@@ -351,6 +356,25 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
+    if (machine().profile.id == cg100.id) {
+        if (files.empty() || files.size() > 16)
+            throw Fault("CG import requires 1..16 files");
+        std::vector<SdEditRequest> requests;
+        std::size_t total = 0;
+        for (const auto& file : files) {
+            auto name = msc_path(file.name);
+            if (name.size() != 1 || file.data.size() > export_byte_limit - total)
+                throw Fault("Invalid CG import filename or aggregate size");
+            total += file.data.size();
+            auto path = directory.empty() ? std::vector<std::u16string>{} : msc_path(directory);
+            path.push_back(std::move(name.front()));
+            requests.push_back({SdEdit::import_file, std::move(path), {}, file.data, {}});
+        }
+        (void)edit_cg_filesystem(requests, cancelled);
+        if (progress)
+            progress(files.size());
+        return;
+    }
     if (machine().profile.color_lcd) {
         CgStorage::validate_import(files, directory);
         if (machine().has_debug_stops() || machine().serial_attached())
@@ -610,6 +634,34 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
+    if (machine().profile.id == cg100.id) {
+        if (edit == StorageEdit::optimize)
+            throw Fault("FAT storage does not require native compaction");
+        std::vector<SdEditRequest> requests;
+        if (renaming) {
+            auto source = msc_path(paths[0]);
+            auto target = msc_path(paths[1]);
+            if (source.size() != target.size() ||
+                !std::equal(source.begin(), source.end() - 1, target.begin()))
+                throw Fault("Rename must stay in the same directory");
+            requests.push_back({SdEdit::rename,
+                                std::move(source),
+                                std::move(target.back()),
+                                {},
+                                {},
+                                edit == StorageEdit::rename_directory});
+        } else {
+            for (const auto& path : paths)
+                requests.push_back({edit == StorageEdit::create_directory ? SdEdit::create_directory
+                                                                          : SdEdit::remove,
+                                    msc_path(path),
+                                    {},
+                                    {},
+                                    {},
+                                    edit == StorageEdit::delete_empty_directory});
+        }
+        return edit_cg_filesystem(requests, cancelled, stage);
+    }
     if (machine().profile.color_lcd) {
         if (edit != StorageEdit::rename_file && edit != StorageEdit::delete_files)
             throw Fault("CG storage currently supports root file rename and deletion only");
@@ -746,6 +798,8 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
+    if (machine().profile.id == cg100.id)
+        return detail::msc_storage_catalog(read_cg_filesystem());
     if (machine().profile.color_lcd) {
         if (machine().has_debug_stops() || machine().serial_attached())
             throw Fault("Disconnect debugger and serial transport before CG storage access");
@@ -842,6 +896,21 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
+    if (machine().profile.id == cg100.id) {
+        const auto disk = read_cg_filesystem(cancelled);
+        std::vector<StorageFile> files;
+        std::size_t total = 0;
+        for (const auto& path : guest_paths) {
+            if (cancelled && cancelled())
+                throw Fault("Storage operation cancelled");
+            auto data = read_fat_image_file(disk, msc_path(path));
+            if (data.size() > export_byte_limit - total)
+                throw Fault("Storage export exceeds transaction size limit");
+            total += data.size();
+            files.push_back({path, std::move(data)});
+        }
+        return files;
+    }
     if (machine().profile.color_lcd) {
         if (machine().has_debug_stops() || machine().serial_attached())
             throw Fault("Disconnect debugger and serial transport before CG storage access");

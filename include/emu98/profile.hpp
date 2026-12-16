@@ -94,6 +94,13 @@ inline constexpr MachineProfile cg50 = [] {
     p.model_ips = 45'000'000;
     return p;
 }();
+// CG100 / Graph Math+ with the original RGB565 panel. Keep the keyboard,
+// snapshot identity and stock OS services distinct from the CG50.
+inline constexpr MachineProfile cg100 = [] {
+    auto p = cg50;
+    p.id = "cg100";
+    return p;
+}();
 std::span<const MachineProfile> cg_research_profiles() noexcept;
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
