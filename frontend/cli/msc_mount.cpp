@@ -112,13 +112,20 @@ class NativeMount {
     }
 
     std::filesystem::path drive_root() const {
-        for (unsigned i = 0; i < 50; ++i) {
+        for (unsigned i = 0; i < 100; ++i) {
             const auto volume = volume_name();
-            if (!volume.empty())
-                return std::filesystem::path(volume.substr(4, 2) + L"\\");
+            if (!volume.empty()) {
+                // A drive letter can appear before the FAT driver is ready.
+                const auto root = volume.substr(4, 2) + L"\\";
+                wchar_t kind[32]{};
+                if (GetVolumeInformationW(root.c_str(), nullptr, 0, nullptr, nullptr, nullptr, kind,
+                                          32) &&
+                    std::wstring_view(kind) == L"FAT")
+                    return std::filesystem::path(root);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        throw Fault("MSC staging volume has no drive letter; detach it manually");
+        throw Fault("Windows did not expose the staging FAT volume; the VHD has been retained");
     }
 
     void detach() {
@@ -145,9 +152,19 @@ class NativeMount {
             if (!mounted.valid() || !device_number(mounted.get(), number) || number != wanted)
                 throw Fault("MSC staging volume changed before dismount");
             DWORD returned = 0;
-            if (!DeviceIoControl(mounted.get(), FSCTL_LOCK_VOLUME, nullptr, 0, nullptr, 0,
-                                 &returned, nullptr))
-                require_win(GetLastError(), "Lock staging volume");
+            // Explorer can keep its directory handle for a short time after
+            // the window closes. Retry on this verified volume handle only.
+            for (unsigned attempt = 0;; ++attempt) {
+                if (DeviceIoControl(mounted.get(), FSCTL_LOCK_VOLUME, nullptr, 0, nullptr, 0,
+                                    &returned, nullptr))
+                    break;
+                const DWORD error = GetLastError();
+                if (attempt >= 20 ||
+                    (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION &&
+                     error != ERROR_LOCK_VIOLATION))
+                    require_win(error, "Lock staging volume");
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
             if (!FlushFileBuffers(mounted.get()))
                 require_win(GetLastError(), "Flush staging volume");
             if (!DeviceIoControl(mounted.get(), FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0,

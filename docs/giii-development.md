@@ -660,8 +660,7 @@ passthrough device.
 The portable `--msc-mount-manual` variant creates the same VHD but leaves
 mounting and safe detachment to the host operator. Detach it before typing
 commit. On POSIX, the image lock is advisory and does not replace safe
-unmounting of an OS loop device. The Windows attachment/drive-letter path
-still requires actual Windows acceptance. The Qt action uses the same
+unmounting of an OS loop device. The Qt action uses the same
 staging backend, pauses emulation and verifies both the snapshot and the
 original USB volume before committing. On Linux and macOS, mount the VHD
 manually, then detach it before confirming. Discarding changes keeps the
@@ -669,6 +668,14 @@ VHD and leaves the guest state intact.
 
 The portable msc-mount test covers container integrity, metadata isolation,
 file replacements, recursive directory changes and protected-file refusal.
+The dedicated `msc-windows-vhd` test attaches two new, synthetic FAT12
+disks through the same Windows backend as the CLI and Qt. It checks the
+mounted file contents before writing, exercises apply and discard, and
+reads the detached VHD exclusively. It runs on GitHub-hosted Windows
+workers. For a local run, configure with `-DEMU98_TEST_WINDOWS_VHD=ON`
+and run `ctest --test-dir build -C Release -R msc-windows-vhd -V`
+from an elevated terminal. The ordinary Qt self-test never attaches a disk.
+
 The independent host FAT12 writer in tests/native_giii_mount.py can exercise
 the complete transaction with an owned stock 3.50 firmware:
 

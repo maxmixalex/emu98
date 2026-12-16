@@ -1,3 +1,4 @@
+#include "../frontend/cli/msc_mount.hpp"
 #include "emu98/msc_mount.hpp"
 #include "emu98/sd_catalog.hpp"
 #include "emu98/sd_file.hpp"
@@ -47,13 +48,18 @@ std::vector<u8> fixture() {
     std::vector<u8> disk(6177 * 512);
     disk[510] = 0x55;
     disk[511] = 0xaa;
+    disk[447] = 1;
+    disk[448] = 1;
     disk[450] = 1;
+    disk[452] = 28;
+    disk[453] = 212;
     put(disk, 454, 29, 4);
     put(disk, 458, 6148, 4);
     auto boot = std::span(disk).subspan(29 * 512, 512);
     boot[0] = 0xeb;
     boot[1] = 0x3c;
     boot[2] = 0x90;
+    std::copy_n("MSDOS5.0", 8, boot.begin() + 3);
     put(boot, 11, 512, 2);
     boot[13] = 8;
     put(boot, 14, 5, 2);
@@ -62,7 +68,12 @@ std::vector<u8> fixture() {
     put(boot, 19, 6148, 2);
     boot[21] = 0xf8;
     put(boot, 22, 3, 2);
+    put(boot, 24, 29, 2);
+    put(boot, 26, 1, 2);
     put(boot, 28, 29, 4);
+    boot[36] = 0x80;
+    boot[38] = 0x29;
+    std::copy_n("EMU98 TEST FAT12   ", 19, boot.begin() + 43);
     boot[510] = 0x55;
     boot[511] = 0xaa;
     for (const auto lba : {34u, 37u}) {
@@ -143,10 +154,61 @@ void reconcile(const std::vector<u8>& original, const std::filesystem::path& vhd
     }
     rejects([&] { (void)read_msc_mount_image(vhd, original.size()); });
 }
+void mount_cycle(const std::filesystem::path& directory, bool manual) {
+    const auto original = fixture();
+    const auto edit = [&](const std::filesystem::path& path, bool apply) {
+        bool called = false;
+        auto result = edit_host_msc_disk(path, original, manual, [&](const auto& location) {
+            check(!called, "Unexpected repeated mount callback");
+            called = true;
+            if (manual) {
+                check(location == std::filesystem::absolute(path), "Manual staging path");
+                const SdEditRequest request{
+                    SdEdit::import_file, {u"Mount check.py"}, {}, {65, 66}, {}};
+                const auto disk = edit_fat_image(original, std::span(&request, 1));
+                std::fstream file(location, std::ios::binary | std::ios::in | std::ios::out);
+                file.write(reinterpret_cast<const char*>(disk.data()),
+                           std::streamsize(disk.size()));
+                file.close();
+                check(bool(file), "Manual staged write");
+            } else {
+                check(location == location.root_path() && location.has_root_name(),
+                      "Native mount did not return a drive root");
+                std::ifstream marker(location / "Replace.txt", std::ios::binary);
+                check(marker.get() == 6 && marker.get() == 7 && marker.peek() == EOF,
+                      "Windows did not mount our synthetic FAT12 volume");
+                marker.close();
+                const auto target = location / "Mount check.py";
+                check(!std::filesystem::exists(target), "Unexpected preexisting host file");
+                std::ofstream file(target, std::ios::binary);
+                file.write("AB", 2);
+                file.close();
+                check(bool(file), "Windows drive write failed");
+            }
+            return apply;
+        });
+        check(called && result.has_value() == apply, "Apply/discard decision");
+        const auto detached = read_msc_mount_image(path, original.size());
+        check(!result || *result == detached, "Exclusive detached disk readback");
+        const auto merged = merge_msc_mount_image(original, detached);
+        check(get(merged, {u"Mount check.py"}) == std::vector<u8>{65, 66} &&
+                  get(merged, {u"@MainMem", u"A.g1m"}) == std::vector<u8>{1, 2, 3},
+              "Mounted file data or protected directory changed");
+    };
+    edit(directory / "commit.vhd", true);
+    edit(directory / "discard.vhd", false);
+}
 } // namespace
-int main() {
+int main(int argc, char** argv) {
     try {
         TempDir temp;
+        if (argc == 2 && std::string_view(argv[1]) == "--windows-vhd") {
+            mount_cycle(temp.path, false);
+            std::cout << "Windows native VHD apply and discard passed\n";
+            return 0;
+        }
+        check(argc == 1, "Unknown MSC test argument");
+        mount_cycle(temp.path, true);
         reconcile(fixture(), temp.path / "staging.vhd");
         std::cout << "MSC mount fixed VHD, file reconciliation and atomic refusal tests passed\n";
         return 0;
