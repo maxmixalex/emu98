@@ -38,6 +38,9 @@ class QWidget;
 
 namespace emu98::desktop {
 class Screen;
+struct SkinDefinition;
+QWidget* preview_lcd(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
+                     const LcdPalette& palette, int contrast, QWidget* parent);
 class StoragePanel;
 class DebugWorkspace;
 const char* dock_description(const QString& name);
@@ -214,6 +217,9 @@ class CalculatorWindow final : public QMainWindow {
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
+    QAction* exit_exam_action_ = nullptr;
+    bool shown_exam_ = false;
+    void exit_examination_mode();
     QAction* import_action_ = nullptr;
     QAction* sd_import_action_ = nullptr;
     QAction* storage_action_ = nullptr;
@@ -310,17 +316,22 @@ class CalculatorWindow final : public QMainWindow {
     u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
     std::size_t play_index_ = 0;
     QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
-    static Macro read_macro(const QString& path);
+    struct MacroRecipe {
+        QString title;
+        Macro events;
+        bool restart = false, factory = false;
+    };
+    MacroRecipe read_macro(const QString& path) const;
+    void start_macro(const QString& path);
+    QString last_macro_;
     void build_keyboard_menu(QMenu* menu);
     void record_key(const std::string& key, bool down);
     void toggle_record_keys();
-    void play_macro(Macro events);
     void play_next();
     void manage_macros(bool play);
-    void key_chord(int mode);
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);
-    void choose_open(bool create_unit = false);
+    void choose_open();
     void load_path(const QString& path, std::unique_ptr<Machine> inspected = {});
     void remember_path(const QString& path);
     void rebuild_recent();

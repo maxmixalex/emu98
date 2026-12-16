@@ -69,6 +69,7 @@ class Session {
     std::vector<u8> save_snapshot() const;
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
+    void exit_examination_mode();
     std::string baseline_digest() const;
     RomIdentity baseline_identity() const;
     // Read the original OS's USB logical disk on a disposable running-state fork.
@@ -119,6 +120,8 @@ class Session {
                          const std::function<bool()>& cancelled = {}) const;
 
   private:
+    // Isolate guest file I/O from an attached host-backed SD image.
+    Session storage_fork() const;
     struct GiiiCopySource {
         std::vector<std::u16string> path;
         u32 size;

@@ -29,7 +29,7 @@ constexpr KeyBinding fd10_bindings[] = {{"F1", fd_matrix(79)},      {"F2", fd_ma
                                         {"SHIFT", fd_matrix(78)},   {"OPTN", fd_matrix(68)},
                                         {"MENU", fd_matrix(58)},    {"AC/ON", 7},
                                         {"ALPHA", fd_matrix(77)},   {"PROG", fd_matrix(67)},
-                                        {"EXIT", fd_matrix(47)},    {"DEL", fd_matrix(57)},
+                                        {"EXIT", fd_matrix(48)},    {"DEL", fd_matrix(57)},
                                         {"UP", fd_matrix(28)},      {"DOWN", fd_matrix(37)},
                                         {"LEFT", fd_matrix(38)},    {"RIGHT", fd_matrix(27)},
                                         {"7", fd_matrix(64)},       {"8", fd_matrix(24)},

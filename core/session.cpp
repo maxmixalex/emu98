@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "native_storage.hpp"
+#include "emu98/serial_pair.hpp"
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
 #include "storage_usage.hpp"
@@ -195,10 +196,15 @@ void Session::load_snapshot(std::span<const u8> bytes) {
 Session Session::fork() const {
     if (machine().sd() && machine().sd()->file_backed())
         throw Fault("Eject the external SD image before creating an independent session fork");
+    return storage_fork();
+}
+Session Session::storage_fork() const {
     auto state = save_snapshot();
     const auto* sd = machine().sd();
     Session branch;
     branch.machine_ = SnapshotCodec::load_with_card(state, baseline_, sd);
+    if (sd && sd->file_backed())
+        branch.machine_->sd_->file_write_blocked_ = true;
     branch.baseline_ = baseline_;
     branch.saved_flash_digest_ = sha256(baseline_);
     return branch;
@@ -215,6 +221,8 @@ RomIdentity Session::baseline_identity() const {
 }
 
 std::unique_ptr<Machine> Session::storage_write_fork(bool main_only) const {
+    if (machine().examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
     require_legacy_storage(machine());
     const auto& source = machine();
     // External links are intentionally not restored by snapshots, so reject
@@ -303,7 +311,7 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
 } // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
                              const std::function<void(std::size_t)>& progress) {
-    if (machine().profile.id != giii_sh4a_research.id)
+    if (!machine().uses_usb_mass_storage())
         detail::validate_storage_import(files, directory, 128 * 1024);
     import_storage_files(files, directory, progress);
 }
@@ -315,15 +323,15 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
-    if (machine().profile.id == giii_sh4a_research.id) {
+    if (machine().uses_usb_mass_storage()) {
         if (files.empty() || files.size() > 16)
-            throw Fault("GIII import requires 1..16 files");
+            throw Fault("USB import requires 1..16 files");
         std::vector<SdEditRequest> requests;
         std::size_t total = 0;
         for (const auto& file : files) {
             auto name = msc_path(file.name);
             if (name.size() != 1 || file.data.size() > export_byte_limit - total)
-                throw Fault("Invalid GIII import filename or aggregate size");
+                throw Fault("Invalid USB import filename or aggregate size");
             total += file.data.size();
             auto path = directory.empty() ? std::vector<std::u16string>{} : msc_path(directory);
             path.push_back(std::move(name.front()));
@@ -375,6 +383,8 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
 namespace {
 detail::NativeStorageTransaction storage_reader(const Machine& source,
                                                 const std::function<bool()>& cancelled = {}) {
+    if (source.examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
     if (source.profile.id != gii_sh4a.id)
         throw Fault("Storage browser requires the supported SH4A machine profile");
     if (const auto nor = source.nor_status(); nor && nor->busy)
@@ -564,7 +574,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
-    if (machine().profile.id == giii_sh4a_research.id) {
+    if (machine().uses_usb_mass_storage()) {
         if (edit == StorageEdit::optimize)
             throw Fault("FAT storage does not require native compaction");
         std::vector<SdEditRequest> requests;
@@ -685,8 +695,125 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     return catalog;
 }
 
+void Session::exit_examination_mode() {
+    const auto& original = machine();
+    if (!original.examination_mode())
+        throw Fault("Examination mode is not active.");
+    if (original.serial_attached() || original.has_debug_stops() || !original.usb() ||
+        original.usb()->attached() || (original.sd() && original.sd()->busy()))
+        throw Fault("Pause at an idle screen and disconnect devices before a native file transfer");
+    const bool giii = original.profile.id == giii_sh4a_research.id;
+    const auto firmware = giii ? giii_firmware_bytes : 0x250000u;
+    const auto snapshot = save_snapshot();
+    const auto stage = [&] {
+        auto staged = SnapshotCodec::load_with_card(snapshot, baseline_, original.sd());
+        if (staged->sd_ && staged->sd_->file_backed())
+            staged->sd_->file_write_blocked_ = true;
+        if (staged->deep_standby()) {
+            staged->key("AC/ON");
+            staged->run(190'000'000);
+        }
+        for (unsigned i = 0; i < 120 && !staged->storage_transfer_idle(); ++i)
+            staged->run(1'000'000);
+        if (!staged->storage_transfer_idle() || !staged->lcd_display_enabled())
+            throw Fault("Return to the main menu and try again.");
+        return staged;
+    };
+    auto next = stage();
+    if (giii) {
+        // MENU toggles back to the last application if the menu is already
+        // open. Probe the native LINK receiver on a disposable copy. If it
+        // does not open, retry from the original state with MENU first.
+        const auto receive = [](Machine& target) {
+            for (const auto* key : {"E", "F4", "F2", "F2"}) {
+                target.key(key);
+                target.run(17'000'000);
+            }
+            target.enable_serial();
+            return target.serial()->external_receiver_available();
+        };
+        if (!receive(*next)) {
+            next = stage();
+            next->key("MENU");
+            next->run(50'000'000);
+            if (!receive(*next))
+                throw Fault("Return to the main menu and try again.");
+        }
+    }
+    auto& guest = *next;
+    if (giii) {
+        // Use the native 3-pin LINK exchange. A USB test file would survive
+        // the reset. The peer boots the same firmware with no user storage.
+        auto peer = Machine::open_giii_research(guest.flash_image().first(giii_firmware_bytes));
+        peer->run(250'000'000);
+        for (const auto* key : {"E", "F4", "F2"}) {
+            peer->key(key);
+            peer->run(17'000'000);
+        }
+        peer->enable_serial();
+        SerialPairClock clock(guest.profile.model_ips, peer->profile.model_ips, guest.cpu.cycles,
+                              peer->cpu.cycles);
+        u64 sent = 0, received = 0;
+        const auto advance = [&](u64 cycles) {
+            const auto counts = run_serial_pair(guest, *peer, cycles, clock);
+            if (counts.left_dropped || counts.right_dropped)
+                throw Fault("Could not exit examination mode.");
+            sent += counts.left_to_right;
+            received += counts.right_to_left;
+        };
+        for (const auto* key : {"F3", "F1", "F1"}) {
+            peer->key(key);
+            advance(17'000'000);
+        }
+        for (int i = 0; i < 7; ++i)
+            advance(40'000'000);
+        guest.serial_disconnect();
+        peer->serial_disconnect();
+        if (!sent || !received)
+            throw Fault("Return to the main menu and try again.");
+    } else {
+        // In exam mode a successful Protocol 7 handshake and disconnect
+        // requests restoration. Asking for a directory here loses the pipe.
+        guest.key("MENU");
+        guest.run(35'000'000);
+        guest.usb_connect(true);
+        guest.run(20'000'000);
+        if (!guest.usb()->ready())
+            guest.key("F1");
+        for (unsigned i = 0; i < 60 && !guest.usb()->ready(); ++i)
+            guest.run(5'000'000);
+        if (!guest.usb()->ready())
+            throw Fault("Return to the main menu and try again.");
+        auto host = guest.usb_host();
+        host.enumerate();
+        host.end();
+        guest.run(120'000'000);
+        guest.usb_connect(false);
+        guest.run(90'000'000);
+    }
+    guest.key("EXIT");
+    guest.run(240'000'000);
+    for (unsigned i = 0; i < 60 && !guest.storage_transfer_idle(); ++i)
+        guest.run(1'000'000);
+    if (guest.examination_mode() || !guest.storage_transfer_idle() ||
+        !guest.lcd_display_enabled() || guest.serial_attached() || guest.usb()->attached() ||
+        guest.cpu.illegal != original.cpu.illegal ||
+        guest.cpu.exceptions != original.cpu.exceptions ||
+        (guest.nor_status() && guest.nor_status()->busy) ||
+        !std::ranges::equal(guest.flash_image().first(firmware),
+                            original.flash_image().first(firmware)) ||
+        (guest.sd() && (guest.sd()->busy() || !original.sd() ||
+                        guest.sd()->media_digest() != original.sd()->media_digest())))
+        throw Fault("Could not exit examination mode.");
+    if (guest.sd_)
+        guest.sd_->file_write_blocked_ = false;
+    adopt_machine(std::move(next));
+}
+
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
-    if (machine().profile.id == giii_sh4a_research.id) {
+    if (machine().examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
+    if (machine().uses_usb_mass_storage()) {
         auto result = detail::msc_storage_catalog(read_giii_usb_volume());
         if (measure_reclaimable)
             result.reclaimable_bytes = 0;
@@ -777,7 +904,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
-    if (machine().profile.id == giii_sh4a_research.id) {
+    if (machine().uses_usb_mass_storage()) {
         const auto disk = read_giii_usb_volume([&](std::size_t, std::size_t) {
             if (cancelled && cancelled())
                 throw Fault("Storage operation cancelled");
@@ -818,7 +945,7 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
                                  const std::function<bool()>& cancelled) {
     if (requests.empty() || requests.size() > export_file_limit)
         throw Fault("Storage copy requires 1..64 files");
-    if (machine().profile.id == giii_sh4a_research.id) {
+    if (machine().uses_usb_mass_storage()) {
         std::vector<GiiiCopySource> sources;
         std::set<std::string> unique_sources;
         std::size_t total = 0;
@@ -831,7 +958,7 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             const auto* destination = std::get_if<std::string>(&request.destination);
             if (!source || !destination || *source == *destination ||
                 !unique_sources.insert(*source).second)
-                throw Fault("GIII copy requires distinct native storage paths");
+                throw Fault("USB copy requires distinct native storage paths");
             auto path = msc_path(*destination);
             const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
             if (directory && *directory != parent)

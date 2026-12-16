@@ -33,6 +33,7 @@ inline constexpr SkinGeneration skin_generations[]{
     SkinGeneration::classic,  SkinGeneration::sh3, SkinGeneration::sh4a,
     SkinGeneration::giii,     SkinGeneration::cg,  SkinGeneration::classpad,
     SkinGeneration::classpad2};
+const char* skin_generation_source(SkinGeneration generation);
 QString skin_generation_label(SkinGeneration generation);
 QString skin_title(const QString& name);
 struct BuiltinSkin {

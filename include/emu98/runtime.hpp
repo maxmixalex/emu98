@@ -28,13 +28,14 @@ struct RuntimeObservation {
     std::optional<BasicCompletion> basic_completion;
     std::optional<BasicLocation> basic_pending_statement;
     bool basic_step_pending = false;
+    bool usb_mass_storage = false;
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;
     bool sd_file_backed = false, lcd_enabled = false, deep_standby = false;
     u64 sd_capacity = 0;
     u64 storage_revision = 0;
-    bool storage_io_idle = false;
+    bool storage_io_idle = false, examination_mode = false;
     u8 exam_led_level = 0;
     bool physical_serial = false, physical_accelerated = false;
     u64 physical_boost_cycles = 0, physical_pending_input = 0;

@@ -325,29 +325,12 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
 
 } // namespace
 
-std::optional<RomSelection> open_rom_file(QWidget* parent, bool create_unit) {
+std::optional<RomSelection> open_rom_file(QWidget* parent) {
     const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), file_dialog_directory(),
                                                    ui("Flash (*.bin *.BIN);;All files (*)"));
     if (path.isEmpty())
         return std::nullopt;
-    if (!create_unit)
-        return open_rom_path(parent, path);
-    try {
-        const auto image = Machine::create_giii_image(load_bytes(path, giii_firmware_bytes, true));
-        auto machine = Machine::open_image(image);
-        const auto output = QFileDialog::getSaveFileName(
-            parent, ui("Create GIII virtual unit…"),
-            QFileInfo(path).absoluteDir().filePath(QFileInfo(path).completeBaseName() +
-                                                   QStringLiteral("-unit.bin")),
-            ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
-        if (output.isEmpty())
-            return std::nullopt;
-        write_new(output, image);
-        return RomSelection{QFileInfo(output).absoluteFilePath(), std::move(machine)};
-    } catch (const std::exception& error) {
-        QMessageBox::warning(parent, ui("Unable to open flash"), QString::fromUtf8(error.what()));
-        return std::nullopt;
-    }
+    return open_rom_path(parent, path);
 }
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
@@ -467,6 +450,9 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
           "rom-processor");
+    field(ui("SD card slot"),
+          identity.sd_known ? (identity.sd_enabled ? ui("Yes") : ui("No")) : ui("Unknown"),
+          "rom-sd-slot");
     if (giii && running_profile)
         field(QStringLiteral("GPIO Q (Q2 Q1 Q0)"),
               QStringLiteral("%1").arg(unsigned(profile.port_q_inputs), 3, 2, QLatin1Char('0')),

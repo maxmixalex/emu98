@@ -66,24 +66,42 @@ watchpoints and complete ISA disassembly remain outstanding. The legacy replay
 protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
 remains local.
 
-## Keyboard and screen recording
+## Tools and keyboard macros
 
-**Screen recording** groups screenshots, clipboard capture and LCD GIFs.
-**Keyboard → Key combinations** sends physical key events. Start from the
-main menu or standby. The examination and RESET ALL sequences stop at
-the guest prompt. OS ERROR cold-restarts the guest and uses the boot GPIO
-scanner. Diagnostic mode stops at the native confirmation. GIII self-test
-requires the destructive factory sequence and asks for confirmation first.
-On GII 2.09 and GIII 3.71, **Clear user name** enters SYSTEM → Version →
-User Name and clears the edit buffer. Press EXE to save or EXIT to cancel.
+**Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
+The macro submenu lists the last five macros played. Open **Manage keyboard macros**
+to browse the built-in and user libraries on the left. Select an entry to see
+its key presses, waits and releases for the current calculator on the right.
+Built-in entries are read-only. Play is disabled when the calculator lacks a
+required key.
 
-Choose **Record keyboard macro**, use the calculator, then **Stop and save
-macro**. **Play keyboard macro** opens a picker. Use **Stop playback** or
-pause the guest to release held keys. **Manage keyboard macros** opens the
-library under `data/macro`. Each `.e98macro` stores a versioned JSON event
-list with key names, down/up states and relative delays in guest milliseconds.
-The reader checks key names, paired key transitions, file size and event
-count before sending input. Only play macros you trust.
+The five supplied macros send physical events. Start from the main menu or
+standby. Examination mode and RESET ALL stop at the guest prompt. OS ERROR
+cold-restarts the guest and uses the boot GPIO scanner. Diagnostic mode stops
+at the native confirmation. GIII self-test requires the destructive factory
+sequence and asks for confirmation first.
+
+Choose **Record keyboard macro**, use the calculator, then **Stop and save macro**.
+**Play keyboard macro** opens a picker. Stop playback or pause the guest to
+release held keys. Import, rename and delete user macros in the manager. The
+built-in and personal libraries each have a `macro` directory. An `.e98macro`
+is JSON with format `e98macro`, a version and an ordered `events` array.
+Version 1 recordings store `key`, `down` and relative `delay_ms` in guest
+milliseconds. Version 2 can use `tap: true` instead of a down/up pair, omit
+wake-dependent taps in standby with `if_awake`, and set `awake_delay_ms` for
+the first press after power-off. Optional `sh3` and `giii` arrays replace
+the default events on those machines. The `restart` and `factory_giii`
+flags request confirmation before a cold restart or GIII factory test.
+Only play macros you trust.
+
+## Leaving examination mode
+
+On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
+examination mode**. The calculator restores pre-exam memory and discards
+changes made during the exam. Disconnect any active serial session first.
+The storage manager suspends catalog reads while the exam is active. The
+CLI replay command is `exit-exam`. The `status` field `examination_mode`
+is independent of the French exam LED.
 
 ## GII main memory
 
@@ -107,6 +125,22 @@ Both compatibility NOR and idle timed NOR are supported. Flash and
 attached SD contents must remain unchanged.
 
 ## FD10 Pro controls
+
+Open a full 4 MiB dump or the 1.00 boot and OS archive (2,490,368 bytes).
+A fresh archive opens at Power Properties. Press **F6**, choose the battery
+type (**F1** for alkaline), confirm with **F1**, then press **F6**.
+The archive omits personal storage. To restore the surveying programs:
+
+1. Extract `PREINST.g1m` from [CASIO's basic programs](https://support.casio.jp/download.php?cid=004&model=fx-FD10+Pro&pid=1067).
+2. Drop the file on the calculator and import it to the storage root. Wait
+   for **Complete!** and press **EXIT**. Leave USB Flash mode before copying.
+3. From the main menu choose **5** (MEMORY), **F2** (storage), highlight
+   `PREINST.g1m`, then **F1** (select), **F2** (copy), **1** (main memory).
+4. Press **EXIT**, **MENU**, **2** and run **ANGLE**. Enter 0, 0, 0, 1,
+   pressing **EXE** after each number. The distance is 1. Press **EXE**
+   again to see the bearing of 90 degrees.
+
+Save a state or save the full flash to keep the installed programs.
 
 The [CASIO user guide](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-ja/f/fx-FD10_Pro_JA.pdf)
 shows the front and side layouts on pages 2-1 and 2-2 and the Getkey
@@ -161,6 +195,13 @@ may still wait for the current execution slice. Large snapshot serialization,
 ROM opening and host file I/O are not yet fully asynchronous.
 
 ## Skins
+
+The desktop starts with the developer workbench until you save a different
+layout. Skin previews use the same glass margins and active LCD area as the
+live faceplate. ROM information reports the SD slot capability from the OS
+descriptor, falling back to the boot descriptor when necessary. A missing
+descriptor is shown as unknown. The filename can then suggest an SD skin
+for firmware shared by two models. A card need not be inserted.
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
 or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skins/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
@@ -355,13 +396,13 @@ Settings > Status bar selects processor, profile, ROM filename, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-Screen recording → Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
+Tools → Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
 using the currently selected foreground and background colors per frame. Stop
 recording from the same action; recordings automatically stop at five minutes
 or on closing/changing the ROM. Existing files are never overwritten. Repeated
 frames are merged. GIF output is intentionally a clean LCD capture, not a video
 of the calculator housing or simulated optical illumination. The native PNG
-screenshot and clipboard remain available in Screen recording.
+screenshot and clipboard remain available in Tools.
 
 Bundled skins use [skin packages](skins.md). The GIII
 [system mount](giii-development.md) uses a temporary fixed VHD.

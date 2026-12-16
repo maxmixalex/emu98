@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 #include <span>
 #include <string>
 #include <string_view>
@@ -94,8 +95,16 @@ enum class RomRegion : std::uint8_t { unknown, international, france, australia,
 enum class BoardVariant : std::uint8_t { generic_gii, graph35e, graph75e, graph35e2, fd10_pro };
 BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 enum class RomChecksumStatus : std::uint8_t { unknown, valid, mismatch };
+inline constexpr std::size_t fd10_firmware_bytes = 0x260000;
+constexpr bool legacy_prefix_size(std::size_t size) {
+    return size == 0x250000 || size == fd10_firmware_bytes || size == 0x270000;
+}
+// Recover only the absent erased tail of a boot + checksum-valid OS archive.
+std::vector<std::uint8_t> expand_legacy_prefix(std::span<const std::uint8_t> image);
+
 struct RomIdentity {
     bool sd_enabled = false;
+    bool sd_known = false;
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id;
     std::string os_version;

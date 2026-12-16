@@ -81,6 +81,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
 std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
+    if (legacy_prefix_size(image.size()))
+        return open_image(expand_legacy_prefix(image), strict, std::move(nor), profile_id);
     if (matches_profile(image, giii_sh4a_research)) {
         if (!profile_id.empty() && profile_id != giii_sh4a_research.id)
             throw Fault("GIII image does not match the selected profile");
@@ -93,7 +95,9 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
     if (profile_id.empty())
         profile_id = identity.profile_id;
     const auto& selected = find_profile(profile_id);
-    if (selected.architecture == CpuArchitecture::sh3 && !nor)
+    if ((selected.architecture == CpuArchitecture::sh3 ||
+         identity.board == BoardVariant::fd10_pro) &&
+        !nor)
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
 }
@@ -791,6 +795,24 @@ const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
     static constexpr std::array<u8, 1024> blank{};
     return lcd_display_enabled() ? lcd : blank;
 }
+bool Machine::examination_mode() const noexcept {
+    // The stock OS marks the preserved CASIOMEM backup during an exam.
+    // The two sectors alternate. Ignore stale records, erased sectors and
+    // incomplete headers. No dependence on the optional French indicator.
+    const bool giii = profile.id == giii_sh4a_research.id;
+    if (!giii && (profile.id != gii_sh4a.id || board == BoardVariant::fd10_pro))
+        return false;
+    const auto flash = flash_image();
+    constexpr std::string_view magic = "CASIOMEMDATA***";
+    const auto first = giii ? 0x3c0000u : 0x250000u;
+    for (const auto base : {first, first + 0x10000u}) {
+        if (flash.size() >= base + 24 && flash[base + 0x16] == 0x95 && flash[base + 15] == 0 &&
+            std::ranges::equal(flash.subspan(base, magic.size()), magic))
+            return true;
+    }
+    return false;
+}
+
 u8 Machine::exam_led_level() const noexcept {
     // 835A explicitly gates each pulse off (Cmod 5 -> 4). Respect the
     // full native interval instead of the older boards' 100 ms envelope.
@@ -1460,6 +1482,7 @@ std::string Machine::status_json() const {
       << ",\"lcd_contrast_offset\":" << lcd_contrast_offset()
       << ",\"lcd_generation\":" << lcd_generation
       << ",\"lcd_display_enabled\":" << (lcd_display_enabled() ? "true" : "false")
+      << ",\"examination_mode\":" << (examination_mode() ? "true" : "false")
       << ",\"exam_led_level\":" << unsigned(exam_led_level())
       << ",\"sleeping\":" << (cpu.sleeping ? "true" : "false")
       << ",\"deep_standby\":" << (deep_standby() ? "true" : "false")

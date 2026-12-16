@@ -2,11 +2,11 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2.1 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current release scope: SH3 and SH4A machines running supported CASIOWIN 02.xx firmware, with qualification limited to the tested boot/OS and hardware combinations. No firmware or proprietary ROM assets are included. Physical communication remains experimental; no firmware flashing is performed.
+**Status: 0.3.0 development build.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current release scope: SH3 and SH4A machines running supported CASIOWIN 01.00, 02.xx and 03.xx firmware, with qualification limited to the tested boot/OS and hardware combinations. No firmware or proprietary ROM assets are included. Physical communication remains experimental; no firmware flashing is performed.
 
 ## Downloads
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.1-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own compatible 4 MiB flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase and QtSvg sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.3.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your compatible flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase and QtSvg sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
 See [0.2.1 acceptance checklist](acceptance-0.2.1.md) before testing another ROM or exchanging data.
 
@@ -52,9 +52,24 @@ and independent readback. Native virtual USB round trips are verified on eight
 SH3 boot/OS pairs using the SH7337 and SH7355 controllers. BASIC source-level
 debugging is verified on SH3 2.00/2.04 and SH4A 2.02/2.05. This is not a
 claim of complete SH3 feature parity. Physical communication and additional
-board/OS combinations remain unqualified. The [GIII branch](giii-development.md) adds OS 03.xx separately from 0.2.1.
+board/OS combinations remain unqualified. [GIII setup](giii-development.md) covers OS 03.xx.
 
-### GIII branch
+### FD10 Pro and legacy firmware archives
+
+Use `emu98-cli --identify ROM` to read the original file digest, checksums,
+`sd_known` and `sd_enabled`. A recognized GII archive must have a boot
+descriptor and valid OS checksum. Check the boot checksum separately
+when using a modified image. FD10 Pro 1.00 requires valid boot, OS and
+auxiliary checksums. Emu98 fills omitted flash with erased bytes in
+memory and leaves the input unchanged.
+
+The FD10 Pro uses the replay commands `storage-list`, `storage-import`
+and `storage-export` over USB Flash. The local acceptance test accepts
+a clean archive and the optional [surveying package](desktop-workbench.md#fd10-pro-controls).
+
+    python tests/native_fd10.py build/emu98-cli ROM PREINST.g1m
+
+### GIII
 
 Open a verified prefix directly with `emu98-cli ROM`. Add `--virtual-unit`
 immediately after a fresh 3.50 prefix to boot with an in-memory unit

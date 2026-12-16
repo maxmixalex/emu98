@@ -10,6 +10,6 @@ struct RomCapture {
     std::vector<u8> image;
     bool checksummed;
 };
-// No guessing, padding, byte swapping or modification of the source dump.
+// Validated boot + OS archives have their missing tail filled in memory only.
 RomCapture decode_rom_capture(std::span<const u8> data);
 } // namespace emu98

@@ -110,6 +110,9 @@ class Machine final {
     }
     void usb_connect(bool on);
     UsbHost usb_host();
+    bool uses_usb_mass_storage() const noexcept {
+        return profile.id == giii_sh4a_research.id || board == BoardVariant::fd10_pro;
+    }
     UsbMassStorageHost usb_mass_storage_host();
     const UsbController* usb() const {
         return usb_.get();
@@ -128,6 +131,7 @@ class Machine final {
     const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
+    bool examination_mode() const noexcept;
     u8 exam_led_level() const noexcept;
     // All state is per-instance; callers serialize access on a single machine.
     void run(u64 cycles);

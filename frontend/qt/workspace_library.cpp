@@ -162,7 +162,8 @@ QString action_label(QString value) {
 // Render the same housing and keys that the desktop uses, without a live
 // Machine, timers or input bindings. The source bitmap is the current LCD.
 QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
-                     LcdPalette colors, bool keypad_only = false, QSize maximum = QSize(320, 490)) {
+                     LcdPalette colors, bool keypad_only = false, QSize maximum = QSize(320, 490),
+                     int contrast = 0) {
     if (colors.id == QStringLiteral("skin")) {
         colors.foreground = QColor(skin.lcd_on);
         colors.background = QColor(skin.lcd_off);
@@ -176,9 +177,7 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
                              : (colors.backlit ? colors.backlight : colors.background).rgb());
     if (skin.physical) {
         Faceplate face(skin);
-        auto* display = new QLabel(&face);
-        display->setPixmap(QPixmap::fromImage(lcd));
-        display->setScaledContents(true);
+        auto* display = preview_lcd(skin, frame, colors, contrast, &face);
         face.attach_lcd(display);
         face.set_keypad_only(keypad_only);
         display->setVisible(!keypad_only);
@@ -907,7 +906,9 @@ void CalculatorWindow::manage_skins() {
             }
             const auto skin = load_skin(path);
             title->setText(skin_title(skin.name));
-            preview->setPixmap(skin_preview(skin, observation().lcd, display_.current()));
+            const auto state = observation();
+            preview->setPixmap(skin_preview(skin, state.lcd, display_.current(), false,
+                                            QSize(320, 490), state.lcd_contrast_offset));
             const auto profile = observation().profile.id;
             const bool compatible =
                 skin.shared_keymap ||
@@ -1273,8 +1274,8 @@ void CalculatorWindow::manage_layouts() {
                         {}};
     const auto skin = load_skin(skin_path_);
     const auto lcd = observation().lcd;
-    const auto calculator_preview =
-        skin_preview(skin, lcd, display_.current(), false, QSize(640, 1000));
+    const auto calculator_preview = skin_preview(
+        skin, lcd, display_.current(), false, QSize(640, 1000), observation().lcd_contrast_offset);
     const auto keypad_preview = skin_preview(skin, lcd, display_.current(), true, QSize(640, 1000));
     update_registers();
     QDialog dialog(this);

@@ -1,5 +1,4 @@
 #include "workbench.hpp"
-#include <QTreeWidget>
 #include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
@@ -342,8 +341,13 @@ void skin_test(CalculatorWindow& window) {
         if (skin.profile == QStringLiteral("fx-fd10-pro")) {
             require(!face.childAt(center + QPoint(half * 2 / 5, half / 4)),
                     "FD10 fixed corner is inert");
-            require(face.childAt(center + QPoint(half * 4 / 5, -half * 3 / 5)) == right,
-                    "FD10 rounded rim reaches the side");
+            require(!face.childAt(center + QPoint(half * 4 / 5, -half * 3 / 5)),
+                    "FD10 clipped corners are outside the hexagon");
+            require(face.childAt(center + QPoint(half * 9 / 10, 0)) == right &&
+                        face.childAt(center + QPoint(0, -half * 3 / 4)) == up &&
+                        face.childAt(center + QPoint(-half * 9 / 10, 0)) == left &&
+                        face.childAt(center + QPoint(0, half * 3 / 4)) == down,
+                    "Four FD10 orange inserts activate their own directions");
         } else if (skin.generation != SkinGeneration::giii) {
             require(!face.childAt(center + QPoint(half * 4 / 5, -half * 4 / 5)),
                     "Outside circular REPLAY rim is inert");
@@ -472,8 +476,8 @@ void skin_test(CalculatorWindow& window) {
     auto* skin_menu = window.findChild<QMenu*>(QStringLiteral("skin-menu"));
     require(skin_menu, "Skin menu");
     for (const auto generation : skin_generations) {
-        auto* generation_menu = skin_menu->findChild<QMenu*>(
-            QStringLiteral("skin-generation-") + skin_generation_label(generation).toLower());
+        auto* generation_menu = skin_menu->findChild<QMenu*>(QStringLiteral("skin-generation-") +
+                                                             QString::number(int(generation)));
         require(generation_menu, "Generation submenu");
         if (generation == SkinGeneration::classic) {
             require(!generation_menu->isEmpty(), "Classic models");
@@ -741,6 +745,13 @@ void auto_skin_test() {
     identity.profile_id = gii_sh4a.id;
     require(match(QStringLiteral("fx-9750GIII.bin")).evidence != SkinMatchEvidence::filename,
             "A filename cannot change the legacy machine generation");
+    identity.os_hardware_id = "Gy363007";
+    require(match(QStringLiteral("fx-9860GII SD.bin")).path == QString::fromLatin1(sd_skin_path),
+            "Shared ID permits explicit SD hint");
+    identity.sd_known = true;
+    require(match(QStringLiteral("fx-9860GII SD.bin")).path ==
+                QString::fromLatin1(default_skin_path),
+            "Disabled OS flag overrides SD hint");
     identity.sd_enabled = true;
     require(match(QStringLiteral("fx9750gii.bin")).path == QString::fromLatin1(sd_skin_path),
             "OS SD capability precedes filename");
@@ -786,8 +797,8 @@ void auto_skin_test() {
         auto* record = keys.findChild<QAction*>(QStringLiteral("record-macro"));
         auto* replay = keys.findChild<QAction*>(QStringLiteral("play-macro"));
         auto* button = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
-        require(menu && record && replay && button &&
-                    menu->actions().front()->menu()->actions().size() >= 6,
+        require(menu && record && replay && button && !menu->icon().isNull() &&
+                    resource_files(QStringLiteral("macro"), true).size() == 5,
                 "Keyboard menu commands");
         record->trigger();
         button->click();
@@ -824,8 +835,43 @@ void auto_skin_test() {
             }
         });
         replay->trigger();
+        menu->aboutToShow();
+        require(menu->actions().front()->text() == QStringLiteral("seven") &&
+                    !menu->actions().front()->icon().isNull(),
+                "Recent keyboard macro");
         require(keys.observation().running, "Macro playback resumes paused guest");
         keys.set_running(false);
+        bool inspected = false;
+        QTimer::singleShot(0, &keys, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("macro-list"));
+            auto* preview = dialog->findChild<QPlainTextEdit*>(QStringLiteral("macro-preview"));
+            if (tree && preview && tree->topLevelItemCount() == 2 &&
+                tree->topLevelItem(0)->childCount() == 5 &&
+                tree->topLevelItem(1)->childCount() == 1) {
+                const auto removable = [&] {
+                    for (auto* item : dialog->findChildren<QPushButton*>())
+                        if (item->text() == ui("Delete"))
+                            return item->isEnabled();
+                    return false;
+                };
+                inspected = removable() && preview->toPlainText().contains(
+                                               ui("Release %1").arg(QStringLiteral("7")));
+                for (int i = 0; i < 5; ++i) {
+                    tree->setCurrentItem(tree->topLevelItem(0)->child(i));
+                    inspected = inspected && !removable() &&
+                                preview->toPlainText().contains(QStringLiteral("AC/ON"));
+                    if (!i)
+                        inspected = inspected &&
+                                    preview->toPlainText().contains(ui("Wait %1 ms").arg(1300));
+                }
+            }
+            dialog->reject();
+        });
+        keys.findChild<QAction*>(QStringLiteral("manage-macros"))->trigger();
+        require(inspected, "Macro preview and read-only built-in library");
         keys.close();
     }
     const auto digest = sha256(rom);
@@ -2403,8 +2449,8 @@ void giii_desktop_test(QApplication& app) {
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
     window.show();
     app.processEvents();
-    require(window.findChild<QAction*>(QStringLiteral("create-giii-unit")) != nullptr,
-            "GIII virtual unit creation is accessible");
+    require(window.findChild<QAction*>(QStringLiteral("create-giii-unit")) == nullptr,
+            "Opening firmware uses the standard ROM picker");
     require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-giii"),
             "GIII skin selected by board, not filename");
     auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));
@@ -3434,6 +3480,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             app.processEvents();
             const auto* menu = window.findChild<QMenu*>(QStringLiteral("view-menu"));
             require(menu && menu->title() == ui("&View"), "Live menu translation");
+            for (const auto generation : skin_generations) {
+                auto* group = window.findChild<QMenu*>(QStringLiteral("skin-generation-") +
+                                                       QString::number(int(generation)));
+                require(group && group->title() == skin_generation_label(generation),
+                        "Live skin series translation");
+            }
             const auto* memory_button =
                 window.findChild<QPushButton*>(QStringLiteral("memory-read"));
             require(memory_button && memory_button->text() == ui("Read"), "Live dock translation");

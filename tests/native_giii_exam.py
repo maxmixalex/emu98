@@ -44,6 +44,10 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
         replay.append("left status")
     keys("1", "4", "2", "STORE", "A", "EXE", "MENU")
     replay.append("left basic-scalars")
+    exit_replay = [
+        line.removeprefix("left ") for line in replay[1:] if not line.startswith("left frame ")
+    ]
+    exit_replay.extend(("exit-exam", "status", "frame automatic", "basic-scalars"))
     for key in ("E", "F4", "F2"):
         replay.append(f"right tap {key}")
         keys(key)
@@ -67,6 +71,7 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
     rows = [json.loads(line) for line in result.stdout.splitlines()]
     off, *samples = [row for row in rows if "deep_standby" in row]
     assert off["deep_standby"] and not off["lcd_display_enabled"], off["pc"]
+    assert not off["examination_mode"] and all(row["examination_mode"] for row in samples)
     levels = [row["exam_led_level"] for row in samples]
     if image[0x300:0x304] == b"835A":
         assert levels.count(1) > 1 and levels.count(0) > 1, levels
@@ -83,6 +88,19 @@ def run(cli: Path, rom: Path, directory: Path) -> None:
         assert not any(row.get(side + "_dropped") for row in rows)
     counts = [sum(row.get(key, 0) for row in rows) for key in ("left_to_right", "right_to_left")]
     assert min(counts) > 0 and rom.read_bytes() == image
+    auto = subprocess.run(
+        [cli, unit, "--replay", "-"],
+        input="\n".join(exit_replay) + "\n",
+        cwd=directory,
+        text=True,
+        capture_output=True,
+        timeout=350,
+    )
+    assert auto.returncode == 0, auto.stderr
+    automatic = [json.loads(line) for line in auto.stdout.splitlines()]
+    assert not [row for row in automatic if "examination_mode" in row][-1]["examination_mode"]
+    assert [row["variables"][0]["value"] for row in automatic if "variables" in row] == values
+    assert normal == (directory / "automatic").read_bytes()
     print(f"PASS native standby, exam, lamp, LINK exit {counts}, zero drops and A {values}")
 
 

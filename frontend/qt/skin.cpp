@@ -259,24 +259,27 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     return parse_skin_json(bytes);
 }
 
-QString skin_generation_label(SkinGeneration generation) {
+const char* skin_generation_source(SkinGeneration generation) {
     switch (generation) {
     case SkinGeneration::classic:
-        return ui("fx-9860G Series");
+        return "fx-9860G Series";
     case SkinGeneration::sh3:
-        return ui("fx-9860GII Series (SH3)");
+        return "fx-9860GII Series (SH3)";
     case SkinGeneration::sh4a:
-        return ui("fx-9860GII Series (SH4)");
+        return "fx-9860GII Series (SH4)";
     case SkinGeneration::giii:
-        return ui("fx-9860GIII Series");
+        return "fx-9860GIII Series";
     case SkinGeneration::cg:
-        return ui("fx-CG Series");
+        return "fx-CG Series";
     case SkinGeneration::classpad:
-        return ui("ClassPad Series");
+        return "ClassPad Series";
     case SkinGeneration::classpad2:
-        return ui("ClassPad II Series");
+        return "ClassPad II Series";
     }
-    return {};
+    return "";
+}
+QString skin_generation_label(SkinGeneration generation) {
+    return ui(skin_generation_source(generation));
 }
 QString skin_title(const QString& name) {
     auto title = name;
@@ -479,8 +482,24 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
     };
     if (identity.board == BoardVariant::fd10_pro)
         return {variant_path("fd10-pro"), SkinMatchEvidence::firmware_family};
+    const auto named = filename_skin(source);
+    const bool names_sd =
+        named == QString::fromLatin1(sd_skin_path) || named == variant_path("gii-sd-sh3") ||
+        named == variant_path("9860-sd") || named == variant_path("graph85sd") ||
+        named == variant_path("graph95-sh3") || named == variant_path("graph95-sh4");
+    if (!identity.sd_known && !identity.sd_enabled && names_sd &&
+        identity.profile_id != fx_sh3_slim_boot.id && (os.empty() || os.starts_with("Gy36300")) &&
+        !os.ends_with("00F")) {
+        if (identity.profile_id == fx_sh3_gii_boot.id)
+            return {variant_path(french || named.contains(QStringLiteral("graph95"))
+                                     ? "graph95-sh3"
+                                     : "gii-sd-sh3"),
+                    SkinMatchEvidence::filename};
+        return {named, SkinMatchEvidence::filename};
+    }
     if (identity.sd_enabled && identity.profile_id != fx_sh3_slim_boot.id) {
-        if (identity.profile_id == fx_sh3_gii_boot.id || os == "Gy363006")
+        if (identity.profile_id == fx_sh3_gii_boot.id ||
+            (identity.profile_id.empty() && os == "Gy363006"))
             return {variant_path(french ? "graph95-sh3" : "gii-sd-sh3"), evidence};
         if (identity.profile_id != gii_sh4a.id)
             return {variant_path(french ? "graph85sd" : "9860-sd"), evidence};
@@ -528,7 +547,7 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
         return {variant_path("graph75pluse"), SkinMatchEvidence::firmware_family};
     // Shared bootcodes and cross-flashed ROMs are ambiguous. An explicit
     // retail model in the filename is a hint, not a device assertion.
-    if (const auto named = filename_skin(source); !named.isEmpty())
+    if (!named.isEmpty() && !names_sd)
         return {named, SkinMatchEvidence::filename};
     const std::string_view family = os.empty() ? std::string_view(identity.boot_hardware_id) : os;
     if (family.starts_with("Gy490"))

@@ -3,7 +3,7 @@
 This version brings the GIII workbench to main. The fx-9750GIII (default,
 Sakura Pink and white), fx-9860GIII and Graph 35+E II use their native board
 descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
-3.71 images, virtual unit creation, USB storage and exam-mode controls.
+3.71 images, CLI image preparation, USB storage and exam-mode controls.
 
 ## Desktop
 
@@ -12,8 +12,9 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
   geometry for pointer input and highlighting.
 - The screen follows the native contrast control. Palette blending approximates
   the LCD response. Raw VRAM, frame hashes and monochrome dumps stay unchanged.
-- Use **Keyboard** to send a startup chord or record, replay, import, rename
-  and remove keyboard macros. See [the workbench guide](desktop-workbench.md).
+- Use **Tools → Keyboard macros** to preview the five built-in macros,
+  record a new one or replay a recent entry. **Emulation → Exit examination
+  mode** restores pre-exam data on SH4A GII and GIII. See [the workbench guide](desktop-workbench.md).
 - Drop native files including G1M onto a running calculator to open the
   import preview. GII storage management can also export live main-memory
   programs and alpha memory. On GII SH4A, drop a G1M onto Main memory to
@@ -26,11 +27,10 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
 
 ## fx-FD10 Pro
 
-The experimental SH4A path accepts a full 4 MiB image with a CASIOWIN 01.00
-header, the FD10 OS descriptor and the documented checksum through 0x22fff7.
-The 38 front keys and 3 right-side keys follow the published Getkey chart.
-Synthetic tests check all six KEYSC words per key. Native boot and surveying
-applications still require a matching retail dump. Do not use
-a renamed GII image to test this board.
+Open an FD10 Pro 1.00 dump or the 0x260000-byte boot and OS archive
+directly. Emu98 verifies all three archive sections and supplies the erased
+flash tail in memory. The 38 front keys and 3 side keys have separate KEYSC
+contacts. The new [FD10 workflow](desktop-workbench.md#fd10-pro-controls)
+covers native startup, USB Flash, SD and CASIO's ANGLE program.
 
 Firmware is not included. No release tag is required for testing a CI build.

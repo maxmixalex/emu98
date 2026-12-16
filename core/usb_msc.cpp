@@ -78,8 +78,8 @@ void validate_msc_csw(std::span<const u8> csw, u32 tag, u32 requested, u32 recei
 UsbMassStorageHost::UsbMassStorageHost(Machine& machine, UsbController& controller)
     : m_(machine), u_(controller), exception_baseline_(machine.cpu.exceptions) {}
 UsbMassStorageHost Machine::usb_mass_storage_host() {
-    if (profile.id != giii_sh4a_research.id || !usb_ || has_debug_stops())
-        throw Fault("Mass-storage host requires an enabled GIII controller and debugger off");
+    if (!uses_usb_mass_storage() || !usb_ || has_debug_stops())
+        throw Fault("Mass-storage host requires an enabled USB controller and debugger off");
     return UsbMassStorageHost(*this, *usb_);
 }
 void UsbMassStorageHost::run(u64 cycles) {
@@ -240,27 +240,33 @@ void UsbMassStorageHost::write_block(u32 lba, std::span<const u8> bytes) {
 void UsbMassStorageHost::eject() {
     if (!blocks_ || !u_.ready())
         throw Fault("USB mass-storage disk is not mounted");
-    constexpr std::array<u8, 6> stop{0x1b, 0, 0, 0, 2, 0};
-    const auto tag = ++tag_;
-    send(detail::make_msc_cbw(tag, 0, stop));
-    bool acknowledged = false;
-    for (unsigned i = 0; i < 5000 && u_.ready(); ++i) {
-        try {
-            detail::validate_msc_csw(u_.take_in(in_pipe_), tag, 0, 0);
-            acknowledged = true;
-            break;
-        } catch (const UsbNak&) {
-            run(20'000);
+    // FD10 1.00 rejects START STOP UNIT. With the volume read back
+    // and the bulk endpoints idle, cable removal triggers its native
+    // Update Main Memory / Complete sequence.
+    const bool fd = m_.board == BoardVariant::fd10_pro;
+    if (!fd) {
+        constexpr std::array<u8, 6> stop{0x1b, 0, 0, 0, 2, 0};
+        const auto tag = ++tag_;
+        send(detail::make_msc_cbw(tag, 0, stop));
+        bool acknowledged = false;
+        for (unsigned i = 0; i < 5000 && u_.ready(); ++i) {
+            try {
+                detail::validate_msc_csw(u_.take_in(in_pipe_), tag, 0, 0);
+                acknowledged = true;
+                break;
+            } catch (const UsbNak&) {
+                run(20'000);
+            }
         }
+        // A device-initiated disconnect specifically during eject is not treated
+        // as a successful CSW. The enclosing transaction must still read back
+        // the committed files after a cold restart.
+        if (!acknowledged && u_.ready())
+            throw Fault("USB mass-storage eject timeout");
     }
-    // A device-initiated disconnect specifically during eject is not treated
-    // as a successful CSW. The enclosing transaction must still read back
-    // the committed files after a cold restart.
-    if (!acknowledged && u_.ready())
-        throw Fault("USB mass-storage eject timeout");
     run(100'000'000);
     m_.usb_connect(false);
-    run(60'000'000);
+    run(fd ? 120'000'000 : 60'000'000);
     if (u_.attached() || (m_.nor_status() && m_.nor_status()->busy))
         throw Fault("USB mass-storage eject did not settle");
     blocks_ = 0;
@@ -285,8 +291,10 @@ UsbMassStorageHost::read_volume(const std::function<void(std::size_t, std::size_
 }
 namespace {
 void check_msc_source(const Machine& original) {
-    if (original.profile.id != giii_sh4a_research.id || !original.usb() ||
-        original.usb()->attached() || original.serial_attached() ||
+    if (original.examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
+    if (!original.uses_usb_mass_storage() || !original.usb() || original.usb()->attached() ||
+        original.serial_attached() ||
         // A completed demand-TLB refill in an Add-in is not an active fault.
         // Require a privileged idle context and a recoverable last MMU event.
         // The transport itself permits no new exception.
@@ -295,9 +303,9 @@ void check_msc_source(const Machine& original) {
           (original.cpu.last_exception != 0x40u && original.cpu.last_exception != 0x60u &&
            original.cpu.last_exception != 0x80u))) ||
         original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
-        !original.storage_transfer_idle() || !original.lcd_display_enabled() ||
-        (original.nor_status() && original.nor_status()->busy))
-        throw Fault("GIII USB capture requires a booted, detached, fault-free calculator");
+        (original.sd() && original.sd()->busy()) || !original.storage_transfer_idle() ||
+        !original.lcd_display_enabled() || (original.nor_status() && original.nor_status()->busy))
+        throw Fault("USB capture requires a booted, detached, fault-free calculator");
 }
 std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
     const auto exceptions = guest.cpu.exceptions;
@@ -415,7 +423,7 @@ void verify_guest(const Machine& guest, std::span<const u8> firmware, u64 except
     const auto nor = guest.nor_status();
     if (guest.cpu.exceptions != exception_baseline || guest.cpu.illegal || !nor || nor->busy ||
         nor->rejected || !std::ranges::equal(guest.flash_image().first(firmware.size()), firmware))
-        throw Fault("GIII native USB transaction changed firmware or encountered a guest fault");
+        throw Fault("native USB transaction changed firmware or encountered a guest fault");
 }
 } // namespace
 std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<const u8> edited,
@@ -503,7 +511,7 @@ std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<co
 std::vector<u8>
 Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
     check_msc_source(machine());
-    auto copy = fork();
+    auto copy = storage_fork();
     // Native Main Memory export changes remain on the disposable fork.
     return open_msc(copy.machine()).read_volume(progress);
 }
@@ -526,7 +534,7 @@ StorageCatalog Session::transact_giii_usb_storage(
     const std::function<std::vector<u8>(std::span<const u8>)>& editor) {
     if ((requests.empty() && !editor) || requests.size() > 64 || (editor && !requests.empty()) ||
         (!sources.empty() && sources.size() != requests.size()))
-        throw Fault("GIII storage transaction requires 1..64 edits");
+        throw Fault("Storage transaction requires 1..64 edits");
     check_msc_source(machine());
     for (const auto& request : requests)
         if (request.path.empty() || mainmem_name(request.path.front()) ||
@@ -534,13 +542,14 @@ StorageCatalog Session::transact_giii_usb_storage(
             throw Fault("Main Memory USB projection is reserved for the native OS");
     const auto check_cancelled = [&] {
         if (cancelled && cancelled())
-            throw Fault("GIII storage operation cancelled");
+            throw Fault("Storage operation cancelled");
     };
     const auto progress = [&](std::size_t, std::size_t) { check_cancelled(); };
     check_cancelled();
-    auto copy = fork();
+    auto copy = storage_fork();
     auto& guest = copy.machine();
-    const auto firmware = machine().flash_image().first(giii_firmware_bytes);
+    const auto firmware = machine().flash_image().first(
+        machine().board == BoardVariant::fd10_pro ? fd10_firmware_bytes : giii_firmware_bytes);
     auto host = open_msc(guest);
     const auto before = host.read_volume(progress);
     if (observe)
@@ -590,19 +599,30 @@ StorageCatalog Session::transact_giii_usb_storage(
     check_cancelled();
     // Cold validation is isolated. The live fork retains its original OS
     // execution context, after the original firmware handled safe removal.
-    auto boot = copy.fork();
+    auto boot = copy.storage_fork();
     boot.restart();
     boot.run(200'000'000);
+    if (guest.board == BoardVariant::fd10_pro) {
+        // A hardware reset starts FD10 at Power Properties. Accept
+        // defaults only on the isolated verification machine.
+        for (const auto* key : {"F6", "F1", "F1", "F6"}) {
+            boot.machine().key(key);
+            boot.run(65'000'000);
+            check_cancelled();
+        }
+    }
     // The native factory menu can be preceded and followed by Add-in
     // registration notices. Retry only when the device never becomes ready,
     // always from the same clean cold boot; no guest PC or OS-version tests.
     // Never retry past an invalid descriptor, transport failure, or mismatch.
     // The original live eject/registration notice is left for the user.
     constexpr std::array<std::string_view, 3> addin_ack{"EXE", "EXIT", "EXE"};
-    for (const auto keys : {std::span(addin_ack).subspan(1, 1), std::span(addin_ack).first(2),
-                            std::span<const std::string_view>(addin_ack)}) {
+    const std::array attempts{std::span(addin_ack).subspan(1, 1), std::span(addin_ack).first(2),
+                              std::span<const std::string_view>(addin_ack)};
+    for (const auto keys :
+         std::span(attempts).first(guest.board == BoardVariant::fd10_pro ? 1 : attempts.size())) {
         check_cancelled();
-        auto verification = boot.fork();
+        auto verification = boot.storage_fork();
         for (const auto key : keys) {
             verification.machine().key(key);
             verification.run(120'000'000);
@@ -613,14 +633,20 @@ StorageCatalog Session::transact_giii_usb_storage(
             continue;
         const auto persisted = verifier->read_volume(progress);
         if (storage_contents(persisted) != files)
-            throw Fault("GIII USB files failed independent cold readback");
+            throw Fault("USB files failed independent cold readback");
         verify_guest(verification.machine(), firmware, 0);
         auto catalog = detail::msc_storage_catalog(persisted);
         check_cancelled();
+        if (guest.sd_ && guest.sd_->present()) {
+            if (guest.sd_->busy() || !machine().sd() ||
+                guest.sd_->media_digest() != machine().sd()->media_digest())
+                throw Fault("SD card changed during USB storage transaction");
+            guest.sd_->file_write_blocked_ = false;
+        }
         adopt_machine(std::move(copy.machine_));
         return catalog;
     }
-    throw Fault("GIII cold verification could not enter native USB storage");
+    throw Fault("Cold verification could not enter native USB storage");
 }
 StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
     const auto volume = inspect_fat_image(disk);

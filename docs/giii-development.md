@@ -6,9 +6,9 @@ the three boards from validated firmware. Qt selects the corresponding skin.
 The fx-9750GIII default, White and Sakura Pink share a board and OS.
 
 The 3.50 and 3.71 test inputs are 0x3b0000-byte boot + OS prefixes. Open the
-original and press EXIT to leave factory diagnostics, or choose **File →
-Create GIII virtual unit…** in Qt to create and open a separate 8 MiB
-image. The CLI's `--virtual-unit` flag and Python's `virtual_unit=True`
+original and press EXIT to leave factory diagnostics, or use the CLI
+`--create-giii-image INPUT OUTPUT` to prepare a separate 8 MiB test
+image and open it in Qt. The CLI's `--virtual-unit` flag and Python's `virtual_unit=True`
 create the same baseline in memory. Reuse that option when restoring a
 state or load the state against the equivalent saved unit. Save a state
 to retain subsequent changes. The input file is never written.

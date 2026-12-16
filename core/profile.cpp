@@ -251,6 +251,30 @@ static bool os_descriptor(std::span<const u8> image, std::size_t end) {
            std::string_view(reinterpret_cast<const char*>(image.data() + end - 0xe8), 8) ==
                "CASIOABS";
 }
+// CASIOBLOCK has a three-digit product ID, region and SD flag. The first
+// byte may have its high bit set. Do not limit detection to CY49x boards.
+static std::optional<bool> sd_capability(std::span<const u8> image) {
+    const auto read = [&](std::size_t offset) -> std::optional<bool> {
+        const auto code = image.subspan(offset, 5);
+        const auto digit = [](int value) { return value >= '0' && value <= '9'; };
+        if (!digit(code[0] & 0x7f) || !digit(code[1]) || !digit(code[2]) || code[3] < 'A' ||
+            code[3] > 'Z' || (code[4] != 0 && code[4] != 0xff))
+            return {};
+        // The Australian 365E OS uses erased padding here and has no slot.
+        return code[3] != 'E' && code[4] == 0xff;
+    };
+    // An OS upgrade may leave the old boot block in place. An explicit
+    // disabled flag in the running OS is conclusive, including on SD boards.
+    for (const auto end : {0x250000u, 0x270000u}) {
+        if (os_descriptor(image, end))
+            if (const auto flag = read(end - 0x120))
+                return flag;
+    }
+    if (has_boot_descriptor(image))
+        return read(0x300);
+    return {};
+}
+
 BoardVariant identify_board(std::span<const u8> image) noexcept {
     // PolyOS documents the FD10 Pro 1.00 block ending at 0x230000,
     // distinct from the 2.xx GII block. Never infer this from a filename.
@@ -283,7 +307,38 @@ const Sh3Firmware* qualified_sh3_firmware(const RomIdentity& identity) noexcept 
             return &item;
     return nullptr;
 }
+std::vector<u8> expand_legacy_prefix(std::span<const u8> image) {
+    if (!legacy_prefix_size(image.size()))
+        throw Fault("Invalid boot and OS archive size");
+    std::vector<u8> full(image.begin(), image.end());
+    full.resize(gii_sh4a.flash_bytes, 0xff);
+    const auto identity = identify_rom(full);
+    const bool fd = identity.board == BoardVariant::fd10_pro;
+    // Some legacy SD archives have a modified boot block. Preserve its
+    // reported checksum just as for full dumps, and require a verified OS.
+    if (!has_boot_descriptor(image) || identity.boot_date.empty() ||
+        identity.os_checksum != RomChecksumStatus::valid ||
+        (!fd && !os_descriptor(image, 0x250000)))
+        throw Fault("Invalid boot descriptor or OS checksum in firmware archive");
+    if (fd) {
+        if (image.size() != fd10_firmware_bytes ||
+            identity.boot_checksum != RomChecksumStatus::valid)
+            throw Fault("Invalid FD10 Pro boot block or incomplete firmware");
+        const auto sum = std::accumulate(image.begin() + 0x230000, image.end() - 0x20, u32{0});
+        if (checksum_status(image, image.size() - 4, sum, 0x2ffe0u * 255u) !=
+            RomChecksumStatus::valid)
+            throw Fault("Invalid FD10 Pro auxiliary block checksum");
+    }
+    return full;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
+    if (legacy_prefix_size(image.size())) {
+        auto result = identify_rom(expand_legacy_prefix(image));
+        result.image_bytes = u32(image.size());
+        result.sha256 = sha256(image);
+        result.exact_reference = false;
+        return result;
+    }
     for (const auto& profile : profiles) {
         if (!matches_profile(image, profile))
             continue;
@@ -299,6 +354,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
             if (giii_prefix(image)) {
                 result.observed_board_code = giii_board_code(image);
                 result.board = identify_board(image);
+                result.sd_known = !result.observed_board_code.empty();
                 result.boot_sha256 = sha256(image.first(giii_boot_bytes));
                 result.boot_date = boot_date(image);
                 result.region = board_region(image);
@@ -339,13 +395,12 @@ RomIdentity identify_rom(std::span<const u8> image) {
             result.os_version = "01.00";
             result.observed_board_code = "fx-FD10 Pro";
             result.os_checksum = RomChecksumStatus::valid;
-        }
-        // Use the OS copy of CASIOBLOCK. Flashing a different OS does not
-        // rewrite the corresponding boot descriptor on all machines.
-        const auto end = os_descriptor(image, 0x250000) ? 0x250000u : 0x270000u;
-        if (!fd && os_descriptor(image, end) && (image[end - 0x120] & 0x7f) == '4' &&
-            image[end - 0x11f] == '9' && image[end - 0x11c] == 0xff)
             result.sd_enabled = true;
+            result.sd_known = true;
+        } else if (const auto sd = sd_capability(image)) {
+            result.sd_known = true;
+            result.sd_enabled = *sd;
+        }
         if (result.reference_os)
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)
@@ -363,6 +418,10 @@ RomIdentity identify_rom(std::span<const u8> image) {
                     break;
                 }
             }
+        }
+        if (result.profile_id == fx_sh3_slim_boot.id) {
+            result.sd_known = true;
+            result.sd_enabled = false;
         }
         return result;
     }

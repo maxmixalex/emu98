@@ -25,13 +25,17 @@ std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_
         throw Fault("ROM read failed");
     return v;
 }
-std::vector<u8> load_flash(const std::string& path) {
+std::vector<u8> load_flash(const std::string& path, bool expand = true) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     const auto size = f.tellg();
+    if (size > 0 && legacy_prefix_size(std::size_t(size))) {
+        auto data = load(path, std::size_t(size));
+        return expand ? expand_legacy_prefix(data) : std::move(data);
+    }
     if (size != std::streamoff(gii_sh4a.flash_bytes) &&
         size != std::streamoff(giii_sh4a_research.flash_bytes) &&
         size != std::streamoff(giii_firmware_bytes) && size != std::streamoff(giii_boot_bytes))
-        throw Fault("Expected a full flash image or a recognized GIII firmware prefix");
+        throw Fault("Expected a full flash image or a recognized firmware prefix");
     return load(path, std::size_t(size));
 }
 std::vector<u8> load_sd(const std::string& path) {
@@ -226,6 +230,7 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
         << ",\"execution_supported\":" << (supported ? "true" : "false")
         << ",\"observed_signature_offset\":" << identity.observed_signature_offset
         << ",\"image_bytes\":" << identity.image_bytes
+        << ",\"sd_known\":" << (identity.sd_known ? "true" : "false")
         << ",\"sd_enabled\":" << (identity.sd_enabled ? "true" : "false")
         << ",\"observed_board_code\":" << json_string(identity.observed_board_code)
         << ",\"boot_date\":" << json_string(identity.boot_date)
@@ -269,6 +274,9 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a))
             throw Fault("key required");
         m.key(a, cmd);
+    } else if (cmd == "exit-exam") {
+        session.exit_examination_mode();
+        return;
     } else if (cmd == "release-all")
         m.key("", "release-all");
     else if (cmd == "frame" || cmd == "shot") {
@@ -738,9 +746,8 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         while (in >> std::ws && !in.eof()) {
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
                 throw Fault("Expected 1..16 quoted input paths");
-            files.push_back(storage_file(a, m.profile.id == giii_sh4a_research.id
-                                                ? Session::export_byte_limit
-                                                : 128 * 1024));
+            files.push_back(storage_file(a, m.uses_usb_mass_storage() ? Session::export_byte_limit
+                                                                      : 128 * 1024));
         }
         if (cmd == "main-import")
             session.import_main_programs(files);
@@ -1251,7 +1258,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--identify") {
-            print_identity(std::cout, identify_rom(load_flash(argv[2])));
+            print_identity(std::cout, identify_rom(load_flash(argv[2], false)));
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {

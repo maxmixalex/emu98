@@ -1,0 +1,131 @@
+{
+  "format": "e98macro",
+  "version": 2,
+  "name": "Self-test mode",
+  "events": [
+    {
+      "key": "SHIFT",
+      "delay_ms": 0,
+      "tap": true,
+      "if_awake": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 600,
+      "tap": true,
+      "if_awake": true
+    },
+    {
+      "key": "OPTN",
+      "delay_ms": 0,
+      "down": true,
+      "awake_delay_ms": 2450
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "OPTN",
+      "delay_ms": 1300,
+      "down": false
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "5",
+      "delay_ms": 900,
+      "tap": true
+    },
+    {
+      "key": "9",
+      "delay_ms": 800,
+      "tap": true
+    },
+    {
+      "key": "6",
+      "delay_ms": 800,
+      "tap": true
+    },
+    {
+      "key": "3",
+      "delay_ms": 800,
+      "tap": true
+    }
+  ],
+  "giii": [
+    {
+      "key": "SHIFT",
+      "delay_ms": 0,
+      "tap": true,
+      "if_awake": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 600,
+      "tap": true,
+      "if_awake": true
+    },
+    {
+      "key": "OPTN",
+      "delay_ms": 0,
+      "down": true,
+      "awake_delay_ms": 2450
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "OPTN",
+      "delay_ms": 1300,
+      "down": false
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "F1",
+      "delay_ms": 900,
+      "tap": true
+    },
+    {
+      "key": "9",
+      "delay_ms": 800,
+      "tap": true
+    },
+    {
+      "key": "3",
+      "delay_ms": 800,
+      "tap": true
+    }
+  ],
+  "factory_giii": true
+}

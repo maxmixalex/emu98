@@ -161,8 +161,14 @@ def main() -> None:
         board[0x24FEE0:0x24FEE5] = b"497A\xff"
         board[0x24FF18:0x24FF20] = b"CASIOABS"
         require(inspect_variant(board)["sd_enabled"] is True, "SD capability from OS")
+        board[0x300:0x305] = b"\xb497A\xff"
+        board[0x338:0x340] = b"CASIOABS"
+        board[0x24FEE0:0x24FEE5] = b"363B\xff"
+        require(inspect_variant(board)["sd_enabled"] is True, "Classic OS SD descriptor")
         board[0x24FEE4] = 0
         require(inspect_variant(board)["sd_enabled"] is False, "SD disabled in guest")
+        board[0x24FF18:0x24FF20] = bytes(8)
+        require(inspect_variant(board)["sd_enabled"] is True, "Boot SD fallback")
         fd = image.copy()
         fd[0x10020:0x10025] = b"01.00"
         fd[0x22FF18:0x22FF20] = b"CASIOABS"
@@ -174,6 +180,47 @@ def main() -> None:
             text=True,
             capture_output=True,
             check=True,
+        )
+        prefix = fd[:0x260000]
+        prefix[0x300:0x305] = b"\xb787A\xff"
+        prefix[0x338:0x340] = b"CASIOABS"
+        prefix[0xFFB0:0xFFBE] = b"2014.0224.2107"
+        prefix[0xFFFC:0x10000] = (sum(prefix[:0x300]) + sum(prefix[0x340:0xFFC0])).to_bytes(
+            4, "big"
+        )
+        prefix[0x25FFFC:] = sum(prefix[0x230000:0x25FFE0]).to_bytes(4, "big")
+        info = inspect_variant(prefix)
+        require(
+            info["sha256"] == hashlib.sha256(prefix).hexdigest() and info["sd_enabled"] is True,
+            "FD10 original archive digest and SD",
+        )
+        variant = directory / "unnamed.bin"
+        for offset in (0x100, 0x20000, 0x230000, 0x250000):
+            broken = prefix.copy()
+            if offset == 0x250000:
+                del broken[offset:]
+            else:
+                broken[offset] ^= 1
+            variant.write_bytes(broken)
+            result = subprocess.run(
+                [str(executable), "--identify", str(variant)], capture_output=True, timeout=10
+            )
+            require(result.returncode != 0, "Damaged or incomplete FD10 firmware accepted")
+        board[0x24FF18:0x24FF20] = b"CASIOABS"
+        board[0x24FEE0:0x24FEE5] = b"365E\xff"
+        require(
+            inspect_variant(board)["sd_enabled"] is False, "Australian OS padding is not a slot"
+        )
+        denied = subprocess.run(
+            [str(executable), str(rom), "--replay", "-"],
+            input="exit-exam\n",
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        require(
+            denied.returncode != 0 and "examination" in denied.stderr.lower(),
+            "Exit requires active exam",
         )
         fd[0x11000] ^= 1
         require(inspect_variant(fd)["observed_board_code"] == "", "Invalid FD10 checksum")

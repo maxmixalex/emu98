@@ -8,7 +8,12 @@
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QListWidget>
+#include <QTreeWidget>
+#include <QSettings>
+#include <QSplitter>
+#include <QStyle>
+#include <QPlainTextEdit>
+#include <QPainter>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -21,45 +26,93 @@ namespace {
 constexpr std::size_t max_events = 4096;
 constexpr u64 max_delay = 600000;
 const auto category = QStringLiteral("macro");
-enum Chord : u8 { exam, recovery, diagnostic, self_test, reset_all, clear_user };
+const auto recent_key = QStringLiteral("macro/recent");
+QIcon macro_icon(const QPalette& palette, bool record = false) {
+    QPixmap image(32, 32);
+    image.fill(Qt::transparent);
+    image.setDevicePixelRatio(2);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (record) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(211, 54, 61));
+        painter.drawEllipse(2, 2, 12, 12);
+    } else {
+        painter.setPen(palette.color(QPalette::WindowText));
+        painter.drawRoundedRect(QRectF(0.5, 2.5, 15, 11), 2, 2);
+        for (int row : {5, 8})
+            for (int x : {3, 6, 9, 12})
+                painter.drawLine(x, row, x + 1, row);
+        painter.drawLine(4, 11, 12, 11);
+    }
+    return QIcon(image);
+}
 } // namespace
 
-CalculatorWindow::Macro CalculatorWindow::read_macro(const QString& path) {
+CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) const {
     const auto root = QJsonDocument::fromJson(read_resource(path, 1024 * 1024)).object();
-    const auto events = root.value(QStringLiteral("events")).toArray();
+    const int version = root.value(QStringLiteral("version")).toInt();
+    const auto guest = observation();
+    const bool giii = guest.profile.id == giii_sh4a_research.id;
+    const bool awake = !guest.loaded || (guest.lcd_enabled && !guest.deep_standby);
+    MacroRecipe result;
+    result.title = QFileInfo(path).completeBaseName();
+    auto sequence = QStringLiteral("events");
+    if (version == 2) {
+        const auto variant = giii ? QStringLiteral("giii")
+                             : guest.loaded && guest.profile.architecture == CpuArchitecture::sh3
+                                 ? QStringLiteral("sh3")
+                                 : sequence;
+        if (root.contains(variant))
+            sequence = variant;
+        result.restart = root.value(QStringLiteral("restart")).toBool();
+        result.factory = giii && root.value(QStringLiteral("factory_giii")).toBool();
+        const auto label = root.value(QStringLiteral("name")).toString();
+        if (path.startsWith(QStringLiteral("data:built-in/")) && !label.isEmpty())
+            result.title = ui(label.toUtf8().constData());
+    }
+    const auto events = root.value(sequence).toArray();
     if (root.value(QStringLiteral("format")).toString() != QStringLiteral("e98macro") ||
-        root.value(QStringLiteral("version")).toInt() != 1 || events.isEmpty() ||
-        events.size() > qsizetype(max_events))
+        (version != 1 && version != 2) || events.isEmpty() || events.size() > qsizetype(max_events))
         throw Fault("Invalid keyboard macro");
-    Macro result;
     std::set<std::string> held;
     const auto keys = key_bindings(gii_sh4a.id);
     const auto fd = key_bindings("fx-fd10-pro");
     for (const auto value : events) {
         const auto event = value.toObject();
-        const int delay = event.value(QStringLiteral("delay_ms")).toInt(-1);
-        const auto key = event.value(QStringLiteral("key")).toString().toStdString();
+        const bool tap = version == 2 && event.value(QStringLiteral("tap")).toBool();
         const auto state = event.value(QStringLiteral("down"));
-        if (delay < 0 || u64(delay) > max_delay || !state.isBool() ||
+        const auto key = event.value(QStringLiteral("key")).toString().toStdString();
+        const int delay = event.value(QStringLiteral("delay_ms")).toInt(-1);
+        const int awake_delay = version == 2 && event.contains(QStringLiteral("awake_delay_ms"))
+                                    ? event.value(QStringLiteral("awake_delay_ms")).toInt(-1)
+                                    : delay;
+        if (delay < 0 || u64(delay) > max_delay || awake_delay < 0 ||
+            u64(awake_delay) > max_delay ||
             (std::ranges::find(keys, key, &KeyBinding::name) == keys.end() &&
              std::ranges::find(fd, key, &KeyBinding::name) == fd.end()) ||
-            !(state.toBool() ? held.insert(key).second : held.erase(key) == 1))
+            (tap ? !state.isUndefined() || held.contains(key)
+                 : !state.isBool() ||
+                       !(state.toBool() ? held.insert(key).second : held.erase(key) == 1)))
             throw Fault("Invalid keyboard macro");
-        result.push_back({u64(delay), key, state.toBool()});
+        if (version == 2 && event.value(QStringLiteral("if_awake")).toBool()) {
+            if (!tap)
+                throw Fault("Invalid keyboard macro");
+            if (!awake)
+                continue;
+        }
+        result.events.push_back(
+            {u64(awake ? awake_delay : delay), key, state.toBool() || tap, tap});
     }
-    if (!held.empty())
+    if (!held.empty() || result.events.empty())
         throw Fault("Invalid keyboard macro");
     return result;
 }
 
 void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
     menu->setObjectName(QStringLiteral("keyboard-menu"));
-    auto* chords = menu->addMenu(ui("Key combinations"));
-    const char* names[] = {"Examination mode", "OS ERROR mode", "Diagnostic mode",
-                           "Self-test mode",   "RESET ALL",     "Clear user name"};
-    for (int mode = exam; mode <= clear_user; ++mode)
-        chords->addAction(ui(names[mode]), this, [this, mode] { key_chord(mode); });
-    menu->addSeparator();
+    menu->setIcon(macro_icon(palette()));
+    auto* divider = menu->addSeparator();
     record_keys_ =
         menu->addAction(ui("Record keyboard macro"), this, [this] { toggle_record_keys(); });
     record_keys_->setObjectName(QStringLiteral("record-macro"));
@@ -73,13 +126,36 @@ void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
     auto* manage =
         menu->addAction(ui("Manage keyboard macros…"), this, [this] { manage_macros(false); });
     manage->setObjectName(QStringLiteral("manage-macros"));
-    connect(menu, &QMenu::aboutToShow, this, [this, chords, manage] {
+    manage->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
+    connect(menu, &QMenu::aboutToShow, this, [this, menu, divider, manage] {
         const bool available = observation().loaded && !storage_dialog_active_ && !import_future_ &&
                                !serial_connected();
-        // The surveying keyboard lacks COS and EXP and has a different SYSTEM menu.
-        chords->setEnabled(available && rom_identity_.board != BoardVariant::fd10_pro &&
-                           !recording_keys_ && playing_.empty());
-        chords->setTitle(ui("Key combinations"));
+        for (auto* old : menu->actions()) {
+            if (old == divider)
+                break;
+            menu->removeAction(old);
+            old->deleteLater();
+        }
+        const auto files = resource_files(category, true) + resource_files(category);
+        const auto icon = style()->standardIcon(QStyle::SP_MediaPlay);
+        for (const auto& path : QSettings().value(recent_key).toStringList().mid(0, 5)) {
+            if (!files.contains(path))
+                continue;
+            try {
+                auto* recent = new QAction(
+                    icon, read_macro(path).title.replace(QLatin1Char('&'), QStringLiteral("&&")),
+                    menu);
+                recent->setEnabled(available && !recording_keys_ && playing_.empty());
+                connect(recent, &QAction::triggered, this, [this, path] { start_macro(path); });
+                menu->insertAction(divider, recent);
+            } catch (const std::exception&) {
+                continue;
+            }
+        }
+        divider->setVisible(menu->actions().front() != divider);
+        record_keys_->setIcon(recording_keys_ ? style()->standardIcon(QStyle::SP_DialogSaveButton)
+                                              : macro_icon(palette(), true));
+        play_keys_->setIcon(playing_.empty() ? icon : style()->standardIcon(QStyle::SP_MediaStop));
         record_keys_->setEnabled(recording_keys_ || (available && playing_.empty()));
         record_keys_->setText(recording_keys_ ? ui("Stop and save macro…")
                                               : ui("Record keyboard macro"));
@@ -142,6 +218,7 @@ void CalculatorWindow::toggle_record_keys() {
         try {
             const auto path = new_resource_path(category, name);
             write_resource(path, bytes);
+            last_macro_ = path;
             note(ui("Macro saved."));
             return;
         } catch (const std::exception& e) {
@@ -150,28 +227,55 @@ void CalculatorWindow::toggle_record_keys() {
     }
 }
 
-void CalculatorWindow::play_macro(Macro events) {
-    if (events.empty() || !observation().loaded || import_future_ || storage_dialog_active_ ||
+void CalculatorWindow::start_macro(const QString& path) {
+    if (!playing_.empty() || !observation().loaded || import_future_ || storage_dialog_active_ ||
         serial_connected() || recording_keys_)
         return;
-    const auto bindings = key_bindings(
-        rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
-    for (const auto& event : events) {
-        if (!(event.tap && event.key == "G") &&
-            std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end()) {
-            report_error(ui("Invalid keyboard macro"));
-            return;
+    try {
+        auto recipe = read_macro(path);
+        const auto bindings =
+            key_bindings(rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro"
+                                                                       : observation().profile.id);
+        for (const auto& event : recipe.events) {
+            if (std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end())
+                throw Fault("Invalid keyboard macro");
         }
+        if (recipe.factory &&
+            QMessageBox::warning(
+                this, recipe.title, ui("Factory self-test erases calculator data. Continue?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        if (recipe.restart) {
+            if (QMessageBox::question(this, recipe.title,
+                                      ui("Keep virtual flash, discard volatile RAM, and restart?"),
+                                      QMessageBox::Yes | QMessageBox::No,
+                                      QMessageBox::No) != QMessageBox::Yes)
+                return;
+            set_running(false);
+            runtime_.call([](Session& session) {
+                session.restart();
+                session.machine().enable_gpio_keys();
+            });
+            storage_panel_->invalidate();
+        }
+        release_inputs();
+        last_macro_ = path;
+        QSettings settings;
+        auto recent = settings.value(recent_key).toStringList();
+        recent.removeAll(path);
+        recent.prepend(path);
+        settings.setValue(recent_key, recent.mid(0, 5));
+        playing_ = std::move(recipe.events);
+        play_index_ = 0;
+        const auto state = observation();
+        next_event_cycle_ =
+            state.cpu.cycles + playing_.front().delay_ms * (state.profile.model_ips / 1000);
+        play_next();
+        if (!state.running)
+            set_running(true);
+    } catch (const std::exception& e) {
+        report_error(localized_error(e.what()));
     }
-    release_inputs();
-    playing_ = std::move(events);
-    play_index_ = 0;
-    const auto state = observation();
-    next_event_cycle_ =
-        state.cpu.cycles + playing_.front().delay_ms * (state.profile.model_ips / 1000);
-    play_next();
-    if (!state.running)
-        set_running(true);
 }
 
 void CalculatorWindow::play_next() {
@@ -198,118 +302,55 @@ void CalculatorWindow::play_next() {
     }
 }
 
-void CalculatorWindow::key_chord(int mode) {
-    const auto state = observation();
-    if (!state.loaded || import_future_ || storage_dialog_active_ || serial_connected() ||
-        recording_keys_)
-        return;
-    const bool giii = state.profile.id == giii_sh4a_research.id;
-    Macro events;
-    u64 wait = 0;
-    const auto chord = [&](std::initializer_list<const char*> keys, u64 duration, u64 after) {
-        for (const char* key : keys) {
-            events.push_back({wait, key, true});
-            wait = 0;
-        }
-        wait = duration;
-        for (const char* key : keys) {
-            events.push_back({wait, key, false});
-            wait = 0;
-        }
-        wait = after;
-    };
-    const auto tap = [&](const char* key, u64 after = 800) {
-        events.push_back({wait, key, true, true});
-        wait = after;
-    };
-    if (mode == recovery) {
-        if (QMessageBox::question(this, ui("OS ERROR mode"),
-                                  ui("Keep virtual flash, discard volatile RAM, and restart?")) !=
-            QMessageBox::Yes)
-            return;
-        set_running(false);
-        try {
-            runtime_.call([](Session& session) {
-                session.restart();
-                session.machine().enable_gpio_keys();
-            });
-            storage_panel_->invalidate();
-        } catch (const std::exception& e) {
-            report_error(localized_error(e.what()));
-            return;
-        }
-        if (state.profile.architecture == CpuArchitecture::sh4a)
-            chord({"OPTN", "EXP", "AC/ON"}, 2200, 0);
-        else {
-            chord({"F2", "4", "AC/ON"}, 3500, 400);
-            tap("9");
-            tap("*");
-        }
-    } else if (mode == clear_user) {
-        // Open SYSTEM > Version > User Name, clear the edit buffer and
-        // leave EXE (commit) or EXIT (cancel) to the user.
-        if (!state.lcd_enabled || state.deep_standby)
-            tap("AC/ON", 1800);
-        tap("MENU");
-        tap("G");
-        tap("F4");
-        tap("F1");
-        tap("AC/ON");
-    } else {
-        if (mode == self_test && giii &&
-            QMessageBox::warning(this, ui("Self-test mode"),
-                                 ui("Factory self-test erases calculator data. Continue?"),
-                                 QMessageBox::Yes | QMessageBox::No,
-                                 QMessageBox::No) != QMessageBox::Yes)
-            return;
-        if (state.lcd_enabled && !state.deep_standby) {
-            tap("SHIFT", 600);
-            tap("AC/ON", 2450);
-        }
-        if (mode == exam)
-            chord({"COS", "7", "AC/ON"}, 1300, 0);
-        if (mode == reset_all)
-            chord({"1", "3", "AC/ON"}, 1300, 0);
-        if (mode == diagnostic || mode == self_test) {
-            chord({"OPTN", "EXP", "AC/ON"}, 1300, 900);
-            if (mode == diagnostic)
-                tap("F1");
-            else if (giii) {
-                tap("F1");
-                tap("9");
-                tap("3");
-            } else {
-                tap("5");
-                tap("9");
-                tap("6");
-                tap("3");
-            }
-        }
-    }
-    play_macro(std::move(events));
-}
-
 void CalculatorWindow::manage_macros(bool play) {
     QDialog dialog(this);
     dialog.setWindowTitle(play ? ui("Play keyboard macro…") : ui("Keyboard macros"));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* list = new QListWidget(&dialog);
-    layout->addWidget(list);
+    auto* split = new QSplitter(&dialog);
+    auto* list = new QTreeWidget(split);
+    list->setObjectName(QStringLiteral("macro-list"));
+    list->setHeaderHidden(true);
+    auto* preview = new QPlainTextEdit(split);
+    preview->setObjectName(QStringLiteral("macro-preview"));
+    preview->setReadOnly(true);
+    // Some fonts shape the C/O in AC/ON into a single care-of glyph.
+    auto font = preview->font();
+    font.setStyleStrategy(QFont::PreferNoShaping);
+    preview->setFont(font);
+    split->setStretchFactor(1, 1);
+    layout->addWidget(split);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
     const auto selected = [list] {
-        return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString{};
+        return list->currentItem() ? list->currentItem()->data(0, Qt::UserRole).toString()
+                                   : QString{};
     };
-    const auto reload = [list](const QString& select) {
+    const auto reload = [&](const QString& select) {
         list->clear();
-        for (const auto& path : resource_files(category)) {
-            auto* row = new QListWidgetItem(QFileInfo(path).completeBaseName(), list);
-            row->setData(Qt::UserRole, path);
-            if (path == select)
-                list->setCurrentItem(row);
+        QTreeWidgetItem* current = nullptr;
+        for (bool builtin : {true, false}) {
+            auto* group = new QTreeWidgetItem(list, {builtin ? ui("Built-in") : ui("User")});
+            group->setFlags(Qt::ItemIsEnabled);
+            auto heading = group->font(0);
+            heading.setBold(true);
+            group->setFont(0, heading);
+            for (const auto& path : resource_files(category, builtin)) {
+                auto title = QFileInfo(path).completeBaseName();
+                if (builtin) {
+                    try {
+                        title = read_macro(path).title;
+                    } catch (const std::exception&) {
+                        title = ui("Invalid keyboard macro");
+                    }
+                }
+                auto* row = new QTreeWidgetItem(group, {title});
+                row->setData(0, Qt::UserRole, path);
+                if (!current || path == select)
+                    current = row;
+            }
+            group->setExpanded(true);
         }
-        if (!list->currentItem())
-            list->setCurrentRow(0);
+        list->setCurrentItem(current);
     };
     const auto button = [&](const QString& text, auto callback) {
         auto* btn = new QPushButton(text, &dialog);
@@ -323,16 +364,17 @@ void CalculatorWindow::manage_macros(bool play) {
         });
         return btn;
     };
-    Macro events;
+    QString chosen;
     auto* run = button(ui("Play"), [&] {
-        if (selected().isEmpty())
-            return;
-        events = read_macro(selected());
+        chosen = selected();
         dialog.accept();
     });
-    run->setEnabled(observation().loaded && !recording_keys_ && playing_.empty() &&
-                    !serial_connected() && !storage_dialog_active_ && !import_future_);
-    connect(list, &QListWidget::itemDoubleClicked, run, &QPushButton::click);
+    run->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    connect(list, &QTreeWidget::itemDoubleClicked, run, [run](QTreeWidgetItem* item) {
+        if (item->parent())
+            run->click();
+    });
+    QPushButton *rename = nullptr, *remove = nullptr;
     if (!play) {
         button(ui("Import…"), [&] {
             const auto path = QFileDialog::getOpenFileName(
@@ -342,7 +384,7 @@ void CalculatorWindow::manage_macros(bool play) {
             (void)read_macro(path);
             reload(import_resource_file(path, category));
         });
-        button(ui("Rename…"), [&] {
+        rename = button(ui("Rename…"), [&] {
             const auto path = selected();
             if (path.isEmpty())
                 return;
@@ -353,7 +395,7 @@ void CalculatorWindow::manage_macros(bool play) {
             if (!name.isEmpty())
                 reload(rename_resource_file(path, name));
         });
-        button(ui("Delete"), [&] {
+        remove = button(ui("Delete"), [&] {
             const auto path = selected();
             if (!path.isEmpty() &&
                 QMessageBox::question(&dialog, ui("Delete"),
@@ -366,9 +408,50 @@ void CalculatorWindow::manage_macros(bool play) {
         button(ui("Open macro directory"), [] { open_resource_directory(category); });
     }
     button(ui("Close"), [&] { dialog.reject(); });
-    reload({});
-    dialog.resize(dialog.sizeHint().expandedTo(QSize(400, 320)));
+    connect(list, &QTreeWidget::currentItemChanged, &dialog, [&] {
+        const auto path = selected();
+        if (rename) {
+            const bool editable = path.startsWith(QStringLiteral("data:user/"));
+            rename->setEnabled(editable);
+            remove->setEnabled(editable);
+        }
+        run->setEnabled(false);
+        preview->clear();
+        if (path.isEmpty())
+            return;
+        try {
+            const auto recipe = read_macro(path);
+            QStringList lines{recipe.title, QString{}};
+            if (recipe.restart)
+                lines << ui("Restart and discard volatile RAM");
+            if (recipe.factory)
+                lines << ui("Factory self-test erases calculator data. Continue?");
+            const auto bindings = key_bindings(rom_identity_.board == BoardVariant::fd10_pro
+                                                   ? "fx-fd10-pro"
+                                                   : observation().profile.id);
+            bool compatible = observation().loaded;
+            for (const auto& event : recipe.events) {
+                if (event.delay_ms)
+                    lines << ui("Wait %1 ms").arg(event.delay_ms);
+                lines << (event.tap    ? ui("Tap %1")
+                          : event.down ? ui("Press %1")
+                                       : ui("Release %1"))
+                             .arg(QString::fromStdString(event.key));
+                if (std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end())
+                    compatible = false;
+            }
+            preview->setPlainText(lines.join(QLatin1Char('\n')));
+            run->setEnabled(compatible && !recording_keys_ && playing_.empty() &&
+                            !serial_connected() && !storage_dialog_active_ && !import_future_);
+        } catch (const std::exception& e) {
+            preview->setPlainText(localized_error(e.what()));
+        }
+    });
+    reload(last_macro_.isEmpty() ? QSettings().value(recent_key).toStringList().value(0)
+                                 : last_macro_);
+    dialog.resize(dialog.sizeHint().expandedTo(QSize(740, 460)));
+    split->setSizes({260, 480});
     if (dialog.exec() == QDialog::Accepted)
-        play_macro(std::move(events));
+        start_macro(chosen);
 }
 } // namespace emu98::desktop

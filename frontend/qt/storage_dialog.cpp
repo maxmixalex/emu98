@@ -671,7 +671,10 @@ void StoragePanel::retranslate() {
         tree_->topLevelItem(0)->setText(0, ui("Storage memory"));
     refresh_media();
     if (!busy() && !catalog_valid_ && entries_.empty())
-        status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+        status_->setText(runtime_.observation().examination_mode
+                             ? ui("Storage is unavailable during examination mode.")
+                         : loaded_ ? ui("Refresh to read storage")
+                                   : ui("No ROM"));
     update_controls();
 }
 
@@ -865,7 +868,10 @@ void StoragePanel::invalidate() {
     tree_->clear();
     refresh_media();
     filter_->clear();
-    status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+    status_->setText(runtime_.observation().examination_mode
+                         ? ui("Storage is unavailable during examination mode.")
+                     : loaded_ ? ui("Refresh to read storage")
+                               : ui("No ROM"));
     update_controls();
 }
 
@@ -880,7 +886,7 @@ std::vector<std::size_t> StoragePanel::selected() const {
 }
 
 bool StoragePanel::fat_storage() const {
-    return runtime_.observation().profile.id == giii_sh4a_research.id;
+    return runtime_.observation().usb_mass_storage;
 }
 bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
     if (rows.empty() || rows.size() > Session::export_file_limit)
@@ -906,7 +912,8 @@ std::optional<std::string> StoragePanel::import_directory() const {
 
 void StoragePanel::update_controls() {
     const auto rows = selected();
-    const bool available = loaded_ && available_ && !busy();
+    const bool available =
+        loaded_ && available_ && !busy() && !runtime_.observation().examination_mode;
     refresh_->setEnabled(available);
     const auto target = import_directory();
     const auto sd_target = sd_destination();
@@ -958,7 +965,7 @@ void StoragePanel::request_refresh() {
 }
 
 void StoragePanel::reload() {
-    if (busy() || !loaded_ || !available_)
+    if (busy() || !loaded_ || !available_ || runtime_.observation().examination_mode)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
     catalog_valid_ = false;
@@ -985,7 +992,7 @@ void StoragePanel::reload() {
 
 StoragePanel::Inspection StoragePanel::inspect_storage(Session& session) {
     Inspection result;
-    if (session.machine().profile.id != giii_sh4a_research.id)
+    if (!session.machine().uses_usb_mass_storage())
         result.main_files = session.machine().main_memory_files();
     try {
         result.internal = session.storage_catalog();
@@ -2017,8 +2024,9 @@ void StoragePanel::poll() {
     }
     // Existing future polling only observes a cheap mutation revision. No
     // catalog read on a clock: schedule once when a changed medium is idle.
-    if (!was_busy && !busy() && available_ && loaded_ && isVisible() &&
-        auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle && !drop_status_)
+    if (!observed.examination_mode && !was_busy && !busy() && available_ && loaded_ &&
+        isVisible() && auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle &&
+        !drop_status_)
         reload();
 }
 } // namespace emu98::desktop
