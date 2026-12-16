@@ -29,7 +29,7 @@ void parse_archive(Bytes data, Programs& programs) {
     if (data.size() < 32 || data.size() > 128 * 1024 ||
         !std::ranges::equal(data.first(14), signature, [](u8 a, u8 b) { return a == u8(~b); }) ||
         data[14] != u8(~(data.size() + 0x41u)) || data[15] != 0xfe ||
-        ~number(data.subspan(16, 4)) != data.size() || data[20] != u8(~(data.size() + 0xb8u)))
+        ~number(data.subspan(16, 4)) != u32(data.size()) || data[20] != u8(~(data.size() + 0xb8u)))
         throw Fault("Invalid G1M archive header");
     auto count = number(data.subspan(30, 2)) ^ 0xffffu;
     if (!count || count > 512 - programs.size())
