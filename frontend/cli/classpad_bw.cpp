@@ -73,7 +73,8 @@ void usage() {
                  "  emu98-cp-bw-probe run-ram MODEL IMAGE LOAD ENTRY RAM_BASE RAM_SIZE STEPS\n"
                  "      [--offset BYTES] [--length BYTES] [--boot-rom PATH] [--boot-rom-base "
                  "ADDRESS] (run-ram only)\n"
-                 "      [--sp ADDRESS] [--entry-sr VALUE] [--lcd ADDRESS --pbm NEW_FILE] [--stride "
+                 "      [--nand-9873 RAW] [--sp ADDRESS] [--entry-sr VALUE] [--lcd ADDRESS --pbm "
+                 "NEW_FILE] [--stride "
                  "BYTES] "
                  "[--panel-pbm NEW_FILE]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
@@ -128,7 +129,7 @@ int main(int argc, char** argv) {
         std::optional<std::tuple<char, unsigned, bool>> pen_pin;
         std::optional<std::pair<u16, u16>> pen;
         std::vector<std::tuple<u32, u16, u16, bool>> contacts;
-        std::filesystem::path boot_rom;
+        std::filesystem::path boot_rom, nand_path;
         std::optional<u32> boot_base;
         std::vector<std::pair<unsigned, u16>> adc_levels;
         std::vector<std::tuple<unsigned, bool, bool, u16>> adc_axes;
@@ -156,12 +157,13 @@ int main(int argc, char** argv) {
                 lsb = true;
             else if (option == "--invert")
                 invert = true;
-            else if (option == "--entry-sr" || option == "--sp" || option == "--lcd" ||
-                     option == "--pbm" || option == "--stride" || option == "--gpio" ||
-                     option == "--pll-seed" || option == "--frq-seed" || option == "--pull-seed" ||
-                     option == "--rtc-hz" || option == "--panel-pbm" || option == "--erased-to" ||
-                     option == "--sh7305-boot" || option == "--pen-pin" || option == "--pen" ||
-                     option == "--contact" || option == "--adc-level" || option == "--adc-pen" ||
+            else if (option == "--nand-9873" || option == "--entry-sr" || option == "--sp" ||
+                     option == "--lcd" || option == "--pbm" || option == "--stride" ||
+                     option == "--gpio" || option == "--pll-seed" || option == "--frq-seed" ||
+                     option == "--pull-seed" || option == "--rtc-hz" || option == "--panel-pbm" ||
+                     option == "--erased-to" || option == "--sh7305-boot" ||
+                     option == "--pen-pin" || option == "--pen" || option == "--contact" ||
+                     option == "--adc-level" || option == "--adc-pen" ||
                      (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
                      (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
@@ -170,6 +172,8 @@ int main(int argc, char** argv) {
                     panel = argv[i];
                 else if (option == "--erased-to")
                     erased_to = number(argv[i]);
+                else if (option == "--nand-9873")
+                    nand_path = argv[i];
                 else if (option == "--boot-rom")
                     boot_rom = argv[i];
                 else if (option == "--boot-rom-base")
@@ -297,6 +301,8 @@ int main(int argc, char** argv) {
         const auto image =
             std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
         Probe probe(info.model, image, map);
+        if (!nand_path.empty())
+            probe.attach_nand_9873(load(nand_path));
         if (!boot_rom.empty()) {
             const auto bytes = load(boot_rom);
             probe.attach_boot_rom(boot_base.value_or(0), bytes);

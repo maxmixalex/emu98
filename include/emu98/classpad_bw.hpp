@@ -151,6 +151,8 @@ class Probe {
     void initialize_ram(u32 address, std::span<const u8> data);
     // Independent, caller-supplied Boot ROM for a RAM-entry PVOS session.
     // No firmware service shims or inferred ROM contents.
+    // Raw 512+16 byte pages on a reference Toshiba 0x9873 NAND, read-only.
+    void attach_nand_9873(std::vector<u8> pages);
     void attach_boot_rom(u32 physical_base, std::span<const u8> image);
     // External logic levels for the explicitly enabled GPIO model.
     // mask identifies pins driven by the external board, not output latches.
@@ -193,6 +195,21 @@ class Probe {
     Model model_;
     Map map_;
     std::vector<u8> rom_, ram_;
+    struct {
+        std::vector<u8> pages;
+        std::array<u32, 12> regs{};
+        unsigned cursor = 0, left = 0;
+    } nand_;
+    struct {
+        u64 origin = 0;
+        u16 count = 0, compare = 0xffff, status = 0;
+        bool running = false;
+    } cmt_;
+    std::array<u8, 8> lcd_control_{};
+    void sync_cmt();
+    void nand_transfer();
+    std::optional<u32> sh7291_read(u32 address, unsigned width);
+    bool sh7291_write(u32 address, unsigned width, u32 value);
     CpuState cpu_{};
     CpuPipeline pipeline_{};
     Digitizer pen_{};

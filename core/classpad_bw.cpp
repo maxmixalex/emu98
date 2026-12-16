@@ -484,6 +484,8 @@ u8 Probe::panel_read() {
     return display_ram_[panel_cursor_++];
 }
 Frame Probe::panel_frame() const {
+    if (map_.sh7291_init)
+        return Frame::from_rows(display_ram_, lcd_stride);
     if (!map_.pclk_hz || !map_.sh7724_pfc)
         throw Fault("panel capture requires SH7305 boot and PFC reference");
     return Frame::from_rows(std::span<const u8>(display_ram_).subspan(10), 30);
@@ -1383,6 +1385,10 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
                     return scanned_keys_[(address - 0xa44b0000) / 2];
             }
         }
+        if (map_.sh7291_init) {
+            if (auto data = sh7291_read(address, width))
+                return *data;
+        }
         if (map_.sh7291_init && map_.rtc_hz) {
             if ((address == 0xa4000000 || address == 0xffffffd8) && width == 4)
                 return boot_registers_.at(address);
@@ -1635,6 +1641,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 return;
             }
         }
+        if (map_.sh7291_init && sh7291_write(address, width, value))
+            return;
         if (map_.sh7291_init && map_.rtc_hz && address >= 0xa44c0030 && address <= 0xa44c003c &&
             timer_write(address, width, value))
             return;

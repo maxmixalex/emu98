@@ -708,3 +708,28 @@ cycles/s reached the NAND controller (byte write to FLTRCR, 0xa44b002c,
 at 0x8c060d38). This diagnoses a loader dependency. It neither establishes
 the actual service ABI nor supplies the missing boot ROM. The original
 three profiles still stop on the first absent service with no substitute.
+
+## Empty NAND and the SH7291 LCD error screen
+
+The probe accepts `--nand-9873 RAW` with `--sh7291-init`. Use an interleaved
+raw image of 32,768 pages (512 data bytes plus 16 spare bytes per page).
+This selects the PV-S1600 reference geometry explicitly. No NAND is supplied
+by default. FLCTL implements synchronous reset, ID and aligned read-only FIFO
+transfers for this configuration. Program, erase and hardware ECC are not
+implemented. The 16-bit CMT at 0xa4000070 uses the reference divisors with
+P-clock equal to the model frequency. Display-clock registers are latches.
+
+The OS routine at 0x8c040ae4 selects each of 20 columns at 0xb4004000,
+then writes 240 bytes at consecutive addresses starting at 0xb400c000.
+Each byte holds eight horizontal pixels. The captured 160 by 240 LCD
+uses this bus traffic, without reading the OS framebuffer.
+
+Run `python tests/classpad_pvos.py PROBE PVOS --save new-directory` or
+set `EMU98_TEST_CP_PVOS` at configure time. Each profile first has to
+stop on its missing boot ROM. The second run uses an isolated test fixture
+with a synthetic service return, all other boot bytes erased, J low, G high
+and an empty reference NAND. After 23 million cycles, 17,600 panel writes
+and one interrupt, the guest displays **Data ERROR! / FLASH INITIALIZE /
+No boot block**. All three use the same image and board hypothesis.
+This tests the OS failure path, not three separate hardware dumps or
+successful boots. No fixture is used by the production CLI or Qt.

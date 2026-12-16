@@ -737,6 +737,65 @@ void plus_bus_test() {
     rejects([&] { p.write(0xfe00807c, 4, 0x104421); }, "DMA range overflow");
     require(!p.read(0x88001fe0, 4), "no partial copy");
 }
+void sh7291_storage_test() {
+    constexpr Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
+    Probe p(Model::cp330, loop, map);
+    constexpr u32 fl = 0xa44b0000;
+    rejects([&] { (void)p.read(fl, 4); }, "Unattached NAND must not answer");
+    rejects([&] { p.attach_nand_9873(std::vector<u8>(512)); }, "NAND without spare");
+    std::vector<u8> media(32768 * 528, u8{0xff});
+    media[528] = 0x5a;
+    media[528 + 512] = 0x12;
+    media[528 + 513] = 0x34;
+    media.back() = 0x78;
+    p.attach_nand_9873(std::move(media));
+    p.write(fl, 4, 0x8009);
+    const auto command = [&](u32 cmd, u32 mode, u32 address, u32 bytes) {
+        p.write(fl + 44, 1, 0);
+        p.write(fl + 8, 4, cmd);
+        p.write(fl + 4, 4, mode);
+        p.write(fl + 12, 4, address);
+        p.write(fl + 20, 4, bytes);
+        p.write(fl + 44, 1, 1);
+        require(p.read(fl + 44, 1) == 2, "NAND transfer complete");
+    };
+    command(0xff, 0x10000, 0, 0);
+    command(0x90, 0x110000, 0, 2);
+    require(p.read(fl + 16, 4) == 0x7398, "NAND ID order");
+    command(0x50, 0x61d0000, 256, 16);
+    require(p.read(fl + 20, 4) == 0x40010 && p.read(fl + 36, 4) == 0x1234ffff &&
+                p.read(fl + 20, 4) == 0x30010,
+            "NAND spare area FIFO");
+    p.write(fl + 24, 4, 0xc0000);
+    rejects([&] { (void)p.read(fl + 36, 4); }, "NAND cleared FIFO");
+    command(0, 0x61d0000, 256, 4);
+    require(p.read(fl + 36, 4) == 0x5affffff, "NAND main data");
+    command(0x50, 0x61d0000, 0x7fff0c, 4);
+    require(p.read(fl + 36, 4) == 0xffffff78, "NAND last page");
+    rejects([&] { command(0x50, 0x61d0000, 0x7fff0d, 4); }, "NAND page overflow");
+    rejects([&] { command(0, 0x61d0000, 0x800000, 4); }, "NAND beyond medium");
+    rejects([&] { command(0x1080, 0x33f0000, 0, 512); }, "Read-only NAND");
+    p.write(0xb4004000, 1, 19);
+    p.write(0xb400c0ef, 1, 1);
+    p.write(0xb4004000, 1, 0);
+    p.write(0xb400c000, 1, 0x80);
+    require(p.panel_writes() == 2 && p.panel_frame().pixel(0, 0) &&
+                p.panel_frame().pixel(159, 239) && p.read(0xb400c000, 1) == 128,
+            "SH7291 LCD corners");
+    rejects([&] { p.write(0xb4004000, 1, 20); }, "LCD column overflow");
+    rejects([&] { p.write(0xb400c0f0, 1, 0); }, "LCD row overflow");
+    p.write(0xa4000074, 2, 3);
+    p.write(0xa400007c, 2, 1);
+    p.write(0xa4000070, 2, 1);
+    p.run(1023);
+    require(p.read(0xa4000074, 2) == 3 && p.read(0xa4000078, 2) == 1, "CMT before match");
+    p.run(1);
+    require(p.read(0xa4000074, 2) == 131 && p.read(0xa4000078, 2) == 0, "CMT reload");
+    p.write(0xa4000070, 2, 0);
+    p.write(0xa4000074, 2, 3);
+    p.run(2000);
+    require(p.read(0xa4000074, 2) == 3 && !p.read(0xa4000078, 2), "Stopped CMT");
+}
 void plus_clock_test() {
     Probe p(Model::cp330_plus, loop, plus_map());
     p.write(0xa4150030, 4, 0x4000);
@@ -1026,6 +1085,7 @@ int main() {
         sh7291_gpio_test();
         timed_sh7291_test();
         sh7291_clock_test();
+        sh7291_storage_test();
         sh7305_gpio_reference_test();
         sdram_command_test();
         diagnostic_clock_test();
