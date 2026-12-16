@@ -64,7 +64,7 @@ void volume_test() {
     const auto saved = disk[6];
     auto& root = disk[6];
     std::copy_n(saved.begin(), 32, root.begin() + 32);
-    std::fill_n(root.begin(), 32, 0);
+    std::fill_n(root.begin(), 32, u8{});
     root[0] = 0x41;
     root[11] = 15;
     root[13] = 0x72;
@@ -930,7 +930,7 @@ void plus_display_test() {
     Probe other(Model::cp330_plus, loop, map);
     require(!other.panel_writes() && !other.panel_frame().pixel(0, 0), "independent LCDs");
 }
-void plus_interrupt_test() {
+std::vector<u8> interrupt_fixture() {
     // Clear BL and IMASK in supervisor mode. Loop at 4 until the interrupt;
     // VBR+0x600 executes MOV #42,R1 then SLEEP in the interrupt bank.
     std::vector<u8> code(0x604);
@@ -939,6 +939,52 @@ void plus_interrupt_test() {
     code[0x600] = 0xe1;
     code[0x601] = 42;
     code[0x603] = 0x1b;
+    return code;
+}
+void sh7291_clock_test() {
+    const auto code = interrupt_fixture();
+    Map map{0, 0xa0000000, 0x0c000000, 8192, {}, false, {}, true};
+    map.rtc_hz = 32768;
+    Probe p(Model::cp330, code, map);
+    rejects([&] { (void)p.read(0xa413fec0, 1); }, "No SH7305 RTC alias");
+    rejects([&] { (void)p.read(0xa44c0034, 2); }, "RTCCOR width");
+    rejects([&] { (void)p.read(0xa44d0030, 1); }, "No SH7305 ETMU alias");
+    p.write(0xfffffede, 1, 0x59);
+    p.run(16388);
+    require(p.cpu().interrupts == 0 && p.read(0xfffffede, 1) == 0xd9 && p.read(0xfffffec0, 1) == 64,
+            "SH7291 periodic latch while masked");
+    p.write(0xfffffee2, 2, 13);
+    require(p.run(10).stop == Stop::sleep && p.cpu().interrupts == 1 &&
+                p.read(0xa4000000, 4) == 0x4a0 && p.read(0xffffffd8, 4) == 0x4a0 &&
+                p.cpu().r[1] == 42,
+            "SH7291 PRI vector");
+    p.write(0xfffffede, 1, 0x59);
+    require(p.read(0xfffffede, 1) == 0x59, "SH7291 periodic ack");
+    Probe t(Model::cp300_plus, code, map);
+    t.write(0xa44c0034, 4, 15);
+    t.write(0xa44c0038, 4, 7);
+    t.write(0xa44c003c, 1, 1);
+    t.write(0xa44c0030, 1, 1);
+    t.run(10);
+    require(!t.cpu().interrupts && t.read(0xa44c0038, 4) == 13 && t.read(0xa44c003c, 1) == 3,
+            "SH7291 auxiliary timer reload");
+    t.write(0xa4080000, 2, 13);
+    require(t.run(10).stop == Stop::sleep && t.cpu().interrupts == 1 &&
+                t.read(0xa4000000, 4) == 0xf00 && t.cpu().r[1] == 42,
+            "SH7291 auxiliary vector");
+    t.write(0xa44c003c, 1, 1);
+    require(t.read(0xa44c003c, 1) == 1, "SH7291 auxiliary timer ack");
+    Probe c(Model::cp300, code, map);
+    c.write(0xfffffede, 1, 8);
+    c.write(0xfffffec2, 1, 0x59);
+    c.write(0xfffffede, 1, 11);
+    c.run(32768);
+    require(c.read(0xfffffec2, 1) == 0 && c.read(0xfffffec4, 1) == 1 &&
+                c.read(0xfffffedc, 1) == 0x80,
+            "SH7291 BCD calendar carry");
+}
+void plus_interrupt_test() {
+    const auto code = interrupt_fixture();
     Probe p(Model::cp330_plus, code, plus_map());
     p.write(0xa4080028, 2, 0xd000);
     p.write(0xa413fede, 1, 0x59);
@@ -979,6 +1025,7 @@ int main() {
         sh7291_init_test();
         sh7291_gpio_test();
         timed_sh7291_test();
+        sh7291_clock_test();
         sh7305_gpio_reference_test();
         sdram_command_test();
         diagnostic_clock_test();

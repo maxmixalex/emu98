@@ -685,3 +685,26 @@ processor state handed off by a loader. It requires `--sh7291-init` and
 0x400000f0 changes the bank used by context-switch code but leaves the
 initial task pointer unresolved. Use an independently obtained boot ROM
 to evaluate the actual loader contract.
+
+## SH7291 periodic interrupts and OS initialization
+
+Combining `--sh7291-init` and `--rtc-hz HZ` enables the RTC and its
+auxiliary timer. HZ is a model-cycle frequency, not the quartz frequency.
+The PV-S1600 CPU7291 descriptors place the calendar and divider at
+0xfffffec0 and the auxiliary timer at 0xa44c0030. The periodic interrupt
+uses IPRA[3:0]. The 3.06.4000 timer initializer at 0x8c03e7a0 sets the
+low nibble at 0xa4080000 to 13 and sets RTCCOR and RTCCNT to 0x333.
+The table at 0x8c02d5d8 maps events 0x4a0 and 0xf00 to 0x8c025a3c and
+0x8c03ec14. The latter clears bit 1 of RTCCR. The auxiliary counter uses
+a 32768 Hz clock hypothesis. Tests run guest code through both interrupt
+vectors, including masked pending events, acknowledgements and reload.
+
+The first OS delay routine executes **before** scheduler initialization.
+At 0x8c0259f0 it inspects the inactive R6 bank and at 0x8c0259f8 it
+tests bits selected by 0xdf3f. A zero value takes the task-save path
+before a current task exists. In a separate synthetic handoff experiment,
+SR 0x400000f0, R6_BANK 1, a constant 0x0200 return and 30 million
+cycles/s reached the NAND controller (byte write to FLTRCR, 0xa44b002c,
+at 0x8c060d38). This diagnoses a loader dependency. It neither establishes
+the actual service ABI nor supplies the missing boot ROM. The original
+three profiles still stop on the first absent service with no substitute.

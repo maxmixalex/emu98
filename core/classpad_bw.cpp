@@ -303,7 +303,8 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
              {0xa40501c0u, 0xa40501c1u, 0xa40501c2u, 0xa40501c3u, 0xa40501c5u, 0xa40501c6u})
             boot_registers_[addr] = *map_.pull_seed;
     }
-    if (map_.rtc_hz && (!map_.sh7305_reset || *map_.rtc_hz < 128 || *map_.rtc_hz > 1'000'000'000))
+    if (map_.rtc_hz && ((!map_.sh7305_reset && !map_.sh7291_init) || *map_.rtc_hz < 128 ||
+                        *map_.rtc_hz > 1'000'000'000))
         throw Fault("invalid RTC clock hypothesis");
     if (map_.nor_x16 && (!map_.sh7305_reset || map_.ram_load || (map_.rom_base & 1)))
         throw Fault("x16 read-array mode requires an aligned SH7305 ROM");
@@ -318,7 +319,7 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
          *map_.nor_buffer_start >= rom.size()))
         throw Fault("invalid volatile NOR tail");
     if (map_.pclk_hz) {
-        if (!map_.rtc_hz || !*map_.pclk_hz || *map_.pclk_hz > 1'000'000'000)
+        if (!map_.sh7305_reset || !map_.rtc_hz || !*map_.pclk_hz || *map_.pclk_hz > 1'000'000'000)
             throw Fault("peripheral clock requires a running RTC and a valid P-clock");
         // Bound the rational timer arithmetic at the slowest TMU divisor.
         if (u64(*map_.rtc_hz) * 256 > (~u64{0} / *map_.pclk_hz))
@@ -385,6 +386,11 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
         boot_registers_[0xa4150000] = *map_.frq_seed & 0x7fffffffu;
     }
     if (map_.sh7291_init) {
+        if (map_.rtc_hz) {
+            boot_registers_[0xa4000000] = 0; // INTEVT2
+            boot_registers_[0xffffffd8] = 0; // INTEVT
+            etmu_[0].counter = etmu_[0].reload = 0xffffffff;
+        }
         boot_registers_[0xffffff80] = 0x1003; // CPU7291 FRQCR reset
         for (u32 address : {0xfffffee0u, 0xa4000010u, 0xa4000012u, 0xa4000014u})
             boot_registers_[address] = 0;
@@ -943,7 +949,14 @@ struct TimerField {
     bool ext;
     unsigned index, field;
 };
-std::optional<TimerField> timer_field(u32 address, unsigned width) {
+std::optional<TimerField> timer_field(u32 address, unsigned width, bool sh7291) {
+    if (sh7291) {
+        const auto field = address - 0xa44c0030;
+        if ((width == 1 && (field == 0 || field == 12)) ||
+            (width == 4 && (field == 4 || field == 8)))
+            return TimerField{true, 0, field};
+        return {};
+    }
     if (address >= 0xa44d0030 && address < 0xa44d00f0) {
         const auto offset = address - 0xa44d0030, field = offset % 32;
         if ((width == 1 && (field == 0 || field == 12)) ||
@@ -1003,7 +1016,7 @@ void Probe::advance_timers() {
 std::optional<u32> Probe::timer_read(u32 address, unsigned width) {
     if (address == 0xa4490004 && width == 1)
         return tstr_;
-    if (auto reg = timer_field(address, width)) {
+    if (auto reg = timer_field(address, width, map_.sh7291_init)) {
         auto [ext, index, field] = *reg;
         auto& t = ext ? etmu_[index] : tmu_[index];
         sync_timers();
@@ -1042,7 +1055,7 @@ bool Probe::timer_write(u32 address, unsigned width, u32 value) {
         sync_timers();
         return true;
     }
-    if (auto reg = timer_field(address, width)) {
+    if (auto reg = timer_field(address, width, map_.sh7291_init)) {
         auto [ext, index, field] = *reg;
         auto& t = ext ? etmu_[index] : tmu_[index];
         sync_timers();
@@ -1137,12 +1150,26 @@ void Probe::usb_connect(bool attached) {
     if (mode == unsigned(attached))
         boot_registers_.at(0xa4140024) |= 0x40;
 }
-// Only the IRQ sources implemented below can vector. Use the same event
-// numbers, masks, bank switch and saved context as the SH4A scheduler.
+// The two parts have distinct vector IDs, interrupt masks and priority
+// registers. Both save the interrupted context and switch banks on entry.
 void Probe::update_interrupts() {
     if (periodic_due_ && cpu_.cycles >= *periodic_due_) {
         rtc_control_ |= 0x80;
         *periodic_due_ += periodic_period_;
+    }
+    if (map_.sh7291_init) {
+        // The 3.06 interrupt table routes PRI to the periodic scheduler
+        // and 0xf00 to the handler clearing RTCCR.UNF. Both use INTEVT2.
+        if (cpu_.cycles >= timer_due_)
+            sync_timers();
+        if (cpu_.sr & BL)
+            return;
+        const auto pri =
+            periodic_due_ && (rtc_control_ & 0x80) ? boot_registers_.at(0xfffffee2) & 15 : 0u;
+        const auto ext = timer_irq_ ? boot_registers_.at(0xa4080000) & 15 : 0u;
+        if (std::max(pri, ext) > ((cpu_.sr & IMASK) >> 4))
+            enter_interrupt(pri >= ext ? 0x4a0u : 0xf00u);
+        return;
     }
     if (scan_due_ && cpu_.cycles >= *scan_due_)
         advance_scanner();
@@ -1216,11 +1243,19 @@ void Probe::update_interrupts() {
         if ((cpu_.sr & BL) || level <= ((cpu_.sr & IMASK) >> 4))
             return;
     }
+    enter_interrupt(event);
+}
+void Probe::enter_interrupt(u32 event) {
     cpu_.ssr = cpu_.sr;
     cpu_.spc = cpu_.pc;
     cpu_.sgr = cpu_.r[15];
     cpu_.reservation = false;
-    boot_registers_[0xff000028] = event;
+    if (map_.sh7291_init) {
+        boot_registers_.at(0xa4000000) = event;
+        if (event == 0x4a0)
+            boot_registers_.at(0xffffffd8) = event;
+    } else
+        boot_registers_[0xff000028] = event;
     sh4_set_sr(cpu_, cpu_.sr | MD | RB | BL);
     cpu_.pc = cpu_.vbr + 0x600;
     ++cpu_.interrupts;
@@ -1347,16 +1382,27 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
                 if (address < 0xa44b000c)
                     return scanned_keys_[(address - 0xa44b0000) / 2];
             }
-            if (address >= 0xa413fec2 && address <= 0xa413fece && !(address & 1) &&
-                width == (address == 0xa413fece ? 2u : 1u)) {
-                advance_calendar();
-                return calendar_[(address - 0xa413fec2) / 2];
+        }
+        if (map_.sh7291_init && map_.rtc_hz) {
+            if ((address == 0xa4000000 || address == 0xffffffd8) && width == 4)
+                return boot_registers_.at(address);
+            if (address >= 0xa44c0030 && address <= 0xa44c003c) {
+                if (auto value = timer_read(address, width))
+                    return *value;
             }
-            if (address == 0xa413fedc && width == 1) {
+        }
+        if (map_.pclk_hz || (map_.sh7291_init && map_.rtc_hz)) {
+            const u32 base = map_.sh7291_init ? 0xfffffe00 : 0xa413fe00;
+            if (address >= base + 0xc2 && address <= base + 0xce && !(address & 1) &&
+                width == (address == base + 0xce ? 2u : 1u)) {
+                advance_calendar();
+                return calendar_[(address - (base + 0xc2)) / 2];
+            }
+            if (address == base + 0xdc && width == 1) {
                 advance_calendar();
                 return rtc_status_;
             }
-            if (address == 0xa413fede && width == 1)
+            if (address == base + 0xde && width == 1)
                 return rtc_control_;
         }
         if (const auto value = gpio_read(address, width))
@@ -1367,7 +1413,7 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
             return sh7291_wdt_control_;
         if (const auto value = adc_read(address, width))
             return *value;
-        if (map_.rtc_hz && width == 1 && address == 0xa413fec0)
+        if (map_.rtc_hz && width == 1 && address == (map_.sh7291_init ? 0xfffffec0u : 0xa413fec0u))
             return detail::rtc_divider(cpu_.cycles - rtc_origin_, *map_.rtc_hz);
         if (map_.pll_seed && width == 4 && address == 0xa4150060)
             return cpu_.cycles < clock_busy_until_ ? 1u : 0u;
@@ -1581,7 +1627,20 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 display_control_[address & 3] = u8(value);
                 return;
             }
-            if (width == 1 && address == 0xa413fede) {
+            if (timer_write(address, width, value))
+                return;
+            if (width == 1 && ((address >= 0xa40800c0 && address <= 0xa40800f0 && !(address & 3)) ||
+                               address == 0xa4140064)) {
+                boot_registers_.at(address - (address == 0xa4140064 ? 0x20 : 0x40)) &= ~u8(value);
+                return;
+            }
+        }
+        if (map_.sh7291_init && map_.rtc_hz && address >= 0xa44c0030 && address <= 0xa44c003c &&
+            timer_write(address, width, value))
+            return;
+        if (map_.pclk_hz || (map_.sh7291_init && map_.rtc_hz)) {
+            const u32 base = map_.sh7291_init ? 0xfffffe00 : 0xa413fe00;
+            if (width == 1 && address == base + 0xde) {
                 if (!(value & 8) || (value & 4))
                     stop_access(Access::write, address, width,
                                 "RTC oscillator stop or adjustment not modeled", value);
@@ -1601,29 +1660,24 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                     if (period)
                         periodic_due_ = cpu_.cycles + period - (cpu_.cycles - rtc_origin_) % period;
                 }
+                if (map_.sh7291_init)
+                    value &= 0x7fu | (rtc_control_ & 0x80u); // PEF is write-zero-to-clear
                 rtc_control_ = u8(value & 0xf9);
                 return;
             }
-            if (address >= 0xa413fec2 && address <= 0xa413fece && !(address & 1) &&
-                width == (address == 0xa413fece ? 2u : 1u)) {
-                const auto i = (address - 0xa413fec2) / 2;
+            if (address >= base + 0xc2 && address <= base + 0xce && !(address & 1) &&
+                width == (address == base + 0xce ? 2u : 1u)) {
+                const auto i = (address - (base + 0xc2)) / 2;
                 if (!(rtc_control_ & 1) && detail::rtc::valid_field(i, value))
                     calendar_[i] = u16(value);
                 return;
             }
-            if (width == 1 && address == 0xa413fedc) {
+            if (width == 1 && address == base + 0xdc) {
                 if (value & 0x18)
                     stop_access(Access::write, address, width, "RTC interrupt routing unavailable",
                                 value);
                 advance_calendar();
                 rtc_status_ &= u8(value & 0x81);
-                return;
-            }
-            if (timer_write(address, width, value))
-                return;
-            if (width == 1 && ((address >= 0xa40800c0 && address <= 0xa40800f0 && !(address & 3)) ||
-                               address == 0xa4140064)) {
-                boot_registers_.at(address - (address == 0xa4140064 ? 0x20 : 0x40)) &= ~u8(value);
                 return;
             }
         }
@@ -1660,7 +1714,7 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 boot_registers_[address] = value & 0xffu;
             return;
         }
-        if (map_.rtc_hz && width == 1 && address == 0xa413fec0)
+        if (map_.rtc_hz && width == 1 && address == (map_.sh7291_init ? 0xfffffec0u : 0xa413fec0u))
             return; // R64CNT read-only
         if (gpio_write(address, width, value) || adc_write(address, width, value))
             return;
@@ -1921,6 +1975,8 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
                     continue;
                 }
             }
+            if (map_.sh7291_init && (periodic_due_ || timer_irq_ || cpu_.cycles >= timer_due_))
+                update_interrupts();
             if (map_.pclk_hz && (periodic_due_ || scan_due_ || usb_poll_ || pen_irq_ || key_irq_ ||
                                  adc_irq_ || timer_irq_ || cpu_.cycles >= timer_due_ ||
                                  scif_->irq() || scif_->deadline() <= cpu_.cycles))

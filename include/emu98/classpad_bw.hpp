@@ -77,7 +77,7 @@ struct Map {
     bool sh7305_reset = false;
     // Optional initial RAM image: no ROM mapping or cold-boot assumptions.
     std::optional<u32> ram_load;
-    // SH7291 interrupt-priority register initialization, not IRQ delivery.
+    // SH7291 initialization. Set rtc_hz to enable the two RTC interrupt sources.
     bool sh7291_init = false;
     // Explicit diagnostic seed for the SH7305 clock registers. Not a
     // board-qualified reset configuration; no clock frequency claimed.
@@ -227,6 +227,7 @@ class Probe {
     std::optional<u64> periodic_due_;
     u64 periodic_period_ = 0;
     void update_interrupts();
+    void enter_interrupt(u32 event);
     bool key_irq_ = false, pen_irq_ = false, pen_down_ = false;
     void advance_scanner();
     void service_dma();
