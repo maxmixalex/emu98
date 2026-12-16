@@ -394,29 +394,25 @@ class FaceKey final : public QPushButton {
                            : std::max(8, key_rect().height() / 2);
             // Draw the direction glyph directly. The four-way pad must not
             // depend on font support for Unicode triangles.
-            if (housing_ != HousingStyle::gii) {
-                const auto c = rocker_cap_.isEmpty() ? key_area.center()
-                                                     : local_rocker_cap().boundingRect().center();
-                const qreal a = arrow_size * 0.43;
-                QPainterPath triangle;
-                triangle.moveTo(c.x(), c.y() - a);
-                triangle.lineTo(c.x() - a * 0.82, c.y() + a * 0.65);
-                triangle.lineTo(c.x() + a * 0.82, c.y() + a * 0.65);
-                triangle.closeSubpath();
-                painter.save();
-                painter.translate(c);
-                painter.rotate(text() == QStringLiteral("▶")   ? 90
-                               : text() == QStringLiteral("▼") ? 180
-                               : text() == QStringLiteral("◀") ? 270
-                                                               : 0);
-                painter.translate(-c);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(ink_);
-                painter.drawPath(triangle);
-                painter.restore();
-            } else {
-                text_at(painter, key_area, text(), ink_, arrow_size, Qt::AlignCenter, !refined_);
-            }
+            const auto c = rocker_cap_.isEmpty() ? key_area.center()
+                                                 : local_rocker_cap().boundingRect().center();
+            const qreal a = arrow_size * 0.43;
+            QPainterPath triangle;
+            triangle.moveTo(c.x(), c.y() - a);
+            triangle.lineTo(c.x() - a * 0.82, c.y() + a * 0.65);
+            triangle.lineTo(c.x() + a * 0.82, c.y() + a * 0.65);
+            triangle.closeSubpath();
+            painter.save();
+            painter.translate(c);
+            painter.rotate(text() == QStringLiteral("▶")   ? 90
+                           : text() == QStringLiteral("▼") ? 180
+                           : text() == QStringLiteral("◀") ? 270
+                                                           : 0);
+            painter.translate(-c);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ink_);
+            painter.drawPath(triangle);
+            painter.restore();
             return;
         }
         const bool soft = role_ == QStringLiteral("soft");
@@ -1078,23 +1074,28 @@ Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(pare
                                                 {7, -inset},
                                                 {-7, -inset},
                                                 {-ix, -iy}});
+                } else if (skin_.profile == QStringLiteral("fx-fd10-pro")) {
+                    // The surveying rocker has a 78 x 72 rounded rim and a
+                    // separate 40 x 32 fixed centre. Split each corner arc
+                    // halfway so adjacent directions have the same seam.
+                    turn.scale(pad.width() / 78, pad.height() / 72);
+                    const double x = vertical ? 39 : 36;
+                    const double y = vertical ? 36 : 39;
+                    const double ix = vertical ? 20 : 16;
+                    const double iy = vertical ? 16 : 20;
+                    const QRectF outer(-x, -y, 44, 44);
+                    sector.arcMoveTo(outer, 135);
+                    sector.arcTo(outer, 135, -45);
+                    sector.arcTo(QRectF(x - 44, -y, 44, 44), 90, -45);
+                    sector.arcTo(QRectF(ix - 18, -iy, 18, 18), 45, 45);
+                    sector.arcTo(QRectF(-ix, -iy, 18, 18), 90, 45);
                 } else {
-                    // An explicit arc for each button avoids coincident edges
-                    // when performing path boolean operations at the pivot.
-                    turn.scale(pad.width() / 2 - 2, pad.height() / 2 - 2);
-                    if (skin_.housing == HousingStyle::gii) {
-                        sector.moveTo(-0.93, -0.93);
-                        sector.quadTo(-0.86, -1, -0.75, -1);
-                        sector.lineTo(0.75, -1);
-                        sector.quadTo(0.86, -1, 0.93, -0.93);
-                    } else {
-                        const QRectF rim(-1, -1, 2, 2);
-                        sector.arcMoveTo(rim, 135);
-                        sector.arcTo(rim, 135, -90);
-                    }
-                    const double radius =
-                        skin_.profile == QStringLiteral("fx-fd10-pro") ? 0.46 : 0.20;
-                    sector.arcTo(QRectF(-radius, -radius, 2 * radius, 2 * radius), 45, 90);
+                    // Both generations of round REPLAY pads include the rim.
+                    turn.scale(pad.width() / 2, pad.height() / 2);
+                    const QRectF rim(-1, -1, 2, 2);
+                    sector.arcMoveTo(rim, 135);
+                    sector.arcTo(rim, 135, -90);
+                    sector.arcTo(QRectF(-0.2, -0.2, 0.4, 0.4), 45, 90);
                 }
                 sector.closeSubpath();
                 turn.rotate(key.key == QStringLiteral("UP")      ? 0

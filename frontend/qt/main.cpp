@@ -338,6 +338,16 @@ void skin_test(CalculatorWindow& window) {
         const QPoint center((left->geometry().left() + right->geometry().right()) / 2,
                             (up->geometry().top() + down->geometry().bottom()) / 2);
         require(!face.childAt(center), "Fixed rocker centre is inert");
+        const auto half = (right->geometry().right() - left->geometry().left()) / 2;
+        if (skin.profile == QStringLiteral("fx-fd10-pro")) {
+            require(!face.childAt(center + QPoint(half * 2 / 5, half / 4)),
+                    "FD10 fixed corner is inert");
+            require(face.childAt(center + QPoint(half * 4 / 5, -half * 3 / 5)) == right,
+                    "FD10 rounded rim reaches the side");
+        } else if (skin.generation != SkinGeneration::giii) {
+            require(!face.childAt(center + QPoint(half * 4 / 5, -half * 4 / 5)),
+                    "Outside circular REPLAY rim is inert");
+        }
         for (auto* key : {up, down, left, right}) {
             const auto hit = key->geometry().center();
             require(face.childAt(hit) == key, "Rocker cap receives pointer input");

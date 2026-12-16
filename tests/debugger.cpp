@@ -73,6 +73,30 @@ void native_strings() {
     m.write(root + 55, 1, 0);
     name(root + 20, "STR1");
     require(m.debug_basic_strings().empty(), "Ambiguous string identities are refused");
+
+    // Replace the string directory with one ordinary PROGRAM record.
+    m.write(desc + 8, 4, root + 36);
+    m.write(desc + 24, 4, root + 36);
+    m.write(desc + 28, 2, 0);
+    m.write(desc + 40, 4, root + 36);
+    name(root, "AREA");
+    m.write(root + 8, 4, 20);
+    m.write(root + 12, 4, 16);
+    m.write(root + 16, 4, 0xc7000093);
+    constexpr std::array<u8, 16> program{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '1', 0x0e, 'A', 0, 0, 0};
+    m.debug_write_array(root + 20, program);
+    const auto before = session.save_snapshot();
+    const auto files = m.main_memory_files();
+    require(files.size() == 1 && files.front().name == "AREA.g1m", "GII program export");
+    const auto& bytes = files.front().data;
+    require(bytes.size() == 92 && bytes[0] == 0xaa && bytes[14] == 0x62 && bytes[19] == 0xa3 &&
+                bytes[20] == 0xeb && bytes[31] == 0xfe && bytes[32] == 'P' && bytes[51] == 1 &&
+                bytes[52] == 's' && bytes[60] == 'A' && bytes[68] == 1 && bytes[72] == 16 &&
+                std::ranges::equal(std::span(bytes).subspan(76), program),
+            "G1M inverted header, group, file header and payload");
+    require(session.save_snapshot() == before, "Main memory export is read only");
+    m.write(root + 20, 1, 'P');
+    require(m.main_memory_files().empty(), "Protected PROGRAM record excluded");
 }
 void data_watchpoints() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
