@@ -304,7 +304,7 @@ FlashCatalog FlashVolume::put(std::span<const StorageFile> files, std::string_vi
             throw Fault("USB Flash file too large");
         auto entry = slot(plans.size());
         past_end |= !entry[0];
-        std::ranges::fill(entry, 0);
+        std::ranges::fill(entry, u8{});
         std::ranges::copy(encoded, entry.begin());
         entry[11] = 0x20;
         for (unsigned pos : {14, 22})

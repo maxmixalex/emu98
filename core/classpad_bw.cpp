@@ -72,13 +72,13 @@ static_assert(std::size(ports) == 14);
 
 // Secondary pin selection and external interrupt enable, separate from the
 // two-bit GPIO direction fields. Pin alternate functions are not driven here.
-constexpr std::array<std::pair<u32, u8>, 7> sh7291_pin_fields{{{0xa4050146, 0xc0},
-                                                               {0xa4050148, 0xf1},
-                                                               {0xa405014a, 0x0f},
-                                                               {0xa405014e, 0x40},
-                                                               {0xa405015a, 0x7f},
-                                                               {0xa405015c, 0x03},
-                                                               {0xa405015e, 0xff}}};
+constexpr std::array<std::pair<u32, u8>, 7> sh7291_pin_fields{{{0xa4050146, u8{0xc0}},
+                                                               {0xa4050148, u8{0xf1}},
+                                                               {0xa405014a, u8{0x0f}},
+                                                               {0xa405014e, u8{0x40}},
+                                                               {0xa405015a, u8{0x7f}},
+                                                               {0xa405015c, u8{0x03}},
+                                                               {0xa405015e, u8{0xff}}}};
 // SH7291 configuration fields from the CPU7291 reference device. The wait
 // register layout depends on the memory type selected in its paired BCR.
 constexpr u32 sh7291_bsc = 0xa4fd0000;
