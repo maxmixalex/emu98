@@ -43,6 +43,14 @@ QImage lcd(const Frame& frame) {
         std::copy_n(frame.bytes.data() + y * lcd_stride, lcd_stride, image.scanLine(int(y)));
     return image;
 }
+QImage display_image(const ClassPadSession& s) {
+    if (!s.color())
+        return lcd(s.board().panel_frame());
+    auto pixels = s.board().color_panel().pixels();
+    return QImage(reinterpret_cast<const uchar*>(pixels.data()), int(s.width()), int(s.height()),
+                  int(s.width() * 2), QImage::Format_RGB16)
+        .copy();
+}
 class Panel final : public QWidget {
     ClassPadSession& session_;
     int touch_id_ = -1;
@@ -56,7 +64,7 @@ class Panel final : public QWidget {
         setCursor(Qt::CrossCursor);
     }
     QRect panel() const {
-        QSize size(160, 270);
+        QSize size(int(session_.width()), int(session_.touch_height()));
         size.scale(width() - 24, height() - 24, Qt::KeepAspectRatio);
         return {(width() - size.width()) / 2, (height() - size.height()) / 2, size.width(),
                 size.height()};
@@ -81,8 +89,8 @@ class Panel final : public QWidget {
         if (begin == session_.board().digitizer().state().down)
             return;
         point -= area.topLeft();
-        session_.pen(unsigned(point.x() * 160 / area.width()),
-                     unsigned(point.y() * 270 / area.height()), !begin);
+        session_.pen(unsigned(point.x() * int(session_.width()) / area.width()),
+                     unsigned(point.y() * int(session_.touch_height()) / area.height()), !begin);
         if (begin)
             pressed_at_ = session_.board().cpu().cycles;
     }
@@ -137,6 +145,10 @@ class Panel final : public QWidget {
         p.fillRect(rect(), QColor(37, 49, 66));
         auto area = panel();
         p.fillRect(area.adjusted(-4, -4, 4, 4), QColor(16, 23, 29));
+        if (session_.color()) {
+            p.drawImage(area, display_image(session_));
+            return;
+        }
         p.translate(area.topLeft());
         p.scale(area.width() / 160., area.height() / 270.);
         p.drawImage(QRect(0, 0, 160, 240), lcd(session_.board().panel_frame()));
@@ -326,10 +338,12 @@ class Window final : public QMainWindow {
         // The panel borrows the session. Destroy it before QWidget tears down focus.
         delete takeCentralWidget();
     }
-    explicit Window(const QString& path)
-        : session(load_bytes(path, ClassPadSession::flash_bytes)), panel(new Panel(session)) {
-        setWindowTitle(
-            QStringLiteral("ClassPad 330 Plus  ·  %1  —  Emu98").arg(QFileInfo(path).fileName()));
+    explicit Window(const QString& path, const QString& model = {})
+        : session(load_bytes(path, ClassPadSession::flash_bytes), model.toStdString()),
+          panel(new Panel(session)) {
+        setWindowTitle(QStringLiteral("%1  ·  %2  —  Emu98")
+                           .arg(QString::fromStdString(std::string(session.board().info().name)),
+                                QFileInfo(path).fileName()));
         auto* body = new QWidget;
         auto* column = new QVBoxLayout(body);
         column->setContentsMargins(0, 0, 0, 0);
@@ -442,7 +456,7 @@ class Window final : public QMainWindow {
                 guard([&] {
                     QBuffer buffer;
                     if (!buffer.open(QIODevice::WriteOnly) ||
-                        !lcd(session.board().panel_frame()).save(&buffer, "PNG"))
+                        !display_image(session).save(&buffer, "PNG"))
                         throw Fault("PNG encoding failed");
                     write_new(name, {reinterpret_cast<const u8*>(buffer.data().constData()),
                                      std::size_t(buffer.size())});
@@ -679,8 +693,8 @@ class Window final : public QMainWindow {
 bool is_classpad_size(const QString& path) {
     return ClassPadSession::image_size(u64(QFileInfo(path).size()));
 }
-void open_classpad(const QString& path) {
-    auto* window = new Window(path);
+void open_classpad(const QString& path, const QString& model) {
+    auto* window = new Window(path, model);
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->show();
     window->running(true);
@@ -691,6 +705,22 @@ int test_classpad(const QString& path, const QString& capture, bool storage) {
     QApplication::processEvents();
     auto& session = window.session;
     auto* panel = window.panel;
+    if (session.color()) {
+        if (storage)
+            throw Fault("ClassPad II USB test is unavailable");
+        session.run(23800000);
+        auto rgb = session.board().color_panel().rgb();
+        const auto image = display_image(session);
+        if (image.size() != QSize(320, 528) || session.board().cpu().exceptions ||
+            session.board().cpu().illegal || session.board().panel_writes() != 798720 ||
+            std::ranges::all_of(rgb, [&](u8 v) { return v == rgb.front(); }))
+            throw Fault("ClassPad II startup display check failed");
+        panel->repaint();
+        QApplication::processEvents();
+        if (!capture.isEmpty() && !window.grab().save(capture))
+            throw Fault("Qt capture failed");
+        return 0;
+    }
     const auto tap = [&](u64 when, int x, int y) {
         session.run(when - session.board().cpu().cycles);
         auto area = panel->panel();

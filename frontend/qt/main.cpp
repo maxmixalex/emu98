@@ -3730,8 +3730,13 @@ int main(int argc, char** argv) {
             return self_test(app, args[2]);
         if (args.size() == 3 && args[1] == "--self-test-basic-rom")
             return basic_ui_test(app, args[2]);
+        if (args.size() == 4 && args[2] == "--model" && is_classpad_size(args[1])) {
+            initialize_desktop_shell();
+            open_classpad(args[1], args[3]);
+            return app.exec();
+        }
         if (args.size() > 2)
-            throw Fault("Usage: emu98-qt [owned-flash.bin]");
+            throw Fault("Usage: emu98-qt [owned-flash.bin [--model ClassPad-ID]]");
         initialize_desktop_shell();
         QString source = args.size() == 2 ? args[1] : QString{};
         if (!source.isEmpty() && is_classpad_size(source)) {

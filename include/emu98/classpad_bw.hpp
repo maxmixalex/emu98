@@ -1,5 +1,6 @@
 #pragma once
 #include "emu98/cpu.hpp"
+#include "emu98/classpad_color.hpp"
 #include "emu98/detail/sh_timer.hpp"
 #include "emu98/mmu.hpp"
 #include "emu98/scif.hpp"
@@ -16,7 +17,10 @@
 
 namespace emu98::classpad_bw {
 // Research identities, not admitted fx-series MachineProfiles.
-enum class Model : u8 { cp300, cp300_plus, cp330, cp330_plus };
+enum class Model : u8 { cp300, cp300_plus, cp330, cp330_plus, cp400, cg500, cp400e };
+constexpr bool color_model(Model m) {
+    return m == Model::cp400 || m == Model::cg500 || m == Model::cp400e;
+}
 enum class CpuFamily : u8 { sh3_candidate, sh4a_candidate };
 struct ModelInfo {
     Model model;
@@ -175,8 +179,13 @@ class Probe {
     }
     // Raw panel window written by the SH7305 guest, independent of CPU RAM.
     Frame panel_frame() const;
+    const ColorPanel& color_panel() const {
+        if (!color_)
+            throw Fault("Expected a ClassPad II display");
+        return *color_;
+    }
     u64 panel_writes() const noexcept {
-        return panel_writes_;
+        return color_ ? color_->writes() : panel_writes_;
     }
     Frame capture(u32 address, unsigned stride = lcd_stride, bool lsb_first = false,
                   bool invert = false) const;
@@ -193,6 +202,11 @@ class Probe {
 
   private:
     Model model_;
+    std::optional<ColorPanel> color_;
+    std::array<u32, 4> lcd_dma_{};
+    void service_lcd_dma();
+    std::array<u8, 6> iic_{};
+    u16 pin_select_ = 0;
     Map map_;
     std::vector<u8> rom_, ram_;
     struct {

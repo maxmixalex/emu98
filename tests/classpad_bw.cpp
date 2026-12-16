@@ -179,7 +179,7 @@ void probe_test() {
         Probe isolated(info.model, code, map);
         require(isolated.capture(0x08000000).bytes.front() == 0, "independent RAM");
     }
-    require(ids.size() == 4, "four distinct ClassPad identities");
+    require(ids.size() == 7, "seven distinct ClassPad identities");
     rejects([&] { (void)model_info("classpad-400"); }, "unrelated model admitted");
     rejects([&] { Probe bad(Model::cp300, code, {0, 0xa0000000, 0, 8192, {}, false, {}}); },
             "overlapping regions");
@@ -580,6 +580,63 @@ Map plus_map() {
 }
 // BRA to self with NOP slot, one model cycle per iteration.
 constexpr std::array<u8, 4> loop{0xaf, 0xfe, 0x00, 0x09};
+void color_panel_test() {
+    ColorPanel panel;
+    const auto range = [&](unsigned command, unsigned start, unsigned end) {
+        panel.write(false, u16(command));
+        for (auto x : {start, end}) {
+            panel.write(true, u16(x >> 8));
+            panel.write(true, u16(x & 255));
+        }
+    };
+    range(0x2a, 39, 41);
+    range(0x2b, 0, 1);
+    panel.write(false, 0x2c);
+    for (const auto pixel : {0xffff, 0xf800, 0x07e0, 0xffff, 0x001f, 0})
+        panel.write(true, u16(pixel));
+    const auto rgb = panel.rgb();
+    require(rgb.size() == 320 * 528 * 3 && rgb[0] == 255 && rgb[1] == 0 && rgb[4] == 255 &&
+                rgb[962] == 255,
+            "RGB565 window and left margin");
+    panel.write(true, 0);
+    panel.write(true, 0);
+    require(panel.pixels()[0] == 0 && panel.writes() == 8, "window wrap");
+    panel.write(false, 0xc1);
+    panel.write(true, 31);
+    panel.write(false, 0xc1);
+    require(panel.read() == 0 && panel.read() == 31, "LCD register dummy read");
+    rejects([&] { range(0x2b, 0, 640); }, "color bounds");
+    auto map = plus_map();
+    map.sh7724_pfc = true;
+    map.pll_seed = 0x5000;
+    map.frq_seed = 0;
+    map.pull_seed = u8{0};
+    for (const auto model : {Model::cp400, Model::cg500, Model::cp400e}) {
+        Probe board(model, loop, map);
+        board.write(0xa405011c, 2, 0x100);
+        board.write(0xa405013c, 1, 0);
+        board.write(0xb4000000, 2, 0x2c);
+        board.write(0xa405013c, 1, 16);
+        for (u32 i = 0; i < 16; ++i)
+            board.write(0x88000000 + i * 2, 2, i + 1);
+        board.write(0xfe008020, 4, 0x08000000);
+        board.write(0xfe008024, 4, 0x14000000);
+        board.write(0xfe008028, 4, 3);
+        board.write(0xfe00802c, 4, 0x100403);
+        require(board.panel_writes() == 0, "LCD DMA gated");
+        board.write(0xfe008060, 2, 1);
+        require(board.read(0xfe008028, 4) == 0 && (board.read(0xfe00802c, 4) & 2) &&
+                    board.panel_writes() == 48 && board.color_panel().pixels()[0] == 9,
+                "LCD DMA repeated source");
+        board.write(0xa4470004, 1, 0x94);
+        require((board.read(0xa4470008, 1) & 0x11) == 0x11, "IIC0 START");
+        board.write(0xa4470000, 1, 0xfe);
+        require(board.read(0xa4470008, 1) & 4, "absent IIC0 slave");
+        board.write(0xa4470004, 1, 0x80);
+        require((board.read(0xa4470008, 1) & 0xd0) == 0xc0, "idle IIC0 bus");
+        rejects([&] { (void)board.panel_frame(); }, "color as monochrome");
+    }
+}
 void plus_buffer_test() {
     auto map = plus_map();
     std::vector<u8> source(0x40000, 0xff);
@@ -1111,6 +1168,7 @@ int main() {
         plus_buffer_test();
         plus_flash_id_test();
         plus_bus_test();
+        color_panel_test();
         plus_pen_test();
         plus_display_test();
         plus_interrupt_test();
@@ -1132,7 +1190,7 @@ int main() {
         sdram_command_test();
         diagnostic_clock_test();
         std::cout
-            << "ClassPad BW: four model identities, native CPU port, LCD and pen tests passed\n";
+            << "ClassPad: seven model identities, native CPU port, LCD and pen tests passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

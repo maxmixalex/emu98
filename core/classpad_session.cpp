@@ -21,8 +21,10 @@ constexpr MatrixKey keys[] = {{"ON/OFF", 0, 1},   {"EXE", 1, 2},  {"+", 1, 3},  
                               {"1", 5, 3},        {"4", 5, 4},    {"7", 5, 5},   {"y", 5, 6},
                               {"KEYBOARD", 5, 7}, {"MENU", 6, 1}, {"NEG", 6, 2}, {",", 6, 3},
                               {")", 6, 4},        {"(", 6, 5},    {"x", 6, 6},   {"=", 6, 7}};
-std::unique_ptr<Probe> reset_board(std::span<const u8> bytes) {
+std::unique_ptr<Probe> reset_board(std::span<const u8> bytes, Model model) {
     Map map{0, 0xa0000000, 0x08000000, 0x1000000, {}, true, {}};
+    if (color_model(model))
+        map.ram_base = 0x0c000000;
     map.pll_seed = 0x5000;
     map.frq_seed = 0;
     map.sh7724_pfc = true;
@@ -33,8 +35,9 @@ std::unique_ptr<Probe> reset_board(std::span<const u8> bytes) {
     map.paired_pen = true;
     map.s29gl256p = true;
     map.nor_x16 = true;
-    map.nor_buffer_start = u32(ClassPadSession::region_bytes);
-    auto p = std::make_unique<Probe>(Model::cp330_plus, bytes, map);
+    map.nor_buffer_start =
+        u32(color_model(model) ? ClassPadSession::color_bytes : ClassPadSession::region_bytes);
+    auto p = std::make_unique<Probe>(model, bytes, map);
     for (char port : std::string_view("RUQL"))
         p->gpio_inputs(port, 255, 255);
     for (unsigned i = 0; i < 4; ++i)
@@ -42,17 +45,37 @@ std::unique_ptr<Probe> reset_board(std::span<const u8> bytes) {
     return p;
 }
 } // namespace
-bool ClassPadSession::recognizes(std::span<const u8> image) {
-    return image_size(image.size()) &&
-           sha256(image.first(region_bytes)) ==
-               "bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51";
+std::string_view ClassPadSession::os_version(std::span<const u8> bytes) {
+    if (!image_size(bytes.size()))
+        return {};
+    if (bytes.size() >= color_bytes && bytes[0x20021] == '2') {
+        const auto hash = sha256(bytes.first(color_bytes));
+        if (hash == "66b70a984e976c1523ed2a31206b7d9d13fd9ddc3aa86ecb64ff6111ba2a3c59")
+            return "02.01.6000";
+        if (hash == "a1af92948eff82615c9c3295afc5eedcf6cbbdb113cd0546324270aa0332395c")
+            return "02.01.5000";
+    } else if (bytes.size() != color_bytes &&
+               sha256(bytes.first(region_bytes)) ==
+                   "bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51")
+        return "3.10.7000";
+    return {};
 }
-ClassPadSession::ClassPadSession(std::vector<u8> image) : initial_(std::move(image)) {
-    if (!recognizes(initial_))
-        throw Fault("Expected ClassPad 330 Plus 3.10.7000 region or matching flash");
+bool ClassPadSession::recognizes(std::span<const u8> image) {
+    return !os_version(image).empty();
+}
+ClassPadSession::ClassPadSession(std::vector<u8> image, std::string_view requested)
+    : initial_(std::move(image)) {
+    const auto version = os_version(initial_);
+    if (version.empty())
+        throw Fault("Unrecognized ClassPad OS region or flash");
+    const bool rgb = version.starts_with("02.");
+    const Model model =
+        requested.empty() ? (rgb ? Model::cp400 : Model::cp330_plus) : model_info(requested).model;
+    if (rgb ? !color_model(model) : model != Model::cp330_plus)
+        throw Fault("ClassPad firmware and model do not match");
     initial_.resize(flash_bytes, 255);
     digest_ = sha256(initial_);
-    board_ = reset_board(initial_);
+    board_ = reset_board(initial_, model);
 }
 void ClassPadSession::execute(u64 cycles, const std::set<u32>& stops) {
     const auto result = board_->run(cycles, stops);
@@ -71,21 +94,21 @@ void ClassPadSession::step() {
     execute(1, {});
 }
 void ClassPadSession::cold_restart() {
-    auto next = reset_board(board_->flash_image());
+    auto next = reset_board(board_->flash_image(), board_->info().model);
     events_.push_back({board_->cpu().cycles, 'R', 0, 0});
     held_.clear();
     sectors_ = 0;
     board_ = std::move(next);
 }
 void ClassPadSession::pen(unsigned x, unsigned y, bool move) {
-    if (x >= lcd_width || y >= panel_height)
-        throw Fault("Point outside 160x270 digitizer");
+    if (x >= width() || y >= touch_height())
+        throw Fault("Point outside ClassPad digitizer");
     auto& digitizer = board_->digitizer();
     if (move != digitizer.state().down)
         throw Fault("Invalid pen transition");
     events_.push_back({board_->cpu().cycles, move ? 'M' : 'D', x, y});
-    digitizer.contact(u16(6554 + x * 52427 / (lcd_width - 1)),
-                      u16(6554 + y * 52427 / (panel_height - 1)), true);
+    digitizer.contact(u16(6554 + x * 52427 / (width() - 1)),
+                      u16(6554 + y * 52427 / (touch_height() - 1)), true);
 }
 void ClassPadSession::release() {
     if (board_->digitizer().state().down) {
@@ -135,8 +158,8 @@ void ClassPadSession::tap(unsigned x, unsigned y) {
 std::string ClassPadSession::status_json() const {
     const auto& cpu = board_->cpu();
     std::ostringstream out;
-    out << R"({"profile":")" << profile << R"(","cycles":)" << cpu.cycles << R"(,"pc":)" << cpu.pc
-        << R"(,"sr":)" << cpu.sr << R"(,"idle":)" << cpu.idle << R"(,"interrupts":)"
+    out << R"({"profile":")" << board_->info().id << R"(","cycles":)" << cpu.cycles << R"(,"pc":)"
+        << cpu.pc << R"(,"sr":)" << cpu.sr << R"(,"idle":)" << cpu.idle << R"(,"interrupts":)"
         << cpu.interrupts << R"(,"exceptions":)" << cpu.exceptions << R"(,"illegal":)"
         << cpu.illegal << R"(,"sleeping":)" << std::boolalpha << cpu.sleeping << R"(,"breakpoint":)"
         << breakpoints.contains(cpu.pc) << R"(,"pen_down":)" << board_->digitizer().state().down
@@ -155,7 +178,10 @@ std::string ClassPadSession::status_json() const {
 // Store external events at guest cycle boundaries, never host pointers, padding or ROM bytes.
 std::vector<u8> ClassPadSession::snapshot() const {
     std::ostringstream out;
-    out << "E98CP1 " << digest_ << '\n';
+    out << (color() ? "E98CP2 " : "E98CP1 ");
+    if (color())
+        out << board_->info().id << ' ';
+    out << digest_ << '\n';
     u64 remaining = replay_cycles;
     unsigned resets = 0;
     for (const auto& e : events_) {
@@ -188,9 +214,12 @@ void ClassPadSession::restore(std::span<const u8> bytes) {
         throw Fault("ClassPad state checksum mismatch");
     std::istringstream in(std::string(body.begin(), body.end()));
     std::string tag, base;
-    if (!(in >> tag >> base) || tag != "E98CP1" || base != digest_)
+    std::string model;
+    if (!(in >> tag) || tag != (color() ? "E98CP2" : "E98CP1") ||
+        (color() && (!(in >> model) || model != board_->info().id)) || !(in >> base) ||
+        base != digest_)
         throw Fault("ClassPad state baseline mismatch");
-    ClassPadSession candidate(initial_);
+    ClassPadSession candidate(initial_, board_->info().id);
     // Failed replay discards the candidate, so sector requests share this checkpoint.
     candidate.transferring_ = true;
     u64 cycle = 0, total = 0;

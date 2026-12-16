@@ -20,6 +20,11 @@ constexpr std::array catalog{
               "SH7291 / SH7337 (conflicting reports)"},
     ModelInfo{Model::cp330_plus, "classpad-330-plus", "ClassPad 330 Plus",
               CpuFamily::sh4a_candidate, "SH7305"},
+    ModelInfo{Model::cp400, "fx-cp400", "ClassPad II fx-CP400", CpuFamily::sh4a_candidate,
+              "SH7305"},
+    ModelInfo{Model::cg500, "fx-cg500", "fx-CG500", CpuFamily::sh4a_candidate, "SH7305"},
+    ModelInfo{Model::cp400e, "fx-cp400+e", "ClassPad II fx-CP400+E", CpuFamily::sh4a_candidate,
+              "SH7305"},
 };
 // The six regions cleared by the 330 Plus boot code are disjoint.
 // Keep the holes unmapped and pack only the observed ranges in host memory.
@@ -266,10 +271,13 @@ std::optional<u16> Digitizer::sample(bool y_axis, unsigned bits, bool reverse) c
 
 Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map_(map) {
     (void)model_info(model_);
-    if (map_.sh7305_reset && model_ != Model::cp330_plus)
-        throw Fault("SH7305 reset hardware is only available for ClassPad 330 Plus");
-    if (map_.sh7291_init && model_ == Model::cp330_plus)
-        throw Fault("SH7291 initialization is not available for ClassPad 330 Plus");
+    const bool sh4 = model_info(model_).cpu == CpuFamily::sh4a_candidate;
+    if (map_.sh7305_reset && !sh4)
+        throw Fault("Expected SH7305 profile");
+    if (map_.sh7291_init && sh4)
+        throw Fault("Expected SH7291 profile");
+    if (color_model(model_))
+        color_.emplace();
     if (map_.sh7291_init) {
         for (u32 address : {0xffffff82u, 0xffffff88u, 0xa40a0000u, 0xa40a0004u})
             boot_registers_[address] = 0;
@@ -489,6 +497,8 @@ u8 Probe::panel_read() {
     return display_ram_[panel_cursor_++];
 }
 Frame Probe::panel_frame() const {
+    if (color_)
+        throw Fault("Use RGB output for ClassPad II");
     if (map_.sh7291_init)
         return Frame::from_rows(display_ram_, lcd_stride);
     if (!map_.pclk_hz || !map_.sh7724_pfc)
@@ -1209,6 +1219,18 @@ void Probe::update_interrupts() {
             break;
         }
     };
+    // IIC0: IPRH low nibble, IMR7 high nibble (SH7724 INTC).
+    if (color_ && (iic_[1] & 0x80)) {
+        const auto priority = boot_registers_.at(0xa408001c) & 15;
+        const auto masked = boot_registers_.at(0xa408009c);
+        // DTE, WAIT, TACK, AL in descending vector order.
+        for (unsigned i = 0; i < 4; ++i) {
+            if ((iic_[2] & iic_[3] & (1u << i)) && !(masked & (0x80u >> i)) && priority > level) {
+                event = 0xe60u - 32 * i;
+                level = priority;
+            }
+        }
+    }
     if (usb_poll_) {
         // IRQ1 cable detection is independent of the USB function IRQ.
         const auto mode = (boot_registers_.at(0xa414001c) >> 12) & 3;
@@ -1298,14 +1320,40 @@ void Probe::advance_scanner() {
 }
 // SH4A channel 4, fixed source to incrementing RAM in 32-byte units.
 // As in Machine, the copy is synchronous. Validate the entire transfer first.
+void Probe::service_lcd_dma() {
+    auto& [src, dst, count, ctrl] = lcd_dma_;
+    auto& operation = boot_registers_.at(0xfe008060);
+    if ((ctrl & 3) != 1 || (operation & 7) != 1)
+        return;
+    if ((ctrl != 0x100401 && ctrl != 0x101401) || dst != 0x14000000 || !count ||
+        count > ram_.size() / 32 || !color_->memory_write())
+        throw Fault("Unsupported ClassPad II display DMA");
+    const bool advance = (ctrl & 0x1000) != 0;
+    const unsigned length = advance ? count * 32 : 32;
+    const auto bytes = mapped_ram(src, length);
+    if ((src & 31) || bytes.size() != length) {
+        operation |= 4;
+        return;
+    }
+    for (unsigned i = 0; i < count * 32; i += 2) {
+        const unsigned at = advance ? i : i % 32;
+        color_->write(true, u16((bytes[at] << 8) | bytes[at + 1]));
+    }
+    if (advance)
+        src += length;
+    count = 0;
+    ctrl |= 2;
+}
 void Probe::service_dma() {
+    if (color_)
+        service_lcd_dma();
     auto& control = boot_registers_.at(0xfe00807c);
     if ((boot_registers_.at(0xfe008060) & 7) != 1 || (control & 3) != 1)
         return;
     const auto source = boot_registers_.at(0xfe008070);
     auto& dest = boot_registers_.at(0xfe008074);
     auto& count = boot_registers_.at(0xfe008078);
-    if (control != 0x104421 || !count || count > 0x20000)
+    if (control != 0x104421 || !count || count > (color_ ? ram_.size() / 32 : 0x20000u))
         throw Fault("unsupported SH7305 DMA mode or count");
     if ((source | dest) & 31) {
         boot_registers_.at(0xfe008060) |= 4;
@@ -1426,6 +1474,17 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
             }
             if (address == base + 0xde && width == 1)
                 return rtc_control_;
+        }
+        if (color_ && map_.pclk_hz) {
+            if (width == 2 && address == 0xb4000000 && panel_data())
+                return color_->read();
+            if (width == 4 && address >= 0xfe008020 && address <= 0xfe00802c)
+                return lcd_dma_[(address - 0xfe008020) / 4];
+            if (width == 2 && address == 0xa40501dc)
+                return pin_select_;
+            if (width == 1 && address >= 0xa4470000 && address <= 0xa4470014 && !(address & 3))
+                return address == 0xa4470008 ? unsigned(iic_[2]) | ((iic_[2] & 0x10) ? 0u : 0xc0u)
+                                             : iic_[(address - 0xa4470000) / 4];
         }
         if (const auto value = gpio_read(address, width))
             return *value;
@@ -1657,6 +1716,48 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 return;
             }
         }
+        if (color_ && map_.pclk_hz) {
+            if (width == 2 && address == 0xb4000000) {
+                color_->write(panel_data(), u16(value));
+                return;
+            }
+            if (width == 4 && address >= 0xfe008020 && address <= 0xfe00802c) {
+                auto& reg = lcd_dma_[(address - 0xfe008020) / 4];
+                if (address == 0xfe008028)
+                    value &= 0xffffff;
+                if (address == 0xfe00802c)
+                    value = (value & ~2u) | (reg & value & 2u);
+                reg = value;
+                service_lcd_dma();
+                return;
+            }
+            if (width == 2 && address == 0xa40501dc) {
+                pin_select_ = u16(value);
+                return;
+            }
+            if (width == 1 && address >= 0xa4470000 && address <= 0xa4470014 && !(address & 3)) {
+                const auto index = (address - 0xa4470000) / 4;
+                if (index == 2) {
+                    // Status flags clear on zero. SCL/SDA monitor and BUSY are read-only.
+                    iic_[2] = u8(iic_[2] & (value | 0x10u));
+                } else {
+                    const auto previous = iic_[index];
+                    iic_[index] = u8(value);
+                    if (index == 1) {
+                        if (!(value & 0x80))
+                            iic_[2] = 0;
+                        else if ((value & 4) && !(previous & 4))
+                            iic_[2] = 0x11;
+                        else if (!(value & 4))
+                            iic_[2] = 1;
+                    }
+                    // An address written on a bus with no responding peripheral is NACKed.
+                    if (index == 0 && (iic_[1] & 0x94) == 0x94)
+                        iic_[2] = 0x15;
+                }
+                return;
+            }
+        }
         if (map_.sh7291_init && sh7291_write(address, width, value))
             return;
         if (map_.sh7291_init && map_.rtc_hz &&
@@ -1770,6 +1871,11 @@ void Probe::write(u32 address, unsigned width, u32 value) {
         if (map_.sh7305_reset && width == 4 && (address == 0xa4150044 || address == 0xa4150028)) {
             // SSCGCR, spread spectrum clock control. Only the disabled
             // configuration is modeled; modulation is not a no-op.
+            if (color_ && ((address == 0xa4150044 && value == 0x80000000) ||
+                           (address == 0xa4150028 && (value & ~0x87000000u) == 0))) {
+                boot_registers_[address] = value;
+                return;
+            }
             if (value)
                 stop_access(Access::write, address, width,
                             "enabled secondary PLL or spread spectrum not modeled", value);
@@ -2015,9 +2121,10 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
             }
             if (map_.sh7291_init && (periodic_due_ || timer_irq_ || cpu_.cycles >= timer_due_))
                 update_interrupts();
-            if (map_.pclk_hz && (periodic_due_ || scan_due_ || usb_poll_ || pen_irq_ || key_irq_ ||
-                                 adc_irq_ || timer_irq_ || cpu_.cycles >= timer_due_ ||
-                                 scif_->irq() || scif_->deadline() <= cpu_.cycles))
+            if (map_.pclk_hz &&
+                (periodic_due_ || scan_due_ || usb_poll_ || pen_irq_ || key_irq_ ||
+                 (iic_[2] & iic_[3] & 15) || adc_irq_ || timer_irq_ || cpu_.cycles >= timer_due_ ||
+                 scif_->irq() || scif_->deadline() <= cpu_.cycles))
                 update_interrupts();
             pc = cpu_.pc;
             executor.execute_next();

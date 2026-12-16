@@ -70,7 +70,7 @@ def pump(stream: IO[str], messages: queue.Queue[str | None]) -> None:
 
 
 def png_frame(frame: bytes, width: int = 128, height: int = 64) -> bytes:
-    """One-bit grayscale PNG, preserving the actual LCD pixel polarity."""
+    """Encode a monochrome LCD or the ClassPad II RGB display."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return (
@@ -80,12 +80,16 @@ def png_frame(frame: bytes, width: int = 128, height: int = 64) -> bytes:
             + struct.pack(">I", binascii.crc32(kind + data))
         )
 
-    pixels = bytes(value ^ 255 for value in frame)
-    stride = width // 8
+    rgb = (width, height) == (320, 528)
+    pixels = frame if rgb else bytes(value ^ 255 for value in frame)
+    stride = width * 3 if rgb else width // 8
     scanlines = b"".join(b"\0" + pixels[y * stride : (y + 1) * stride] for y in range(height))
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0))
+        + chunk(
+            b"IHDR",
+            struct.pack(">IIBBBBB", width, height, 8 if rgb else 1, 2 if rgb else 0, 0, 0, 0),
+        )
         + chunk(b"IDAT", zlib.compress(scanlines))
         + chunk(b"IEND", b"")
     )
@@ -152,8 +156,15 @@ class Calculator:
             )
             self._reader.start()
             caps = object_record(self._request("capabilities"))
-            self._touch = caps.get("panel_height") == 270
-            self.width, self.height = (160, 240) if self._touch else (128, 64)
+            self._rgb = caps.get("pixel_format") == "rgb888" and (
+                caps.get("width"),
+                caps.get("height"),
+                caps.get("panel_height"),
+            ) == (320, 528, 528)
+            self._touch = self._rgb or caps.get("panel_height") == 270
+            self.width, self.height = (
+                (320, 528) if self._rgb else (160, 240) if self._touch else (128, 64)
+            )
             if caps.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
         except BaseException:
@@ -225,7 +236,7 @@ class Calculator:
     def boot(self) -> dict[str, object]:
         if not self._touch:
             return self.run(25_000_000)
-        return self._advance_to(516_500_000)
+        return self._advance_to(23_800_000 if self._rgb else 516_500_000)
 
     def _advance_to(self, target: int) -> dict[str, object]:
         state = self.status()
@@ -237,7 +248,7 @@ class Calculator:
 
     def setup_classpad(self) -> dict[str, object]:
         """First use only. Tap calibration targets, English, QWERTY and alkaline."""
-        if not self._touch or self.status()["cycles"] != 0:
+        if self._rgb or not self._touch or self.status()["cycles"] != 0:
             raise AgentError("Setup needs a fresh ClassPad region at reset")
         for cycle, x, y in (
             (516_500_000, 19, 11),
@@ -265,7 +276,7 @@ class Calculator:
         self._request(f"tap {token(key)}")
 
     def capture(self, fmt: str = "png") -> bytes:
-        if fmt not in {"raw", "pbm", "png"}:
+        if fmt not in {"raw", "ppm" if self._rgb else "pbm", "png"}:
             raise AgentError("Unknown capture format")
         path = self._work / "lcd.raw"
         path.unlink(missing_ok=True)
@@ -274,7 +285,12 @@ class Calculator:
             frame = path.read_bytes()
         finally:
             path.unlink(missing_ok=True)
-        if len(frame) != self.width * self.height // 8:
+        if self._rgb:
+            if len(frame) != self.width * self.height * 3:
+                raise AgentError("Invalid RGB frame size")
+            if fmt == "ppm":
+                return b"P6\n320 528\n255\n" + frame
+        elif len(frame) != self.width * self.height // 8:
             raise AgentError("Invalid LCD frame size")
         if fmt == "raw":
             return frame
@@ -304,7 +320,7 @@ class Calculator:
             raise AgentError("Method unavailable on ClassPad")
         if self._touch and method in ("touch.down", "touch.move", "touch.tap"):
             fields({"x", "y"})
-            x, y = uint(params["x"], 159), uint(params["y"], 269)
+            x, y = uint(params["x"], self.width - 1), uint(params["y"], 527 if self._rgb else 269)
             return self._request(f"pen-{method.split('.')[1]} {x} {y}")
         if self._touch and method == "touch.up":
             fields(set())
@@ -342,7 +358,11 @@ class Calculator:
             return {
                 "version": 1,
                 "max_cycles": MAX_CYCLES,
-                "methods": CLASSPAD_METHODS if self._touch else METHODS,
+                "methods": [m for m in CLASSPAD_METHODS if m != "machine.setup"]
+                if self._rgb
+                else CLASSPAD_METHODS
+                if self._touch
+                else METHODS,
             }
         if method == "machine.info":
             fields(set())

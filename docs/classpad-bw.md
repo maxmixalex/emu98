@@ -1,5 +1,7 @@
 # ClassPad B&W on the cp-bw branch
 
+See also the [ClassPad II color profiles](classpad-color.md).
+
 ## Run a ClassPad 330 Plus
 
 Use an independently obtained OS 3.10.7000 updater ZIP, or its OSupdateDLL.dll.

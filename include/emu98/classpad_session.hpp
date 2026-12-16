@@ -16,17 +16,31 @@ struct FlashCatalog {
     std::vector<FlashEntry> entries;
     u32 free_bytes = 0;
 };
-// Validated 330 Plus updater region, optionally followed by persistent flash.
+// Validated SH7305 ClassPad updater region, optionally followed by persistent flash.
 class ClassPadSession {
   public:
     static constexpr std::string_view profile = "classpad-330-plus";
     static constexpr std::size_t region_bytes = 0xd60000, flash_bytes = 0x2000000;
     static constexpr unsigned panel_height = 270;
+    static constexpr std::size_t color_bytes = 0x1500000;
+    static std::string_view os_version(std::span<const u8> bytes);
+    bool color() const {
+        return color_model(board_->info().model);
+    }
+    unsigned width() const {
+        return color() ? ColorPanel::width : lcd_width;
+    }
+    unsigned height() const {
+        return color() ? ColorPanel::height : lcd_height;
+    }
+    unsigned touch_height() const {
+        return color() ? ColorPanel::height : panel_height;
+    }
     static bool image_size(u64 bytes) {
-        return bytes == region_bytes || bytes == flash_bytes;
+        return bytes == region_bytes || bytes == color_bytes || bytes == flash_bytes;
     }
     static bool recognizes(std::span<const u8> image);
-    explicit ClassPadSession(std::vector<u8> image);
+    explicit ClassPadSession(std::vector<u8> image, std::string_view model = {});
     const Probe& board() const {
         return *board_;
     }

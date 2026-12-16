@@ -32,6 +32,16 @@ std::vector<u8> load(const std::filesystem::path& path) {
         throw Fault("failed to read ROM");
     return data;
 }
+void save_ppm(const std::filesystem::path& path, const ColorPanel& panel) {
+    if (std::filesystem::symlink_status(path).type() != std::filesystem::file_type::not_found)
+        throw Fault("Refusing to overwrite RGB output");
+    auto pixels = panel.rgb();
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << ColorPanel::width << " " << ColorPanel::height << "\n255\n";
+    out.write(reinterpret_cast<const char*>(pixels.data()), std::streamsize(pixels.size()));
+    if (!out)
+        throw Fault("Failed to write RGB output");
+}
 void save_pbm(const std::filesystem::path& path, const Frame& frame) {
     if (std::filesystem::symlink_status(path).type() != std::filesystem::file_type::not_found)
         throw Fault("refusing to overwrite an existing PBM output");
@@ -76,7 +86,7 @@ void usage() {
                  "      [--nand-9873 RAW] [--sp ADDRESS] [--entry-sr VALUE] [--lcd ADDRESS --pbm "
                  "NEW_FILE] [--stride "
                  "BYTES] "
-                 "[--panel-pbm NEW_FILE]\n"
+                 "[--panel-pbm NEW_FILE | --panel-ppm NEW_FILE]\n"
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
                  "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE] "
                  "[--pull-seed BYTE] [--rtc-hz HZ] [--sh7305-boot PCLK_HZ] [--nor-x16] "
@@ -118,7 +128,7 @@ int main(int argc, char** argv) {
         const auto steps = number(argv[8]);
 
         std::optional<u32> lcd;
-        std::filesystem::path pbm, panel;
+        std::filesystem::path pbm, panel, ppm;
         unsigned stride = lcd_stride;
         std::optional<u32> erased_to;
         bool nor_buffer = false;
@@ -160,15 +170,17 @@ int main(int argc, char** argv) {
             else if (option == "--nand-9873" || option == "--entry-sr" || option == "--sp" ||
                      option == "--lcd" || option == "--pbm" || option == "--stride" ||
                      option == "--gpio" || option == "--pll-seed" || option == "--frq-seed" ||
-                     option == "--pull-seed" || option == "--rtc-hz" || option == "--panel-pbm" ||
-                     option == "--erased-to" || option == "--sh7305-boot" ||
-                     option == "--pen-pin" || option == "--pen" || option == "--contact" ||
-                     option == "--adc-level" || option == "--adc-pen" ||
+                     option == "--pull-seed" || option == "--rtc-hz" || option == "--panel-ppm" ||
+                     option == "--panel-pbm" || option == "--erased-to" ||
+                     option == "--sh7305-boot" || option == "--pen-pin" || option == "--pen" ||
+                     option == "--contact" || option == "--adc-level" || option == "--adc-pen" ||
                      (ram_entry && (option == "--boot-rom" || option == "--boot-rom-base")) ||
                      (ram_entry && (option == "--offset" || option == "--length"))) {
                 if (++i == argc)
                     throw Fault("missing option value");
-                if (option == "--panel-pbm")
+                if (option == "--panel-ppm")
+                    ppm = argv[i];
+                else if (option == "--panel-pbm")
                     panel = argv[i];
                 else if (option == "--erased-to")
                     erased_to = number(argv[i]);
@@ -300,6 +312,9 @@ int main(int argc, char** argv) {
             throw Fault("initial RAM image slice is outside the input file");
         const auto image =
             std::span<const u8>(rom).subspan(offset, length ? *length : rom.size() - offset);
+        if ((!ppm.empty() && !color_model(info.model)) ||
+            (!panel.empty() && color_model(info.model)))
+            throw Fault("Use --panel-ppm for color and --panel-pbm for monochrome");
         Probe probe(info.model, image, map);
         if (!nand_path.empty())
             probe.attach_nand_9873(load(nand_path));
@@ -360,6 +375,8 @@ int main(int argc, char** argv) {
                       << " r1=0x" << probe.cpu().r[1] << " r4=0x" << probe.cpu().r[4] << " sr=0x"
                       << probe.cpu().sr;
         std::cout << '\n';
+        if (!ppm.empty())
+            save_ppm(ppm, probe.color_panel());
         if (!panel.empty())
             save_pbm(panel, probe.panel_frame());
         if (lcd)

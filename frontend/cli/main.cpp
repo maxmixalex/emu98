@@ -114,9 +114,12 @@ void output(const std::string& path, std::span<const u8> data, bool pbm = false)
 #endif
     if (!file)
         throw Fault("refusing to overwrite existing output or cannot create: " + path);
-    bool ok =
-        !pbm || std::fputs(data.size() == classpad_bw::lcd_bytes ? "P4\n160 240\n" : "P4\n128 64\n",
-                           file) >= 0;
+    const bool rgb =
+        data.size() == classpad_bw::ColorPanel::width * classpad_bw::ColorPanel::height * 3;
+    bool ok = !pbm || std::fputs(rgb                                     ? "P6\n320 528\n255\n"
+                                 : data.size() == classpad_bw::lcd_bytes ? "P4\n160 240\n"
+                                                                         : "P4\n128 64\n",
+                                 file) >= 0;
     if (ok && !data.empty())
         ok = std::fwrite(data.data(), 1, data.size(), file) == data.size();
     if (std::fclose(file) != 0)
@@ -165,6 +168,21 @@ std::string json_string(std::string_view s) {
 using classpad_bw::ClassPadSession;
 constexpr std::string_view cp_profile =
     R"({"id":"classpad-330-plus","soc":"SH7305","architecture":"SH4A","flash_bytes":33554432,"ram_bytes":16777216,"model_ips":30000000,"width":160,"height":240,"panel_height":270})";
+bool color_id(std::string_view id) {
+    return std::ranges::any_of(classpad_bw::models(), [id](const auto& m) {
+        return classpad_bw::color_model(m.model) && id == m.id;
+    });
+}
+std::string color_profile(std::string_view id) {
+    return "{\"id\":" + json_string(std::string(id)) +
+           R"(,"soc":"SH7305","architecture":"SH4A","flash_bytes":33554432,"ram_bytes":16777216,"model_ips":30000000,"width":320,"height":528,"panel_height":528,"pixel_format":"rgb888","experimental":true})";
+}
+void cp_frame(const ClassPadSession& s, const std::string& path, bool header = false) {
+    if (s.color())
+        output(path, s.board().color_panel().rgb(), header);
+    else
+        output(path, s.board().panel_frame().bytes, header);
+}
 void command(ClassPadSession& s, const std::string& line, std::ostream& out = std::cout) {
     std::istringstream in(line);
     std::string cmd, a, b;
@@ -175,7 +193,7 @@ void command(ClassPadSession& s, const std::string& line, std::ostream& out = st
     if (cmd == "status")
         out << s.status_json() << '\n';
     else if (cmd == "profile")
-        out << cp_profile << '\n';
+        out << (s.color() ? color_profile(board.info().id) : std::string(cp_profile)) << '\n';
     else if (cmd == "snapshot-base")
         out << R"({"baseline_sha256":)" << json_string(s.baseline_digest()) << "}\n";
     else if (cmd == "wait" || cmd == "step") {
@@ -271,7 +289,7 @@ void command(ClassPadSession& s, const std::string& line, std::ostream& out = st
         else if (cmd == "flash-save")
             output(a, board.flash_image());
         else
-            output(a, board.panel_frame().bytes, cmd == "shot");
+            cp_frame(s, a, cmd == "shot");
     } else if (cmd == "break" || cmd == "break-add" || cmd == "break-remove") {
         in >> a;
         auto pc = address(a);
@@ -336,6 +354,9 @@ void print_profiles(std::ostream& out) {
             << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
             << ",\"model_ips\":" << profile.model_ips << '}';
     }
+    for (const auto& m : classpad_bw::models())
+        if (classpad_bw::color_model(m.model))
+            out << ',' << color_profile(m.id);
     out << ',' << cp_profile << "]}\n";
 }
 void print_identity(std::ostream& out, const RomIdentity& identity) {
@@ -1266,12 +1287,17 @@ template <class T> void agent_session(T& session) {
                     throw Fault("Agent run budget must be 0..50000000 model cycles");
             }
             std::ostringstream result;
-            if (cmd == "capabilities" && cp)
-                result
-                    << R"({"transport":1,"max_cycles":50000000,"width":160,"height":240,"panel_height":270})";
-            else if (cmd == "capabilities")
-                result << "{\"transport\":1,\"max_cycles\":50000000}";
-            else {
+            if (cmd == "capabilities") {
+                if constexpr (cp) {
+                    if (session.color())
+                        result
+                            << R"({"transport":1,"max_cycles":50000000,"width":320,"height":528,"panel_height":528,"pixel_format":"rgb888"})";
+                    else
+                        result
+                            << R"({"transport":1,"max_cycles":50000000,"width":160,"height":240,"panel_height":270})";
+                } else
+                    result << R"({"transport":1,"max_cycles":50000000})";
+            } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
                 command(session, line, result);
             }
@@ -1352,10 +1378,18 @@ int main(int argc, char** argv) {
             const auto size = std::filesystem::file_size(argv[2]);
             if (ClassPadSession::image_size(size)) {
                 const auto bytes = load(argv[2], std::size_t(size));
-                if (!ClassPadSession::recognizes(bytes))
+                const auto version = ClassPadSession::os_version(bytes);
+                if (version.empty())
                     throw Fault("Unknown ClassPad image");
-                std::cout << R"({"profile":"classpad-330-plus","os_version":"3.10.7000","sha256":)"
-                          << json_string(sha256(bytes)) << "}\n";
+                if (version.starts_with("02.")) {
+                    std::cout
+                        << R"({"profile":"fx-cp400","compatible_profiles":["fx-cp400","fx-cg500","fx-cp400+e"],"experimental":true,"os_version":)"
+                        << json_string(std::string(version)) << R"(,"sha256":)"
+                        << json_string(sha256(bytes)) << "}\n";
+                } else
+                    std::cout
+                        << R"({"profile":"classpad-330-plus","os_version":"3.10.7000","sha256":)"
+                        << json_string(sha256(bytes)) << "}\n";
             } else
                 print_identity(std::cout, identify_rom(load(argv[2])));
             return 0;
@@ -1396,8 +1430,8 @@ int main(int argc, char** argv) {
                    "storage-import [--directory DIR] PATH...\n"
                    "ClassPad USB Flash: usb-connect on|off | usb-enumerate | usb-read LBA | "
                    "usb-write LBA HEX | usb-eject\n"
-                   "ClassPad 330 Plus: pen-down X Y | pen-move X Y | pen-up | pen-tap X Y "
-                   "(160x270)\n"
+                   "ClassPad: pen-down X Y | pen-move X Y | pen-up | pen-tap X Y "
+                   "(330 Plus 160x270, ClassPad II 320x528)\n"
                    "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
                    "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
                    "serial-tx | serial-status\n";
@@ -1469,19 +1503,19 @@ int main(int argc, char** argv) {
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
         const auto file_bytes = std::filesystem::file_size(rom);
-        if (model == ClassPadSession::profile ||
+        if (model == ClassPadSession::profile || color_id(model) ||
             (model.empty() && ClassPadSession::image_size(file_bytes))) {
             if (!ClassPadSession::image_size(file_bytes) || recovery || large_addin || bfile ||
                 !imports.empty() || nor || !sd_path.empty() || sd_empty || sd_new || sd_create_mib)
                 throw Fault("Invalid ClassPad image or incompatible fx-series options");
-            ClassPadSession session(load(rom, std::size_t(file_bytes)));
+            ClassPadSession session(load(rom, std::size_t(file_bytes)), model);
             if (agent)
                 agent_session(session);
             else {
                 session.run(cycles);
                 replay_commands(session, script);
                 if (!frame.empty())
-                    output(frame, session.board().panel_frame().bytes);
+                    cp_frame(session, frame);
                 std::cout << session.status_json() << '\n';
             }
             return 0;
