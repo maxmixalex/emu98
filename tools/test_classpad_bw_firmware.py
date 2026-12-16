@@ -8,11 +8,14 @@ import zlib
 from pathlib import Path
 
 from classpad_bw_firmware import (
+    CFB,
+    PACKAGES,
     PVOS,
     RESTORE_OFFSET,
     SZDD,
     decode_resource,
     decode_szdd,
+    embedded_msi,
     inspect,
     rcdata,
     recover_resource,
@@ -55,6 +58,24 @@ def pe_fixture(payload: bytes) -> bytes:
 
 
 class FirmwareTests(unittest.TestCase):
+    def test_legacy_installers(self) -> None:
+        original = CFB + random.Random(31).randbytes(3031)
+        compressed = zlib.compress(original)
+        self.assertIsNone(embedded_msi(pe_fixture(b"ordinary resource")))
+        for name in PACKAGES:
+            header = bytearray(312)
+            header[: len(name)] = name
+            struct.pack_into("<I4xI8xH", header, 260, 6, len(compressed), 1)
+            data = bytearray(b"MZInstallShield\0") + header
+            for i, byte in enumerate(compressed):
+                j = (i % 1024) % len(name)
+                v = byte ^ name[j] ^ (19, 53, 134, 7)[j % 4] ^ 255
+                data.append((v >> 4) | ((v & 15) << 4))
+            self.assertEqual(embedded_msi(bytes(data)), original)
+            for bad in (data[:-1], data + header, data[:-1] + bytes([data[-1] ^ 1])):
+                with self.assertRaises((ValueError, zlib.error)):
+                    embedded_msi(bytes(bad))
+
     def test_szdd(self) -> None:
         original = PVOS + b"\0" * 100
         packed = literal_szdd(original)

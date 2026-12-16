@@ -212,6 +212,24 @@ To capture the actual Qt window after touch input, use
 `emu98-qt --self-test-classpad local/rc3070-1033.bin window.png`.
 Firmware is never included in the repository or needed by public CI.
 
+## Inspect a legacy ClassPad installer
+
+For the 300, 300 Plus and 330 OS 3.06.4000 Windows download, the extractor
+can read the original InstallShield executable or an extracted MSI. It
+does not launch Windows code, install software or connect to a calculator.
+The optional Python dependency is used only for MSI streams. The 330 Plus
+ZIP and DLL paths still use the standard library alone.
+
+```sh
+python -m pip install olefile
+python tools/classpad_bw_firmware.py update.exe --output pvos-local
+python tests/classpad_pvos.py build/emu98-cp-bw-probe pvos-local/pvos.bin --save captures
+```
+
+Use new directories for both outputs. The diagnostic first checks the
+unassisted boot boundary, then exercises the display with synthetic boot
+and NAND inputs. It does not recover the missing boot firmware.
+
 The 300, 300 Plus and 330 share a PVOS update format. The updater lacks
 the boot service reached at 0xa0009f00. These three remain probe targets.
 Do not use a 330 Plus image as a substitute. See the

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Inspect local monochrome ClassPad updater payloads without running Windows code.
 
-This reader accepts an extracted SZDD stream, an OSupdateDLL PE, or its ZIP.
+Read a ClassPad updater EXE/MSI (optional olefile), SZDD, OSupdateDLL PE or ZIP.
 It never reconstructs missing flash bytes or labels a PVOS update as a ROM.
 """
 
 import argparse
 import hashlib
+import importlib
+import io
 import json
 import re
 import struct
@@ -189,6 +191,83 @@ def pe_inputs(data: bytes) -> Iterator[tuple[str, bytes, tuple[int, ...]]]:
         yield f"rc{rid}-{lang}", raw, candidates
 
 
+CFB = bytes.fromhex("d0cf11e0a1b11ae1")
+PACKAGES = (
+    b"ClassPad OS Update.msi",
+    b"ClassPad II OS Update.msi",
+    b"CAS color graphic series OS Update.msi",
+)
+
+
+def embedded_msi(data: bytes) -> bytes | None:
+    """Read the legacy InstallShield file record used in the ClassPad downloads.
+
+    The filename mask repeats from its start every 1024 bytes. Only accept
+    a complete zlib stream inside one bounded record. No installer is run.
+    Format reference: binary-refinery, formats/archive/xtiss.py.
+    """
+    if b"InstallShield\0" not in data:
+        return None
+    names = [n for n in PACKAGES if n + b"\0" in data]
+    if not names:
+        return None
+    require(len(names) == 1 and data.count(names[0] + b"\0") == 1, "Ambiguous MSI name")
+    name = names[0]
+    at = data.index(name + b"\0")
+    header = span(data, at, 312)
+    require(u32(header, 260) == 6 and u16(header, 280) == 1, "Unknown installer encoding")
+    size = u32(header, 268)
+    require(0 < size <= MAX_BYTES, "Invalid installer payload size")
+    rotate = bytes(((i << 4 | i >> 4) ^ 255) & 255 for i in range(256))
+    packed = bytearray(span(data, at + 312, size).translate(rotate))
+    mask = bytes(b ^ b"\x13\x35\x86\x07"[j % 4] for j, b in enumerate(name))
+    block = int.from_bytes((mask * 1024)[:1024], "little")
+    # Use fixed-width operations even for the last partial block.
+    for start in range(0, len(packed), 1024):
+        part = packed[start : start + 1024]
+        decoded = int.from_bytes(part, "little") ^ block
+        packed[start : start + 1024] = decoded.to_bytes(1024, "little")[: len(part)]
+    z = zlib.decompressobj()
+    msi = z.decompress(packed, MAX_BYTES + 1)
+    require(
+        z.eof and not z.unused_data and len(msi) <= MAX_BYTES and msi.startswith(CFB),
+        "Invalid or incomplete MSI payload",
+    )
+    return msi
+
+
+def msi_inputs(data: bytes) -> Iterator[tuple[str, bytes, tuple[int, ...]]]:
+    """Inspect only large embedded update streams, without extracting MSI paths."""
+    try:
+        ole = importlib.import_module("olefile")
+    except ImportError as exc:
+        raise ValueError(
+            "For EXE/MSI installers, install olefile with python -m pip install olefile"
+        ) from exc
+    found = False
+    remaining = MAX_BYTES
+    with ole.OleFileIO(io.BytesIO(data)) as compound:
+        for entry in compound.listdir():
+            size = int(compound.get_size(entry))
+            if size < 1024 * 1024:
+                continue
+            require(size <= remaining, "Oversized MSI stream set")
+            remaining -= size
+            stream: bytes = compound.openstream(entry).read(size + 1)
+            require(len(stream) == size, "Truncated MSI stream")
+            if stream.startswith(SZDD):
+                require(not found, "Ambiguous firmware streams")
+                found = True
+                yield "pvos", stream, ()
+            elif size >= 5 * 1024 * 1024 and stream.startswith(b"MZ"):
+                resources = list(pe_inputs(stream))
+                if resources:
+                    require(not found, "Ambiguous firmware streams")
+                    found = True
+                    yield from resources
+    require(found, "Missing ClassPad update in MSI")
+
+
 def inputs(path: Path) -> Iterator[tuple[str, bytes, tuple[int, ...]]]:
     require(path.stat().st_size <= MAX_BYTES, "Input exceeds 64 MiB")
     if zipfile.is_zipfile(path):
@@ -207,8 +286,14 @@ def inputs(path: Path) -> Iterator[tuple[str, bytes, tuple[int, ...]]]:
     data = path.read_bytes()
     if data.startswith(SZDD):
         yield "pvos", data, ()
+    elif data.startswith(CFB):
+        yield from msi_inputs(data)
     elif data.startswith(b"MZ"):
-        yield from pe_inputs(data)
+        msi = embedded_msi(data)
+        if msi is None:
+            yield from pe_inputs(data)
+        else:
+            yield from msi_inputs(msi)
     else:
         raise ValueError("Expected extracted SZDD, updater DLL or ZIP")
 
