@@ -19,7 +19,7 @@
 | 原生 Qt 6、矢量外观、可停靠调试器、存储管理、多窗口 | 确定性回放、断点、截图、虚拟介质 | 本地进程控制、JSON Lines、BASIC 调试与快照 |
 | [使用说明](docs/desktop-workbench.md) | [命令参考](docs/cli-reference.md) | [API](docs/agent-api.md) |
 
-支持经验证的 SH3、SH4A CASIOWIN 02.xx 组合。当前 `giii` 分支还支持 fx-9860GIII、fx-9750GIII 和 Graph 35+E II 的 3.50 原厂固件，未包含在 0.2.1 发布版中。Qt 可直接打开固件，在出厂自检页按 EXIT 进入主菜单。命令行使用 `emu98-cli --research-giii ROM`。详见 [GIII 机型、USB 挂载与验收](docs/giii-development.md)。具体限制见[平台验证](docs/platform-validation.md)。外观选择不改变模拟的硬件。
+支持经验证的 SH3、SH4A CASIOWIN 02.xx 组合。当前 `giii` 分支还支持 fx-9860GIII、fx-9750GIII 和 Graph 35+E II 的 3.50 原厂固件，未包含在 0.2.1 发布版中。Qt、`emu98-cli ROM` 和 Python 的 `Calculator(rom)` 会自动识别主板。在出厂自检页按 EXIT 进入主菜单。也可用 Qt“文件 → 创建 GIII 虚拟机…”另存独立镜像，或用 `emu98-cli ROM --virtual-unit` 在内存里直接正常开机。详见 [GIII 机型、USB 挂载与验收](docs/giii-development.md)。具体限制见[平台验证](docs/platform-validation.md)。外观选择不改变模拟的硬件。
 
 ## 实际界面
 

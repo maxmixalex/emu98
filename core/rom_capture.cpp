@@ -39,6 +39,8 @@ RomCapture decode_rom_capture(std::span<const u8> data) {
         data = image;
         checksummed = true;
     }
+    if (matches_profile(data, giii_sh4a_research) && !identify_rom(data).giii_firmware_valid())
+        throw Fault("Invalid GIII firmware capture");
     // Loading a normal dump only needs the structural profile check. Firmware
     // fingerprints belong to feature compatibility checks, not capture decoding.
     if (std::ranges::none_of(machine_profiles(), [&](const MachineProfile& profile) {

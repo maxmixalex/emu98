@@ -631,14 +631,22 @@ void giii_snapshot() {
                             : board == Board::fx9750giii ? us
                                                          : international;
         const auto& other = board == Board::graph35e2 ? us : french;
-        Session session(Machine::open_giii_research(image, board));
+        Session session(Machine::open_image(image));
         auto& m = session.machine();
         // A board strap is visible on inputs only. Output and peripheral
         // functions must retain their latched values on all three models.
+        const auto check_port = [&] {
+            const auto ports = m.debug_editable_ports();
+            const auto q = std::ranges::find(ports, "PQDR", &EditablePort::name);
+            require(q != ports.end() && q->value == 0xf9 && q->pins == m.read(0xa405013a, 1),
+                    "PQDR debugger and CPU must see the same inputs and outputs");
+        };
         m.write(0xa405011a, 2, 0x2a);
         m.write(0xa405013a, 1, 0xf9);
         require(m.read(0xa405013a, 1) == (0xf8u | m.profile.port_q_inputs), "GIII Q2:0 input mode");
+        check_port();
         m.write(0xa405011a, 2, 0x15);
+        check_port();
         require(m.read(0xa405013a, 1) == 0xf9u, "GIII Q output latch");
         require(m.read(0xf4000000, 4) == 0 && m.read(0xf4007fe0, 4) == 0,
                 "GIII standby cache scan");

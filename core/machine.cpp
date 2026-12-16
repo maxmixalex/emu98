@@ -45,8 +45,8 @@ u32 mmio_alias(u32 a) {
 }
 const MachineProfile& runnable_profile(std::string_view id) {
     const auto& profile = find_profile(id);
-    if (!profile.execution_supported)
-        throw Fault("GIII requires explicit board admission through Machine::open_giii_research");
+    if (!profile.execution_supported || profile.id == giii_sh4a_research.id)
+        throw Fault("Use Machine::open_image to select the GIII board and timed NOR");
     return profile;
 }
 } // namespace
@@ -81,6 +81,13 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
 std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
+    if (matches_profile(image, giii_sh4a_research)) {
+        if (!profile_id.empty() && profile_id != giii_sh4a_research.id)
+            throw Fault("GIII image does not match the selected profile");
+        if (nor)
+            throw Fault("GIII selects its own timed NOR");
+        return open_giii_research(image);
+    }
     const auto identity = identify_rom(image);
     (void)runnable_profile(identity.profile_id);
     if (profile_id.empty())
@@ -89,6 +96,19 @@ std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool str
     if (selected.architecture == CpuArchitecture::sh3 && !nor)
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
+}
+std::vector<u8> Machine::create_giii_image(std::span<const u8> prefix) {
+    if (prefix.size() != giii_firmware_bytes)
+        throw Fault("Expected an uninitialized GIII firmware prefix");
+    (void)giii_research_model(prefix);
+    const auto slot = prefix.subspan(0xffd0, 32);
+    if (!std::ranges::all_of(slot, [](u8 byte) { return byte == 0xff; }))
+        throw Fault("Refusing to replace an existing GIII unit record");
+    // Only the erased unit record is populated. Both checksum ranges are unchanged.
+    std::vector<u8> image(prefix.begin(), prefix.end());
+    std::copy_n("EMU98SIM", 8, image.begin() + 0xffd0);
+    image.resize(giii_sh4a_research.flash_bytes, 0xff);
+    return image;
 }
 std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
     return open_giii_research(image, GiiiResearchBoard::graph35e2);
@@ -210,6 +230,20 @@ void Machine::observe_access(u32 pc, u32 address, unsigned width, u32 value, Wat
         }
     }
 }
+u32 Machine::port_q_data() const {
+    // SH7305 PQDR: board straps are visible only in GPIO input modes.
+    // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
+    // Preserve output latches and peripheral-function bits; no OS identity check.
+    u32 input_mask = 0;
+    const auto control = reg(0xa405011a);
+    for (unsigned pin = 0; pin < 8; ++pin) {
+        if ((control >> (2 * pin)) & 2u)
+            input_mask |= 1u << pin;
+    }
+    const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
+    return ((reg(0xa405013a) & ~input_mask) | (levels & input_mask)) & 0xffu;
+}
+
 u32 Machine::reg(u32 a, u32 fallback) const {
     auto i = regs_.find(a);
     return i == regs_.end() ? fallback : i->second;
@@ -606,19 +640,8 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (profile.architecture == CpuArchitecture::sh4a &&
         ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
         return reg(a);
-    // SH7305 PQDR: board straps are visible only in GPIO input modes.
-    // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
-    // Preserve output latches and peripheral-function bits; no OS identity check.
-    if (a == 0xa405013a && n == 1) {
-        u32 input_mask = 0;
-        const auto control = reg(0xa405011a);
-        for (unsigned pin = 0; pin < 8; ++pin) {
-            if ((control >> (2 * pin)) & 2u)
-                input_mask |= 1u << pin;
-        }
-        const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
-        return ((reg(a) & ~input_mask) | (levels & input_mask)) & 0xffu;
-    }
+    if (a == 0xa405013a && n == 1)
+        return port_q_data();
     // SH7305 PINT0 is multiplexed with PTK4/SD_DET. The socket's
     // active-low detect line is also visible through PINTSRD bit 0,
     // independently of SDHI power and interrupt masking.

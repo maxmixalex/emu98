@@ -115,7 +115,7 @@ def main() -> None:
         assert info["sha256"] == hashlib.sha256(image).hexdigest()
         assert info["boot_sha256"] == info["os_sha256"] == "" and info["os_version"] is None
         rejected = subprocess.run([str(cli), str(rom)], capture_output=True, text=True, timeout=10)
-        assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
+        assert rejected.returncode != 0 and "CASIOWIN" in rejected.stderr
         assert rom.read_bytes() == image
         image[0x20000] = 0
         rom.write_bytes(image)
@@ -151,7 +151,7 @@ def main() -> None:
                 )
                 info = json.loads(result.stdout)
                 assert info["profile"] == "giii-sh4a-research"
-                assert info["execution_supported"] is False
+                assert info["execution_supported"] is (length != 0x10000)
                 assert info["image_bytes"] == length and info["observed_board_code"] == board
                 assert info["boot_date"] == "2019.0318.1507"
                 assert info["boot_sha256"] == hashlib.sha256(data[:0x10000]).hexdigest()
@@ -161,10 +161,17 @@ def main() -> None:
                 assert info["os_sha256"] == (
                     "" if length == 0x10000 else hashlib.sha256(data[0x10000:0x3B0000]).hexdigest()
                 )
-                rejected = subprocess.run(
+                automatic = subprocess.run(
                     [str(cli), str(rom)], capture_output=True, text=True, timeout=10
                 )
-                assert rejected.returncode != 0 and "--research-giii ROM" in rejected.stderr
+                if length == 0x10000:
+                    assert automatic.returncode != 0
+                else:
+                    assert automatic.returncode == 0, automatic.stderr
+                    assert (
+                        json.loads(automatic.stdout)["research_port_q_inputs"]
+                        == {"835A": 2, "837A": 4, "838A": 6}[board]
+                    )
                 if length == 0x3B0000:
                     args = [str(cli), "--research-giii", str(rom)]
                     for bits in ("10", "102", "001", "000"):
@@ -183,6 +190,27 @@ def main() -> None:
                     subprocess.run(create, check=True, timeout=10)
                     expected = data[:0xFFD0] + b"EMU98SIM" + data[0xFFD8:]
                     assert unit.read_bytes() == expected.ljust(0x800000, b"\xff")
+                    virtual = subprocess.run(
+                        [str(cli), str(rom), "--virtual-unit", "--replay", "-"],
+                        input="snapshot-base\n",
+                        text=True,
+                        capture_output=True,
+                        check=True,
+                        timeout=10,
+                    )
+                    assert json.loads(virtual.stdout.splitlines()[0])["baseline_sha256"] == (
+                        hashlib.sha256(unit.read_bytes()).hexdigest()
+                    )
+                    wrong = [str(cli), str(rom), "--model", "gii-sh4a-experimental"]
+                    assert subprocess.run(wrong, capture_output=True, timeout=10).returncode
+                    for offset in (0x400, 0x20000):
+                        corrupt = bytearray(data)
+                        corrupt[offset] ^= 1
+                        rom.write_bytes(corrupt)
+                        assert subprocess.run(
+                            [cli, rom], capture_output=True, timeout=10
+                        ).returncode
+                    rom.write_bytes(data)
                     assert subprocess.run(create, capture_output=True, timeout=10).returncode
                     assert rom.read_bytes() == data
                     rom.write_bytes(expected)

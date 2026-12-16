@@ -79,12 +79,13 @@ class Machine final {
     static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
                                                std::string_view profile_id = {});
-    // Explicit, same-model cold-boot research; does not admit the general GIII runtime.
+    // Optional GIII board matching and calibration for validated images.
     // Missing flash tail is erased in a private copy, never written to the input.
     enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2, fx9860giii = 3 };
     static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
                                                        std::optional<GiiiResearchBoard> model = {},
                                                        std::optional<u8> port_q = {});
+    static std::vector<u8> create_giii_image(std::span<const u8> prefix);
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
@@ -467,6 +468,7 @@ class Machine final {
                         const std::function<bool()>& cancelled = {});
     u32 translate(u32, bool);
     u16 fetch(u32);
+    u32 port_q_data() const;
     u32 reg(u32 addr, u32 fallback = 0) const;
 };
 } // namespace emu98

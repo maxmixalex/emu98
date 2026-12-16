@@ -2253,6 +2253,8 @@ void giii_desktop_test(QApplication& app) {
     CalculatorWindow window(std::move(selected->machine), selected->path, true);
     window.show();
     app.processEvents();
+    require(window.findChild<QAction*>(QStringLiteral("create-giii-unit")) != nullptr,
+            "GIII virtual unit creation is accessible");
     require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-giii"),
             "GIII skin selected by board, not filename");
     auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));

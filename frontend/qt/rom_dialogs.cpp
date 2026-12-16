@@ -321,18 +321,33 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
 
 } // namespace
 
-std::optional<RomSelection> open_rom_file(QWidget* parent) {
+std::optional<RomSelection> open_rom_file(QWidget* parent, bool create_unit) {
     const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), {},
                                                    ui("Flash (*.bin *.BIN);;All files (*)"));
-    return path.isEmpty() ? std::nullopt : open_rom_path(parent, path);
+    if (path.isEmpty())
+        return std::nullopt;
+    if (!create_unit)
+        return open_rom_path(parent, path);
+    try {
+        const auto image = Machine::create_giii_image(load_bytes(path, giii_firmware_bytes, true));
+        auto machine = Machine::open_image(image);
+        const auto output = QFileDialog::getSaveFileName(
+            parent, ui("Create GIII virtual unit…"),
+            QFileInfo(path).completeBaseName() + QStringLiteral("-unit.bin"),
+            ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
+        if (output.isEmpty())
+            return std::nullopt;
+        write_new(output, image);
+        return RomSelection{QFileInfo(output).absoluteFilePath(), std::move(machine)};
+    } catch (const std::exception& error) {
+        QMessageBox::warning(parent, ui("Unable to open flash"), QString::fromUtf8(error.what()));
+        return std::nullopt;
+    }
 }
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
     try {
         const auto bytes = load_bytes(path, giii_sh4a_research.flash_bytes);
-        if (matches_profile(bytes, giii_sh4a_research))
-            return RomSelection{QFileInfo(path).absoluteFilePath(),
-                                Machine::open_giii_research(bytes)};
         auto capture = decode_rom_capture(bytes);
         auto machine = Machine::open_image(capture.image);
         QString selected = QFileInfo(path).absoluteFilePath();
@@ -445,6 +460,10 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
                                                          : QStringLiteral("GII (SH4A)"),
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc), "rom-processor");
+    if (giii && running_profile)
+        field(QStringLiteral("GPIO Q (Q2 Q1 Q0)"),
+              QStringLiteral("%1").arg(unsigned(profile.port_q_inputs), 3, 2, QLatin1Char('0')),
+              "rom-port-q");
     const auto id = giii                              ? identity.observed_board_code
                     : identity.os_hardware_id.empty() ? identity.boot_hardware_id
                                                       : identity.os_hardware_id;

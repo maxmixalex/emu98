@@ -107,7 +107,6 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
     subprocess.run(
         [
             str(cli),
-            "--research-giii",
             str(rom),
             "--load-state",
             str(state),
@@ -120,6 +119,9 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
             "120000000",
             "--msc-read",
             str(volume),
+            "--msc-export",
+            GUEST_NAME,
+            str(folder / "direct.bin"),
         ],
         check=True,
         capture_output=True,
@@ -131,7 +133,7 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
         capture_output=True,
         timeout=10,
     )
-    assert output.read_bytes() == PAYLOAD
+    assert output.read_bytes() == (folder / "direct.bin").read_bytes() == PAYLOAD
     assert volume.read_bytes()[440:444] != b"E98M"
     assert hashlib.sha256(rom.read_bytes()).digest() == before_rom
     print(f"PASS {rom.name}: independent FAT12 host edit, native commit and cold readback")

@@ -1694,8 +1694,12 @@ void DebugWorkspace::refresh() {
                 editable_port_table_->setRowCount(int(editable.size()));
                 for (std::size_t i = 0; i < editable.size(); ++i) {
                     const auto& port = editable[i];
+                    auto name = QString::fromStdString(port.name);
+                    if (port.pins)
+                        name += QStringLiteral(" [Q2…0 %1]")
+                                    .arg(*port.pins & 7u, 3, 2, QLatin1Char('0'));
                     set_row(editable_port_table_, int(i),
-                            {QString::fromStdString(port.name), hx(port.address), dec(port.width),
+                            {name, hx(port.address), dec(port.width),
                              hx(port.value, int(port.width * 2))});
                 }
                 port_table_->setRowCount(int(hw.latched_ports.size()));

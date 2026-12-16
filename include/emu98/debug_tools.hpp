@@ -187,6 +187,8 @@ struct EditablePort {
     u32 address, value;
     unsigned width;
     std::string name;
+    // Optional pin readback, distinct from the output latch used by the editor.
+    std::optional<u32> pins{};
 };
 struct StackWord {
     u32 address, value;

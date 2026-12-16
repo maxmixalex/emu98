@@ -16,7 +16,7 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
     menu = folder / "menu.state"
     result = folder / "calculation.state"
     restored = folder / "restored.state"
-    with Calculator(rom, executable=cli, research_giii=True, timeout=120) as calc:
+    with Calculator(rom, executable=cli, timeout=120) as calc:
         board = calc.info()["board_code"]
         assert board in ("835A", "837A", "838A")
         assert calc.boot()["cycles"] == 200_000_000

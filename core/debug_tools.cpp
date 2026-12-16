@@ -378,6 +378,8 @@ std::vector<EditablePort> Machine::debug_editable_ports() const {
     } else {
         add(0xa405011a, 2, "PQCR", reg(0xa405011a));
         add(0xa405013a, 1, "PQDR", reg(0xa405013a));
+        if (profile.id == giii_sh4a_research.id)
+            ports.back().pins = port_q_data();
         add(0xa44b000c, 2, "KEY_CONTROL", key_ctrl_);
         add(0xa44b0010, 2, "KEY_MODE", key_mode_);
         add(0xa44b0014, 2, "KEY_IRQ", key_ie_ << 8 | key_flags_);

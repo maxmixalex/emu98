@@ -219,8 +219,11 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
             return "unknown";
         }
     };
-    out << "{\"profile\":" << json_string(identity.profile_id) << ",\"execution_supported\":"
-        << (find_profile(identity.profile_id).execution_supported ? "true" : "false")
+    const bool supported = identity.profile_id == giii_sh4a_research.id
+                               ? identity.giii_firmware_valid()
+                               : find_profile(identity.profile_id).execution_supported;
+    out << "{\"profile\":" << json_string(identity.profile_id)
+        << ",\"execution_supported\":" << (supported ? "true" : "false")
         << ",\"observed_signature_offset\":" << identity.observed_signature_offset
         << ",\"image_bytes\":" << identity.image_bytes
         << ",\"observed_board_code\":" << json_string(identity.observed_board_code)
@@ -424,7 +427,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 out << ',';
             first = false;
             out << "{\"name\":" << json_string(port.name) << ",\"address\":" << port.address
-                << ",\"width\":" << port.width << ",\"value\":" << port.value << '}';
+                << ",\"width\":" << port.width << ",\"value\":" << port.value;
+            if (port.pins)
+                out << ",\"pins\":" << *port.pins;
+            out << '}';
         }
         out << "]}\n";
     } else if (cmd == "port-write") {
@@ -1232,18 +1238,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc == 4 && std::string_view(argv[1]) == "--create-giii-image") {
-            auto image = load_flash(argv[2]);
-            if (image.size() != giii_firmware_bytes)
-                throw Fault("Expected an uninitialized GIII firmware prefix");
-            // Validate the original board and both checksums before allocating a virtual unit.
-            (void)Machine::open_giii_research(image);
-            auto slot = std::span(image).subspan(0xffd0, 32);
-            if (!std::ranges::all_of(slot, [](u8 byte) { return byte == 0xff; }))
-                throw Fault("Refusing to replace an existing GIII unit record");
-            // The unit field is outside both native checksum ranges. Erased units
-            // return to the service menu on every wake, including exam entry.
-            std::copy_n("EMU98SIM", 8, slot.begin());
-            image.resize(giii_sh4a_research.flash_bytes, 0xff);
+            const auto image = Machine::create_giii_image(load_flash(argv[2]));
             output(argv[3], image);
             return 0;
         }
@@ -1251,13 +1246,62 @@ int main(int argc, char** argv) {
             print_identity(std::cout, identify_rom(load_flash(argv[2])));
             return 0;
         }
-        if (argc >= 3 && (std::string_view(argv[1]) == "--research-graph35e2" ||
-                          std::string_view(argv[1]) == "--research-fx9750giii" ||
-                          std::string_view(argv[1]) == "--research-fx9860giii" ||
-                          std::string_view(argv[1]) == "--research-giii")) {
+        if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
+            if ((argc != 6 && argc != 7) || std::string_view(argv[4]) != "--replay" ||
+                (argc == 7 && std::string_view(argv[6]) != "--nor-compat"))
+                throw Fault(
+                    "usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
+            serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
+            return 0;
+        }
+        if (argc >= 2 && std::string_view(argv[1]) == "--serial-host") {
+            if ((argc != 5 && argc != 6) || std::string_view(argv[3]) != "--replay" ||
+                (argc == 6 && std::string_view(argv[5]) != "--nor-compat"))
+                throw Fault("usage: emu98-cli --serial-host ROM --replay FILE|- [--nor-compat]");
+            serial_host_session(argv[2], argv[4], argc == 5);
+            return 0;
+        }
+        if (argc < 2 || std::string_view(argv[1]) == "--help") {
+            std::cerr
+                << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
+                   "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
+                   "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro "
+                   "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
+                   "[--import FILE ...] "
+                   "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
+                   "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                   "Virtual GIII unit: --create-giii-image PREFIX NEW.bin\n"
+                   "GIII: [--research-giii] ROM [--virtual-unit] [--port-q BITS] "
+                   "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
+                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--msc-export GUEST "
+                   "HOST|"
+                   "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"
+                   "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
+                   "GIII also supports --agent-session as the sole operation. "
+                   "Explicit board options: --research-graph35e2, --research-fx9750giii or "
+                   "--research-fx9860giii.\n"
+                   "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
+                   "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
+                   "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
+                   "Offline SD files: --sd-edit IMAGE import HOST GUEST | mkdir GUEST | rename "
+                   "GUEST NAME | delete GUEST\n"
+                   "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
+                   "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
+                   "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
+                   "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
+                   "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
+                   "serial-tx | serial-status\n";
+            return argc < 2 ? 2 : 0;
+        }
+        const std::string_view option = argv[1];
+        const bool explicit_giii = option == "--research-graph35e2" ||
+                                   option == "--research-fx9750giii" ||
+                                   option == "--research-fx9860giii" || option == "--research-giii";
+        if (explicit_giii && argc < 3)
+            throw Fault("Missing GIII firmware image");
+        const auto baseline = load_flash(argv[explicit_giii ? 2 : 1]);
+        if (explicit_giii || matches_profile(baseline, giii_sh4a_research)) {
             using Board = Machine::GiiiResearchBoard;
-            const auto image = load_flash(argv[2]);
-            const std::string_view option = argv[1];
             std::optional<Board> board;
             if (option == "--research-fx9750giii")
                 board = Board::fx9750giii;
@@ -1265,9 +1309,23 @@ int main(int argc, char** argv) {
                 board = Board::fx9860giii;
             else if (option == "--research-graph35e2")
                 board = Board::graph35e2;
-            int first = 3;
+            int first = explicit_giii ? 3 : 2;
             std::optional<u8> port_q;
-            if (argc > first && std::string_view(argv[first]) == "--port-q") {
+            bool virtual_unit = false;
+            while (first < argc) {
+                const std::string_view flag = argv[first];
+                if (flag == "--virtual-unit" && !virtual_unit) {
+                    virtual_unit = true;
+                    ++first;
+                    continue;
+                }
+                if (flag == "--model") {
+                    if (++first >= argc || std::string_view(argv[first++]) != giii_sh4a_research.id)
+                        throw Fault("Expected the matching GIII model");
+                    continue;
+                }
+                if (flag != "--port-q" || port_q)
+                    break;
                 if (++first >= argc)
                     throw Fault("Missing GIII port Q reading");
                 const std::string_view bits = argv[first++];
@@ -1275,7 +1333,10 @@ int main(int argc, char** argv) {
                     throw Fault("Expected three binary digits Q2 Q1 Q0");
                 port_q = u8(4 * (bits[0] - '0') + 2 * (bits[1] - '0') + (bits[2] - '0'));
             }
-            Session session(Machine::open_giii_research(image, board, port_q));
+            const auto unit =
+                virtual_unit ? Machine::create_giii_image(baseline) : std::vector<u8>{};
+            Session session(
+                Machine::open_giii_research(virtual_unit ? unit : baseline, board, port_q));
             if (argc == first + 1 && std::string_view(argv[first]) == "--agent-session") {
                 agent_session(session);
                 return 0;
@@ -1303,6 +1364,12 @@ int main(int argc, char** argv) {
                     session.load_snapshot(load_state(argv[i]));
                 } else if (op == "--msc-read") {
                     output(argv[i], session.read_giii_usb_volume());
+                } else if (op == "--msc-export") {
+                    if (i + 1 >= argc)
+                        throw Fault("GIII export requires GUEST HOST");
+                    const auto bytes =
+                        read_fat_image_file(session.read_giii_usb_volume(), sd_path(argv[i]));
+                    output(argv[++i], bytes);
                 } else if (op == "--msc-import") {
                     const auto size = std::filesystem::file_size(argv[i]);
                     if (size > giii_sh4a_research.flash_bytes || i + 1 >= argc)
@@ -1333,53 +1400,7 @@ int main(int argc, char** argv) {
             std::cout << session.machine().status_json() << '\n';
             return 0;
         }
-        if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
-            if ((argc != 6 && argc != 7) || std::string_view(argv[4]) != "--replay" ||
-                (argc == 7 && std::string_view(argv[6]) != "--nor-compat"))
-                throw Fault(
-                    "usage: emu98-cli --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]");
-            serial_pair_session(argv[2], argv[3], argv[5], argc == 6);
-            return 0;
-        }
-        if (argc >= 2 && std::string_view(argv[1]) == "--serial-host") {
-            if ((argc != 5 && argc != 6) || std::string_view(argv[3]) != "--replay" ||
-                (argc == 6 && std::string_view(argv[5]) != "--nor-compat"))
-                throw Fault("usage: emu98-cli --serial-host ROM --replay FILE|- [--nor-compat]");
-            serial_host_session(argv[2], argv[4], argc == 5);
-            return 0;
-        }
-        if (argc < 2 || std::string_view(argv[1]) == "--help") {
-            std::cerr
-                << "usage: emu98-cli ROM [--cycles N] [--replay FILE|-] [--frame FILE] "
-                   "[--strict-mmio] [--recovery] [--nor-timed] [--nor-program-cycles N] "
-                   "[--nor-erase-cycles N] [--sd IMAGE|--sd-rw IMAGE|--sd-file IMAGE|--sd-file-ro "
-                   "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
-                   "[--import FILE ...] "
-                   "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
-                   "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                   "Virtual GIII unit: --create-giii-image PREFIX NEW.bin\n"
-                   "GIII research: --research-giii ROM [--port-q BITS] "
-                   "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
-                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|"
-                   "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"
-                   "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
-                   "GIII research also supports --agent-session as the sole operation. "
-                   "Explicit board options: --research-graph35e2, --research-fx9750giii or "
-                   "--research-fx9860giii.\n"
-                   "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
-                   "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
-                   "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
-                   "Offline SD files: --sd-edit IMAGE import HOST GUEST | mkdir GUEST | rename "
-                   "GUEST NAME | delete GUEST\n"
-                   "SD replay: sd-insert PATH | sd-insert-ro PATH | sd-eject | sd-flush\n"
-                   "Experimental: --serial-pair LEFT RIGHT --replay FILE|- [--nor-compat]\n"
-                   "Physical serial: --serial-host ROM --replay FILE|- [--nor-compat]\n"
-                   "Replay: snapshot-save PATH | snapshot-load PATH | snapshot-base\n"
-                   "SCIF replay: serial-enable | serial-disconnect | serial-rx HEX | "
-                   "serial-tx | serial-status\n";
-            return argc < 2 ? 2 : 0;
-        }
-        std::string rom = argv[1], script, frame, sd_path, model;
+        std::string script, frame, sd_path, model;
         bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
         bool sd_file = false;
         std::vector<StorageFile> imports;
@@ -1444,9 +1465,7 @@ int main(int argc, char** argv) {
         }
         if (agent && (!script.empty() || !frame.empty() || cycles != 0))
             throw Fault("Agent mode cannot combine replay, initial cycles or frame output");
-        const auto baseline = load_flash(rom);
-        if (matches_profile(baseline, giii_sh4a_research) ||
-            baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
+        if (baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
             throw Fault("GIII image: use --identify ROM to inspect it or --research-giii ROM to "
                         "start a supported board");
         auto image = baseline;

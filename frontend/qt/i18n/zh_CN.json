@@ -10,6 +10,7 @@
   "Emulation": "仿真",
   "&File": "文件(&F)",
   "&Open ROM…": "打开 ROM(&O)…",
+  "Create GIII virtual unit…": "创建 GIII 虚拟机…",
   "New &window": "新建窗口(&W)",
   "Duplicate flash": "复制闪存",
   "Recent ROMs": "最近打开的 ROM",

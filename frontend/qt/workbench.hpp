@@ -300,7 +300,7 @@ class CalculatorWindow final : public QMainWindow {
     void release_inputs();
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);
-    void choose_open();
+    void choose_open(bool create_unit = false);
     void load_path(const QString& path, std::unique_ptr<Machine> inspected = {});
     void remember_path(const QString& path);
     void rebuild_recent();

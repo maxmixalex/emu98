@@ -52,8 +52,21 @@ and independent readback. Native virtual USB round trips are verified on eight
 SH3 boot/OS pairs using the SH7337 and SH7355 controllers. BASIC source-level
 debugging is verified on SH3 2.00/2.04 and SH4A 2.02/2.05. This is not a
 claim of complete SH3 feature parity. Physical communication and additional
-board/OS combinations remain unqualified. GIII, OS 03.xx and the next
-`.e98skin` format revision are planned for 0.3, not 0.2.1.
+board/OS combinations remain unqualified. The [GIII branch](giii-development.md) adds OS 03.xx separately from 0.2.1.
+
+### GIII branch
+
+Open a verified prefix directly with `emu98-cli ROM`. Add `--virtual-unit`
+immediately after a fresh 3.50 prefix to boot with an in-memory unit
+record. On fx-9860GIII, optional `--port-q BITS` takes three digits in
+Q2 Q1 Q0 order. The following commands run in the order supplied.
+
+    emu98-cli stock.bin --virtual-unit --cycles 300000000 --save-state menu.e98state
+    emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-import host.py TEST.py --save-state changed.e98state
+    emu98-cli stock.bin --virtual-unit --load-state changed.e98state --msc-export TEST.py copy.py
+
+Host output paths must be new. The explicit `--research-giii ROM` syntax
+remains available for existing scripts.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple

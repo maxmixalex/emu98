@@ -98,7 +98,9 @@ class Calculator:
         rom: str | Path,
         *,
         executable: str | Path = "emu98-cli",
-        model: str = PROFILE,
+        model: str | None = None,
+        virtual_unit: bool = False,
+        port_q: str | None = None,
         research_giii: bool = False,
         timed_nor: bool = False,
         sd_image: str | Path | None = None,
@@ -107,8 +109,15 @@ class Calculator:
         sd_file_writable: bool = False,
         timeout: float | None = None,
     ) -> None:
-        if research_giii and (
-            model != PROFILE or timed_nor or sd_image is not None or sd_empty or sd_file is not None
+        giii_requested = (
+            research_giii or virtual_unit or port_q is not None or model == "giii-sh4a-research"
+        )
+        if giii_requested and (
+            model not in (None, "giii-sh4a-research")
+            or timed_nor
+            or sd_image is not None
+            or sd_empty
+            or sd_file is not None
         ):
             raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
         self._research_giii = research_giii
@@ -131,11 +140,17 @@ class Calculator:
             exe = str(executable)
             if Path(exe).is_file():
                 exe = str(Path(exe).resolve())
-            command = (
-                [exe, "--research-giii", path_arg(rom), "--agent-session"]
-                if research_giii
-                else [exe, path_arg(rom), "--model", token(model), "--agent-session"]
-            )
+            command = [exe]
+            if research_giii:
+                command.append("--research-giii")
+            command.append(path_arg(rom))
+            if model is not None:
+                command.extend(["--model", token(model)])
+            if virtual_unit:
+                command.append("--virtual-unit")
+            if port_q is not None:
+                command.extend(["--port-q", token(port_q)])
+            command.append("--agent-session")
             if timed_nor:
                 command.append("--nor-timed")
             if sd_image is not None:
@@ -165,10 +180,11 @@ class Calculator:
             capabilities = object_record(self._request("capabilities"))
             if capabilities.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
-            if research_giii and capabilities.get("research_giii") is not True:
+            self._research_giii = capabilities.get("research_giii") is True
+            if giii_requested and not self._research_giii:
                 raise AgentError("Native executable does not support GIII research transport")
-            self._giii_storage = research_giii and capabilities.get("storage") is True
-            self._giii_basic = research_giii and capabilities.get("basic_debugger") is True
+            self._giii_storage = self._research_giii and capabilities.get("storage") is True
+            self._giii_basic = self._research_giii and capabilities.get("basic_debugger") is True
         except BaseException:
             self.close()
             raise

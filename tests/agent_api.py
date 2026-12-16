@@ -299,7 +299,7 @@ def verify_giii(exe: Path, directory: Path) -> None:
     image[0x3AFFF8:0x3AFFFC] = sum(image[0x10000:0x3AFFF8]).to_bytes(4, "big")
     rom.write_bytes(image)
     snapshot = directory / "giii agent.e98state"
-    with Calculator(rom, executable=exe, research_giii=True) as calc:
+    with Calculator(rom, executable=exe) as calc:
         info = calc.info()
         require(
             info["research_only"] is True
@@ -343,6 +343,25 @@ def verify_giii(exe: Path, directory: Path) -> None:
     with Calculator(rom, executable=exe, research_giii=True) as calc:
         calc.load_state(snapshot)
         require(calc.status() == before, "GIII snapshot restored across SDK processes")
+    calibrated = directory / "calibrated.bin"
+    calibrated_image = image.copy()
+    calibrated_image[0x300:0x304] = b"837A"
+    calibrated.write_bytes(calibrated_image)
+    with Calculator(calibrated, executable=exe, virtual_unit=True, port_q="010") as calc:
+        info = calc.info()
+        require(info["board_code"] == "837A" and info["port_q_inputs"] == 2, "Q calibration")
+        calc.call("debug.port.write", {"address": 0xA405011A, "width": 2, "value": 0xFF})
+        ports = object_record(calc.call("debug.port.list", {}))["ports"]
+        require(
+            isinstance(ports, list)
+            and {"name": "PQDR", "address": 0xA405013A, "width": 1, "value": 0, "pins": 2} in ports,
+            "Q inputs and output latch",
+        )
+        calc.save_state(directory / "virtual.state")
+    with Calculator(calibrated, executable=exe, virtual_unit=True) as calc:
+        calc.load_state(directory / "virtual.state")
+        require(calc.info()["port_q_inputs"] == 2, "Restored virtual unit calibration")
+    require(calibrated.read_bytes() == calibrated_image, "Original prefix untouched")
     native = subprocess.run(
         [exe, "--research-giii", rom, "--agent-session"],
         input="capabilities\nstorage-list\nbasic-debug-enable\nsd-eject\nstatus\nquit\n",

@@ -24,9 +24,11 @@ _start:
     sc E98_SHOW,0x28
     sc E98_PRINT,0x150
     sc E98_KEY,0x90f
+#ifndef E98_Q_ONLY
     sc E98_CREATE,0x434
     sc E98_OPEN,0x42c
     sc E98_CLOSE,0x42d
     sc E98_WRITE,0x435
     sc E98_READ,0x432
     sc E98_SIZE,0x42f
+#endif

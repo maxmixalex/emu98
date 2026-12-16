@@ -70,25 +70,17 @@ inline constexpr MachineProfile fx_sh3_slim_boot = [] {
 // not a claim about the missing storage region or executable board geometry.
 inline constexpr std::uint32_t giii_boot_bytes = 0x10000;
 inline constexpr std::uint32_t giii_firmware_bytes = 0x3b0000;
-// Research-only 8 MiB intake profile. Boot/OS placement is observed; the
-// executable board geometry, reset and clock parameters remain unqualified.
-inline constexpr MachineProfile giii_sh4a_research{"giii-sh4a-research",
-                                                   0x800000,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   CpuArchitecture::sh4a,
-                                                   "SH7305 (candidate)",
-                                                   giii_boot_bytes,
-                                                   giii_boot_bytes,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   0,
-                                                   false};
+// Keep the serialized profile ID stable. Only a validated retail descriptor
+// selects the board, input straps and NOR identification at open time.
+inline constexpr MachineProfile giii_sh4a_research = [] {
+    auto profile = gii_sh4a;
+    profile.id = "giii-sh4a-research";
+    profile.soc = "SH7305 (GIII)";
+    profile.flash_bytes = 0x800000;
+    profile.model_ips = 59'000'000;
+    profile.port_q_inputs = 0;
+    return profile;
+}();
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
@@ -110,13 +102,18 @@ struct RomIdentity {
     std::uint32_t image_bytes = 0;
     RomRegion region = RomRegion::unknown;
     BoardVariant board = BoardVariant::generic_gii;
-    // Observational native additive checks; never used to admit or alter a ROM.
+    // GIII requires both native checksums in addition to a retail descriptor.
     RomChecksumStatus boot_checksum = RomChecksumStatus::unknown;
     RomChecksumStatus os_checksum = RomChecksumStatus::unknown;
     std::uint32_t observed_signature_offset = 0;
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference fingerprint, not every identified OS.
     bool reference_bootcode = false, reference_os = false;
+    bool giii_firmware_valid() const noexcept {
+        return profile_id == giii_sh4a_research.id && !observed_board_code.empty() &&
+               !os_version.empty() && boot_checksum == RomChecksumStatus::valid &&
+               os_checksum == RomChecksumStatus::valid;
+    }
     bool known_firmware() const noexcept {
         return reference_bootcode && (reference_os || os_version == "02.02.0201");
     }

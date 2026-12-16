@@ -136,16 +136,20 @@ the current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.
 
-## GIII research runtime
+## GIII runtime
 
-On the GIII development branch, `Calculator(rom, research_giii=True)` opens a
-matching supported GIII retail board in the explicit research runtime. Its
-native transport is `emu98-cli --research-giii ROM --agent-session`. The
-`protocol.describe` result reports `research_giii: true` and excludes
-unqualified SD, Protocol 7 storage and native BASIC semantic debug methods.
-CPU debugging, key input, 128×64 LCD capture, restart and v14 snapshots use
-the same typed SDK interfaces. The original ROM is read-only. Do not combine
-this mode with a legacy model override, NOR override or SD configuration.
+On the GIII branch, `Calculator(rom)` and `emu98-cli ROM --agent-session`
+automatically select the validated board. The earlier `research_giii=True`
+and `--research-giii` forms remain available. `protocol.describe` retains
+`research_giii: true` and advertises the native BASIC debugger and MSC
+storage. GIII has its own timed NOR and no SD slot.
+
+Use `virtual_unit=True` or `--virtual-unit` to start a fresh 3.50 prefix
+with a virtual unit record in memory. For fx-9860GIII only,
+`port_q="010"` or `--port-q 010` selects an example calibration in
+Q2 Q1 Q0 order. Use your own reading. PQDR in `debug.port.list` reports
+both the output latch (`value`) and CPU readback (`pins`). A non-default
+calibration travels with the snapshot.
 
 On stock 3.50 GIII prefixes, `calc.boot()` advances up to 200 million cycles
 in four ordinary requests and stops at a breakpoint or watchpoint. It
@@ -155,7 +159,7 @@ The legacy boot helper retains its 25-million-cycle budget.
 ```python
 from emu98_agent import Calculator
 
-with Calculator("owned-350.bin", research_giii=True) as calc:
+with Calculator("owned-350.bin") as calc:
     calc.boot()
     calc.tap("EXIT")
     for cycles in (50_000_000, 50_000_000, 20_000_000):

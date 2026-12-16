@@ -198,13 +198,9 @@ Machine::giii_research_model(std::span<const u8> image) {
         identity.os_checksum != RomChecksumStatus::valid)
         throw Fault(
             "GIII research requires matching checksum-valid firmware for the selected board");
-    auto model = gii_sh4a;
-    model.id = giii_sh4a_research.id;
+    auto model = giii_sh4a_research;
     model.soc = spec->soc;
-    model.flash_bytes = giii_sh4a_research.flash_bytes;
-    model.model_ips = 59'000'000;
     model.port_q_inputs = spec->port_q;
-    model.execution_supported = false;
     return {spec->board, model};
 }
 
@@ -282,7 +278,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
         result.sha256 = sha256(image);
         result.image_bytes = u32(image.size());
         result.observed_signature_offset = profile.signature_offset;
-        if (!profile.execution_supported) {
+        if (profile.id == giii_sh4a_research.id) {
             result.observed_signature_offset = giii_signature(image);
             // A marker-only 8 MiB candidate remains unidentified. Structured
             // descriptors permit read-only inspection of the observed 03.xx layout.

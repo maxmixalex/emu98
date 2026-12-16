@@ -638,7 +638,7 @@ int main() {
                         info.observed_signature_offset == 0x20000 &&
                         info.sha256 == sha256(candidate) && info.boot_sha256.empty() &&
                         info.os_sha256.empty() && !info.known_firmware() &&
-                        !find_profile(info.profile_id).execution_supported,
+                        !info.giii_firmware_valid(),
                     "8 MiB candidate is read-only and has no invented OS metadata");
             const auto rejected = [](auto operation) {
                 try {
@@ -653,7 +653,7 @@ int main() {
                     (void)Machine::open_image(candidate, false, {}, gii_sh4a.id);
                 }) &&
                     rejected([&] { (void)Machine(candidate, false, {}, giii_sh4a_research.id); }),
-                "Research profile cannot execute, even with a forced model");
+                "Marker alone cannot execute, even with a forced model");
             candidate[0x20000] = 0;
             require(rejected([&] { (void)identify_rom(candidate); }),
                     "Size alone does not identify a GIII candidate");

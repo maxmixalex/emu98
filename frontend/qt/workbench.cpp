@@ -246,8 +246,7 @@ MemoryInspectorWidgets build_memory_inspector(QDockWidget* dock) {
 
 std::unique_ptr<Machine> open_image(const QString& path) {
     const auto image = load_bytes(path, giii_sh4a_research.flash_bytes);
-    return matches_profile(image, giii_sh4a_research) ? Machine::open_giii_research(image)
-                                                      : Machine::open_image(image);
+    return Machine::open_image(image);
 }
 
 class Screen final : public QWidget {
@@ -980,6 +979,9 @@ void CalculatorWindow::build_actions() {
     auto* open =
         icon(action(file, "&Open ROM…", [this] { choose_open(); }), QStyle::SP_DialogOpenButton);
     open->setShortcut(QKeySequence::Open);
+    action(file, "Create GIII virtual unit…", [this] {
+        choose_open(true);
+    })->setObjectName(QStringLiteral("create-giii-unit"));
     toolbar->addAction(open);
     icon(action(file, "ROM wizard…", [this] { rom_wizard(); }), QStyle::SP_FileDialogContentsView)
         ->setObjectName(QStringLiteral("rom-wizard"));
@@ -2885,10 +2887,10 @@ void CalculatorWindow::rom_information() {
         show_rom_information(this, rom_identity_, source_, &observed.profile);
 }
 
-void CalculatorWindow::choose_open() {
+void CalculatorWindow::choose_open(bool create_unit) {
     const bool running = observation().running;
     set_running(false);
-    auto selected = open_rom_file(this);
+    auto selected = open_rom_file(this, create_unit);
     set_running(running);
     if (selected)
         load_path(selected->path, std::move(selected->machine));

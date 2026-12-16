@@ -1,12 +1,17 @@
 # GIII development (giii)
 
 This branch runs unmodified fx-9860GIII, fx-9750GIII and Graph 35+E II
-firmware in the research runtime. The 3.50 test inputs are 0x3b0000-byte
-boot + OS prefixes. Qt opens them directly and chooses the faceplate from
-the firmware descriptor. Use `--research-giii` in the CLI or
-`research_giii=True` in Python. On these factory images, press EXIT on the
-diagnostic screen to reach the menu. The first run initializes virtual
-storage. Save a state to keep changes across sessions.
+firmware. Qt, `emu98-cli ROM` and Python's `Calculator(rom)` all recognize
+the three boards from validated firmware. Qt selects the corresponding skin.
+The fx-9750GIII default, White and Sakura Pink share a board and OS.
+
+The 3.50 test inputs are 0x3b0000-byte boot + OS prefixes. Open the
+original and press EXIT to leave factory diagnostics, or choose **File →
+Create GIII virtual unit…** in Qt to create and open a separate 8 MiB
+image. The CLI's `--virtual-unit` flag and Python's `virtual_unit=True`
+create the same baseline in memory. Reuse that option when restoring a
+state or load the state against the equivalent saved unit. Save a state
+to retain subsequent changes. The input file is never written.
 
 **Scope.** The desktop storage dock and the SDK use the OS's native USB
 mass-storage mode. Use **Storage and connectivity → Mount storage to system**
@@ -104,12 +109,13 @@ silkscreen artwork remain package-defined; no manufacturer photographs are
 distributed. The cosmetic selection does not assert electrical keyboard
 compatibility.
 
-## Read-only intake
+## Firmware identification
 
-`emu98-cli --profiles` reports `giii-sh4a-research` with
-`execution_supported: false`, an 8 MiB image capacity and unqualified runtime
-parameters. The public archive contains actual stock firmware
-prefixes and stand-alone bootcode, rather than complete 8 MiB physical dumps.
+`emu98-cli --profiles` lists the 8 MiB GIII profile with its stable
+`giii-sh4a-research` ID. `--identify ROM` reports execution support only
+for a recognized board with a 03.xx OS header and valid boot and OS
+checksums. Boot-only dumps and unstructured marker candidates are
+inventory inputs only. The available archive contains the following files.
 
 | Archived model/version | Bytes | Boot date | Observed board code | Boot/OS additive checks |
 | --- | ---: | --- | --- | --- |
@@ -128,8 +134,7 @@ The 3.00 prefix additionally contains CASIOMEM sectors at 0x3c0000 and
 
 --identify reports observed board code, boot date, image length, version,
 SHA-256 of the original bytes and separately of boot/OS regions, and checksums.
-Recognized 64 KiB boot-only, 0x3b0000-byte firmware and 4/8 MiB images are
-read-only; a 4 MiB GIII prefix cannot be opened by forcing a GII profile.
+A 4 MiB GIII prefix cannot be opened by forcing a GII profile.
 An 8 MiB image with only a provisional sector-aligned CASIOWIN marker still
 reports no invented metadata. Input lengths and additive checks do not prove
 that the remaining storage is complete, that a ROM is authentic, or that a
@@ -343,48 +348,53 @@ also tests Q2 at 0x80056698 and selects an input bit at 0x80056b18.
 The diagnostic routine at 0x80034d62 renders the pins in reverse order.
 We have no independent evidence for Q1 beyond that display.
 
-Supply a measured value in **Q2 Q1 Q0** order immediately after the ROM:
+The [E98Q Add-in](../tools/giii-probe/README.md) samples Q without
+switching the pins, accessing files or entering factory diagnostics.
+Compare the three digits on screen to the low bits of PQDR's `pins` in
+`port-list` or `debug.port.list`. The editable `value` is the output latch.
+The Qt port table shows both, and ROM information shows the configured inputs.
 
-    emu98-cli --research-giii fx9860.bin --port-q 100 --save-state unit.e98state
+Supply a measured value in **Q2 Q1 Q0** order immediately after the ROM.
+
+    emu98-cli fx9860.bin --port-q 100 --save-state unit.e98state
 
 837A accepts 000, 010, 100 and 110. Other boards retain their own straps.
 A non-default calibration travels with the unit through restart, duplication
 and snapshot v15. Default configurations still write v14. Loading checks
 both the original flash identity and the permitted inputs for that board.
- Board selection
+Board selection
 never uses Q values, filenames or a patched guest. The same 3.50 RUN-MAT
 frame matched the other two boards and the CLI and SDK agreed byte-for-byte
 on the resulting snapshot.
 
-## Research CLI and SDK
+## CLI and SDK
 
-The opt-in `--research-giii ROM` entry chooses the matching supported retail
-board from its native descriptor. Existing explicit board options remain
+The legacy `--research-giii ROM` entry is equivalent to opening the ROM
+directly. Existing explicit board options remain
 available and still reject mismatches. The normal GII/SH3 ROM admission is
 unchanged. Ordered `--replay FILE` and exclusive `--agent-session` use the
 shared CLI/session implementation, including native key input, CPU and memory
 inspection, breakpoints, LCD capture, restart and v14 snapshots.
 
     from emu98_agent import Calculator
-    with Calculator("owned-rom.bin", research_giii=True) as calc:
+    with Calculator("owned-rom.bin", virtual_unit=True) as calc:
         print(calc.info())
         calc.boot()
         calc.screenshot("boot.png")
         calc.save_state("boot.e98state")
 
-The versioned Python JSON Lines service also accepts the explicit research
-flag:
+The Python JSON Lines service accepts the same virtual unit and Q options.
 
-    python -m emu98_agent --exe emu98-cli --rom owned-rom.bin --research-giii
+    python -m emu98_agent --exe emu98-cli --rom owned-rom.bin --virtual-unit
 
 The agent capability response explicitly marks GIII research, and the SDK
 advertises only available methods. The native BASIC debugger uses the guest dispatcher and scalar table.
-SD and GII Protocol 7 storage are unavailable. These are the headless research entry points; Qt supports the same three boards.
+SD and GII Protocol 7 storage are unavailable. Qt supports the same three boards.
 
-Stock Graph 35+E II and fx-9750GIII 3.50 were verified across fresh CLI and
+All three 3.50 boards were verified across fresh CLI and
 SDK processes: restore the 320-million-cycle menu snapshot, continue through
 RUN-MAT and 2+3=5 to 500 million cycles, and compare LCD frames and v14
-snapshot bytes against uninterrupted CLI execution. Both boards produced
+snapshot bytes against uninterrupted CLI execution. All three boards produced
 identical results for their own baseline, including canonical snapshot
 round trips. Menu snapshots were 4,999,814 bytes and calculation snapshots
 4,999,846 bytes. SDK memory inspection, disassembly, and unsupported-operation
@@ -398,7 +408,7 @@ and file-drop paths. The board descriptor selects the stock faceplate even
 when the filename is ambiguous; only a matching fx-9750GIII cosmetic hint
 can choose its pink or white variant. The original input remains read-only.
 The status bar identifies GIII (SH4A), and ROM information uses the running
-research profile rather than the read-only intake's zero clock/RAM fields.
+board profile for clock, RAM and Q inputs.
 
 CPU and memory debugging, LCD display and capture, speed controls, restart,
 state save/load and independent state forks are available. The native BASIC debugger and
@@ -541,6 +551,12 @@ unchanged. Use this image only in the emulator. Never flash it to hardware.
    F3, F1, F1. Dismiss the prompt on the exam unit with EXIT.
 5. Check that the original menu and A = 73 return. The test also checks
    both UART directions, dropped bytes and guest exceptions.
+
+For host-controlled file retrieval, use `--msc-export GUEST HOST` from a
+booted session. This reads the native USB volume on a fork and creates a
+new host file. For example, with a previously saved virtual unit state,
+
+    emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-export TEST.py copy.py
 
 For serial file retrieval use the calculator's LINK send operation.
 The 3.50 receiver can respond with metadata followed by Receive ERROR
