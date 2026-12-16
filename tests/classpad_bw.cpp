@@ -636,6 +636,58 @@ void color_panel_test() {
         require((board.read(0xa4470008, 1) & 0xd0) == 0xc0, "idle IIC0 bus");
         rejects([&] { (void)board.panel_frame(); }, "color as monochrome");
     }
+    ColorIic bus;
+    u64 tick = 0;
+    const auto send = [&](u8 value) {
+        bus.write(0, value, tick);
+        bus.write(2, 0, tick);
+        require(!(bus.read(2, tick) & 3), "IIC0 byte in flight");
+        tick = bus.deadline();
+        require(bus.read(2, tick) == 0x13, "IIC0 byte complete");
+    };
+    const auto select = [&](u8 reg) {
+        bus.write(1, 0x94, tick);
+        send(0x80);
+        send(reg);
+    };
+    const auto stop = [&] {
+        bus.write(1, 0x90, tick);
+        tick = bus.deadline();
+        require(bus.read(2, tick) == 0xc3, "IIC0 STOP releases both lines");
+    };
+    const auto receive = [&](u8 reg) {
+        select(reg);
+        bus.write(1, 0x94, tick);
+        send(0x81);
+        bus.write(1, 0x81, tick);
+        tick = bus.deadline();
+        bus.write(1, 0xc0, tick);
+        return bus.read(0, tick);
+    };
+    select(8);
+    send(0xa6);
+    stop();
+    require(receive(8) == 0xa6, "IIC0 register round trip");
+    select(0xa8);
+    stop();
+    require(receive(0x68) == 2, "IIC0 device ready");
+    select(2);
+    stop();
+    require(receive(0x68) == 0, "IIC0 device reset");
+    bus.contact(0, 65535);
+    select(0x84);
+    bus.write(1, 0x94, tick);
+    send(0x81);
+    bus.write(1, 0x81, tick);
+    constexpr u8 packet[] = {0x20, 0xb0, 0xe3, 0x30, 0x50, 0, 0x70, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < std::size(packet); ++i) {
+        tick = bus.deadline();
+        require(bus.read(2, tick) == 0xc3, "IIC0 receive event");
+        if (i + 1 == std::size(packet))
+            bus.write(1, 0xc0, tick);
+        require(bus.read(0, tick) == packet[i], "IIC0 pen sample");
+    }
+    require(bus.deadline() == ~u64{0}, "IIC0 final NACK");
 }
 void plus_buffer_test() {
     auto map = plus_map();
@@ -673,6 +725,37 @@ void plus_buffer_test() {
     p.write(0x20000, 2, 0x29);
     require(p.read(0x20020, 4) == 0xab001234 && source[0x20020] == 0xff,
             "NOR one-way programming in private copy");
+}
+void color_flash_test() {
+    auto map = plus_map();
+    map.s29gl512p = map.nor_x16 = true;
+    map.nor_buffer_start = 0x1500000;
+    std::vector<u8> source(0x4000000, 0xff);
+    std::copy(loop.begin(), loop.end(), source.begin());
+    source.at(0x3860000) = 0;
+    source.at(0x1860000) = 0x42;
+    Probe p(Model::cp400, source, map);
+    const auto unlock = [&] {
+        p.write(0xaaa, 2, 0xaa);
+        p.write(0x554, 2, 0x55);
+    };
+    unlock();
+    p.write(0xaaa, 2, 0x90);
+    require(p.read(28, 2) == 0x2223, "GL512P reference ID");
+    p.write(0, 2, 0xf0);
+    p.write(0xaa, 2, 0x98);
+    require(p.read(0x4e, 2) == 26 && p.read(0x5a, 2) == 255 && p.read(0x5c, 2) == 1,
+            "512 x 128 KiB CFI geometry");
+    p.write(0, 2, 0xf0);
+    unlock();
+    p.write(0xaaa, 2, 0x80);
+    unlock();
+    p.write(0xa3860000, 2, 0x30);
+    require((p.read(0xa3860000, 2) & 0x88) == 8 && p.read(0xa1860000, 2) == 0x42ff,
+            "DQ3 asserted, DQ7 clear only in selected upper sector");
+    require(p.run(100000).stop == Stop::budget && p.read(0xa3860000, 2) == 0xffff &&
+                source.at(0x3860000) == 0,
+            "volatile sector erase completed");
 }
 void plus_flash_id_test() {
     auto map = plus_map();
@@ -1167,6 +1250,7 @@ int main() {
     try {
         plus_buffer_test();
         plus_flash_id_test();
+        color_flash_test();
         plus_bus_test();
         color_panel_test();
         plus_pen_test();

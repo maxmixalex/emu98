@@ -22,7 +22,7 @@ class ClassPadSession {
     static constexpr std::string_view profile = "classpad-330-plus";
     static constexpr std::size_t region_bytes = 0xd60000, flash_bytes = 0x2000000;
     static constexpr unsigned panel_height = 270;
-    static constexpr std::size_t color_bytes = 0x1500000;
+    static constexpr std::size_t color_bytes = 0x1500000, color_flash_bytes = 0x4000000;
     static std::string_view os_version(std::span<const u8> bytes);
     bool color() const {
         return color_model(board_->info().model);
@@ -37,7 +37,8 @@ class ClassPadSession {
         return color() ? ColorPanel::height : panel_height;
     }
     static bool image_size(u64 bytes) {
-        return bytes == region_bytes || bytes == color_bytes || bytes == flash_bytes;
+        return bytes == region_bytes || bytes == color_bytes || bytes == flash_bytes ||
+               bytes == color_flash_bytes;
     }
     static bool recognizes(std::span<const u8> image);
     explicit ClassPadSession(std::vector<u8> image, std::string_view model = {});

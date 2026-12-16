@@ -4,7 +4,7 @@ The color profiles share the SH7305 interpreter and have their own 320 × 528
 display. The ids are `fx-cp400`, `fx-cg500`, and `fx-cp400+e`. A shared updater
 cannot identify the physical SKU. Auto-detection chooses fx-CP400 and reports
 all three ids. Use `--model` to select one explicitly. These profiles are
-experimental and currently exercise the original reset and startup display.
+experimental and currently exercise the original OS from reset through first-use setup, the menu and calculations in Main.
 
 ## Open an image
 
@@ -22,8 +22,9 @@ emu98-cli local/rc3070-1033.bin --model fx-cg500 --cycles 23800000
 ```
 
 The executable checks the full 21 MiB region against the reference hashes.
-The input stays read-only. A 32 MiB flash file with the same OS prefix is
-also recognized. A new region gets an erased tail. Monochrome profiles and
+The input stays read-only. A 64 MiB flash file with the same OS prefix is
+also recognized. The 21 MiB region and older 32 MiB captures get an erased
+tail up to 64 MiB. Monochrome profiles and
 color profiles reject each other's images. Color snapshots also bind the
 selected model id, including when two machines share the same OS bytes.
 
@@ -34,17 +35,30 @@ from emu98_agent import Calculator
 
 with Calculator("local/rc3070-1033.bin", executable="emu98-cli",
                 model="fx-cp400", timeout=360) as calc:
-    print(calc.boot())
-    calc.screenshot("startup.png")
+    print(calc.setup_classpad())
+    calc.screenshot("menu.png")
+    calc.touch(143, 72)  # Main
+    calc.run(50_000_000)
+    for key in ("2", "+", "3", "EXE"):
+        calc.tap(key)
+        calc.run(12_500_000)
+    calc.run(36_000_000)
+    calc.screenshot("answer.png")
 ```
 
-The SDK boot checkpoint on color models is the startup logo at 23,800,000
-model cycles. Capture returns PNG by default, and supports `ppm` or `raw`
+On a fresh region, `boot()` advances to the language selector at 1,015,000,000
+model cycles. `setup_classpad()` from reset selects English, QWERTY and
+alkaline cells with four EXE key presses. The initial format takes time.
+Use `run(23_800_000)` from reset for the earlier logo checkpoint. Capture returns PNG by default, and supports `ppm` or `raw`
 (row-major RGB888). CLI replay `shot` writes P6 PPM and `frame` writes raw
-RGB888. Touch input uses x 0–319 and y 0–527. The Agent test checks bounds
-and contact state. Firmware-level touch response, model-specific keyboards,
-exam restrictions and file exchange on color devices are unqualified.
-The 330 Plus initial setup script does not apply here.
+RGB888. Touch input uses x 0–319 and y 0–527. The Agent test checks bounds,
+contact state, the native menu and the rasterized expression and result.
+Qt sends pointer events to all four setup dialogs and checks the menu frame.
+The R5 contact line and IIC0 command 0x84 supply single-contact samples
+using the default OS calibration. Pressure is fixed. Multi-touch, regional
+key differences, exam restrictions and file exchange remain unqualified.
+The color keyboard maps Shift to F2, Backspace to DEL and Power/Clear to
+CLEAR. The CLI accepts BACKSPACE and ON/OFF aliases on these models.
 
 Enable the opt-in firmware regression with
 `-DEMU98_TEST_CP_COLOR_REGION=/path/to/rc3070-1033.bin` and run
@@ -62,8 +76,18 @@ then 320 × 528, followed by a CPU pixel transfer. The visible region starts
 at column 40. At the checkpoint all 798,720 pixel writes are counted.
 C1, C3 and B9 have a dummy read followed by register parameters.
 IIC0 uses the SH7724 register and interrupt layout as a reference.
-The model reports missing peripherals with a negative acknowledgement.
+The model handles the observed initialization commands on address 0x40
+and reports missing peripherals with a negative acknowledgement.
 
+The copied NOR driver addresses sectors up to the end of a 64 MiB window.
+The reference GL512P model exposes 512 sectors, 128 KiB each. Erase status
+shows DQ3 high and DQ7 low before returning to array mode. The fresh
+02.01.6000 setup formats DRV0 and FLS0 with a total of 303 sector erases.
+The IIC delay, erase interval and undriven CS2 read value are model
+assumptions. No guest code or reset vector is patched.
+
+- [GL-P family geometry and status bits](https://dtsheet.com/doc/406947/spansion-s29gl512p11tfir12)
+- [Color key masks](https://github.com/ClasspadDev/hollyhock-3/blob/08a6ccb/sdk/include/sdk/calc/calc.h)
 - [ClassPad Dev memory map](https://classpaddev.github.io/wiki/dev/notes/)
 - [SH7724 interrupt assignments](https://github.com/torvalds/linux/blob/master/arch/sh/kernel/cpu/sh4a/setup-sh7724.c)
 - [SH Mobile I2C register definitions](https://github.com/torvalds/linux/blob/master/drivers/i2c/busses/i2c-sh_mobile.c)

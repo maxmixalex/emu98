@@ -175,7 +175,7 @@ bool color_id(std::string_view id) {
 }
 std::string color_profile(std::string_view id) {
     return "{\"id\":" + json_string(std::string(id)) +
-           R"(,"soc":"SH7305","architecture":"SH4A","flash_bytes":33554432,"ram_bytes":16777216,"model_ips":30000000,"width":320,"height":528,"panel_height":528,"pixel_format":"rgb888","experimental":true})";
+           R"(,"soc":"SH7305","architecture":"SH4A","flash_bytes":67108864,"ram_bytes":16777216,"model_ips":30000000,"width":320,"height":528,"panel_height":528,"pixel_format":"rgb888","experimental":true})";
 }
 void cp_frame(const ClassPadSession& s, const std::string& path, bool header = false) {
     if (s.color())

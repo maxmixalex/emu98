@@ -90,7 +90,7 @@ void usage() {
                  "      [--lsb-first] [--invert] [--sh7305-reset] [--sh7291-init] [--sh7724-pfc]\n"
                  "      [--gpio PORT:MASK:LEVELS] [--pll-seed VALUE] [--frq-seed VALUE] "
                  "[--pull-seed BYTE] [--rtc-hz HZ] [--sh7305-boot PCLK_HZ] [--nor-x16] "
-                 "[--erased-to BYTES] [--nor-buffer] [--s29gl256p]\n"
+                 "[--erased-to BYTES] [--nor-buffer] [--s29gl256p | --s29gl512p]\n"
                  "      [--follow-sleep] [--cp330-pen] [--contact CYCLE:X:Y:DOWN]\n"
                  "      [--pen-pin PORT:PIN:ACTIVE_LOW] [--pen X:Y]\n"
                  "      [--adc-level CHANNEL:VALUE] [--adc-pen CHANNEL:X_OR_Y:REVERSE:RELEASED] "
@@ -151,8 +151,11 @@ int main(int argc, char** argv) {
                 map.follow_sleep = true;
             else if (option == "--cp330-pen")
                 map.paired_pen = true;
-            else if (option == "--s29gl256p") {
-                map.s29gl256p = true;
+            else if (option == "--s29gl256p" || option == "--s29gl512p") {
+                if (map.gl_series())
+                    throw Fault("Choose one NOR geometry");
+                map.s29gl256p = option == "--s29gl256p";
+                map.s29gl512p = !map.s29gl256p;
                 map.nor_x16 = true;
                 nor_buffer = true;
             } else if (option == "--nor-buffer")
@@ -290,7 +293,7 @@ int main(int argc, char** argv) {
             } else
                 throw Fault("unknown option");
         }
-        const auto limit = map.s29gl256p ? 1'000'000'000u : 100'000'000u;
+        const auto limit = map.gl_series() ? 1'000'000'000u : 100'000'000u;
         if (steps > limit)
             throw Fault("step budget exceeds " + std::to_string(limit));
         if (lcd.has_value() != !pbm.empty())

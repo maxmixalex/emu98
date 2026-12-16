@@ -21,6 +21,22 @@ constexpr MatrixKey keys[] = {{"ON/OFF", 0, 1},   {"EXE", 1, 2},  {"+", 1, 3},  
                               {"1", 5, 3},        {"4", 5, 4},    {"7", 5, 5},   {"y", 5, 6},
                               {"KEYBOARD", 5, 7}, {"MENU", 6, 1}, {"NEG", 6, 2}, {",", 6, 3},
                               {")", 6, 4},        {"(", 6, 5},    {"x", 6, 6},   {"=", 6, 7}};
+// The color matrix reuses three positions for Power/Clear, Shift and
+// Backspace. Keep the wire index stable in replay logs and snapshots.
+std::string_view key_name(unsigned index, bool color) {
+    const auto name = keys[index].name;
+    if (!color)
+        return name;
+    if (name == "ON/OFF")
+        return "CLEAR";
+    if (name == "DEL")
+        return "SHIFT";
+    if (name == "CLEAR")
+        return "DEL";
+    if (name == "SET" || name == "MENU")
+        return {};
+    return name;
+}
 std::unique_ptr<Probe> reset_board(std::span<const u8> bytes, Model model) {
     Map map{0, 0xa0000000, 0x08000000, 0x1000000, {}, true, {}};
     if (color_model(model))
@@ -33,7 +49,8 @@ std::unique_ptr<Probe> reset_board(std::span<const u8> bytes, Model model) {
     map.pclk_hz = 14745600;
     map.follow_sleep = true;
     map.paired_pen = true;
-    map.s29gl256p = true;
+    map.s29gl256p = !color_model(model);
+    map.s29gl512p = color_model(model);
     map.nor_x16 = true;
     map.nor_buffer_start =
         u32(color_model(model) ? ClassPadSession::color_bytes : ClassPadSession::region_bytes);
@@ -54,7 +71,7 @@ std::string_view ClassPadSession::os_version(std::span<const u8> bytes) {
             return "02.01.6000";
         if (hash == "a1af92948eff82615c9c3295afc5eedcf6cbbdb113cd0546324270aa0332395c")
             return "02.01.5000";
-    } else if (bytes.size() != color_bytes &&
+    } else if ((bytes.size() == region_bytes || bytes.size() == flash_bytes) &&
                sha256(bytes.first(region_bytes)) ==
                    "bf54256d1a578490d7c30992d39534170f1568bc504cac8c98b7662ec863fc51")
         return "3.10.7000";
@@ -73,7 +90,7 @@ ClassPadSession::ClassPadSession(std::vector<u8> image, std::string_view request
         requested.empty() ? (rgb ? Model::cp400 : Model::cp330_plus) : model_info(requested).model;
     if (rgb ? !color_model(model) : model != Model::cp330_plus)
         throw Fault("ClassPad firmware and model do not match");
-    initial_.resize(flash_bytes, 255);
+    initial_.resize(rgb ? color_flash_bytes : flash_bytes, 255);
     digest_ = sha256(initial_);
     board_ = reset_board(initial_, model);
 }
@@ -107,6 +124,11 @@ void ClassPadSession::pen(unsigned x, unsigned y, bool move) {
     if (move != digitizer.state().down)
         throw Fault("Invalid pen transition");
     events_.push_back({board_->cpu().cycles, move ? 'M' : 'D', x, y});
+    if (color()) {
+        digitizer.contact(u16(x * 65535 / (width() - 1)), u16(y * 65535 / (touch_height() - 1)),
+                          true);
+        return;
+    }
     digitizer.contact(u16(6554 + x * 52427 / (width() - 1)),
                       u16(6554 + y * 52427 / (touch_height() - 1)), true);
 }
@@ -117,7 +139,7 @@ void ClassPadSession::release() {
     }
 }
 void ClassPadSession::matrix(unsigned index, bool down) {
-    if (index >= std::size(keys))
+    if (index >= std::size(keys) || key_name(index, color()).empty())
         throw Fault("Invalid ClassPad matrix event");
     if (held_.contains(index) == down)
         return;
@@ -134,8 +156,14 @@ void ClassPadSession::release_all() {
         matrix(*held_.begin(), false);
 }
 void ClassPadSession::key(std::string_view name, std::string_view action) {
+    if (color()) {
+        if (name == "ON/OFF")
+            name = "CLEAR";
+        else if (name == "BACKSPACE")
+            name = "DEL";
+    }
     for (unsigned i = 0; i < std::size(keys); ++i)
-        if (keys[i].name == name) {
+        if (!name.empty() && key_name(i, color()) == name) {
             if (action == "tap") {
                 matrix(i, true);
                 run(3600000);
@@ -171,7 +199,7 @@ std::string ClassPadSession::status_json() const {
         out << (i ? "," : "") << cpu.r[i];
     out << R"(],"held_keys":[)";
     for (const auto index : held_)
-        out << (index == *held_.begin() ? "" : ",") << '"' << keys[index].name << '"';
+        out << (index == *held_.begin() ? "" : ",") << '"' << key_name(index, color()) << '"';
     out << "]}";
     return out.str();
 }

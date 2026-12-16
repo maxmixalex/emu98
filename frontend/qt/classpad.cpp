@@ -339,7 +339,7 @@ class Window final : public QMainWindow {
         delete takeCentralWidget();
     }
     explicit Window(const QString& path, const QString& model = {})
-        : session(load_bytes(path, ClassPadSession::flash_bytes), model.toStdString()),
+        : session(load_bytes(path, ClassPadSession::color_flash_bytes), model.toStdString()),
           panel(new Panel(session)) {
         setWindowTitle(QStringLiteral("%1  ·  %2  —  Emu98")
                            .arg(QString::fromStdString(std::string(session.board().info().name)),
@@ -530,8 +530,13 @@ class Window final : public QMainWindow {
             connect(button, &QPushButton::released, this, [this, name] { release_key(name); });
         };
         add(0, 0, 9, "KEYBOARD", "Keyboard");
-        add(1, 0, 9, "DEL", "Del");
-        add(0, 21, 9, "ON/OFF", "ON/OFF");
+        if (session.color()) {
+            add(1, 0, 9, "SHIFT", "Shift");
+            add(0, 21, 9, "DEL", QStringLiteral("← Del"));
+        } else {
+            add(1, 0, 9, "DEL", "Del");
+            add(0, 21, 9, "ON/OFF", "ON/OFF");
+        }
         add(1, 21, 9, "CLEAR", "Clear");
         add(0, 9, 4, "LEFT", QStringLiteral("←"));
         add(0, 13, 4, "UP", QStringLiteral("↑"));
@@ -584,7 +589,7 @@ class Window final : public QMainWindow {
         held_.clear();
         session.release_all();
     }
-    static std::string host_key(const QKeyEvent& e) {
+    std::string host_key(const QKeyEvent& e) const {
         if (e.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
             return {};
         switch (e.key()) {
@@ -597,7 +602,9 @@ class Window final : public QMainWindow {
         case Qt::Key_Escape:
             return "CLEAR";
         case Qt::Key_Home:
-            return "MENU";
+            return session.color() ? "" : "MENU";
+        case Qt::Key_F2:
+            return session.color() ? "SHIFT" : "";
         case Qt::Key_F1:
             return "KEYBOARD";
         case Qt::Key_Left:
@@ -705,6 +712,20 @@ int test_classpad(const QString& path, const QString& capture, bool storage) {
     QApplication::processEvents();
     auto& session = window.session;
     auto* panel = window.panel;
+    const auto tap = [&](u64 when, int x, int y) {
+        session.run(when - session.board().cpu().cycles);
+        auto area = panel->panel();
+        const int w = int(session.width()), h = int(session.touch_height());
+        QPointF pos = area.topLeft() +
+                      QPoint((x * area.width() + w - 1) / w, (y * area.height() + h - 1) / h);
+        QMouseEvent press(QEvent::MouseButtonPress, pos, pos, Qt::LeftButton, Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(panel, &press);
+        session.run(3600000);
+        QMouseEvent up(QEvent::MouseButtonRelease, pos, pos, Qt::LeftButton, Qt::NoButton,
+                       Qt::NoModifier);
+        QApplication::sendEvent(panel, &up);
+    };
     if (session.color()) {
         if (storage)
             throw Fault("ClassPad II USB test is unavailable");
@@ -715,25 +736,27 @@ int test_classpad(const QString& path, const QString& capture, bool storage) {
             session.board().cpu().illegal || session.board().panel_writes() != 798720 ||
             std::ranges::all_of(rgb, [&](u8 v) { return v == rgb.front(); }))
             throw Fault("ClassPad II startup display check failed");
+        session.run(1015000000 - session.board().cpu().cycles);
+        if (session.board().cpu().illegal || session.board().cpu().exceptions ||
+            session.board().nor_erases() != 303 || session.board().panel_writes() <= 3363840)
+            throw Fault("ClassPad II storage initialization failed");
+        // Exercise the actual Qt pointer path through the four dialogs.
+        for (QPoint point : {QPoint(55, 332), QPoint(55, 233), QPoint(158, 233), QPoint(55, 357)}) {
+            tap(session.board().cpu().cycles, point.x(), point.y());
+            session.run(33400000);
+        }
+        session.run(50000000);
+        if (session.board().cpu().illegal || session.board().cpu().exceptions ||
+            sha256(session.board().color_panel().rgb()) !=
+                "77c62da9deab1ddeb3de4171a4d5e5e4a14f72ab075f0ab94289ed8007b3744f")
+            throw Fault("ClassPad II menu after touch setup");
+        window.refresh();
         panel->repaint();
         QApplication::processEvents();
         if (!capture.isEmpty() && !window.grab().save(capture))
             throw Fault("Qt capture failed");
         return 0;
     }
-    const auto tap = [&](u64 when, int x, int y) {
-        session.run(when - session.board().cpu().cycles);
-        auto area = panel->panel();
-        QPointF pos = area.topLeft() +
-                      QPoint((x * area.width() + 159) / 160, (y * area.height() + 269) / 270);
-        QMouseEvent press(QEvent::MouseButtonPress, pos, pos, Qt::LeftButton, Qt::LeftButton,
-                          Qt::NoModifier);
-        QApplication::sendEvent(panel, &press);
-        session.run(3600000);
-        QMouseEvent up(QEvent::MouseButtonRelease, pos, pos, Qt::LeftButton, Qt::NoButton,
-                       Qt::NoModifier);
-        QApplication::sendEvent(panel, &up);
-    };
     tap(516500000, 19, 11);
     tap(525500000, 148, 29);
     tap(534500000, 11, 210);

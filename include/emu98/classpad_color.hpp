@@ -31,4 +31,28 @@ class ColorPanel {
     std::array<std::array<u8, 16>, 256> registers_{};
     u64 writes_ = 0;
 };
+
+// SH Mobile IIC0 and the register device at 7-bit address 0x40.
+// The device command subset is inferred from startup bus traffic.
+class ColorIic {
+  public:
+    void write(unsigned index, u8 value, u64 now);
+    u8 read(unsigned index, u64 now);
+    u64 deadline() const noexcept {
+        return deadline_;
+    }
+    unsigned pending() const noexcept {
+        return regs_[2] & regs_[3] & 15;
+    }
+    void advance(u64 now);
+    void contact(u16 x, u16 y);
+
+  private:
+    enum class Phase { idle, address, index, transmit, receive };
+    Phase phase_ = Phase::idle;
+    std::array<u8, 6> regs_{};
+    std::array<u8, 256> device_{};
+    u8 cursor_ = 0, completion_ = 0;
+    u64 deadline_ = ~u64{0};
+};
 } // namespace emu98::classpad_bw

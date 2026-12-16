@@ -320,9 +320,12 @@ Probe::Probe(Model model, std::span<const u8> rom, Map map) : model_(model), map
     if ((map_.follow_sleep || map_.paired_pen) && !map_.pclk_hz)
         throw Fault("sleep scheduling and paired pen require SH7305 boot mode");
     if (map_.paired_pen)
-        connect_pen_detect('L', 0, true);
-    if (map_.s29gl256p && (!map_.nor_buffer_start || rom.size() != 0x2000000 || map_.rom_base))
-        throw Fault("S29GL256P trial requires a 32 MiB array at zero with a volatile tail");
+        connect_pen_detect(color_ ? 'R' : 'L', color_ ? 5 : 0, true);
+    if (map_.s29gl256p && map_.s29gl512p)
+        throw Fault("Choose one NOR geometry");
+    if (map_.gl_series() && (!map_.nor_buffer_start || map_.rom_base ||
+                             rom.size() != (map_.s29gl512p ? 0x4000000u : 0x2000000u)))
+        throw Fault("GL-P geometry requires the matching array at zero with a volatile tail");
     if (map_.nor_buffer_start &&
         (!map_.nor_x16 || !*map_.nor_buffer_start || (*map_.nor_buffer_start & 1) ||
          *map_.nor_buffer_start >= rom.size()))
@@ -1220,12 +1223,13 @@ void Probe::update_interrupts() {
         }
     };
     // IIC0: IPRH low nibble, IMR7 high nibble (SH7724 INTC).
-    if (color_ && (iic_[1] & 0x80)) {
+    iic_.advance(cpu_.cycles);
+    if (const auto pending = iic_.pending()) {
         const auto priority = boot_registers_.at(0xa408001c) & 15;
         const auto masked = boot_registers_.at(0xa408009c);
         // DTE, WAIT, TACK, AL in descending vector order.
         for (unsigned i = 0; i < 4; ++i) {
-            if ((iic_[2] & iic_[3] & (1u << i)) && !(masked & (0x80u >> i)) && priority > level) {
+            if ((pending & (1u << i)) && !(masked & (0x80u >> i)) && priority > level) {
                 event = 0xe60u - 32 * i;
                 level = priority;
             }
@@ -1247,7 +1251,14 @@ void Probe::update_interrupts() {
         else if (!usb_->attached() && !(flags & 0x40) && mode != 2)
             usb_poll_ = false;
     }
-    if (pen_irq_ && !(boot_registers_.at(0xa4140044) & 0x80)) {
+    if (color_ && pen_irq_ && !(boot_registers_.at(0xa408008c) & 0x10)) {
+        const auto priority = (boot_registers_.at(0xa4080004) >> 4) & 15;
+        if (priority > level) {
+            level = priority;
+            event = 0x700;
+        }
+    }
+    if (!color_ && pen_irq_ && !(boot_registers_.at(0xa4140044) & 0x80)) {
         const auto priority = boot_registers_.at(0xa4140010) >> 28;
         if (priority > level) {
             level = priority;
@@ -1376,7 +1387,18 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
     address = translate(address, false);
     const auto p = physical(address);
     std::span<const u8> bytes;
-    // S29GL256P x16 autoselect and CFI geometry words. Only answer
+    // No peripheral drives the unused CS2 window below ClassPad II RAM.
+    // Model an undriven longword data read as zero. In particular the OS
+    // inspects a word below the first scan buffer on leaving initial setup.
+    if (color_ && map_.s29gl512p && map_.ram_base == 0x0c000000 && access == Access::read &&
+        width == 4 && p >= 0x08000000 && p < 0x0c000000)
+        return 0;
+    // The ClassPad II driver first checks DQ7 low and DQ3 high, then polls
+    // DQ7 for completion. Expose status only in the busy sector.
+    if (map_.s29gl512p && cpu_.cycles < erase_until_ && (p & ~0x1ffffu) == erase_base_ &&
+        access == Access::read && width == 2)
+        return 8;
+    // S29GL-P x16 autoselect and CFI geometry words. Only answer
     // documented addresses. Instruction fetches in query mode are invalid.
     if ((nor_step_ == NorStep::autoselect || nor_step_ == NorStep::cfi) && p < rom_.size()) {
         if (access == Access::read && width == 2) {
@@ -1387,12 +1409,13 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
                 case 1:
                     return 0x227e;
                 case 14:
-                    return 0x2222;
+                    return map_.s29gl512p ? 0x2223u : 0x2222u;
                 case 15:
                     return 0x2201;
                 }
             } else {
-                constexpr u16 geometry[] = {0x19, 2, 0, 6, 0, 1, 0xff, 0, 0, 2};
+                const u16 geometry[] = {u16(map_.s29gl512p ? 26 : 25), 2, 0, 6, 0, 1, 0xff,
+                                        u16(map_.s29gl512p),           0, 2};
                 if (p / 2 >= 0x27 && p / 2 < 0x27 + std::size(geometry))
                     return geometry[p / 2 - 0x27];
             }
@@ -1483,8 +1506,7 @@ u32 Probe::access_read(Access access, u32 address, unsigned width) {
             if (width == 2 && address == 0xa40501dc)
                 return pin_select_;
             if (width == 1 && address >= 0xa4470000 && address <= 0xa4470014 && !(address & 3))
-                return address == 0xa4470008 ? unsigned(iic_[2]) | ((iic_[2] & 0x10) ? 0u : 0xc0u)
-                                             : iic_[(address - 0xa4470000) / 4];
+                return iic_.read((address - 0xa4470000) / 4, cpu_.cycles);
         }
         if (const auto value = gpio_read(address, width))
             return *value;
@@ -1530,9 +1552,9 @@ void Probe::nor_write(u32 address, u32 offset, unsigned width, u32 value) {
         stop_access(Access::write, address, width, reason, value);
     };
     const auto word = u16(value);
-    const u32 line_bytes = map_.s29gl256p ? 64 : 32;
+    const u32 line_bytes = map_.gl_series() ? 64 : 32;
     if (nor_step_ == NorStep::idle) {
-        if (map_.s29gl256p && offset == 0xaa && width == 2 && word == 0x98) {
+        if (map_.gl_series() && offset == 0xaa && width == 2 && word == 0x98) {
             nor_step_ = NorStep::cfi;
             return;
         }
@@ -1603,12 +1625,17 @@ void Probe::nor_write(u32 address, u32 offset, unsigned width, u32 value) {
         if (word != 0x30 || start < *map_.nor_buffer_start || u64(start) + 0x20000 > rom_.size())
             return fail("expected sector erase in volatile tail");
         std::fill_n(rom_.begin() + start, 0x20000, u8{0xff});
+        if (map_.s29gl512p) {
+            erase_base_ = start;
+            // A bounded functional erase interval in model cycles.
+            erase_until_ = cpu_.cycles + 100000;
+        }
         ++nor_erases_;
         nor_step_ = NorStep::idle;
         return;
     }
     case NorStep::command:
-        if (map_.s29gl256p && offset == 0xaaa) {
+        if (map_.gl_series() && offset == 0xaaa) {
             switch (word) {
             case 0xf0:
                 nor_step_ = NorStep::idle;
@@ -1625,7 +1652,7 @@ void Probe::nor_write(u32 address, u32 offset, unsigned width, u32 value) {
             }
         }
         if (word == 0x90 && offset == 0xaaa) {
-            if (!map_.s29gl256p)
+            if (!map_.gl_series())
                 return fail("NOR autoselect requires explicit identification");
             nor_step_ = NorStep::autoselect;
             return;
@@ -1736,25 +1763,11 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                 return;
             }
             if (width == 1 && address >= 0xa4470000 && address <= 0xa4470014 && !(address & 3)) {
-                const auto index = (address - 0xa4470000) / 4;
-                if (index == 2) {
-                    // Status flags clear on zero. SCL/SDA monitor and BUSY are read-only.
-                    iic_[2] = u8(iic_[2] & (value | 0x10u));
-                } else {
-                    const auto previous = iic_[index];
-                    iic_[index] = u8(value);
-                    if (index == 1) {
-                        if (!(value & 0x80))
-                            iic_[2] = 0;
-                        else if ((value & 4) && !(previous & 4))
-                            iic_[2] = 0x11;
-                        else if (!(value & 4))
-                            iic_[2] = 1;
-                    }
-                    // An address written on a bus with no responding peripheral is NACKed.
-                    if (index == 0 && (iic_[1] & 0x94) == 0x94)
-                        iic_[2] = 0x15;
+                if (address == 0xa4470000 && u8(value) == 0x84) {
+                    const auto& point = pen_.state();
+                    iic_.contact(point.x, point.y);
                 }
+                iic_.write((address - 0xa4470000) / 4, u8(value), cpu_.cycles);
                 return;
             }
         }
@@ -1982,7 +1995,8 @@ void Probe::write(u32 address, unsigned width, u32 value) {
                     value |= boot_registers_.at(address);
                 if (address == 0xa4140024) {
                     value &= boot_registers_.at(address);
-                    pen_irq_ = value & 0x80;
+                    if (!color_)
+                        pen_irq_ = value & 0x80;
                 }
                 if (address == 0xa4150030 && delay_.enabled && (value & 0x4000))
                     stop_access(Access::write, address, width, "cannot gate active delay timer",
@@ -2093,7 +2107,9 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
     try {
         if (map_.paired_pen && pen_down_ != pen_.state().down) {
             pen_down_ = pen_.state().down;
-            if (pen_down_) {
+            if (color_) {
+                pen_irq_ = pen_down_;
+            } else if (pen_down_) {
                 boot_registers_.at(0xa4140024) |= 0x80;
                 pen_irq_ = true;
             }
@@ -2107,9 +2123,10 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
                 update_interrupts();
                 if (cpu_.sleeping) {
                     constexpr auto never = ~u64{0};
-                    const auto next = std::min({timer_due_, periodic_due_.value_or(never),
-                                                scan_due_.value_or(never),
-                                                adc_deadline_.value_or(never), scif_->deadline()});
+                    const auto next =
+                        std::min({timer_due_, iic_.deadline(), periodic_due_.value_or(never),
+                                  scan_due_.value_or(never), adc_deadline_.value_or(never),
+                                  scif_->deadline()});
                     if (next <= cpu_.cycles)
                         throw Fault("stalled sleep clock");
                     const auto delay = std::min(next - cpu_.cycles, budget - (cpu_.cycles - start));
@@ -2123,8 +2140,8 @@ RunResult Probe::run(u64 budget, const std::set<u32>& stops) {
                 update_interrupts();
             if (map_.pclk_hz &&
                 (periodic_due_ || scan_due_ || usb_poll_ || pen_irq_ || key_irq_ ||
-                 (iic_[2] & iic_[3] & 15) || adc_irq_ || timer_irq_ || cpu_.cycles >= timer_due_ ||
-                 scif_->irq() || scif_->deadline() <= cpu_.cycles))
+                 iic_.pending() || cpu_.cycles >= iic_.deadline() || adc_irq_ || timer_irq_ ||
+                 cpu_.cycles >= timer_due_ || scif_->irq() || scif_->deadline() <= cpu_.cycles))
                 update_interrupts();
             pc = cpu_.pc;
             executor.execute_next();

@@ -98,7 +98,11 @@ struct Map {
     bool follow_sleep = false; // run the SH7305 event clock through SLEEP
     bool paired_pen = false;   // complementary custom ADC scan, normal ADC unchanged
     bool s29gl256p = false;    // explicit reference geometry, not an observed board ID
-    bool nor_x16 = false;      // diagnostic AMD-style read-array mode
+    bool s29gl512p = false;
+    bool gl_series() const {
+        return s29gl256p || s29gl512p;
+    }
+    bool nor_x16 = false;                     // diagnostic AMD-style read-array mode
     std::optional<u32> nor_buffer_start = {}; // first writable byte of the volatile tail
     std::optional<u32> entry_sr = {};         // explicit SH7291 RAM handoff, never a reset default
 };
@@ -205,7 +209,9 @@ class Probe {
     std::optional<ColorPanel> color_;
     std::array<u32, 4> lcd_dma_{};
     void service_lcd_dma();
-    std::array<u8, 6> iic_{};
+    ColorIic iic_;
+    u64 erase_until_ = 0;
+    u32 erase_base_ = 0;
     u16 pin_select_ = 0;
     Map map_;
     std::vector<u8> rom_, ram_;

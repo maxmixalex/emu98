@@ -236,7 +236,7 @@ class Calculator:
     def boot(self) -> dict[str, object]:
         if not self._touch:
             return self.run(25_000_000)
-        return self._advance_to(23_800_000 if self._rgb else 516_500_000)
+        return self._advance_to(1_015_000_000 if self._rgb else 516_500_000)
 
     def _advance_to(self, target: int) -> dict[str, object]:
         state = self.status()
@@ -247,9 +247,18 @@ class Calculator:
         return state
 
     def setup_classpad(self) -> dict[str, object]:
-        """First use only. Tap calibration targets, English, QWERTY and alkaline."""
-        if self._rgb or not self._touch or self.status()["cycles"] != 0:
+        """First use only. Select English, QWERTY and alkaline batteries."""
+        if not self._touch or self.status()["cycles"] != 0:
             raise AgentError("Setup needs a fresh ClassPad region at reset")
+        if self._rgb:
+            state = self.boot()
+            if state.get("breakpoint") or state["nor_erases"] != 303:
+                raise AgentError("Expected a freshly initialized ClassPad II")
+            for _ in range(4):
+                self.tap("EXE")
+                if self.run(28_000_000).get("breakpoint"):
+                    raise AgentError("ClassPad setup interrupted")
+            return self.run(50_000_000)
         for cycle, x, y in (
             (516_500_000, 19, 11),
             (525_500_000, 148, 29),
@@ -358,11 +367,7 @@ class Calculator:
             return {
                 "version": 1,
                 "max_cycles": MAX_CYCLES,
-                "methods": [m for m in CLASSPAD_METHODS if m != "machine.setup"]
-                if self._rgb
-                else CLASSPAD_METHODS
-                if self._touch
-                else METHODS,
+                "methods": CLASSPAD_METHODS if self._touch else METHODS,
             }
         if method == "machine.info":
             fields(set())

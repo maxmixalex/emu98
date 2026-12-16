@@ -14,6 +14,10 @@ MODELS = ("fx-cp400", "fx-cg500", "fx-cp400+e")
 SPLASH = "20c93436c81074967a083ac4d15ed1a35bef8343f97b32291702ee1290daf899"
 
 
+MENU = "e20746fcfb39ba22a6fbd8cc29779ed30828c0a7c536cc7752b5a6ae41e29d77"
+ANSWER = "42bf1fa63e67e318f4d234c011c24dcfda233641b93e5bbd501b8cc4a0771eda"
+
+
 def check(ok: bool, what: str) -> None:
     if not ok:
         raise RuntimeError(what)
@@ -61,6 +65,19 @@ def main() -> None:
                 else:
                     raise RuntimeError("panel overflow accepted")
                 print(model, identity["os_version"], SPLASH, flush=True)
+        with Calculator(image, executable=cli, model="fx-cg500", timeout=360) as calc:
+            calc.call("machine.setup", {})
+            check(hashlib.sha256(calc.capture("ppm")).hexdigest() == MENU, "native menu")
+            calc.touch(143, 72)
+            calc.run(50_000_000)
+            for key in ("2", "+", "3", "EXE"):
+                calc.tap(key)
+                calc.run(12_500_000)
+            status = calc.run(36_000_000)
+            check(not status["illegal"] and not status["exceptions"], "Main CPU")
+            # Compare both the expression and the result. Skip the blinking caret.
+            rows = calc.capture("raw")[70 * 960 : 122 * 960]
+            check(hashlib.sha256(rows).hexdigest() == ANSWER, "Main 2+3=5")
         if len(sys.argv) > 3:
             screen = Path(tmp) / "window.png"
             subprocess.run(
