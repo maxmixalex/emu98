@@ -61,7 +61,7 @@ separated LCD mode and preservation of guest LCD bytes.
 
 ## CG geometry (refined front-view calibration)
 
-The CG10/20 and CG50 v5 vector skins retain all 396 x 224 panel pixels,
+The CG10/20, CG50 and CG100 v5 vector skins retain all 396 x 224 panel pixels,
 including pixels outside the 384 x 216 stock-OS viewport. Their nominal
 320-unit body width represents the approximately 89 mm device width. The
 266 x 150 active field maps the OS viewport to approximately 3.24 inches
@@ -72,6 +72,7 @@ estimates, not measured panel assembly dimensions.
 | --- | --- | --- | --- |
 | fx-CG10 / fx-CG20 (all variants) | 320 x 674 | 21, 68, 278, 166 | 27, 77, 266, 150 |
 | fx-CG50 / GRAPH 90+E (all variants) | 320 x 678 | 21, 76, 278, 166 | 27, 85, 266, 150 |
+| fx-CG100 | 320 x 684 | 25, 78, 270, 156 | 29, 82, 262, 148 |
 
 The six soft key centers align to the six 64-pixel OS soft-menu cells.
 References: [CASIO CG comparison](https://edu.casio.com/products/cg/comchart.html),

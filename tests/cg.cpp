@@ -209,7 +209,13 @@ int main() {
             m->write(UsbController::base, 2, 0);
             require(m->read(UsbController::base, 2) == 0, "Disconnected USB SYSCFG reset");
             m->key("RIGHT", "down");
-            require(m->read(0xa44b0006, 2) == 0x0200, "CG RIGHT matrix coordinate");
+            const bool modern = p.id == cg100.id;
+            if (modern) {
+                require(m->read(0xa44b0008, 2) == 0x0004, "CG100 RIGHT matrix coordinate");
+                m->key("", "release-all");
+                m->key("TOOLS", "down");
+            }
+            require(m->read(0xa44b0006, 2) == 0x0200, "CG row 7 column 6");
             m->write(0xa405014c, 2, 0xaaaa);
             m->write(0xa40501c6, 1, 0xff);
             m->write(0xa4050118, 2, 4);
@@ -217,10 +223,10 @@ int main() {
             require(m->read(0xa405016c, 1) == 0xfd, "CG startup GPIO keyboard poll");
             m->key("", "release-all");
             require(m->read(0xa405016c, 1) == 0xff, "CG GPIO key release");
-            m->key("F6", "down");
-            require(m->read(0xa44b0008, 2) == 0x0200, "CG F6 matrix coordinate");
-            m->key("AC/ON", "down");
-            require(m->read(0xa44b0000, 2) == 1, "CG AC/ON matrix coordinate");
+            m->key(modern ? "PAGEUP" : "F6", "down");
+            require(m->read(0xa44b0008, 2) == 0x0200, "CG top right matrix coordinate");
+            m->key(modern ? "AC" : "AC/ON", "down");
+            require(m->read(0xa44b0000, 2) == 1, "CG AC matrix coordinate");
             m->key("", "release-all");
             require(!m->lcd_display_enabled(), "Initial LCD off");
             reg(*m, 7, 1);
