@@ -863,7 +863,7 @@ std::optional<std::string> StoragePanel::import_directory() const {
         return std::nullopt;
     if (!catalog_valid_)
         return std::string{};
-    const auto folder = storage_import_directory(*tree_, entries_);
+    auto folder = storage_import_directory(*tree_, entries_);
     if (folder && runtime_.observation().profile.id == cg100.id && fat_mainmem_path(*folder))
         return std::nullopt;
     return folder;
