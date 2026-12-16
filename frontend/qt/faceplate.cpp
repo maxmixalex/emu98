@@ -315,6 +315,12 @@ class FaceKey final : public QPushButton {
         setToolTip(tip.join(QLatin1Char('\n')).toHtmlEscaped());
     }
 
+    void update_input_region() {
+        if (role_ != QStringLiteral("replay") || rocker_cap_.isEmpty())
+            return;
+        const auto polygon = key_transform().map(local_rocker_cap()).toFillPolygon().toPolygon();
+        setMask(QRegion(polygon));
+    }
     void set_rotation(int degrees) {
         rotation_ = degrees;
         update();
@@ -1040,11 +1046,58 @@ Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(pare
             family = families.front();
     }
     for (const auto& group : skin_.groups)
-        for (const auto& key : group.keys)
+        for (const auto& source : group.keys) {
+            auto key = source;
+            // Bound the button by its whole sector. Qt's widget mask routes
+            // events through the overlapping bounding boxes at the diagonals.
+            if (key.role == QStringLiteral("replay") && skin_.housing != HousingStyle::slim &&
+                (key.cap_path.isEmpty() || skin_.generation == SkinGeneration::giii)) {
+                QRectF pad(skin_.replay_bounds);
+                auto c = pad.center();
+                QPainterPath rim;
+                if (skin_.generation == SkinGeneration::giii) {
+                    // Scale the eight facets with the skin's replay box,
+                    // including on imported and rotated faceplates.
+                    const QPolygonF outline{{25, 7},  {57, 7},  {74, 21}, {74, 55},
+                                            {57, 69}, {25, 69}, {8, 55},  {8, 21}};
+                    QTransform fit;
+                    fit.translate(pad.x(), pad.y());
+                    fit.scale(pad.width() / 82, pad.height() / 76);
+                    rim.addPolygon(fit.map(outline));
+                    rim.closeSubpath();
+                    pad = rim.boundingRect();
+                    c = pad.center();
+                } else if (skin_.housing == HousingStyle::gii)
+                    rim.addRoundedRect(pad.adjusted(2, 2, -2, -2), 10, 10);
+                else
+                    rim.addEllipse(pad.adjusted(2, 2, -2, -2));
+                QPainterPath sector;
+                sector.moveTo(c);
+                sector.lineTo(pad.left() - 1, pad.top() - 1);
+                sector.lineTo(pad.right() + 1, pad.top() - 1);
+                sector.closeSubpath();
+                QTransform turn;
+                turn.translate(c.x(), c.y());
+                turn.scale(pad.width(), pad.height());
+                turn.rotate(key.key == QStringLiteral("UP")      ? 0
+                            : key.key == QStringLiteral("RIGHT") ? 90
+                            : key.key == QStringLiteral("DOWN")  ? 180
+                                                                 : 270);
+                turn.scale(1 / pad.width(), 1 / pad.height());
+                turn.translate(-c.x(), -c.y());
+                QPainterPath center;
+                const double radius = skin_.generation == SkinGeneration::giii         ? 0.26
+                                      : skin_.profile == QStringLiteral("fx-fd10-pro") ? 0.23
+                                                                                       : 0.10;
+                center.addEllipse(c, pad.width() * radius, pad.height() * radius);
+                key.cap_path = turn.map(sector).intersected(rim).subtracted(center);
+                key.bounds = key.cap_path.boundingRect().toAlignedRect();
+            }
             buttons_.emplace_back(new FaceKey(key, skin_.refined, skin_.housing, this,
                                               !skin_.background.isNull(), skin_.image_labels,
                                               family),
                                   key.bounds);
+        }
 }
 
 Faceplate::~Faceplate() {
@@ -1122,8 +1175,10 @@ void Faceplate::position_children() {
     };
     if (lcd_)
         place(lcd_, skin_.display_bounds);
-    for (const auto& [button, bounds] : buttons_)
+    for (const auto& [button, bounds] : buttons_) {
         place(button, bounds);
+        static_cast<FaceKey*>(button)->update_input_region();
+    }
 }
 
 void Faceplate::resizeEvent(QResizeEvent* event) {

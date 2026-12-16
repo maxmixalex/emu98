@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include <QTreeWidget>
 #include "desktop_shell.hpp"
 #include "host_usb_rom.hpp"
 #include "skin.hpp"
@@ -110,8 +111,8 @@ void require(bool value, const char* message,
 void skin_test(CalculatorWindow& window) {
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
     const auto before_lcd = window.observation().lcd;
-    const auto verify_keys = [&] {
-        for (const auto& binding : key_bindings(gii_sh4a.id)) {
+    const auto verify_keys = [&](std::string_view id = gii_sh4a.id) {
+        for (const auto& binding : key_bindings(id)) {
             const auto name =
                 QStringLiteral("key-") +
                 QString::fromLatin1(binding.name.data(), qsizetype(binding.name.size()));
@@ -154,8 +155,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 43 &&
-                resource_files(QStringLiteral("skins"), true).size() == 43,
+    require(builtin_skins().size() == 44 &&
+                resource_files(QStringLiteral("skins"), true).size() == 44,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -323,6 +324,29 @@ void skin_test(CalculatorWindow& window) {
                             (up->geometry().bottom() + down->geometry().top()) / 2);
         require(face.childAt(bridge) == nullptr, "Slim fixed REPLAY bridge is not a button");
     }
+    for (const auto* path :
+         {default_skin_path, "builtin:variant/9860-giii", "builtin:variant/fd10-pro"}) {
+        const auto skin = load_skin(QString::fromLatin1(path));
+        Faceplate face(skin);
+        face.resize(skin.canvas * 2);
+        face.show();
+        QApplication::processEvents();
+        auto* up = face.findChild<QPushButton*>(QStringLiteral("key-UP"));
+        auto* down = face.findChild<QPushButton*>(QStringLiteral("key-DOWN"));
+        auto* left = face.findChild<QPushButton*>(QStringLiteral("key-LEFT"));
+        auto* right = face.findChild<QPushButton*>(QStringLiteral("key-RIGHT"));
+        const QPoint center((left->geometry().left() + right->geometry().right()) / 2,
+                            (up->geometry().top() + down->geometry().bottom()) / 2);
+        require(!face.childAt(center), "Fixed rocker centre is inert");
+        for (auto* key : {up, down, left, right}) {
+            const auto hit = key->geometry().center();
+            require(face.childAt(hit) == key, "Rocker cap receives pointer input");
+            const auto offset = hit - center;
+            const QPoint side(-offset.y() / 2, offset.x() / 2);
+            require(face.childAt(hit + side) == key && face.childAt(hit - side) == key,
+                    "Rocker sector extends on both sides of each arrow");
+        }
+    }
     const auto basic = load_skin(QStringLiteral("builtin:variant/7400-sh4"));
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
@@ -348,6 +372,13 @@ void skin_test(CalculatorWindow& window) {
     for (const auto& preset : builtin_skins()) {
         const auto skin = load_skin(QString::fromLatin1(preset.path));
         const auto& model = skin.model;
+        if (model == QStringLiteral("fx-FD10 Pro")) {
+            require(key_for(skin, "PROG").label == QStringLiteral("PROG") &&
+                        key_for(skin, "ANS").label == QStringLiteral("Ans") &&
+                        key_for(skin, "DMS").shift_legend == QStringLiteral("←"),
+                    "FD10 surveying keyboard");
+            continue;
+        }
         const bool lower =
             model == QStringLiteral("fx-7400GII") || model == QStringLiteral("fx-7400GIII") ||
             model == QStringLiteral("fx-9750GII") || model.startsWith(QStringLiteral("GRAPH 25"));
@@ -430,6 +461,14 @@ void skin_test(CalculatorWindow& window) {
         auto* generation_menu = skin_menu->findChild<QMenu*>(
             QStringLiteral("skin-generation-") + skin_generation_label(generation).toLower());
         require(generation_menu, "Generation submenu");
+        if (generation == SkinGeneration::classic) {
+            require(!generation_menu->isEmpty(), "Classic models");
+            continue;
+        }
+        if (generation > SkinGeneration::giii) {
+            require(generation_menu->isEmpty(), "Reserved series");
+            continue;
+        }
         QMenu* entry_menu = nullptr;
         const bool giii = generation == SkinGeneration::giii;
         for (const auto* item : generation_menu->actions())
@@ -464,8 +503,8 @@ void skin_test(CalculatorWindow& window) {
     for (const auto& preset : builtin_skins()) {
         window.select_skin(QString::fromLatin1(preset.path));
         QApplication::processEvents();
-        verify_keys();
         const auto skin = load_skin(QString::fromLatin1(preset.path));
+        verify_keys(skin.profile.toStdString());
         require(skin.name == QString::fromLatin1(preset.name), "Stable built-in skin name");
         auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
         require(body && body->isVisible(), "Built-in housing visible");
@@ -688,6 +727,14 @@ void auto_skin_test() {
     identity.profile_id = gii_sh4a.id;
     require(match(QStringLiteral("fx-9750GIII.bin")).evidence != SkinMatchEvidence::filename,
             "A filename cannot change the legacy machine generation");
+    identity.sd_enabled = true;
+    require(match(QStringLiteral("fx9750gii.bin")).path == QString::fromLatin1(sd_skin_path),
+            "OS SD capability precedes filename");
+    identity.region = RomRegion::france;
+    require(match({}).path == QStringLiteral("builtin:variant/graph95-sh4"), "French SD firmware");
+    identity.board = BoardVariant::fd10_pro;
+    require(match({}).path == QStringLiteral("builtin:variant/fd10-pro"),
+            "FD10 board selects surveying keyboard");
     // Exercise real startup + menu action with a synthetic structured ROM.
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -714,6 +761,59 @@ void auto_skin_test() {
     QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settings_dir.path());
     QSettings settings;
     settings.clear();
+    {
+        auto guest = std::make_unique<Machine>(rom);
+        guest->cpu.pc = 0x88001000;
+        guest->write(0x88001000, 2, 0xaffe);
+        guest->write(0x88001002, 2, 0x0009);
+        CalculatorWindow keys(std::move(guest), {}, true);
+        keys.show();
+        auto* menu = keys.findChild<QMenu*>(QStringLiteral("keyboard-menu"));
+        auto* record = keys.findChild<QAction*>(QStringLiteral("record-macro"));
+        auto* replay = keys.findChild<QAction*>(QStringLiteral("play-macro"));
+        auto* button = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
+        require(menu && record && replay && button &&
+                    menu->actions().front()->menu()->actions().size() >= 6,
+                "Keyboard menu commands");
+        record->trigger();
+        button->click();
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                input->setTextValue(QStringLiteral("Seven"));
+                input->accept();
+            }
+        });
+        record->trigger();
+        keys.set_running(false);
+        const auto macros = resource_files(QStringLiteral("macro"));
+        require(macros.size() == 1 && macros.front().endsWith(QStringLiteral("/seven.e98macro")),
+                "Macro saved in its own directory");
+        const auto events = QJsonDocument::fromJson(read_resource(macros.front(), 1024))
+                                .object()
+                                .value(QStringLiteral("events"))
+                                .toArray();
+        require(events.size() == 2 &&
+                    events.first().toObject().value(QStringLiteral("key")).toString() ==
+                        QStringLiteral("7") &&
+                    events.first().toObject().value(QStringLiteral("down")).toBool() &&
+                    !events.last().toObject().value(QStringLiteral("down")).toBool(),
+                "Balanced macro recording");
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                for (auto* item : dialog->findChildren<QPushButton*>()) {
+                    if (item->text() == ui("Play")) {
+                        item->click();
+                        return;
+                    }
+                }
+                dialog->reject();
+            }
+        });
+        replay->trigger();
+        require(keys.observation().running, "Macro playback resumes paused guest");
+        keys.set_running(false);
+        keys.close();
+    }
     const auto digest = sha256(rom);
     remember_acquired_rom_family(digest, "Gy363007");
     require(acquired_rom_family(digest) == "Gy363007", "Capture family bound to exact ROM");
@@ -1028,6 +1128,26 @@ void preference_test() {
                     }
                 }
             }
+            if (name == QStringLiteral("CPU debugging")) {
+                custom_layout.set_split_display(true);
+                QApplication::processEvents();
+                const auto glass = lcd->geometry();
+                require(glass.bottom() < keypad->geometry().top() &&
+                            glass.left() == keypad->geometry().left(),
+                        "CPU split display and keypad share an independent column");
+                for (const auto& area : selected.areas) {
+                    for (const auto& group : area.groups) {
+                        const auto* anchor =
+                            custom_layout.findChild<QDockWidget*>(group.docks.front());
+                        if (!anchor->visibleRegion().isEmpty())
+                            require(area.side == Qt::LeftDockWidgetArea
+                                        ? anchor->geometry().right() < glass.left()
+                                        : anchor->geometry().left() > glass.right(),
+                                    "CPU debugger must stay beside the split calculator");
+                    }
+                }
+                custom_layout.set_split_display(false);
+            }
         }
         require(covered.size() == 18, "Built-in workflows cover every standard dock");
         custom_layout.calculator_layout();
@@ -1060,9 +1180,10 @@ void preference_test() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
-            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
+            auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 43 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->topLevelItemCount() == 8 && list->currentItem() &&
+                      list->currentItem()->parent() && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -1389,14 +1510,25 @@ void preference_test() {
                                   Qt::NoModifier);
         QApplication::sendEvent(&drop_window, &enter_rom);
         require(enter_rom.isAccepted(), "ROM extension alias accepted");
-        const auto g1_path = sources.filePath(QStringLiteral("TEST.G1L"));
+        for (const auto* extension : {"g1m", "G1R", "g2m", "g1l", "g1n", "g1p", "py"}) {
+            const auto native =
+                sources.filePath(QStringLiteral("TEST.") + QString::fromLatin1(extension));
+            write_resource(native, QByteArray("fixture"));
+            QMimeData file;
+            file.setUrls({QUrl::fromLocalFile(native)});
+            QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &file, Qt::LeftButton,
+                                  Qt::NoModifier);
+            QApplication::sendEvent(&drop_window, &enter);
+            require(enter.isAccepted(), "Native calculator file accepted");
+        }
+        const auto g1_path = sources.filePath(QStringLiteral("DEMO.G1M"));
         write_resource(g1_path, QByteArray("fixture"));
         QMimeData g1_mime;
         g1_mime.setUrls({QUrl::fromLocalFile(g1_path)});
         QDragEnterEvent enter_g1(QPoint(10, 10), Qt::CopyAction, &g1_mime, Qt::LeftButton,
                                  Qt::NoModifier);
         QApplication::sendEvent(&drop_window, &enter_g1);
-        require(enter_g1.isAccepted(), "Uppercase G1L drop accepted");
+        require(enter_g1.isAccepted(), "Uppercase G1M drop accepted");
         bool root_target = false;
         QTimer::singleShot(0, &drop_window, [&] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
@@ -2261,8 +2393,8 @@ void giii_desktop_test(QApplication& app) {
     require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
     auto* processor = window.findChild<QLabel*>(QStringLiteral("status-cpu"));
     require(processor && processor->text() == QStringLiteral("SH7305") &&
-                processor->toolTip().contains(QStringLiteral("fx-9750GIII")),
-            "Compact GIII processor label retains board details");
+                processor->toolTip() == QStringLiteral("SH7305"),
+            "Compact processor label omits internal annotations");
     auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
     require(storage && storage->isEnabled(), "GIII native storage manager available");
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
@@ -2342,6 +2474,31 @@ void giii_desktop_test(QApplication& app) {
     require(std::abs(pixels.width() - std::min(detached.width(), 2 * detached.height())) <= 2,
             "Detached LCD does not inherit physical glass margins");
     require(load_bytes(path, giii_firmware_bytes) == image, "Original GIII input unchanged");
+    const auto raw = window.observation().lcd;
+    const auto original_ink = window.rendered().pixel(0, 0);
+    window.test_machine([](Machine& m) {
+        m.write(0xb4000000, 1, 2);
+        m.write(0xb4010000, 1, 9);
+    });
+    window.refresh();
+    require(window.observation().lcd == raw && window.rendered().pixel(0, 0) != original_ink,
+            "Contrast updates rendered ink without touching VRAM");
+    window.set_split_display(false);
+    std::vector<u8> legacy(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, legacy.begin() + 0x10000);
+    std::copy_n("Gy363007\0\0\0\0RENESAS SH735501", 28, legacy.begin() + 0x18000);
+    const auto other = directory.filePath(QStringLiteral("GII.bin"));
+    write_new(other, legacy);
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(other)});
+    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &enter);
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &drop);
+    window.set_running(false);
+    require(drop.isAccepted() &&
+                window.current_skin_path() == QString::fromLatin1(default_skin_path),
+            "GIII to GII drop immediately rematches the skin");
     window.close();
 }
 
@@ -3443,7 +3600,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     dialog->findChild<QLabel*>(QStringLiteral("rom-suggested-skin"));
                 matched = id && id->text() == QStringLiteral("Gy363000") && suggested &&
                           suggested->text().contains(QStringLiteral("fx-9860GII")) &&
-                          suggested->text().contains(ui("Firmware family (estimated)"));
+                          !suggested->text().contains(QStringLiteral(" - "));
                 const auto capture = qEnvironmentVariable("EMU98_QT_TEST_NATIVE_ROM_INFO_CAPTURE");
                 if (!capture.isEmpty())
                     matched = dialog->grab().save(capture) && matched;

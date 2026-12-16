@@ -132,6 +132,13 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
                       : generation == QStringLiteral("GIII") ? SkinGeneration::giii
                                                              : SkinGeneration::sh4a;
     skin.menu_model = str("menu-model", 64);
+    if (skin.generation == SkinGeneration::sh3 &&
+        (skin.menu_model == QStringLiteral("fx-9860G") ||
+         skin.menu_model == QStringLiteral("fx-9860G SD") ||
+         skin.menu_model == QStringLiteral("fx-9860G Slim") ||
+         skin.menu_model == QStringLiteral("fx-9860G AU") ||
+         skin.menu_model.startsWith(QStringLiteral("Graph 85"))))
+        skin.generation = SkinGeneration::classic;
     skin.menu_finish = str("finish", 48, true);
     skin.display_marking = str("display-marking", 64, true);
     skin.bottom_marking = str("bottom-marking", 64, true);

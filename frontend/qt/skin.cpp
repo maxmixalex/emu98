@@ -259,6 +259,31 @@ SkinDefinition parse_skin(const QByteArray& bytes) {
     return parse_skin_json(bytes);
 }
 
+QString skin_generation_label(SkinGeneration generation) {
+    switch (generation) {
+    case SkinGeneration::classic:
+        return ui("fx-9860G Series");
+    case SkinGeneration::sh3:
+        return ui("fx-9860GII Series (SH3)");
+    case SkinGeneration::sh4a:
+        return ui("fx-9860GII Series (SH4)");
+    case SkinGeneration::giii:
+        return ui("fx-9860GIII Series");
+    case SkinGeneration::cg:
+        return ui("fx-CG Series");
+    case SkinGeneration::classpad:
+        return ui("ClassPad Series");
+    case SkinGeneration::classpad2:
+        return ui("ClassPad II Series");
+    }
+    return {};
+}
+QString skin_title(const QString& name) {
+    auto title = name;
+    for (const char* finish : {"Sakura Pink", "White", "Default", "Pink", "School Property"})
+        title.replace(QString::fromLatin1(finish), ui(finish));
+    return title;
+}
 std::span<const BuiltinSkin> builtin_skins() {
     // The catalog is discovered from the shipped files. Keep the legacy IDs
     // as stable aliases for saved choices and ROM matching, not as artwork.
@@ -452,6 +477,17 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
     const auto choose = [](const char* path, SkinMatchEvidence basis) {
         return SkinMatch{QString::fromLatin1(path), basis};
     };
+    if (identity.board == BoardVariant::fd10_pro)
+        return {variant_path("fd10-pro"), SkinMatchEvidence::firmware_family};
+    if (identity.sd_enabled && identity.profile_id != fx_sh3_slim_boot.id) {
+        if (identity.profile_id == fx_sh3_gii_boot.id || os == "Gy363006")
+            return {variant_path(french ? "graph95-sh3" : "gii-sd-sh3"), evidence};
+        if (identity.profile_id != gii_sh4a.id)
+            return {variant_path(french ? "graph85sd" : "9860-sd"), evidence};
+        if (french)
+            return {variant_path("graph95-sh4"), evidence};
+        return choose(sd_skin_path, evidence);
+    }
     if (const auto* sh3 = qualified_sh3_firmware(identity)) {
         const auto basis = SkinMatchEvidence::firmware_family;
         if (sh3->profile_id == fx_sh3_slim_boot.id)

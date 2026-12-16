@@ -28,20 +28,13 @@ struct SkinGroup {
     std::vector<SkinKey> keys;
 };
 enum class HousingStyle : std::uint8_t { gii, classic, compact, slim, custom };
-enum class SkinGeneration : std::uint8_t { sh3, sh4a, giii };
-inline constexpr SkinGeneration skin_generations[]{SkinGeneration::sh3, SkinGeneration::sh4a,
-                                                   SkinGeneration::giii};
-inline QString skin_generation_label(SkinGeneration generation) {
-    switch (generation) {
-    case SkinGeneration::sh3:
-        return QStringLiteral("SH3");
-    case SkinGeneration::sh4a:
-        return QStringLiteral("SH4A");
-    case SkinGeneration::giii:
-        return QStringLiteral("GIII");
-    }
-    return {};
-}
+enum class SkinGeneration : std::uint8_t { classic, sh3, sh4a, giii, cg, classpad, classpad2 };
+inline constexpr SkinGeneration skin_generations[]{
+    SkinGeneration::classic,  SkinGeneration::sh3, SkinGeneration::sh4a,
+    SkinGeneration::giii,     SkinGeneration::cg,  SkinGeneration::classpad,
+    SkinGeneration::classpad2};
+QString skin_generation_label(SkinGeneration generation);
+QString skin_title(const QString& name);
 struct BuiltinSkin {
     const char* path;
     const char* name;

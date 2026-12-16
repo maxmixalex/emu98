@@ -1,3 +1,4 @@
+#include "resource_library.hpp"
 #include "rom_dialogs.hpp"
 #include "skin.hpp"
 #include "host_usb_rom.hpp"
@@ -9,6 +10,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -138,7 +140,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         layout->addWidget(label(&dialog, ui("The dump program is not included in this build.")));
     QObject::connect(dumper, &QPushButton::clicked, &dialog, [&] {
         const auto path = QFileDialog::getSaveFileName(
-            &dialog, ui("Save dump program…"), QStringLiteral("E98DUMP.G1A"),
+            &dialog, ui("Save dump program…"),
+            QDir(file_dialog_directory()).filePath(QStringLiteral("E98DUMP.G1A")),
             QStringLiteral("Add-in (*.G1A)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (path.isEmpty())
             return;
@@ -284,7 +287,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         if (!captured)
             return;
         const auto path = QFileDialog::getSaveFileName(
-            &dialog, ui("Save raw ROM…"), QStringLiteral("calculator.bin"),
+            &dialog, ui("Save raw ROM…"),
+            QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
             ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (path.isEmpty())
             return;
@@ -322,7 +326,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
 } // namespace
 
 std::optional<RomSelection> open_rom_file(QWidget* parent, bool create_unit) {
-    const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), {},
+    const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), file_dialog_directory(),
                                                    ui("Flash (*.bin *.BIN);;All files (*)"));
     if (path.isEmpty())
         return std::nullopt;
@@ -333,7 +337,8 @@ std::optional<RomSelection> open_rom_file(QWidget* parent, bool create_unit) {
         auto machine = Machine::open_image(image);
         const auto output = QFileDialog::getSaveFileName(
             parent, ui("Create GIII virtual unit…"),
-            QFileInfo(path).completeBaseName() + QStringLiteral("-unit.bin"),
+            QFileInfo(path).absoluteDir().filePath(QFileInfo(path).completeBaseName() +
+                                                   QStringLiteral("-unit.bin")),
             ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (output.isEmpty())
             return std::nullopt;
@@ -353,7 +358,8 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {
             const auto output = QFileDialog::getSaveFileName(
-                parent, ui("Save raw ROM…"), QStringLiteral("calculator.bin"),
+                parent, ui("Save raw ROM…"),
+                QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
                 ui("Flash (*.bin *.BIN);;All files (*)"), nullptr,
                 QFileDialog::DontConfirmOverwrite);
             if (output.isEmpty())
@@ -459,7 +465,8 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
           : profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
                                                          : QStringLiteral("GII (SH4A)"),
           "rom-profile");
-    field(ui("Processor"), from_view(profile.soc), "rom-processor");
+    field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
+          "rom-processor");
     if (giii && running_profile)
         field(QStringLiteral("GPIO Q (Q2 Q1 Q0)"),
               QStringLiteral("%1").arg(unsigned(profile.port_q_inputs), 3, 2, QLatin1Char('0')),
@@ -473,9 +480,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     if (!acquired.empty())
         field(ui("DataTrans family"), QString::fromStdString(acquired), "rom-acquired-family");
     const auto match = match_rom_skin(identity, path, acquired);
-    field(ui("Suggested skin"),
-          load_skin(match.path).name + QStringLiteral(" - ") + skin_match_reason(match.evidence),
-          "rom-suggested-skin");
+    field(ui("Suggested skin"), skin_title(load_skin(match.path).name), "rom-suggested-skin");
     field(ui("Flash capacity"), QLocale().formattedDataSize(profile.flash_bytes), "rom-flash-size");
     field(ui("RAM capacity"), QLocale().formattedDataSize(profile.ram_bytes), "rom-ram-size");
     field(ui("Model clock"),

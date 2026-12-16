@@ -246,7 +246,21 @@ bool matches_reference_os(std::span<const u8> image) {
     return image.size() == gii_sh4a.flash_bytes &&
            sha256(image.subspan(gii_sh4a.boot_bytes, os_bytes)) == os_digest;
 }
+static bool os_descriptor(std::span<const u8> image, std::size_t end) {
+    return image.size() >= end &&
+           std::string_view(reinterpret_cast<const char*>(image.data() + end - 0xe8), 8) ==
+               "CASIOABS";
+}
 BoardVariant identify_board(std::span<const u8> image) noexcept {
+    // PolyOS documents the FD10 Pro 1.00 block ending at 0x230000,
+    // distinct from the 2.xx GII block. Never infer this from a filename.
+    if (image.size() == gii_sh4a.flash_bytes && signature_at(image, 0x10000) &&
+        !has_sh3_boot_layout(image) && os_descriptor(image, 0x230000) &&
+        std::string_view(reinterpret_cast<const char*>(image.data() + 0x10020), 5) == "01.00") {
+        const auto sum = std::accumulate(image.begin() + 0x10000, image.begin() + 0x22fff8, u32{0});
+        if (checksum_status(image, 0x22fff8, sum, 0x21fff8u * 255u) == RomChecksumStatus::valid)
+            return BoardVariant::fd10_pro;
+    }
     if (image.size() >= giii_firmware_bytes && giii_prefix(image) &&
         giii_board_code(image) == "835A")
         return BoardVariant::graph35e2;
@@ -298,12 +312,15 @@ RomIdentity identify_rom(std::span<const u8> image) {
             return result;
         }
         result.boot_sha256 = sha256(image.first(profile.boot_bytes));
-        result.os_sha256 = sha256(image.subspan(profile.boot_bytes, os_bytes));
+        result.board = identify_board(image);
+        const bool fd = result.board == BoardVariant::fd10_pro;
+        const auto length = fd ? 0x220000u : os_bytes;
+        result.os_sha256 = sha256(image.subspan(profile.boot_bytes, length));
         result.exact_reference = result.sha256 == reference_digest;
         result.reference_bootcode = result.boot_sha256 == boot_digest;
         result.reference_os = result.os_sha256 == os_digest;
         result.boot_hardware_id = hardware_id(image.first(profile.boot_bytes));
-        result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, os_bytes));
+        result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, length));
         if (profile.architecture == CpuArchitecture::sh3 && !result.boot_hardware_id.empty()) {
             // Processor hints are meaningful only after the SH3 reset-layout check.
             // SH4A images can contain the same legacy processor string.
@@ -316,9 +333,19 @@ RomIdentity identify_rom(std::span<const u8> image) {
                 result.profile_id = fx_sh3_gii_boot.id;
         }
         result.boot_date = boot_date(image);
-        inspect_checksums(result, image);
+        inspect_checksums(result, image, fd ? 0x22fff8 : 0x24fff8);
         result.region = board_region(image);
-        result.board = identify_board(image);
+        if (fd) {
+            result.os_version = "01.00";
+            result.observed_board_code = "fx-FD10 Pro";
+            result.os_checksum = RomChecksumStatus::valid;
+        }
+        // Use the OS copy of CASIOBLOCK. Flashing a different OS does not
+        // rewrite the corresponding boot descriptor on all machines.
+        const auto end = os_descriptor(image, 0x250000) ? 0x250000u : 0x270000u;
+        if (!fd && os_descriptor(image, end) && (image[end - 0x120] & 0x7f) == '4' &&
+            image[end - 0x11f] == '9' && image[end - 0x11c] == 0xff)
+            result.sd_enabled = true;
         if (result.reference_os)
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)

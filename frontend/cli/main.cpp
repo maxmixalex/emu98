@@ -226,6 +226,7 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
         << ",\"execution_supported\":" << (supported ? "true" : "false")
         << ",\"observed_signature_offset\":" << identity.observed_signature_offset
         << ",\"image_bytes\":" << identity.image_bytes
+        << ",\"sd_enabled\":" << (identity.sd_enabled ? "true" : "false")
         << ",\"observed_board_code\":" << json_string(identity.observed_board_code)
         << ",\"boot_date\":" << json_string(identity.boot_date)
         << ",\"sha256\":" << json_string(identity.sha256)

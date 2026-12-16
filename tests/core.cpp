@@ -30,6 +30,10 @@ static void ml9801a_semantics() {
         dev.select(10);
     };
     expect(!dev.preview_enabled(), "ML9801A has no observed active mode at reset");
+    expect(command(2, 13).visible_changed && dev.contrast_offset() == -1 &&
+               !command(2, 13).visible_changed && command(2, 14).visible_changed &&
+               dev.contrast_offset() == 0,
+           "ML9801A contrast changes independently of RAM");
     command(0, 0x2c);
     expect(dev.preview_enabled() && dev.read_data() == 0x2c, "ML9801A retains full control byte");
     select_cell(0, 3);
@@ -419,6 +423,13 @@ int main() {
         m.write(0xb4000000, 1, 7);
         m.write(0xb4010000, 1, 0xa5);
         m.write(0xb4010000, 1, 0x5a);
+        const auto pixels = m.lcd;
+        const auto gen = m.lcd_generation;
+        m.write(0xb4000000, 1, 6);
+        m.write(0xb4010000, 1, 0xa8);
+        expect(m.lcd_contrast_offset() == 1 && m.lcd == pixels && m.lcd_generation == gen + 1,
+               "T6K11 contrast");
+        m.write(0xb4010000, 1, 0xa7);
         expect(m.lcd[67] == 0xa5 && m.lcd[68] == 0x5a, "LCD addressing");
         expect(m.lcd_display_enabled() && m.visible_lcd() == m.lcd, "Legacy LCD output default");
         const auto generation = m.lcd_generation;

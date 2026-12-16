@@ -473,8 +473,8 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         }
     });
     QObject::connect(import, &QPushButton::clicked, &dialog, [&] {
-        const auto paths = QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {},
-                                                         ui("Emu98 LCD schemes (*.e98lcd)"));
+        const auto paths = QFileDialog::getOpenFileNames(
+            &dialog, ui("Import…"), file_dialog_directory(), ui("Emu98 LCD schemes (*.e98lcd)"));
         for (const auto& path : paths) {
             try {
                 const auto palette = import_lcd_resource(staged, path);

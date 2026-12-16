@@ -182,7 +182,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* auto_skin_action_ = nullptr;
     void select_manual_skin(const QString& path);
     void install_skin(const QString& path);
-    void apply_rom_skin(bool remember = true);
+    void apply_rom_skin();
     DisplayPreferences display_;
     bool shift_pending_ = false, last_lcd_powered_ = false;
     QAction* backlight_action_ = nullptr;
@@ -298,6 +298,25 @@ class CalculatorWindow final : public QMainWindow {
     void press(const std::string& key);
     void release(const std::string& key);
     void release_inputs();
+    struct KeyEvent {
+        u64 delay_ms;
+        std::string key;
+        bool down;
+    };
+    using Macro = std::vector<KeyEvent>;
+    Macro recording_, playing_;
+    bool recording_keys_ = false;
+    u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
+    std::size_t play_index_ = 0;
+    QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
+    static Macro read_macro(const QString& path);
+    void build_keyboard_menu(QMenu* menu);
+    void record_key(const std::string& key, bool down);
+    void toggle_record_keys();
+    void play_macro(Macro events);
+    void play_next();
+    void manage_macros(bool play);
+    void key_chord(int mode);
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);
     void choose_open(bool create_unit = false);

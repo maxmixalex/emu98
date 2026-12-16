@@ -480,6 +480,71 @@ u32 source_line(std::span<const u8> code, u32 offset) {
 }
 } // namespace
 
+namespace {
+StorageFile main_archive(std::string name, std::string_view group, std::string_view folder,
+                         std::span<const u8> native_name, u8 type, std::span<const u8> payload) {
+    // Standard inverted container header, one 20-byte group header and
+    // one 24-byte file header. The native payload includes its own padding.
+    const u32 size = u32(payload.size()) + 76u;
+    std::vector<u8> data(size);
+    constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
+                                           'r', 0x31, 0,   16,  0,   16,  0};
+    for (std::size_t i = 0; i < signature.size(); ++i)
+        data[i] = u8(~signature[i]);
+    const auto be32 = [&](std::size_t offset, u32 value) {
+        for (int i = 3; i >= 0; --i)
+            data[offset++] = u8(value >> (i * 8));
+    };
+    data[14] = u8(~(size + 0x41u));
+    data[15] = 0xfe;
+    be32(16, ~size);
+    data[20] = u8(~(size + 0xb8u));
+    data[30] = 0xff;
+    data[31] = 0xfe;
+    std::ranges::copy(group, data.begin() + 32);
+    be32(48, 1);
+    std::ranges::copy(folder, data.begin() + 52);
+    std::ranges::copy(native_name, data.begin() + 60);
+    data[68] = type;
+    be32(69, u32(payload.size()));
+    std::ranges::copy(payload, data.begin() + 76);
+    return {std::move(name), std::move(data)};
+}
+} // namespace
+std::vector<StorageFile> Machine::main_memory_files() const {
+    std::vector<StorageFile> result;
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    if (!root)
+        return result;
+    const auto vars = inspect_basic_scalars(*this);
+    if (vars.size() == 26) {
+        const auto start = std::size_t(vars.front().address - base);
+        constexpr std::array<u8, 8> alpha{'A', 'L', 'P', 'H', 'A', 'M', 'E', 'M'};
+        if (start <= ram.size() && ram.size() - start >= 696)
+            result.push_back(main_archive("ALPHAMEM.g1m", "ALPHA MEM", "$GLOBAL", alpha, 0,
+                                          ram.subspan(start, 696)));
+    }
+    for (const auto& program : programs(ram, base, *root)) {
+        const auto start = std::size_t(program.address - base) - program_prefix;
+        // The validated name is the first field of the native record.
+        const auto header = std::size_t(program.native_name.data() - ram.data());
+        const auto length = word(ram, header + 12);
+        result.push_back(main_archive(program.name + ".g1m", "PROGRAM", "system",
+                                      program.native_name, 1, ram.subspan(start, length)));
+    }
+    for (const auto& object : main_objects(ram, base, *root)) {
+        if (object.id.empty() ||
+            !std::ranges::all_of(object.id, [](unsigned char c) { return c >= 32 && c < 127; }))
+            continue;
+        // Unknown record types are useful for inspection. Do not pass
+        // their native RAM representation off as an interchange archive.
+        result.push_back({object.id + ".bin", {object.payload.begin(), object.payload.end()}});
+    }
+    return result;
+}
+
 std::vector<BasicProgram> Machine::debug_basic_programs() const {
     const auto ram = std::span<const u8>(memory_.ram_);
     const auto base = profile.ram_base | ram_alias;

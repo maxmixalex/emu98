@@ -109,14 +109,14 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 43
+    assert len(packages) == 44
     for package in packages:
         with zipfile.ZipFile(package) as archive:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
             assert archive.testzip() is None
             xml = ET.fromstring(archive.read("skin.xml"))
             assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
-            assert len(list(xml.iter("key"))) == 50
+            assert len(list(xml.iter("key"))) == (38 if package.stem == "fd10-pro" else 50)
             lcd = xml.find("lcd")
             assert lcd is not None
             x, y, w, h = (int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))

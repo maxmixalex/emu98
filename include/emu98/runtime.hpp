@@ -19,6 +19,7 @@ namespace emu98 {
 // Owned observations; frontends never borrow live machine memory.
 struct RuntimeObservation {
     CpuState cpu;
+    int lcd_contrast_offset = 0;
     std::array<u8, 1024> lcd{};
     std::vector<u32> breakpoints;
     std::vector<ConditionalBreakpoint> conditional_breakpoints;

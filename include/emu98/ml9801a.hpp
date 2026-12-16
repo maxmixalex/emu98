@@ -28,6 +28,10 @@ class Ml9801a {
         return controls_[0] == 0x2c && controls_[1] != 0x33;
     }
 
+    int contrast_offset() const noexcept {
+        return int(controls_[2] & 31u) - 14;
+    }
+
     u8 status() const noexcept {
         // Retain the historical status approximation; not a measured status byte.
         return u8(controls_[1] & 3u);
@@ -62,6 +66,11 @@ class Ml9801a {
             column_ = u8((unsigned(column_) + 1) % columns);
             return {true, changed, true};
         }
+        if (selected_ == 2) {
+            const auto previous = contrast_offset();
+            controls_[2] = value;
+            return {false, previous != contrast_offset(), true};
+        }
         if (selected_ < controls_.size())
             controls_[selected_] = value;
         return {}; // Other registers are retained latches, not electrical models.
@@ -70,7 +79,7 @@ class Ml9801a {
   private:
     friend class SnapshotCodec;
     std::array<u8, columns * rows> ram_{};
-    std::array<u8, 16> controls_{};
+    std::array<u8, 16> controls_{0, 0, 14};
     u8 selected_ = 0, row_ = 0, column_ = 0;
     bool valid_address() const noexcept {
         return row_ < rows && column_ < columns;

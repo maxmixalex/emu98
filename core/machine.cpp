@@ -537,7 +537,8 @@ void Machine::key(std::string_view name, std::string_view action) {
         dirty_ = true;
         return;
     }
-    const auto bindings = key_bindings(profile.id);
+    const auto bindings =
+        key_bindings(board == BoardVariant::fd10_pro ? "fx-fd10-pro" : profile.id);
     const auto it = std::ranges::find(bindings, k, &KeyBinding::name);
     if (it == bindings.end())
         throw Fault("unknown key: " + k);
@@ -772,6 +773,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         throw Fault("unknown MMIO read: " + hex(raw));
     return 0;
 }
+// Native factory defaults observed in the contrast menus: T6K11 R6=0xa7,
+// ML9801A R2=14. Keep display drive separate from raw VRAM.
+int Machine::lcd_contrast_offset() const noexcept {
+    return ml_lcd_ ? ml_lcd_->contrast_offset() : int(reg(0xb4010006, 0xa7) & 63u) - 39;
+}
 bool Machine::lcd_display_enabled() const noexcept {
     if (ml_lcd_)
         return ml_lcd_->preview_enabled();
@@ -786,7 +792,7 @@ const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
 u8 Machine::exam_led_level() const noexcept {
     // 835A explicitly gates each pulse off (Cmod 5 -> 4). Respect the
     // full native interval instead of the older boards' 100 ms envelope.
-    if (board == BoardVariant::generic_gii ||
+    if (board == BoardVariant::generic_gii || board == BoardVariant::fd10_pro ||
         (board != BoardVariant::graph35e2 && cpu.cycles >= exam_led_until_) ||
         !(reg(0xa44c0020) & 1u))
         return 0;
@@ -852,7 +858,7 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         regs_[a] = v;
         if (!(v & 1u))
             exam_led_until_ = 0;
-        else if (rising && board != BoardVariant::generic_gii && board != BoardVariant::graph35e2)
+        else if (rising && (board == BoardVariant::graph35e || board == BoardVariant::graph75e))
             exam_led_until_ = cpu.cycles + profile.model_ips / 10;
         return;
     }
@@ -926,6 +932,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 const bool was_enabled = lcd_display_enabled();
                 regs_[0xb4010000] = ch & 0x0fu;
                 if (was_enabled != lcd_display_enabled())
+                    ++lcd_generation;
+                break;
+            }
+            case 6: {
+                const int previous = lcd_contrast_offset();
+                regs_[0xb4010006] = ch;
+                if (previous != lcd_contrast_offset())
                     ++lcd_generation;
                 break;
             }
@@ -1442,6 +1455,7 @@ std::string Machine::status_json() const {
       << hex(cpu.sr) << "\",\"cycles\":" << cpu.cycles << ",\"executed\":" << cpu.cycles - cpu.idle
       << ",\"interrupts\":" << cpu.interrupts << ",\"exceptions\":" << cpu.exceptions
       << ",\"illegal\":" << cpu.illegal << ",\"lcd_writes\":" << lcd_writes
+      << ",\"lcd_contrast_offset\":" << lcd_contrast_offset()
       << ",\"lcd_generation\":" << lcd_generation
       << ",\"lcd_display_enabled\":" << (lcd_display_enabled() ? "true" : "false")
       << ",\"exam_led_level\":" << unsigned(exam_led_level())

@@ -121,6 +121,7 @@ class Machine final {
     CpuState cpu;
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
+    int lcd_contrast_offset() const noexcept;
     bool lcd_display_enabled() const noexcept;
     // Native OFF path, distinct from ordinary interruptible CPU idle.
     bool deep_standby() const noexcept;
@@ -184,6 +185,9 @@ class Machine final {
     void debug_write_port(u32 address, unsigned width, u32 value);
     // Read-only native program catalog; no guessed addresses or firmware patches.
     std::vector<BasicProgram> debug_basic_programs() const;
+    // Snapshot of validated native objects. Programs and ALPHAMEM use
+    // the same single-object archive layout as the OS USB projection.
+    std::vector<StorageFile> main_memory_files() const;
     BasicDebugInspection debug_basic_inspection() const;
     const std::optional<BasicCompletion>& debug_basic_completion() const noexcept {
         return basic_completion_;

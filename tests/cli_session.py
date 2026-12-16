@@ -149,6 +149,34 @@ def main() -> None:
             and identity["exact_reference"] is False,
             "Candidate firmware is not a validated model",
         )
+
+        def inspect_variant(data: bytearray) -> dict[str, object]:
+            variant = directory / "unnamed.bin"
+            variant.write_bytes(data)
+            return record(
+                subprocess.check_output([str(executable), "--identify", str(variant)], text=True)
+            )
+
+        board = image.copy()
+        board[0x24FEE0:0x24FEE5] = b"497A\xff"
+        board[0x24FF18:0x24FF20] = b"CASIOABS"
+        require(inspect_variant(board)["sd_enabled"] is True, "SD capability from OS")
+        board[0x24FEE4] = 0
+        require(inspect_variant(board)["sd_enabled"] is False, "SD disabled in guest")
+        fd = image.copy()
+        fd[0x10020:0x10025] = b"01.00"
+        fd[0x22FF18:0x22FF20] = b"CASIOABS"
+        fd[0x22FFF8:0x22FFFC] = sum(fd[0x10000:0x22FFF8]).to_bytes(4, "big")
+        require(inspect_variant(fd)["observed_board_code"] == "fx-FD10 Pro", "FD10 OS layout")
+        subprocess.run(
+            [str(executable), str(directory / "unnamed.bin"), "--replay", "-"],
+            input="down PROG\nrelease-all\ndown ANS\nrelease-all\ndown DMS\nrelease-all\nwait 1000\n",
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        fd[0x11000] ^= 1
+        require(inspect_variant(fd)["observed_board_code"] == "", "Invalid FD10 checksum")
         snapshot_state = verify_session(executable, rom)
         fresh = subprocess.run(
             [str(executable), str(rom), "--replay", "-"],

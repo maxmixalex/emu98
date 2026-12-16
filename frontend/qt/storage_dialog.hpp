@@ -59,6 +59,7 @@ class StoragePanel final : public QWidget {
     void import_sd_root();
     void handle_file_drop(QDropEvent& event, const QPoint& global, bool commit);
     void clear_file_drop_target();
+    bool busy() const;
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -111,6 +112,7 @@ class StoragePanel final : public QWidget {
     QTimer timer_;
     struct Inspection {
         std::optional<StorageCatalog> internal;
+        std::vector<StorageFile> main_files;
         std::vector<SdDirectoryEntry> sd;
         std::optional<SdVolumeUsage> sd_usage;
         std::string internal_error, sd_error;
@@ -162,6 +164,7 @@ class StoragePanel final : public QWidget {
     void export_sd(SdSelection selection);
     QString output_;
     std::vector<UsbEntry> entries_;
+    std::vector<StorageFile> main_files_;
     u32 capacity_ = 0;
     std::optional<u32> internal_capacity_;
     bool fat_storage() const;
@@ -169,7 +172,6 @@ class StoragePanel final : public QWidget {
     void update_capacity();
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
     bool optimization_allowed_ = true;
-    bool busy() const;
     void update_controls();
     void export_selected();
     void create_directory();

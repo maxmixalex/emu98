@@ -1,3 +1,4 @@
+#include "resource_library.hpp"
 #include "debug_workspace.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
@@ -697,7 +698,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         if (!available())
             return;
         try {
-            const auto path = QFileDialog::getOpenFileName(&window_, ui("Import symbols…"));
+            const auto path = QFileDialog::getOpenFileName(&window_, ui("Import symbols…"),
+                                                           file_dialog_directory());
             if (path.isEmpty())
                 return;
             QFile file(path);
@@ -822,7 +824,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     test_assertions_ = field(result_fields, "Assertions");
     test_message_ = label(test_layout);
     QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
-        const auto path = QFileDialog::getOpenFileName(&window_, ui("Open test…"));
+        const auto path =
+            QFileDialog::getOpenFileName(&window_, ui("Open test…"), file_dialog_directory());
         if (path.isEmpty())
             return;
         QFile file(path);

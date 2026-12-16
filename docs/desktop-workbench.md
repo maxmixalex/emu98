@@ -72,12 +72,38 @@ watchpoints and complete ISA disassembly remain outstanding. The legacy replay
 protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
 remains local.
 
+## Keyboard and screen recording
+
+**Screen recording** groups screenshots, clipboard capture and LCD GIFs.
+**Keyboard → Key combinations** sends physical key events. Start from the
+main menu or standby. The examination and RESET ALL sequences stop at
+the guest prompt. OS ERROR cold-restarts the guest and uses the boot GPIO
+scanner. Diagnostic mode stops at the native confirmation. GIII self-test
+requires the destructive factory sequence and asks for confirmation first.
+Some firmware revisions omit the user-name reset chord.
+
+Choose **Record keyboard macro**, use the calculator, then **Stop and save
+macro**. **Play keyboard macro** opens a picker. Use **Stop playback** or
+pause the guest to release held keys. **Manage keyboard macros** opens the
+library under `data/macro`. Each `.e98macro` stores a versioned JSON event
+list with key names, down/up states and relative delays in guest milliseconds.
+The reader checks key names, paired key transitions, file size and event
+count before sending input. Only play macros you trust.
+
+## GII main memory
+
+Refresh storage management to read the current RAM directory. Select a single
+file in **Main memory** to export it. Validated normal BASIC programs and
+ALPHAMEM are exported as G1M files. Other named objects are raw .bin records.
+This branch of the tree is read-only. A drop onto the main window targets
+storage memory, where the original OS can load compatible archives.
+
 ## Save states and drag-and-drop
 
 See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
 keyboard release, and desktop/CLI workflow. Drop a local ROM backup (`.bin`, `.rom`, `.raw`,
 `.flash`, `.dump`, `.img`, `.e98rom`; raw or checksummed capture content must pass the normal
-ROM loader) or an `.e98state` onto the main window. Native `.g1a`, `.g1l`, `.g1n` batches import
+ROM loader) or an `.e98state` onto the main window. Native files including `.g1a`, `.g1l`, `.g1n`, `.g1m`, `.g1r` and `.g2m` import
 into internal storage. `.e98skin`, `.e98layout`, and `.e98lcd` files import into the user resource
 library and offer immediate application. Extensions are case-insensitive. Mixed personalization
 files can be imported together; ROM and state drops must be single files. In the storage tree,
