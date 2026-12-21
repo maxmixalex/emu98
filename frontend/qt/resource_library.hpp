@@ -9,6 +9,7 @@ namespace emu98::desktop {
 // Both resource libraries use the same directory structure. QSettings stores
 // preferences and selections, not the resource payloads themselves.
 QString personalization_root();
+QString file_dialog_directory();
 void migrate_workspace_resources();
 QString resource_directory(const QString& category, bool builtin = false);
 QStringList resource_files(const QString& category, bool builtin = false);

@@ -23,6 +23,21 @@ Session start(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file), "Open native ROM or stock archive");
     const auto size = file.tellg();
+    if (size == giii_firmware_bytes || size == giii_sh4a_research.flash_bytes) {
+        static const Session editor = [&] {
+            std::vector<u8> firmware(static_cast<std::size_t>(size));
+            file.seekg(0);
+            require(bool(file.read(reinterpret_cast<char*>(firmware.data()), size)),
+                    "Read GIII ROM");
+            Session s(Machine::open_giii_research(firmware));
+            s.run(200'000'000);
+            s.machine().key("EXIT");
+            s.run(120'000'000);
+            keys(s, {"B", "F3", "SIN", "EXE"});
+            return s;
+        }();
+        return editor.fork();
+    }
     require(size == gii_sh4a.flash_bytes || size == 0x250000 || size == 0x270000,
             "Expected complete owned ROM or stock archive prefix");
     std::vector<u8> bytes(gii_sh4a.flash_bytes, 0xff);
@@ -44,6 +59,44 @@ BasicProgram program(Machine& m, std::string_view name) {
     const auto found = std::ranges::find(catalog, name, &BasicProgram::name);
     require(found != catalog.end(), "Native program missing");
     return *found;
+}
+void main_transfer(const char* path) {
+    auto s = start(path);
+    if (s.machine().profile.id != gii_sh4a.id)
+        return;
+    keys(s, {"7", "EXIT", "MENU"});
+    for (int i = 0; i < 50 && !s.machine().storage_transfer_idle(); ++i)
+        s.run(1'000'000);
+    const auto files = s.machine().main_memory_files();
+    const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);
+    require(d != files.end(), "Native main memory source program");
+    auto copy = *d;
+    copy.data[60] = 'X';
+    const auto old = s.save_snapshot();
+    bool interrupted = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1), [&](std::size_t done) {
+            interrupted = done == 1;
+            throw Fault("Cancel before commit");
+        });
+    } catch (const Fault&) {
+        if (!interrupted)
+            throw;
+    }
+    require(interrupted && s.save_snapshot() == old,
+            "Interrupted main memory transfer changed state");
+    s.import_main_programs(std::span(&copy, 1));
+    require(program(s.machine(), "D").digest == program(s.machine(), "X").digest,
+            "Native main memory program readback");
+    const auto committed = s.save_snapshot();
+    bool duplicate = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1));
+    } catch (const Fault&) {
+        duplicate = true;
+    }
+    require(duplicate && s.save_snapshot() == committed,
+            "Duplicate main memory transfer changed state");
 }
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);
@@ -520,6 +573,7 @@ void lifecycle(const char* path) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Usage: emu98-native-basic-tests OWNED_ROM");
+        main_transfer(argv[1]);
         arithmetic(argv[1]);
         token_functions(argv[1]);
         branch(argv[1], true);

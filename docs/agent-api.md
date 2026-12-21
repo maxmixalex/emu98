@@ -74,6 +74,7 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
+| `storage.import_main` | `paths`, 1–16 G1M archives of normal BASIC programs (128 KiB total). Only when advertised. The live GII SH4A guest must be idle and disconnected. The operation refuses duplicates and verifies each program before committing the batch. Save a snapshot to retain RAM. |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 
@@ -135,3 +136,40 @@ snapshots remain readable but refuse writes. Browse/export never reset or modify
 the current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.
+
+## GIII runtime
+
+On the GIII branch, `Calculator(rom)` and `emu98-cli ROM --agent-session`
+automatically select the validated board. The earlier `research_giii=True`
+and `--research-giii` forms remain available. `protocol.describe` retains
+`research_giii: true` and advertises the native BASIC debugger and MSC
+storage. GIII has its own timed NOR and no SD slot.
+
+Use `virtual_unit=True` or `--virtual-unit` to start a fresh 3.50 prefix
+with a virtual unit record in memory. For fx-9860GIII only,
+`port_q="010"` or `--port-q 010` selects an example calibration in
+Q2 Q1 Q0 order. Use your own reading. PQDR in `debug.port.list` reports
+both the output latch (`value`) and CPU readback (`pins`). A non-default
+calibration travels with the snapshot.
+
+On stock 3.50 and 3.71 GIII prefixes, `calc.boot()` advances up to 200 million cycles
+in four ordinary requests and stops at a breakpoint or watchpoint. It
+leaves the factory diagnostic open. Press EXIT to reach the native menu.
+The legacy boot helper retains its 25-million-cycle budget.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("owned-350.bin") as calc:
+    calc.boot()
+    calc.tap("EXIT")
+    for cycles in (50_000_000, 50_000_000, 20_000_000):
+        calc.run(cycles)
+    print(calc.call("storage.list", {}))
+```
+
+When advertised, `storage.list`, `storage.import` and `storage.export`
+use the native FAT volume. Names are UTF-8, including spaces. The
+`@MainMem` projection is read-only. The default SDK request timeout is
+180 seconds for GIII storage operations to accommodate cold verification,
+and 30 seconds elsewhere. An explicit `timeout=` overrides both.

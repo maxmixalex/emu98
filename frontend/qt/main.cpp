@@ -5,6 +5,7 @@
 #include "skin.hpp"
 #include "skin_svg.hpp"
 #include "resource_library.hpp"
+#include "rom_dialogs.hpp"
 #include "layout_recipe.hpp"
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
@@ -75,6 +76,7 @@
 #include <cmath>
 #include <exception>
 #include <iostream>
+#include <numeric>
 #include <source_location>
 #include <utility>
 #ifndef _WIN32
@@ -109,8 +111,8 @@ void require(bool value, const char* message,
 void skin_test(CalculatorWindow& window) {
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
     const auto before_lcd = window.observation().lcd;
-    const auto verify_keys = [&] {
-        for (const auto& binding : key_bindings(gii_sh4a.id)) {
+    const auto verify_keys = [&](std::string_view id = gii_sh4a.id) {
+        for (const auto& binding : key_bindings(id)) {
             const auto name =
                 QStringLiteral("key-") +
                 QString::fromLatin1(binding.name.data(), qsizetype(binding.name.size()));
@@ -153,8 +155,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 36 &&
-                resource_files(QStringLiteral("skins"), true).size() == 36,
+    require(builtin_skins().size() == 44 &&
+                resource_files(QStringLiteral("skins"), true).size() == 44,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -322,6 +324,44 @@ void skin_test(CalculatorWindow& window) {
                             (up->geometry().bottom() + down->geometry().top()) / 2);
         require(face.childAt(bridge) == nullptr, "Slim fixed REPLAY bridge is not a button");
     }
+    for (const auto* path :
+         {default_skin_path, "builtin:variant/9860-giii", "builtin:variant/fd10-pro"}) {
+        const auto skin = load_skin(QString::fromLatin1(path));
+        Faceplate face(skin);
+        face.resize(skin.canvas * 2);
+        face.show();
+        QApplication::processEvents();
+        auto* up = face.findChild<QPushButton*>(QStringLiteral("key-UP"));
+        auto* down = face.findChild<QPushButton*>(QStringLiteral("key-DOWN"));
+        auto* left = face.findChild<QPushButton*>(QStringLiteral("key-LEFT"));
+        auto* right = face.findChild<QPushButton*>(QStringLiteral("key-RIGHT"));
+        const QPoint center((left->geometry().left() + right->geometry().right()) / 2,
+                            (up->geometry().top() + down->geometry().bottom()) / 2);
+        require(!face.childAt(center), "Fixed rocker centre is inert");
+        const auto half = (right->geometry().right() - left->geometry().left()) / 2;
+        if (skin.profile == QStringLiteral("fx-fd10-pro")) {
+            require(!face.childAt(center + QPoint(half * 2 / 5, half / 4)),
+                    "FD10 fixed corner is inert");
+            require(!face.childAt(center + QPoint(half * 4 / 5, -half * 3 / 5)),
+                    "FD10 clipped corners are outside the hexagon");
+            require(face.childAt(center + QPoint(half * 9 / 10, 0)) == right &&
+                        face.childAt(center + QPoint(0, -half * 3 / 4)) == up &&
+                        face.childAt(center + QPoint(-half * 9 / 10, 0)) == left &&
+                        face.childAt(center + QPoint(0, half * 3 / 4)) == down,
+                    "Four FD10 orange inserts activate their own directions");
+        } else if (skin.generation != SkinGeneration::giii) {
+            require(!face.childAt(center + QPoint(half * 4 / 5, -half * 4 / 5)),
+                    "Outside circular REPLAY rim is inert");
+        }
+        for (auto* key : {up, down, left, right}) {
+            const auto hit = key->geometry().center();
+            require(face.childAt(hit) == key, "Rocker cap receives pointer input");
+            const auto offset = hit - center;
+            const QPoint side(-offset.y() / 2, offset.x() / 2);
+            require(face.childAt(hit + side) == key && face.childAt(hit - side) == key,
+                    "Rocker sector extends on both sides of each arrow");
+        }
+    }
     const auto basic = load_skin(QStringLiteral("builtin:variant/7400-sh4"));
     const auto school = load_skin(QStringLiteral("builtin:variant/9750-school-sh4"));
     const auto graph = load_skin(QStringLiteral("builtin:variant/graph35e"));
@@ -347,9 +387,20 @@ void skin_test(CalculatorWindow& window) {
     for (const auto& preset : builtin_skins()) {
         const auto skin = load_skin(QString::fromLatin1(preset.path));
         const auto& model = skin.model;
-        const bool lower = model == QStringLiteral("fx-7400GII") ||
-                           model == QStringLiteral("fx-9750GII") ||
-                           model.startsWith(QStringLiteral("GRAPH 25"));
+        if (model == QStringLiteral("fx-FD10 Pro")) {
+            require(key_for(skin, "PROG").label == QStringLiteral("PROG") &&
+                        key_for(skin, "ANS").label == QStringLiteral("Ans") &&
+                        key_for(skin, "DMS").shift_legend == QStringLiteral("←") &&
+                        key_for(skin, "SIDE_UP").bounds.bottom() <
+                            key_for(skin, "SIDE_DOWN").bounds.top() &&
+                        key_for(skin, "SIDE_DOWN").bounds.bottom() <
+                            key_for(skin, "SIDE_EXE").bounds.top(),
+                    "FD10 surveying keyboard");
+            continue;
+        }
+        const bool lower =
+            model == QStringLiteral("fx-7400GII") || model == QStringLiteral("fx-7400GIII") ||
+            model == QStringLiteral("fx-9750GII") || model.startsWith(QStringLiteral("GRAPH 25"));
         const bool french = model.startsWith(QStringLiteral("GRAPH"));
         require(key_for(skin, "FD").shift_legend ==
                         (french ? QStringLiteral("a+b/c↔d/c") : QStringLiteral("a b/c↔d/c")) &&
@@ -425,16 +476,26 @@ void skin_test(CalculatorWindow& window) {
     }
     auto* skin_menu = window.findChild<QMenu*>(QStringLiteral("skin-menu"));
     require(skin_menu, "Skin menu");
-    for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
-        auto* generation_menu = skin_menu->findChild<QMenu*>(
-            generation == CpuArchitecture::sh3 ? QStringLiteral("skin-generation-sh3")
-                                               : QStringLiteral("skin-generation-sh4a"));
+    for (const auto generation : skin_generations) {
+        auto* generation_menu = skin_menu->findChild<QMenu*>(QStringLiteral("skin-generation-") +
+                                                             QString::number(int(generation)));
         require(generation_menu, "Generation submenu");
+        if (generation == SkinGeneration::classic) {
+            require(!generation_menu->isEmpty(), "Classic models");
+            continue;
+        }
+        if (generation > SkinGeneration::giii) {
+            require(generation_menu->isEmpty(), "Reserved series");
+            continue;
+        }
         QMenu* entry_menu = nullptr;
+        const bool giii = generation == SkinGeneration::giii;
         for (const auto* item : generation_menu->actions())
-            if (item->menu() && item->menu()->title() == QStringLiteral("fx-9750GII"))
+            if (item->menu() && item->menu()->title() == (giii ? QStringLiteral("fx-9750GIII")
+                                                               : QStringLiteral("fx-9750GII")))
                 entry_menu = item->menu();
-        require(entry_menu && entry_menu->actions().size() == 4, "Four nested 9750 finishes");
+        require(entry_menu && entry_menu->actions().size() == (giii ? 3 : 4),
+                "Nested 9750 finishes");
         const auto leaves = generation_menu->findChildren<QAction*>();
         for (const auto& preset : builtin_skins()) {
             const auto count = std::ranges::count_if(leaves, [&preset](const QAction* item) {
@@ -445,7 +506,8 @@ void skin_test(CalculatorWindow& window) {
         }
         for (const auto* item : entry_menu->actions())
             require(item->isCheckable() && item->data().isValid(), "Selectable nested variant");
-        const auto default_path = generation == CpuArchitecture::sh3
+        const auto default_path = giii ? QStringLiteral("builtin:variant/9750-giii")
+                                  : generation == SkinGeneration::sh3
                                       ? QStringLiteral("builtin:variant/9750-sh3")
                                       : QStringLiteral("builtin:variant/9750-sh4");
         require(std::ranges::any_of(entry_menu->actions(),
@@ -460,8 +522,8 @@ void skin_test(CalculatorWindow& window) {
     for (const auto& preset : builtin_skins()) {
         window.select_skin(QString::fromLatin1(preset.path));
         QApplication::processEvents();
-        verify_keys();
         const auto skin = load_skin(QString::fromLatin1(preset.path));
+        verify_keys(skin.profile.toStdString());
         require(skin.name == QString::fromLatin1(preset.name), "Stable built-in skin name");
         auto* body = window.findChild<QWidget*>(QStringLiteral("calculator-body"));
         require(body && body->isVisible(), "Built-in housing visible");
@@ -657,6 +719,48 @@ void auto_skin_test() {
             "Explicit filename hints distinguish physical variants");
     identity.boot_date = "2005.0623.1652";
     require(match({}).path == QStringLiteral("builtin:variant/9860"), "First generation estimate");
+    identity = {};
+    identity.profile_id = giii_sh4a_research.id;
+    require(match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                    QStringLiteral("builtin:variant/9750-giii-pink") &&
+                match(QStringLiteral("Graph 35+E II.bin")).path ==
+                    QStringLiteral("builtin:variant/graph35e-ii") &&
+                match(QStringLiteral("Graph 25+E II.bin")).path ==
+                    QStringLiteral("builtin:variant/graph25e-ii") &&
+                match({}).evidence == SkinMatchEvidence::fallback,
+            "GIII cosmetic hints are distinct from GII prefixes");
+    identity.observed_board_code = "835A";
+    require(match(QStringLiteral("fx-9860GIII.bin")).path ==
+                QStringLiteral("builtin:variant/graph35e-ii"),
+            "GIII board descriptor overrides contradictory filename");
+    identity.observed_board_code = "837A";
+    require(match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                QStringLiteral("builtin:variant/9860-giii"),
+            "CY837A selects the fx-9860GIII even with a conflicting color hint");
+    identity.observed_board_code = "838A";
+    require(match({}).path == QStringLiteral("builtin:variant/9750-giii") &&
+                match(QStringLiteral("fx-9750GIII-PK.bin")).path ==
+                    QStringLiteral("builtin:variant/9750-giii-pink"),
+            "GIII board descriptor and matching cosmetic hint");
+    identity = {};
+    identity.profile_id = gii_sh4a.id;
+    require(match(QStringLiteral("fx-9750GIII.bin")).evidence != SkinMatchEvidence::filename,
+            "A filename cannot change the legacy machine generation");
+    identity.os_hardware_id = "Gy363007";
+    require(match(QStringLiteral("fx-9860GII SD.bin")).path == QString::fromLatin1(sd_skin_path),
+            "Shared ID permits explicit SD hint");
+    identity.sd_known = true;
+    require(match(QStringLiteral("fx-9860GII SD.bin")).path ==
+                QString::fromLatin1(default_skin_path),
+            "Disabled OS flag overrides SD hint");
+    identity.sd_enabled = true;
+    require(match(QStringLiteral("fx9750gii.bin")).path == QString::fromLatin1(sd_skin_path),
+            "OS SD capability precedes filename");
+    identity.region = RomRegion::france;
+    require(match({}).path == QStringLiteral("builtin:variant/graph95-sh4"), "French SD firmware");
+    identity.board = BoardVariant::fd10_pro;
+    require(match({}).path == QStringLiteral("builtin:variant/fd10-pro"),
+            "FD10 board selects surveying keyboard");
     // Exercise real startup + menu action with a synthetic structured ROM.
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
     std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
@@ -683,6 +787,94 @@ void auto_skin_test() {
     QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, settings_dir.path());
     QSettings settings;
     settings.clear();
+    {
+        auto guest = std::make_unique<Machine>(rom);
+        guest->cpu.pc = 0x88001000;
+        guest->write(0x88001000, 2, 0xaffe);
+        guest->write(0x88001002, 2, 0x0009);
+        CalculatorWindow keys(std::move(guest), {}, true);
+        keys.show();
+        auto* menu = keys.findChild<QMenu*>(QStringLiteral("keyboard-menu"));
+        auto* record = keys.findChild<QAction*>(QStringLiteral("record-macro"));
+        auto* replay = keys.findChild<QAction*>(QStringLiteral("play-macro"));
+        auto* button = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
+        require(menu && record && replay && button && !menu->icon().isNull() &&
+                    resource_files(QStringLiteral("macro"), true).size() == 5,
+                "Keyboard menu commands");
+        record->trigger();
+        button->click();
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                input->setTextValue(QStringLiteral("Seven"));
+                input->accept();
+            }
+        });
+        record->trigger();
+        keys.set_running(false);
+        const auto macros = resource_files(QStringLiteral("macro"));
+        require(macros.size() == 1 && macros.front().endsWith(QStringLiteral("/seven.e98macro")),
+                "Macro saved in its own directory");
+        const auto events = QJsonDocument::fromJson(read_resource(macros.front(), 1024))
+                                .object()
+                                .value(QStringLiteral("events"))
+                                .toArray();
+        require(events.size() == 2 &&
+                    events.first().toObject().value(QStringLiteral("key")).toString() ==
+                        QStringLiteral("7") &&
+                    events.first().toObject().value(QStringLiteral("down")).toBool() &&
+                    !events.last().toObject().value(QStringLiteral("down")).toBool(),
+                "Balanced macro recording");
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                for (auto* item : dialog->findChildren<QPushButton*>()) {
+                    if (item->text() == ui("Play")) {
+                        item->click();
+                        return;
+                    }
+                }
+                dialog->reject();
+            }
+        });
+        replay->trigger();
+        menu->aboutToShow();
+        require(menu->actions().front()->text() == QStringLiteral("seven") &&
+                    !menu->actions().front()->icon().isNull(),
+                "Recent keyboard macro");
+        require(keys.observation().running, "Macro playback resumes paused guest");
+        keys.set_running(false);
+        bool inspected = false;
+        QTimer::singleShot(0, &keys, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("macro-list"));
+            auto* preview = dialog->findChild<QPlainTextEdit*>(QStringLiteral("macro-preview"));
+            if (tree && preview && tree->topLevelItemCount() == 2 &&
+                tree->topLevelItem(0)->childCount() == 5 &&
+                tree->topLevelItem(1)->childCount() == 1) {
+                const auto removable = [&] {
+                    for (auto* item : dialog->findChildren<QPushButton*>())
+                        if (item->text() == ui("Delete"))
+                            return item->isEnabled();
+                    return false;
+                };
+                inspected = removable() && preview->toPlainText().contains(
+                                               ui("Release %1").arg(QStringLiteral("7")));
+                for (int i = 0; i < 5; ++i) {
+                    tree->setCurrentItem(tree->topLevelItem(0)->child(i));
+                    inspected = inspected && !removable() &&
+                                preview->toPlainText().contains(QStringLiteral("AC/ON"));
+                    if (!i)
+                        inspected = inspected &&
+                                    preview->toPlainText().contains(ui("Wait %1 ms").arg(1300));
+                }
+            }
+            dialog->reject();
+        });
+        keys.findChild<QAction*>(QStringLiteral("manage-macros"))->trigger();
+        require(inspected, "Macro preview and read-only built-in library");
+        keys.close();
+    }
     const auto digest = sha256(rom);
     remember_acquired_rom_family(digest, "Gy363007");
     require(acquired_rom_family(digest) == "Gy363007", "Capture family bound to exact ROM");
@@ -997,6 +1189,26 @@ void preference_test() {
                     }
                 }
             }
+            if (name == QStringLiteral("CPU debugging")) {
+                custom_layout.set_split_display(true);
+                QApplication::processEvents();
+                const auto glass = lcd->geometry();
+                require(glass.bottom() < keypad->geometry().top() &&
+                            glass.left() == keypad->geometry().left(),
+                        "CPU split display and keypad share an independent column");
+                for (const auto& area : selected.areas) {
+                    for (const auto& group : area.groups) {
+                        const auto* anchor =
+                            custom_layout.findChild<QDockWidget*>(group.docks.front());
+                        if (!anchor->visibleRegion().isEmpty())
+                            require(area.side == Qt::LeftDockWidgetArea
+                                        ? anchor->geometry().right() < glass.left()
+                                        : anchor->geometry().left() > glass.right(),
+                                    "CPU debugger must stay beside the split calculator");
+                    }
+                }
+                custom_layout.set_split_display(false);
+            }
         }
         require(covered.size() == 18, "Built-in workflows cover every standard dock");
         custom_layout.calculator_layout();
@@ -1029,9 +1241,10 @@ void preference_test() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
-            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("skin-manager-list"));
+            auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->count() >= 36 && preview && !preview->pixmap().isNull();
+            skin_ok = list && list->topLevelItemCount() == 8 && list->currentItem() &&
+                      list->currentItem()->parent() && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -1358,19 +1571,34 @@ void preference_test() {
                                   Qt::NoModifier);
         QApplication::sendEvent(&drop_window, &enter_rom);
         require(enter_rom.isAccepted(), "ROM extension alias accepted");
-        const auto g1_path = sources.filePath(QStringLiteral("TEST.G1L"));
+        for (const auto* extension : {"g1m", "G1R", "g2m", "g1l", "g1n", "g1p", "py"}) {
+            const auto native =
+                sources.filePath(QStringLiteral("TEST.") + QString::fromLatin1(extension));
+            write_resource(native, QByteArray("fixture"));
+            QMimeData file;
+            file.setUrls({QUrl::fromLocalFile(native)});
+            QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &file, Qt::LeftButton,
+                                  Qt::NoModifier);
+            QApplication::sendEvent(&drop_window, &enter);
+            require(enter.isAccepted(), "Native calculator file accepted");
+        }
+        const auto g1_path = sources.filePath(QStringLiteral("DEMO.G1M"));
         write_resource(g1_path, QByteArray("fixture"));
         QMimeData g1_mime;
         g1_mime.setUrls({QUrl::fromLocalFile(g1_path)});
         QDragEnterEvent enter_g1(QPoint(10, 10), Qt::CopyAction, &g1_mime, Qt::LeftButton,
                                  Qt::NoModifier);
         QApplication::sendEvent(&drop_window, &enter_g1);
-        require(enter_g1.isAccepted(), "Uppercase G1L drop accepted");
+        require(enter_g1.isAccepted(), "Uppercase G1M drop accepted");
         bool root_target = false;
         QTimer::singleShot(0, &drop_window, [&] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
-                for (auto* label : dialog->findChildren<QLabel*>())
-                    root_target |= label->text() == ui("Import into %1").arg(ui("Storage memory"));
+                auto* destinations =
+                    dialog->findChild<QComboBox*>(QStringLiteral("import-destination"));
+                root_target =
+                    destinations && destinations->count() == 2 &&
+                    destinations->currentText() == ui("Import into %1").arg(ui("Storage memory")) &&
+                    destinations->itemText(1) == ui("Import into %1").arg(ui("Main memory"));
                 dialog->reject();
             }
         });
@@ -1895,14 +2123,22 @@ int basic_ui_test(QApplication& app, const QString& path) {
     QFile file(path);
     require(file.open(QIODevice::ReadOnly), "Open native BASIC test ROM");
     const auto bytes = file.readAll();
-    require(bytes.size() == gii_sh4a.flash_bytes || bytes.size() == 0x250000 ||
+    const bool giii = bytes.size() == giii_firmware_bytes;
+    require(giii || bytes.size() == gii_sh4a.flash_bytes || bytes.size() == 0x250000 ||
                 bytes.size() == 0x270000,
             "Native BASIC test ROM size");
-    std::vector<u8> image(gii_sh4a.flash_bytes, 0xff);
+    std::vector<u8> image(giii ? giii_firmware_bytes : gii_sh4a.flash_bytes, 0xff);
     std::copy(bytes.begin(), bytes.end(), image.begin());
-    Session session(Machine::open_image(image, false, NorProfile{}));
+    Session session(giii ? Machine::open_giii_research(image)
+                         : Machine::open_image(image, false, NorProfile{}));
     auto& m = session.machine();
-    session.run(m.profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
+    if (giii) {
+        session.run(200'000'000);
+        m.key("EXIT");
+        session.run(120'000'000);
+    } else {
+        session.run(m.profile.architecture == CpuArchitecture::sh3 ? 25'000'000 : 40'000'000);
+    }
     if (m.profile.architecture == CpuArchitecture::sh3)
         for (auto key : {"F6", "EXE", "MENU"}) {
             m.key(key);
@@ -2184,6 +2420,422 @@ int basic_ui_test(QApplication& app, const QString& path) {
     std::cout << "PASS native Qt BASIC source, breakpoint, step, scalar and array editing\n";
     return 0;
 }
+// Exercise the desktop's real file-opening path, capability gating, and native
+// LCD rendering independently of the private firmware acceptance fixture.
+void giii_desktop_test(QApplication& app) {
+    const QTemporaryDir directory;
+    require(directory.isValid(), "GIII temporary directory");
+    std::vector<u8> image(giii_firmware_bytes, u8{0xff});
+    std::copy_n("838A", 4, image.begin() + 0x300);
+    image[0x304] = 0;
+    image[0x305] = 0x55;
+    image[0x337] = 2;
+    std::copy_n("CASIOABS", 8, image.begin() + 0x338);
+    std::copy_n("2019.0318.1507", 14, image.begin() + 0xffb0);
+    std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
+    std::copy_n("03.50.0000", 10, image.begin() + 0x10020);
+    const auto sum = [&](unsigned begin, unsigned end) {
+        return std::accumulate(image.begin() + begin, image.begin() + end, u32{0});
+    };
+    const auto store = [&](unsigned offset, u32 value) {
+        for (unsigned i = 0; i < 4; ++i)
+            image[offset + i] = u8(value >> (24 - 8 * i));
+    };
+    store(0xfffc, sum(0, 0x300) + sum(0x340, 0xffc0));
+    store(0x3afff8, sum(0x10000, 0x3afff8));
+    const auto path = directory.filePath(QStringLiteral("unknown.bin"));
+    write_new(path, image);
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "GIII ROM chooser accepts structured firmware prefix");
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    window.show();
+    app.processEvents();
+    require(window.findChild<QAction*>(QStringLiteral("create-giii-unit")) == nullptr,
+            "Opening firmware uses the standard ROM picker");
+    require(window.current_skin_path() == QStringLiteral("builtin:variant/9750-giii"),
+            "GIII skin selected by board, not filename");
+    auto* status = window.findChild<QLabel*>(QStringLiteral("status-profile"));
+    require(status && status->text() == QStringLiteral("GIII (SH4A)"), "GIII profile shown");
+    auto* processor = window.findChild<QLabel*>(QStringLiteral("status-cpu"));
+    require(processor && processor->text() == QStringLiteral("SH7305") &&
+                processor->toolTip() == QStringLiteral("SH7305"),
+            "Compact processor label omits internal annotations");
+    auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
+    require(storage && storage->isEnabled(), "GIII native storage manager available");
+    auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
+    require(mount && mount->isEnabled(), "GIII native mount action available");
+    for (const auto* name : {"serial-connect", "serial-connect-host"}) {
+        auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
+        require(action && action->isEnabled(), "GIII serial transport available");
+    }
+    for (const auto* name : {"sd-create", "sd-attach", "sd-import-files"}) {
+        auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
+        require(action && !action->isEnabled(), "Unqualified GIII desktop action disabled");
+    }
+    for (const auto* name : {"debug-basic-dock", "debug-variables-dock"}) {
+        auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(name));
+        require(dock && dock->widget()->isEnabled(), "GIII semantic debugger available");
+    }
+    auto* save = window.findChild<QAction*>(QStringLiteral("state-save"));
+    require(save && save->isEnabled(), "GIII snapshot action available");
+    window.test_machine([](Machine& m) {
+        m.write(0xb4000000, 1, 0);
+        m.write(0xb4010000, 1, 0x2c);
+        m.write(0xb4000000, 1, 8);
+        m.write(0xb4010000, 1, 0x80);
+        m.write(0xb4010000, 1, 4);
+        m.write(0xb4000000, 1, 10);
+        m.write(0xb4010000, 1, 0x80);
+    });
+    window.refresh();
+    require(window.observation().lcd[0] == 0x80 &&
+                window.rendered().pixel(0, 0) != window.rendered().pixel(1, 0),
+            "GIII ML9801A frame reaches Qt renderer");
+    const auto state = directory.filePath(QStringLiteral("giii.e98state"));
+    window.save_state_file(state);
+    window.test_session([](Session& s) { s.restart(); });
+    window.load_state_file(state);
+    require(window.observation().lcd[0] == 0x80, "GIII Qt snapshot restores LCD");
+    const auto skin = load_skin(window.current_skin_path());
+    require(skin.display_bounds == QRect(38, 70, 244, 141) &&
+                skin.display_active_bounds == QRect(46, 83, 228, 114),
+            "GIII independent glass and active geometry loaded from skin");
+    window.test_machine([](Machine& m) {
+        for (unsigned row = 0; row < 64; ++row) {
+            m.write(0xb4000000, 1, 8);
+            m.write(0xb4010000, 1, 0x80u | row);
+            m.write(0xb4010000, 1, 4);
+            m.write(0xb4000000, 1, 10);
+            for (unsigned col = 0; col < 16; ++col)
+                m.write(0xb4010000, 1, 0xff);
+        }
+    });
+    window.refresh();
+    app.processEvents();
+    const auto bounds = [&](const char* name) {
+        const auto widgets = window.findChildren<QWidget*>(QString::fromLatin1(name));
+        const auto visible =
+            std::ranges::find_if(widgets, [](QWidget* w) { return w->isVisible(); });
+        require(visible != widgets.end(), name);
+        const auto picture = (*visible)->grab().toImage();
+        const auto ink = window.rendered().pixel(0, 0);
+        QRect active;
+        for (int y = 0; y < picture.height(); ++y)
+            for (int x = 0; x < picture.width(); ++x)
+                if (picture.pixel(x, y) == ink)
+                    active |= QRect(x, y, 1, 1);
+        require(!active.isEmpty(), "Rendered active pixel area");
+        return std::pair{picture.size(), active};
+    };
+    const auto [glass, active] = bounds("faceplate-lcd");
+    require(std::abs(active.x() - qRound(glass.width() * 8.0 / 244)) <= 2 &&
+                std::abs(active.y() - qRound(glass.height() * 13.0 / 141)) <= 2 &&
+                std::abs(active.width() - qRound(glass.width() * 228.0 / 244)) <= 3 &&
+                std::abs(active.height() - qRound(glass.height() * 114.0 / 141)) <= 3,
+            "GIII rendered active area leaves reference-derived glass margins");
+    window.set_split_display(true);
+    app.processEvents();
+    const auto [detached, pixels] = bounds("detached-lcd");
+    require(std::abs(pixels.width() - std::min(detached.width(), 2 * detached.height())) <= 2,
+            "Detached LCD does not inherit physical glass margins");
+    require(load_bytes(path, giii_firmware_bytes) == image, "Original GIII input unchanged");
+    const auto raw = window.observation().lcd;
+    const auto original_ink = window.rendered().pixel(0, 0);
+    window.test_machine([](Machine& m) {
+        m.write(0xb4000000, 1, 2);
+        m.write(0xb4010000, 1, 9);
+    });
+    window.refresh();
+    require(window.observation().lcd == raw && window.rendered().pixel(0, 0) != original_ink,
+            "Contrast updates rendered ink without touching VRAM");
+    window.set_split_display(false);
+    std::vector<u8> legacy(gii_sh4a.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, legacy.begin() + 0x10000);
+    std::copy_n("Gy363007\0\0\0\0RENESAS SH735501", 28, legacy.begin() + 0x18000);
+    const auto other = directory.filePath(QStringLiteral("GII.bin"));
+    write_new(other, legacy);
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(other)});
+    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &enter);
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &drop);
+    window.set_running(false);
+    require(drop.isAccepted() &&
+                window.current_skin_path() == QString::fromLatin1(default_skin_path),
+            "GIII to GII drop immediately rematches the skin");
+    window.close();
+}
+
+int giii_native_desktop_test(QApplication& app, const QString& path, const QString& output) {
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "Native GIII ROM opened");
+    const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
+    const auto identity = identify_rom(original);
+    const auto& code = identity.observed_board_code;
+    require(code == "835A" || code == "838A" || code == "837A",
+            "Expected qualified GIII retail board");
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    require(window.current_skin_path() == match_rom_skin(identify_rom(original), path).path,
+            "Native GIII faceplate matches board and finish");
+    window.resize(430, 820);
+    window.show();
+    app.processEvents();
+    const auto capture = [&](const QString& name) {
+        window.refresh();
+        app.processEvents();
+        require(window.grab().save(QDir(output).filePath(name)), "Native GIII Qt capture");
+    };
+    const auto tap = [&](const char* key, u64 cycles = 30'000'000) {
+        auto* button =
+            window.findChild<QPushButton*>(QStringLiteral("key-") + QString::fromLatin1(key));
+        require(button && button->isEnabled(), "Native GIII faceplate key");
+        button->click();
+        window.advance(cycles);
+        app.processEvents();
+    };
+    window.advance(200'000'000);
+    capture(QStringLiteral("diagnostic.png"));
+    tap("EXIT", 120'000'000);
+    const auto menu = window.observation().lcd;
+    capture(QStringLiteral("menu.png"));
+    const auto state = QDir(output).filePath(QStringLiteral("menu.e98state"));
+    window.save_state_file(state);
+    tap("1");
+    tap("2");
+    tap("+");
+    tap("3");
+    tap("EXE", 60'000'000);
+    const auto result = window.observation().lcd;
+    const std::string header = "P4\n128 64\n";
+    std::vector<u8> pbm(header.begin(), header.end());
+    pbm.insert(pbm.end(), result.begin(), result.end());
+    // Graph 35+E II 3.71 uses CALCUL, whose F1 label is SUPP.
+    // Select one exact reference frame before comparing the LCD.
+    const bool calcul =
+        identity.os_sha256 == "c098a8cc8329218adb06709b71895a726689e305d0f99fc2873c56d42f8bcea2";
+    const auto expected = calcul
+                              ? "bf33992707f97c50a5020f8196c98a6e8064aae6ca21c60c2731bcade5afd90c"
+                              : "d6ece9b02185af5fa8b0b2bd51446ed50c9124a08c79cccb47fb39a262012243";
+    require(sha256(pbm) == expected, "Native GIII calculation frame matches CLI reference");
+    capture(QStringLiteral("calculation.png"));
+    tap("MENU");
+    require(window.observation().lcd == menu, "Return to original GIII menu");
+    window.load_state_file(state);
+    require(window.observation().lcd == menu, "GIII Qt state restore");
+    window.set_split_display(true);
+    app.processEvents();
+    capture(QStringLiteral("split.png"));
+    require(window.observation().lcd == menu && window.observation().cpu.exceptions == 0 &&
+                window.observation().cpu.illegal == 0 &&
+                load_bytes(path, giii_sh4a_research.flash_bytes) == original,
+            "Native GIII GUI remains deterministic and preserves input");
+    std::cout << "PASS native GIII Qt " << code << " " << window.current_skin_path().toStdString()
+              << " menu, faceplate keys, calculation, state and split LCD\n";
+    window.close();
+    return 0;
+}
+
+int giii_native_storage_test(QApplication& app, const QString& path, const QString& output) {
+    auto selected = open_rom_path(nullptr, path);
+    require(selected.has_value(), "Native GIII ROM opened");
+    const auto original = load_bytes(path, giii_sh4a_research.flash_bytes);
+    CalculatorWindow window(std::move(selected->machine), selected->path, true);
+    window.resize(780, 820);
+    window.show();
+    window.advance(200'000'000);
+    auto* exit = window.findChild<QPushButton*>(QStringLiteral("key-EXIT"));
+    require(exit, "GIII native EXIT button");
+    exit->click();
+    window.advance(120'000'000);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
+    auto* action = window.findChild<QAction*>(QStringLiteral("storage-action"));
+    require(dock && action && action->isEnabled(), "GIII native storage action");
+    auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+    auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+    auto* import = dock->findChild<QPushButton*>(QStringLiteral("storage-import"));
+    auto* export_file = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
+    require(tree && refresh && import && export_file, "GIII native storage controls");
+    const auto wait_for = [&](const auto& ready, const char* message) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QEventLoop events;
+        while (!ready() && elapsed.elapsed() < 90'000) {
+            QTimer::singleShot(25, &events, &QEventLoop::quit);
+            events.exec();
+            if (auto* error = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                const auto detail = error->text();
+                error->reject();
+                throw Fault(detail.toStdString());
+            }
+        }
+        require(ready(), message);
+    };
+    const auto find = [&](const QString& name) -> QTreeWidgetItem* {
+        const auto items = tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+        return items.size() == 1 ? items.front() : nullptr;
+    };
+    action->trigger();
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("@MainMem")); },
+             "GIII native FAT catalog ready");
+    require(tree->topLevelItemCount() == 1 && find(QStringLiteral("SETUP.g2m")) &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-optimize"))->isEnabled(),
+            "GIII native catalog has no SD volume or legacy optimizer");
+    auto* capacity = dock->findChild<QLabel*>(QStringLiteral("storage-capacity"));
+    require(capacity && capacity->text() ==
+                            QLocale().toString(qulonglong(3'112'960)) + QStringLiteral(" B"),
+            "GIII actual FAT free capacity");
+    tree->clearSelection();
+    find(QStringLiteral("@MainMem"))->setSelected(true);
+    require(!import->isEnabled() &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-delete"))->isEnabled() &&
+                !dock->findChild<QAction*>(QStringLiteral("storage-rename"))->isEnabled(),
+            "GIII reserved Main Memory projection is read-only");
+    tree->clearSelection();
+    tree->topLevelItem(0)->setSelected(true);
+    const auto source = QDir(output).filePath(QStringLiteral("Hello world.py"));
+    const std::string script = "print(6*7)\r\n";
+    write_new(source, std::vector<u8>(script.begin(), script.end()));
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    const auto choose_target = [](QFileDialog* dialog, const QString& target) {
+        dialog->setDirectory(QFileInfo(target).absolutePath());
+        if (auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+            name->setText(QFileInfo(target).fileName());
+        if (dialog->selectedFiles() != QStringList{target}) {
+            dialog->reject();
+            return false;
+        }
+        static_cast<QDialog*>(dialog)->accept();
+        return true;
+    };
+    QTimer picker;
+    QString picker_error;
+    bool picked = false;
+    QObject::connect(&picker, &QTimer::timeout, &window, [&] {
+        auto* modal = QApplication::activeModalWidget();
+        if (auto* dialog = qobject_cast<QFileDialog*>(modal))
+            picked = choose_target(dialog, source);
+        else if (auto* error = qobject_cast<QMessageBox*>(modal)) {
+            picker_error = error->text();
+            error->reject();
+        } else if (auto* preview = qobject_cast<QDialog*>(modal);
+                   preview && preview->objectName() == QStringLiteral("import-preview"))
+            preview->accept();
+    });
+    picker.start(10);
+    import->click();
+    picker.stop();
+    if (!picker_error.isEmpty())
+        throw Fault(picker_error.toStdString());
+    require(picked, "GIII import picker selected the exact test file");
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
+             "GIII Qt native import and refreshed catalog");
+    require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
+            "GIII FAT capacity after import");
+    tree->clearSelection();
+    find(QStringLiteral("Hello world.py"))->setSelected(true);
+    app.processEvents();
+    require(window.grab().save(QDir(output).filePath(QStringLiteral("storage.png"))),
+            "Capture actual GIII storage manager");
+    const auto check_export = [&](const QString& filename, const std::string& expected) {
+        const auto target = QDir(output).filePath(filename);
+        require(export_file->isEnabled(), "GIII export button enabled for long filename");
+        bool picker_seen = false;
+        QTimer save_picker;
+        QObject::connect(&save_picker, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                picker_seen = choose_target(dialog, target);
+            }
+        });
+        save_picker.start(10);
+        export_file->click();
+        save_picker.stop();
+        require(picker_seen, "GIII save picker selected a distinct destination");
+        wait_for([&] { return refresh->isEnabled(); }, "GIII Qt native export completed");
+        require(QFileInfo::exists(target), "GIII Qt native export created output");
+        require(load_bytes(target, 1024) == std::vector<u8>(expected.begin(), expected.end()) &&
+                    load_bytes(path, giii_sh4a_research.flash_bytes) == original,
+                "GIII Qt export byte equality and unchanged input");
+    };
+    check_export(QStringLiteral("readback.py"), script);
+    auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
+    require(mount && mount->isEnabled(), "GIII mount action available");
+    const std::string updated = "print(7*8)\r\n";
+    const auto stage = [&](bool apply) {
+        const auto vhd = QDir(output).filePath(apply ? QStringLiteral("commit.vhd")
+                                                     : QStringLiteral("discard.vhd"));
+        bool edited = false;
+        QString error;
+        QTimer host;
+        QObject::connect(&host, &QTimer::timeout, &window, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            if (auto* dialog = qobject_cast<QFileDialog*>(modal)) {
+                if (!choose_target(dialog, vhd))
+                    error = QStringLiteral("Could not select GIII staging filename");
+            } else if (auto* prompt = qobject_cast<QMessageBox*>(modal)) {
+                if (prompt->icon() != QMessageBox::Information || window.observation().running ||
+                    refresh->isEnabled() || edited) {
+                    error = prompt->text();
+                    prompt->reject();
+                    return;
+                }
+                // Write only the known, unique file payload. The VHD footer,
+                // FAT chains and directory entries stay intact.
+                QFile disk(vhd);
+                const auto needle = QByteArray::fromStdString(script);
+                const auto replacement = QByteArray::fromStdString(updated);
+                if (disk.open(QIODevice::ReadWrite)) {
+                    const auto bytes = disk.readAll();
+                    const auto offset = bytes.indexOf(needle);
+                    edited = offset >= 0 && bytes.lastIndexOf(needle) == offset &&
+                             needle.size() == replacement.size() && disk.seek(offset) &&
+                             disk.write(replacement) == replacement.size() && disk.flush();
+                    disk.close();
+                }
+                const auto role =
+                    apply && edited ? QMessageBox::AcceptRole : QMessageBox::RejectRole;
+                for (auto* button : prompt->buttons()) {
+                    if (prompt->buttonRole(button) == role) {
+                        button->click();
+                        return;
+                    }
+                }
+                prompt->reject();
+            }
+        });
+        host.start(20);
+        mount->trigger();
+        host.stop();
+        if (!error.isEmpty())
+            throw Fault(error.toStdString());
+        require(QFileInfo::exists(vhd), "GIII staging VHD retained");
+        require(edited, "Unique GIII test payload edited on staging VHD");
+        require(!window.observation().running, "GIII paused state preserved after mount");
+    };
+    const auto before = QDir(output).filePath(QStringLiteral("before.e98state"));
+    const auto after = QDir(output).filePath(QStringLiteral("discard.e98state"));
+    window.save_state_file(before);
+    stage(false);
+    window.save_state_file(after);
+    require(load_bytes(before, 16 * 1024 * 1024) == load_bytes(after, 16 * 1024 * 1024),
+            "Discarding a modified staging VHD preserves exact guest state");
+    stage(true);
+    if (refresh->isEnabled())
+        refresh->click();
+    wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
+             "GIII catalog available after applying mount");
+    tree->clearSelection();
+    find(QStringLiteral("Hello world.py"))->setSelected(true);
+    check_export(QStringLiteral("mounted.py"), updated);
+    require(window.observation().cpu.exceptions == 0 && window.observation().cpu.illegal == 0,
+            "GIII Qt native storage CPU state");
+    window.save_state_file(QDir(output).filePath(QStringLiteral("storage.e98state")));
+    std::cout << "PASS native GIII Qt storage catalog, FAT capacity, long-name import/export, VHD "
+                 "discard and commit\n";
+    window.close();
+    return 0;
+}
+
 int self_test(QApplication& app, const QString& private_rom = {}) {
     require(set_ui_language(QStringLiteral("zh_CN"), false) &&
                 localized_error("storage operation cancelled") ==
@@ -2236,6 +2888,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         debug_workspace_test(app);
         self_test_report("Automatic skin tests");
         auto_skin_test();
+        self_test_report("GIII desktop tests");
+        giii_desktop_test(app);
         self_test_report("Language tests");
         language_test(app);
         self_test_report("Serial window tests");
@@ -2330,40 +2984,43 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(window.observation().cpu.cycles == stopped, "GUI pause barrier");
         auto* storage = window.findChild<QAction*>(QStringLiteral("storage-action"));
         require(storage, "Storage action");
-        bool catalog_refused = false;
+        // Each async operation owns its deadline. A successful early return
+        // must not leave a pending quit on the next operation's event loop.
+        const auto wait_storage = [](const QPushButton* refresh, const char* message) {
+            require(refresh, "Storage refresh control");
+            if (!refresh->isEnabled()) {
+                QEventLoop loop;
+                QTimer poll;
+                QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+                    if (refresh->isEnabled())
+                        loop.quit();
+                });
+                poll.start(10);
+                QTimer::singleShot(30'000, &loop, &QEventLoop::quit);
+                loop.exec();
+            }
+            require(refresh->isEnabled(), message);
+        };
         storage->trigger();
         auto* code_dock = window.findChild<QDockWidget*>(QStringLiteral("disassembly-dock"));
         require(code_dock, "Disassembly dock");
         code_dock->show();
         code_dock
             ->raise(); // A disabled dock can still emit visibilityChanged during a transaction.
-        QTimer probe;
-        QObject::connect(&probe, &QTimer::timeout, &window, [&] {
-            auto* panel = window.findChild<QWidget*>(QStringLiteral("storage-panel"));
-            auto* refresh = panel->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
-            auto* status = panel->findChild<QLabel*>(QStringLiteral("storage-status"));
-            auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
-            if (refresh && refresh->isEnabled() && status && tree) {
-                catalog_refused =
-                    tree->topLevelItemCount() == 1 &&
-                    tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() ==
-                        QStringLiteral("@sd") &&
-                    tree->topLevelItem(0)->childCount() == 1 &&
-                    tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT") &&
-                    !status->text().isEmpty();
-                events.quit();
-            }
-        });
-        probe.start(20);
-        QTimer::singleShot(4000, &events, &QEventLoop::quit);
-        events.exec();
-        probe.stop();
         auto* dock = window.findChild<QDockWidget*>(QStringLiteral("storage-dock"));
         require(dock && dock->isVisible(), "Non-modal storage panel");
         auto* filter = dock->findChild<QLineEdit*>(QStringLiteral("storage-filter"));
         auto* tree = dock->findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+        auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
+        auto* catalog_status = dock->findChild<QLabel*>(QStringLiteral("storage-status"));
+        wait_storage(refresh, "Read-only SD catalog completed");
         require(filter && tree && filter->isEnabled(),
                 "SD catalog remains usable when internal storage fails");
+        const bool catalog_refused =
+            catalog_status && !catalog_status->text().isEmpty() && tree->topLevelItemCount() == 1 &&
+            tree->topLevelItem(0)->data(0, Qt::UserRole + 1).toString() == QStringLiteral("@sd") &&
+            tree->topLevelItem(0)->childCount() == 1 &&
+            tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT");
         require(catalog_refused, "Independent SD read-only catalog after internal refusal");
         tree->topLevelItem(0)->setExpanded(true);
         tree->topLevelItem(0)->child(0)->setSelected(true);
@@ -2401,7 +3058,6 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(sd_output.isValid(), "SD export directory");
         const auto output = sd_output.filePath(QStringLiteral("VIEW.TXT"));
         auto* export_button = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
-        auto* refresh = dock->findChild<QPushButton*>(QStringLiteral("storage-refresh"));
         const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
         const auto export_to_path = [&] {
@@ -2421,15 +3077,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                         progress->windowModality() == Qt::WindowModal &&
                         progress->findChild<QProgressBar*>(),
                     "SD export shows a modal progress dialog");
-            QTimer finish;
-            QObject::connect(&finish, &QTimer::timeout, &events, [&] {
-                if (refresh->isEnabled())
-                    events.quit();
-            });
-            finish.start(20);
-            QTimer::singleShot(4000, &events, &QEventLoop::quit);
-            events.exec();
-            require(refresh->isEnabled(), "SD export completion");
+            wait_storage(refresh, "SD export completion");
         };
         export_to_path();
         QFile exported(output);
@@ -2450,10 +3098,14 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         {
             std::vector<u8> edit_rom(gii_sh4a.flash_bytes, 0xff);
             std::copy_n("CASIOWIN", 8, edit_rom.begin() + 0x10000);
-            edit_rom[0] = 0xaf;
-            edit_rom[1] = 0xfe;
-            edit_rom[2] = 0;
-            edit_rom[3] = 9;
+            // A sleeping guest with no USB stack still refuses internal storage.
+            // Avoid spinning through a full cold-boot timeout on every SD refresh.
+            edit_rom[0] = 0;
+            edit_rom[1] = 0x1b; // SLEEP
+            edit_rom[2] = 0xaf;
+            edit_rom[3] = 0xfd; // BRA back to SLEEP
+            edit_rom[4] = 0;
+            edit_rom[5] = 9; // NOP
             auto editable_machine = std::make_unique<Machine>(edit_rom);
             editable_machine->configure_sd(make_sd_image(16u * 1024 * 1024), true);
             CalculatorWindow editable_window(std::move(editable_machine), {}, true);
@@ -2470,18 +3122,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 edit_dock->findChild<QPushButton*>(QStringLiteral("storage-import"));
             auto* edit_rename = edit_dock->findChild<QAction*>(QStringLiteral("storage-rename"));
             auto* edit_delete = edit_dock->findChild<QAction*>(QStringLiteral("storage-delete"));
-            auto wait_edit = [&] {
-                QEventLoop loop;
-                QTimer watch;
-                QObject::connect(&watch, &QTimer::timeout, &loop, [&] {
-                    if (edit_refresh->isEnabled())
-                        loop.quit();
-                });
-                watch.start(10);
-                QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-                if (!edit_refresh->isEnabled())
-                    loop.exec();
-                require(edit_refresh->isEnabled(), "Writable SD operation completed");
+            const auto wait_edit = [&] {
+                wait_storage(edit_refresh, "Writable SD operation completed");
             };
             editable_window.findChild<QAction*>(QStringLiteral("storage-action"))->trigger();
             wait_edit();
@@ -2839,6 +3481,12 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             app.processEvents();
             const auto* menu = window.findChild<QMenu*>(QStringLiteral("view-menu"));
             require(menu && menu->title() == ui("&View"), "Live menu translation");
+            for (const auto generation : skin_generations) {
+                auto* group = window.findChild<QMenu*>(QStringLiteral("skin-generation-") +
+                                                       QString::number(int(generation)));
+                require(group && group->title() == skin_generation_label(generation),
+                        "Live skin series translation");
+            }
             const auto* memory_button =
                 window.findChild<QPushButton*>(QStringLiteral("memory-read"));
             require(memory_button && memory_button->text() == ui("Read"), "Live dock translation");
@@ -2931,6 +3579,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             require(window.observation().lcd == raw_ui,
                     "Whole calculator rotation preserves guest pixels");
         }
+        const auto surveying = default_host_bindings(true);
+        require(valid_host_bindings(surveying) && surveying.size() == 41 &&
+                    surveying.contains("SIDE_EXE") && surveying.contains("ANS") &&
+                    !surveying.contains("VARS"),
+                "FD10 hardware key set");
+        QKeyEvent side_down(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
+        require(host_key(surveying, side_down) == "SIDE_DOWN", "FD10 distinct side key");
         auto bindings = default_host_bindings();
         require(valid_host_bindings(bindings), "Valid default host mappings");
         bindings["EXE"] = {QStringLiteral("A")};
@@ -3031,7 +3686,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     dialog->findChild<QLabel*>(QStringLiteral("rom-suggested-skin"));
                 matched = id && id->text() == QStringLiteral("Gy363000") && suggested &&
                           suggested->text().contains(QStringLiteral("fx-9860GII")) &&
-                          suggested->text().contains(ui("Firmware family (estimated)"));
+                          !suggested->text().contains(QStringLiteral(" - "));
                 const auto capture = qEnvironmentVariable("EMU98_QT_TEST_NATIVE_ROM_INFO_CAPTURE");
                 if (!capture.isEmpty())
                     matched = dialog->grab().save(capture) && matched;
@@ -3607,6 +4262,8 @@ int main(int argc, char** argv) {
                           args.contains(QStringLiteral("--self-test-classpad-storage")) ||
                           args.contains(QStringLiteral("--self-test-rom")) ||
                           args.contains(QStringLiteral("--self-test-basic-rom")) ||
+                          args.contains(QStringLiteral("--self-test-giii")) ||
+                          args.contains(QStringLiteral("--self-test-giii-storage")) ||
                           args.contains(QStringLiteral("--validate-skin")) ||
                           args.contains(QStringLiteral("--self-test-exam-led"));
         if (test)
@@ -3724,6 +4381,10 @@ int main(int argc, char** argv) {
         if ((args.size() == 3 || args.size() == 4) &&
             (args[1] == "--self-test-classpad" || args[1] == "--self-test-classpad-storage"))
             return test_classpad(args[2], args.value(3), args[1] == "--self-test-classpad-storage");
+        if (args.size() == 4 && args[1] == "--self-test-giii-storage")
+            return giii_native_storage_test(app, args[2], QFileInfo(args[3]).absoluteFilePath());
+        if (args.size() == 4 && args[1] == "--self-test-giii")
+            return giii_native_desktop_test(app, args[2], args[3]);
         if (args.size() == 2 && args[1] == "--self-test")
             return self_test(app);
         if (args.size() == 3 && args[1] == "--self-test-rom")
@@ -3767,6 +4428,8 @@ int main(int argc, char** argv) {
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
+            !app.arguments().contains("--self-test-giii") &&
+            !app.arguments().contains("--self-test-giii-storage") &&
             !app.arguments().contains("--validate-skin") &&
             !app.arguments().contains("--self-test-exam-led"))
             QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));

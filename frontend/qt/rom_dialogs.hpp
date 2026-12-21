@@ -20,6 +20,7 @@ struct RomSelection {
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path);
 std::optional<RomSelection> open_rom_file(QWidget* parent);
 std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode = false);
-void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path);
+void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path,
+                          const MachineProfile* running_profile = nullptr);
 void show_about(QWidget* parent);
 } // namespace emu98::desktop

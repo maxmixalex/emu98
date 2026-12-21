@@ -1,3 +1,4 @@
+#include "resource_library.hpp"
 #include "debug_workspace.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
@@ -697,7 +698,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         if (!available())
             return;
         try {
-            const auto path = QFileDialog::getOpenFileName(&window_, ui("Import symbols…"));
+            const auto path = QFileDialog::getOpenFileName(&window_, ui("Import symbols…"),
+                                                           file_dialog_directory());
             if (path.isEmpty())
                 return;
             QFile file(path);
@@ -822,7 +824,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     test_assertions_ = field(result_fields, "Assertions");
     test_message_ = label(test_layout);
     QObject::connect(open_test, &QPushButton::clicked, &window_, [this] {
-        const auto path = QFileDialog::getOpenFileName(&window_, ui("Open test…"));
+        const auto path =
+            QFileDialog::getOpenFileName(&window_, ui("Open test…"), file_dialog_directory());
         if (path.isEmpty())
             return;
         QFile file(path);
@@ -858,6 +861,9 @@ DebugWorkspace::~DebugWorkspace() {
     while (!extra_.empty()) {
         auto* panel = extra_.back();
         extra_.pop_back();
+        // Qt 6.4 can retain the tab's QWidgetItem until the next layout
+        // pass. Detach synchronously before destroying its widget.
+        window_.removeDockWidget(panel);
         delete panel;
     }
 }
@@ -1694,8 +1700,12 @@ void DebugWorkspace::refresh() {
                 editable_port_table_->setRowCount(int(editable.size()));
                 for (std::size_t i = 0; i < editable.size(); ++i) {
                     const auto& port = editable[i];
+                    auto name = QString::fromStdString(port.name);
+                    if (port.pins)
+                        name += QStringLiteral(" [Q2…0 %1]")
+                                    .arg(*port.pins & 7u, 3, 2, QLatin1Char('0'));
                     set_row(editable_port_table_, int(i),
-                            {QString::fromStdString(port.name), hx(port.address), dec(port.width),
+                            {name, hx(port.address), dec(port.width),
                              hx(port.value, int(port.width * 2))});
                 }
                 port_table_->setRowCount(int(hw.latched_ports.size()));
@@ -1874,17 +1884,20 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
         window_.report_error(ui("Close an additional memory view first."));
         return nullptr;
     }
-    auto* panel = new QDockWidget(&window_);
-    panel->setAttribute(Qt::WA_DeleteOnClose);
     if (!restoring)
         id = ++next_view_;
     else
         next_view_ = std::max(next_view_, id);
+    // Changing a dock title while it has a QMainWindow ancestor searches
+    // all dock areas synchronously on Qt 6.4. Construct the replacement
+    // outside the window until it has its final title and content.
+    auto* panel = new QDockWidget(ui(visual ? "Memory visualizer" : "Memory view") +
+                                  QStringLiteral(" %1").arg(id));
+    panel->setAttribute(Qt::WA_DeleteOnClose);
     panel->setObjectName(QStringLiteral("debug-extra-memory-%1").arg(id));
     panel->setProperty("extraViewId", id);
     panel->setProperty("extraViewVisual", visual);
-    panel->setWindowTitle(ui(visual ? "Memory visualizer" : "Memory view") +
-                          QStringLiteral(" %1").arg(id));
+    auto* layout = page(panel);
     window_.addDockWidget(Qt::RightDockWidgetArea, panel);
     if (!extra_.empty() && extra_.back())
         window_.tabifyDockWidget(extra_.back(), panel);
@@ -1894,7 +1907,6 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
     // on destruction; the member timer is a context that dies with this workspace.
     QObject::connect(panel, &QObject::destroyed, &timer_,
                      [this, panel] { std::erase(extra_, panel); });
-    auto* layout = page(panel);
     auto* fields = new QHBoxLayout;
     layout->addLayout(fields);
     auto* location = new QLineEdit(hx(address));
@@ -2099,6 +2111,9 @@ bool DebugWorkspace::restore_layout_views(const QVariantList& views) {
     while (!extra_.empty()) {
         auto* panel = extra_.back();
         extra_.pop_back();
+        // Qt 6.4 can retain the tab's QWidgetItem until the next layout
+        // pass. Detach synchronously before destroying its widget.
+        window_.removeDockWidget(panel);
         delete panel;
     }
     for (const auto& item : views) {

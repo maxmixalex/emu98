@@ -6,6 +6,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 namespace emu98 {
@@ -56,6 +57,7 @@ class UsbController {
 
   private:
     friend class UsbHost;
+    friend class UsbMassStorageHost;
     friend class SnapshotCodec;
     struct Pipe {
         std::uint16_t cfg = 0, buf = 0, maxp = 0, peri = 0, ctr = 0;
@@ -119,6 +121,10 @@ class Protocol7Host {
     std::vector<std::uint8_t> frame(unsigned poll = 10000);
     void expect(std::uint8_t kind, std::uint8_t sub = 0);
     void require_active();
+    void send_payload(std::uint8_t command, std::span<const std::uint8_t> data,
+                      const TransferProgress& progress);
+    std::vector<std::uint8_t> receive_payload(std::uint8_t command, std::size_t size,
+                                              const TransferProgress& progress);
     std::string require_rom_dumper_device();
 };
 
@@ -126,6 +132,9 @@ class UsbHost final : public Protocol7Host {
   public:
     UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
     void enumerate(bool start_protocol = true);
+    // GII virtual LINK. Transfer a single normal PROGRAM to system and
+    // verify it through the native main-memory request command.
+    void put_program(std::string_view name, std::span<const std::uint8_t> data);
     void set_cancel_check(std::function<bool()> check) {
         cancel_ = std::move(check);
     }
@@ -150,5 +159,39 @@ class UsbHost final : public Protocol7Host {
     void control_write(std::uint8_t bm, std::uint8_t req, std::uint16_t value);
     void send(std::span<const std::uint8_t> data, unsigned delay = 20000) override;
     std::vector<std::uint8_t> packet(unsigned poll) override;
+};
+// Native USB Mass Storage, SCSI transparent command set, Bulk-Only Transport.
+// This host operates only on a virtual controller, never a physical USB device.
+class UsbMassStorageHost {
+  public:
+    UsbMassStorageHost(Machine& machine, UsbController& controller);
+    void enumerate();
+    std::uint32_t blocks() const noexcept {
+        return blocks_;
+    }
+    std::vector<std::uint8_t> read_blocks(std::uint32_t lba, unsigned count);
+    void write_block(std::uint32_t lba, std::span<const std::uint8_t> bytes);
+    // A native START STOP UNIT can remove the pull-up before its CSW arrives.
+    // Callers must independently verify the persisted volume before publication.
+    void eject();
+    std::vector<std::uint8_t>
+    read_volume(const std::function<void(std::size_t, std::size_t)>& progress = {});
+
+  private:
+    Machine& m_;
+    UsbController& u_;
+    std::uint64_t exception_baseline_;
+    std::uint32_t tag_ = 0, blocks_ = 0;
+    unsigned in_pipe_ = 0;
+    std::uint8_t out_endpoint_ = 0;
+    void run(std::uint64_t cycles);
+    std::vector<std::uint8_t> control_read(std::uint8_t bm, std::uint8_t request,
+                                           std::uint16_t value, std::uint16_t index,
+                                           std::uint16_t length);
+    void control_write(std::uint8_t request, std::uint16_t value);
+    std::vector<std::uint8_t> packet(unsigned pipe);
+    void send(std::span<const std::uint8_t> data);
+    std::vector<std::uint8_t> command(std::span<const std::uint8_t> cdb, std::uint32_t bytes,
+                                      std::span<const std::uint8_t> outgoing = {});
 };
 } // namespace emu98

@@ -99,14 +99,31 @@ class Calculator:
         rom: str | Path,
         *,
         executable: str | Path = "emu98-cli",
-        model: str = PROFILE,
+        model: str | None = None,
+        virtual_unit: bool = False,
+        port_q: str | None = None,
+        research_giii: bool = False,
         timed_nor: bool = False,
         sd_image: str | Path | None = None,
         sd_empty: bool = False,
         sd_file: str | Path | None = None,
         sd_file_writable: bool = False,
-        timeout: float = 30.0,
+        timeout: float | None = None,
     ) -> None:
+        giii_requested = (
+            research_giii or virtual_unit or port_q is not None or model == "giii-sh4a-research"
+        )
+        if giii_requested and (
+            model not in (None, "giii-sh4a-research")
+            or timed_nor
+            or sd_image is not None
+            or sd_empty
+            or sd_file is not None
+        ):
+            raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
+        self._research_giii = research_giii
+        self._giii_storage = False
+        self._giii_basic = False
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
         if sd_file_writable and sd_file is None:
@@ -124,7 +141,17 @@ class Calculator:
             exe = str(executable)
             if Path(exe).is_file():
                 exe = str(Path(exe).resolve())
-            command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
+            command = [exe]
+            if research_giii:
+                command.append("--research-giii")
+            command.append(path_arg(rom))
+            if model is not None:
+                command.extend(["--model", token(model)])
+            if virtual_unit:
+                command.append("--virtual-unit")
+            if port_q is not None:
+                command.extend(["--port-q", token(port_q)])
+            command.append("--agent-session")
             if timed_nor:
                 command.append("--nor-timed")
             if sd_image is not None:
@@ -151,11 +178,17 @@ class Calculator:
                 target=pump, args=(self._process.stdout, self._messages), daemon=True
             )
             self._reader.start()
-            caps = object_record(self._request("capabilities"))
-            self._touch = caps.get("panel_height") == 270
+            capabilities = object_record(self._request("capabilities"))
+            self._touch = capabilities.get("panel_height") == 270
             self.width, self.height = (160, 240) if self._touch else (128, 64)
-            if caps.get("transport") != 1:
+            if capabilities.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
+            self._research_giii = capabilities.get("research_giii") is True
+            if giii_requested and not self._research_giii:
+                raise AgentError("Native executable does not support GIII research transport")
+            self._main_programs = capabilities.get("main_programs") is True
+            self._giii_storage = self._research_giii and capabilities.get("storage") is True
+            self._giii_basic = self._research_giii and capabilities.get("basic_debugger") is True
         except BaseException:
             self.close()
             raise
@@ -175,7 +208,11 @@ class Calculator:
         try:
             child.stdin.write(command + "\n")
             child.stdin.flush()
-            line = self._messages.get(timeout=self._timeout)
+            # A GIII write also ejects and reads the entire disk on a cold boot.
+            timeout = self._timeout
+            if timeout is None:
+                timeout = 180.0 if self._giii_storage and command.startswith("storage-") else 30.0
+            line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
             result = object_record(json.loads(line))
@@ -223,8 +260,20 @@ class Calculator:
         return self.status()
 
     def boot(self) -> dict[str, object]:
-        if not self._touch:
+        """Advance the startup budget without dismissing any firmware prompts."""
+        if self._touch:
+            return self._boot_classpad()
+        if not self._research_giii:
             return self.run(25_000_000)
+        # Keep each native request within the normal SDK cycle limit.
+        status = self.run(MAX_CYCLES)
+        for _ in range(3):
+            if status.get("breakpoint") or status.get("watchpoint_hit") is not None:
+                break
+            status = self.run(MAX_CYCLES)
+        return status
+
+    def _boot_classpad(self) -> dict[str, object]:
         return self._advance_to(516_500_000)
 
     def _advance_to(self, target: int) -> dict[str, object]:
@@ -337,13 +386,33 @@ class Calculator:
         if self._touch and method == "machine.setup":
             fields(set())
             return self.setup_classpad()
-        if method == "protocol.describe":
+        if self._touch and method == "protocol.describe":
             fields(set())
             return {
                 "version": 1,
                 "max_cycles": MAX_CYCLES,
-                "methods": CLASSPAD_METHODS if self._touch else METHODS,
+                "methods": CLASSPAD_METHODS,
             }
+        unavailable: tuple[str, ...] = ("sd.", "storage.import_main")
+        if not self._giii_storage:
+            unavailable += ("storage.",)
+        if not self._giii_basic:
+            unavailable += ("debug.basic.",)
+        if self._research_giii and method.startswith(unavailable):
+            raise AgentError("This operation is not qualified for the GIII research runtime")
+        if method == "protocol.describe":
+            fields(set())
+            if self._research_giii:
+                return {
+                    "version": 1,
+                    "max_cycles": MAX_CYCLES,
+                    "research_giii": True,
+                    "methods": [name for name in METHODS if not name.startswith(unavailable)],
+                }
+            methods = [
+                name for name in METHODS if self._main_programs or name != "storage.import_main"
+            ]
+            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": methods}
         if method == "machine.info":
             fields(set())
             return self.info()
@@ -538,17 +607,30 @@ class Calculator:
             return self._request("storage-list" + suffix)
         if method == "storage.export":
             fields({"guest_path", "path"})
-            guest = token(params["guest_path"])
+            guest = params["guest_path"]
+            if self._giii_storage:
+                if (
+                    not isinstance(guest, str)
+                    or not guest
+                    or len(guest.encode("utf-8")) > 4096
+                    or any(c in guest for c in "\r\n\0")
+                ):
+                    raise AgentError("Invalid FAT guest path")
+                guest = quoted(guest)
+            else:
+                guest = token(guest)
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
-        if method == "storage.import":
+        if method in ("storage.import", "storage.import_main"):
+            if method == "storage.import_main" and not self._main_programs:
+                raise AgentError("Main memory import requires a GII SH4A system")
             fields({"paths"}, {"directory"} if self._touch else None)
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
                 raise AgentError("Expected 1..16 paths")
-            prefix = "storage-import "
+            command = "main-import" if method == "storage.import_main" else "storage-import"
             if "directory" in params:
-                prefix += "--directory " + token(params["directory"]) + " "
-            return self._request(prefix + " ".join(quoted(path_arg(p)) for p in paths))
+                command += " --directory " + token(params["directory"])
+            return self._request(command + " " + " ".join(quoted(path_arg(p)) for p in paths))
         raise AgentError(f"Unknown method: {method}")
 
 
@@ -609,6 +691,7 @@ METHODS = [
     "sd.flush",
     "sd.export",
     "storage.import",
+    "storage.import_main",
     "storage.list",
     "storage.export",
 ]

@@ -14,6 +14,8 @@ struct StorageCatalog {
     // Allocated extents belonging to deleted records in validated Bfile metadata.
     // This is not a promise about the actual gain of the native optimizer.
     std::optional<u32> obsolete_bytes = std::nullopt;
+    // Actual allocatable capacity when exposed by a native FAT volume.
+    std::optional<u32> capacity_bytes = std::nullopt;
 };
 enum class StorageEdit : u8 {
     create_directory,
@@ -67,14 +69,33 @@ class Session {
     std::vector<u8> save_snapshot() const;
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
+    void exit_examination_mode();
     std::string baseline_digest() const;
     RomIdentity baseline_identity() const;
+    // Read the original OS's USB logical disk on a disposable running-state fork.
+    // The original session, original ROM and its virtual flash remain untouched.
+    std::vector<u8>
+    read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
+    // Stage ordinary FAT storage edits, write via native USB, and publish only
+    // after safe removal and an independent cold readback of every file.
+    StorageCatalog edit_giii_usb_storage(std::span<const SdEditRequest> requests,
+                                         const std::function<bool()>& cancelled = {});
+
+    // Suspend the owner session while an external editor works on a staged
+    // logical disk. Reconcile file changes, never raw external disk metadata.
+    // The callback must not reenter or mutate this Session.
+    StorageCatalog
+    edit_giii_usb_volume(const std::function<std::vector<u8>(std::span<const u8>)>& editor,
+                         const std::function<bool()>& cancelled = {});
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
     // an independent cold boot, then adopt the still-running fork. No guest reset.
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
                         const std::function<void(std::size_t)>& progress = {});
+    // Validate and transfer normal PROGRAM archives to live GII main memory.
+    void import_main_programs(std::span<const StorageFile> files,
+                              const std::function<void(std::size_t)>& progress = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
@@ -99,10 +120,21 @@ class Session {
                          const std::function<bool()>& cancelled = {}) const;
 
   private:
+    // Isolate guest file I/O from an attached host-backed SD image.
+    Session storage_fork() const;
+    struct GiiiCopySource {
+        std::vector<std::u16string> path;
+        u32 size;
+    };
+    StorageCatalog transact_giii_usb_storage(
+        std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
+        const std::function<bool()>& cancelled,
+        const std::function<void(StorageEditStage)>& observe = {},
+        const std::function<std::vector<u8>(std::span<const u8>)>& editor = {});
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});
-    std::unique_ptr<Machine> storage_write_fork() const;
+    std::unique_ptr<Machine> storage_write_fork(bool main_only = false) const;
     void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;
     u64 media_generation_ = 0;

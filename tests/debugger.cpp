@@ -73,6 +73,30 @@ void native_strings() {
     m.write(root + 55, 1, 0);
     name(root + 20, "STR1");
     require(m.debug_basic_strings().empty(), "Ambiguous string identities are refused");
+
+    // Replace the string directory with one ordinary PROGRAM record.
+    m.write(desc + 8, 4, root + 36);
+    m.write(desc + 24, 4, root + 36);
+    m.write(desc + 28, 2, 0);
+    m.write(desc + 40, 4, root + 36);
+    name(root, "AREA");
+    m.write(root + 8, 4, 20);
+    m.write(root + 12, 4, 16);
+    m.write(root + 16, 4, 0xc7000093);
+    constexpr std::array<u8, 16> program{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '1', 0x0e, 'A', 0, 0, 0};
+    m.debug_write_array(root + 20, program);
+    const auto before = session.save_snapshot();
+    const auto files = m.main_memory_files();
+    require(files.size() == 1 && files.front().name == "AREA.g1m", "GII program export");
+    const auto& bytes = files.front().data;
+    require(bytes.size() == 92 && bytes[0] == 0xaa && bytes[14] == 0x62 && bytes[19] == 0xa3 &&
+                bytes[20] == 0xeb && bytes[31] == 0xfe && bytes[32] == 'P' && bytes[51] == 1 &&
+                bytes[52] == 's' && bytes[60] == 'A' && bytes[68] == 1 && bytes[72] == 16 &&
+                std::ranges::equal(std::span(bytes).subspan(76), program),
+            "G1M inverted header, group, file header and payload");
+    require(session.save_snapshot() == before, "Main memory export is read only");
+    m.write(root + 20, 1, 'P');
+    require(m.main_memory_files().empty(), "Protected PROGRAM record excluded");
 }
 void data_watchpoints() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
@@ -612,7 +636,7 @@ int main() {
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
         std::copy(code.begin(), code.end(), rom.begin());
-        require(machine_profiles().size() == 4 && find_profile(gii_sh4a.id).soc == "SH7305" &&
+        require(machine_profiles().size() == 5 && find_profile(gii_sh4a.id).soc == "SH7305" &&
                     find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80 &&
                     find_profile(fx_sh3_gii_boot.id).soc == "SH7355",
                 "Canonical profile registry");
@@ -629,6 +653,48 @@ int main() {
                     identity.boot_checksum == RomChecksumStatus::unknown &&
                     identity.os_checksum == RomChecksumStatus::unknown,
                 "Unrecognized ROM has no invented retail identity");
+        {
+            std::vector<u8> candidate(giii_sh4a_research.flash_bytes, 0xff);
+            const std::string_view marker = "CASIOWIN";
+            std::ranges::copy(marker, candidate.begin() + 0x20000);
+            const auto info = identify_rom(candidate);
+            require(info.profile_id == giii_sh4a_research.id &&
+                        info.observed_signature_offset == 0x20000 &&
+                        info.sha256 == sha256(candidate) && info.boot_sha256.empty() &&
+                        info.os_sha256.empty() && !info.known_firmware() &&
+                        !info.giii_firmware_valid(),
+                    "8 MiB candidate is read-only and has no invented OS metadata");
+            const auto rejected = [](auto operation) {
+                try {
+                    operation();
+                } catch (const Fault&) {
+                    return true;
+                }
+                return false;
+            };
+            require(
+                rejected([&] { (void)Machine::open_image(candidate); }) && rejected([&] {
+                    (void)Machine::open_image(candidate, false, {}, gii_sh4a.id);
+                }) &&
+                    rejected([&] { (void)Machine(candidate, false, {}, giii_sh4a_research.id); }),
+                "Marker alone cannot execute, even with a forced model");
+            candidate[0x20000] = 0;
+            require(rejected([&] { (void)identify_rom(candidate); }),
+                    "Size alone does not identify a GIII candidate");
+            // A truncated third-generation ROM must not become an executable GII
+            // just because its file size happens to be 4 MiB.
+            auto truncated = rom;
+            std::copy_n("835A", 4, truncated.begin() + 0x300);
+            truncated[0x304] = 0;
+            truncated[0x337] = 2;
+            std::copy_n("CASIOABS", 8, truncated.begin() + 0x338);
+            require(identify_rom(truncated).profile_id == giii_sh4a_research.id &&
+                        !matches_profile(truncated, gii_sh4a) &&
+                        rejected([&] { (void)Machine(truncated); }) && rejected([&] {
+                            (void)Machine::open_image(truncated, false, {}, gii_sh4a.id);
+                        }),
+                    "Truncated GIII cannot be admitted through a forced GII model");
+        }
         auto model_rom = rom;
         const auto put = [&](std::size_t offset, std::string_view bytes) {
             std::ranges::copy(bytes, model_rom.begin() + std::ptrdiff_t(offset));
