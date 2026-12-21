@@ -189,8 +189,12 @@ class Calculator:
                 capabilities.get("width"),
                 capabilities.get("height"),
                 capabilities.get("panel_height"),
-            ) == (320, 528, 528)
-            self._touch = self._rgb or capabilities.get("panel_height") == 270
+            ) in ((320, 528, 528), (320, 528, 576))
+            panel_height = capabilities.get("panel_height")
+            self._touch = self._rgb or panel_height == 270
+            self.touch_height = (
+                int(panel_height) if self._touch and isinstance(panel_height, int) else 0
+            )
             self.width, self.height = (
                 (320, 528) if self._rgb else (160, 240) if self._touch else (128, 64)
             )
@@ -406,7 +410,7 @@ class Calculator:
             raise AgentError("Method unavailable on ClassPad")
         if self._touch and method in ("touch.down", "touch.move", "touch.tap"):
             fields({"x", "y"})
-            x, y = uint(params["x"], self.width - 1), uint(params["y"], 527 if self._rgb else 269)
+            x, y = uint(params["x"], self.width - 1), uint(params["y"], self.touch_height - 1)
             return self._request(f"pen-{method.split('.')[1]} {x} {y}")
         if self._touch and method == "touch.up":
             fields(set())

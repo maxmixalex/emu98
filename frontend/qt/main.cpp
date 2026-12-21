@@ -156,13 +156,17 @@ void skin_test(CalculatorWindow& window) {
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
     require(builtin_skins().size() == 44 &&
-                resource_files(QStringLiteral("skins"), true).size() == 44,
+                resource_files(QStringLiteral("skins"), true).size() == 47,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
             "Single GIIs model name has no hardware suffix");
     for (const auto& reference : resource_files(QStringLiteral("skins"), true)) {
         const auto loaded = load_skin(reference);
+        if (loaded.generation == SkinGeneration::classpad2) {
+            validate_classpad_skin(loaded);
+            continue;
+        }
         require(loaded.shared_keymap && !loaded.svg.isEmpty() &&
                     loaded.display_active_bounds.isValid() &&
                     loaded.display_bounds.contains(loaded.display_active_bounds) &&
@@ -4283,6 +4287,10 @@ int main(int argc, char** argv) {
         }
         if (args.size() == 3 && args[1] == "--validate-skin") {
             const auto skin = load_skin(args[2]);
+            if (skin.generation == SkinGeneration::classpad2) {
+                validate_classpad_skin(skin);
+                return 0;
+            }
             std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
             std::copy_n("CASIOWIN", 8, rom.begin() + 0x10000);
             rom[0] = 0xaf;
@@ -4378,9 +4386,10 @@ int main(int argc, char** argv) {
             window.close();
             return 0;
         }
-        if ((args.size() == 3 || args.size() == 4) &&
+        if ((args.size() >= 3 && args.size() <= 5) &&
             (args[1] == "--self-test-classpad" || args[1] == "--self-test-classpad-storage"))
-            return test_classpad(args[2], args.value(3), args[1] == "--self-test-classpad-storage");
+            return test_classpad(args[2], args.value(3), args[1] == "--self-test-classpad-storage",
+                                 args.value(4));
         if (args.size() == 4 && args[1] == "--self-test-giii-storage")
             return giii_native_storage_test(app, args[2], QFileInfo(args[3]).absoluteFilePath());
         if (args.size() == 4 && args[1] == "--self-test-giii")
@@ -4433,6 +4442,8 @@ int main(int argc, char** argv) {
         if (!app.arguments().contains("--self-test") &&
             !app.arguments().contains("--self-test-rom") &&
             !app.arguments().contains("--self-test-basic-rom") &&
+            !app.arguments().contains("--self-test-classpad") &&
+            !app.arguments().contains("--self-test-classpad-storage") &&
             !app.arguments().contains("--self-test-giii") &&
             !app.arguments().contains("--self-test-giii-storage") &&
             !app.arguments().contains("--validate-skin") &&

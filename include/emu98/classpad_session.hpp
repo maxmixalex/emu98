@@ -34,7 +34,7 @@ class ClassPadSession {
         return color() ? ColorPanel::height : lcd_height;
     }
     unsigned touch_height() const {
-        return color() ? ColorPanel::height : panel_height;
+        return color() ? ColorPanel::touch_height : panel_height;
     }
     static bool image_size(u64 bytes) {
         return bytes == region_bytes || bytes == color_bytes || bytes == flash_bytes ||
@@ -54,6 +54,7 @@ class ClassPadSession {
     void cold_restart();
     void pen(unsigned x, unsigned y, bool move = false);
     void release();
+    static std::vector<std::string_view> key_names(bool color);
     void key(std::string_view name, std::string_view action);
     void release_all();
     void usb_connect(bool attached);

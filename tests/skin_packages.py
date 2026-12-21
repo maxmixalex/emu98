@@ -109,21 +109,31 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 44
+    color = {"fx-cp400", "fx-cp400+e", "fx-cg500"}
+    assert len(packages) == 47 and color <= {p.stem for p in packages}
     for package in packages:
         with zipfile.ZipFile(package) as archive:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
             assert archive.testzip() is None
             xml = ET.fromstring(archive.read("skin.xml"))
             assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
-            assert len(list(xml.iter("key"))) == (41 if package.stem == "fd10-pro" else 50)
+            count = 34 if package.stem in color else 41 if package.stem == "fd10-pro" else 50
+            assert len(list(xml.iter("key"))) == count
             lcd = xml.find("lcd")
             assert lcd is not None
             x, y, w, h = (int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))
             ax, ay, aw, ah = (
                 int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
             )
-            assert aw == 2 * ah and aw >= 128 and ah >= 64
+            if package.stem in color:
+                assert xml.attrib["generation"] == "ClassPad II"
+                assert xml.attrib["profile"] == package.stem
+                assert (aw, ah) == (320, 528) and ay + ah + 48 <= y + h
+                subprocess.run(
+                    [executable, "--validate-skin", str(package)], check=True, timeout=15
+                )
+            else:
+                assert aw == 2 * ah and aw >= 128 and ah >= 64
             assert x <= ax and y <= ay and ax + aw <= x + w and ay + ah <= y + h
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"

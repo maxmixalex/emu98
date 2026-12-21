@@ -1,6 +1,7 @@
 #pragma once
 #include "skin.hpp"
 #include "emu98/keymap.hpp"
+#include "emu98/classpad_session.hpp"
 #include <QRegularExpression>
 #include <QSet>
 #include <QXmlStreamReader>
@@ -120,15 +121,26 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     SkinDefinition skin;
     skin.physical = true;
     skin.refined = true;
-    skin.shared_keymap = true;
     skin.name = str("name", 64);
     skin.profile = str("profile", 128);
     skin.model = str("model", 48);
     const auto generation = attr("generation");
-    check(generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A") ||
+    const bool cp = generation == QStringLiteral("ClassPad II");
+    skin.shared_keymap = !cp;
+    if (cp) {
+        const auto id = skin.profile.toStdString();
+        check(svg && std::ranges::any_of(classpad_bw::models(),
+                                         [&](const auto& model) {
+                                             return classpad_bw::color_model(model.model) &&
+                                                    model.id == id;
+                                         }),
+              "Invalid ClassPad II profile");
+    }
+    check(cp || generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A") ||
               generation == QStringLiteral("GIII"),
           "Invalid skin generation");
-    skin.generation = generation == QStringLiteral("SH3")    ? SkinGeneration::sh3
+    skin.generation = cp                                     ? SkinGeneration::classpad2
+                      : generation == QStringLiteral("SH3")  ? SkinGeneration::sh3
                       : generation == QStringLiteral("GIII") ? SkinGeneration::giii
                                                              : SkinGeneration::sh4a;
     skin.menu_model = str("menu-model", 64);
@@ -156,6 +168,7 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     check(shape != templates.end() && (svg || shape->first != QStringLiteral("custom")),
           "Unknown vector housing primitive");
     skin.housing = static_cast<HousingStyle>(std::distance(templates.begin(), shape));
+    check(!cp || skin.housing == HousingStyle::custom, "ClassPad II requires an SVG housing");
     skin.canvas = QSize(integer("width", 128, 2048), integer("height", 128, 2048));
     check(svg || skin.canvas == shape->second, "Canvas must match the vector housing primitive");
     skin.keypad_top = integer("keypad-top", 1, skin.canvas.height() - 20);
@@ -171,15 +184,19 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
               skin.display_bounds.height() >= 64 && skin.display_bounds.bottom() < skin.keypad_top,
           "LCD must fit above the keypad");
     const std::array active_fields{"active-x", "active-y", "active-w", "active-h"};
-    if (std::ranges::any_of(active_fields, [&](const char* field) {
+    if (cp || std::ranges::any_of(active_fields, [&](const char* field) {
             return reader.attributes().hasAttribute(QString::fromLatin1(field));
         })) {
         skin.display_active_bounds =
             QRect(integer("active-x", 0, 2048), integer("active-y", 0, 2048),
                   integer("active-w", 128, 2048), integer("active-h", 64, 2048));
         check(skin.display_bounds.contains(skin.display_active_bounds) &&
-                  skin.display_active_bounds.width() == 2 * skin.display_active_bounds.height(),
-              "Active LCD area must be a 2:1 rectangle inside the glass");
+                  (cp ? skin.display_active_bounds.size() == QSize(320, 528) &&
+                            skin.display_bounds.contains(
+                                skin.display_active_bounds.adjusted(0, 0, 0, 48))
+                      : skin.display_active_bounds.width() ==
+                            2 * skin.display_active_bounds.height()),
+              "Active LCD and touch area must fit the glass and match the profile");
     }
     skin.lcd_on = color("on").rgb();
     skin.lcd_off = color("off").rgb();
@@ -219,8 +236,13 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
           "Classic housing needs a hood color");
     empty();
     QSet<QString> remaining;
-    for (const auto& key : key_bindings(skin.profile.toStdString()))
-        remaining.insert(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
+    if (cp) {
+        for (const auto key : classpad_bw::ClassPadSession::key_names(true))
+            remaining.insert(QString::fromLatin1(key.data(), qsizetype(key.size())));
+    } else {
+        for (const auto& key : key_bindings(skin.profile.toStdString()))
+            remaining.insert(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
+    }
     const QSet<QString> roles{QStringLiteral("function"), QStringLiteral("soft"),
                               QStringLiteral("number"),   QStringLiteral("shift"),
                               QStringLiteral("alpha"),    QStringLiteral("power"),

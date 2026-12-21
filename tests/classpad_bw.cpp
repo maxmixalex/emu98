@@ -729,7 +729,7 @@ void color_panel_test() {
     bus.write(1, 0x94, tick);
     send(0x81);
     bus.write(1, 0x81, tick);
-    constexpr u8 packet[] = {0x20, 0xb0, 0xe3, 0x30, 0x50, 0, 0x70, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    constexpr u8 packet[] = {0x20, 0xb0, 0xf6, 0x70, 0x50, 0, 0x70, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     for (unsigned i = 0; i < std::size(packet); ++i) {
         tick = bus.deadline();
         require(bus.read(2, tick) == 0xc3, "IIC0 receive event");

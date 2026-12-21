@@ -1,4 +1,4 @@
-# ClassPad II bring-up
+# ClassPad II
 
 The color profiles share the SH7305 interpreter and have their own 320 × 528
 display. The ids are `fx-cp400`, `fx-cg500`, and `fx-cp400+e`. A shared updater
@@ -51,7 +51,10 @@ model cycles. `setup_classpad()` from reset selects English, QWERTY and
 alkaline cells with four EXE key presses. The initial format takes time.
 Use `run(23_800_000)` from reset for the earlier logo checkpoint. Capture returns PNG by default, and supports `ppm` or `raw`
 (row-major RGB888). CLI replay `shot` writes P6 PPM and `frame` writes raw
-RGB888. Touch input uses x 0–319 and y 0–527. The Agent test checks bounds,
+RGB888. The image is always 320 × 528. Touch input uses x 0–319 and
+y 0–575, including the printed icon panel at y 528–575. The CLI profile
+reports both `height` and `panel_height`. In Python, `calc.touch_height`
+also works with the previous 528-row transport. The Agent test checks bounds,
 contact state, the native menu and the rasterized expression and result.
 Qt sends pointer events to all four setup dialogs and checks the menu frame.
 The R5 contact line and IIC0 command 0x84 supply single-contact samples
@@ -60,7 +63,36 @@ key differences, and exam restrictions remain unqualified.
 The color keyboard maps Shift to F2, Backspace to DEL and Power/Clear to
 CLEAR. The CLI accepts BACKSPACE and ON/OFF aliases on these models.
 
-### Files and sessions
+## Faceplate and input
+
+The initial skin follows the selected model. Use **Skin** to switch the
+appearance without restarting or changing the profile used for snapshots.
+**Open skin…** accepts a ClassPad II v5 SVG package. All three built-in
+packages in `data/skins` use the same 34 scanned key names. The faceplate,
+rocker targets and active display scale together. F1 opens the keyboard,
+F2 is Shift, and Return operates EXE. Pressed keys light up for both
+pointer and keyboard input.
+
+Use `pen-tap X 552` or `calc.touch(X, 552)` to operate the icon panel.
+After each tap, advance the guest to let the application process it.
+
+| Icon | Settings | Menu | Main | Resize | Swap | Rotate | Esc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| X | 23 | 68 | 114 | 160 | 206 | 250 | 297 |
+
+The guest handles rotation and window operations. Screenshots contain
+only LCD pixels. The printed icons stay on the faceplate.
+
+The generator in `tools/generate_classpad_skins.py` emits SVG artwork and
+XML hit targets together. The printed strings in `tools/classpad_lettering.json`
+are outlines from Liberation Sans. The build needs no installed typeface.
+The case proportions, key placement and finishes were checked against the
+[fx-CP400](https://www.casio-intl.com/asia/en/calc/products/ClassPadIIfx-CP400/),
+[fx-CG500](https://www.casioeducation.com/graphing-calculators/fx-cg500-cas)
+and [fx-CP400+E](https://www.calcuso.com/fr/casio-fx-cp400-e-classpad-ii.html)
+product photos. The French exam marking is part of the artwork.
+
+## Files and sessions
 
 Use File → Save state to resume in the current application. Load the state
 with the same profile and original input. File → Export flash writes the

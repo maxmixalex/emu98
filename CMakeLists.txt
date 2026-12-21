@@ -70,6 +70,15 @@ if(EMU98_QT)
       "${EMU98_GIII_SKIN_SOURCE}" COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"
       "${EMU98_GIII_SKIN_SOURCE}" "${EMU98_VECTOR_SKIN_DIR}" --library COMMAND_ERROR_IS_FATAL ANY)
+    set(EMU98_CP_SKIN_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/classpad-skins")
+    file(REMOVE_RECURSE "${EMU98_CP_SKIN_SOURCE}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${PROJECT_SOURCE_DIR}/tools/generate_classpad_skins.py"
+      "${PROJECT_SOURCE_DIR}/tools/classpad_lettering.json")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/generate_classpad_skins.py"
+      "${EMU98_CP_SKIN_SOURCE}" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/pack_skin.py"
+      "${EMU98_CP_SKIN_SOURCE}" "${EMU98_VECTOR_SKIN_DIR}" --library COMMAND_ERROR_IS_FATAL ANY)
     configure_file(frontend/qt/skins.qrc "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" @ONLY)
     set(EMU98_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/frontend/qt/icons")
     foreach(size 16 32 64 128)

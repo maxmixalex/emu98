@@ -70,14 +70,17 @@ def main() -> None:
                     calc.capture()[16:26] == bytes.fromhex("00000140000002100802"), "PNG truecolor"
                 )
                 calc.call("touch.down", {"x": 319, "y": 527})
+                check(calc.touch_height == 576 and calc.info()["panel_height"] == 576, "icon strip")
+                calc.call("touch.move", {"x": 319, "y": 575})
                 calc.call("touch.move", {"x": 0, "y": 0})
                 calc.call("touch.up", {})
-                try:
-                    calc.touch(320, 527)
-                except AgentError:
-                    pass
-                else:
-                    raise RuntimeError("panel overflow accepted")
+                for x, y in ((320, 527), (0, 576)):
+                    try:
+                        calc.touch(x, y)
+                    except AgentError:
+                        pass
+                    else:
+                        raise RuntimeError("panel overflow accepted")
                 print(model, identity["os_version"], SPLASH, flush=True)
         with Calculator(image, executable=cli, model="fx-cg500", timeout=360) as calc:
             calc.call("machine.setup", {})
@@ -85,6 +88,17 @@ def main() -> None:
             flash = Path(tmp) / "formatted.bin"
             calc.call("flash.save", {"path": str(flash)})
             check(flash.stat().st_size == 64 * 1024 * 1024, "physical flash size")
+            for x, expected in (
+                (114, "75fc7e319d89e8769ac147085e77426de9e789d07b450b04d33b3f94d1b5f383"),
+                (68, MENU),
+                (23, "7a4bef8d5917f0ababc76063a0a4f4a8fd5b6e6cc9363a9321918b5ec417aaeb"),
+                (297, MENU),
+                (250, "f64160cebfa8e5cab6b09ab2bcaf0c82a08fe13dc079a1bbb794b405e0c0140b"),
+                (250, MENU),
+            ):
+                calc.touch(x, 552)
+                calc.run(50_000_000)
+                check(hashlib.sha256(calc.capture("ppm")).hexdigest() == expected, f"icon at {x}")
             calc.touch(143, 72)
             calc.run(50_000_000)
             for key in ("2", "+", "3", "EXE"):
@@ -124,10 +138,26 @@ def main() -> None:
             calc.call("usb.connect", {"attached": False})
         if len(sys.argv) > 3:
             screen = Path(tmp) / "window.png"
+            for model in MODELS:
+                subprocess.run(
+                    [
+                        sys.argv[3],
+                        "--self-test-classpad",
+                        image if model == MODELS[0] else flash,
+                        screen,
+                        model,
+                    ],
+                    check=True,
+                    timeout=360,
+                )
+                check(screen.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "Qt image")
+                screen.unlink()
             subprocess.run(
-                [sys.argv[3], "--self-test-classpad", image, screen], check=True, timeout=360
+                [sys.argv[3], "--self-test-classpad-storage", flash, screen, MODELS[2]],
+                check=True,
+                timeout=360,
             )
-            check(screen.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "Qt image")
+            check(screen.is_file(), "Qt USB browser image")
 
 
 if __name__ == "__main__":

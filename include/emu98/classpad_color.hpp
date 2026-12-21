@@ -11,6 +11,8 @@ namespace emu98::classpad_bw {
 class ColorPanel {
   public:
     static constexpr unsigned width = 320, height = 528, left = 40;
+    // Printed icons share the digitizer but are outside the LCD framebuffer.
+    static constexpr unsigned touch_height = height + 48;
     u16 read();
     void write(bool data, u16 value);
     std::span<const u16> pixels() const noexcept {

@@ -70,7 +70,7 @@ void ColorIic::contact(u16 x, u16 y) {
         return u16((offset + (pixel * scale + 128) / 256) << 4);
     };
     const u16 words[] = {axis(x, ColorPanel::width, 523, 2486),
-                         axis(y, ColorPanel::height, 244, 1647),
+                         axis(y, ColorPanel::touch_height, 244, 1647),
                          0x5000,
                          0x7000,
                          0,

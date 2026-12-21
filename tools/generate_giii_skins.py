@@ -296,14 +296,20 @@ class OutlinedText(NamedTuple):
 
 
 class Art:
-    def __init__(self, name: str, lettering: dict[str, list[str | float]]) -> None:
+    def __init__(
+        self,
+        name: str,
+        lettering: dict[str, list[str | float]],
+        width: int = WIDTH,
+        height: int = HEIGHT,
+    ) -> None:
         self.root = ET.Element(
             "svg",
             {
                 "xmlns": "http://www.w3.org/2000/svg",
-                "width": str(WIDTH),
-                "height": str(HEIGHT),
-                "viewBox": f"0 0 {WIDTH} {HEIGHT}",
+                "width": str(width),
+                "height": str(height),
+                "viewBox": f"0 0 {width} {height}",
             },
         )
         element(self.root, "title").text = name

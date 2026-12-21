@@ -146,6 +146,13 @@ void ClassPadSession::release() {
         board_->digitizer().cancel();
     }
 }
+std::vector<std::string_view> ClassPadSession::key_names(bool color) {
+    std::vector<std::string_view> names;
+    for (unsigned i = 0; i < std::size(keys); ++i)
+        if (const auto name = key_name(i, color); !name.empty())
+            names.push_back(name);
+    return names;
+}
 void ClassPadSession::matrix(unsigned index, bool down) {
     if (index >= std::size(keys) || key_name(index, color()).empty())
         throw Fault("Invalid ClassPad matrix event");
