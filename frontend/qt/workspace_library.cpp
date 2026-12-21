@@ -1,3 +1,4 @@
+#include <QTreeWidget>
 #include "workbench.hpp"
 #include "debug_workspace.hpp"
 #include "faceplate.hpp"
@@ -161,7 +162,8 @@ QString action_label(QString value) {
 // Render the same housing and keys that the desktop uses, without a live
 // Machine, timers or input bindings. The source bitmap is the current LCD.
 QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& frame,
-                     LcdPalette colors, bool keypad_only = false, QSize maximum = QSize(320, 490)) {
+                     LcdPalette colors, bool keypad_only = false, QSize maximum = QSize(320, 490),
+                     int contrast = 0) {
     if (colors.id == QStringLiteral("skin")) {
         colors.foreground = QColor(skin.lcd_on);
         colors.background = QColor(skin.lcd_off);
@@ -175,9 +177,7 @@ QPixmap skin_preview(const SkinDefinition& skin, const std::array<u8, 1024>& fra
                              : (colors.backlit ? colors.backlight : colors.background).rgb());
     if (skin.physical) {
         Faceplate face(skin);
-        auto* display = new QLabel(&face);
-        display->setPixmap(QPixmap::fromImage(lcd));
-        display->setScaledContents(true);
+        auto* display = preview_lcd(skin, frame, colors, contrast, &face);
         face.attach_lcd(display);
         face.set_keypad_only(keypad_only);
         display->setVisible(!keypad_only);
@@ -807,6 +807,9 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
                                                                   item.split, item.extra_views)
                                              : apply_layout_recipe(item.recipes)))
                     throw Fault(ui("Could not restore layout").toStdString());
+            } else if (extension == QStringLiteral("e98macro")) {
+                (void)read_macro(path);
+                (void)import_resource_file(path, QStringLiteral("macro"));
             } else if (extension == QStringLiteral("e98lcd")) {
                 display_.custom = load_display_preferences().custom;
                 const auto palette = import_lcd_resource(display_, path);
@@ -849,9 +852,16 @@ void CalculatorWindow::manage_skins() {
     outer->addLayout(content, 1);
     auto* left = new QVBoxLayout;
     content->addLayout(left, 1);
-    auto* choices = new QListWidget(&dialog);
+    auto* choices = new QTreeWidget(&dialog);
+    choices->setHeaderHidden(true);
+    choices->setIndentation(16);
+    choices->setMinimumWidth(275);
+    const auto selected_id = [](const QTreeWidget& tree) {
+        return tree.currentItem() ? tree.currentItem()->data(0, Qt::UserRole).toString()
+                                  : QString{};
+    };
     choices->setObjectName(QStringLiteral("skin-manager-list"));
-    choices->setMinimumWidth(245);
+
     left->addWidget(choices, 1);
     auto* operations = new QHBoxLayout;
     auto* rename_button = new QPushButton(ui("Rename…"), &dialog);
@@ -890,9 +900,15 @@ void CalculatorWindow::manage_skins() {
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         preview->clear();
         try {
+            if (path.isEmpty()) {
+                title->clear();
+                return;
+            }
             const auto skin = load_skin(path);
-            title->setText(skin.name);
-            preview->setPixmap(skin_preview(skin, observation().lcd, display_.current()));
+            title->setText(skin_title(skin.name));
+            const auto state = observation();
+            preview->setPixmap(skin_preview(skin, state.lcd, display_.current(), false,
+                                            QSize(320, 490), state.lcd_contrast_offset));
             const auto profile = observation().profile.id;
             const bool compatible =
                 skin.shared_keymap ||
@@ -907,36 +923,54 @@ void CalculatorWindow::manage_skins() {
     };
     const auto rebuild = [&](const QString& selected) {
         const QSignalBlocker block(choices);
-        choices->clear();
-        for (const auto generation : {CpuArchitecture::sh3, CpuArchitecture::sh4a}) {
-            heading(*choices, ui("Built-in") + QStringLiteral(" - ") +
-                                  (generation == CpuArchitecture::sh3 ? QStringLiteral("SH3")
-                                                                      : QStringLiteral("SH4A")));
-            for (const auto& skin : builtin_skins()) {
-                if (skin.generation != generation)
-                    continue;
-                const auto path = QString::fromLatin1(skin.path);
-                auto* item = entry(*choices, QString::fromLatin1(skin.name), path);
-                if (selected == path)
-                    choices->setCurrentItem(item);
-            }
+        QSet<QString> folded;
+        for (int i = 0; i < choices->topLevelItemCount(); ++i) {
+            auto* item = choices->topLevelItem(i);
+            if (!item->isExpanded())
+                folded.insert(item->text(0));
         }
-        heading(*choices, ui("User"));
+        choices->clear();
+        QTreeWidgetItem *section = nullptr, *first = nullptr;
+        const auto heading = [&](const QString& text) {
+            section = new QTreeWidgetItem(choices, QStringList{text});
+            section->setFlags(Qt::ItemIsEnabled);
+            auto font = section->font(0);
+            font.setBold(true);
+            section->setFont(0, font);
+            section->setExpanded(!folded.contains(text));
+        };
+        const auto add = [&](const QString& text, const QString& path) {
+            auto* item = new QTreeWidgetItem(section, QStringList{text});
+            item->setData(0, Qt::UserRole, path);
+            if (!first)
+                first = item;
+            if (selected == path) {
+                section->setExpanded(true);
+                choices->setCurrentItem(item);
+            }
+        };
+        for (const auto generation : skin_generations) {
+            heading(skin_generation_label(generation));
+            for (const auto& skin : builtin_skins())
+                if (skin.generation == generation)
+                    add(skin_title(QString::fromUtf8(skin.name)), QString::fromLatin1(skin.path));
+        }
+        heading(ui("User"));
         for (const auto& path : library) {
             QString name = QFileInfo(path).fileName();
             try {
                 name = user_skin_name(path);
             } catch (const std::exception&) {
             }
-            auto* item = entry(*choices, name, path);
-            if (path == selected)
-                choices->setCurrentItem(item);
+            add(name, path);
         }
-        if (!choices->currentItem() && choices->count() > 1)
-            choices->setCurrentRow(1);
+        if (!choices->currentItem() && first)
+            choices->setCurrentItem(first);
+        if (choices->currentItem())
+            choices->scrollToItem(choices->currentItem());
         refresh();
     };
-    connect(choices, &QListWidget::currentItemChanged, &dialog, refresh);
+    connect(choices, &QTreeWidget::currentItemChanged, &dialog, refresh);
     connect(directory, &QPushButton::clicked, &dialog, [&] {
         try {
             open_resource_directory(QStringLiteral("skins"));
@@ -945,8 +979,8 @@ void CalculatorWindow::manage_skins() {
         }
     });
     connect(import_button, &QPushButton::clicked, &dialog, [&] {
-        const auto paths =
-            QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {}, ui("Emu98 skin (*.e98skin)"));
+        const auto paths = QFileDialog::getOpenFileNames(
+            &dialog, ui("Import…"), file_dialog_directory(), ui("Emu98 skin (*.e98skin)"));
         QString selected = selected_id(*choices);
         for (const auto& path : paths) {
             if (library.size() >= library_limit)
@@ -982,7 +1016,7 @@ void CalculatorWindow::manage_skins() {
         bool accepted = false;
         const auto name =
             QInputDialog::getText(&dialog, ui("Rename…"), ui("Name"), QLineEdit::Normal,
-                                  choices->currentItem()->text(), &accepted)
+                                  choices->currentItem()->text(0), &accepted)
                 .trimmed();
         if (!accepted || name.isEmpty())
             return;
@@ -999,7 +1033,7 @@ void CalculatorWindow::manage_skins() {
         const auto selected = selected_id(*choices);
         if (!selected.startsWith(QStringLiteral("data:user/skins/")) || !choices->currentItem() ||
             QMessageBox::question(
-                &dialog, ui("Delete"), ui("Delete %1?").arg(choices->currentItem()->text()),
+                &dialog, ui("Delete"), ui("Delete %1?").arg(choices->currentItem()->text(0)),
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
             return;
         try {
@@ -1240,8 +1274,8 @@ void CalculatorWindow::manage_layouts() {
                         {}};
     const auto skin = load_skin(skin_path_);
     const auto lcd = observation().lcd;
-    const auto calculator_preview =
-        skin_preview(skin, lcd, display_.current(), false, QSize(640, 1000));
+    const auto calculator_preview = skin_preview(
+        skin, lcd, display_.current(), false, QSize(640, 1000), observation().lcd_contrast_offset);
     const auto keypad_preview = skin_preview(skin, lcd, display_.current(), true, QSize(640, 1000));
     update_registers();
     QDialog dialog(this);
@@ -1441,8 +1475,8 @@ void CalculatorWindow::manage_layouts() {
         }
     });
     connect(import_button, &QPushButton::clicked, &dialog, [&] {
-        const auto paths = QFileDialog::getOpenFileNames(&dialog, ui("Import…"), {},
-                                                         ui("Emu98 layouts (*.e98layout)"));
+        const auto paths = QFileDialog::getOpenFileNames(
+            &dialog, ui("Import…"), file_dialog_directory(), ui("Emu98 layouts (*.e98layout)"));
         int selected = index();
         for (const auto& path : paths) {
             if (library.size() >= 32)

@@ -296,7 +296,8 @@ std::optional<Dispatch> resolve_dispatch(std::span<const u8> flash, u32 boot, bo
 struct Lifecycle {
     u32 return_pc, error_pc;
 };
-std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3) {
+std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, bool sh3,
+                                           bool giii) {
     const auto end = std::min<std::size_t>(flash.size(), 0x250000);
     const auto op = [&](std::size_t pos) { return half(flash, pos); };
     std::optional<Lifecycle> result;
@@ -314,10 +315,23 @@ std::optional<Lifecycle> resolve_lifecycle(std::span<const u8> flash, u32 boot, 
                 continue;
             branch = i + 32;
         } else {
-            if (op(i) != 0x6203 || op(i + 2) != 0xe062 || op(i + 4) != 0x4008 ||
-                op(i + 6) != 0x01fe || op(i + 8) != 0x900a || op(i + 10) != 0x0f16 ||
-                op(i + 12) != 0x6023 || op(i + 14) != 0x8801 || (op(i + 16) & 0xff00u) != 0x8900u ||
-                op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
+            // Match both stack references as a pair. In 03.71 the SH7305
+            // interpreter changed both the source displacement (shll2)
+            // and the destination word in the PC-relative literal pool.
+            const auto source = op(i + 2);
+            const auto load = op(i + 8);
+            const auto literal = i + 12 + 2 * (load & 0xffu);
+            bool stack_slot = source == 0xe062 && load == 0x900a;
+            if (giii) {
+                if ((load & 0xff00u) != 0x9000u || literal + 2 > end)
+                    continue;
+                const auto dest_slot = op(literal);
+                stack_slot = (source == 0xe062 && dest_slot == 0x0384) ||
+                             (source == 0xe05c && dest_slot == 0x03a0);
+            }
+            if (op(i) != 0x6203 || op(i + 4) != 0x4008 || op(i + 6) != 0x01fe || !stack_slot ||
+                op(i + 10) != 0x0f16 || op(i + 12) != 0x6023 || op(i + 14) != 0x8801 ||
+                (op(i + 16) & 0xff00u) != 0x8900u || op(i + 18) != 0x2228 || op(i + 20) != 0x8b01)
                 continue;
             branch = i + 22;
         }
@@ -465,6 +479,71 @@ u32 source_line(std::span<const u8> code, u32 offset) {
     return line;
 }
 } // namespace
+
+namespace {
+StorageFile main_archive(std::string name, std::string_view group, std::string_view folder,
+                         std::span<const u8> native_name, u8 type, std::span<const u8> payload) {
+    // Standard inverted container header, one 20-byte group header and
+    // one 24-byte file header. The native payload includes its own padding.
+    const u32 size = u32(payload.size()) + 76u;
+    std::vector<u8> data(size);
+    constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
+                                           'r', 0x31, 0,   16,  0,   16,  0};
+    for (std::size_t i = 0; i < signature.size(); ++i)
+        data[i] = u8(~signature[i]);
+    const auto be32 = [&](std::size_t offset, u32 value) {
+        for (int i = 3; i >= 0; --i)
+            data[offset++] = u8(value >> (i * 8));
+    };
+    data[14] = u8(~(size + 0x41u));
+    data[15] = 0xfe;
+    be32(16, ~size);
+    data[20] = u8(~(size + 0xb8u));
+    data[30] = 0xff;
+    data[31] = 0xfe;
+    std::ranges::copy(group, data.begin() + 32);
+    be32(48, 1);
+    std::ranges::copy(folder, data.begin() + 52);
+    std::ranges::copy(native_name, data.begin() + 60);
+    data[68] = type;
+    be32(69, u32(payload.size()));
+    std::ranges::copy(payload, data.begin() + 76);
+    return {std::move(name), std::move(data)};
+}
+} // namespace
+std::vector<StorageFile> Machine::main_memory_files() const {
+    std::vector<StorageFile> result;
+    const auto ram = std::span<const u8>(memory_.ram_);
+    const auto base = profile.ram_base | ram_alias;
+    const auto root = directory(ram, base);
+    if (!root)
+        return result;
+    const auto vars = inspect_basic_scalars(*this);
+    if (vars.size() == 26) {
+        const auto start = std::size_t(vars.front().address - base);
+        constexpr std::array<u8, 8> alpha{'A', 'L', 'P', 'H', 'A', 'M', 'E', 'M'};
+        if (start <= ram.size() && ram.size() - start >= 696)
+            result.push_back(main_archive("ALPHAMEM.g1m", "ALPHA MEM", "$GLOBAL", alpha, 0,
+                                          ram.subspan(start, 696)));
+    }
+    for (const auto& program : programs(ram, base, *root)) {
+        const auto start = std::size_t(program.address - base) - program_prefix;
+        // The validated name is the first field of the native record.
+        const auto header = std::size_t(program.native_name.data() - ram.data());
+        const auto length = word(ram, header + 12);
+        result.push_back(main_archive(program.name + ".g1m", "PROGRAM", "system",
+                                      program.native_name, 1, ram.subspan(start, length)));
+    }
+    for (const auto& object : main_objects(ram, base, *root)) {
+        if (object.id.empty() ||
+            !std::ranges::all_of(object.id, [](unsigned char c) { return c >= 32 && c < 127; }))
+            continue;
+        // Unknown record types are useful for inspection. Do not pass
+        // their native RAM representation off as an interchange archive.
+        result.push_back({object.id + ".bin", {object.payload.begin(), object.payload.end()}});
+    }
+    return result;
+}
 
 std::vector<BasicProgram> Machine::debug_basic_programs() const {
     const auto ram = std::span<const u8>(memory_.ram_);
@@ -651,7 +730,8 @@ void Machine::debug_basic_enable() {
     if (!dispatch || !root)
         throw Fault("Native BASIC dispatcher or program directory not recognized");
     const auto lifecycle = resolve_lifecycle(flash_image(), profile.boot_bytes,
-                                             profile.architecture == CpuArchitecture::sh3);
+                                             profile.architecture == CpuArchitecture::sh3,
+                                             profile.id == giii_sh4a_research.id);
     basic_binding_ =
         BasicBinding{dispatch->pc, dispatch->return_pc, *root, lifecycle ? lifecycle->return_pc : 0,
                      lifecycle ? lifecycle->error_pc : 0};

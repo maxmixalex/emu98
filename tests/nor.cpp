@@ -173,6 +173,81 @@ int main() {
         q.write(0xa0000000, 2, 0xf0);
         fails([&] { program(q, 0xa0000200, 0); });
         fails([&] { erase(q, 0xa0000200); });
+        // Explicit CFI buffer capacity, not an assumed feature of every NOR.
+        profile.identification->cfi[0x2a - 0x10] = 8;
+        const auto start_buffer = [](Machine& m, u32 where, u32 count_minus_one) {
+            unlock(m);
+            m.write(where, 2, 0x25);
+            m.write(where, 2, count_minus_one);
+        };
+        Session buffered(std::make_unique<Machine>(rom, false, profile));
+        auto& bm2 = buffered.machine();
+        loop(bm2);
+        constexpr u32 page = a + 0x100;
+        unlock(bm2);
+        bm2.write(page + 8, 2, 0x25);
+        auto count_fork = buffered.fork();
+        count_fork.machine().write(page, 2, 3);
+        count_fork.machine().write(page, 2, 0x00f0); // Data, not reset.
+        auto load_fork = count_fork.fork();
+        auto& lm = load_fork.machine();
+        lm.write(page + 4, 2, 0x1234);
+        lm.write(page, 2, 0x0f0f);     // Duplicate consumes a slot, final value wins.
+        lm.write(page + 2, 2, 0x0029); // Data, not confirmation.
+        auto confirm_fork = load_fork.fork();
+        auto& cm = confirm_fork.machine();
+        cm.write(page + 8, 2, 0x29);
+        check(cm.nor_status()->busy && cm.nor_status()->operation == "buffer-program" &&
+                  cm.nor_status()->offset == ((page + 2) & 0x1fffffffu) &&
+                  cm.peek(page, 4) == 0xffffffffu,
+              "Buffered data is invisible until deadline");
+        const auto poll1 = cm.read(page + 2, 2), poll2 = cm.read(page + 2, 2);
+        check((poll1 ^ poll2) == 0x40 && (poll1 & 0x80), "Buffer polls last loaded word");
+        auto busy_fork = confirm_fork.fork();
+        busy_fork.run(191);
+        check(busy_fork.machine().peek(page, 4) == 0xffffffffu, "No early buffer commit");
+        busy_fork.run(1);
+        check(busy_fork.machine().peek(page, 4) == 0x0f0f0029u &&
+                  busy_fork.machine().peek(page + 4, 2) == 0x1234 &&
+                  busy_fork.machine().nor_status()->programs == 3 &&
+                  cm.peek(page, 4) == 0xffffffffu && bm2.peek(page, 4) == 0xffffffffu,
+              "Buffered snapshot forks and repeated address programming");
+        for (auto outcome : {CutOutcome::unchanged, CutOutcome::partial, CutOutcome::complete}) {
+            auto copy = confirm_fork.fork();
+            auto reset = copy.machine().cold_restart(outcome);
+            check(!reset->nor_status()->busy, "Buffer power cut clears device state");
+            check(reset->peek(page + 4, 2) ==
+                      (outcome == CutOutcome::unchanged ? 0xffffu : 0x1234u),
+                  "Buffer power cut outcome");
+            check(reset->peek(page + 2, 2) == (outcome == CutOutcome::complete ? 0x0029u : 0xffffu),
+                  "Unfinished buffer words are not committed");
+        }
+        Machine limits(rom, false, profile);
+        fails([&] { start_buffer(limits, page, 128); });
+        start_buffer(limits, page, 1);
+        limits.write(page + 254, 2, 0);
+        fails([&] { limits.write(page + 256, 2, 0); });
+        check(limits.peek(page + 254, 2) == 0xffff, "Cross-page buffer rejected without write");
+        start_buffer(limits, page, 0);
+        fails([&] { limits.write(page + 0x10000, 2, 0); });
+        start_buffer(limits, page, 0);
+        limits.write(page, 2, 0x1234);
+        fails([&] { limits.write(page + 0x10000, 2, 0x29); });
+        fails([&] { start_buffer(limits, 0xa0000200, 0); });
+        start_buffer(limits, page, 127);
+        for (u32 i = 0; i < 128; ++i)
+            limits.write(page + 2 * i, 2, i);
+        limits.write(page, 2, 0x29);
+        loop(limits);
+        limits.run(128 * profile.program_cycles);
+        check(limits.peek(page, 2) == 0 && limits.peek(page + 254, 2) == 127 &&
+                  limits.peek(page + 256, 2) == 0xffff && limits.nor_status()->programs == 128,
+              "Full 256-byte write buffer");
+        start_buffer(limits, page, 0);
+        limits.write(page, 2, 0xffff);
+        fails([&] { limits.write(page, 2, 0x29); });
+        check(limits.peek(page, 2) == 0, "Buffer rejects 0-to-1 before committing any word");
+        fails([&] { start_buffer(noid, page, 0); });
         profile.identification->cfi[0] = 0;
         fails([&] { Machine invalid(rom, false, profile); });
         std::cout << "timed NOR tests passed\n";

@@ -67,8 +67,14 @@ state is configured; it records the applied (rather than merely staged) FRQCR.
 V12 supersedes V11 and adds the delay-unit clock anchor, fractional TMU
 clock semantics and the remaining ADC conversion time while gated. Earlier
 snapshots retain their visible timer count on import, but cannot reconstruct
-the old prescaler phase or an unmodeled delay interval. A machine with reset SCIF, no
-USB/SD, no active LED history and unconfigured RTC/timers still writes v2.
+the old prescaler phase or an unmodeled delay interval. V13 wraps an existing
+V2–V12 payload only while a CFI write-buffer transaction is being loaded,
+awaiting confirmation or programming. It stores the selected sector, remaining
+load count and bounded ordered address/data pairs; the last loaded word and
+deadline are in the existing pending-operation record. Restore validates the
+sector, page, capacity, phase, protection and pending data. A machine with
+reset SCIF, no USB/SD, no active LED history, unconfigured RTC/timers and no
+pending NOR buffer still writes v2.
 The 80-byte
 header contains the eight-byte magic, a 32-bit version, a 32-bit payload length,
 and 64 ASCII hexadecimal SHA-256 characters of the payload. The payload has a
@@ -146,3 +152,15 @@ V9 binds an external raw or fixed VHD disk by logical capacity, access mode and
 content identity; disk contents and host paths are never embedded. Restores
 require the exact attached image and cannot roll back external disk writes.
 See [Persistent SD disk images](file-backed-sd.md).
+
+## GIII research snapshots (v14)
+
+The outer v14 extension stores the selected retail board, ML9801A register
+selection, row/column cursor, 16 control latches, and all 24-by-65 bytes of
+controller RAM, including the hidden rows and columns. The visible LCD bytes
+must agree with that window. The normal v2–v13 payload (including pending NOR
+write buffers and clock extensions) follows. The board configuration is
+reconstructed from the exact original 8 MiB padded baseline and checked
+against the extension, never the modified flash delta. Older GII and SH3
+states keep their existing version and layout. GIII execution remains opt-in
+through the research CLI; snapshots do not enable GII filesystem operations.

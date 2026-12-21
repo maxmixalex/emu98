@@ -6,7 +6,21 @@
 
 namespace emu98 {
 namespace {
-constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
+constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot,
+                              giii_sh4a_research};
+// A marker alone is provisional intake evidence, not a board identity.
+bool signature_at(std::span<const u8> image, u32 offset) {
+    constexpr std::string_view signature = "CASIOWIN";
+    return u64(offset) + signature.size() <= image.size() &&
+           std::string_view(reinterpret_cast<const char*>(image.data() + offset),
+                            signature.size()) == signature;
+}
+u32 giii_signature(std::span<const u8> image) {
+    for (const u32 offset : {0x10000u, 0x20000u, 0x30000u})
+        if (signature_at(image, offset))
+            return offset;
+    return 0;
+}
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -79,6 +93,42 @@ bool has_boot_descriptor(std::span<const u8> image) {
            std::string_view(reinterpret_cast<const char*>(image.data() + 0x338), marker.size()) ==
                marker;
 }
+// The high bit on the first model byte is present in the two international
+// archive prefixes. Preserve the actual image; normalize only the model hint.
+std::string_view giii_board_code(std::span<const u8> image) {
+    if (image.size() < giii_boot_bytes || !has_boot_descriptor(image) ||
+        (image[0x300] & 0x7f) != '8' || image[0x301] != '3' || image[0x303] != 'A' ||
+        image[0x304] != 0 || image[0x306] != 0xff || image[0x307] != 0xff || image[0x337] != 2)
+        return {};
+    switch (image[0x302]) {
+    case '5':
+        return "835A";
+    case '7':
+        return "837A";
+    case '8':
+        return "838A";
+    default:
+        return {};
+    }
+}
+bool giii_prefix(std::span<const u8> image) {
+    const auto size = image.size();
+    return !giii_board_code(image).empty() &&
+           (size == giii_boot_bytes || size == giii_firmware_bytes ||
+            size == gii_sh4a.flash_bytes || size == giii_sh4a_research.flash_bytes);
+}
+std::string giii_os_version(std::span<const u8> image) {
+    constexpr std::size_t offset = 0x10020, length = 10;
+    if (!signature_at(image, giii_boot_bytes) || image.size() < offset + length)
+        return {};
+    const std::string_view version(reinterpret_cast<const char*>(image.data() + offset), length);
+    if (!version.starts_with("03."))
+        return {};
+    for (std::size_t i = 0; i < version.size(); ++i)
+        if (i == 2 || i == 5 ? version[i] != '.' : version[i] < '0' || version[i] > '9')
+            return {};
+    return std::string(version);
+}
 RomChecksumStatus checksum_status(std::span<const u8> image, std::size_t offset, u32 sum,
                                   u32 maximum) {
     u32 expected = 0;
@@ -88,15 +138,20 @@ RomChecksumStatus checksum_status(std::span<const u8> image, std::size_t offset,
         return RomChecksumStatus::unknown;
     return expected == sum ? RomChecksumStatus::valid : RomChecksumStatus::mismatch;
 }
-void inspect_checksums(RomIdentity& identity, std::span<const u8> image) {
+void inspect_checksums(RomIdentity& identity, std::span<const u8> image,
+                       std::size_t os_checksum_offset = 0x24fff8) {
     if (!has_boot_descriptor(image) || identity.boot_date.empty())
         return;
     // Native 2.xx check excludes the board descriptor and factory identity slots.
     const auto boot = std::accumulate(image.begin(), image.begin() + 0x300, u32{0}) +
                       std::accumulate(image.begin() + 0x340, image.begin() + 0xffc0, u32{0});
     identity.boot_checksum = checksum_status(image, 0xfffc, boot, (0x300 + 0xffc0 - 0x340) * 255u);
-    const auto os = std::accumulate(image.begin() + 0x10000, image.begin() + 0x24fff8, u32{0});
-    identity.os_checksum = checksum_status(image, 0x24fff8, os, (0x24fff8 - 0x10000) * 255u);
+    if (image.size() < os_checksum_offset + 4)
+        return;
+    const auto os = std::accumulate(image.begin() + 0x10000,
+                                    image.begin() + std::ptrdiff_t(os_checksum_offset), u32{0});
+    identity.os_checksum =
+        checksum_status(image, os_checksum_offset, os, u32(os_checksum_offset - 0x10000) * 255u);
 }
 RomRegion board_region(std::span<const u8> image) {
     if (!has_boot_descriptor(image))
@@ -114,6 +169,40 @@ RomRegion board_region(std::span<const u8> image) {
     return RomRegion::unknown;
 }
 } // namespace
+
+std::pair<Machine::GiiiResearchBoard, MachineProfile>
+Machine::giii_research_model(std::span<const u8> image) {
+    struct BoardSpec {
+        GiiiResearchBoard board;
+        std::string_view code, soc;
+        u8 port_q;
+    };
+    // The first two Q values are from retail diagnostics. For CY837A
+    // only Q0-low is confirmed by the stock boot experiment. Q2:1 are
+    // provisional and must never be used to reconstruct board identity.
+    static constexpr BoardSpec boards[] = {
+        {GiiiResearchBoard::graph35e2, "835A", "SH7305 (Graph 35+E II research)", 0b010},
+        {GiiiResearchBoard::fx9750giii, "838A", "SH7305 (fx-9750GIII research)", 0b110},
+        {GiiiResearchBoard::fx9860giii, "837A", "SH7305 (fx-9860GIII research)", 0b100},
+    };
+    // Opening, saving and restoring all validate the same native layout.
+    // SnapshotCodec independently hashes the full baseline. Avoid computing
+    // the inventory's three additional SHA-256 hashes on every fork.
+    if (image.size() < giii_firmware_bytes || !giii_prefix(image) || giii_os_version(image).empty())
+        throw Fault("Expected a GIII firmware image with a native CASIOWIN 03.xx header");
+    const auto* spec = std::ranges::find(boards, giii_board_code(image), &BoardSpec::code);
+    RomIdentity identity;
+    identity.boot_date = boot_date(image);
+    inspect_checksums(identity, image, giii_firmware_bytes - 8);
+    if (spec == std::end(boards) || identity.boot_checksum != RomChecksumStatus::valid ||
+        identity.os_checksum != RomChecksumStatus::valid)
+        throw Fault(
+            "GIII research requires matching checksum-valid firmware for the selected board");
+    auto model = giii_sh4a_research;
+    model.soc = spec->soc;
+    model.port_q_inputs = spec->port_q;
+    return {spec->board, model};
+}
 
 std::span<const MachineProfile> machine_profiles() noexcept {
     return profiles;
@@ -141,12 +230,12 @@ bool has_sh3_boot_layout(std::span<const u8> image) noexcept {
            has({0xff, 0xff, 0xfe, 0xc0});
 }
 bool matches_profile(std::span<const u8> image, const MachineProfile& profile) {
-    constexpr std::string_view signature = "CASIOWIN";
-    if (image.size() != profile.flash_bytes ||
-        u64(profile.signature_offset) + signature.size() > image.size())
+    if (profile.id == giii_sh4a_research.id)
+        return giii_prefix(image) ||
+               (image.size() == profile.flash_bytes && giii_signature(image) != 0);
+    if (image.size() != profile.flash_bytes || !giii_board_code(image).empty())
         return false;
-    return std::string_view(reinterpret_cast<const char*>(image.data() + profile.signature_offset),
-                            signature.size()) == signature &&
+    return signature_at(image, profile.signature_offset) &&
            (has_sh3_boot_layout(image) == (profile.architecture == CpuArchitecture::sh3));
 }
 bool matches_reference_bootcode(std::span<const u8> image) {
@@ -157,7 +246,48 @@ bool matches_reference_os(std::span<const u8> image) {
     return image.size() == gii_sh4a.flash_bytes &&
            sha256(image.subspan(gii_sh4a.boot_bytes, os_bytes)) == os_digest;
 }
+static bool os_descriptor(std::span<const u8> image, std::size_t end) {
+    return image.size() >= end &&
+           std::string_view(reinterpret_cast<const char*>(image.data() + end - 0xe8), 8) ==
+               "CASIOABS";
+}
+// CASIOBLOCK has a three-digit product ID, region and SD flag. The first
+// byte may have its high bit set. Do not limit detection to CY49x boards.
+static std::optional<bool> sd_capability(std::span<const u8> image) {
+    const auto read = [&](std::size_t offset) -> std::optional<bool> {
+        const auto code = image.subspan(offset, 5);
+        const auto digit = [](int value) { return value >= '0' && value <= '9'; };
+        if (!digit(code[0] & 0x7f) || !digit(code[1]) || !digit(code[2]) || code[3] < 'A' ||
+            code[3] > 'Z' || (code[4] != 0 && code[4] != 0xff))
+            return {};
+        // The Australian 365E OS uses erased padding here and has no slot.
+        return code[3] != 'E' && code[4] == 0xff;
+    };
+    // An OS upgrade may leave the old boot block in place. An explicit
+    // disabled flag in the running OS is conclusive, including on SD boards.
+    for (const auto end : {0x250000u, 0x270000u}) {
+        if (os_descriptor(image, end))
+            if (const auto flag = read(end - 0x120))
+                return flag;
+    }
+    if (has_boot_descriptor(image))
+        return read(0x300);
+    return {};
+}
+
 BoardVariant identify_board(std::span<const u8> image) noexcept {
+    // PolyOS documents the FD10 Pro 1.00 block ending at 0x230000,
+    // distinct from the 2.xx GII block. Never infer this from a filename.
+    if (image.size() == gii_sh4a.flash_bytes && signature_at(image, 0x10000) &&
+        !has_sh3_boot_layout(image) && os_descriptor(image, 0x230000) &&
+        std::string_view(reinterpret_cast<const char*>(image.data() + 0x10020), 5) == "01.00") {
+        const auto sum = std::accumulate(image.begin() + 0x10000, image.begin() + 0x22fff8, u32{0});
+        if (checksum_status(image, 0x22fff8, sum, 0x21fff8u * 255u) == RomChecksumStatus::valid)
+            return BoardVariant::fd10_pro;
+    }
+    if (image.size() >= giii_firmware_bytes && giii_prefix(image) &&
+        giii_board_code(image) == "835A")
+        return BoardVariant::graph35e2;
     if (image.size() != gii_sh4a.flash_bytes || board_region(image) != RomRegion::france)
         return BoardVariant::generic_gii;
     const std::string_view code(reinterpret_cast<const char*>(image.data() + 0x300), 4);
@@ -177,20 +307,76 @@ const Sh3Firmware* qualified_sh3_firmware(const RomIdentity& identity) noexcept 
             return &item;
     return nullptr;
 }
+std::vector<u8> expand_legacy_prefix(std::span<const u8> image) {
+    if (!legacy_prefix_size(image.size()))
+        throw Fault("Invalid boot and OS archive size");
+    std::vector<u8> full(image.begin(), image.end());
+    full.resize(gii_sh4a.flash_bytes, 0xff);
+    const auto identity = identify_rom(full);
+    const bool fd = identity.board == BoardVariant::fd10_pro;
+    // Some legacy SD archives have a modified boot block. Preserve its
+    // reported checksum just as for full dumps, and require a verified OS.
+    if (!has_boot_descriptor(image) || identity.boot_date.empty() ||
+        identity.os_checksum != RomChecksumStatus::valid ||
+        (!fd && !os_descriptor(image, 0x250000)))
+        throw Fault("Invalid boot descriptor or OS checksum in firmware archive");
+    if (fd) {
+        if (image.size() != fd10_firmware_bytes ||
+            identity.boot_checksum != RomChecksumStatus::valid)
+            throw Fault("Invalid FD10 Pro boot block or incomplete firmware");
+        const auto sum = std::accumulate(image.begin() + 0x230000, image.end() - 0x20, u32{0});
+        if (checksum_status(image, image.size() - 4, sum, 0x2ffe0u * 255u) !=
+            RomChecksumStatus::valid)
+            throw Fault("Invalid FD10 Pro auxiliary block checksum");
+    }
+    return full;
+}
 RomIdentity identify_rom(std::span<const u8> image) {
+    if (legacy_prefix_size(image.size())) {
+        auto result = identify_rom(expand_legacy_prefix(image));
+        result.image_bytes = u32(image.size());
+        result.sha256 = sha256(image);
+        result.exact_reference = false;
+        return result;
+    }
     for (const auto& profile : profiles) {
         if (!matches_profile(image, profile))
             continue;
         RomIdentity result;
         result.profile_id = profile.id;
         result.sha256 = sha256(image);
+        result.image_bytes = u32(image.size());
+        result.observed_signature_offset = profile.signature_offset;
+        if (profile.id == giii_sh4a_research.id) {
+            result.observed_signature_offset = giii_signature(image);
+            // A marker-only 8 MiB candidate remains unidentified. Structured
+            // descriptors permit read-only inspection of the observed 03.xx layout.
+            if (giii_prefix(image)) {
+                result.observed_board_code = giii_board_code(image);
+                result.board = identify_board(image);
+                result.sd_known = !result.observed_board_code.empty();
+                result.boot_sha256 = sha256(image.first(giii_boot_bytes));
+                result.boot_date = boot_date(image);
+                result.region = board_region(image);
+                inspect_checksums(result, image, giii_firmware_bytes - 8);
+                if (image.size() >= giii_firmware_bytes && signature_at(image, giii_boot_bytes)) {
+                    result.os_sha256 = sha256(
+                        image.subspan(giii_boot_bytes, giii_firmware_bytes - giii_boot_bytes));
+                    result.os_version = giii_os_version(image);
+                }
+            }
+            return result;
+        }
         result.boot_sha256 = sha256(image.first(profile.boot_bytes));
-        result.os_sha256 = sha256(image.subspan(profile.boot_bytes, os_bytes));
+        result.board = identify_board(image);
+        const bool fd = result.board == BoardVariant::fd10_pro;
+        const auto length = fd ? 0x220000u : os_bytes;
+        result.os_sha256 = sha256(image.subspan(profile.boot_bytes, length));
         result.exact_reference = result.sha256 == reference_digest;
         result.reference_bootcode = result.boot_sha256 == boot_digest;
         result.reference_os = result.os_sha256 == os_digest;
         result.boot_hardware_id = hardware_id(image.first(profile.boot_bytes));
-        result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, os_bytes));
+        result.os_hardware_id = hardware_id(image.subspan(profile.boot_bytes, length));
         if (profile.architecture == CpuArchitecture::sh3 && !result.boot_hardware_id.empty()) {
             // Processor hints are meaningful only after the SH3 reset-layout check.
             // SH4A images can contain the same legacy processor string.
@@ -203,9 +389,18 @@ RomIdentity identify_rom(std::span<const u8> image) {
                 result.profile_id = fx_sh3_gii_boot.id;
         }
         result.boot_date = boot_date(image);
-        inspect_checksums(result, image);
+        inspect_checksums(result, image, fd ? 0x22fff8 : 0x24fff8);
         result.region = board_region(image);
-        result.board = identify_board(image);
+        if (fd) {
+            result.os_version = "01.00";
+            result.observed_board_code = "fx-FD10 Pro";
+            result.os_checksum = RomChecksumStatus::valid;
+            result.sd_enabled = true;
+            result.sd_known = true;
+        } else if (const auto sd = sd_capability(image)) {
+            result.sd_known = true;
+            result.sd_enabled = *sd;
+        }
         if (result.reference_os)
             result.os_version = "02.05.0201";
         else if (result.os_sha256 == legacy_os_digest)
@@ -223,6 +418,10 @@ RomIdentity identify_rom(std::span<const u8> image) {
                     break;
                 }
             }
+        }
+        if (result.profile_id == fx_sh3_slim_boot.id) {
+            result.sd_known = true;
+            result.sd_enabled = false;
         }
         return result;
     }

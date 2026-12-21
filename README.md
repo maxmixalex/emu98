@@ -28,7 +28,7 @@ A native C++ full-system emulator for CASIO SuperH graphing calculators.</p>
 <p align="center"><sub>Actual Emu98 0.2.1 desktop · Original BASIC execution, source breakpoints and variable editing.</sub></p>
 
 > [!IMPORTANT]
-> **0.2.1 release candidate.** The stable distribution is the published GitHub release, not a version string or a CI artifact. Bring your own compatible 4 MiB flash backup. No ROM or proprietary firmware is distributed with Emu98.
+> **[0.3.0 development build](docs/release-0.3.0.md).** The stable distribution is the published GitHub release, not a version string or a CI artifact. Bring your own compatible flash backup. No ROM or proprietary firmware is distributed with Emu98.
 
 ## Three ways to use Emu98
 
@@ -69,12 +69,14 @@ See the [installation guide](docs/getting-started.md), [ROM acquisition companio
 
 ## Compatibility
 
-| Hardware family | 0.2.1 scope |
+| Hardware family | 0.3.0 scope |
 | --- | --- |
 | SH4A / SH7305 | Qualified combinations of CASIOWIN 02.xx; full-system execution, native storage and debugging |
 | SH3 | Tested stock classic, AU, Slim and GII combinations; native applications, USB, SD and BASIC coverage vary by model |
-| GIII / OS 03.xx | Separate research branch; not included in 0.2.1 |
+| GIII / OS 03.xx | [GIII setup](docs/giii-development.md) · Automatic board selection in Qt, CLI and Python for fx-9860GIII, fx-9750GIII and Graph 35+E II (3.50 and [3.71](docs/giii-development.md#open-the-371-windows-update-offline)) |
+| fx-FD10 Pro | [OS 1.00](docs/desktop-workbench.md#fd10-pro-controls), 38 front keys and 3 side keys. Native boot, USB Flash, SD card and ANGLE verified. |
 | [ClassPad B&W](docs/classpad-bw.md) | 330 Plus OS 3.10.7000 via Qt, CLI and Agent. ClassPad 300, 300 Plus and 330 remain probe targets. |
+| [ClassPad II](docs/classpad-color.md) | fx-CP400, fx-CG500 and fx-CP400+E with touch, keyboard and USB Flash in Qt, CLI and Agent. |
 
 Internal profile IDs are stable technical identifiers, not user-facing product names. See [platform validation](docs/platform-validation.md) and the [SH3 checkpoint](docs/sh3-parity-checkpoint.md) for exact limitations. Physical links and ROM acquisition are still experimental; Emu98 does not flash hardware firmware.
 

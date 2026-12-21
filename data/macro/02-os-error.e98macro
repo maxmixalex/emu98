@@ -1,0 +1,80 @@
+{
+  "format": "e98macro",
+  "version": 2,
+  "name": "OS ERROR mode",
+  "events": [
+    {
+      "key": "OPTN",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "OPTN",
+      "delay_ms": 2200,
+      "down": false
+    },
+    {
+      "key": "EXP",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": false
+    }
+  ],
+  "restart": true,
+  "sh3": [
+    {
+      "key": "F2",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "4",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": true
+    },
+    {
+      "key": "F2",
+      "delay_ms": 3500,
+      "down": false
+    },
+    {
+      "key": "4",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "AC/ON",
+      "delay_ms": 0,
+      "down": false
+    },
+    {
+      "key": "9",
+      "delay_ms": 400,
+      "tap": true
+    },
+    {
+      "key": "*",
+      "delay_ms": 800,
+      "tap": true
+    }
+  ]
+}

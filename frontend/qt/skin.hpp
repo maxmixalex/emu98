@@ -28,10 +28,18 @@ struct SkinGroup {
     std::vector<SkinKey> keys;
 };
 enum class HousingStyle : std::uint8_t { gii, classic, compact, slim, custom };
+enum class SkinGeneration : std::uint8_t { classic, sh3, sh4a, giii, cg, classpad, classpad2 };
+inline constexpr SkinGeneration skin_generations[]{
+    SkinGeneration::classic,  SkinGeneration::sh3, SkinGeneration::sh4a,
+    SkinGeneration::giii,     SkinGeneration::cg,  SkinGeneration::classpad,
+    SkinGeneration::classpad2};
+const char* skin_generation_source(SkinGeneration generation);
+QString skin_generation_label(SkinGeneration generation);
+QString skin_title(const QString& name);
 struct BuiltinSkin {
     const char* path;
     const char* name;
-    CpuArchitecture generation;
+    SkinGeneration generation;
     const char* menu_model;
     // Empty for a model without an appearance variant. All paths are stable.
     const char* menu_finish;
@@ -63,7 +71,7 @@ struct SkinDefinition {
     std::vector<SkinGroup> groups;
     // Version 5 uses the shared named-key interface, independent of its origin.
     bool shared_keymap = false;
-    CpuArchitecture generation = CpuArchitecture::sh4a;
+    SkinGeneration generation = SkinGeneration::sh4a;
     QString menu_model, menu_finish;
     bool physical = false;
     bool refined = false;

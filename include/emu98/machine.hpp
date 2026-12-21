@@ -3,6 +3,7 @@
 #include "emu98/detail/sh_timer.hpp"
 #include "emu98/debug_tools.hpp"
 #include "emu98/mmu.hpp"
+#include "emu98/ml9801a.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
@@ -23,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace emu98 {
@@ -78,6 +80,14 @@ class Machine final {
     static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
                                                std::string_view profile_id = {});
+    // Optional GIII board matching and calibration for validated images.
+    // Missing flash tail is erased in a private copy, never written to the input.
+    enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2, fx9860giii = 3 };
+    static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
+                                                       std::optional<GiiiResearchBoard> model = {},
+                                                       std::optional<u8> port_q = {});
+    static std::vector<u8> create_giii_image(std::span<const u8> prefix);
+    static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
         return serial_->connected();
@@ -101,6 +111,10 @@ class Machine final {
     }
     void usb_connect(bool on);
     UsbHost usb_host();
+    bool uses_usb_mass_storage() const noexcept {
+        return profile.id == giii_sh4a_research.id || board == BoardVariant::fd10_pro;
+    }
+    UsbMassStorageHost usb_mass_storage_host();
     const UsbController* usb() const {
         return usb_.get();
     }
@@ -111,12 +125,14 @@ class Machine final {
     CpuState cpu;
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
+    int lcd_contrast_offset() const noexcept;
     bool lcd_display_enabled() const noexcept;
     // Native OFF path, distinct from ordinary interruptible CPU idle.
     bool deep_standby() const noexcept;
     const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
+    bool examination_mode() const noexcept;
     u8 exam_led_level() const noexcept;
     // All state is per-instance; callers serialize access on a single machine.
     void run(u64 cycles);
@@ -174,6 +190,9 @@ class Machine final {
     void debug_write_port(u32 address, unsigned width, u32 value);
     // Read-only native program catalog; no guessed addresses or firmware patches.
     std::vector<BasicProgram> debug_basic_programs() const;
+    // Snapshot of validated native objects. Programs and ALPHAMEM use
+    // the same single-object archive layout as the OS USB projection.
+    std::vector<StorageFile> main_memory_files() const;
     BasicDebugInspection debug_basic_inspection() const;
     const std::optional<BasicCompletion>& debug_basic_completion() const noexcept {
         return basic_completion_;
@@ -244,8 +263,15 @@ class Machine final {
     friend class SessionRuntime;
     friend class Sh3Storage;
     friend class Sh4Executor<Machine>;
+    static std::pair<GiiiResearchBoard, MachineProfile>
+    giii_research_model(std::span<const u8> image);
+    static bool valid_giii_q(GiiiResearchBoard board, u8 value) noexcept {
+        return board == GiiiResearchBoard::fx9860giii && (value & ~6u) == 0;
+    }
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
+    Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
+            const MachineProfile& model);
     MemoryBus memory_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
@@ -329,6 +355,7 @@ class Machine final {
     std::array<u16, 12> ipr_{};
     std::array<u8, 13> imr_{};
     u8 lcd_reg_ = 0, lcd_row_ = 0, lcd_col_ = 0, lcd_counter_ = 1;
+    std::optional<Ml9801a> ml_lcd_; // Only the separate GIII research board.
     u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 9;
     u64 rtc_next_ = 0, timer_next_ = 0;
     // Anchor of the emulated oscillator phase and calendar. R64CNT keeps
@@ -435,6 +462,7 @@ class Machine final {
                         const std::function<bool()>& cancelled = {});
     u32 translate(u32, bool);
     u16 fetch(u32);
+    u32 port_q_data() const;
     u32 reg(u32 addr, u32 fallback = 0) const;
 };
 } // namespace emu98

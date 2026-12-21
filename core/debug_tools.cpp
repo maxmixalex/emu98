@@ -378,6 +378,8 @@ std::vector<EditablePort> Machine::debug_editable_ports() const {
     } else {
         add(0xa405011a, 2, "PQCR", reg(0xa405011a));
         add(0xa405013a, 1, "PQDR", reg(0xa405013a));
+        if (profile.id == giii_sh4a_research.id)
+            ports.back().pins = port_q_data();
         add(0xa44b000c, 2, "KEY_CONTROL", key_ctrl_);
         add(0xa44b0010, 2, "KEY_MODE", key_mode_);
         add(0xa44b0014, 2, "KEY_IRQ", key_ie_ << 8 | key_flags_);
@@ -584,7 +586,8 @@ using basic_decimal::decode_basic_decimal;
 using basic_decimal::encode_basic_decimal;
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto flash = machine.flash_image();
-    const auto end = std::min<std::size_t>(flash.size(), 0x250000);
+    const bool giii = machine.profile.id == giii_sh4a_research.id;
+    const auto end = std::min<std::size_t>(flash.size(), giii ? giii_firmware_bytes : 0x250000);
     const auto word = [&](std::size_t offset) {
         return (u32(flash[offset]) << 24) | (u32(flash[offset + 1]) << 16) |
                (u32(flash[offset + 2]) << 8) | u32(flash[offset + 3]);
@@ -596,10 +599,16 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
         const auto base = word(i + 16);
-        if (base < low + 0xd0 || u64(base) + 0x2cc > high || (base & 3u))
+        if (base < low + 0xd0 || base >= high || (base & 3u))
             continue;
-        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 8) == base + 0x2c8 &&
-            word(i + 12) == base - 0x64)
+        // Graph 35+E II 03.00/03.10 and the 03.50 family share both
+        // descriptors but place the auxiliary table at different offsets.
+        const auto auxiliary = word(i + 8);
+        const auto delta = auxiliary - base;
+        if ((giii ? delta != 0x2ccu && delta != 0x3bcu : delta != 0x2c8u) ||
+            u64(auxiliary) + 4 > high)
+            continue;
+        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 12) == base - 0x64)
             candidates.insert(base);
     }
     if (candidates.size() != 1)

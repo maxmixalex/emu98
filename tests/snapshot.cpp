@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <utility>
 
 using namespace emu98;
@@ -597,6 +598,132 @@ void sparse_media() {
     std::cout << "PASS sparse SD snapshot, high LBA, restart and read-only binding\n";
 }
 
+// A structured, checksum-valid synthetic GIII prefix. Never execute it.
+std::vector<u8> giii_fixture(char model) {
+    std::vector<u8> image(giii_sh4a_research.flash_bytes, u8{0xff});
+    std::copy_n("835A", 4, image.begin() + 0x300);
+    image[0x302] = u8(model);
+    image[0x304] = 0;
+    image[0x305] = 0x55;
+    image[0x337] = 2;
+    std::copy_n("CASIOABS", 8, image.begin() + 0x338);
+    std::copy_n("2019.0318.1507", 14, image.begin() + 0xffb0);
+    std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
+    std::copy_n("03.50.0000", 10, image.begin() + 0x10020);
+    auto sum = [&](unsigned begin, unsigned end) {
+        return std::accumulate(image.begin() + begin, image.begin() + end, u32{0});
+    };
+    auto store = [&](unsigned offset, u32 value) {
+        for (unsigned i = 0; i < 4; ++i)
+            image[offset + i] = u8(value >> (24 - 8 * i));
+    };
+    store(0xfffc, sum(0, 0x300) + sum(0x340, 0xffc0));
+    store(0x3afff8, sum(0x10000, 0x3afff8));
+    return image;
+}
+
+void giii_snapshot() {
+    using Board = Machine::GiiiResearchBoard;
+    const auto french = giii_fixture('5'), us = giii_fixture('8'),
+               international = giii_fixture('7');
+    for (const auto board : {Board::graph35e2, Board::fx9750giii, Board::fx9860giii}) {
+        const auto& image = board == Board::graph35e2    ? french
+                            : board == Board::fx9750giii ? us
+                                                         : international;
+        const auto& other = board == Board::graph35e2 ? us : french;
+        Session session(Machine::open_image(image));
+        auto& m = session.machine();
+        // A board strap is visible on inputs only. Output and peripheral
+        // functions must retain their latched values on all three models.
+        const auto check_port = [&] {
+            const auto ports = m.debug_editable_ports();
+            const auto q = std::ranges::find(ports, "PQDR", &EditablePort::name);
+            require(q != ports.end() && q->value == 0xf9 && q->pins == m.read(0xa405013a, 1),
+                    "PQDR debugger and CPU must see the same inputs and outputs");
+        };
+        m.write(0xa405011a, 2, 0x2a);
+        m.write(0xa405013a, 1, 0xf9);
+        require(m.read(0xa405013a, 1) == (0xf8u | m.profile.port_q_inputs), "GIII Q2:0 input mode");
+        check_port();
+        m.write(0xa405011a, 2, 0x15);
+        check_port();
+        require(m.read(0xa405013a, 1) == 0xf9u, "GIII Q output latch");
+        require(m.read(0xf4000000, 4) == 0 && m.read(0xf4007fe0, 4) == 0,
+                "GIII standby cache scan");
+        rejects([&] { (void)m.read(0xf4000004, 4); });
+        rejects([&] { (void)m.read(0xf4008000, 4); });
+        m.write(0xa44c0000, 2, 0xc003);
+        m.write(0xa44c0020, 1, 5);
+        require(m.exam_led_level() == (board == Board::graph35e2 ? 1u : 0u),
+                "Only Graph 35+E II has a physical exam lamp");
+        auto command = [](Machine& guest, u8 reg, u8 value) {
+            guest.write(0xb4000000, 1, reg);
+            guest.write(0xb4010000, 1, value);
+        };
+        command(m, 0, 0x2c);
+        command(m, 8, 0x80);
+        command(m, 8, 3);
+        command(m, 10, 0xaa);           // Hidden column.
+        m.write(0xb4010000, 1, 0x81);   // First visible byte; next cursor is column 5.
+        program(m, 0xa0400000, 0x1234); // Pending NOR program in the 8 MiB array.
+        const auto state = session.save_snapshot();
+        require(le32(state, 8) == 14, "GIII snapshot uses v14");
+        auto fork = session.fork();
+        require(fork.save_snapshot() == state, "GIII snapshot canonical round trip");
+        require(fork.machine().exam_led_level() == m.exam_led_level(),
+                "Preserve GIII exam lamp across a snapshot");
+        require(fork.machine().profile.port_q_inputs == m.profile.port_q_inputs &&
+                    fork.machine().visible_lcd()[0] == 0x81 && fork.machine().nor_status()->busy,
+                "GIII board, visible LCD, pending NOR restored");
+        for (auto* guest : {&m, &fork.machine()}) {
+            guest->write(0xb4010000, 1, 0x42);
+            require(guest->visible_lcd()[1] == 0x42, "ML9801A cursor restored");
+            command(*guest, 1, 0x33);
+            require(!guest->lcd_display_enabled() && guest->lcd[0] == 0x81,
+                    "ML9801A standby preserves RAM");
+            command(*guest, 1, 0x35);
+            require(guest->lcd_display_enabled(), "ML9801A wake restores output");
+            guest->write(0xa44c0020, 1, 4);
+            require(!guest->exam_led_level(), "GIII lamp clock gate closes");
+            command(*guest, 8, 0x80);
+            command(*guest, 8, 3);
+            guest->write(0xb4000000, 1, 10);
+            require(guest->read(0xb4010000, 1) == 0xaa, "ML9801A hidden RAM restored");
+            command(*guest, 0, 0);
+            require(!guest->lcd_display_enabled() && guest->lcd[0] == 0x81,
+                    "ML9801A display control preserves raw RAM");
+        }
+        require(session.save_snapshot() == fork.save_snapshot(), "GIII deterministic continuation");
+        rejects([&] { (void)SnapshotCodec::load(state, other); });
+        auto invalid = state;
+        invalid[84] = u8(board == Board::fx9750giii ? Board::fx9860giii : Board::fx9750giii);
+        reseal(invalid);
+        rejects([&] { session.load_snapshot(invalid); });
+        invalid[84] = 0xff; // Versioned board tag, despite valid payload digest.
+        reseal(invalid);
+        rejects([&] { session.load_snapshot(invalid); });
+        session.load_snapshot(state);
+        require(session.save_snapshot() == state, "GIII restore rewinds controller and NOR");
+    }
+    for (const auto value : {u8{0}, u8{2}, u8{6}}) {
+        Session calibrated(Machine::open_giii_research(international, Board::fx9860giii, value));
+        const auto state = calibrated.save_snapshot();
+        require(le32(state, 8) == 15, "Only a non-default calibration extends v14");
+        auto fork = calibrated.fork();
+        fork.restart();
+        require(fork.machine().profile.port_q_inputs == value, "GIII calibrated restart");
+        require(fork.save_snapshot() == state, "GIII calibrated canonical snapshot");
+        auto invalid = state;
+        invalid[88 + 16 + Ml9801a::rows * Ml9801a::columns] = 7;
+        reseal(invalid);
+        rejects([&] { calibrated.load_snapshot(invalid); });
+        rejects([&] { (void)SnapshotCodec::load(state, us); });
+    }
+    rejects([&] { (void)Machine::open_giii_research(international, {}, u8{1}); });
+    rejects([&] { (void)Machine::open_giii_research(french, {}, u8{4}); });
+    std::cout << "PASS GIII snapshot board identity, hidden LCD, cursor and pending NOR\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -667,6 +794,7 @@ int main(int argc, char** argv) {
             writable_sd();
             sized_media_and_led();
             sparse_media();
+            giii_snapshot();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

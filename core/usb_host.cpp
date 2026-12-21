@@ -379,6 +379,78 @@ void Protocol7Host::remove_file(const std::string& path) {
         throw;
     }
 }
+void Protocol7Host::send_payload(u8 command, std::span<const u8> data,
+                                 const TransferProgress& progress) {
+    if (progress)
+        progress(0, data.size());
+    unsigned count = unsigned((data.size() + 255) / 256);
+    for (unsigned i = 0; i < count; ++i) {
+        auto prefix = hexnum(count, 4) + hexnum(i + 1, 4);
+        Bytes d(prefix.begin(), prefix.end());
+        auto chunk = data.subspan(i * 256, std::min<std::size_t>(256, data.size() - i * 256));
+        d.insert(d.end(), chunk.begin(), chunk.end());
+        send(p7(2, command, d));
+        expect(6);
+        if (progress)
+            progress(std::min<std::size_t>((i + 1) * 256, data.size()), data.size());
+    }
+}
+std::vector<u8> Protocol7Host::receive_payload(u8 command, std::size_t size,
+                                               const TransferProgress& progress) {
+    send(p7(6, 0));
+    Bytes out;
+    if (progress)
+        progress(0, size);
+    u32 total = 0;
+    for (u32 seq = 1;; ++seq) {
+        auto b = frame();
+        type(b, 2, command);
+        auto p = decode(b);
+        if (p.size() < 9 || p.size() > 264)
+            throw Fault("invalid Protocol 7 data length");
+        auto count = parsehex(std::span<const u8>(p).first(4)),
+             index = parsehex(std::span<const u8>(p).subspan(4, 4));
+        if (seq == 1)
+            total = count;
+        if (!count || count != total || count > size || seq > count || index != seq ||
+            out.size() + p.size() - 8 > size)
+            throw Fault("invalid Protocol 7 packet sequence");
+        out.insert(out.end(), p.begin() + 8, p.end());
+        send(p7(6, 0));
+        if (progress)
+            progress(out.size(), size);
+        if (seq == total)
+            break;
+    }
+    if (out.size() != size)
+        throw Fault("Protocol 7 total size mismatch");
+    expect(3);
+    return out;
+}
+void UsbHost::put_program(std::string_view name, std::span<const u8> data) {
+    require_active();
+    if (name.empty() || name.size() > 8 || data.empty() || data.size() > 65535)
+        throw Fault("Invalid main memory program");
+    const auto fields = "06" + hexnum(u32(name.size()), 2) + "00000000system" + std::string(name);
+    const auto header = "0001" + hexnum(u32(data.size()), 8) + fields;
+    try {
+        // OW=00 requests confirmation for duplicates. Never ACK an overwrite request.
+        send(p7(1, 0x25, view(header)));
+        expect(6);
+        send_payload(0x25, data, {});
+        send(p7(1, 0x24, view("000100000000" + fields)));
+        expect(6);
+        send(p7(3, 0));
+        const auto response = frame();
+        type(response, 1, 0x25);
+        if (text(decode(response)) != header ||
+            !std::ranges::equal(receive_payload(0x25, data.size(), {}), data))
+            throw Fault("Main memory program readback mismatch");
+    } catch (...) {
+        set_active(false);
+        throw;
+    }
+}
 void Protocol7Host::put(const std::string& path, std::span<const u8> data,
                         const TransferProgress& progress) {
     require_active();
@@ -392,19 +464,7 @@ void Protocol7Host::put(const std::string& path, std::span<const u8> data,
         send(storage_cmd(0x45, read_component(dir, 8), read_component(name, 12), u32(data.size()),
                          1));
         expect(6);
-        if (progress)
-            progress(0, data.size());
-        unsigned count = unsigned((data.size() + 255) / 256);
-        for (unsigned i = 0; i < count; ++i) {
-            auto prefix = hexnum(count, 4) + hexnum(i + 1, 4);
-            Bytes d(prefix.begin(), prefix.end());
-            auto chunk = data.subspan(i * 256, std::min<std::size_t>(256, data.size() - i * 256));
-            d.insert(d.end(), chunk.begin(), chunk.end());
-            send(p7(2, 0x45, d));
-            expect(6);
-            if (progress)
-                progress(std::min<std::size_t>((i + 1) * 256, data.size()), data.size());
-        }
+        send_payload(0x45, data, progress);
     } catch (...) {
         set_active(false);
         throw;
@@ -429,35 +489,7 @@ std::vector<u8> Protocol7Host::get(const std::string& path, const TransferProgre
         auto meta = metadata(p);
         if (meta.directory != dir || meta.name != name || !meta.size || meta.size > file_limit)
             throw Fault("unexpected Protocol 7 file metadata");
-        send(p7(6, 0));
-        Bytes out;
-        if (progress)
-            progress(0, meta.size);
-        u32 total = 0;
-        for (u32 seq = 1;; ++seq) {
-            b = frame();
-            type(b, 2, 0x45);
-            p = decode(b);
-            if (p.size() < 9 || p.size() > 264)
-                throw Fault("invalid Protocol 7 data length");
-            auto count = parsehex(std::span<const u8>(p).first(4)),
-                 index = parsehex(std::span<const u8>(p).subspan(4, 4));
-            if (seq == 1)
-                total = count;
-            if (!count || count != total || count > meta.size || seq > count || index != seq ||
-                out.size() + p.size() - 8 > meta.size)
-                throw Fault("invalid Protocol 7 packet sequence");
-            out.insert(out.end(), p.begin() + 8, p.end());
-            send(p7(6, 0));
-            if (progress)
-                progress(out.size(), meta.size);
-            if (seq == total)
-                break;
-        }
-        if (out.size() != meta.size)
-            throw Fault("Protocol 7 total size mismatch");
-        expect(3);
-        return out;
+        return receive_payload(0x45, meta.size, progress);
     } catch (...) {
         set_active(false);
         throw;

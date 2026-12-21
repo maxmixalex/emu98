@@ -315,6 +315,12 @@ class FaceKey final : public QPushButton {
         setToolTip(tip.join(QLatin1Char('\n')).toHtmlEscaped());
     }
 
+    void update_input_region() {
+        if (role_ != QStringLiteral("replay") || rocker_cap_.isEmpty())
+            return;
+        const auto polygon = key_transform().map(local_rocker_cap()).toFillPolygon().toPolygon();
+        setMask(QRegion(polygon));
+    }
     void set_rotation(int degrees) {
         rotation_ = degrees;
         update();
@@ -388,29 +394,25 @@ class FaceKey final : public QPushButton {
                            : std::max(8, key_rect().height() / 2);
             // Draw the direction glyph directly. The four-way pad must not
             // depend on font support for Unicode triangles.
-            if (housing_ != HousingStyle::gii) {
-                const auto c = rocker_cap_.isEmpty() ? key_area.center()
-                                                     : local_rocker_cap().boundingRect().center();
-                const qreal a = arrow_size * 0.43;
-                QPainterPath triangle;
-                triangle.moveTo(c.x(), c.y() - a);
-                triangle.lineTo(c.x() - a * 0.82, c.y() + a * 0.65);
-                triangle.lineTo(c.x() + a * 0.82, c.y() + a * 0.65);
-                triangle.closeSubpath();
-                painter.save();
-                painter.translate(c);
-                painter.rotate(text() == QStringLiteral("▶")   ? 90
-                               : text() == QStringLiteral("▼") ? 180
-                               : text() == QStringLiteral("◀") ? 270
-                                                               : 0);
-                painter.translate(-c);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(ink_);
-                painter.drawPath(triangle);
-                painter.restore();
-            } else {
-                text_at(painter, key_area, text(), ink_, arrow_size, Qt::AlignCenter, !refined_);
-            }
+            const auto c = rocker_cap_.isEmpty() ? key_area.center()
+                                                 : local_rocker_cap().boundingRect().center();
+            const qreal a = arrow_size * 0.43;
+            QPainterPath triangle;
+            triangle.moveTo(c.x(), c.y() - a);
+            triangle.lineTo(c.x() - a * 0.82, c.y() + a * 0.65);
+            triangle.lineTo(c.x() + a * 0.82, c.y() + a * 0.65);
+            triangle.closeSubpath();
+            painter.save();
+            painter.translate(c);
+            painter.rotate(text() == QStringLiteral("▶")   ? 90
+                           : text() == QStringLiteral("▼") ? 180
+                           : text() == QStringLiteral("◀") ? 270
+                                                           : 0);
+            painter.translate(-c);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ink_);
+            painter.drawPath(triangle);
+            painter.restore();
             return;
         }
         const bool soft = role_ == QStringLiteral("soft");
@@ -1040,11 +1042,74 @@ Faceplate::Faceplate(const SkinDefinition& skin, QWidget* parent) : QWidget(pare
             family = families.front();
     }
     for (const auto& group : skin_.groups)
-        for (const auto& key : group.keys)
+        for (const auto& source : group.keys) {
+            auto key = source;
+            // Bound the button by its whole sector. Qt's widget mask routes
+            // events through the overlapping bounding boxes at the diagonals.
+            if (key.role == QStringLiteral("replay") && skin_.housing != HousingStyle::slim &&
+                (key.cap_path.isEmpty() || skin_.generation == SkinGeneration::giii)) {
+                QRectF pad(skin_.replay_bounds);
+                const auto c = pad.center();
+                const bool vertical =
+                    key.key == QStringLiteral("UP") || key.key == QStringLiteral("DOWN");
+                QTransform turn;
+                turn.translate(c.x(), c.y());
+                QPainterPath sector;
+                if (skin_.generation == SkinGeneration::giii) {
+                    // Divide the bevels at their midpoints. Keep the complete
+                    // stationary octagon clear, including at noninteger scales.
+                    turn.scale(pad.width() / 82, pad.height() / 76);
+                    const double edge = vertical ? 31 : 33;
+                    const double half = vertical ? 16 : 17;
+                    const double inset = vertical ? 17 : 18;
+                    const double x = vertical ? 24.5 : 24;
+                    const double y = vertical ? 24 : 24.5;
+                    const double ix = vertical ? 12.5 : 12;
+                    const double iy = vertical ? 12 : 12.5;
+                    sector.addPolygon(QPolygonF{{-x, -y},
+                                                {-half, -edge},
+                                                {half, -edge},
+                                                {x, -y},
+                                                {ix, -iy},
+                                                {7, -inset},
+                                                {-7, -inset},
+                                                {-ix, -iy}});
+                } else if (skin_.profile == QStringLiteral("fx-fd10-pro")) {
+                    // The surveying rocker has a 78 x 72 rounded rim and a
+                    // separate 40 x 32 fixed centre. Split each corner arc
+                    // halfway so adjacent directions have the same seam.
+                    turn.scale(pad.width() / 78, pad.height() / 72);
+                    const double x = vertical ? 39 : 36;
+                    const double y = vertical ? 36 : 39;
+                    const double ix = vertical ? 20 : 16;
+                    const double iy = vertical ? 16 : 20;
+                    const QRectF outer(-x, -y, 44, 44);
+                    sector.arcMoveTo(outer, 135);
+                    sector.arcTo(outer, 135, -45);
+                    sector.arcTo(QRectF(x - 44, -y, 44, 44), 90, -45);
+                    sector.arcTo(QRectF(ix - 18, -iy, 18, 18), 45, 45);
+                    sector.arcTo(QRectF(-ix, -iy, 18, 18), 90, 45);
+                } else {
+                    // Both generations of round REPLAY pads include the rim.
+                    turn.scale(pad.width() / 2, pad.height() / 2);
+                    const QRectF rim(-1, -1, 2, 2);
+                    sector.arcMoveTo(rim, 135);
+                    sector.arcTo(rim, 135, -90);
+                    sector.arcTo(QRectF(-0.2, -0.2, 0.4, 0.4), 45, 90);
+                }
+                sector.closeSubpath();
+                turn.rotate(key.key == QStringLiteral("UP")      ? 0
+                            : key.key == QStringLiteral("RIGHT") ? 90
+                            : key.key == QStringLiteral("DOWN")  ? 180
+                                                                 : 270);
+                key.cap_path = turn.map(sector);
+                key.bounds = key.cap_path.boundingRect().toAlignedRect();
+            }
             buttons_.emplace_back(new FaceKey(key, skin_.refined, skin_.housing, this,
                                               !skin_.background.isNull(), skin_.image_labels,
                                               family),
                                   key.bounds);
+        }
 }
 
 Faceplate::~Faceplate() {
@@ -1122,8 +1187,10 @@ void Faceplate::position_children() {
     };
     if (lcd_)
         place(lcd_, skin_.display_bounds);
-    for (const auto& [button, bounds] : buttons_)
+    for (const auto& [button, bounds] : buttons_) {
         place(button, bounds);
+        static_cast<FaceKey*>(button)->update_input_region();
+    }
 }
 
 void Faceplate::resizeEvent(QResizeEvent* event) {

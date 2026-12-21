@@ -1,0 +1,677 @@
+#include "usb_msc.hpp"
+#include "emu98/session.hpp"
+#include "emu98/storage_path.hpp"
+#include "emu98/msc_mount.hpp"
+#include <algorithm>
+#include <map>
+
+namespace emu98 {
+namespace {
+constexpr unsigned packet_bytes = 64, block_bytes = 512, max_read_blocks = 8;
+constexpr u32 cbw_signature = 0x43425355, csw_signature = 0x53425355;
+u32 little32(std::span<const u8> bytes) {
+    return u32(bytes[0]) | u32(bytes[1]) << 8 | u32(bytes[2]) << 16 | u32(bytes[3]) << 24;
+}
+u32 big32(std::span<const u8> bytes) {
+    return u32(bytes[0]) << 24 | u32(bytes[1]) << 16 | u32(bytes[2]) << 8 | u32(bytes[3]);
+}
+void put_le32(std::span<u8> bytes, u32 value) {
+    for (unsigned i = 0; i < 4; ++i)
+        bytes[i] = u8(value >> (8 * i));
+}
+} // namespace
+namespace detail {
+MscInterface parse_msc_configuration(std::span<const u8> data) {
+    if (data.size() < 9 || data[0] != 9 || data[1] != 2 || !data[5] || data[4] != 1 ||
+        (std::size_t(data[2]) | std::size_t(data[3]) << 8) != data.size())
+        throw Fault("Invalid USB mass-storage configuration");
+    MscInterface result{data[5], 0, 0, 0};
+    bool matched = false;
+    for (std::size_t pos = 9; pos < data.size();) {
+        const auto len = data[pos];
+        if (len < 2 || len > data.size() - pos)
+            throw Fault("Invalid USB mass-storage descriptor length");
+        auto d = data.subspan(pos, len);
+        if (d[1] == 4) {
+            if (len < 9 || matched || d[3] != 0 || d[4] != 2 || d[5] != 8 || d[6] != 6 ||
+                d[7] != 0x50)
+                throw Fault("Expected one SCSI Bulk-Only mass-storage interface");
+            result.interface_number = d[2];
+            matched = true;
+        } else if (d[1] == 5) {
+            if (!matched || len < 7 || (d[3] & 3) != 2 || d[4] != packet_bytes || d[5] != 0 ||
+                (d[2] & 0x70) || !(d[2] & 15))
+                throw Fault("Unsupported mass-storage bulk endpoint");
+            auto& endpoint = d[2] & 0x80 ? result.in_endpoint : result.out_endpoint;
+            if (endpoint)
+                throw Fault("Duplicate mass-storage bulk endpoint");
+            endpoint = d[2];
+        }
+        pos += len;
+    }
+    if (!matched || !result.in_endpoint || !result.out_endpoint)
+        throw Fault("USB mass-storage endpoints missing");
+    return result;
+}
+std::array<u8, 31> make_msc_cbw(u32 tag, u32 bytes, std::span<const u8> cdb, bool data_out) {
+    if (cdb.empty() || cdb.size() > 16)
+        throw Fault("Invalid SCSI command length");
+    std::array<u8, 31> cbw{};
+    auto out = std::span(cbw);
+    put_le32(out.first(4), cbw_signature);
+    put_le32(out.subspan(4, 4), tag);
+    put_le32(out.subspan(8, 4), bytes);
+    cbw[12] = bytes && !data_out ? 0x80 : 0;
+    cbw[14] = u8(cdb.size());
+    std::ranges::copy(cdb, cbw.begin() + 15);
+    return cbw;
+}
+void validate_msc_csw(std::span<const u8> csw, u32 tag, u32 requested, u32 received) {
+    if (csw.size() != 13 || little32(csw.first(4)) != csw_signature ||
+        little32(csw.subspan(4, 4)) != tag || received > requested ||
+        little32(csw.subspan(8, 4)) != requested - received || csw[12] != 0 ||
+        received != requested)
+        throw Fault("Incomplete or unsuccessful USB mass-storage command");
+}
+} // namespace detail
+
+UsbMassStorageHost::UsbMassStorageHost(Machine& machine, UsbController& controller)
+    : m_(machine), u_(controller), exception_baseline_(machine.cpu.exceptions) {}
+UsbMassStorageHost Machine::usb_mass_storage_host() {
+    if (!uses_usb_mass_storage() || !usb_ || has_debug_stops())
+        throw Fault("Mass-storage host requires an enabled USB controller and debugger off");
+    return UsbMassStorageHost(*this, *usb_);
+}
+void UsbMassStorageHost::run(u64 cycles) {
+    m_.run(cycles);
+    if (m_.at_breakpoint() || m_.cpu.illegal || m_.cpu.exceptions != exception_baseline_)
+        throw Fault("Guest stopped or faulted during USB mass-storage transfer");
+}
+std::vector<u8> UsbMassStorageHost::packet(unsigned pipe) {
+    for (unsigned i = 0; i < 5000; ++i) {
+        try {
+            return u_.take_in(pipe);
+        } catch (const UsbNak&) {
+            run(20'000);
+        }
+    }
+    throw Fault("USB mass-storage IN timeout");
+}
+std::vector<u8> UsbMassStorageHost::control_read(u8 bm, u8 request, u16 value, u16 index,
+                                                 u16 length) {
+    u_.setup(bm, request, value, index, length);
+    run(2'000'000);
+    std::vector<u8> data;
+    while (data.size() < length) {
+        const auto part = packet(0);
+        if (part.size() > length - data.size())
+            throw Fault("Oversized USB control reply");
+        data.insert(data.end(), part.begin(), part.end());
+        if (part.size() < packet_bytes)
+            break;
+        run(20'000);
+    }
+    if (data.size() != length)
+        throw Fault("Truncated USB control reply");
+    run(500'000);
+    u_.control_read_status();
+    run(500'000);
+    u_.finish_read_status();
+    return data;
+}
+void UsbMassStorageHost::control_write(u8 request, u16 value) {
+    u_.setup(0, request, value, 0, 0);
+    run(1'000'000);
+    if (request != 5) {
+        u_.control_write_status();
+        run(1'000'000);
+    }
+}
+void UsbMassStorageHost::enumerate() {
+    if (blocks_ || !u_.ready() || u_.byte_controller() || u_.active())
+        throw Fault("USB mass-storage controller not ready for enumeration");
+    u_.reset_bus();
+    run(2'000'000);
+    const auto device = control_read(0x80, 6, 0x100, 0, 18);
+    if (device[0] != 18 || device[1] != 1 || device[7] != packet_bytes || device[8] != 0xcf ||
+        device[9] != 7 || device[17] != 1)
+        throw Fault("Unsupported native USB mass-storage device");
+    control_write(5, 7);
+    const auto header = control_read(0x80, 6, 0x200, 0, 9);
+    const auto length = u16(u16(header[2]) | u16(header[3]) << 8);
+    if (length < 32 || length > 1024)
+        throw Fault("Invalid USB mass-storage configuration length");
+    const auto iface = detail::parse_msc_configuration(control_read(0x80, 6, 0x200, 0, length));
+    control_write(9, iface.configuration);
+    if (u_.state_ != 0x30)
+        throw Fault("USB mass-storage configuration did not complete");
+    bool out = false;
+    for (unsigned i = 1; i < u_.pipes_.size(); ++i) {
+        const auto& pipe = u_.pipes_[i];
+        const auto cfg = pipe.cfg & 0xc01fu;
+        if (pipe.maxp != packet_bytes)
+            continue;
+        if (cfg == (0x4000u | iface.out_endpoint))
+            out = true;
+        if (cfg == (0x4010u | (iface.in_endpoint & 15u))) {
+            if (in_pipe_)
+                throw Fault("Ambiguous mass-storage IN pipe");
+            in_pipe_ = i;
+        }
+    }
+    if (!out || !in_pipe_)
+        throw Fault("Native USB mass-storage pipe mapping missing");
+    out_endpoint_ = iface.out_endpoint;
+    if (control_read(0xa1, 0xfe, 0, iface.interface_number, 1).front() != 0)
+        throw Fault("Multiple mass-storage LUNs are not supported");
+    constexpr std::array<u8, 6> inquiry{0x12, 0, 0, 0, 36, 0};
+    const auto identity = command(inquiry, 36);
+    if ((identity[0] & 31) != 0 || !(identity[1] & 0x80))
+        throw Fault("Expected a removable direct-access SCSI disk");
+    constexpr std::array<u8, 6> ready{};
+    (void)command(ready, 0);
+    constexpr std::array<u8, 6> sense{3, 0, 0, 0, 18, 0};
+    (void)command(sense, 18);
+    constexpr std::array<u8, 10> capacity{0x25};
+    const auto geometry = command(capacity, 8);
+    const auto last = big32(std::span(geometry).first(4));
+    if (big32(std::span(geometry).last(4)) != block_bytes ||
+        last >= m_.profile.flash_bytes / block_bytes)
+        throw Fault("Unsupported USB mass-storage capacity");
+    blocks_ = last + 1;
+}
+void UsbMassStorageHost::send(std::span<const u8> data) {
+    for (unsigned i = 0; i < 5000; ++i) {
+        try {
+            u_.bulk_out(out_endpoint_, data);
+            run(20'000);
+            return;
+        } catch (const UsbNak&) {
+            run(20'000);
+        }
+    }
+    throw Fault("USB mass-storage OUT timeout");
+}
+std::vector<u8> UsbMassStorageHost::command(std::span<const u8> cdb, u32 bytes,
+                                            std::span<const u8> outgoing) {
+    if (!in_pipe_ || !out_endpoint_ || bytes > max_read_blocks * block_bytes ||
+        (!outgoing.empty() && outgoing.size() != bytes))
+        throw Fault("USB mass-storage command outside transport bounds");
+    const auto tag = ++tag_;
+    send(detail::make_msc_cbw(tag, bytes, cdb, !outgoing.empty()));
+    while (!outgoing.empty()) {
+        const auto n = std::min<std::size_t>(packet_bytes, outgoing.size());
+        send(outgoing.first(n));
+        outgoing = outgoing.subspan(n);
+    }
+    std::vector<u8> data;
+    data.reserve(bytes);
+    const bool data_out = cdb[0] == 0x2a;
+    while (!data_out && data.size() < bytes) {
+        const auto part = packet(in_pipe_);
+        if (part.size() > bytes - data.size())
+            throw Fault("Oversized USB mass-storage data packet");
+        data.insert(data.end(), part.begin(), part.end());
+        // A continuous-transfer FIFO can already own several packets.
+        // Only advance the guest on NAK, when it must produce more data.
+        // The final BEMP/CSW transition is handled by the same polling path.
+        if (part.size() < packet_bytes)
+            break;
+    }
+    const auto csw = packet(in_pipe_);
+    detail::validate_msc_csw(csw, tag, bytes, data_out ? bytes : u32(data.size()));
+    run(20'000);
+    return data;
+}
+std::vector<u8> UsbMassStorageHost::read_blocks(u32 lba, unsigned count) {
+    if (!blocks_ || !count || count > max_read_blocks || lba >= blocks_ || count > blocks_ - lba)
+        throw Fault("USB mass-storage read outside logical disk");
+    const std::array<u8, 10> cdb{0x28,    0, u8(lba >> 24),  u8(lba >> 16), u8(lba >> 8),
+                                 u8(lba), 0, u8(count >> 8), u8(count),     0};
+    return command(cdb, count * block_bytes);
+}
+void UsbMassStorageHost::write_block(u32 lba, std::span<const u8> bytes) {
+    if (!blocks_ || lba >= blocks_ || bytes.size() != block_bytes)
+        throw Fault("USB mass-storage write outside logical disk");
+    const std::array<u8, 10> cdb{0x2a, 0, u8(lba >> 24), u8(lba >> 16), u8(lba >> 8), u8(lba), 0, 0,
+                                 1,    0};
+    (void)command(cdb, block_bytes, bytes);
+}
+void UsbMassStorageHost::eject() {
+    if (!blocks_ || !u_.ready())
+        throw Fault("USB mass-storage disk is not mounted");
+    // FD10 1.00 rejects START STOP UNIT. With the volume read back
+    // and the bulk endpoints idle, cable removal triggers its native
+    // Update Main Memory / Complete sequence.
+    const bool fd = m_.board == BoardVariant::fd10_pro;
+    if (!fd) {
+        constexpr std::array<u8, 6> stop{0x1b, 0, 0, 0, 2, 0};
+        const auto tag = ++tag_;
+        send(detail::make_msc_cbw(tag, 0, stop));
+        bool acknowledged = false;
+        for (unsigned i = 0; i < 5000 && u_.ready(); ++i) {
+            try {
+                detail::validate_msc_csw(u_.take_in(in_pipe_), tag, 0, 0);
+                acknowledged = true;
+                break;
+            } catch (const UsbNak&) {
+                run(20'000);
+            }
+        }
+        // A device-initiated disconnect specifically during eject is not treated
+        // as a successful CSW. The enclosing transaction must still read back
+        // the committed files after a cold restart.
+        if (!acknowledged && u_.ready())
+            throw Fault("USB mass-storage eject timeout");
+    }
+    run(100'000'000);
+    m_.usb_connect(false);
+    run(fd ? 120'000'000 : 60'000'000);
+    if (u_.attached() || (m_.nor_status() && m_.nor_status()->busy))
+        throw Fault("USB mass-storage eject did not settle");
+    blocks_ = 0;
+}
+std::vector<u8>
+UsbMassStorageHost::read_volume(const std::function<void(std::size_t, std::size_t)>& progress) {
+    if (!blocks_)
+        throw Fault("Enumerate the mass-storage device first");
+    std::vector<u8> disk;
+    disk.reserve(std::size_t(blocks_) * block_bytes);
+    if (progress)
+        progress(0, blocks_);
+    for (u32 lba = 0; lba < blocks_;) {
+        const auto count = std::min<u32>(max_read_blocks, blocks_ - lba);
+        const auto data = read_blocks(lba, count);
+        disk.insert(disk.end(), data.begin(), data.end());
+        lba += count;
+        if (progress)
+            progress(lba, blocks_);
+    }
+    return disk;
+}
+namespace {
+void check_msc_source(const Machine& original) {
+    if (original.examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
+    if (!original.uses_usb_mass_storage() || !original.usb() || original.usb()->attached() ||
+        original.serial_attached() ||
+        // A completed demand-TLB refill in an Add-in is not an active fault.
+        // Require a privileged idle context and a recoverable last MMU event.
+        // The transport itself permits no new exception.
+        (original.cpu.exceptions &&
+         (!(original.cpu.sr & MD) ||
+          (original.cpu.last_exception != 0x40u && original.cpu.last_exception != 0x60u &&
+           original.cpu.last_exception != 0x80u))) ||
+        original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
+        (original.sd() && original.sd()->busy()) || !original.storage_transfer_idle() ||
+        !original.lcd_display_enabled() || (original.nor_status() && original.nor_status()->busy))
+        throw Fault("USB capture requires a booted, detached, fault-free calculator");
+}
+std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
+    const auto exceptions = guest.cpu.exceptions;
+    auto host = guest.usb_mass_storage_host();
+    const auto previous_frame = guest.visible_lcd();
+    guest.usb_connect(true);
+    // The original OS presents a connection-mode prompt asynchronously.
+    // After an Add-in returns, the prompt can appear substantially later
+    // than the ordinary cold-boot case. Do not send F1 into the main menu.
+    bool prompt = false;
+    for (unsigned i = 0; i < 30 && !guest.usb()->ready(); ++i) {
+        guest.run(10'000'000);
+        if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
+            throw Fault("Guest fault while opening native USB storage");
+        if (guest.cpu.sleeping && guest.visible_lcd() != previous_frame) {
+            prompt = true;
+            break;
+        }
+    }
+    if (!guest.usb()->ready() && prompt)
+        guest.key("F1");
+    for (unsigned i = 0; i < 60 && !guest.usb()->ready() && prompt; ++i)
+        guest.run(5'000'000);
+    if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
+        throw Fault("Guest fault while opening native USB storage");
+    if (!guest.usb()->ready())
+        return std::nullopt;
+    host.enumerate();
+    return host;
+}
+UsbMassStorageHost open_msc(Machine& guest) {
+    auto host = try_open_msc(guest);
+    if (!host)
+        throw Fault("Native USB storage is unavailable; acknowledge calculator prompts and retry");
+    return *host;
+}
+// Compare file identities and bytes, not FAT allocation positions or timestamps.
+// The native @MainMem projection is generated on each USB connection. It is
+// reserved for the guest and never a target of this ordinary storage editor.
+using Files = std::map<std::vector<std::u16string>, std::vector<u8>>;
+void collect_files(Files& files, std::span<const u8> disk,
+                   const std::vector<SdDirectoryEntry>& entries,
+                   const std::vector<std::u16string>& path = {}) {
+    for (const auto& entry : entries) {
+        auto next = path;
+        next.push_back(entry.name);
+        if (entry.directory) {
+            // Distinguish even empty directories using a trailing empty component.
+            auto marker = next;
+            marker.emplace_back();
+            if (!files.emplace(marker, std::vector<u8>{}).second)
+                throw Fault("Duplicate native FAT directory");
+            collect_files(files, disk, entry.children, next);
+        } else if (!files.emplace(next, read_fat_image_file(disk, next)).second)
+            throw Fault("Duplicate native FAT file");
+    }
+}
+Files storage_contents(std::span<const u8> disk) {
+    Files result;
+    collect_files(result, disk, inspect_fat_image(disk).entries);
+    return result;
+}
+std::u16string ascii_lower(std::u16string name) {
+    for (auto& c : name)
+        if (c >= u'A' && c <= u'Z')
+            c = char16_t(c + (u'a' - u'A'));
+    return name;
+}
+bool mainmem_name(const std::u16string& name) {
+    return ascii_lower(name) == u"@mainmem";
+}
+bool host_metadata_name(const std::u16string& name) {
+    const auto lower = ascii_lower(name);
+    return lower == u"system volume information" || lower == u"$recycle.bin";
+}
+// The host may write an MBR disk signature, timestamps and FAT bookkeeping.
+// Do not permit repartitioning or a changed BPB geometry, even if the new
+// disk happens to have readable files and an equal total capacity.
+void check_mount_geometry(std::span<const u8> before, std::span<const u8> after) {
+    if (before.size() < 512 || before.size() != after.size() || before.size() % 512)
+        throw Fault("MSC staging disk geometry changed");
+    const auto le16 = [](std::span<const u8> b, std::size_t pos) {
+        return u32(b[pos]) | u32(b[pos + 1]) << 8;
+    };
+    const auto bpb = [&](std::span<const u8> b) {
+        return (b[0] == 0xeb || b[0] == 0xe9) && le16(b, 11) == 512;
+    };
+    const auto first = before.first(512);
+    std::size_t boot = 0;
+    if (!bpb(first)) {
+        if (!std::ranges::equal(first.subspan(446, 64), after.subspan(446, 64)))
+            throw Fault("MSC staging partition table changed");
+        bool found = false;
+        for (std::size_t pos = 446; pos < 510; pos += 16) {
+            const auto type = first[pos + 4];
+            if (type != 1 && type != 4 && type != 6 && type != 0x0b && type != 0x0c && type != 0x0e)
+                continue;
+            const auto lba = little32(first.subspan(pos + 8, 4));
+            if (!lba || lba >= before.size() / 512)
+                throw Fault("Invalid MSC staging partition");
+            boot = std::size_t(lba) * 512;
+            found = true;
+            break;
+        }
+        if (!found)
+            throw Fault("No FAT partition in MSC staging disk");
+    }
+    const auto a = before.subspan(boot, 512);
+    const auto b = after.subspan(boot, 512);
+    const auto bytes = le16(a, 22) ? 25u : 41u;
+    if (!bpb(a) || !bpb(b) || !std::ranges::equal(a.subspan(11, bytes), b.subspan(11, bytes)))
+        throw Fault("MSC staging FAT geometry changed");
+}
+void verify_guest(const Machine& guest, std::span<const u8> firmware, u64 exception_baseline) {
+    const auto nor = guest.nor_status();
+    if (guest.cpu.exceptions != exception_baseline || guest.cpu.illegal || !nor || nor->busy ||
+        nor->rejected || !std::ranges::equal(guest.flash_image().first(firmware.size()), firmware))
+        throw Fault("native USB transaction changed firmware or encountered a guest fault");
+}
+} // namespace
+std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<const u8> edited,
+                                      const std::function<bool()>& cancelled) {
+    check_mount_geometry(original, edited);
+    // Validate allocation ownership (including file-chain overlaps) before
+    // trusting a host-produced directory catalog.
+    (void)edit_fat_image(edited, {}, cancelled);
+    const auto before = storage_contents(original);
+    auto after = storage_contents(edited);
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("MSC mount cancelled");
+    };
+    // Windows creates these root directories on some attached volumes.
+    // Ignore only newly generated directories, not pre-existing guest data
+    // or an ordinary file bearing the same name.
+    std::vector<std::u16string> ignored;
+    for (const auto& [path, data] : after) {
+        (void)data;
+        if (path.size() == 2 && path.back().empty() && host_metadata_name(path.front()) &&
+            std::ranges::none_of(before, [&](const auto& entry) {
+                return ascii_lower(entry.first.front()) == ascii_lower(path.front());
+            }))
+            ignored.push_back(path.front());
+    }
+    std::erase_if(after, [&](const auto& entry) {
+        return std::ranges::find(ignored, entry.first.front()) != ignored.end();
+    });
+    std::vector<SdEditRequest> requests;
+    const auto add = [&](SdEditRequest request) {
+        check_cancelled();
+        if (requests.size() >= 64)
+            throw Fault("MSC mount exceeds 64 file edits; split the changes");
+        requests.push_back(std::move(request));
+    };
+    // Reverse path order removes children before their directory. A changed
+    // file is replaced only because the user explicitly committed the mount.
+    for (auto it = before.rbegin(); it != before.rend(); ++it) {
+        check_cancelled();
+        const auto& [path, data] = *it;
+        const auto target = after.find(path);
+        if (target != after.end() && target->second == data)
+            continue;
+        if (mainmem_name(path.front()))
+            throw Fault("The native @MainMem projection is read-only");
+        const bool directory = path.back().empty();
+        auto target_path = path;
+        if (directory)
+            target_path.pop_back();
+        add({SdEdit::remove,
+             std::move(target_path),
+             {},
+             {},
+             directory ? std::nullopt : std::optional<u32>(u32(data.size())),
+             directory});
+    }
+    // Parent directory markers sort before their children.
+    for (const auto& [path, data] : after) {
+        check_cancelled();
+        const auto source = before.find(path);
+        if (source != before.end() && source->second == data)
+            continue;
+        if (mainmem_name(path.front()))
+            throw Fault("The native @MainMem projection is read-only");
+        const bool directory = path.back().empty();
+        auto target_path = path;
+        if (directory)
+            target_path.pop_back();
+        add({directory ? SdEdit::create_directory : SdEdit::import_file,
+             std::move(target_path),
+             {},
+             data,
+             {},
+             {}});
+    }
+    if (requests.empty())
+        return {original.begin(), original.end()};
+    auto result = edit_fat_image(original, requests, cancelled);
+    if (storage_contents(result) != after)
+        throw Fault("MSC mount file reconciliation mismatch");
+    return result;
+}
+
+std::vector<u8>
+Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
+    check_msc_source(machine());
+    auto copy = storage_fork();
+    // Native Main Memory export changes remain on the disposable fork.
+    return open_msc(copy.machine()).read_volume(progress);
+}
+StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
+                                              const std::function<bool()>& cancelled) {
+    return transact_giii_usb_storage(requests, {}, cancelled);
+}
+
+StorageCatalog
+Session::edit_giii_usb_volume(const std::function<std::vector<u8>(std::span<const u8>)>& editor,
+                              const std::function<bool()>& cancelled) {
+    if (!editor)
+        throw Fault("MSC mount editor missing");
+    return transact_giii_usb_storage({}, {}, cancelled, {}, editor);
+}
+
+StorageCatalog Session::transact_giii_usb_storage(
+    std::span<const SdEditRequest> requests, std::span<const GiiiCopySource> sources,
+    const std::function<bool()>& cancelled, const std::function<void(StorageEditStage)>& observe,
+    const std::function<std::vector<u8>(std::span<const u8>)>& editor) {
+    if ((requests.empty() && !editor) || requests.size() > 64 || (editor && !requests.empty()) ||
+        (!sources.empty() && sources.size() != requests.size()))
+        throw Fault("Storage transaction requires 1..64 edits");
+    check_msc_source(machine());
+    for (const auto& request : requests)
+        if (request.path.empty() || mainmem_name(request.path.front()) ||
+            (request.path.size() == 1 && mainmem_name(request.new_name)))
+            throw Fault("Main Memory USB projection is reserved for the native OS");
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+    };
+    const auto progress = [&](std::size_t, std::size_t) { check_cancelled(); };
+    check_cancelled();
+    auto copy = storage_fork();
+    auto& guest = copy.machine();
+    const auto firmware = machine().flash_image().first(
+        machine().board == BoardVariant::fd10_pro ? fd10_firmware_bytes : giii_firmware_bytes);
+    auto host = open_msc(guest);
+    const auto before = host.read_volume(progress);
+    if (observe)
+        observe(StorageEditStage::editing);
+    check_cancelled();
+    // All source bytes come from the very volume that will be edited.
+    // Stage every source before changing any allocation or directory entry.
+    std::vector<SdEditRequest> staged;
+    if (!sources.empty()) {
+        staged.assign(requests.begin(), requests.end());
+        std::size_t total = 0;
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            check_cancelled();
+            auto data = read_fat_image_file(before, sources[i].path);
+            if (data.size() != sources[i].size)
+                throw Fault("Storage copy source changed; refresh storage");
+            if (data.size() > export_byte_limit - total)
+                throw Fault("Storage copy exceeds the transaction size limit");
+            total += data.size();
+            staged[i].bytes = std::move(data);
+        }
+        requests = std::span<const SdEditRequest>(staged);
+    }
+    const auto expected = editor ? merge_msc_mount_image(before, editor(before), cancelled)
+                                 : edit_fat_image(before, requests, cancelled);
+    check_cancelled();
+    if (editor && expected == before)
+        return detail::msc_storage_catalog(before);
+    const auto files = storage_contents(expected);
+    for (u32 lba = 0; lba < host.blocks(); ++lba) {
+        check_cancelled();
+        const auto offset = std::size_t(lba) * block_bytes;
+        const auto wanted = std::span(expected).subspan(offset, block_bytes);
+        if (std::ranges::equal(wanted, std::span(before).subspan(offset, block_bytes)))
+            continue;
+        host.write_block(lba, wanted);
+        if (!std::ranges::equal(host.read_blocks(lba, 1), wanted))
+            throw Fault("USB mass-storage sector write readback mismatch");
+    }
+    if (observe)
+        observe(StorageEditStage::verifying);
+    check_cancelled();
+    if (host.read_volume(progress) != expected)
+        throw Fault("USB mass-storage volume write readback mismatch");
+    host.eject();
+    verify_guest(guest, firmware, machine().cpu.exceptions);
+    check_cancelled();
+    // Cold validation is isolated. The live fork retains its original OS
+    // execution context, after the original firmware handled safe removal.
+    auto boot = copy.storage_fork();
+    boot.restart();
+    boot.run(200'000'000);
+    if (guest.board == BoardVariant::fd10_pro) {
+        // A hardware reset starts FD10 at Power Properties. Accept
+        // defaults only on the isolated verification machine.
+        for (const auto* key : {"F6", "F1", "F1", "F6"}) {
+            boot.machine().key(key);
+            boot.run(65'000'000);
+            check_cancelled();
+        }
+    }
+    // The native factory menu can be preceded and followed by Add-in
+    // registration notices. Retry only when the device never becomes ready,
+    // always from the same clean cold boot; no guest PC or OS-version tests.
+    // Never retry past an invalid descriptor, transport failure, or mismatch.
+    // The original live eject/registration notice is left for the user.
+    constexpr std::array<std::string_view, 3> addin_ack{"EXE", "EXIT", "EXE"};
+    const std::array attempts{std::span(addin_ack).subspan(1, 1), std::span(addin_ack).first(2),
+                              std::span<const std::string_view>(addin_ack)};
+    for (const auto keys :
+         std::span(attempts).first(guest.board == BoardVariant::fd10_pro ? 1 : attempts.size())) {
+        check_cancelled();
+        auto verification = boot.storage_fork();
+        for (const auto key : keys) {
+            verification.machine().key(key);
+            verification.run(120'000'000);
+            check_cancelled();
+        }
+        auto verifier = try_open_msc(verification.machine());
+        if (!verifier)
+            continue;
+        const auto persisted = verifier->read_volume(progress);
+        if (storage_contents(persisted) != files)
+            throw Fault("USB files failed independent cold readback");
+        verify_guest(verification.machine(), firmware, 0);
+        auto catalog = detail::msc_storage_catalog(persisted);
+        check_cancelled();
+        if (guest.sd_ && guest.sd_->present()) {
+            if (guest.sd_->busy() || !machine().sd() ||
+                guest.sd_->media_digest() != machine().sd()->media_digest())
+                throw Fault("SD card changed during USB storage transaction");
+            guest.sd_->file_write_blocked_ = false;
+        }
+        adopt_machine(std::move(copy.machine_));
+        return catalog;
+    }
+    throw Fault("Cold verification could not enter native USB storage");
+}
+StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
+    const auto volume = inspect_fat_image(disk);
+    StorageCatalog catalog;
+    catalog.capacity_bytes = u32(volume.usage.capacity_bytes);
+    catalog.free_bytes = u32(volume.usage.free_bytes);
+    catalog.obsolete_bytes = 0;
+    const auto flatten = [&](auto&& self, const std::vector<SdDirectoryEntry>& entries,
+                             const std::string& directory) -> void {
+        for (const auto& entry : entries) {
+            const auto name = fat_storage_name(entry.name);
+            auto path = directory;
+            if (!path.empty())
+                path += '/';
+            path += name;
+            if (!fat_storage_path(path))
+                throw Fault("Invalid FAT catalog path");
+            if (entry.directory) {
+                catalog.entries.push_back({path, {}, 0});
+                self(self, entry.children, path);
+            } else
+                catalog.entries.push_back({directory, name, entry.size});
+        }
+    };
+    flatten(flatten, volume.entries, {});
+    return catalog;
+}
+} // namespace emu98

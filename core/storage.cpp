@@ -61,8 +61,10 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
     return {std::move(copy), std::move(post_boot), false, {}, false, false, 0};
 }
 NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
-                                           const std::function<bool()>& cancelled) {
-    if (!matches_profile(copy->flash_image(), gii_sh4a) || copy->nor_status() ||
+                                           const std::function<bool()>& cancelled, bool main_only) {
+    const auto nor = copy->nor_status();
+    if (!matches_profile(copy->flash_image(), gii_sh4a) ||
+        (nor && (!main_only || nor->busy || nor->rejected || nor->mode != "array")) ||
         (copy->sd() && copy->sd()->busy()) || copy->serial_attached() ||
         !copy->storage_transfer_idle())
         throw Fault("Native file transfer requires an idle calculator, idle SD, and no "

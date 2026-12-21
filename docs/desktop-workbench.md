@@ -46,21 +46,15 @@ Headless replay supports `watch-add HEX_ADDRESS LENGTH read|write|access`,
 `watch-list`, `watch-remove INDEX`, `watch-clear` and `watch-resume`; `status`
 reports the most recent hit (or null).
 
-Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
-each, on recognized 2.02 and 2.05 firmware. Both use virtual USB Protocol 7,
-not internal Bfile addresses. The original guest initializes its disconnected
-USB controller on boot. Writes fork the complete current machine state and
-run the original LINK application's native file operations. The verified fork
-is adopted without a guest reset; failed transfers leave the original session
-unchanged. LINK can take over the screen, as on a physical cable. Save unfinished
-editor work first; return to the desired application with MENU after transfer.
-Readback and catalog persistence are checked on a separate cold-boot verifier,
-not by restarting the live session. Writes require an idle guest, compatibility
-NOR, no breakpoints or attached devices, and recognized firmware. Old snapshots
-without an initialized USB controller remain readable, but cannot be used for
-writes until the ROM is reopened (export/save important data first). The owner
-thread performs the transfer while ordinary execution is paused. No G1M support
-is claimed.
+**Storage and connectivity → Import files** opens a preview for up to 16
+files. On GII SH4A, selecting storage memory transfers files over the
+guest's USB Protocol 7 connection. The guest must be idle, with no active
+debugger stops or attached cable. Save unfinished editor work before
+importing. LINK can take over the screen. Press MENU to return.
+Storage memory writes use compatibility NOR and are verified on a
+separate cold-boot copy. A failed transfer leaves the session unchanged.
+For G1M programs see [GII main memory](#gii-main-memory).
+
 Export virtual flash writes a new file only, never overwrites. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
 screenshots and clipboard copies are the actual 128×64 pixel image.
@@ -72,12 +66,97 @@ watchpoints and complete ISA disassembly remain outstanding. The legacy replay
 protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
 remains local.
 
+## Tools and keyboard macros
+
+**Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
+The macro submenu lists the last five macros played. Open **Manage keyboard macros**
+to browse the built-in and user libraries on the left. Select an entry to see
+its key presses, waits and releases for the current calculator on the right.
+Built-in entries are read-only. Play is disabled when the calculator lacks a
+required key.
+
+The five supplied macros send physical events. Start from the main menu or
+standby. Examination mode and RESET ALL stop at the guest prompt. OS ERROR
+cold-restarts the guest and uses the boot GPIO scanner. Diagnostic mode stops
+at the native confirmation. GIII self-test requires the destructive factory
+sequence and asks for confirmation first.
+
+Choose **Record keyboard macro**, use the calculator, then **Stop and save macro**.
+**Play keyboard macro** opens a picker. Stop playback or pause the guest to
+release held keys. Import, rename and delete user macros in the manager. The
+built-in and personal libraries each have a `macro` directory. An `.e98macro`
+is JSON with format `e98macro`, a version and an ordered `events` array.
+Version 1 recordings store `key`, `down` and relative `delay_ms` in guest
+milliseconds. Version 2 can use `tap: true` instead of a down/up pair, omit
+wake-dependent taps in standby with `if_awake`, and set `awake_delay_ms` for
+the first press after power-off. Optional `sh3` and `giii` arrays replace
+the default events on those machines. The `restart` and `factory_giii`
+flags request confirmation before a cold restart or GIII factory test.
+Only play macros you trust.
+
+## Leaving examination mode
+
+On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
+examination mode**. The calculator restores pre-exam memory and discards
+changes made during the exam. Disconnect any active serial session first.
+The storage manager suspends catalog reads while the exam is active. The
+CLI replay command is `exit-exam`. The `status` field `examination_mode`
+is independent of the French exam LED.
+
+## GII main memory
+
+Refresh storage management to read the current RAM directory. Select a single
+file in **Main memory** to export it. Validated normal BASIC programs and
+ALPHAMEM are exported as G1M files. Other named objects are raw .bin records.
+
+On GII SH4A, drag a G1M onto **Main memory** or select it and click
+**Import**. Dropping a G1M onto the main window offers a choice of
+storage memory (default) or main memory. Select main memory to make
+the programs available in PRGM immediately. Save a snapshot to keep
+these RAM changes. Exporting flash alone does not capture them.
+
+The equivalent CLI replay command is `main-import "A.g1m" "B.g1m"`.
+A batch can contain up to 16 archives, 128 KiB total. Only unprotected
+normal BASIC programs in the system folder are accepted. Mixed object
+types and duplicate names cancel the entire batch. Imports use Protocol
+7 commands 25 and 24 on a running-state copy, check every returned payload,
+disconnect LINK, and verify both the old and new programs in RAM.
+Both compatibility NOR and idle timed NOR are supported. Flash and
+attached SD contents must remain unchanged.
+
+## FD10 Pro controls
+
+Open a full 4 MiB dump or the 1.00 boot and OS archive (2,490,368 bytes).
+A fresh archive opens at Power Properties. Press **F6**, choose the battery
+type (**F1** for alkaline), confirm with **F1**, then press **F6**.
+The archive omits personal storage. To restore the surveying programs:
+
+1. Extract `PREINST.g1m` from [CASIO's basic programs](https://support.casio.jp/download.php?cid=004&model=fx-FD10+Pro&pid=1067).
+2. Drop the file on the calculator and import it to the storage root. Wait
+   for **Complete!** and press **EXIT**. Leave USB Flash mode before copying.
+3. From the main menu choose **5** (MEMORY), **F2** (storage), highlight
+   `PREINST.g1m`, then **F1** (select), **F2** (copy), **1** (main memory).
+4. Press **EXIT**, **MENU**, **2** and run **ANGLE**. Enter 0, 0, 0, 1,
+   pressing **EXE** after each number. The distance is 1. Press **EXE**
+   again to see the bearing of 90 degrees.
+
+Save a state or save the full flash to keep the installed programs.
+
+The [CASIO user guide](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-ja/f/fx-FD10_Pro_JA.pdf)
+shows the front and side layouts on pages 2-1 and 2-2 and the Getkey
+chart on page 6-19. The right-side up, down and execute keys have their
+own contacts. The CLI names are `SIDE_UP`, `SIDE_DOWN` and `SIDE_EXE`.
+Their default host keys are Page Up, Page Down and Insert. The P, D,
+A and S keys send PROG, DMS, Ans and square. SHIFT then ALPHA controls
+the backlight. Use the calculator's ALPHA menu to select letters.
+Key preferences for this board are stored separately.
+
 ## Save states and drag-and-drop
 
 See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
 keyboard release, and desktop/CLI workflow. Drop a local ROM backup (`.bin`, `.rom`, `.raw`,
 `.flash`, `.dump`, `.img`, `.e98rom`; raw or checksummed capture content must pass the normal
-ROM loader) or an `.e98state` onto the main window. Native `.g1a`, `.g1l`, `.g1n` batches import
+ROM loader) or an `.e98state` onto the main window. Native files including `.g1a`, `.g1l`, `.g1n`, `.g1m`, `.g1r` and `.g2m` import
 into internal storage. `.e98skin`, `.e98layout`, and `.e98lcd` files import into the user resource
 library and offer immediate application. Extensions are case-insensitive. Mixed personalization
 files can be imported together; ROM and state drops must be single files. In the storage tree,
@@ -99,7 +178,7 @@ slices, so late host timer wakeups do not silently slow the guest. Physical seri
 pacing is unchanged; excessive catch-up debt is dropped. Ordinary CLI replay runs deterministically without this runtime;
 serial-pair replay uses the shared linked runtime with manual cycle advances.
 
-Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
+The Storage panel lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
 original ROM nor the current session's CPU, RAM or Flash is modified. The known
 02.02.0201 and 02.05.0201 firmware regions and the bounded uppercase 8.3 path
@@ -116,6 +195,13 @@ may still wait for the current execution slice. Large snapshot serialization,
 ROM opening and host file I/O are not yet fully asynchronous.
 
 ## Skins
+
+The desktop starts with the developer workbench until you save a different
+layout. Skin previews use the same glass margins and active LCD area as the
+live faceplate. ROM information reports the SD slot capability from the OS
+descriptor, falling back to the boot descriptor when necessary. A missing
+descriptor is shown as unknown. The filename can then suggest an SD skin
+for firmware shared by two models. A card need not be inserted.
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
 or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skins/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
@@ -310,7 +396,7 @@ Settings > Status bar selects processor, profile, ROM filename, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-Tools > Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
+Tools → Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
 using the currently selected foreground and background colors per frame. Stop
 recording from the same action; recordings automatically stop at five minutes
 or on closing/changing the ROM. Existing files are never overwritten. Repeated
@@ -318,14 +404,9 @@ frames are merged. GIF output is intentionally a clean LCD capture, not a video
 of the calculator housing or simulated optical illumination. The native PNG
 screenshot and clipboard remain available in Tools.
 
-Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](skins.md).
-Direct host FAT mounting is out of scope: internal storage remains accessed through
-native Protocol 7, and the SD controller retains its existing read-only image
-support. [Experimental SCIF serial transport](serial.md) is available in CLI
-replay and via Tools > 3Pin serial link in the desktop. Two ordinary loaded
-windows in the same process can share a virtual cable without rebooting. Both
-are paused at the connection boundary, then resume together if both were running.
-Disconnect restores independent Run/Pause control and snapshot access; closing a peer pauses the survivor.
-An experimental physical SB-62 host port is available via the CLI; desktop port
-selection and physical serial validation are not implemented. Physical USB ROM
-acquisition uses the separate experimental companion.
+Bundled skins use [skin packages](skins.md). The GIII
+[system mount](giii-development.md) uses a temporary fixed VHD.
+**Storage and connectivity → 3Pin serial link** can connect two
+loaded windows without rebooting or use a physical serial port.
+See [serial transport](serial.md) for supported configurations.
+Physical USB ROM acquisition uses the separate companion.
