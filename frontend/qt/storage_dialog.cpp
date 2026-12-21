@@ -864,7 +864,7 @@ std::optional<std::string> StoragePanel::import_directory() const {
     if (!catalog_valid_)
         return std::string{};
     auto folder = storage_import_directory(*tree_, entries_);
-    if (folder && runtime_.observation().profile.id == cg100.id && fat_mainmem_path(*folder))
+    if (folder && is_cg100_family(runtime_.observation().profile.id) && fat_mainmem_path(*folder))
         return std::nullopt;
     return folder;
 }
@@ -896,7 +896,8 @@ void StoragePanel::update_controls() {
     paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
     manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
     const auto profile = runtime_.observation().profile;
-    mkdir_->setEnabled((editable && (!profile.color_lcd || profile.id == cg100.id)) || edit_sd);
+    mkdir_->setEnabled((editable && (!profile.color_lcd || is_cg100_family(profile.id))) ||
+                       edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(sd_entry ||

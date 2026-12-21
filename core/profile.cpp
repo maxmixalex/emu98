@@ -7,7 +7,8 @@
 namespace emu98 {
 namespace {
 constexpr std::array profiles{gii_sh4a, fx_sh3_boot, fx_sh3_gii_boot, fx_sh3_slim_boot};
-constexpr std::array cg_profiles{cg10, cg20, cg50, cg100};
+constexpr std::array cg_profiles{cg10,   cg20,     cg20au, cg20cn,        cg50,
+                                 cg50au, graph90e, cg100,  graphmathplus, fx1au};
 constexpr std::string_view reference_digest =
     "d1b3380c6b6df5952646df3e96861dd76f361e8eea36a16d5c2a0c5465cdd9ac";
 constexpr std::string_view boot_digest =
@@ -130,6 +131,37 @@ const MachineProfile& find_profile(std::string_view id) {
     if (cg != cg_profiles.end())
         return *cg;
     throw Fault("Unsupported machine profile: " + std::string(id));
+}
+namespace {
+constexpr std::array<std::size_t, 2> product_offsets{0x300, 0xb5fe80};
+constexpr std::array cg_products{std::pair{"875", graphmathplus.id}, std::pair{"876", cg100.id},
+                                 std::pair{"877", fx1au.id}};
+} // namespace
+std::string_view cg_product_hint(std::span<const u8> image) noexcept {
+    if (image.size() != cg100.flash_bytes)
+        return {};
+    for (const auto& [code, model] : cg_products) {
+        if (std::ranges::all_of(product_offsets, [&](std::size_t offset) {
+                return image[offset + 3] == 0 && std::equal(code, code + 3, image.begin() + offset);
+            }))
+            return model;
+    }
+    return {};
+}
+void initialize_cg_fixture(std::span<u8> image, std::string_view model) {
+    // Only the intact, shared 02.20 resource with an erased storage area.
+    // Machine::open_image never invokes this opt-in fixture builder.
+    if (image.size() != cg100.flash_bytes ||
+        sha256(image) != "2032107b759025abe7b0117b0e9a38ef422cf470565543d980b93bc3bda44a59")
+        throw Fault("Expected the unmodified shared CG 02.20 updater with erased storage");
+    for (const auto& [code, id] : cg_products) {
+        if (id != model)
+            continue;
+        for (const auto offset : product_offsets)
+            std::copy_n(code, 3, image.begin() + offset);
+        return;
+    }
+    throw Fault("Expected cg100, graphmathplus or fx1au");
 }
 bool has_sh3_boot_layout(std::span<const u8> image) noexcept {
     // Reset code in both known SH3 generations contains the SH3 standby,

@@ -109,19 +109,22 @@ def test(executable: str, builtin: Path) -> None:
 
 def test_vector(executable: str, folder: Path) -> None:
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 46
+    assert len(packages) == 48
     cg_variants = {
         "fxcg10": "cg10",
         "fxcg10-school": "cg10",
         "fxcg20": "cg20",
-        "fxcg20-au": "cg20",
-        "fxcg20-cn": "cg20",
+        "fxcg20-au": "cg20au",
+        "fxcg20-cn": "cg20cn",
         "fxcg50": "cg50",
         "fxcg100": "cg100",
+        "fx1augraph": "fx1au",
+        "graphmathplus": "graphmathplus",
         "fxcg50-school": "cg50",
-        "fxcg50-au": "cg50",
-        "graph90e": "cg50",
+        "fxcg50-au": "cg50au",
+        "graph90e": "graph90e",
     }
+    color_profiles = set(cg_variants.values())
     assert cg_variants.keys() <= {package.stem for package in packages}
     for package in packages:
         with zipfile.ZipFile(package) as archive:
@@ -136,7 +139,7 @@ def test_vector(executable: str, folder: Path) -> None:
             ax, ay, aw, ah = (
                 int(lcd.attrib[k]) for k in ("active-x", "active-y", "active-w", "active-h")
             )
-            if xml.attrib["profile"] in {"cg10", "cg20", "cg50", "cg100"}:
+            if xml.attrib["profile"] in color_profiles:
                 assert cg_variants.pop(package.stem) == xml.attrib["profile"]
                 assert abs(aw * 224 - ah * 396) <= 396
                 keys = list(xml.iter("key"))
@@ -163,11 +166,11 @@ def test_vector(executable: str, folder: Path) -> None:
             svg = ET.fromstring(archive.read("faceplate.svg"))
             assert svg.tag == "{http://www.w3.org/2000/svg}svg"
             assert svg.attrib["viewBox"] == f"0 0 {xml.attrib['width']} {xml.attrib['height']}"
-            if xml.attrib["profile"] in {"cg10", "cg20", "cg50", "cg100"}:
+            if xml.attrib["profile"] in color_profiles:
                 ids = {node.attrib["id"]: node for node in svg.iter() if node.get("id")}
                 assert not svg.findall(".//{*}text")
                 assert not svg.findall(".//{*}image")
-                if xml.attrib["profile"] == "cg100":
+                if xml.attrib["profile"] in {"cg100", "fx1au", "graphmathplus"}:
                     names = {key.attrib["id"] for key in xml.iter("key")}
                     assert {
                         "HOME",
@@ -194,7 +197,7 @@ def test_vector(executable: str, folder: Path) -> None:
                 assert len(fitted_legends) >= 100
                 assert any("scale(0.83)" in transform for transform in fitted_legends)
                 assert any("scale(0.88)" in transform for transform in fitted_legends)
-                if xml.attrib["profile"] in {"cg10", "cg20"}:
+                if xml.attrib["profile"] in {"cg10", "cg20", "cg20au", "cg20cn"}:
                     assert any("rotate(6)" in transform for transform in fitted_legends)
                     assert any("rotate(-6)" in transform for transform in fitted_legends)
                     # The seam may curve independently, but both surfaces must

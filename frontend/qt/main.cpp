@@ -153,8 +153,8 @@ void skin_test(CalculatorWindow& window) {
     require(window.test_machine([](Machine& m) { return m.status_json(); }) == before &&
                 window.observation().lcd == before_lcd,
             "SD faceplate selection preserves guest state");
-    require(builtin_skins().size() == 46 &&
-                resource_files(QStringLiteral("skins"), true).size() == 46,
+    require(builtin_skins().size() == 48 &&
+                resource_files(QStringLiteral("skins"), true).size() == 48,
             "Complete external built-in appearance catalog");
     require(load_skin(QStringLiteral("builtin:variant/giis-sh4")).name ==
                 QStringLiteral("fx-9860GIIs"),
@@ -3621,7 +3621,7 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
         window.show();
         app.processEvents();
         require(window.current_skin_path() == cg_skin_path(profile.id), "CG automatic skin");
-        if (profile.id == cg100.id) {
+        if (is_cg100_family(profile.id)) {
             const auto modern = default_host_bindings(true);
             require(valid_host_bindings(modern) && modern.contains("HOME") &&
                         !modern.contains("MENU"),
@@ -3634,7 +3634,7 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
         auto* basic = window.findChild<QDockWidget*>(QStringLiteral("debug-basic-dock"));
         auto* variables = window.findChild<QDockWidget*>(QStringLiteral("debug-variables-dock"));
         require(usb_export && usb_export->isVisible() && usb_export->isEnabled() && basic &&
-                    (basic->widget()->isEnabled() == (profile.id != cg100.id)) && variables &&
+                    (basic->widget()->isEnabled() == (!is_cg100_family(profile.id))) && variables &&
                     variables->widget()->isEnabled(),
                 "CG USB export, BASIC source and variables");
         auto* tabs = variables->findChild<QTabWidget*>(QStringLiteral("debug-variable-tabs"));
@@ -3663,7 +3663,7 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
                     "CG stock scalar table");
             variables->hide();
             window.test_machine([](Machine& m) {
-                m.key(m.profile.id == cg100.id ? "HOME" : "MENU");
+                m.key(is_cg100_family(m.profile.id) ? "HOME" : "MENU");
                 m.run(20'000'000);
             });
         } else {
@@ -3727,7 +3727,16 @@ int cg_frontend_test(QApplication& app, const QStringList& args) {
                 const auto variant = QStringLiteral("builtin:variant/") + QString::fromLatin1(id);
                 const auto match = match_rom_skin(identity, QString::fromLatin1(filename));
                 const auto appearance = load_skin(variant);
-                if (appearance.profile.toStdString() != profile.id) {
+                if (variant == cg_skin_path(profile.id)) {
+                    require(match.path == variant && appearance.profile.toStdString() == profile.id,
+                            "CG regional profile keeps its skin");
+                    continue;
+                }
+                if (appearance.profile.toStdString() != profile.id &&
+                    !(profile.id == cg20.id &&
+                      (variant == cg_skin_path(cg20au.id) || variant == cg_skin_path(cg20cn.id))) &&
+                    !(profile.id == cg50.id && (variant == cg_skin_path(cg50au.id) ||
+                                                variant == cg_skin_path(graph90e.id)))) {
                     require(match.path == cg_skin_path(profile.id),
                             "CG variant cannot infer hardware");
                     continue;
@@ -3934,7 +3943,9 @@ int main(int argc, char** argv) {
             return basic_ui_test(app, args[2]);
         const bool explicit_model = args.size() == 4 && args[1] == QStringLiteral("--model");
         if (args.size() > 2 && !explicit_model)
-            throw Fault("Usage: emu98-qt [--model cg10|cg20|cg50|cg100] [owned-flash.bin]");
+            throw Fault("Usage: emu98-qt [--model "
+                        "cg10|cg20|cg20au|cg20cn|cg50|cg50au|graph90e|cg100|graphmathplus|fx1au] "
+                        "[owned-flash.bin]");
         initialize_desktop_shell();
         QString source = explicit_model ? args[3] : args.size() == 2 ? args[1] : QString{};
         std::unique_ptr<Machine> machine;

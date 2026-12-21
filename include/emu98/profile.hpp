@@ -21,6 +21,7 @@ struct MachineProfile {
     bool color_lcd = false;
     // Zero means only the populated physical array is decoded.
     std::uint32_t ram_decode_bytes = 0, flash_decode_bytes = 0;
+    std::string_view product_name{};
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -72,6 +73,7 @@ inline constexpr MachineProfile fx_sh3_slim_boot = [] {
 inline constexpr MachineProfile cg10 = [] {
     auto p = gii_sh4a;
     p.id = "cg10";
+    p.product_name = "fx-CG10";
     p.flash_bytes = 0x2000000;
     p.ram_bytes = 0x200000;
     p.sector_bytes = 0x20000;
@@ -83,11 +85,13 @@ inline constexpr MachineProfile cg10 = [] {
 inline constexpr MachineProfile cg20 = [] {
     auto p = cg10;
     p.id = "cg20";
+    p.product_name = "fx-CG20";
     return p;
 }();
 inline constexpr MachineProfile cg50 = [] {
     auto p = cg10;
     p.id = "cg50";
+    p.product_name = "fx-CG50";
     p.ram_base = 0x0c000000;
     p.ram_bytes = 0x800000;
     p.ram_decode_bytes = p.flash_decode_bytes = 0;
@@ -99,9 +103,31 @@ inline constexpr MachineProfile cg50 = [] {
 inline constexpr MachineProfile cg100 = [] {
     auto p = cg50;
     p.id = "cg100";
+    p.product_name = "fx-CG100";
     return p;
 }();
+// Regional products share the board and keyboard but have independent
+// snapshot identities. Selecting a product never rewrites a supplied flash.
+constexpr MachineProfile cg_variant(MachineProfile board, std::string_view id,
+                                    std::string_view name) {
+    board.id = id;
+    board.product_name = name;
+    return board;
+}
+inline constexpr auto cg20au = cg_variant(cg20, "cg20au", "fx-CG20AU");
+inline constexpr auto cg20cn = cg_variant(cg20, "cg20cn", "fx-CG20CN");
+inline constexpr auto cg50au = cg_variant(cg50, "cg50au", "fx-CG50AU");
+inline constexpr auto graph90e = cg_variant(cg50, "graph90e", "Graph 90+E");
+inline constexpr auto graphmathplus = cg_variant(cg100, "graphmathplus", "GRAPH MATH+");
+inline constexpr auto fx1au = cg_variant(cg100, "fx1au", "fx-1AU GRAPH");
+constexpr bool is_cg100_family(std::string_view id) noexcept {
+    return id == cg100.id || id == graphmathplus.id || id == fx1au.id;
+}
 std::span<const MachineProfile> cg_research_profiles() noexcept;
+// Hints require matching boot and OS product descriptors. They never select
+// hardware without confirmation or make a ROM eligible for admission.
+std::string_view cg_product_hint(std::span<const std::uint8_t> image) noexcept;
+void initialize_cg_fixture(std::span<std::uint8_t> image, std::string_view model);
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);

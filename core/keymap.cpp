@@ -66,10 +66,10 @@ u8 physical_key_code(std::string_view profile_id, u8 code) {
 std::span<const KeyBinding> key_bindings(std::string_view profile_id) {
     if (profile_id == fx_sh3_slim_boot.id)
         return slim_bindings;
-    if (profile_id == cg100.id)
+    if (is_cg100_family(profile_id))
         return cg100_bindings;
     // Earlier CG portrait boards use the same physical KEYSC matrix.
-    if (profile_id == cg10.id || profile_id == cg20.id || profile_id == cg50.id)
+    if (find_profile(profile_id).color_lcd)
         return bindings;
     if (profile_id != gii_sh4a.id && profile_id != fx_sh3_boot.id &&
         profile_id != fx_sh3_gii_boot.id)

@@ -196,6 +196,7 @@ void print_profiles(std::ostream& out) {
             out << ',';
         first = false;
         out << "{\"id\":" << json_string(profile.id) << ",\"soc\":" << json_string(profile.soc)
+            << ",\"product_name\":" << json_string(profile.product_name)
             << ",\"architecture\":\"SH4A\",\"flash_bytes\":" << profile.flash_bytes
             << ",\"ram_bytes\":" << profile.ram_bytes << ",\"model_ips\":" << profile.model_ips
             << ",\"lcd_width\":" << R61524::width << ",\"lcd_height\":" << R61524::height << '}';
@@ -1216,7 +1217,9 @@ int main(int argc, char** argv) {
         if (argc >= 2 && std::string_view(argv[1]) == "--cg-probe") {
             if (argc < 5 || std::string_view(argv[3]) != "--model")
                 throw Fault(
-                    "Usage: --cg-probe ROM --model cg10|cg20|cg50|cg100 [--cycles N] "
+                    "Usage: --cg-probe ROM --model "
+                    "cg10|cg20|cg20au|cg20cn|cg50|cg50au|graph90e|cg100|graphmathplus|fx1au "
+                    "[--cycles N] "
                     "[--strict-mmio] [--break ADDRESS] [--reset-event CODE] [--frame FILE.ppm] "
                     "[--replay FILE|-]");
             const auto& profile = find_profile(argv[4]);
@@ -1342,6 +1345,18 @@ int main(int argc, char** argv) {
             offline_sd_edit(argc, argv);
             return 0;
         }
+        if (argc >= 2 && std::string_view(argv[1]) == "--cg-init") {
+            if (argc != 5)
+                throw Fault("Usage: --cg-init cg100|graphmathplus|fx1au UPDATER NEW_FLASH");
+            const auto size = std::filesystem::file_size(argv[3]);
+            if (size != 0xb60000 && size != cg100.flash_bytes)
+                throw Fault("Expected a decoded CG updater or its erased-tail image");
+            auto image = load(argv[3], std::size_t(size));
+            image.resize(cg100.flash_bytes, 0xff);
+            initialize_cg_fixture(image, argv[2]);
+            output(argv[4], image);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--profiles") {
             print_profiles(std::cout);
             return 0;
@@ -1373,8 +1388,11 @@ int main(int argc, char** argv) {
                    "IMAGE|--sd-new|--sd-create-mib N|--sd-empty] "
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
+                   "CG 02.20 fixture: --cg-init cg100|graphmathplus|fx1au UPDATER NEW_FLASH\n"
                    "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
-                   "CG hardware research: --cg-probe ROM --model cg10|cg20|cg50|cg100 [--cycles N] "
+                   "CG hardware research: --cg-probe ROM --model "
+                   "cg10|cg20|cg20au|cg20cn|cg50|cg50au|graph90e|cg100|graphmathplus|fx1au "
+                   "[--cycles N] "
                    "[--frame FILE.ppm] [--replay FILE|-]\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"

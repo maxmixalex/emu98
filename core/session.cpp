@@ -356,7 +356,7 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
-    if (machine().profile.id == cg100.id) {
+    if (is_cg100_family(machine().profile.id)) {
         if (files.empty() || files.size() > 16)
             throw Fault("CG import requires 1..16 files");
         std::vector<SdEditRequest> requests;
@@ -634,7 +634,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     const std::set<std::string_view> unique(paths.begin(), paths.end());
     if (unique.size() != paths.size())
         throw Fault("Duplicate storage edit path");
-    if (machine().profile.id == cg100.id) {
+    if (is_cg100_family(machine().profile.id)) {
         if (edit == StorageEdit::optimize)
             throw Fault("FAT storage does not require native compaction");
         std::vector<SdEditRequest> requests;
@@ -798,7 +798,7 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
 }
 
 StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
-    if (machine().profile.id == cg100.id)
+    if (is_cg100_family(machine().profile.id))
         return detail::msc_storage_catalog(read_cg_filesystem());
     if (machine().profile.color_lcd) {
         if (machine().has_debug_stops() || machine().serial_attached())
@@ -896,7 +896,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
-    if (machine().profile.id == cg100.id) {
+    if (is_cg100_family(machine().profile.id)) {
         const auto disk = read_cg_filesystem(cancelled);
         std::vector<StorageFile> files;
         std::size_t total = 0;

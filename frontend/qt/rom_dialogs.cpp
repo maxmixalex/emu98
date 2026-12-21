@@ -334,12 +334,19 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
         if (bytes.size() == cg50.flash_bytes) {
             if (!matches_profile(bytes, cg50))
                 throw Fault("Invalid CG full flash image");
-            const QStringList labels{QStringLiteral("fx-CG10"), QStringLiteral("fx-CG20"),
-                                     QStringLiteral("fx-CG50"),
-                                     QStringLiteral("fx-CG100 / GRAPH MATH+")};
+            QStringList labels;
+            const auto hint = cg_product_hint(bytes);
+            int initial = 0;
+            for (const auto& profile : cg_research_profiles()) {
+                if (profile.id == (hint.empty() ? cg50.id : hint))
+                    initial = int(labels.size());
+                labels.append(QString::fromLatin1(profile.product_name.data(),
+                                                  int(profile.product_name.size())));
+            }
             bool accepted = false;
-            const auto model = QInputDialog::getItem(
-                parent, ui("Open ROM"), ui("Select calculator model"), labels, 2, false, &accepted);
+            const auto model =
+                QInputDialog::getItem(parent, ui("Open ROM"), ui("Select calculator model"), labels,
+                                      initial, false, &accepted);
             if (!accepted)
                 return std::nullopt;
             const auto index = labels.indexOf(model);

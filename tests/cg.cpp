@@ -147,10 +147,15 @@ int main() {
         flash[1] = 0xfe;
         flash[2] = 0x00;
         flash[3] = 0x09;
+        std::set<std::string_view> names, ids;
+        require(cg_research_profiles().size() == 10, "CG model inventory");
         for (const auto& p : cg_research_profiles()) {
+            require(ids.insert(p.id).second && !p.product_name.empty() &&
+                        names.insert(p.product_name).second,
+                    "Unique CG product identities");
             auto m = Machine::open_image(flash, true, std::nullopt, p.id);
             require(m->profile.id == p.id && m->color_display(), "Explicit CG board");
-            if (p.id == cg100.id) {
+            if (is_cg100_family(p.id)) {
                 std::set<u8> codes;
                 const auto bindings = key_bindings(p.id);
                 for (auto binding : bindings)
@@ -209,7 +214,7 @@ int main() {
             m->write(UsbController::base, 2, 0);
             require(m->read(UsbController::base, 2) == 0, "Disconnected USB SYSCFG reset");
             m->key("RIGHT", "down");
-            const bool modern = p.id == cg100.id;
+            const bool modern = is_cg100_family(p.id);
             if (modern) {
                 require(m->read(0xa44b0008, 2) == 0x0004, "CG100 RIGHT matrix coordinate");
                 m->key("", "release-all");
@@ -259,6 +264,27 @@ int main() {
                     "Absolute vertical-first addressing and aliases");
             if (p.ram_base == cg50.ram_base)
                 test_dma(*m);
+        }
+        require(cg_product_hint({}).empty() && cg_product_hint(flash).empty(), "No product hint");
+        for (const auto& [code, id] : {std::pair{"875", graphmathplus.id},
+                                       std::pair{"876", cg100.id}, std::pair{"877", fx1au.id}}) {
+            std::copy_n(code, 4, flash.begin() + 0x300);
+            require(cg_product_hint(flash).empty(), "Conflicting product descriptors");
+            std::copy_n(code, 4, flash.begin() + 0xb5fe80);
+            require(cg_product_hint(flash) == id, "Paired product hint");
+        }
+        {
+            Session au(Machine::open_image(flash, true, std::nullopt, fx1au.id));
+            Session fr(Machine::open_image(flash, true, std::nullopt, graphmathplus.id));
+            const auto saved = au.save_snapshot();
+            bool refused = false;
+            try {
+                fr.load_snapshot(saved);
+            } catch (const Fault&) {
+                refused = true;
+            }
+            require(refused && fr.machine().profile.id == graphmathplus.id,
+                    "Do not mix regional states even on identical ROMs");
         }
         test_cpu_lcd(flash);
         test_snapshot(flash);

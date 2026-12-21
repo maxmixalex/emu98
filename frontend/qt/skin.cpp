@@ -403,6 +403,18 @@ std::string acquired_rom_family(std::string_view digest) {
     return acquired_family_valid(family) ? family : std::string{};
 }
 QString cg_skin_path(std::string_view profile) {
+    if (profile == cg20au.id)
+        return QStringLiteral("builtin:variant/fxcg20-au");
+    if (profile == cg20cn.id)
+        return QStringLiteral("builtin:variant/fxcg20-cn");
+    if (profile == cg50au.id)
+        return QStringLiteral("builtin:variant/fxcg50-au");
+    if (profile == graph90e.id)
+        return QStringLiteral("builtin:variant/graph90e");
+    if (profile == graphmathplus.id)
+        return QStringLiteral("builtin:variant/graphmathplus");
+    if (profile == fx1au.id)
+        return QStringLiteral("builtin:variant/fx1augraph");
     if (profile == cg10.id)
         return QStringLiteral("builtin:variant/fxcg10");
     if (profile == cg20.id)

@@ -66,7 +66,7 @@ struct SkinDefinition {
     bool shared_keymap = false;
     bool compatible_with(const MachineProfile& board) const {
         return color_lcd == board.color_lcd &&
-               (profile == QStringLiteral("cg100")) == (board.id == cg100.id) &&
+               is_cg100_family(profile.toStdString()) == is_cg100_family(board.id) &&
                (shared_keymap || profile.toStdString() == board.id);
     }
     bool color_lcd = false;

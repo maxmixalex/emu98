@@ -599,7 +599,7 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto descriptor_delta = cg ? 0xc8u : 0x64u;
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
-        if (machine.profile.id == cg100.id) {
+        if (is_cg100_family(machine.profile.id)) {
             // The newer literal pool pairs the coordinate workspace and
             // scalars with a third ILRAM block, 0x4b0 past the first scalar.
             const auto base = word(i + 4);
@@ -625,8 +625,9 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     bool descriptor = false;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4)
         if (word(i) == base - descriptor_delta && word(i + 4) == base && word(i + 12) == 0 &&
-            (machine.profile.id == cg100.id ? word(i + 8) == 0 && word(i + 16) == 0xffffffffu
-                                            : word(i + 8) == 0x01000000 && word(i + 16) == 0)) {
+            (is_cg100_family(machine.profile.id)
+                 ? word(i + 8) == 0 && word(i + 16) == 0xffffffffu
+                 : word(i + 8) == 0x01000000 && word(i + 16) == 0)) {
             descriptor = true;
             break;
         }

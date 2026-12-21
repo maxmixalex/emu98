@@ -119,11 +119,37 @@ def verify_session(executable: Path, rom: Path) -> dict[str, object]:
 
 
 def verify_cg_replay(executable: Path, directory: Path) -> None:
+    catalog = subprocess.check_output([str(executable), "--profiles"], text=True)
+    products = record(catalog)["cg_research_profiles"]
+    assert isinstance(products, list)
+    require(
+        {item["id"]: item["product_name"] for item in products}
+        == {
+            "cg10": "fx-CG10",
+            "cg20": "fx-CG20",
+            "cg20cn": "fx-CG20CN",
+            "cg20au": "fx-CG20AU",
+            "cg50": "fx-CG50",
+            "cg50au": "fx-CG50AU",
+            "graph90e": "Graph 90+E",
+            "cg100": "fx-CG100",
+            "graphmathplus": "GRAPH MATH+",
+            "fx1au": "fx-1AU GRAPH",
+        },
+        "CG product catalog",
+    )
     rom = directory / "synthetic-cg.bin"
     image = bytearray(b"\xff" * (32 * 1024 * 1024))
     image[:4] = bytes.fromhex("affe0009")
     image[0x20000:0x20008] = b"CASIOWIN"
     rom.write_bytes(image)
+    output = directory / "region.bin"
+    invalid = subprocess.run(
+        [str(executable), "--cg-init", "fx1au", str(rom), str(output)],
+        capture_output=True,
+        timeout=15,
+    )
+    require(invalid.returncode != 0 and not output.exists(), "Reject non-updater fixture inputs")
     args = [
         str(executable),
         str(rom),

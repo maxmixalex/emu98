@@ -2,13 +2,39 @@
 
 This branch reuses the SH4A interpreter and starts at the guest's reset vector. No
 firmware patches, host syscall substitution or OS-version-dependent LCD shortcuts
-are used. CG10/20/50/100 are selectable in Qt, CLI and the SDK on the cg branch.
+are used. Qt, CLI and the SDK use the same explicit product IDs.
 The results here apply to the tested OS images and original R61524 panel.
 
 | Board | Candidate full NOR | Physical RAM | Boot region |
 | --- | --- | --- | --- |
 | CG10 / CG20 | 32 MiB | 2 MiB at 0x08000000 | 0x20000 |
 | CG50 and CG100 | 32 MiB | 8 MiB at 0x0c000000 | 0x20000 |
+
+## Product selection
+
+The [MyCalcs catalog](https://my.calcs.quest/calculators?a=1) lists ten CG
+products in these board families. Use the ID for CLI `--model` or SDK `model=`.
+The Qt dialog uses the product name. The two School Property finishes share
+the underlying product ID. The touch-screen fx-CG500 belongs to ClassPad II.
+
+| Product | ID | Board | Additional finish |
+| --- | --- | --- | --- |
+| fx-CG10 (Prizm) | `cg10` | CG10 | School Property |
+| fx-CG20 (Prizm) | `cg20` | CG20 | |
+| fx-CG20AU | `cg20au` | CG20 | |
+| fx-CG20CN | `cg20cn` | CG20 | |
+| fx-CG50 | `cg50` | CG50 | School Property |
+| fx-CG50AU | `cg50au` | CG50 | |
+| Graph 90+E | `graph90e` | CG50 | |
+| fx-CG100 | `cg100` | CG100 | |
+| GRAPH MATH+ | `graphmathplus` | CG100 | |
+| fx-1AU GRAPH | `fx1au` | CG100 | |
+
+For the seven earlier products we exercised reset, setup, MENU and 1+2 in
+Run-Matrix with shared 03.11 or 03.81 updater images. This verifies the board
+paths only. Localized content and factory storage require the corresponding
+backup. Existing snapshots keep their original model ID, including snapshots
+created with a regional skin on a generic profile.
 
 The CG10/20 area-0 NOR and area-2 DRAM chip-select regions are 64 MiB;
 unconnected address lines mirror the 32 MiB and 2 MiB devices, respectively.
@@ -101,16 +127,38 @@ Hardware references:
 
 ## CG100 and GRAPH MATH+
 
-Select `cg100` for the original-panel configuration. The tested input came
+Use `cg100`, `graphmathplus` or `fx1au` for the original panel. The tested input came
 from the [Casio Japan updater catalog](https://support.casio.jp/download.php?cid=004&pid=1067).
 The shared 02.20.0000 resource (3070, CRC32 65b24bbf) starts in French on
 the erased-tail image. Its padded 32 MiB SHA-256 is
 `2032107b759025abe7b0117b0e9a38ef422cf470565543d980b93bc3bda44a59`.
-This does not establish the default language of a retail unit or qualify
-the Australian variant. Select the board explicitly. Snapshots retain its
-own profile ID and cannot be interchanged with CG50 snapshots.
+A full backup already carries a product descriptor. When both copies agree,
+Qt suggests the corresponding model and asks for confirmation. Opening a ROM
+never changes its region. Snapshot IDs are separate even for identical ROMs.
 
-For this fresh image, wait two billion cycles, then tap each key with 50
+For local testing only, the optional command below accepts the exact decoded
+shared 02.20 resource or its erased-tail image with the above digest. It creates
+a new private 32 MiB image and refuses to overwrite files. It initializes the
+product code in the two data descriptors at 0x300 and 0xb5fe80. Guest instructions
+and the original input stay unchanged. These are fixtures, not retail dumps.
+See also the [regional comparison](https://tiplanet.org/forum/viewtopic.php?t=26913).
+
+```sh
+emu98-cli --cg-init fx1au shared-0220.bin au.bin
+emu98-qt --model fx1au au.bin
+```
+
+| Model | Product code | First-run NEXTTAB count | Python tile on HOME |
+| --- | --- | --- | --- |
+| GRAPH MATH+ | 875 | 3 | 6 |
+| fx-CG100 | 876 | 4 (includes Country) | 12 |
+| fx-1AU GRAPH | 877 | 3 | 14 |
+
+The Australian HOME places Prob Sim fourth. After `1 / 2 EXE`, FORMAT switches
+between the fraction and 0.5 directly. These behaviors come from the original
+OS. The same shared image opened unchanged retains its French menu.
+
+For the French fixture, wait two billion cycles, then tap each key with 50
 million cycles in between. `EXE EXE` selects English from the initial list.
 `NEXTTAB NEXTTAB NEXTTAB OK OK NEXTTAB` accepts the power and battery settings
 and reaches HOME. Press OK to enter Calculate and save an idle snapshot.
@@ -129,8 +177,9 @@ A restored calculator may already have completed these steps.
 The [scan matrix](https://github.com/PointOfPressure/cg100-sdk/blob/main/lib/cg.h)
 has dedicated SQRT and EXPFUN keys. EXP remains the scientific notation key.
 Use SHIFT then XTT for the assignment arrow. Letter taps use the CG100 ALPHA
-coordinate. From Calculate on the tested first run, `HOME DOWN RIGHT OK`
-opens Python. `NEXTTAB 1 + 2 EXE` evaluates 3 in the guest MicroPython shell.
+coordinate. From Calculate, open HOME and start at the first tile.
+Use `DOWN RIGHT OK` on GRAPH MATH+, `DOWN DOWN RIGHT RIGHT RIGHT OK` on
+fx-CG100 or `DOWN DOWN DOWN RIGHT OK` on fx-1AU GRAPH to open Python. `NEXTTAB 1 + 2 EXE` evaluates 3 in the guest MicroPython shell.
 The BASIC program debugger is disabled for this model. A–Z variable support
 uses two independent ILRAM references specific to the newer layout.
 
@@ -153,6 +202,7 @@ ROM file on the host remains unchanged.
 ```sh
 PYTHONPATH=python python tests/native_cg100.py build/emu98-cli flash.bin idle.e98state --usb
 build/emu98-qt --self-test-cg-rom cg100 flash.bin idle.e98state captures
+PYTHONPATH=python python tests/native_cg100.py build/emu98-cli au.bin au-idle.e98state --model fx1au --usb
 ```
 
 The FAT editor, UTF-16 path handling and packed FAT12 regression are shared
@@ -182,7 +232,7 @@ original controller selected by the guest.
 
 ## Color CLI and SDK
 
-Select `cg10`, `cg20`, `cg50` or `cg100` explicitly. The normal CLI and Python SDK
+Select the [product ID](#product-selection) explicitly. The normal CLI and Python SDK
 use the same machine and snapshot codec as the research probe. CG frames are
 396 by 224 RGB888 PPM on the CLI; SDK capture supports raw RGB888, PPM and
 PNG. Monochrome machines keep their packed 1-bit raw/PBM/PNG output.
@@ -277,18 +327,17 @@ rollback, and replacing a color machine with a monochrome one. The Qt model sele
 ## Qt color desktop (initial integration)
 
 Open a user-owned 32 MiB flash image with an explicit model selection, or pass
-`emu98-qt --model cg50 path/to/backup.bin` (`cg10`, `cg20` and `cg100` also supported).
+`emu98-qt --model cg50 path/to/backup.bin` (substitute any ID above).
 Model identity is taken from the selected profile; a shared ROM header is not
-proof of a physical board. The normal v5 skin packages now include ten independent vector faceplates
-using the shared named-key interface. School Property and regional variants
-are cosmetic selections, not independently qualified hardware profiles.
+proof of a physical board. The normal v5 skin packages now include twelve CG vector faceplates
+using the shared named-key interface. School Property is a cosmetic selection.
 
 The native 396 x 224 RGB565 panel is passed through immutable runtime
 observations, and the joined and detached LCD use the same full-panel image.
 Monochrome palette and GIF recording are not offered for color profiles.
 Generic instruction, register and memory debugging remains available.
 CG10/20/50 support BASIC stepping and transactional root Bfile operations.
-All four support the scalar inspector. Physical USB acquisition, serial cables
+All ten profiles expose the scalar inspector. Physical USB acquisition, serial cables
 and SD remain unqualified.
 
 `--self-test-cg` tests each board with synthetic color corner pixels, skin

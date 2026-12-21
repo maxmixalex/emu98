@@ -296,7 +296,7 @@ std::optional<UsbMassStorageHost> try_open_cg_disk(Machine& guest) {
             throw Fault("Guest fault opening CG USB storage");
         if (i >= 4 && guest.cpu.sleeping && guest.lcd_generation != initial &&
             !guest.usb()->ready()) {
-            guest.key(guest.profile.id == cg100.id ? "1" : "F1");
+            guest.key(is_cg100_family(guest.profile.id) ? "1" : "F1");
             for (unsigned j = 0; j < 200 && !guest.usb()->ready(); ++j)
                 guest.run(5'000'000);
             break;
@@ -459,7 +459,7 @@ StorageCatalog Session::edit_cg_filesystem(std::span<const SdEditRequest> reques
     settle(copy);
     if (!guest.cpu.sleeping || guest.usb()->attached())
         throw Fault("CG USB disconnect did not settle");
-    guest.key(guest.profile.id == cg100.id ? "BACK" : "EXIT");
+    guest.key(is_cg100_family(guest.profile.id) ? "BACK" : "EXIT");
     guest.run(500'000'000);
     verify_guest(guest, firmware);
     auto cold = copy.fork();
@@ -471,11 +471,17 @@ StorageCatalog Session::edit_cg_filesystem(std::span<const SdEditRequest> reques
     for (bool setup : {false, true}) {
         auto verification = cold.fork();
         if (setup) {
-            for (const auto key : {"NEXTTAB", "NEXTTAB", "NEXTTAB", "OK", "OK", "NEXTTAB", "OK"}) {
+            const auto tap = [&](std::string_view key) {
                 check_cancelled(cancelled);
                 verification.machine().key(key);
                 verification.run(50'000'000);
-            }
+            };
+            // International 02.20 has an extra Country tab. Older cg100
+            // sessions may still contain the shared French updater image.
+            if (cg_product_hint(verification.machine().flash_image()) == cg100.id)
+                tap("NEXTTAB");
+            for (const auto key : {"NEXTTAB", "NEXTTAB", "NEXTTAB", "OK", "OK", "NEXTTAB", "OK"})
+                tap(key);
         }
         auto verifier = try_open_cg_disk(verification.machine());
         if (!verifier)
