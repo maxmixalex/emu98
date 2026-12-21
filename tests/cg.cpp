@@ -266,13 +266,18 @@ int main() {
                 test_dma(*m);
         }
         require(cg_product_hint({}).empty() && cg_product_hint(flash).empty(), "No product hint");
-        for (const auto& [code, id] : {std::pair{"875", graphmathplus.id},
+        for (const auto& [code, id] : {std::pair{"755F", cg20au.id}, std::pair{"810F", cg50au.id},
+                                       std::pair{"875", graphmathplus.id},
                                        std::pair{"876", cg100.id}, std::pair{"877", fx1au.id}}) {
-            std::copy_n(code, 4, flash.begin() + 0x300);
+            const auto size = std::string_view(code).size() + 1;
+            std::copy_n(code, size, flash.begin() + 0x300);
             require(cg_product_hint(flash).empty(), "Conflicting product descriptors");
-            std::copy_n(code, 4, flash.begin() + 0xb5fe80);
+            std::copy_n(code, size, flash.begin() + 0xb5fe80);
             require(cg_product_hint(flash) == id, "Paired product hint");
         }
+        for (const auto offset : {0x300, 0xb5fe80})
+            std::copy_n("755A", 5, flash.begin() + offset);
+        require(cg_product_hint(flash).empty(), "Shared CG10/20 image does not imply a product");
         {
             Session au(Machine::open_image(flash, true, std::nullopt, fx1au.id));
             Session fr(Machine::open_image(flash, true, std::nullopt, graphmathplus.id));

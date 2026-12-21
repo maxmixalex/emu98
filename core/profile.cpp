@@ -134,15 +134,21 @@ const MachineProfile& find_profile(std::string_view id) {
 }
 namespace {
 constexpr std::array<std::size_t, 2> product_offsets{0x300, 0xb5fe80};
-constexpr std::array cg_products{std::pair{"875", graphmathplus.id}, std::pair{"876", cg100.id},
-                                 std::pair{"877", fx1au.id}};
+struct CgProduct {
+    std::string_view code, model;
+};
+constexpr CgProduct cg_products[] = {
+    {"755F", cg20au.id}, {"810F", cg50au.id}, {"875", graphmathplus.id},
+    {"876", cg100.id},   {"877", fx1au.id},
+};
 } // namespace
 std::string_view cg_product_hint(std::span<const u8> image) noexcept {
     if (image.size() != cg100.flash_bytes)
         return {};
     for (const auto& [code, model] : cg_products) {
         if (std::ranges::all_of(product_offsets, [&](std::size_t offset) {
-                return image[offset + 3] == 0 && std::equal(code, code + 3, image.begin() + offset);
+                return image[offset + code.size()] == 0 &&
+                       std::ranges::equal(code, image.subspan(offset, code.size()));
             }))
             return model;
     }
@@ -155,10 +161,10 @@ void initialize_cg_fixture(std::span<u8> image, std::string_view model) {
         sha256(image) != "2032107b759025abe7b0117b0e9a38ef422cf470565543d980b93bc3bda44a59")
         throw Fault("Expected the unmodified shared CG 02.20 updater with erased storage");
     for (const auto& [code, id] : cg_products) {
-        if (id != model)
+        if (id != model || !is_cg100_family(id))
             continue;
         for (const auto offset : product_offsets)
-            std::copy_n(code, 3, image.begin() + offset);
+            std::ranges::copy(code, image.begin() + offset);
         return;
     }
     throw Fault("Expected cg100, graphmathplus or fx1au");

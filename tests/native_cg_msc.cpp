@@ -72,11 +72,11 @@ int main(int argc, char** argv) try {
         return value;
     };
     const auto boot = std::size_t(le(454, 4)) * 512;
-    check(boot < disk.size() && le(boot + 11, 2) == 512, "FAT16 partition");
+    check(boot < disk.size() && le(boot + 11, 2) == 512, "FAT partition");
     const auto root = boot + 512 * (le(boot + 14, 2) + le(boot + 16, 1) * le(boot + 22, 2));
     const auto end = root + le(boot + 17, 2) * 32;
     const auto spc = le(boot + 13, 1);
-    check(root < end && end <= disk.size() && end % 512 == 0 && spc, "FAT16 root");
+    check(root < end && end <= disk.size() && end % 512 == 0 && spc, "FAT root");
     bool archived = false;
     for (auto at = root; at < end; at += 32) {
         const auto cluster = le(at + 26, 2);

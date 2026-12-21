@@ -14,11 +14,12 @@ from emu98_agent import Calculator
 from emu98_agent.client import object_record
 
 
-def check_disk(disk: bytes, payload: bytes) -> None:
-    """Independently walk the native FAT16 root and a two-cluster probe."""
+def check_disk(disk: bytes, payload: bytes) -> int:
+    """Independently walk a guest FAT12 or FAT16 chain and both FAT copies."""
     assert len(disk) % 512 == 0 and disk[510:512] == b"\x55\xaa"
     start, sectors = struct.unpack_from("<II", disk, 454)
-    assert start > 0 and (start + sectors) * 512 <= len(disk)
+    end = (start + sectors) * 512
+    assert start > 0 and end <= len(disk)
     boot = disk[start * 512 : (start + 1) * 512]
     width, spc, reserved, copies, entries = struct.unpack_from("<HBHBH", boot, 11)
     assert width == 512 and spc and copies == 2 and boot[510:] == b"\x55\xaa"
@@ -26,20 +27,28 @@ def check_disk(disk: bytes, payload: bytes) -> None:
     fat = (start + reserved) * width
     root = fat + copies * fat_size
     data = root + (entries * 32 + 511) // 512 * 512
+    count = (end - data) // (spc * width)
+    assert 0 < count < 65525
+    bits = 12 if count < 4085 else 16
+    mask = (1 << bits) - 1
+    assert disk[fat : fat + fat_size] == disk[fat + fat_size : root]
     contents = {disk[i : i + 11]: i for i in range(root, root + entries * 32, 32)}
     assert disk[contents[b"@MAINMEM   "] + 11] & 16
     cluster, size = struct.unpack_from("<HI", disk, contents[b"CGPROBE BIN"] + 26)
     assert size == len(payload) > spc * width
     readback = bytearray()
+    visited: set[int] = set()
     while len(readback) < size:
-        assert 2 <= cluster < fat_size // 2
+        assert 2 <= cluster < count + 2 and cluster not in visited
+        visited.add(cluster)
         offset = data + (cluster - 2) * spc * width
-        assert offset + spc * width <= len(disk)
         readback.extend(disk[offset : offset + spc * width])
-        first = struct.unpack_from("<H", disk, fat + 2 * cluster)[0]
-        assert first == struct.unpack_from("<H", disk, fat + fat_size + 2 * cluster)[0]
-        cluster = first
-    assert cluster >= 0xFFF8 and readback[:size] == payload
+        # Odd FAT12 entries start in the upper nibble of a shared byte.
+        index, shift = divmod(cluster * bits, 8)
+        assert index + 2 <= fat_size
+        cluster = (struct.unpack_from("<H", disk, fat + index)[0] >> shift) & mask
+    assert cluster >= mask - 7 and readback[:size] == payload
+    return bits
 
 
 def test(exe: Path, rom: Path, model: str, idle: Path, usb: bool) -> None:
@@ -156,8 +165,8 @@ def test(exe: Path, rom: Path, model: str, idle: Path, usb: bool) -> None:
                 output = Path(directory) / "cg disk.img"
                 calc.call("usb.volume.export", {"path": str(output)})
                 assert (calc.status(), calc.capture()) == before
-                check_disk(output.read_bytes(), payload)
-                print(f"PASS {model} USB FAT16, mirrored FAT and {len(payload)} bytes")
+                bits = check_disk(output.read_bytes(), payload)
+                print(f"PASS {model} USB FAT{bits}, mirrored FAT and {len(payload)} bytes")
         status = calc.status()
         assert status["illegal"] == status["exceptions"] == 0 and not status["unknown_mmio"]
     assert original == [hashlib.sha256(p.read_bytes()).digest() for p in (rom, idle)]

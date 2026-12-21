@@ -31,9 +31,11 @@ the underlying product ID. The touch-screen fx-CG500 belongs to ClassPad II.
 | fx-1AU GRAPH | `fx1au` | CG100 | |
 
 For the seven earlier products we exercised reset, setup, MENU and 1+2 in
-Run-Matrix with shared 03.11 or 03.81 updater images. This verifies the board
-paths only. Localized content and factory storage require the corresponding
-backup. Existing snapshots keep their original model ID, including snapshots
+Run-Matrix with shared 03.11 or 03.81 updater images. The 755F and 810F
+resources booted with 4,739,072 free bytes on fx-CG20AU and fx-CG50AU. Qt
+suggests these models only for matching paired descriptors. The 755A and
+810A images are shared and do not identify a specific retail product. This
+does not qualify Chinese or French factory content on earlier models. Existing snapshots keep their original model ID, including snapshots
 created with a regional skin on a generic profile.
 
 The CG10/20 area-0 NOR and area-2 DRAM chip-select regions are 64 MiB;
@@ -402,7 +404,10 @@ enumeration and SCSI Bulk-Only Transport, checks capacity, reads up to eight
 512-byte blocks per command, validates CSW status, tag and residue, then ejects.
 Qt cancellation discards the copy. The original machine stays disconnected.
 The result includes the OS-generated `@MainMem` view. Treat the image as private.
-The tested disks have 32,915 sectors, an MBR partition at LBA 29 and a FAT16 root.
+The tested disks have 32,915 sectors and an MBR partition at LBA 29.
+The Australian 755F and 810F images expose 9,309 sectors formatted as FAT12,
+whereas the international images use FAT16. The private test derives the FAT
+width from the cluster count and checks the mirrored tables and payload.
 The public export is read-only. Use the transactional Bfile commands for root
 file changes. There is no host drive mounting or automatic write-back on CG.
 
