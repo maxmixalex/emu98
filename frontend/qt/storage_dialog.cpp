@@ -215,9 +215,11 @@ bool filename_component(std::string_view name) {
            component(name.substr(dot + 1), 3);
 }
 QString display_size(u64 bytes, int style) {
-    const auto locale = QLocale();
+    const QLocale locale(active_language());
     if (style == 2)
         return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
+    if (bytes < (style == 1 ? 1000u : 1024u))
+        return ui("%1 bytes").arg(locale.toString(qulonglong(bytes)));
     return locale.formattedDataSize(
         qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
 }
@@ -542,6 +544,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     tree_->viewport()->installEventFilter(this);
     tree_->setObjectName(QStringLiteral("storage-tree"));
     tree_->setColumnCount(2);
+    tree_->setIndentation(15);
+    tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1884,6 +1888,7 @@ void StoragePanel::populate() {
             auto* parent = group(category);
             auto* item = new QTreeWidgetItem(parent);
             item->setText(0, name);
+            item->setToolTip(0, name);
             item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
             item->setText(1, display_size(file.data.size(), size_style_));
             item->setData(0, path_role,

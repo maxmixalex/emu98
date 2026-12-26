@@ -12,7 +12,7 @@
 // of playback. Preview and execution expand exactly the same instructions.
 namespace emu98::desktop::macros {
 constexpr int max_events = 4096, max_delay = 600000, max_bytes = 1024 * 1024;
-enum class Op { tap, press, release, wait, restart, factory };
+enum class Op : u8 { tap, press, release, wait, restart, factory };
 struct Step {
     Op op;
     int line;
@@ -48,7 +48,7 @@ inline void check(bool ok, int line = 0, const QString& problem = {}) {
 // not selected on this calculator. The original file is untouched until Save.
 inline QString source(const QByteArray& bytes) {
     check(bytes.size() <= max_bytes && bytes.isValidUtf8() && !bytes.contains('\0'));
-    const auto text = QString::fromUtf8(bytes);
+    auto text = QString::fromUtf8(bytes);
     if (!text.trimmed().startsWith(QLatin1Char('{')))
         return text;
     const auto root = QJsonDocument::fromJson(bytes).object();

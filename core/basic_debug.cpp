@@ -491,8 +491,9 @@ StorageFile main_archive(std::string name, std::string_view group, std::string_v
     // one 24-byte file header. The native payload includes its own padding.
     const u32 size = u32(payload.size()) + 76u;
     std::vector<u8> data(size);
-    constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
-                                           'r', 0x31, 0,   16,  0,   16,  0};
+    const bool g2m = name.ends_with(".g2m");
+    const std::array<u8, 14> signature{
+        'U', 'S', 'B', 'P', 'o', 'w', 'e', 'r', u8(g2m ? 0x62 : 0x31), 0, 16, 0, 16, 0};
     for (std::size_t i = 0; i < signature.size(); ++i)
         data[i] = u8(~signature[i]);
     const auto be32 = [&](std::size_t offset, u32 value) {
@@ -503,10 +504,8 @@ StorageFile main_archive(std::string name, std::string_view group, std::string_v
     data[15] = 0xfe;
     be32(16, ~size);
     data[20] = u8(~(size + 0xb8u));
-    if (name.ends_with(".g2m")) {
-        data[8] = u8(~0x62u);
+    if (g2m)
         data[21] = 1;
-    }
     data[30] = 0xff;
     data[31] = 0xfe;
     std::ranges::copy(group, data.begin() + 32);

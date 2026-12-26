@@ -70,7 +70,7 @@ void main_transfer(const char* path) {
     const auto initial = s.save_snapshot();
     const auto files = s.main_memory_files();
     const auto setup = std::ranges::find(files, "SETUP.g2m", &StorageFile::name);
-    require(setup != files.end() && setup->data.size() == 176 && setup->data[8] == u8(~0x62u) &&
+    require(setup != files.end() && setup->data.size() == 176 && setup->data[8] == 0x9d &&
                 setup->data[68] == 0x14 && setup->data[72] == 100 && initial == s.save_snapshot(),
             "Native setup descriptor did not produce an isolated SETUP archive");
     const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);

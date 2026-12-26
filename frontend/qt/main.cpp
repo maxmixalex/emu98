@@ -3138,6 +3138,17 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     capacity_chart->isVisible() && capacity_panel &&
                     !capacity_panel->findChild<QProgressBar*>(),
                 "Static SD usage panel follows file selection");
+        for (const auto* language : {"zh_CN", "en"}) {
+            require(set_ui_language(QString::fromLatin1(language), false),
+                    "Switch storage language");
+            app.processEvents();
+            const auto* volume = tree->topLevelItem(0);
+            require(volume && volume->text(0) == ui("SD card") && volume->isExpanded() &&
+                        volume->childCount() == 1 && volume->child(0)->isSelected() &&
+                        volume->child(0)->text(1) == ui("%1 bytes").arg(5) &&
+                        capacity_title->text() == ui("SD card"),
+                    "Storage selection, sizes and titles follow live language changes");
+        }
         const auto chart_before = capacity_chart->grab().toImage();
         auto chart_palette = capacity_chart->palette();
         chart_palette.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
