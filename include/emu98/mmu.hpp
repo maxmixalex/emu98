@@ -27,6 +27,13 @@ class Sh4Mmu {
   private:
     friend class SnapshotCodec;
     std::array<TlbEntry, 64> entries_{};
+    // Derived only. Each cached hit was checked against all entries for
+    // the same 1 KiB virtual subpage and ASID/supervisor context.
+    struct Hit {
+        u32 key = 0;
+        unsigned index = 0;
+    };
+    std::array<Hit, 16> hits_{};
     unsigned last_ = 0;
     bool enabled_ = false;
 };

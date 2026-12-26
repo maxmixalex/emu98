@@ -202,7 +202,9 @@ DebugTrace Machine::inspect_trace() const {
             trace_instructions_dropped_,
             trace_ports_dropped_,
             {instruction_trace_.begin(), instruction_trace_.end()},
-            {port_trace_.begin(), port_trace_.end()}};
+            {port_trace_.begin(), port_trace_.end()},
+            trace_exceptions_dropped_,
+            {exception_trace_.begin(), exception_trace_.end()}};
 }
 void Machine::configure_trace(bool instructions, bool ports) {
     trace_instructions_ = instructions;
@@ -210,6 +212,8 @@ void Machine::configure_trace(bool instructions, bool ports) {
     trace_pc_.reset();
 }
 void Machine::clear_trace() noexcept {
+    exception_trace_.clear();
+    trace_exceptions_dropped_ = 0;
     instruction_trace_.clear();
     port_trace_.clear();
     trace_instructions_dropped_ = trace_ports_dropped_ = 0;
@@ -241,6 +245,12 @@ void Machine::push_call_frame(DebugCallFrame frame) {
 void Machine::record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, u64 exceptions) {
     // A fetch or delay-slot fault must not fabricate a successful call/return.
     if (cpu.exceptions != exceptions) {
+        if (cpu.last_exception == 0x20 ||
+            (profile.architecture == CpuArchitecture::sh4a && cpu.last_exception == 0x140)) {
+            call_frames_.clear();
+            ++call_discontinuities_;
+            return;
+        }
         push_call_frame({cpu.spc, cpu.pc, cpu.spc, cpu.sgr, CallFrameKind::exception});
         return;
     }
@@ -269,6 +279,40 @@ void Machine::record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, 
             else
                 call_frames_.erase(std::prev(found.base()), call_frames_.end());
         }
+    }
+}
+// Stop on a fetchable instruction, not on the attempt that enters
+// the refill handler. Never read the bus or change the replacement way.
+// Other faults remain debuggable at their original PC.
+bool Machine::instruction_refill_pending() const {
+    if (!mmu_.translates(cpu.pc) || (cpu.pc & 1) || (!(cpu.sr & MD) && cpu.pc >= 0x80000000u))
+        return false;
+    try {
+        if (profile.architecture == CpuArchitecture::sh3) {
+            u32 replacement = 0;
+            sh3_lookup(cpu.pc, false, replacement);
+        } else {
+            auto probe = mmu_;
+            probe.translate(cpu.pc, false, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
+        }
+    } catch (const MmuFault& fault) {
+        return fault.code == 0x40;
+    }
+    return false;
+}
+void Machine::finish_instruction_trace(unsigned fetched,
+                                       const std::optional<ExceptionTrace>& fault) {
+    if (fault)
+        append_trace(exception_trace_, *fault, trace_exceptions_dropped_);
+    // A delayed branch retires together with its slot. TRAPA completes
+    // before vector entry. A failed fetch never creates a fictitious opcode.
+    auto it = instruction_trace_.rbegin();
+    while (fetched) {
+        it->delay_slot = fetched == 2;
+        it->completed = !fault || fault->code == 0x160;
+        it->exception = fault ? fault->code : 0;
+        ++it;
+        --fetched;
     }
 }
 void Machine::record_instruction(u32 pc, u16 opcode) {

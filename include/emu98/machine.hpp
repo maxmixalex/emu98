@@ -52,6 +52,9 @@ class Machine final {
     static std::unique_ptr<Machine> open_recovery(std::span<const u8> image,
                                                   bool strict_mmio = false, NorProfile nor = {});
     std::unique_ptr<Machine> cold_restart(std::optional<CutOutcome> cut = std::nullopt);
+    const NorProfile* nor_profile() const noexcept {
+        return timed_nor_ ? &timed_nor_->profile() : nullptr;
+    }
     std::optional<NorStatus> nor_status() const;
     void attach_sd(std::span<const u8> image, bool writable = false);
     void configure_sd(std::span<const u8> image, bool writable);
@@ -247,13 +250,15 @@ class Machine final {
                !conditional_breakpoints_.empty() || !freezes_.empty() || basic_binding_.has_value();
     }
     bool at_breakpoint() const {
-        return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
+        return watch_hit_.has_value() ||
+               ((debug_stop_ && cpu.pc == *debug_stop_) && !instruction_refill_pending()) ||
                (!suppress_instruction_breakpoints_ &&
                 ((has_breakpoint_ && (cpu.pc == breakpoint_ ||
                                       std::binary_search(extra_breakpoints_.begin(),
                                                          extra_breakpoints_.end(), cpu.pc))) ||
                  (!conditional_breakpoints_.empty() && conditional_breakpoint_hit()) ||
-                 (basic_binding_ && basic_breakpoint_hit())));
+                 (basic_binding_ && basic_breakpoint_hit())) &&
+                !instruction_refill_pending());
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
@@ -329,6 +334,9 @@ class Machine final {
     std::optional<WatchpointHit> watch_hit_;
     bool trace_instructions_ = false, trace_ports_ = false;
     u64 trace_instructions_dropped_ = 0, trace_ports_dropped_ = 0;
+    u64 trace_exceptions_dropped_ = 0;
+    std::deque<ExceptionTrace> exception_trace_;
+    void finish_instruction_trace(unsigned fetched, const std::optional<ExceptionTrace>& fault);
     std::deque<InstructionTrace> instruction_trace_;
     std::deque<PortTrace> port_trace_;
     std::optional<u32> trace_pc_;
@@ -430,7 +438,7 @@ class Machine final {
     };
     Nor nor_ = Nor::idle;
     unsigned erase_reads_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
-    u32 erase_sector_ = 0;
+    u32 nor_sector_ = 0;
     struct FlashWord {
         u32 addr;
         unsigned bytes;
@@ -469,6 +477,8 @@ class Machine final {
     void drive_keys();
     u64 rtc_period() const;
     void load_tlb();
+    bool instruction_refill_pending() const;
+    u32 sh3_lookup(u32, bool, u32& replacement) const;
     u32 sh3_translate(u32, bool);
     u32 sh3_tlb_array_address(u32) const;
     void sh3_mmu_control(u32);

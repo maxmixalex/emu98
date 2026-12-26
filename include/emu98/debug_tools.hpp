@@ -38,6 +38,16 @@ struct InstructionTrace {
     u64 cycle;
     u32 pc;
     u16 opcode;
+    bool delay_slot = false, completed = false;
+    u32 exception = 0;
+};
+// Synchronous exception. pc is the faulting fetch or instruction, while
+// spc is the architectural resume address (e.g. branch PC or post-TRAPA).
+struct ExceptionTrace {
+    u64 cycle;
+    u32 pc, spc, code;
+    bool fetched, delay_slot;
+    std::optional<u32> fault_address;
 };
 struct PortTrace {
     u64 cycle;
@@ -61,6 +71,8 @@ struct DebugTrace {
     u64 instructions_dropped = 0, ports_dropped = 0;
     std::vector<InstructionTrace> instructions;
     std::vector<PortTrace> ports;
+    u64 exceptions_dropped = 0;
+    std::vector<ExceptionTrace> exceptions;
 };
 
 // Raw mapped array memory only; no translation or MMIO side effects.

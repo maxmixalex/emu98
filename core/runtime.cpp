@@ -66,14 +66,14 @@ void SessionRuntime::run_to(u32 address, unsigned percent) {
         running_ = false;
         m.debug_stop_.reset();
         m.clear_watchpoint_hit();
-        if (m.cpu.pc == address) {
+        if (m.cpu.pc == address && !m.instruction_refill_pending()) {
             rate_ = 0;
             return;
         }
         // Resume past an existing breakpoint without modifying the user's list.
         if (m.at_breakpoint())
             session.step_cycle();
-        if (m.cpu.pc == address || m.at_breakpoint()) {
+        if ((m.cpu.pc == address && !m.instruction_refill_pending()) || m.at_breakpoint()) {
             rate_ = 0;
             return;
         }

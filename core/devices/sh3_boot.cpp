@@ -141,7 +141,7 @@ bool boot_latch(u32 address, unsigned width) {
     case 0xa40a0000: // STBCR3
     case 0xa40a0004: // STBCR4
         return width == 1;
-    case 0xffffffe0: // MMUCR, translation-off only
+    case 0xffffffe0: // MMUCR
     case 0xfffffff0: // PTEH
     case 0xfffffff4: // PTEL
     case 0xfffffff8: // TTB
@@ -192,6 +192,15 @@ void Machine::sh3_mmu_control(u32 value) {
     mmu_.write_control(value & 1u);
 }
 u32 Machine::sh3_translate(u32 address, bool write) {
+    auto replacement = reg(0xffffffe0);
+    try {
+        return sh3_lookup(address, write, replacement);
+    } catch (const MmuFault&) {
+        regs_[0xffffffe0] = replacement;
+        throw;
+    }
+}
+u32 Machine::sh3_lookup(u32 address, bool write, u32& replacement) const {
     const auto control = reg(0xffffffe0), asid = reg(0xfffffff0) & 255u;
     const bool privileged = (cpu.sr & MD) != 0;
     const u32 set = ((address >> 12) ^ ((control & 2u) ? asid : 0u)) & 31u;
@@ -217,9 +226,7 @@ u32 Machine::sh3_translate(u32 address, bool write) {
         data = entry;
         mask = page_mask;
     }
-    const auto select_way = [&](unsigned way) {
-        regs_[0xffffffe0] = (control & ~0x30u) | (way << 4);
-    };
+    const auto select_way = [&](unsigned way) { replacement = (control & ~0x30u) | (way << 4); };
     if (match == 4) {
         select_way(invalid < 4 ? invalid : (((control >> 4) + 1u) & 3u));
         throw MmuFault{address, write ? 0x60u : 0x40u, 0x400};

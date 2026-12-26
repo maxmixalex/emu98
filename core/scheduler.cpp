@@ -97,10 +97,14 @@ struct Machine::WatchPort {
     Machine& machine;
     u32 instruction = 0;
     std::optional<u16> first_opcode;
+    unsigned fetched = 0, attempts = 0;
+    std::optional<u32> fault_address{};
     u16 fetch(u32 address) {
+        ++attempts;
         instruction = address;
         machine.trace_pc_.reset();
         const auto opcode = machine.fetch(address);
+        ++fetched;
         if (machine.trace_calls_ && !first_opcode)
             first_opcode = opcode;
         if (machine.trace_instructions_)
@@ -126,6 +130,7 @@ struct Machine::WatchPort {
         machine.load_tlb();
     }
     void record_mmu_fault(const MmuFault& fault) {
+        fault_address = fault.va;
         machine.record_mmu_fault(fault);
     }
 };
@@ -160,18 +165,30 @@ void Machine::step_cpu() {
             return;
     }
     if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
-        Sh4Executor(cpu, pipeline_, *this).execute_next();
+        Sh4Executor(cpu, pipeline_, *this, profile.architecture).execute_next();
     else {
         WatchPort port{*this, 0, std::nullopt};
         const auto at = cpu.pc, sp = cpu.r[15];
         const auto exceptions = cpu.exceptions;
         try {
-            Sh4Executor(cpu, pipeline_, port).execute_next();
+            Sh4Executor(cpu, pipeline_, port, profile.architecture).execute_next();
         } catch (...) {
             trace_pc_.reset();
             throw;
         }
         trace_pc_.reset();
+        if (trace_instructions_) {
+            std::optional<ExceptionTrace> fault;
+            if (exceptions != cpu.exceptions)
+                fault = ExceptionTrace{cpu.cycles - 1,
+                                       port.attempts ? port.instruction : at,
+                                       cpu.spc,
+                                       cpu.last_exception,
+                                       port.fetched != 0 && port.fetched == port.attempts,
+                                       port.attempts == 2,
+                                       port.fault_address};
+            finish_instruction_trace(port.fetched, fault);
+        }
         if (trace_calls_)
             record_call_transition(at, sp, port.first_opcode, exceptions);
     }

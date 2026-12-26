@@ -47,7 +47,30 @@ int main() {
         auto rom = fixture();
         constexpr u32 a = 0xa0270000;
         NorProfile profile;
+        Machine compat(rom);
+        for (auto bad : {0x10aau, 0x100aau}) {
+            compat.write(0xa0000aaa, bad > 0xffff ? 4 : 2, bad);
+            compat.write(0xa0000554, 2, 0x55);
+            compat.write(0xa0000aaa, 2, 0xa0);
+            compat.write(a, 2, 0x1234);
+            check(compat.peek(a, 2) == 0xffff, "Invalid x16 unlock cannot program");
+        }
+        for (u32 other : {a + 0x10000, a}) {
+            unlock(compat);
+            compat.write(a, 2, 0x25);
+            compat.write(a, 2, 1);
+            compat.write(a, 2, 0x1234);
+            compat.write(other + 2, 2, 0x5678);
+            compat.write(a, 2, 0x29);
+            check(compat.peek(a, 4) == (other == a ? 0x12345678u : 0xffffffffu) &&
+                      compat.peek(a + 0x10002, 2) == 0xffff,
+                  "Buffered writes must stay within the selected sector");
+        }
         Machine cache(rom, false, profile);
+        check(!compat.nor_profile() && cache.nor_profile() &&
+                  !cache.nor_profile()->identification &&
+                  cache.status_json().find("\"identification_source\":null") != std::string::npos,
+              "Do not infer chip identity");
         cache.write(0xff00001c, 4, 0x90d);
         check(cache.read(0xff00001c, 4) == 0x105, "Cache invalidation commands self-clear");
         const auto rejected_store = [&](u32 address, bool expected_context) {
@@ -161,6 +184,16 @@ int main() {
         id.autoselect = {{0, u16{1}}, {1, u16{0x1234}}, {2, u16{1}}};
         id.protected_sectors = {0};
         profile.identification = id;
+        auto tagged = profile;
+        tagged.identification->source = "fixture \"A\"\n";
+        tagged.program_cycles = 97;
+        Machine tagged_machine(rom, false, tagged);
+        const auto info = tagged_machine.status_json();
+        check(info.find(R"("identification_source":"fixture \"A\"\u000a")") != std::string::npos &&
+                  info.find(R"("protected_sector_count":1)") != std::string::npos &&
+                  info.find(R"("program_cycles":97)") != std::string::npos &&
+                  tagged_machine.nor_profile()->identification->autoselect == id.autoselect,
+              "NOR provenance and timing");
         Machine q(rom, false, profile);
         q.write(0xa00000aa, 2, 0x98);
         check(q.read(0xa0000020, 2) == 'Q' && q.read(0xa0000022, 4) == 0x00520059,

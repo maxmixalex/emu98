@@ -21,6 +21,18 @@ std::string hex(u32 a) {
     s << std::hex << std::setw(8) << std::setfill('0') << a;
     return s.str();
 }
+void write_source(std::ostringstream& s, const std::string& source) {
+    s << '"';
+    for (char c : source) {
+        if (c == '"' || c == '\\')
+            s << '\\' << c;
+        else if (static_cast<unsigned char>(c) < 0x20)
+            s << "\\u" << hex(u32(c)).substr(4);
+        else
+            s << c;
+    }
+    s << '"';
+}
 struct IrqMap {
     u32 event;
     unsigned pri, shift, maskidx, bit;
@@ -348,7 +360,7 @@ u32 Machine::flash_read(u32 a, unsigned n, bool) {
         return mask(n);
     if (timed_nor_)
         return timed_nor_->read(memory_.flash_, a, n, cpu.cycles);
-    if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == erase_sector_) {
+    if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == nor_sector_) {
         --erase_reads_;
         erase_toggle_ ^= 0x44;
         return (8 | erase_toggle_) * (0x01010101u >> ((4 - n) * 8));
@@ -373,7 +385,18 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         dirty_ = true;
         return;
     }
-    const auto off = a & 0xfff, cmd = v & 255;
+    // The untimed compatibility path is also x16. Do not interpret
+    // a byte/long store or the low byte of an unrelated word as a command.
+    const auto sector = a & ~(profile.sector_bytes - 1);
+    const bool buffering =
+        nor_ == Nor::buffer_count || nor_ == Nor::buffer_data || nor_ == Nor::buffer_confirm;
+    if (n != 2 || (a & 1u) || a >= memory_.flash_.size() || (buffering && sector != nor_sector_)) {
+        nor_ = Nor::idle;
+        buffer_.clear();
+        buffer_left_ = 0;
+        return;
+    }
+    const auto off = a & 0xfff, cmd = v & 65535;
     const bool aa = off == 0xaaa && cmd == 0xaa, bb = off == 0x554 && cmd == 0x55;
     switch (nor_) {
     case Nor::idle:
@@ -391,6 +414,9 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         else if (off == 0xaaa && n == 2 && v == 0x20)
             nor_ = Nor::bypass;
         else if (cmd == 0x25) {
+            // A new buffer command supersedes the previous erase poll.
+            erase_reads_ = 0;
+            nor_sector_ = sector;
             buffer_.clear();
             nor_ = Nor::buffer_count;
         } else
@@ -424,9 +450,9 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         break;
     case Nor::erase3:
         if (cmd == 0x30) {
-            erase_sector_ = a & ~(profile.sector_bytes - 1);
-            if (u64(erase_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
-                std::fill_n(memory_.flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
+            nor_sector_ = a & ~(profile.sector_bytes - 1);
+            if (u64(nor_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
+                std::fill_n(memory_.flash_.begin() + nor_sector_, profile.sector_bytes, u8{0xff});
                 ++flash_change_count_;
                 erase_reads_ = 4;
             }
@@ -437,7 +463,12 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         nor_ = Nor::idle;
         break;
     case Nor::buffer_count:
-        buffer_left_ = (v & 65535) + 1;
+        // No chip-specific page size is known in compatibility mode.
+        if (v >= profile.sector_bytes / 2) {
+            nor_ = Nor::idle;
+            break;
+        }
+        buffer_left_ = v + 1;
         nor_ = Nor::buffer_data;
         break;
     case Nor::buffer_data:
@@ -446,7 +477,10 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
             nor_ = Nor::buffer_confirm;
         break;
     case Nor::buffer_confirm:
-        if (cmd == 0x29)
+        if (cmd == 0x29 && std::ranges::all_of(buffer_, [&](const FlashWord& w) {
+                return w.bytes == 2 && !(w.addr & 1u) &&
+                       (w.addr & ~(profile.sector_bytes - 1)) == sector;
+            }))
             for (auto w : buffer_)
                 flash_program(w.addr, w.bytes, w.value);
         buffer_.clear();
@@ -751,7 +785,7 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if (o == 0x1c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
             return reg(a) & ~0x808u;
         if (o == 0x24)
-            return reg(a, 0x0a02);
+            return reg(a); // EXPEVT: power-on reset = 0 (SH-4A §5.6.1)
         if (o == 0x30)
             return 0x10300b00;
         if (o == 0x44)
@@ -832,13 +866,6 @@ u8 Machine::exam_led_level() const noexcept {
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     auto a = mmio_alias(raw);
     dirty_ = true;
-    // Shared interpreter writes these architectural exception registers.
-    if (profile.architecture == CpuArchitecture::sh3 && n == 4) {
-        if (a == 0xff000020)
-            a = 0xffffffd0;
-        else if (a == 0xff000024)
-            a = 0xffffffd4;
-    }
     if (profile.architecture == CpuArchitecture::sh3) {
         if (a >= 0xfffffec0 && a <= 0xfffffede)
             a = 0xa413fec0 + (a - 0xfffffec0);
@@ -1521,7 +1548,16 @@ std::string Machine::status_json() const {
         s << ",\"nor\":{\"busy\":" << (n->busy ? "true" : "false") << ",\"mode\":\"" << n->mode
           << "\",\"operation\":\"" << n->operation << "\",\"offset\":" << n->offset
           << ",\"remaining_cycles\":" << n->remaining << ",\"program_words\":" << n->programs
-          << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected << '}';
+          << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected;
+        const auto& config = *nor_profile();
+        s << ",\"program_cycles\":" << config.program_cycles
+          << ",\"erase_cycles\":" << config.erase_cycles << ",\"identification_source\":";
+        if (const auto& id = config.identification) {
+            write_source(s, id->source);
+            s << ",\"protected_sector_count\":" << id->protected_sectors.size();
+        } else
+            s << "null";
+        s << '}';
     }
     if (ml_lcd_)
         s << ",\"lcd_dialect\":\"ml9801a-research\",\"lcd_enable_qualified\":false"

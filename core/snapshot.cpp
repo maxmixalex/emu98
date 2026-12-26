@@ -336,6 +336,8 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     for (auto& t : m.mmu_.entries_)
         a(t.vpn, t.asid, t.data, t.ptea);
     a(m.mmu_.last_, m.mmu_.enabled_);
+    if constexpr (Archive::reading)
+        m.mmu_.hits_ = {};
     array(a, m.keys_);
     a(m.key_ctrl_, m.key_mode_, m.key_ie_, m.key_flags_, m.scan_next_, m.tap_next_, m.tap_release_,
       m.scan_left_, m.was_held_, m.tap_active_);
@@ -354,7 +356,7 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     for (auto& t : m.tmu_)
         timer(t);
     a(m.adc_mode_, m.adc_armed_, m.adc_sw_, m.adc_done_, m.adc_sw_done_, m.nor_, m.erase_reads_,
-      m.erase_toggle_, m.buffer_left_, m.erase_sector_);
+      m.erase_toggle_, m.buffer_left_, m.nor_sector_);
     sequence(a, m.buffer_, 65536, [](auto& ar, auto& w) { ar(w.addr, w.bytes, w.value); });
     if (m.timed_nor_)
         transfer_nor(a, *m.timed_nor_);
@@ -445,7 +447,7 @@ void SnapshotCodec::validate(const Machine& m) {
     }
     require(u8(m.nor_) <= u8(Machine::Nor::bypass_exit) && m.buffer_left_ <= 65536 &&
                 m.erase_reads_ <= 4 &&
-                (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
+                (!m.erase_reads_ || m.nor_sector_ < m.memory_.flash_.size()) &&
                 (m.nor_ != Machine::Nor::buffer_data || m.buffer_left_ != 0),
             "Invalid compatibility NOR state");
     for (const auto& w : m.buffer_)

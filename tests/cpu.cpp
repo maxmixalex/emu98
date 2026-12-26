@@ -186,6 +186,140 @@ void control_flow() {
                 f.cpu.illegal == 1,
             "Forbidden delay-slot exception");
 }
+void architecture_slots() {
+    for (bool sh3 : {false, true}) {
+        Fixture f;
+        Sh4Executor exec(f.cpu, f.pipeline, f.bus,
+                         sh3 ? CpuArchitecture::sh3 : CpuArchitecture::sh4a);
+        f.cpu.r[3] = 5;
+        f.cpu.r[8] = 1;
+        f.bus.write(0, 2, 0x483d);
+        exec.execute_next();
+        require(f.cpu.r[8] == 32 && !f.cpu.exceptions, "SHLD R3,R8 is not an SGR transfer");
+        for (u32 target : {0x200u, 0x202u}) {
+            for (u16 op : std::array<u16, 3>{0xd208, 0x9208, 0xc708}) {
+                f.reset();
+                f.cpu.r[2] = target;
+                f.cpu.r[0] = 7;
+                f.bus.write(0, 2, 0x422b);
+                f.bus.write(2, 2, op);
+                const auto rel = target + 2;
+                const auto addr = op == 0x9208 ? rel + 16 : (rel & ~3u) + 32;
+                f.bus.write(addr, 4, 0x89abcdef);
+                // Any read from the sequential literal pool must fail.
+                const u32 seq = op == 0x9208 ? 22 : 36;
+                f.bus.fault = MmuFault{seq, 0x40, 0x400};
+                exec.execute_next();
+                if (sh3) {
+                    const auto expected = op == 0xd208   ? 0x89abcdefu
+                                          : op == 0x9208 ? 0xffff89abu
+                                                         : target;
+                    require(f.cpu.pc == target && f.cpu.r[2] == expected && !f.cpu.exceptions &&
+                                f.cpu.r[0] == (op == 0xc708 ? addr : 7),
+                            "SH3 slot uses latched target plus two");
+                } else {
+                    require(f.cpu.pc == 0x500 && f.cpu.spc == 0 && f.cpu.last_exception == 0x1a0 &&
+                                f.cpu.bank[2] == target && f.cpu.bank[0] == 7 && !f.bus.reported,
+                            "SH4A slot rejected before literal access or register write");
+                }
+                f.reset();
+                f.bus.write(0, 2, op);
+                f.bus.write(op == 0x9208 ? 20 : 36, 4, 0x89abcdef);
+                exec.execute_next();
+                require(f.cpu.pc == 2 && !f.cpu.exceptions &&
+                            (op == 0xc708
+                                 ? f.cpu.r[0] == 36
+                                 : f.cpu.r[2] == (op == 0x9208 ? 0xffff89abu : 0x89abcdefu)),
+                        "Non-slot PC-relative operand");
+            }
+        }
+        for (u16 branch : std::array<u16, 2>{0x8d03, 0x8f03}) {
+            f.reset();
+            if (branch == 0x8f03)
+                f.cpu.sr |= T;
+            f.bus.write(0, 2, branch);
+            f.bus.write(2, 2, 0x7001);
+            exec.execute_next();
+            require(f.cpu.pc == (sh3 ? 2u : 4u) && f.cpu.r[0] == (sh3 ? 0u : 1u),
+                    "Untaken delayed condition");
+        }
+        f.reset();
+        f.cpu.r[3] = 0x222;
+        f.cpu.r[15] = 0x100;
+        f.bus.write(0, 4, 0x432b63f6);
+        f.bus.write(0x100, 4, 0xdeadbeef);
+        exec.execute_next();
+        require(f.cpu.pc == 0x222 && f.cpu.r[3] == 0xdeadbeef && f.cpu.r[15] == 0x104,
+                "Legal register restore in slot");
+        for (u16 op : std::array<u16, 5>{0x00ab, 0x01c3, 0x0163, 0x0173, 0x41a9}) {
+            f.reset();
+            f.cpu.r[1] = 0x200;
+            f.bus.write(0, 2, op);
+            exec.execute_next();
+            require(f.cpu.last_exception == (sh3 ? 0x180u : 0u), "SH4A-only opcode on SH3");
+        }
+    }
+    for (u16 op : std::array<u16, 4>{0x410e, 0x4107, 0x01d3, 0x01e3}) {
+        Fixture f;
+        f.bus.write(2, 2, op);
+        f.op(0xa002);
+        require(f.cpu.last_exception == 0x1a0 && !f.cpu.spc, "SH4A system instruction in slot");
+    }
+}
+void precise_faults() {
+    Fixture f;
+    f.cpu.r[15] = 0x303;
+    f.bus.write(2, 2, 0x2f06);
+    f.op(0xb002);
+    require(f.cpu.last_exception == 0x100 && f.cpu.sgr == 0x303 && f.cpu.pr == 0 &&
+                f.cpu.spc == 0 && f.bus.reported && f.bus.reported->va == 0x2ff,
+            "Unaligned slot store preserves SP and PR");
+    f.reset();
+    f.op(0xfffd);
+    require(f.cpu.last_exception == 0x180 && f.cpu.spc == 0, "Reserved instruction exception");
+    f.reset();
+    f.bus.write(2, 2, 0xfffd);
+    f.op(0xa001);
+    require(f.cpu.last_exception == 0x1a0 && f.cpu.spc == 0, "Reserved instruction in slot");
+    f.reset();
+    f.cpu.sr |= BL;
+    f.op(0xfffd);
+    require(f.cpu.pc == 0xa0000000 && f.cpu.vbr == 0 && f.cpu.last_exception == 0x20 &&
+                f.bus.registers.at(0xff000024) == 0x20 && f.cpu.illegal == 1,
+            "Blocked exception takes manual reset");
+    f.reset();
+    f.cpu.pc = 3;
+    f.executor.execute_next();
+    require(f.cpu.last_exception == 0xe0 && f.cpu.spc == 3, "Odd instruction address");
+    for (u16 op : std::array<u16, 7>{0x001b, 0x002b, 0x0038, 0x0102, 0x4187, 0x410e, 0x41fa}) {
+        f.reset();
+        f.cpu.sr = 0;
+        f.cpu.r[1] = 0x300;
+        f.op(op);
+        require(f.cpu.last_exception == 0x180 && f.cpu.bank[1] == 0x300 && !f.bus.tlb_loads &&
+                    !f.cpu.sleeping,
+                "User privileged instruction");
+    }
+    f.reset();
+    f.cpu.sr = 0;
+    f.cpu.gbr = 7;
+    f.op(0x0112);
+    require(f.cpu.r[1] == 7, "User GBR read");
+    f.cpu.r[1] = 0x80001000;
+    f.op(0x6016);
+    require(f.cpu.last_exception == 0xe0 && f.cpu.bank[1] == 0x80001000, "User access to P1");
+    f.reset();
+    f.cpu.r[1] = 0x200;
+    f.cpu.bank[1] = 0x555;
+    f.bus.write(0x200, 4, MD | RB);
+    f.op(0x4107);
+    require(f.cpu.bank[1] == 0x204 && f.cpu.r[1] == 0x555, "LDC.L increments original bank");
+    f.reset();
+    f.cpu.r[1] = 0x3ff;
+    f.bus.write(0x3ff, 4, 0x12345678);
+    f.op(0x41e9);
+    require(f.cpu.r[0] == 0x12345678 && f.cpu.r[1] == 0x403, "Explicit unaligned load");
+}
 void translation_faults() {
     Fixture f;
     f.bus.translated = true;
@@ -218,6 +352,8 @@ int main() {
         arithmetic();
         memory();
         control_flow();
+        architecture_slots();
+        precise_faults();
         translation_faults();
         std::cout << "Standalone SH4A CPU port and instruction semantics passed\n";
         return 0;
