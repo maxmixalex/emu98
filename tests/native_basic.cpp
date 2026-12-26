@@ -107,9 +107,12 @@ void main_transfer(const char* path) {
     // their terminator. Do not confuse these with the eight-byte password.
     auto& padded = copy.data;
     padded.resize(92);
-    padded[14] = u8(~(92u + 0x41u));
-    padded[19] = u8(~92u);
-    padded[20] = u8(~(92u + 0xb8u));
+    const auto inverted_size_byte = [&](unsigned offset) {
+        return u8(~(padded.size() + offset) & 0xffu);
+    };
+    padded[14] = inverted_size_byte(0x41);
+    padded[19] = inverted_size_byte(0);
+    padded[20] = inverted_size_byte(0xb8);
     padded[60] = 'P';
     padded[72] = 16;
     constexpr std::array<u8, 6> code{'7', 0x0e, 'A', 0, 0x43, 0x4c};
