@@ -323,7 +323,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
         try {
             window_.debug_run_to(address_of(address_input->text()));
         } catch (const std::exception& error) {
-            window_.report_error(QString::fromUtf8(error.what()));
+            window_.report_error(localized_error(error.what()));
         }
     });
     QObject::connect(zero, &QPushButton::clicked, &window_, [this] {
@@ -414,7 +414,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                 });
                 refresh();
             } catch (const std::exception& error) {
-                window_.report_error(QString::fromUtf8(error.what()));
+                window_.report_error(localized_error(error.what()));
             }
         });
     QObject::connect(remove_freeze, &QPushButton::clicked, &window_, [this] {
@@ -429,7 +429,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
             });
             refresh();
         } catch (const std::exception& error) {
-            window_.report_error(QString::fromUtf8(error.what()));
+            window_.report_error(localized_error(error.what()));
         }
     });
     QObject::connect(clear_freeze, &QPushButton::clicked, &window_, [this] {
@@ -691,7 +691,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                                                      symbol_width->currentData().toUInt()});
                              refresh();
                          } catch (const std::exception& error) {
-                             window_.report_error(QString::fromUtf8(error.what()));
+                             window_.report_error(localized_error(error.what()));
                          }
                      });
     QObject::connect(import_symbols, &QPushButton::clicked, &window_, [this] {
@@ -711,7 +711,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
             symbol_list_ = std::move(symbols);
             refresh();
         } catch (const std::exception& error) {
-            window_.report_error(QString::fromUtf8(error.what()));
+            window_.report_error(localized_error(error.what()));
         }
     });
     QObject::connect(remove_symbol, &QPushButton::clicked, &window_, [this] {
@@ -1251,7 +1251,7 @@ void DebugWorkspace::basic_action(int action) {
             window_.set_running(true);
         refresh();
     } catch (const std::exception& error) {
-        window_.report_error(QString::fromUtf8(error.what()));
+        window_.report_error(localized_error(error.what()));
         refresh();
     }
 }
@@ -1326,7 +1326,7 @@ void DebugWorkspace::edit_variable() {
                 });
                 dialog.accept();
             } catch (const std::exception& e) {
-                error->setText(QString::fromUtf8(e.what()));
+                error->setText(localized_error(e.what()));
                 error->show();
             }
         });
@@ -1334,7 +1334,7 @@ void DebugWorkspace::edit_variable() {
         dialog.exec();
         refresh();
     } catch (const std::exception& e) {
-        window_.report_error(QString::fromUtf8(e.what()));
+        window_.report_error(localized_error(e.what()));
     }
 }
 namespace {
@@ -1379,7 +1379,7 @@ void DebugWorkspace::edit_string() {
         });
         refresh();
     } catch (const std::exception& e) {
-        window_.report_error(QString::fromUtf8(e.what()));
+        window_.report_error(localized_error(e.what()));
     }
 }
 void DebugWorkspace::refresh_strings() {
@@ -1511,7 +1511,7 @@ void DebugWorkspace::edit_array_cell() {
             });
             dialog.accept();
         } catch (const std::exception& e) {
-            error->setText(QString::fromUtf8(e.what()));
+            error->setText(localized_error(e.what()));
             error->show();
         }
     });
@@ -1543,7 +1543,7 @@ void DebugWorkspace::edit_port() {
         });
         refresh();
     } catch (const std::exception& error) {
-        window_.report_error(QString::fromUtf8(error.what()));
+        window_.report_error(localized_error(error.what()));
     }
 }
 void DebugWorkspace::edit_timer() {
@@ -1585,7 +1585,7 @@ void DebugWorkspace::edit_timer() {
         });
         refresh();
     } catch (const std::exception& error) {
-        window_.report_error(QString::fromUtf8(error.what()));
+        window_.report_error(localized_error(error.what()));
     }
 }
 void DebugWorkspace::set_trace() {
@@ -1622,7 +1622,7 @@ void DebugWorkspace::run_test() {
         update_available();
     } catch (const std::exception& error) {
         test_result_->setText(ui("Failed"));
-        test_message_->setText(QString::fromUtf8(error.what()));
+        test_message_->setText(localized_error(error.what()));
     }
 }
 // The display tick observes runtime stop transitions before the slower
@@ -1643,7 +1643,7 @@ void DebugWorkspace::refresh() {
             test_message_->setText(QString::fromStdString(result.message));
         } catch (const std::exception& error) {
             test_result_->setText(ui("Failed"));
-            test_message_->setText(QString::fromUtf8(error.what()));
+            test_message_->setText(localized_error(error.what()));
         }
         test_.reset();
         cancelled_.reset();
@@ -1870,7 +1870,7 @@ void DebugWorkspace::refresh() {
         }
     } catch (const std::exception& error) {
         if (misc_->isVisible()) {
-            misc_state_->setText(QString::fromUtf8(error.what()));
+            misc_state_->setText(localized_error(error.what()));
             misc_state_->show();
         }
     }
@@ -1977,7 +1977,7 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
                 status->setText(ui("%1 bytes").arg(dec(bytes.size())));
             } catch (const std::exception& error) {
                 image->clear();
-                status->setText(QString::fromUtf8(error.what()));
+                status->setText(localized_error(error.what()));
             }
         };
         QObject::connect(read, &QPushButton::clicked, panel, render);
@@ -2013,7 +2013,7 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
                 status->setText(ui("%1 bytes").arg(dec(bytes.size())));
             } catch (const std::exception& error) {
                 output->clear();
-                status->setText(QString::fromUtf8(error.what()));
+                status->setText(localized_error(error.what()));
             }
         };
         QObject::connect(read, &QPushButton::clicked, panel, inspect);
@@ -2040,7 +2040,7 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
                     output->setPlainText(text);
                     status->setText(ui("%1 matches (up to 256)").arg(dec(matches.size())));
                 } catch (const std::exception& error) {
-                    status->setText(QString::fromUtf8(error.what()));
+                    status->setText(localized_error(error.what()));
                 }
             });
         QObject::connect(
@@ -2060,7 +2060,7 @@ QDockWidget* DebugWorkspace::add_memory(bool visual, u32 address, unsigned id) {
                     });
                     inspect();
                 } catch (const std::exception& error) {
-                    status->setText(QString::fromUtf8(error.what()));
+                    status->setText(localized_error(error.what()));
                 }
             });
     }

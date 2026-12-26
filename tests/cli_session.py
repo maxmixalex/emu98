@@ -167,6 +167,14 @@ def main() -> None:
         require(inspect_variant(board)["sd_enabled"] is True, "Classic OS SD descriptor")
         board[0x24FEE4] = 0
         require(inspect_variant(board)["sd_enabled"] is False, "SD disabled in guest")
+        board[0x300:0x306] = b"\xb497A\xff\xaa"
+        board[0x24FEE0:0x24FEE6] = b"802A\x00U"
+        mixed = inspect_variant(board)
+        require(mixed["sd_slot"] is True and not mixed["sd_enabled"], "SD board with non-SD OS")
+        board[0x300:0x306] = b"499A\x00\xaa"
+        board[0x24FEE0:0x24FEE6] = b"497A\xff\xaa"
+        require(inspect_variant(board)["sd_slot"] is False, "Non-SD board with SD OS")
+        board[0x300:0x306] = b"\xb497A\xff\xaa"
         board[0x24FF18:0x24FF20] = bytes(8)
         require(inspect_variant(board)["sd_enabled"] is True, "Boot SD fallback")
         fd = image.copy()

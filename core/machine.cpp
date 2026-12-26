@@ -79,9 +79,10 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         ml_lcd_.emplace();
     // Nominal board pin voltages in 10-bit ADC codes until calibrated.
     analog_.fill(profile.architecture == CpuArchitecture::sh3 ? 576u : 453u);
-    // ADCDR2 sample from the SD board. This is an initial pin level,
-    // not a forced result: conversions sample the current input.
-    if (profile.id == gii_sh4a.id && profile.port_q_inputs == 7)
+    // CH2 = 567 was measured on GII SD. It also produces three bars
+    // under the three GIII firmwares, where it is a nominal input only.
+    if ((profile.id == gii_sh4a.id && profile.port_q_inputs == 7) ||
+        profile.id == giii_sh4a_research.id)
         analog_[2] = 567;
     if (nor)
         timed_nor_.emplace(std::move(*nor), profile.flash_bytes);

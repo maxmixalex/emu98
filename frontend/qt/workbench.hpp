@@ -217,6 +217,8 @@ class CalculatorWindow final : public QMainWindow {
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
+    QAction* battery_action_ = nullptr;
+    void edit_battery();
     QAction* exit_exam_action_ = nullptr;
     bool shown_exam_ = false;
     void exit_examination_mode();

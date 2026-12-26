@@ -2,17 +2,17 @@
 
 ## Download
 
-Use [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for formal releases. For 0.2.1 candidate packages, open a successful [Native build run](https://github.com/maxmixalex/emu98/actions) and select the matching platform artifact. Do not confuse a CI build with a published release.
+Use [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for formal releases. For 0.3.0 candidate packages, open a successful [Native build run](https://github.com/maxmixalex/emu98/actions) and select the matching platform artifact. Do not confuse a CI build with a published release.
 
 === "Windows"
-    Extract the entire portable ZIP before opening `emu98-qt.exe`. The archive contains the runtime DLLs and Qt plugins. If needed, install the [VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+    Extract the entire portable ZIP before opening `emu98-qt.exe`. Keep the `runtime/` and `data/` directories beside the two executables. Open **Help → User manual** for the offline [first steps](manual/en.md). If needed, install the [VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 === "Linux / macOS"
-    Extract the matching headless artifact when available, or [build locally](cli-reference.md#build) with Qt 6 Widgets and SVG for the desktop.
+    Extract the matching headless artifact when available, or [build locally](cli-reference.md#build) with Qt 6 Widgets, SVG, Help, the SQLite driver and Qt Help Generator for the desktop.
 
 ## Open a flash backup
 
-Emu98 does not provide ROMs. Open your own full 4 MiB compatible backup from the welcome screen. Read [platform validation](platform-validation.md) before selecting a different hardware/OS combination. The original file is read-only; changes exist in the virtual machine until you explicitly export a new copy.
+Emu98 does not provide ROMs. From the welcome screen, open a complete flash backup for your calculator model. Read [platform validation](platform-validation.md) before selecting a different hardware/OS combination. The original file is read-only; changes exist in the virtual machine until you explicitly export a new copy.
 
 For compatible hardware, the [ROM acquisition companion](https://github.com/maxmixalex/emu98/tree/main/tools/rom-dumper) documents the experimental readback workflow. This is not a firmware-writing tool.
 
@@ -35,4 +35,4 @@ The CLI reports the modeled state as JSON. The [complete reference](cli-referenc
 
 ## 简体中文
 
-先下载完整便携包，解压后运行桌面程序，选择自己合法获得的 4 MiB Flash 备份。0.2.1 的支持范围为经过验证的 SH3/SH4A CASIOWIN 02.xx 组合。原始 ROM 不会被写入；请另存虚拟 Flash 副本或快照。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。
+将 Windows 便携包完整解压，保留与主程序同级的 `runtime/` 和 `data/` 目录。启动 `emu98-qt.exe`，选择自己的计算器闪存备份。打开“帮助 → 用户手册”即可离线阅读[入门指南](manual/zh_CN.md)。原始 ROM 保持只读，改动可以另存为状态文件或导出闪存副本。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。

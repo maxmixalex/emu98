@@ -67,7 +67,12 @@ void main_transfer(const char* path) {
     keys(s, {"7", "EXIT", "MENU"});
     for (int i = 0; i < 50 && !s.machine().storage_transfer_idle(); ++i)
         s.run(1'000'000);
-    const auto files = s.machine().main_memory_files();
+    const auto initial = s.save_snapshot();
+    const auto files = s.main_memory_files();
+    const auto setup = std::ranges::find(files, "SETUP.g2m", &StorageFile::name);
+    require(setup != files.end() && setup->data.size() == 176 && setup->data[8] == u8(~0x62u) &&
+                setup->data[68] == 0x14 && setup->data[72] == 100 && initial == s.save_snapshot(),
+            "Native setup descriptor did not produce an isolated SETUP archive");
     const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);
     require(d != files.end(), "Native main memory source program");
     auto copy = *d;
@@ -97,6 +102,31 @@ void main_transfer(const char* path) {
     }
     require(duplicate && s.save_snapshot() == committed,
             "Duplicate main memory transfer changed state");
+
+    // Real exported programs may have arbitrary alignment bytes following
+    // their terminator. Do not confuse these with the eight-byte password.
+    auto& padded = copy.data;
+    padded.resize(92);
+    padded[14] = u8(~(92u + 0x41u));
+    padded[19] = u8(~92u);
+    padded[20] = u8(~(92u + 0xb8u));
+    padded[60] = 'P';
+    padded[72] = 16;
+    constexpr std::array<u8, 6> code{'7', 0x0e, 'A', 0, 0x43, 0x4c};
+    std::ranges::copy(code, padded.begin() + 86);
+    padded[76] = 'X';
+    bool password = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1));
+    } catch (const Fault& e) {
+        password = std::string_view(e.what()).starts_with("Password-protected");
+    }
+    require(password && s.save_snapshot() == committed, "Actual password was not rejected");
+    padded[76] = 0;
+    s.import_main_programs(std::span(&copy, 1));
+    const auto actual = s.machine().main_memory_files();
+    const auto p = std::ranges::find(actual, "P.g1m", &StorageFile::name);
+    require(p != actual.end() && p->data == padded, "Nonzero G1M alignment bytes lost");
 }
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);

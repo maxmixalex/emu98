@@ -93,6 +93,9 @@ class Session {
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
                         const std::function<void(std::size_t)>& progress = {});
+    // Read the live GII RAM directory and ask the OS on an isolated copy
+    // for the SETUP descriptor of the current firmware.
+    std::vector<StorageFile> main_memory_files() const;
     // Validate and transfer normal PROGRAM archives to live GII main memory.
     void import_main_programs(std::span<const StorageFile> files,
                               const std::function<void(std::size_t)>& progress = {});
@@ -122,6 +125,9 @@ class Session {
   private:
     // Isolate guest file I/O from an attached host-backed SD image.
     Session storage_fork() const;
+    StorageCatalog read_msc_catalog() const;
+    std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
+                                              const std::function<bool()>& cancelled) const;
     struct GiiiCopySource {
         std::vector<std::u16string> path;
         u32 size;

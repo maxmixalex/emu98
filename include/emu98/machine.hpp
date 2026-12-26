@@ -108,6 +108,9 @@ class Machine final {
         return bus_stats_;
     }
     // Both setters describe the ADC pin after the board divider.
+    u16 adc_input(unsigned channel) const {
+        return analog_.at(channel);
+    }
     void set_adc_input(unsigned channel, u16 code);
     void set_adc_voltage(unsigned channel, u32 millivolts, u32 reference_mv);
     static std::vector<u8> create_giii_image(std::span<const u8> prefix);

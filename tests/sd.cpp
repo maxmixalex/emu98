@@ -62,6 +62,25 @@ void captured_fat12() {
               std::ranges::all_of(std::span(data).first(512), [](u8 v) { return v == 0x41; }) &&
               std::ranges::all_of(std::span(data).last(188), [](u8 v) { return v == 0x42; }),
           "Packed FAT12 chain across FAT sector boundary");
+    // USB metadata reads and file exports must never need a dump of all
+    // unallocated space. Check FAT12 entries that cross a sector boundary.
+    std::size_t total_read = 0;
+    const FatReader source{disk.size(), [&](std::size_t offset, std::span<u8> out) {
+                               check(offset <= disk.size() && out.size() <= disk.size() - offset,
+                                     "Read outside disk");
+                               check(offset + out.size() <= root + 512 ||
+                                         (offset >= first && offset + out.size() <= first + 1024),
+                                     "Unexpected free cluster read");
+                               std::copy_n(disk.data() + offset, out.size(), out.data());
+                               total_read += out.size();
+                           }};
+    const auto lazy = inspect_fat_media(source);
+    check(lazy.entries.size() == 1 && lazy.entries.front().name == u"CHAIN.BIN" &&
+              lazy.usage.free_bytes == catalog.usage.free_bytes &&
+              read_fat_media_file(source, path) == data && total_read < disk.size() / 4,
+          "On-demand FAT inspection and export");
+    fails([&] { (void)inspect_fat_media({512, source.read}); });
+    fails([&] { (void)inspect_fat_media({disk.size(), {}}); });
     const auto before = disk;
     const std::array<SdEditRequest, 3> edits{{
         {SdEdit::rename, {u"CHAIN.BIN"}, u"RENAMED.BIN", {}, 700},

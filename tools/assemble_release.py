@@ -22,7 +22,7 @@ def verify_build(raw: str, commit: str, version: str) -> None:
 
 def verify_cli(archive: Path, commit: str, version: str) -> None:
     with tarfile.open(archive, "r:gz") as tar:
-        for name in ("LICENSE", "README.md", "pyproject.toml", "python/emu98_agent/client.py"):
+        for name in ("LICENSE", "cli-reference.md", "licenses/Emu98-original-MIT.txt"):
             require(tar.getmember(f"./{name}").isfile(), f"Missing regular file: {name}")
         cli = tar.getmember("./emu98-cli")
         require(
@@ -35,6 +35,47 @@ def verify_cli(archive: Path, commit: str, version: str) -> None:
             verify_build(info.read(4096).decode("ascii"), commit, version)
 
 
+def verify_windows(windows: Path) -> None:
+    expected = {"emu98-qt.exe", "emu98-cli.exe", "BUILD.txt", "LICENSE", "data", "runtime"}
+    require({p.name for p in windows.iterdir()} == expected, "Unexpected Windows package layout")
+    for name in (
+        "emu98-qt.exe",
+        "emu98-cli.exe",
+        "runtime/emu98-ui.dll",
+        "runtime/libusb-1.0.dll",
+        "runtime/platforms/qwindows.dll",
+        "runtime/platforms/qoffscreen.dll",
+        "runtime/styles/qmodernwindowsstyle.dll",
+        "runtime/sqldrivers/qsqlite.dll",
+        "runtime/Qt6Core.dll",
+        "runtime/Qt6Gui.dll",
+        "runtime/Qt6Widgets.dll",
+        "runtime/Qt6Svg.dll",
+        "runtime/Qt6Sql.dll",
+        "runtime/Qt6Help.dll",
+        "data/manual.qch",
+        "data/rom-dumper/E98DUMP-NATIVE.G1A",
+        "data/rom-dumper/E98DUMP.G1A",
+        "data/layouts/01-calculator.e98layout",
+        "data/lcds/01-classic-green.e98lcd",
+        "data/skins/fx9860gii.e98skin",
+        "data/macro/01-examination.e98macro",
+        "LICENSE",
+    ):
+        require((windows / name).is_file(), f"Missing Windows package file: {name}")
+    with zipfile.ZipFile(windows / "data/NOTICES.zip") as notices:
+        require(notices.testzip() is None, "Damaged third-party notices")
+        for name in (
+            "qtbase/LGPL-3.0-only.txt",
+            "qtsvg/LGPL-3.0-only.txt",
+            "qttools/LGPL-3.0-only.txt",
+            "libusb/COPYING",
+            "libusb/libusb-1.0.30.tar.bz2",
+            "SOURCE.txt",
+        ):
+            require("notices/" + name in notices.namelist(), f"Missing notice: {name}")
+
+
 def assemble(source: Path, destination: Path, commit: str, version: str) -> None:
     require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "Invalid commit SHA")
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is not None, "Invalid version")
@@ -43,28 +84,18 @@ def assemble(source: Path, destination: Path, commit: str, version: str) -> None
     with zipfile.ZipFile(archive) as zipped:
         require(zipped.comment == commit.encode("ascii"), "Source archive commit mismatch")
         require(zipped.testzip() is None, "Corrupt source archive")
+        for size in (16, 32, 64, 128):
+            name = f"emu98/frontend/qt/icons/emu98-{size}.png"
+            require(zipped.read(name).startswith(b"\x89PNG\r\n\x1a\n"), f"Missing PNG data: {name}")
     windows = source / f"{prefix}-Windows-x64"
     verify_build((windows / "BUILD.txt").read_text(encoding="utf-8-sig"), commit, version)
-    for name in (
-        "emu98-qt.exe",
-        "emu98-cli.exe",
-        "platforms/qwindows.dll",
-        "platforms/qoffscreen.dll",
-        "Qt6Core.dll",
-        "Qt6Gui.dll",
-        "Qt6Widgets.dll",
-        "Qt6Svg.dll",
-        "README.md",
-        "python/emu98_agent/client.py",
-        "LICENSE",
-        "pyproject.toml",
-        "qt-licenses/LGPL-3.0-only.txt",
-        "qt-licenses/qtsvg/LGPL-3.0-only.txt",
-        "qt-licenses/SOURCE.txt",
-    ):
-        require((windows / name).is_file(), f"Missing Windows package file: {name}")
+    verify_windows(windows)
+    wheel = source / f"{prefix}-Python" / f"emu98_agent-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel) as agent:
+        require("emu98_agent/client.py" in agent.namelist(), "Missing Python client")
+        require(agent.testzip() is None, "Damaged Python wheel")
     qt_sources = []
-    for module in ("qtbase", "qtsvg"):
+    for module in ("qtbase", "qtsvg", "qttools"):
         qt_source = source / f"{module}-source-6.8.3" / f"{module}-source-6.8.3.tar.gz"
         with tarfile.open(qt_source, "r:gz") as tar:
             require(
@@ -81,6 +112,7 @@ def assemble(source: Path, destination: Path, commit: str, version: str) -> None
 
     destination.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(archive, destination / f"{prefix}-source.zip")
+    shutil.copyfile(wheel, destination / wheel.name)
     for qt_source in qt_sources:
         shutil.copyfile(qt_source, destination / qt_source.name)
     for path in cli_archives:

@@ -51,7 +51,7 @@
 
 ## 从源码构建
 
-需要 C++20、CMake 3.20+、Git LFS；桌面还需要 Qt 6 Widgets 和 SVG。
+编译需要 C++20、CMake 3.20+ 和 Git LFS。桌面版还需要 Qt 6 Widgets、SVG、Help、SQLite 驱动和 Qt Help Generator。可从“帮助 → 用户手册”打开离线手册。
 
 ```sh
 git clone https://github.com/maxmixalex/emu98.git

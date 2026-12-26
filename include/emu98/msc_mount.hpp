@@ -6,6 +6,13 @@
 #include <vector>
 
 namespace emu98 {
+// The calculator is temporarily unable to enter native USB storage, e.g.
+// while a confirmation prompt is waiting for a key. Transport failures
+// and invalid media remain ordinary errors even on automatic refresh.
+struct UsbStorageNotReady : Fault {
+    using Fault::Fault;
+};
+
 // Host staging disk only, never a direct alias of virtual flash. These
 // fixed VHD helpers reuse the SD image container and exclusive-file I/O
 // without relaxing the SD controller's separate capacity requirements.

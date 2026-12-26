@@ -44,7 +44,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(bool, const QString&)> on_busy,
                           std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
-    void reload();
+    void reload(bool automatic = false);
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
@@ -53,6 +53,7 @@ class StoragePanel final : public QWidget {
     void set_optimization_allowed(bool allowed);
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
+    void set_mount_action(QAction* action);
     void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* copy,
                         QAction* export_image, QAction* eject);
     void refresh_media();
@@ -109,6 +110,7 @@ class StoragePanel final : public QWidget {
     QAction* delete_ = nullptr;
     QAction* rename_ = nullptr;
     QAction* optimize_ = nullptr;
+    QAction* mount_ = nullptr;
     QTimer timer_;
     struct Inspection {
         std::optional<StorageCatalog> internal;
@@ -127,10 +129,12 @@ class StoragePanel final : public QWidget {
     std::vector<CopiedFile> copy_selection() const;
     void copy_selected();
     void paste_selected();
-    static Inspection inspect_storage(Session& session);
+    static Inspection inspect_storage(Session& session, std::optional<StorageCatalog> cached = {},
+                                      bool automatic = false);
     std::optional<std::future<StorageCatalog>> edit_task_;
     std::vector<SdDirectoryEntry> sd_entries_;
-    std::string sd_error_;
+    std::string internal_error_, sd_error_;
+    QString inspection_errors() const;
     void render_sd_entries();
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
     std::optional<std::future<u64>> sd_export_task_;

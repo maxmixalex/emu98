@@ -37,7 +37,8 @@ void parse_archive(Bytes data, Programs& programs) {
     data = data.subspan(32);
     while (count) {
         if (data.size() < 20 || field(data.first(16)) != "PROGRAM")
-            throw Fault("Main memory import requires normal BASIC programs");
+            throw Fault(
+                "This archive contains non-program data. Import it into storage memory instead.");
         auto group = number(data.subspan(16, 4));
         if (!group || group > count)
             throw Fault("Invalid G1M group size");
@@ -54,9 +55,22 @@ void parse_archive(Bytes data, Programs& programs) {
                     name, [](unsigned char c) { return (c >= 32 && c < 127) || c == 0x99; }))
                 throw Fault("Invalid G1M program record");
             const auto payload = data.first(size);
-            if (payload.back() ||
-                std::ranges::any_of(payload.first(10), [](u8 c) { return c != 0; }))
-                throw Fault("Main memory import requires normal BASIC programs");
+            if (std::ranges::any_of(payload.first(8), [](u8 c) { return c != 0; }))
+                throw Fault(
+                    "Password-protected BASIC programs cannot be imported into main memory.");
+            if (payload[8] || payload[9])
+                throw Fault("Unsupported BASIC program mode.");
+            // The terminator precedes up to three alignment bytes. The OS may
+            // leave nonzero bytes there. A zero inside a paired token is data.
+            std::size_t pos = 10;
+            while (pos < payload.size() && payload[pos]) {
+                const auto token = payload[pos++];
+                if (token == 0x7f || token == 0xf7 || token == 0xf9 || token == 0xe5 ||
+                    token == 0xe6 || token == 0xe7)
+                    ++pos;
+            }
+            if (pos >= payload.size() || payload.size() - pos > 4)
+                throw Fault("Invalid G1M program record");
             if (!programs.emplace(name, payload).second)
                 throw Fault("A program with this name already exists");
             data = data.subspan(size);

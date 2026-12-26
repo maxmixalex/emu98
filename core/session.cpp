@@ -814,7 +814,7 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
     if (machine().examination_mode())
         throw Fault("Storage is unavailable during examination mode.");
     if (machine().uses_usb_mass_storage()) {
-        auto result = detail::msc_storage_catalog(read_giii_usb_volume());
+        auto result = read_msc_catalog();
         if (measure_reclaimable)
             result.reclaimable_bytes = 0;
         return result;
@@ -904,24 +904,8 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     const std::set<std::string_view> unique(guest_paths.begin(), guest_paths.end());
     if (unique.size() != guest_paths.size())
         throw Fault("Duplicate guest export path");
-    if (machine().uses_usb_mass_storage()) {
-        const auto disk = read_giii_usb_volume([&](std::size_t, std::size_t) {
-            if (cancelled && cancelled())
-                throw Fault("Storage operation cancelled");
-        });
-        std::vector<StorageFile> files;
-        std::size_t total = 0;
-        for (const auto& path : guest_paths) {
-            if (cancelled && cancelled())
-                throw Fault("Storage operation cancelled");
-            auto data = read_fat_image_file(disk, msc_path(path));
-            if (data.size() > export_byte_limit - total)
-                throw Fault("Storage export exceeds transaction size limit");
-            total += data.size();
-            files.push_back({path, std::move(data)});
-        }
-        return files;
-    }
+    if (machine().uses_usb_mass_storage())
+        return export_msc_files(guest_paths, cancelled);
     if (machine().profile.architecture == CpuArchitecture::sh3) {
         auto reader = open_sh3_storage_reader(machine(), cancelled);
         const auto booted = sha256(reader->flash_image());

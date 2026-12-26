@@ -2,15 +2,19 @@
 #include "localization.hpp"
 #include "resource_library.hpp"
 #include "storage_dialog.hpp"
-#include "emu98/keymap.hpp"
+#include "macro_script.hpp"
+#include "macro_editor.hpp"
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QListWidget>
+#include <QHeaderView>
+#include <QLabel>
+#include <QScreen>
+#include <QTabWidget>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QSettings>
-#include <QSplitter>
 #include <QStyle>
 #include <QPlainTextEdit>
 #include <QPainter>
@@ -19,12 +23,16 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <set>
 
 namespace emu98::desktop {
 namespace {
-constexpr std::size_t max_events = 4096;
-constexpr u64 max_delay = 600000;
+constexpr std::size_t max_events = macros::max_events;
+constexpr u64 max_delay = macros::max_delay;
+macros::Context context(const RuntimeObservation& guest) {
+    return {!guest.loaded || (guest.lcd_enabled && !guest.deep_standby),
+            guest.loaded && guest.profile.architecture == CpuArchitecture::sh3,
+            guest.profile.id == giii_sh4a_research.id};
+}
 const auto category = QStringLiteral("macro");
 const auto recent_key = QStringLiteral("macro/recent");
 QIcon macro_icon(const QPalette& palette, bool record = false) {
@@ -50,62 +58,35 @@ QIcon macro_icon(const QPalette& palette, bool record = false) {
 } // namespace
 
 CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) const {
-    const auto root = QJsonDocument::fromJson(read_resource(path, 1024 * 1024)).object();
-    const int version = root.value(QStringLiteral("version")).toInt();
-    const auto guest = observation();
-    const bool giii = guest.profile.id == giii_sh4a_research.id;
-    const bool awake = !guest.loaded || (guest.lcd_enabled && !guest.deep_standby);
+    const auto program = macros::compile(macros::source(read_resource(path, macros::max_bytes)),
+                                         context(observation()));
     MacroRecipe result;
-    result.title = QFileInfo(path).completeBaseName();
-    auto sequence = QStringLiteral("events");
-    if (version == 2) {
-        const auto variant = giii ? QStringLiteral("giii")
-                             : guest.loaded && guest.profile.architecture == CpuArchitecture::sh3
-                                 ? QStringLiteral("sh3")
-                                 : sequence;
-        if (root.contains(variant))
-            sequence = variant;
-        result.restart = root.value(QStringLiteral("restart")).toBool();
-        result.factory = giii && root.value(QStringLiteral("factory_giii")).toBool();
-        const auto label = root.value(QStringLiteral("name")).toString();
-        if (path.startsWith(QStringLiteral("data:built-in/")) && !label.isEmpty())
-            result.title = ui(label.toUtf8().constData());
-    }
-    const auto events = root.value(sequence).toArray();
-    if (root.value(QStringLiteral("format")).toString() != QStringLiteral("e98macro") ||
-        (version != 1 && version != 2) || events.isEmpty() || events.size() > qsizetype(max_events))
-        throw Fault("Invalid keyboard macro");
-    std::set<std::string> held;
-    const auto keys = key_bindings(gii_sh4a.id);
-    const auto fd = key_bindings("fx-fd10-pro");
-    for (const auto value : events) {
-        const auto event = value.toObject();
-        const bool tap = version == 2 && event.value(QStringLiteral("tap")).toBool();
-        const auto state = event.value(QStringLiteral("down"));
-        const auto key = event.value(QStringLiteral("key")).toString().toStdString();
-        const int delay = event.value(QStringLiteral("delay_ms")).toInt(-1);
-        const int awake_delay = version == 2 && event.contains(QStringLiteral("awake_delay_ms"))
-                                    ? event.value(QStringLiteral("awake_delay_ms")).toInt(-1)
-                                    : delay;
-        if (delay < 0 || u64(delay) > max_delay || awake_delay < 0 ||
-            u64(awake_delay) > max_delay ||
-            (std::ranges::find(keys, key, &KeyBinding::name) == keys.end() &&
-             std::ranges::find(fd, key, &KeyBinding::name) == fd.end()) ||
-            (tap ? !state.isUndefined() || held.contains(key)
-                 : !state.isBool() ||
-                       !(state.toBool() ? held.insert(key).second : held.erase(key) == 1)))
-            throw Fault("Invalid keyboard macro");
-        if (version == 2 && event.value(QStringLiteral("if_awake")).toBool()) {
-            if (!tap)
-                throw Fault("Invalid keyboard macro");
-            if (!awake)
-                continue;
+    result.title = path.startsWith(QStringLiteral("data:built-in/")) && !program.name.isEmpty()
+                       ? ui(program.name.toUtf8().constData())
+                       : QFileInfo(path).completeBaseName();
+    u64 delay = 0;
+    for (const auto& step : program.steps) {
+        switch (step.op) {
+        case macros::Op::factory:
+            result.factory = true;
+            break;
+        case macros::Op::restart:
+            result.restart = true;
+            break;
+        case macros::Op::wait:
+            delay += u64(step.milliseconds);
+            break;
+        default:
+            for (const auto& key : step.keys) {
+                result.events.push_back({delay, key.toStdString(), step.op != macros::Op::release,
+                                         step.op == macros::Op::tap});
+                delay = 0;
+            }
+            break;
         }
-        result.events.push_back(
-            {u64(awake ? awake_delay : delay), key, state.toBool() || tap, tap});
     }
-    if (!held.empty() || result.events.empty())
-        throw Fault("Invalid keyboard macro");
+    if (delay)
+        result.events.push_back({delay, {}, false});
     return result;
 }
 
@@ -126,7 +107,6 @@ void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
     auto* manage =
         menu->addAction(ui("Manage keyboard macros…"), this, [this] { manage_macros(false); });
     manage->setObjectName(QStringLiteral("manage-macros"));
-    manage->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
     connect(menu, &QMenu::aboutToShow, this, [this, menu, divider, manage] {
         const bool available = observation().loaded && !storage_dialog_active_ && !import_future_ &&
                                !serial_connected();
@@ -166,6 +146,10 @@ void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
 }
 
 void CalculatorWindow::record_key(const std::string& key, bool down) {
+    // An AC/ON startup chord leaves a native confirmation on the screen.
+    // Resume automatic media reads after the user answers the calculator.
+    if (!down && held_.empty() && playing_.empty())
+        storage_panel_->setProperty("macro-active", false);
     if (!recording_keys_)
         return;
     if (recording_.size() >= max_events) {
@@ -200,16 +184,13 @@ void CalculatorWindow::toggle_record_keys() {
         note(ui("No keys recorded."));
         return;
     }
-    QJsonArray events;
-    for (const auto& event : recording_)
-        events.append(QJsonObject{{QStringLiteral("delay_ms"), int(event.delay_ms)},
-                                  {QStringLiteral("key"), QString::fromStdString(event.key)},
-                                  {QStringLiteral("down"), event.down}});
-    const auto bytes =
-        QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("e98macro")},
-                                  {QStringLiteral("version"), 1},
-                                  {QStringLiteral("events"), events}})
-            .toJson(QJsonDocument::Compact);
+    QByteArray bytes;
+    for (const auto& event : recording_) {
+        if (event.delay_ms)
+            bytes += "WAIT " + QByteArray::number(qulonglong(event.delay_ms)) + '\n';
+        bytes += event.down ? "PRESS " : "RELEASE ";
+        bytes += QByteArray::fromStdString(event.key) + '\n';
+    }
     for (;;) {
         const auto name =
             QInputDialog::getText(this, ui("Stop and save macro…"), ui("Name")).trimmed();
@@ -237,8 +218,9 @@ void CalculatorWindow::start_macro(const QString& path) {
             key_bindings(rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro"
                                                                        : observation().profile.id);
         for (const auto& event : recipe.events) {
-            if (std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end())
-                throw Fault("Invalid keyboard macro");
+            if (!event.key.empty() &&
+                std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end())
+                throw Fault("unknown key: " + event.key);
         }
         if (recipe.factory &&
             QMessageBox::warning(
@@ -265,192 +247,441 @@ void CalculatorWindow::start_macro(const QString& path) {
         recent.removeAll(path);
         recent.prepend(path);
         settings.setValue(recent_key, recent.mid(0, 5));
+        storage_panel_->setProperty("macro-active", true);
         playing_ = std::move(recipe.events);
         play_index_ = 0;
         const auto state = observation();
         next_event_cycle_ =
             state.cpu.cycles + playing_.front().delay_ms * (state.profile.model_ips / 1000);
         play_next();
-        if (!state.running)
+        if (!state.running) {
             set_running(true);
+            if (!observation().running)
+                release_inputs();
+        }
     } catch (const std::exception& e) {
+        if (!playing_.empty())
+            release_inputs();
         report_error(localized_error(e.what()));
     }
 }
 
 void CalculatorWindow::play_next() {
-    // Use guest cycles, so speed changes and slow hosts do not shorten a
-    // hold. Dispatch a chord together, never collapse a late release and
-    // the next timed press into one batch.
-    while (!playing_.empty() && observation().cpu.cycles >= next_event_cycle_) {
-        const auto event = playing_[play_index_++];
-        if (event.tap) {
-            // The machine releases taps after the required scan periods.
-            // Holding AC across standby can immediately wake a GII again.
-            runtime_.call([key = event.key](Session& session) { session.machine().key(key); });
-        } else if (event.down)
-            press(event.key);
-        else
-            release(event.key);
-        if (play_index_ >= playing_.size()) {
+    if (playing_.empty() || observation().cpu.cycles < next_event_cycle_)
+        return;
+    try {
+        // Make every zero-delay chord one owner-thread transaction. A
+        // sleeping CPU must not observe AC/ON before the other contacts.
+        const bool startup_chord = held_.size() > 1 && held_.contains("AC/ON");
+        Macro batch;
+        do {
+            const auto& event = playing_[play_index_++];
+            if (event.key.empty())
+                continue;
+            if (!event.tap) {
+                if (event.down) {
+                    if (++held_[event.key] != 1)
+                        continue;
+                    if (event.key == "SHIFT") {
+                        shift_pending_ = !shift_pending_;
+                    } else {
+                        const auto light =
+                            rom_identity_.board == BoardVariant::fd10_pro ? "ALPHA" : "OPTN";
+                        if (event.key == light && (shift_pending_ || held_.contains("SHIFT")))
+                            toggle_backlight();
+                        shift_pending_ = false;
+                    }
+                } else {
+                    auto it = held_.find(event.key);
+                    if (it == held_.end() || --it->second)
+                        continue;
+                    held_.erase(it);
+                }
+            }
+            batch.push_back(event);
+        } while (play_index_ < playing_.size() && !playing_[play_index_].delay_ms);
+        if (!batch.empty())
+            runtime_.call([batch = std::move(batch)](Session& session) {
+                for (const auto& event : batch)
+                    session.machine().key(event.key, event.tap    ? "tap"
+                                                     : event.down ? "down"
+                                                                  : "up");
+            });
+        if (play_index_ == playing_.size()) {
             playing_.clear();
+            storage_panel_->setProperty("macro-active", startup_chord && held_.empty());
             return;
         }
         const auto state = observation();
         next_event_cycle_ =
             state.cpu.cycles + playing_[play_index_].delay_ms * (state.profile.model_ips / 1000);
+    } catch (const std::exception& e) {
+        release_inputs();
+        report_error(localized_error(e.what()));
     }
 }
 
+namespace {
+class MacroDialog final : public QDialog {
+  public:
+    using QDialog::QDialog;
+    std::function<bool()> may_leave;
+    void reject() override {
+        if (!may_leave || may_leave())
+            QDialog::reject();
+    }
+};
+void preview_step(QTreeWidget* table, const macros::Step& step, u64 elapsed) {
+    using macros::Op;
+    QString description;
+    const auto keys =
+        step.keys.join(step.op == Op::tap ? QStringLiteral(" → ") : QStringLiteral(" + "));
+    auto symbol = QStyle::SP_MessageBoxWarning;
+    const bool dark = table->palette().color(QPalette::Base).lightness() < 128;
+    QColor color = dark ? QColor(0xffc287) : QColor(0x994412);
+    switch (step.op) {
+    case Op::wait:
+        description = ui("Wait %1 ms").arg(step.milliseconds);
+        symbol = QStyle::SP_MediaPause;
+        break;
+    case Op::tap:
+        description = ui("Tap %1").arg(keys);
+        symbol = QStyle::SP_MediaPlay;
+        color = dark ? QColor(0x63dcb3) : QColor(0x136948);
+        break;
+    case Op::press:
+        description = ui("Press %1").arg(keys);
+        symbol = QStyle::SP_ArrowDown;
+        color = dark ? QColor(0x88c5ff) : QColor(0x19599c);
+        break;
+    case Op::release:
+        description = ui("Release %1").arg(keys);
+        symbol = QStyle::SP_ArrowUp;
+        color = dark ? QColor(0xdeb7ff) : QColor(0x764794);
+        break;
+    case Op::factory:
+        description = ui("Factory self-test erases calculator data. Continue?");
+        break;
+    case Op::restart:
+        description = ui("Restart and discard volatile RAM");
+        break;
+    }
+    auto* row = new QTreeWidgetItem(
+        table, {QString::number(step.line), QString::number(qulonglong(elapsed)), description});
+    row->setIcon(2, table->style()->standardIcon(symbol));
+    row->setForeground(2, color);
+    row->setToolTip(2, description);
+    row->setTextAlignment(0, Qt::AlignCenter);
+    row->setTextAlignment(1, Qt::AlignCenter);
+}
+} // namespace
+
 void CalculatorWindow::manage_macros(bool play) {
-    QDialog dialog(this);
-    dialog.setWindowTitle(play ? ui("Play keyboard macro…") : ui("Keyboard macros"));
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* split = new QSplitter(&dialog);
-    auto* list = new QTreeWidget(split);
+    MacroDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("macro-manager"));
+    dialog.setWindowTitle(ui("Keyboard macros") + QStringLiteral(" - Emu98"));
+    dialog.setWindowFlag(Qt::WindowMaximizeButtonHint);
+    dialog.setSizeGripEnabled(true);
+    dialog.resize(QSize(940, 640).boundedTo(
+        (screen()->availableGeometry().size() - QSize(48, 64)).expandedTo(QSize(400, 300))));
+    auto* outer = new QHBoxLayout(&dialog);
+    auto* left = new QVBoxLayout;
+    outer->addLayout(left);
+    auto* list = new QListWidget(&dialog);
     list->setObjectName(QStringLiteral("macro-list"));
-    list->setHeaderHidden(true);
-    auto* preview = new QPlainTextEdit(split);
-    preview->setObjectName(QStringLiteral("macro-preview"));
-    preview->setReadOnly(true);
-    // Some fonts shape the C/O in AC/ON into a single care-of glyph.
-    auto font = preview->font();
-    font.setStyleStrategy(QFont::PreferNoShaping);
-    preview->setFont(font);
-    split->setStretchFactor(1, 1);
-    layout->addWidget(split);
+    list->setMinimumWidth(210);
+    left->addWidget(list, 1);
     auto* actions = new QHBoxLayout;
-    layout->addLayout(actions);
-    const auto selected = [list] {
-        return list->currentItem() ? list->currentItem()->data(0, Qt::UserRole).toString()
-                                   : QString{};
+    auto* transfer = new QHBoxLayout;
+    left->addLayout(actions);
+    left->addLayout(transfer);
+    auto button = [&](QHBoxLayout* group, const QString& text) {
+        auto* result = new QPushButton(text, &dialog);
+        result->setAutoDefault(false);
+        group->addWidget(result);
+        return result;
+    };
+    auto* create = button(actions, ui("New…"));
+    auto* rename = button(actions, ui("Rename…"));
+    auto* remove = button(actions, ui("Delete"));
+    auto* import_button = button(transfer, ui("Import…"));
+    auto* folder = button(transfer, ui("Open macro directory"));
+    auto* right = new QVBoxLayout;
+    outer->addLayout(right, 1);
+    auto* tabs = new QTabWidget(&dialog);
+    right->addWidget(tabs, 1);
+    auto* preview = new QTreeWidget(tabs);
+    preview->setObjectName(QStringLiteral("macro-preview"));
+    // Some typefaces substitute the C/O in AC/ON with a percent ligature.
+    auto operation_font = preview->font();
+    operation_font.setStyleStrategy(QFont::PreferNoShaping);
+    preview->setFont(operation_font);
+    preview->setHeaderLabels({ui("Line"), ui("Time (ms)"), ui("Operation")});
+    preview->setRootIsDecorated(false);
+    preview->setAlternatingRowColors(true);
+    preview->setUniformRowHeights(true);
+    preview->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    preview->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    preview->setToolTip(ui("Double-click an operation to edit its source line."));
+    tabs->addTab(preview, ui("Preview"));
+    auto* page = new QWidget(tabs);
+    auto* layout = new QVBoxLayout(page);
+    auto* tools = new QHBoxLayout;
+    layout->addLayout(tools);
+    auto* jump = button(tools, ui("Go to line…"));
+    jump->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
+    jump->setToolTip(jump->shortcut().toString(QKeySequence::NativeText));
+    auto* complete = button(tools, ui("Complete"));
+    complete->setToolTip(QStringLiteral("Ctrl+Space"));
+    tools->addStretch();
+    auto* copy = button(tools, ui("Save as…"));
+    auto* save = button(tools, ui("Save"));
+    save->setShortcut(QKeySequence::Save);
+    auto* editor = new macros::Editor(page);
+    editor->setObjectName(QStringLiteral("macro-editor"));
+    layout->addWidget(editor, 1);
+    auto* position = new QLabel(page);
+    layout->addWidget(position);
+    tabs->addTab(page, ui("Editor"));
+    auto* bottom = new QHBoxLayout;
+    right->addLayout(bottom);
+    auto* status = new QLabel(&dialog);
+    status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
+    status->setObjectName(QStringLiteral("macro-status"));
+    bottom->addWidget(status, 1);
+    auto* run = button(bottom, ui("Play"));
+    run->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    run->setDefault(play);
+    QString path, chosen;
+    QTimer timer(&dialog);
+    timer.setSingleShot(true);
+    const auto refresh_preview = [&] {
+        timer.stop();
+        run->setEnabled(false);
+        save->setEnabled(false);
+        preview->clear();
+        status->clear();
+        try {
+            const auto guest = observation();
+            const auto program = macros::compile(editor->toPlainText(), context(guest));
+            const auto bindings = key_bindings(
+                rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : guest.profile.id);
+            u64 elapsed = 0;
+            QString missing;
+            for (const auto& step : program.steps) {
+                preview_step(preview, step, elapsed);
+                elapsed += u64(step.milliseconds);
+                for (const auto& key : step.keys)
+                    if (std::ranges::find(bindings, key.toStdString(), &KeyBinding::name) ==
+                        bindings.end())
+                        missing = key;
+            }
+            status->setText(
+                missing.isEmpty()
+                    ? ui("%1 operations · %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed))
+                    : ui("Unknown key %1").arg(missing));
+            save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
+            run->setEnabled(guest.loaded && missing.isEmpty() && !recording_keys_ &&
+                            playing_.empty() && !serial_connected() && !storage_dialog_active_ &&
+                            !import_future_);
+        } catch (const std::exception& e) {
+            status->setText(localized_error(e.what()));
+        }
+    };
+    const auto update_line = [&] {
+        position->setText(ui("Line") + QStringLiteral(" %1 / %2")
+                                           .arg(editor->textCursor().blockNumber() + 1)
+                                           .arg(editor->blockCount()));
+    };
+    const auto load = [&] {
+        const bool user = path.startsWith(QStringLiteral("data:user/"));
+        rename->setEnabled(user);
+        remove->setEnabled(user);
+        editor->setReadOnly(!user);
+        complete->setEnabled(user);
+        try {
+            editor->setPlainText(macros::source(read_resource(path, macros::max_bytes)));
+            refresh_preview();
+        } catch (const std::exception& e) {
+            editor->setPlainText({});
+            refresh_preview();
+            status->setText(localized_error(e.what()));
+        }
+        update_line();
     };
     const auto reload = [&](const QString& select) {
+        const QSignalBlocker block(list);
         list->clear();
-        QTreeWidgetItem* current = nullptr;
+        QListWidgetItem* current = nullptr;
         for (bool builtin : {true, false}) {
-            auto* group = new QTreeWidgetItem(list, {builtin ? ui("Built-in") : ui("User")});
-            group->setFlags(Qt::ItemIsEnabled);
-            auto heading = group->font(0);
-            heading.setBold(true);
-            group->setFont(0, heading);
-            for (const auto& path : resource_files(category, builtin)) {
-                auto title = QFileInfo(path).completeBaseName();
+            auto* heading = new QListWidgetItem(builtin ? ui("Built-in") : ui("User"), list);
+            heading->setFlags(Qt::NoItemFlags);
+            auto font = heading->font();
+            font.setBold(true);
+            heading->setFont(font);
+            for (const auto& file : resource_files(category, builtin)) {
+                auto title = QFileInfo(file).completeBaseName();
                 if (builtin) {
                     try {
-                        title = read_macro(path).title;
+                        title = read_macro(file).title;
                     } catch (const std::exception&) {
                         title = ui("Invalid keyboard macro");
                     }
                 }
-                auto* row = new QTreeWidgetItem(group, {title});
-                row->setData(0, Qt::UserRole, path);
-                if (!current || path == select)
-                    current = row;
+                auto* item = new QListWidgetItem(title, list);
+                item->setData(Qt::UserRole, file);
+                if (!current || file == select)
+                    current = item;
             }
-            group->setExpanded(true);
         }
         list->setCurrentItem(current);
+        path = current ? current->data(Qt::UserRole).toString() : QString{};
+        load();
     };
-    const auto button = [&](const QString& text, auto callback) {
-        auto* btn = new QPushButton(text, &dialog);
-        actions->addWidget(btn);
-        connect(btn, &QPushButton::clicked, &dialog, [&, callback] {
+    auto write = [&](const QString& target, const QString& script) {
+        const auto bytes = script.toUtf8();
+        macros::check(bytes.size() <= macros::max_bytes);
+        (void)macros::compile(script, context(observation()));
+        write_resource(target, bytes);
+        editor->document()->setModified(false);
+        refresh_preview();
+    };
+    auto commit = [&] {
+        try {
+            write(path, editor->toPlainText());
+            return true;
+        } catch (const std::exception& e) {
+            QMessageBox::warning(&dialog, ui("Keyboard macros"), localized_error(e.what()));
+            return false;
+        }
+    };
+    dialog.may_leave = [&] {
+        if (!editor->document()->isModified())
+            return true;
+        const auto choice =
+            QMessageBox::question(&dialog, ui("Keyboard macros"),
+                                  ui("Save changes to %1?").arg(QFileInfo(path).fileName()),
+                                  QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+        return choice == QMessageBox::Discard || (choice == QMessageBox::Save && commit());
+    };
+    connect(&timer, &QTimer::timeout, &dialog, refresh_preview);
+    connect(editor, &QPlainTextEdit::cursorPositionChanged, &dialog, update_line);
+    connect(editor, &QPlainTextEdit::textChanged, &dialog, [&] {
+        run->setEnabled(false);
+        save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
+        timer.start(100);
+    });
+    connect(save, &QPushButton::clicked, &dialog, commit);
+    connect(jump, &QPushButton::clicked, &dialog, [&] {
+        bool ok = false;
+        const auto n = QInputDialog::getInt(&dialog, ui("Go to line…"), ui("Line"),
+                                            editor->textCursor().blockNumber() + 1, 1,
+                                            editor->blockCount(), 1, &ok);
+        if (ok)
+            editor->jump(n);
+    });
+    connect(complete, &QPushButton::clicked, editor, &macros::Editor::complete);
+    connect(preview, &QTreeWidget::itemDoubleClicked, &dialog, [&](QTreeWidgetItem* item) {
+        if (!item)
+            return;
+        const int line = item->text(0).toInt();
+        tabs->setCurrentIndex(1);
+        editor->jump(line);
+    });
+    connect(list, &QListWidget::currentItemChanged, &dialog,
+            [&](QListWidgetItem* current, QListWidgetItem* previous) {
+                if (!current || !dialog.may_leave()) {
+                    const QSignalBlocker block(list);
+                    list->setCurrentItem(previous);
+                    return;
+                }
+                path = current->data(Qt::UserRole).toString();
+                load();
+            });
+    connect(list, &QListWidget::itemDoubleClicked, run, [run](QListWidgetItem* item) {
+        if (item && item->isSelected() && item->flags().testFlag(Qt::ItemIsSelectable))
+            run->click();
+    });
+    const auto handle = [&](QPushButton* control, auto fn, bool needs_check = true) {
+        connect(control, &QPushButton::clicked, &dialog, [&, fn, needs_check] {
             try {
-                callback();
+                if (!needs_check || dialog.may_leave())
+                    fn();
             } catch (const std::exception& e) {
                 QMessageBox::warning(&dialog, ui("Keyboard macros"), localized_error(e.what()));
             }
         });
-        return btn;
     };
-    QString chosen;
-    auto* run = button(ui("Play"), [&] {
-        chosen = selected();
-        dialog.accept();
-    });
-    run->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
-    connect(list, &QTreeWidget::itemDoubleClicked, run, [run](QTreeWidgetItem* item) {
-        if (item->parent())
-            run->click();
-    });
-    QPushButton *rename = nullptr, *remove = nullptr;
-    if (!play) {
-        button(ui("Import…"), [&] {
-            const auto path = QFileDialog::getOpenFileName(
-                &dialog, ui("Import…"), file_dialog_directory(), ui("Keyboard macro (*.e98macro)"));
-            if (path.isEmpty())
-                return;
-            (void)read_macro(path);
-            reload(import_resource_file(path, category));
-        });
-        rename = button(ui("Rename…"), [&] {
-            const auto path = selected();
-            if (path.isEmpty())
-                return;
-            const auto name =
-                QInputDialog::getText(&dialog, ui("Rename…"), ui("Name"), QLineEdit::Normal,
-                                      QFileInfo(path).completeBaseName())
-                    .trimmed();
-            if (!name.isEmpty())
-                reload(rename_resource_file(path, name));
-        });
-        remove = button(ui("Delete"), [&] {
-            const auto path = selected();
-            if (!path.isEmpty() &&
-                QMessageBox::question(&dialog, ui("Delete"),
-                                      ui("Delete %1?").arg(QFileInfo(path).fileName())) ==
-                    QMessageBox::Yes) {
-                trash_resource(path);
-                reload({});
-            }
-        });
-        button(ui("Open macro directory"), [] { open_resource_directory(category); });
-    }
-    button(ui("Close"), [&] { dialog.reject(); });
-    connect(list, &QTreeWidget::currentItemChanged, &dialog, [&] {
-        const auto path = selected();
-        if (rename) {
-            const bool editable = path.startsWith(QStringLiteral("data:user/"));
-            rename->setEnabled(editable);
-            remove->setEnabled(editable);
-        }
-        run->setEnabled(false);
-        preview->clear();
-        if (path.isEmpty())
+    const auto ask_name = [&](const QString& initial = QString{}) {
+        return QInputDialog::getText(&dialog, ui("Keyboard macros"), ui("Name"), QLineEdit::Normal,
+                                     initial)
+            .trimmed();
+    };
+    const auto create_file = [&](const QString& script) {
+        const auto name = ask_name();
+        if (name.isEmpty())
             return;
-        try {
-            const auto recipe = read_macro(path);
-            QStringList lines{recipe.title, QString{}};
-            if (recipe.restart)
-                lines << ui("Restart and discard volatile RAM");
-            if (recipe.factory)
-                lines << ui("Factory self-test erases calculator data. Continue?");
-            const auto bindings = key_bindings(rom_identity_.board == BoardVariant::fd10_pro
-                                                   ? "fx-fd10-pro"
-                                                   : observation().profile.id);
-            bool compatible = observation().loaded;
-            for (const auto& event : recipe.events) {
-                if (event.delay_ms)
-                    lines << ui("Wait %1 ms").arg(event.delay_ms);
-                lines << (event.tap    ? ui("Tap %1")
-                          : event.down ? ui("Press %1")
-                                       : ui("Release %1"))
-                             .arg(QString::fromStdString(event.key));
-                if (std::ranges::find(bindings, event.key, &KeyBinding::name) == bindings.end())
-                    compatible = false;
-            }
-            preview->setPlainText(lines.join(QLatin1Char('\n')));
-            run->setEnabled(compatible && !recording_keys_ && playing_.empty() &&
-                            !serial_connected() && !storage_dialog_active_ && !import_future_);
-        } catch (const std::exception& e) {
-            preview->setPlainText(localized_error(e.what()));
+        const auto target = new_resource_path(category, name);
+        write(target, script);
+        reload(target);
+        tabs->setCurrentIndex(1);
+        editor->setFocus();
+    };
+    handle(create, [&] { create_file(QStringLiteral("TAP EXE\n")); });
+    handle(copy, [&] { create_file(editor->toPlainText()); }, false);
+    const auto replace_recent = [&](const QString& target) {
+        QSettings settings;
+        auto recent = settings.value(recent_key).toStringList();
+        const auto index = recent.indexOf(path);
+        if (index >= 0) {
+            if (target.isEmpty())
+                recent.removeAt(index);
+            else
+                recent[index] = target;
+            recent.removeDuplicates();
+            settings.setValue(recent_key, recent);
+        }
+        if (last_macro_ == path)
+            last_macro_ = target;
+    };
+    handle(rename, [&] {
+        const auto name = ask_name(QFileInfo(path).completeBaseName());
+        if (!name.isEmpty()) {
+            const auto renamed = rename_resource_file(path, name);
+            replace_recent(renamed);
+            reload(renamed);
         }
     });
+    handle(remove, [&] {
+        if (QMessageBox::question(
+                &dialog, ui("Delete"), ui("Delete %1?").arg(QFileInfo(path).fileName()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+            trash_resource(path);
+            replace_recent({});
+            reload({});
+        }
+    });
+    handle(import_button, [&] {
+        const auto file = QFileDialog::getOpenFileName(
+            &dialog, ui("Import…"), file_dialog_directory(), ui("Keyboard macro (*.e98macro)"));
+        if (!file.isEmpty()) {
+            (void)read_macro(file);
+            reload(import_resource_file(file, category));
+        }
+    });
+    handle(folder, [] { open_resource_directory(category); }, false);
+    handle(
+        run,
+        [&] {
+            if (editor->document()->isModified() && !commit())
+                return;
+            chosen = path;
+            dialog.accept();
+        },
+        false);
     reload(last_macro_.isEmpty() ? QSettings().value(recent_key).toStringList().value(0)
                                  : last_macro_);
-    dialog.resize(dialog.sizeHint().expandedTo(QSize(740, 460)));
-    split->setSizes({260, 480});
     if (dialog.exec() == QDialog::Accepted)
         start_macro(chosen);
 }

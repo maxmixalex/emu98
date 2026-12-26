@@ -27,8 +27,8 @@ operation for each result. See [platform validation](platform-validation.md).
 The release assembler takes artifacts from the tag's own successful CI run,
 checks their build identities and archives, and emits SHA-256 digests. The draft
 contains a portable Windows Qt+CLI ZIP, Linux and macOS CLI archives labelled
-with runner architectures (macOS 15 ARM64), tracked source ZIP, matching QtBase and QtSvg 6.8.3 sources
-archive and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
+with runner architectures (macOS 15 ARM64), a standalone Python wheel, tracked source ZIP,
+matching QtBase, QtSvg and QtTools 6.8.3 source archives and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
 this release. Windows builds are unsigned and require a compatible VC++ runtime.
 Linux CLI packages are built on Ubuntu 24.04, with an enforced maximum required
 GLIBC symbol version of 2.39. BUILD.txt records the actual required GLIBC and

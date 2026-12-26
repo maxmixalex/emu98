@@ -85,6 +85,11 @@ class Browser {
             throw Fault("SD inspection requires an inserted, idle card");
         initialize(false);
     }
+    explicit Browser(const FatReader& source) : reader_(&source) {
+        if (!source.read || !source.size || source.size % 512 || source.size > 8 * 1024 * 1024)
+            throw Fault("Invalid captured FAT image size");
+        initialize(true);
+    }
     explicit Browser(std::span<const u8> image) : image_(image) {
         if (image.empty() || image.size() % 512 || image.size() > 8 * 1024 * 1024)
             throw Fault("Invalid captured FAT image size");
@@ -233,17 +238,20 @@ class Browser {
     }
 
   protected:
+    const FatReader* reader_ = nullptr;
     const SdController* card_ = nullptr;
     std::span<const u8> image_;
     std::function<bool()> cancelled_;
     u64 capacity() const {
-        return card_ ? card_->capacity() : image_.size();
+        return card_ ? card_->capacity() : reader_ ? reader_->size : image_.size();
     }
     void read_media(u64 offset, std::span<u8> output) const {
         if (offset > capacity() || output.size() > capacity() - offset)
             throw Fault("FAT media read out of bounds");
         if (card_)
             card_->read_media(offset, output);
+        else if (reader_)
+            reader_->read(std::size_t(offset), output);
         else
             std::ranges::copy(image_.subspan(std::size_t(offset), output.size()), output.begin());
     }
@@ -964,15 +972,28 @@ FatImageCatalog inspect_fat_image(std::span<const u8> image) {
     Browser browser(image);
     return {browser.run(), browser.usage()};
 }
-std::vector<u8> read_fat_image_file(std::span<const u8> image,
-                                    std::span<const std::u16string> path) {
+FatImageCatalog inspect_fat_media(const FatReader& source) {
+    Browser browser(source);
+    return {browser.run(), browser.usage()};
+}
+namespace {
+std::vector<u8> read_file(Browser browser, std::size_t capacity,
+                          std::span<const std::u16string> path) {
     std::vector<u8> data;
-    Browser(image).stream(path, std::nullopt, [&](std::span<const u8> bytes) {
-        if (bytes.size() > image.size() - data.size())
+    browser.stream(path, std::nullopt, [&](std::span<const u8> bytes) {
+        if (bytes.size() > capacity - data.size())
             throw Fault("FAT file exceeds captured volume");
         data.insert(data.end(), bytes.begin(), bytes.end());
     });
     return data;
+}
+} // namespace
+std::vector<u8> read_fat_image_file(std::span<const u8> image,
+                                    std::span<const std::u16string> path) {
+    return read_file(Browser(image), image.size(), path);
+}
+std::vector<u8> read_fat_media_file(const FatReader& source, std::span<const std::u16string> path) {
+    return read_file(Browser(source), source.size, path);
 }
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card) {
     return Browser(card).run();

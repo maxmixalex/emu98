@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -104,6 +105,16 @@ constexpr bool legacy_prefix_size(std::size_t size) {
 std::vector<std::uint8_t> expand_legacy_prefix(std::span<const std::uint8_t> image);
 
 struct RomIdentity {
+    // The OS may be a cross-flash. Keep its capability separate from
+    // the slot on the board described by the boot block.
+    std::optional<bool> boot_sd_slot;
+    std::optional<bool> sd_slot() const noexcept {
+        if (boot_sd_slot)
+            return boot_sd_slot;
+        if (sd_known || sd_enabled)
+            return sd_enabled;
+        return {};
+    }
     bool sd_enabled = false;
     bool sd_known = false;
     std::string sha256, boot_sha256, os_sha256;

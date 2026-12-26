@@ -111,7 +111,7 @@ void cleanup_companion(QWidget* parent, UsbCaptureStatus& status) {
     } catch (const std::exception& error) {
         QMessageBox::warning(parent, ui("ROM saved"),
                              ui("The ROM is saved. Dump program removal was not confirmed: %1")
-                                 .arg(QString::fromUtf8(error.what())));
+                                 .arg(localized_error(error.what())));
     }
 }
 
@@ -127,8 +127,11 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     auto* layout = new QVBoxLayout(&dialog);
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
+    const auto app_dir = QCoreApplication::applicationDirPath();
     const auto companion_dir =
-        QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/");
+        app_dir + (QDir(app_dir + QStringLiteral("/data/rom-dumper")).exists()
+                       ? QStringLiteral("/data/rom-dumper/")
+                       : QStringLiteral("/tools/rom-dumper/"));
     const auto native_companion = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
     const auto companion = QFileInfo(native_companion).isFile()
                                ? native_companion
@@ -148,8 +151,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         try {
             write_new(path, load_bytes(companion, 768 * 1024));
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Save dump program…"),
-                                 QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Save dump program…"), localized_error(error.what()));
         }
     });
     if (bundled)
@@ -227,7 +229,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             idle();
             progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
             progress->setValue(0);
-            status->setText(QString::fromUtf8(error.what()));
+            status->setText(localized_error(error.what()));
         }
     });
     QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
@@ -280,7 +282,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         } catch (const std::exception& error) {
             progress->setValue(0);
             status->setText(usb_status.cancelled ? ui("Capture cancelled")
-                                                 : QString::fromUtf8(error.what()));
+                                                 : localized_error(error.what()));
         }
     });
     QObject::connect(save, &QPushButton::clicked, &dialog, [&] {
@@ -307,7 +309,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             }
             dialog.accept();
         } catch (const std::exception& error) {
-            status->setText(QString::fromUtf8(error.what()));
+            status->setText(localized_error(error.what()));
         }
     });
     QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
@@ -352,7 +354,7 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
         }
         return RomSelection{std::move(selected), std::move(machine)};
     } catch (const std::exception& error) {
-        QMessageBox::warning(parent, ui("Unable to open flash"), QString::fromUtf8(error.what()));
+        QMessageBox::warning(parent, ui("Unable to open flash"), localized_error(error.what()));
         return std::nullopt;
     }
 }
@@ -408,7 +410,7 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
                 dialog.accept();
             } catch (const std::exception& error) {
                 QMessageBox::warning(&dialog, ui("Unable to open flash"),
-                                     QString::fromUtf8(error.what()));
+                                     localized_error(error.what()));
             }
         }
     });
@@ -450,9 +452,8 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
           "rom-processor");
-    field(ui("SD card slot"),
-          identity.sd_known ? (identity.sd_enabled ? ui("Yes") : ui("No")) : ui("Unknown"),
-          "rom-sd-slot");
+    const auto slot = identity.sd_slot();
+    field(ui("SD card slot"), slot ? (*slot ? ui("Yes") : ui("No")) : ui("Unknown"), "rom-sd-slot");
     if (giii && running_profile)
         field(QStringLiteral("GPIO Q (Q2 Q1 Q0)"),
               QStringLiteral("%1").arg(unsigned(profile.port_q_inputs), 3, 2, QLatin1Char('0')),
@@ -485,18 +486,6 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("Bootcode date"),
           identity.boot_date.empty() ? ui("Unknown") : from_view(identity.boot_date),
           "rom-boot-date");
-    const auto checksum_text = [](RomChecksumStatus status) {
-        switch (status) {
-        case RomChecksumStatus::valid:
-            return ui("Passed");
-        case RomChecksumStatus::mismatch:
-            return ui("Failed");
-        default:
-            return ui("Unknown");
-        }
-    };
-    field(ui("Bootcode checksum"), checksum_text(identity.boot_checksum), "rom-boot-checksum");
-    field(ui("OS checksum"), checksum_text(identity.os_checksum), "rom-os-checksum");
     field(ui("Source path"), path, "rom-source-path");
     layout->addWidget(firmware);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

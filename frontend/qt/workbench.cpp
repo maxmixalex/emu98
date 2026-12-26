@@ -9,6 +9,7 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/g1a.hpp"
 #include "rom_dialogs.hpp"
+#include "manual.hpp"
 #include "resource_library.hpp"
 #include <QDesktopServices>
 
@@ -1044,6 +1045,8 @@ void CalculatorWindow::build_actions() {
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
         refresh();
     });
+    battery_action_ = action(emulation, "Battery…", [this] { edit_battery(); });
+    battery_action_->setObjectName(QStringLiteral("battery-input"));
     emulation->addSeparator();
     state_save_action_ = icon(action(emulation, "Save &state…", [this] { save_state(); }),
                               QStyle::SP_DialogSaveButton);
@@ -1068,7 +1071,8 @@ void CalculatorWindow::build_actions() {
     speed_ = new QComboBox(toolbar);
     speed_->setObjectName(QStringLiteral("emulation-speed"));
     for (int percent : {25, 50, 100, 200, 400})
-        speed_->addItem(QStringLiteral("%1%").arg(percent), percent);
+        speed_->addItem(QStringLiteral("x%1").arg(percent / 100.0, 0, 'f', percent == 25 ? 2 : 1),
+                        percent);
     speed_->setCurrentIndex(2);
     hint(speed_, "Target model-clock speed (host performance may limit it)");
     toolbar->addWidget(speed_);
@@ -1245,6 +1249,9 @@ void CalculatorWindow::build_actions() {
 
     auto* help = menu("&Help");
     help->setObjectName(QStringLiteral("help-menu"));
+    icon(action(help, "User manual", [this] { show_manual(this); }), QStyle::SP_DialogHelpButton)
+        ->setObjectName(QStringLiteral("user-manual"));
+    help->addSeparator();
     icon(action(help, "About Emu98", [this] { show_about(this); }),
          QStyle::SP_MessageBoxInformation)
         ->setObjectName(QStringLiteral("about-emu98"));
@@ -1580,6 +1587,7 @@ void CalculatorWindow::build_docks() {
             note(ui("Storage updated."));
         },
         storage_dock_);
+    storage_panel_->set_mount_action(msc_mount_action_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
                                    sd_copy_action_, sd_export_action_, sd_eject_action_);
     set_scrollable_debug_page(storage_dock_, storage_panel_);
@@ -1615,6 +1623,7 @@ void CalculatorWindow::update_actions() {
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool giii = loaded && observed.profile.id == giii_sh4a_research.id;
     const bool storage_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
+    battery_action_->setEnabled(storage_available && !sh3);
     const bool card_available = storage_available && !giii;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
@@ -1932,7 +1941,7 @@ void CalculatorWindow::tick() {
         play_next();
     if (!observed.fault.empty() && observed.fault != reported_fault_) {
         reported_fault_ = observed.fault;
-        report_error(QString::fromStdString(reported_fault_));
+        report_error(localized_error(reported_fault_.c_str()));
     }
     if (shown_running_ && !observed.running) {
         release_inputs();
@@ -1992,7 +2001,8 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
         cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
                                 QStringLiteral(" cyc"));
-        speed_status_->setText(QStringLiteral("%1%").arg(observed.model_rate * 100.0, 0, 'f', 0));
+        speed_status_->setText(QStringLiteral("x%1").arg(observed.model_rate, 0, 'f',
+                                                         observed.model_rate < 0.5 ? 2 : 1));
         update_serial_status();
         if (registers_dock_->isVisible())
             update_registers();
@@ -2307,7 +2317,7 @@ void CalculatorWindow::press(const std::string& key) {
             ++count;
     } catch (const std::exception& e) {
         held_.erase(key);
-        playing_.clear();
+        release_inputs();
         report_error(localized_error(e.what()));
     }
 }
@@ -2328,12 +2338,16 @@ void CalculatorWindow::release(const std::string& key) {
 }
 
 void CalculatorWindow::release_inputs() {
+    const bool cancelling = !playing_.empty();
+    if (storage_panel_)
+        storage_panel_->setProperty("macro-active", false);
     playing_.clear();
     for (const auto& entry : held_)
         record_key(entry.first, false);
     keyboard_down_.clear();
     shift_pending_ = false;
-    if (observation().loaded && !held_.empty() && !storage_dialog_active_ && !import_future_)
+    if (observation().loaded && (cancelling || !held_.empty()) && !storage_dialog_active_ &&
+        !import_future_)
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
     held_.clear();
 }
@@ -2539,6 +2553,7 @@ const QImage& CalculatorWindow::rendered() const {
 
 void CalculatorWindow::retranslate() {
     retranslate_children(this);
+    screen_->setAccessibleName(ui("Calculator LCD"));
     if (watch_mode_) {
         watch_mode_->setItemText(0, ui("Read"));
         watch_mode_->setItemText(1, ui("Write"));
@@ -3694,14 +3709,14 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
             });
         if (main_memory && !offer_main)
-            throw Fault("Main memory import requires normal BASIC programs");
+            throw Fault("Select G1M program archives for main memory.");
         QComboBox* destination = nullptr;
         if (offer_main) {
             destination = new QComboBox(&preview);
             destination->setObjectName(QStringLiteral("import-destination"));
             destination->addItem(heading_text);
             destination->addItem(ui("Import into %1").arg(ui("Main memory")));
-            destination->setCurrentIndex(main_memory ? 1 : 0);
+            destination->setCurrentIndex(1);
             layout->addWidget(destination);
         } else {
             auto* heading = new QLabel(heading_text, &preview);
@@ -3867,6 +3882,49 @@ void CalculatorWindow::finish_import() {
         note(ui("Import refused: %1").arg(localized_error(e.what())), LogLevel::warning);
         QMessageBox::critical(this, ui("Import refused"), localized_error(e.what()));
         set_running(resume_after_import_);
+    }
+}
+
+void CalculatorWindow::edit_battery() {
+    if (!battery_action_->isEnabled())
+        return;
+    try {
+        const auto current = runtime_.call([](Session& s) { return s.machine().adc_input(2); });
+        QDialog dialog(this);
+        dialog.setWindowTitle(ui("Battery") + QStringLiteral(" - Emu98"));
+        auto* form = new QFormLayout(&dialog);
+        auto* input = new QSpinBox(&dialog);
+        input->setObjectName(QStringLiteral("battery-adc"));
+        input->setRange(0, 1023);
+        input->setValue(current);
+        form->addRow(ui("Battery input (ADC 2)"), input);
+        auto* presets = new QHBoxLayout;
+        for (auto level : {453, 490, 567}) {
+            auto* select = new QPushButton(QString::number(level), &dialog);
+            select->setAutoDefault(false);
+            connect(select, &QPushButton::clicked, &dialog,
+                    [input, level] { input->setValue(level); });
+            presets->addWidget(select);
+        }
+        form->addRow(ui("Sample values"), presets);
+        auto* note = new QLabel(ui("The OS reads this input on its next battery check. On GIII, "
+                                   "453, 490 and 567 give one, two and three bars at startup. "
+                                   "Very low values can turn the calculator off."),
+                                &dialog);
+        note->setWordWrap(true);
+        note->setMinimumWidth(350);
+        form->addRow(note);
+        auto* buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        form->addRow(buttons);
+        if (dialog.exec() == QDialog::Accepted && current != input->value() &&
+            battery_action_->isEnabled())
+            runtime_.call(
+                [code = u16(input->value())](Session& s) { s.machine().set_adc_input(2, code); });
+    } catch (const std::exception& error) {
+        QMessageBox::warning(this, ui("Battery"), localized_error(error.what()));
     }
 }
 

@@ -154,7 +154,9 @@ void SessionRuntime::publish() {
                  nor ? nor->erases : 0, m.sd() ? m.sd()->media_change_count() : 0};
         next.storage_io_idle = (m.cpu.sleeping || !running_) && !m.serial_attached() &&
                                !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
-                               !(m.sd() && m.sd()->busy());
+                               !(m.sd() && m.sd()->busy()) &&
+                               (!next.usb_mass_storage || (m.storage_transfer_idle() &&
+                                                           !m.has_debug_stops() && !m.cpu.illegal));
         if (const auto* sd = m.sd()) {
             next.sd_present = sd->present();
             next.sd_capacity = sd->capacity();

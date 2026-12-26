@@ -229,7 +229,8 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
     out << "{\"profile\":" << json_string(identity.profile_id)
         << ",\"execution_supported\":" << (supported ? "true" : "false")
         << ",\"observed_signature_offset\":" << identity.observed_signature_offset
-        << ",\"image_bytes\":" << identity.image_bytes
+        << ",\"image_bytes\":" << identity.image_bytes << ",\"sd_slot\":"
+        << (identity.sd_slot() ? (*identity.sd_slot() ? "true" : "false") : "null")
         << ",\"sd_known\":" << (identity.sd_known ? "true" : "false")
         << ",\"sd_enabled\":" << (identity.sd_enabled ? "true" : "false")
         << ",\"observed_board_code\":" << json_string(identity.observed_board_code)

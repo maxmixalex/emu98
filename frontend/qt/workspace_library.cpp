@@ -819,7 +819,7 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
             note(ui("Imported %1.").arg(QFileInfo(path).fileName()));
         } catch (const std::exception& error) {
             errors.push_back(QFileInfo(path).fileName() + QStringLiteral(": ") +
-                             QString::fromUtf8(error.what()));
+                             localized_error(error.what()));
         }
     }
     rebuild_display_menu();
@@ -844,7 +844,7 @@ void CalculatorWindow::manage_skins() {
         library.size() < library_limit)
         library.push_back(skin_path_);
     QDialog dialog(this);
-    dialog.setWindowTitle(ui("Manage skins…"));
+    dialog.setWindowTitle(ui("Skin") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("skin-manager"));
     dialog.resize(680, 610);
     auto* outer = new QVBoxLayout(&dialog);
@@ -918,7 +918,7 @@ void CalculatorWindow::manage_skins() {
                 title->setText(skin.name + QStringLiteral("\n") +
                                ui("Skin does not match the machine profile"));
         } catch (const std::exception& error) {
-            title->setText(QString::fromUtf8(error.what()));
+            title->setText(localized_error(error.what()));
         }
     };
     const auto rebuild = [&](const QString& selected) {
@@ -975,7 +975,7 @@ void CalculatorWindow::manage_skins() {
         try {
             open_resource_directory(QStringLiteral("skins"));
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Skin refused"), localized_error(error.what()));
         }
     });
     connect(import_button, &QPushButton::clicked, &dialog, [&] {
@@ -991,7 +991,7 @@ void CalculatorWindow::manage_skins() {
                     library.push_back(stored);
                 selected = stored;
             } catch (const std::exception& error) {
-                QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+                QMessageBox::warning(&dialog, ui("Skin refused"), localized_error(error.what()));
             }
         }
         rebuild(selected);
@@ -1026,7 +1026,7 @@ void CalculatorWindow::manage_skins() {
             replace_selection(selected, target);
             rebuild(target);
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Skin refused"), localized_error(error.what()));
         }
     });
     connect(remove_button, &QPushButton::clicked, &dialog, [&] {
@@ -1043,7 +1043,7 @@ void CalculatorWindow::manage_skins() {
             replace_selection(selected, fallback);
             rebuild(fallback);
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Skin refused"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Skin refused"), localized_error(error.what()));
         }
     });
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -1054,7 +1054,7 @@ void CalculatorWindow::manage_skins() {
             select_manual_skin(selected_id(*choices));
             update_skin_checks();
         } catch (const std::exception& error) {
-            QMessageBox::warning(this, ui("Skin refused"), QString::fromUtf8(error.what()));
+            QMessageBox::warning(this, ui("Skin refused"), localized_error(error.what()));
         }
     }
 }
@@ -1279,7 +1279,7 @@ void CalculatorWindow::manage_layouts() {
     const auto keypad_preview = skin_preview(skin, lcd, display_.current(), true, QSize(640, 1000));
     update_registers();
     QDialog dialog(this);
-    dialog.setWindowTitle(ui("Manage layouts…"));
+    dialog.setWindowTitle(ui("Layouts") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("layout-manager"));
     dialog.resize(QSize(1040, 780).boundedTo(
         (screen()->availableGeometry().size() - QSize(48, 64)).expandedTo(QSize(400, 300))));
@@ -1431,7 +1431,7 @@ void CalculatorWindow::manage_layouts() {
             library.push_back(current);
             rebuild(int(library.size()) + preset_count - 1);
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
         }
     });
     connect(rename, &QPushButton::clicked, &dialog, [&] {
@@ -1447,7 +1447,7 @@ void CalculatorWindow::manage_layouts() {
                 library[std::size_t(i)] = std::move(renamed);
                 rebuild(i + preset_count);
             } catch (const std::exception& e) {
-                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+                QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
             }
         }
     });
@@ -1463,7 +1463,7 @@ void CalculatorWindow::manage_layouts() {
                 library.erase(library.begin() + i);
                 rebuild(0);
             } catch (const std::exception& e) {
-                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+                QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
             }
         }
     });
@@ -1471,7 +1471,7 @@ void CalculatorWindow::manage_layouts() {
         try {
             open_resource_directory(QStringLiteral("layouts"));
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
         }
     });
     connect(import_button, &QPushButton::clicked, &dialog, [&] {
@@ -1486,7 +1486,7 @@ void CalculatorWindow::manage_layouts() {
                 library.push_back(std::move(item));
                 selected = preset_count + int(library.size()) - 1;
             } catch (const std::exception& e) {
-                QMessageBox::warning(&dialog, ui("Layouts"), QString::fromUtf8(e.what()));
+                QMessageBox::warning(&dialog, ui("Layouts"), localized_error(e.what()));
             }
         }
         rebuild(selected);

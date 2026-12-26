@@ -1,4 +1,4 @@
-# Desktop Workbench (0.2 development)
+# Desktop Workbench (0.3)
 
 <figure class="emu-screenshot" markdown>
 [![Complete calculator and native BASIC workspace](assets/screenshots/basic-debugger.png)](assets/screenshots/basic-debugger.png)
@@ -18,8 +18,16 @@ Mouse and host keyboard input support press/release and combinations. F1–F6
 are the soft keys, F7 is SHIFT, F8 is ALPHA, F9 is OPTN; Home is MENU, End is
 AC/ON, Enter is EXE, Escape is EXIT. Digits and basic operators map directly.
 Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
-can execute its slot), Ctrl+R cold-restarts. Speed targets are 25–400% of the
-experimental model clock, not measured hardware clock speed.
+can execute its slot), Ctrl+R cold-restarts. Speed targets range from x0.25 to x4.0.
+The status bar shows the achieved multiple of the model clock.
+
+On SH4A, **Emulation → Battery** changes the 10-bit analog input on ADC channel 2.
+The firmware chooses when to sample it and how to display the level. On a
+Graph 35+E II cold start, try 453, 490 and 567 for one, two and three bars.
+A low value can power off the calculator. This setting follows the running
+machine across restarts and snapshots. It does not simulate discharge over time.
+The ROM dialog and automatic skin selection use the boot descriptor for the
+physical SD slot when the installed OS reports a different configuration.
 
 View → Layouts → Developer workspace arranges disassembly above the register and memory tools,
 keeping the complete calculator keypad accessible at the default window size.
@@ -69,30 +77,58 @@ remains local.
 ## Tools and keyboard macros
 
 **Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
-The macro submenu lists the last five macros played. Open **Manage keyboard macros**
-to browse the built-in and user libraries on the left. Select an entry to see
-its key presses, waits and releases for the current calculator on the right.
-Built-in entries are read-only. Play is disabled when the calculator lacks a
-required key.
+The macro submenu lists the last five macros played. Choose **Record keyboard
+macro**, use the calculator, then **Stop and save macro**. **Play keyboard
+macro** opens a picker. Stop playback or pause execution to release the keys.
 
-The five supplied macros send physical events. Start from the main menu or
-standby. Examination mode and RESET ALL stop at the guest prompt. OS ERROR
-cold-restarts the guest and uses the boot GPIO scanner. Diagnostic mode stops
-at the native confirmation. GIII self-test requires the destructive factory
-sequence and asks for confirmation first.
+Open **Manage keyboard macros** to browse the built-in and user lists. The
+preview shows source lines, elapsed guest milliseconds and operations for the
+current machine. Double-click an operation to jump to that line in the
+editor. Use **Save as** to copy a read-only built-in before editing. The
+editor highlights instructions, key names and comments. Press **Ctrl+G**
+to jump to a line or **Ctrl+Space** to complete an instruction or key name.
+The editor checks the script before playback. Keys missing on the current
+calculator disable playback.
 
-Choose **Record keyboard macro**, use the calculator, then **Stop and save macro**.
-**Play keyboard macro** opens a picker. Stop playback or pause the guest to
-release held keys. Import, rename and delete user macros in the manager. The
-built-in and personal libraries each have a `macro` directory. An `.e98macro`
-is JSON with format `e98macro`, a version and an ordered `events` array.
-Version 1 recordings store `key`, `down` and relative `delay_ms` in guest
-milliseconds. Version 2 can use `tap: true` instead of a down/up pair, omit
-wake-dependent taps in standby with `if_awake`, and set `awake_delay_ms` for
-the first press after power-off. Optional `sh3` and `giii` arrays replace
-the default events on those machines. The `restart` and `factory_giii`
-flags request confirmation before a cold restart or GIII factory test.
-Only play macros you trust.
+Start built-ins from the main menu or standby. Examination mode and RESET
+ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
+**F1**, **F2** and **EXIT** in the native screens to complete examination
+mode entry. OS ERROR cold-restarts the guest and uses the boot GPIO scanner.
+Diagnostic mode stops at the native confirmation. GIII self-test requires the
+destructive factory sequence and asks for confirmation first. Only play macros
+you trust.
+
+### Writing an .e98macro file
+
+Each library has a `macro` directory. Scripts are UTF-8 text, with one
+instruction per line. Keywords and physical key names are case-insensitive.
+An apostrophe starts a comment. Old JSON recordings (versions 1 and 2) open
+as scripts. Their original files remain unchanged until you save.
+
+```basic
+' From the RUN-MAT entry line, type 77 and evaluate it.
+REPEAT 2
+    TAP 7
+    WAIT 300
+NEXT
+TAP EXE
+```
+
+| Instruction | Behavior |
+| --- | --- |
+| `TAP 1 + 2 EXE` | Queue individual taps in order. |
+| `PRESS COS 7 AC/ON` | Press three keys simultaneously. |
+| `WAIT 1300` | Wait 1,300 emulated milliseconds. The range is 0 through 600,000 per instruction. |
+| `RELEASE COS 7 AC/ON` | Release a chord. Each press needs a matching release. |
+| `IF AWAKE THEN`, `ELSE`, `END IF` | Choose a branch at playback start. Conditions are `AWAKE`, `SH3` or `GIII`. The alternative branch is optional. |
+| `REPEAT 3`, `NEXT` | Run a block a fixed number of times. |
+| `RESTART` | Ask to cold-restart with existing flash before sending keys. |
+| `CONFIRM FACTORY` | Require confirmation of a destructive factory test before sending keys. |
+| `NAME Examination mode` | First-line translation key for built-ins. Personal macros use the filename. |
+
+Nesting is limited to eight levels. The expanded script allows 4,096 key
+events and 8,192 total steps. The language has no file, network or shell
+commands.
 
 ## Leaving examination mode
 
@@ -105,14 +141,18 @@ is independent of the French exam LED.
 
 ## GII main memory
 
-Refresh storage management to read the current RAM directory. Select a single
-file in **Main memory** to export it. Validated normal BASIC programs and
-ALPHAMEM are exported as G1M files. Other named objects are raw .bin records.
+Refresh **Main memory** in the storage manager to read the RAM directory.
+Expand **PROGRAM** for BASIC programs and **SYSTEM** for system records such
+as REPLAY and RUN2D. Other categories appear when their data is available.
+Select a file to export it. Normal BASIC programs and ALPHAMEM use G1M.
+SETUP, SYSTEM and add-in records such as @RDSTAR/RD.CFG use G2M. Other
+named records retain their native binary format (.bin). Empty categories
+have no files to export.
 
 On GII SH4A, drag a G1M onto **Main memory** or select it and click
 **Import**. Dropping a G1M onto the main window offers a choice of
-storage memory (default) or main memory. Select main memory to make
-the programs available in PRGM immediately. Save a snapshot to keep
+main memory (default for supported programs) or storage memory. Programs
+imported into main memory appear in PRGM immediately. Save a snapshot to keep
 these RAM changes. Exporting flash alone does not capture them.
 
 The equivalent CLI replay command is `main-import "A.g1m" "B.g1m"`.
@@ -165,7 +205,7 @@ empty space to use the current selection. A writable SD card accepts ordinary fi
 storage uses the same native file validation as the import dialog. Drops always copy files and use the existing import
 confirmation and transaction paths. The original flash and host files stay read-only.
 
-## Desktop runtime and storage (0.2 development)
+## Desktop runtime and storage (0.3)
 
 Each window now owns a `SessionRuntime`. A single native thread serializes machine
 execution and commands between bounded model-cycle slices. The GUI paints copied

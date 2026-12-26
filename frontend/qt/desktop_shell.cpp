@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QSettings>
 #include <QWidget>
 #include <QtMath>
@@ -99,6 +100,7 @@ void initialize_desktop_shell() {
 // that shortcut. The string resource is in emu98.rc.in.
 void configure_desktop_window(QWidget& window) {
 #ifdef Q_OS_WIN
+    window.setWindowIcon(QGuiApplication::windowIcon());
     if (!shell_initialized)
         return;
     const ComApartment apartment;
@@ -117,11 +119,13 @@ void configure_desktop_window(QWidget& window) {
         PropVariantClear(&property);
         return SUCCEEDED(result);
     };
+    // Explorer expects a negative resource ID for an executable. The
+    // first icon group in emu98.rc is ID 1, not an external .ico file.
     const auto exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
     if (set_string(PKEY_AppUserModel_RelaunchCommand, quoted_path(exe)) &&
         set_string(PKEY_AppUserModel_RelaunchDisplayNameResource,
                    QStringLiteral("@%1,-101").arg(exe)) &&
-        set_string(PKEY_AppUserModel_RelaunchIconResource, QStringLiteral("%1,0").arg(exe))) {
+        set_string(PKEY_AppUserModel_RelaunchIconResource, QStringLiteral("%1,-1").arg(exe))) {
         // Publish the window AppID after the other properties are ready.
         (void)set_string(PKEY_AppUserModel_ID, QString::fromWCharArray(app_id));
         (void)store->Commit();
@@ -129,6 +133,27 @@ void configure_desktop_window(QWidget& window) {
 #else
     Q_UNUSED(window);
 #endif
+}
+
+bool has_desktop_icons(QWidget& window) {
+#ifdef Q_OS_WIN
+    if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+        // Exercise actual resource extraction, including high-DPI Explorer
+        // sizes, and both WM_SETICON slots used by the shell.
+        for (const int size : {16, 24, 32, 48, 64, 96, 256}) {
+            const auto icon =
+                static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
+                                              IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+            if (!icon)
+                return false;
+            DestroyIcon(icon);
+        }
+        const auto handle = reinterpret_cast<HWND>(window.winId());
+        return SendMessageW(handle, WM_GETICON, ICON_SMALL, 0) &&
+               SendMessageW(handle, WM_GETICON, ICON_BIG, 0);
+    }
+#endif
+    return !window.windowIcon().isNull();
 }
 
 void clear_desktop_window(QWidget& window) {

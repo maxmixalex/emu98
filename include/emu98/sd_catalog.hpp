@@ -33,6 +33,15 @@ struct FatImageCatalog {
     SdVolumeUsage usage;
 };
 FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
+// Read-only source for a bounded USB disk. Reads must fill the requested
+// span or throw. It is never used by the raw disk exporter or the FAT editor.
+struct FatReader {
+    std::size_t size;
+    std::function<void(std::size_t, std::span<std::uint8_t>)> read;
+};
+FatImageCatalog inspect_fat_media(const FatReader& source);
+std::vector<std::uint8_t> read_fat_media_file(const FatReader& source,
+                                              std::span<const std::u16string> path);
 std::vector<std::uint8_t> read_fat_image_file(std::span<const std::uint8_t> image,
                                               std::span<const std::u16string> path);
 enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };

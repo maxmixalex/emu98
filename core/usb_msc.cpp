@@ -305,7 +305,7 @@ void check_msc_source(const Machine& original) {
         original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
         (original.sd() && original.sd()->busy()) || !original.storage_transfer_idle() ||
         !original.lcd_display_enabled() || (original.nor_status() && original.nor_status()->busy))
-        throw Fault("USB capture requires a booted, detached, fault-free calculator");
+        throw UsbStorageNotReady("USB capture requires a booted, detached, fault-free calculator");
 }
 std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
     const auto exceptions = guest.cpu.exceptions;
@@ -339,15 +339,39 @@ std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
 UsbMassStorageHost open_msc(Machine& guest) {
     auto host = try_open_msc(guest);
     if (!host)
-        throw Fault("Native USB storage is unavailable; acknowledge calculator prompts and retry");
+        throw UsbStorageNotReady(
+            "Native USB storage is unavailable; acknowledge calculator prompts and retry");
     return *host;
 }
 // Compare file identities and bytes, not FAT allocation positions or timestamps.
 // The native @MainMem projection is generated on each USB connection. It is
 // reserved for the guest and never a target of this ordinary storage editor.
 using Files = std::map<std::vector<std::u16string>, std::vector<u8>>;
-void collect_files(Files& files, std::span<const u8> disk,
-                   const std::vector<SdDirectoryEntry>& entries,
+// One cache per isolated USB connection. No sectors survive a reconnect.
+// Fetch a bounded run on a miss so FAT12 two-byte reads share a transfer.
+FatReader msc_reader(UsbMassStorageHost& host, const std::function<bool()>& cancelled = {}) {
+    const auto size = std::size_t(host.blocks()) * block_bytes;
+    return {size, [&host, cancelled, data = std::vector<u8>(size),
+                   ready = std::vector<bool>(host.blocks())](std::size_t offset,
+                                                             std::span<u8> bytes) mutable {
+                if (offset > data.size() || bytes.size() > data.size() - offset)
+                    throw Fault("USB mass-storage read outside logical disk");
+                for (auto i = offset / block_bytes; i * block_bytes < offset + bytes.size(); ++i) {
+                    if (ready[i])
+                        continue;
+                    if (cancelled && cancelled())
+                        throw Fault("Storage operation cancelled");
+                    const auto count = std::min<u32>(max_read_blocks, host.blocks() - u32(i));
+                    const auto packet = host.read_blocks(u32(i), count);
+                    std::ranges::copy(packet, data.data() + i * block_bytes);
+                    std::fill_n(ready.begin() + std::ptrdiff_t(i), count, true);
+                }
+                std::copy_n(data.data() + offset, bytes.size(), bytes.begin());
+            }};
+}
+StorageCatalog catalog_from_volume(const FatImageCatalog& volume);
+template <class Read>
+void collect_files(Files& files, const Read& read, const std::vector<SdDirectoryEntry>& entries,
                    const std::vector<std::u16string>& path = {}) {
     for (const auto& entry : entries) {
         auto next = path;
@@ -358,14 +382,16 @@ void collect_files(Files& files, std::span<const u8> disk,
             marker.emplace_back();
             if (!files.emplace(marker, std::vector<u8>{}).second)
                 throw Fault("Duplicate native FAT directory");
-            collect_files(files, disk, entry.children, next);
-        } else if (!files.emplace(next, read_fat_image_file(disk, next)).second)
+            collect_files(files, read, entry.children, next);
+        } else if (!files.emplace(next, read(next)).second)
             throw Fault("Duplicate native FAT file");
     }
 }
 Files storage_contents(std::span<const u8> disk) {
     Files result;
-    collect_files(result, disk, inspect_fat_image(disk).entries);
+    collect_files(
+        result, [disk](const auto& path) { return read_fat_image_file(disk, path); },
+        inspect_fat_image(disk).entries);
     return result;
 }
 std::u16string ascii_lower(std::u16string name) {
@@ -515,6 +541,34 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
     // Native Main Memory export changes remain on the disposable fork.
     return open_msc(copy.machine()).read_volume(progress);
 }
+StorageCatalog Session::read_msc_catalog() const {
+    check_msc_source(machine());
+    auto copy = storage_fork();
+    auto host = open_msc(copy.machine());
+    return catalog_from_volume(inspect_fat_media(msc_reader(host)));
+}
+std::vector<StorageFile> Session::export_msc_files(std::span<const std::string> paths,
+                                                   const std::function<bool()>& cancelled) const {
+    check_msc_source(machine());
+    auto copy = storage_fork();
+    auto host = open_msc(copy.machine());
+    const auto reader = msc_reader(host, cancelled);
+    std::vector<StorageFile> files;
+    std::size_t total = 0;
+    for (const auto& path : paths) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        const auto parts = fat_storage_path(path);
+        if (!parts)
+            throw Fault("Invalid FAT storage path");
+        auto data = read_fat_media_file(reader, *parts);
+        if (data.size() > export_byte_limit - total)
+            throw Fault("Storage export exceeds transaction size limit");
+        total += data.size();
+        files.push_back({path, std::move(data)});
+    }
+    return files;
+}
 StorageCatalog Session::edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                               const std::function<bool()>& cancelled) {
     return transact_giii_usb_storage(requests, {}, cancelled);
@@ -631,11 +685,18 @@ StorageCatalog Session::transact_giii_usb_storage(
         auto verifier = try_open_msc(verification.machine());
         if (!verifier)
             continue;
-        const auto persisted = verifier->read_volume(progress);
-        if (storage_contents(persisted) != files)
+        // Read every file and directory through the independently booted
+        // OS. Free sectors cannot contribute to file identity or contents.
+        const auto persisted = msc_reader(*verifier, cancelled);
+        const auto volume = inspect_fat_media(persisted);
+        Files checked;
+        collect_files(
+            checked, [&](const auto& path) { return read_fat_media_file(persisted, path); },
+            volume.entries);
+        if (checked != files)
             throw Fault("USB files failed independent cold readback");
         verify_guest(verification.machine(), firmware, 0);
-        auto catalog = detail::msc_storage_catalog(persisted);
+        auto catalog = catalog_from_volume(volume);
         check_cancelled();
         if (guest.sd_ && guest.sd_->present()) {
             if (guest.sd_->busy() || !machine().sd() ||
@@ -649,7 +710,10 @@ StorageCatalog Session::transact_giii_usb_storage(
     throw Fault("Cold verification could not enter native USB storage");
 }
 StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
-    const auto volume = inspect_fat_image(disk);
+    return catalog_from_volume(inspect_fat_image(disk));
+}
+namespace {
+StorageCatalog catalog_from_volume(const FatImageCatalog& volume) {
     StorageCatalog catalog;
     catalog.capacity_bytes = u32(volume.usage.capacity_bytes);
     catalog.free_bytes = u32(volume.usage.free_bytes);
@@ -674,4 +738,5 @@ StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
     flatten(flatten, volume.entries, {});
     return catalog;
 }
+} // namespace
 } // namespace emu98

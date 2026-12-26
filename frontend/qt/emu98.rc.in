@@ -1,6 +1,6 @@
 #include <windows.h>
 
-1 ICON "@EMU98_ICON_DIR@/emu98.ico"
+1 ICON "@EMU98_ASSETS@/emu98.ico"
 
 STRINGTABLE
 BEGIN

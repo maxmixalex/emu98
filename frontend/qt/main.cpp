@@ -6,6 +6,7 @@
 #include "resource_library.hpp"
 #include "rom_dialogs.hpp"
 #include "layout_recipe.hpp"
+#include "macro_script.hpp"
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
@@ -22,6 +23,7 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QDialog>
+#include <QTextBrowser>
 #include <QDialogButtonBox>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -387,6 +389,11 @@ void skin_test(CalculatorWindow& window) {
         const auto skin = load_skin(QString::fromLatin1(preset.path));
         const auto& model = skin.model;
         if (model == QStringLiteral("fx-FD10 Pro")) {
+            for (const auto* id : {"SIDE_UP", "SIDE_DOWN", "SIDE_EXE"}) {
+                const auto side = key_for(skin, id).bounds;
+                require(side.center().x() == 318 && side.right() < skin.canvas.width(),
+                        "FD10 side keys straddle the case edge");
+            }
             require(key_for(skin, "PROG").label == QStringLiteral("PROG") &&
                         key_for(skin, "ANS").label == QStringLiteral("Ans") &&
                         key_for(skin, "DMS").shift_legend == QStringLiteral("←") &&
@@ -752,6 +759,10 @@ void auto_skin_test() {
     require(match(QStringLiteral("fx-9860GII SD.bin")).path ==
                 QString::fromLatin1(default_skin_path),
             "Disabled OS flag overrides SD hint");
+    identity.boot_sd_slot = true;
+    require(match({}).path == QString::fromLatin1(sd_skin_path),
+            "SD board wins over a different installed OS");
+    identity.boot_sd_slot.reset();
     identity.sd_enabled = true;
     require(match(QStringLiteral("fx9750gii.bin")).path == QString::fromLatin1(sd_skin_path),
             "OS SD capability precedes filename");
@@ -810,19 +821,44 @@ void auto_skin_test() {
         });
         record->trigger();
         keys.set_running(false);
-        const auto macros = resource_files(QStringLiteral("macro"));
-        require(macros.size() == 1 && macros.front().endsWith(QStringLiteral("/seven.e98macro")),
+        const auto recordings = resource_files(QStringLiteral("macro"));
+        require(recordings.size() == 1 &&
+                    recordings.front().endsWith(QStringLiteral("/seven.e98macro")),
                 "Macro saved in its own directory");
-        const auto events = QJsonDocument::fromJson(read_resource(macros.front(), 1024))
-                                .object()
-                                .value(QStringLiteral("events"))
-                                .toArray();
-        require(events.size() == 2 &&
-                    events.first().toObject().value(QStringLiteral("key")).toString() ==
-                        QStringLiteral("7") &&
-                    events.first().toObject().value(QStringLiteral("down")).toBool() &&
-                    !events.last().toObject().value(QStringLiteral("down")).toBool(),
-                "Balanced macro recording");
+        const auto script = read_resource(recordings.front(), 1024);
+        require(script.startsWith("PRESS 7\n") && script.endsWith("RELEASE 7\n"),
+                "Balanced keyboard script recording");
+        constexpr macros::Context awake{true, false, true}, sleep{false, false, true};
+        const auto legacy = macros::source(
+            R"({"format":"e98macro","version":1,"events":[{"key":"7","delay_ms":0,"down":true},{"key":"7","delay_ms":80,"down":false}]})");
+        require(macros::compile(legacy, awake).steps[1].milliseconds == 80, "Legacy macro delay");
+        const auto variant = macros::source(
+            R"({"format":"e98macro","version":2,"events":[{"key":"3","delay_ms":0,"tap":true}],"giii":[{"key":"SHIFT","delay_ms":0,"if_awake":true,"tap":true},{"key":"7","delay_ms":0,"awake_delay_ms":50,"tap":true}]})");
+        require(macros::compile(variant, awake).steps.size() == 3 &&
+                    macros::compile(variant, sleep).steps.size() == 1,
+                "Legacy GIII and wake conditions");
+        require(macros::compile(QStringLiteral("REPEAT 3\nTAP EXE\nWAIT 20\nNEXT"), awake)
+                        .steps.size() == 6,
+                "Finite script expansion");
+        for (const auto* invalid : {"PRESS 7", "NEXT", "REPEAT 8\nTAP 3", "WAIT -1\nTAP 7",
+                                    "REPEAT 4096\nTAP 3 7\nNEXT", "TAP UNKNOWN"}) {
+            bool refused = false;
+            try {
+                (void)macros::compile(QString::fromLatin1(invalid), awake);
+            } catch (const Fault&) {
+                refused = true;
+            }
+            require(refused, "Reject invalid or unbounded keyboard script");
+        }
+        const auto exam = macros::source(
+            read_resource(resource_files(QStringLiteral("macro"), true).front(), 4096));
+        const auto startup = macros::compile(exam, awake);
+        const auto chord = macros::compile(exam, sleep);
+        require(startup.steps.size() == 7 && startup.steps[3].milliseconds == 2450 &&
+                    chord.steps.size() == 3 &&
+                    chord.steps[0].keys == QStringLiteral("COS 7 AC/ON").split(QLatin1Char(' ')) &&
+                    chord.steps[1].milliseconds == 1300,
+                "Wake-dependent examination chord");
         QTimer::singleShot(0, &keys, [] {
             if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                 for (auto* item : dialog->findChildren<QPushButton*>()) {
@@ -846,31 +882,45 @@ void auto_skin_test() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!dialog)
                 return;
-            auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("macro-list"));
-            auto* preview = dialog->findChild<QPlainTextEdit*>(QStringLiteral("macro-preview"));
-            if (tree && preview && tree->topLevelItemCount() == 2 &&
-                tree->topLevelItem(0)->childCount() == 5 &&
-                tree->topLevelItem(1)->childCount() == 1) {
+            auto* list = dialog->findChild<QListWidget*>(QStringLiteral("macro-list"));
+            auto* preview = dialog->findChild<QTreeWidget*>(QStringLiteral("macro-preview"));
+            auto* editor = dialog->findChild<QPlainTextEdit*>(QStringLiteral("macro-editor"));
+            auto* tabs = dialog->findChild<QTabWidget*>();
+            if (list && preview && editor && tabs && tabs->count() == 2 && list->count() == 8 &&
+                list->item(0)->flags() == Qt::NoItemFlags &&
+                list->item(6)->flags() == Qt::NoItemFlags) {
                 const auto removable = [&] {
                     for (auto* item : dialog->findChildren<QPushButton*>())
                         if (item->text() == ui("Delete"))
                             return item->isEnabled();
                     return false;
                 };
-                inspected = removable() && preview->toPlainText().contains(
-                                               ui("Release %1").arg(QStringLiteral("7")));
-                for (int i = 0; i < 5; ++i) {
-                    tree->setCurrentItem(tree->topLevelItem(0)->child(i));
-                    inspected = inspected && !removable() &&
-                                preview->toPlainText().contains(QStringLiteral("AC/ON"));
-                    if (!i)
-                        inspected = inspected &&
-                                    preview->toPlainText().contains(ui("Wait %1 ms").arg(1300));
+                const auto has_step = [&](const QString& text) {
+                    return !preview->findItems(text, Qt::MatchContains, 2).isEmpty();
+                };
+                inspected = removable() && !editor->isReadOnly() &&
+                            has_step(ui("Release %1").arg(QStringLiteral("7")));
+                for (int i = 1; i <= 5; ++i) {
+                    list->setCurrentRow(i);
+                    inspected = inspected && !removable() && editor->isReadOnly() &&
+                                has_step(QStringLiteral("AC/ON"));
+                    if (i == 1) {
+                        inspected = inspected && has_step(ui("Wait %1 ms").arg(1300));
+                        if (auto* row = preview->topLevelItem(1)) {
+                            preview->itemDoubleClicked(row, 2);
+                            inspected =
+                                inspected && tabs->currentIndex() == 1 &&
+                                editor->textCursor().blockNumber() + 1 == row->text(0).toInt();
+                        } else
+                            inspected = false;
+                    }
                 }
             }
             dialog->reject();
         });
-        keys.findChild<QAction*>(QStringLiteral("manage-macros"))->trigger();
+        auto* manage = keys.findChild<QAction*>(QStringLiteral("manage-macros"));
+        require(manage && manage->icon().isNull(), "No icon on macro manager action");
+        manage->trigger();
         require(inspected, "Macro preview and read-only built-in library");
         keys.close();
     }
@@ -1596,8 +1646,8 @@ void preference_test() {
                     dialog->findChild<QComboBox*>(QStringLiteral("import-destination"));
                 root_target =
                     destinations && destinations->count() == 2 &&
-                    destinations->currentText() == ui("Import into %1").arg(ui("Storage memory")) &&
-                    destinations->itemText(1) == ui("Import into %1").arg(ui("Main memory"));
+                    destinations->itemText(0) == ui("Import into %1").arg(ui("Storage memory")) &&
+                    destinations->currentText() == ui("Import into %1").arg(ui("Main memory"));
                 dialog->reject();
             }
         });
@@ -1605,7 +1655,7 @@ void preference_test() {
                            Qt::NoModifier);
         QApplication::sendEvent(&drop_window, &drop_g1);
         require(drop_g1.isAccepted() && root_target && QFileInfo::exists(g1_path),
-                "Native file drop uses root import preview");
+                "G1M drop defaults to main memory and offers storage memory");
         drop_window.close();
     }
     settings.clear();
@@ -1619,6 +1669,14 @@ void language_test(QApplication& app) {
         UiTranslator translator(code);
         require(!translator.isEmpty(), "Embedded translation catalog");
         require(app.installTranslator(&translator), "Install UI translator");
+        const auto invalid = localized_error("unknown key: KEY%2");
+        require(
+            invalid.contains(QStringLiteral("KEY%2")) &&
+                !invalid.startsWith(QStringLiteral("Unknown key"), Qt::CaseInsensitive) &&
+                localized_error("USB capture requires a booted, detached, fault-free calculator") !=
+                    QStringLiteral(
+                        "USB capture requires a booted, detached, fault-free calculator"),
+            "Localize dynamic key errors and native USB failures");
         require(ui("LCD colors") != QStringLiteral("LCD colors") &&
                     ui("Manage color schemes…") != QStringLiteral("Manage color schemes…") &&
                     ui("Breakpoint %1").contains(QStringLiteral("%1")),
@@ -1654,6 +1712,24 @@ void serial_window_test(QApplication& app) {
         m.write(Scif::base + 8, 2, 0x30);
         return m.serial()->frame_cycles();
     };
+    auto* battery = left.findChild<QAction*>(QStringLiteral("battery-input"));
+    auto* rate = left.findChild<QComboBox*>(QStringLiteral("emulation-speed"));
+    require(battery && battery->isEnabled() && rate &&
+                rate->itemText(rate->findData(100)) == QStringLiteral("x1.0") &&
+                rate->itemText(rate->findData(25)) == QStringLiteral("x0.25"),
+            "Battery control and speed multipliers");
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        if (auto* input = dialog->findChild<QSpinBox*>(QStringLiteral("battery-adc")))
+            input->setValue(490);
+        dialog->accept();
+    });
+    battery->trigger();
+    require(left.test_machine([](Machine& m) { return m.adc_input(2); }) == 490 &&
+                right.test_machine([](Machine& m) { return m.adc_input(2); }) != 490,
+            "ADC setting is local to one calculator");
     const auto period = left.test_machine(setup);
     right.test_machine(setup);
     left.advance(10);
@@ -1798,8 +1874,11 @@ void rom_wizard_test() {
             bool clean = true;
             for (const auto* item : capture->findChildren<QLabel*>())
                 clean &= !item->text().contains("CRC32") && !item->text().contains("fxlink");
+            const auto app_dir = QCoreApplication::applicationDirPath();
             const auto companion_dir =
-                QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/");
+                app_dir + (QDir(app_dir + QStringLiteral("/data/rom-dumper")).exists()
+                               ? QStringLiteral("/data/rom-dumper/")
+                               : QStringLiteral("/tools/rom-dumper/"));
             const auto native_path = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
             const auto legacy_path = companion_dir + QStringLiteral("E98DUMP.G1A");
             // The native companion has priority; legacy-only distributions remain supported.
@@ -1863,8 +1942,7 @@ void rom_wizard_test() {
             auto* filename = dialog->findChild<QLabel*>(QStringLiteral("rom-filename"));
             auto* boot_checksum = dialog->findChild<QLabel*>(QStringLiteral("rom-boot-checksum"));
             auto* os_checksum = dialog->findChild<QLabel*>(QStringLiteral("rom-os-checksum"));
-            information_ok = boot_checksum && boot_checksum->text() == ui("Unknown") &&
-                             os_checksum && os_checksum->text() == ui("Unknown") && firmware &&
+            information_ok = !boot_checksum && !os_checksum && firmware &&
                              firmware->text() == ui("Unknown") && filename &&
                              filename->text() == QStringLiteral("candidate.bin") &&
                              !dialog->findChild<QLineEdit*>(QStringLiteral("rom-flash-sha256"));
@@ -1878,6 +1956,28 @@ void rom_wizard_test() {
             "ROM information is read-only and contains no fingerprints");
     auto* about = window.findChild<QAction*>(QStringLiteral("about-emu98"));
     require(about, "About action");
+    auto* help_menu = window.findChild<QMenu*>(QStringLiteral("help-menu"));
+    auto* manual = window.findChild<QAction*>(QStringLiteral("user-manual"));
+    require(help_menu && manual && help_menu->actions().size() >= 4 &&
+                help_menu->actions()[0] == manual && help_menu->actions()[1]->isSeparator() &&
+                help_menu->actions()[2] == about,
+            "User manual heads the Help menu");
+    manual->trigger();
+    auto* book = window.findChild<QDialog*>(QStringLiteral("user-manual-dialog"));
+    auto* reader = window.findChild<QTextBrowser*>(QStringLiteral("manual-page"));
+    require(book && reader && reader->toPlainText().contains("Ctrl+S") &&
+                reader->toPlainText().contains("RUN-MAT"),
+            "Qt Help manual content");
+    require(set_ui_language(QStringLiteral("zh_CN"), false), "Switch manual language");
+    QApplication::processEvents();
+    require(reader->toPlainText().contains(QStringLiteral("开始使用 Emu98")) &&
+                book->windowTitle() == QStringLiteral("用户手册 - Emu98"),
+            "Localize open manual");
+    require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
+    QApplication::processEvents();
+    require(reader->toPlainText().contains(QStringLiteral("Getting started with Emu98")),
+            "Restore English manual content");
+    book->close();
     bool about_ok = false;
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -2463,6 +2563,10 @@ void giii_desktop_test(QApplication& app) {
     require(storage && storage->isEnabled(), "GIII native storage manager available");
     auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
     require(mount && mount->isEnabled(), "GIII native mount action available");
+    auto* storage_manage = window.findChild<QPushButton*>(QStringLiteral("storage-manage"));
+    require(storage_manage && storage_manage->menu() &&
+                storage_manage->menu()->actions().contains(mount),
+            "Storage panel shares the native mount action");
     for (const auto* name : {"serial-connect", "serial-connect-host"}) {
         auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
         require(action && action->isEnabled(), "GIII serial transport available");
@@ -2855,6 +2959,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         QMainWindow shell;
         shell.setCentralWidget(new QWidget(&shell));
         shell.statusBar()->showMessage(QStringLiteral("Status"));
+        configure_desktop_window(shell);
         shell.showFullScreen();
         // A native WM acknowledges fullscreen asynchronously; capture the
         // settled client geometry, not the pre-fullscreen configure event.
@@ -2874,9 +2979,11 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(shell.isFullScreen() && shell.windowHandle()->geometry() == native &&
                     shell.contentsRect().contains(shell.statusBar()->geometry()),
                 "Taskbar-safe margin keeps status bar visible without resizing fullscreen");
+        require(has_desktop_icons(shell), "Native taskbar window and executable icons");
+        clear_desktop_window(shell);
         shell.close();
     }
-    for (const int size : {16, 32, 64, 128})
+    for (const int size : {16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 128, 256})
         require(app.windowIcon().availableSizes().contains(QSize(size, size)),
                 "Native application icon resolution missing");
     std::unique_ptr<Machine> machine;
@@ -4245,7 +4352,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
 }
 } // namespace
 
+#ifdef Q_OS_WIN
+extern "C" __declspec(dllexport) int emu98_entry(int argc, char** argv, const wchar_t* runtime) {
+    if (runtime)
+        QCoreApplication::setLibraryPaths({QString::fromWCharArray(runtime)});
+#else
 int main(int argc, char** argv) {
+#endif
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Emu98"));
     QCoreApplication::setApplicationName(QStringLiteral("Emu98"));
@@ -4253,6 +4366,11 @@ int main(int argc, char** argv) {
     QIcon icon;
     for (const int size : {16, 32, 64, 128})
         icon.addFile(QStringLiteral(":/icons/emu98-%1.png").arg(size), QSize(size, size));
+    for (const int size : {20, 24, 28, 40, 48, 56, 80, 96, 256}) {
+        const int source = size < 32 ? 32 : size < 64 ? 64 : 128;
+        const QPixmap pixmap(QStringLiteral(":/icons/emu98-%1.png").arg(source));
+        icon.addPixmap(pixmap.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    }
     app.setWindowIcon(icon);
     try {
         const auto args = app.arguments();
@@ -4422,7 +4540,7 @@ int main(int argc, char** argv) {
             !app.arguments().contains("--self-test-giii-storage") &&
             !app.arguments().contains("--validate-skin") &&
             !app.arguments().contains("--self-test-exam-led"))
-            QMessageBox::critical(nullptr, "Emu98", QString::fromUtf8(e.what()));
+            QMessageBox::critical(nullptr, "Emu98", localized_error(e.what()));
         return 1;
     }
 }

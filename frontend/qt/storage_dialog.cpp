@@ -1,6 +1,7 @@
 #include "resource_library.hpp"
 #include "storage_dialog.hpp"
 #include "localization.hpp"
+#include "emu98/msc_mount.hpp"
 #include "emu98/storage_path.hpp"
 #include <QGridLayout>
 #include <QCheckBox>
@@ -32,6 +33,7 @@
 #include <iconv.h>
 #endif
 #include <QLineEdit>
+#include <QMap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -163,6 +165,13 @@ constexpr int path_role = Qt::UserRole + 1;
 constexpr int main_index_role = Qt::UserRole + 3;
 bool main_row(const QTreeWidgetItem* item) {
     return item && item->data(0, path_role).toString().startsWith(QStringLiteral("@ram"));
+}
+bool main_program_target(const QTreeWidgetItem* item) {
+    if (!main_row(item))
+        return false;
+    const auto path = item->data(0, path_role).toString();
+    return path == QStringLiteral("@ram") || path == QStringLiteral("@ram/PROGRAM") ||
+           path.startsWith(QStringLiteral("@ram/PROGRAM/"));
 }
 constexpr int sd_size_role = Qt::UserRole + 2;
 bool sd_row(const QTreeWidgetItem* item) {
@@ -574,6 +583,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         context.addAction(delete_);
         context.addSeparator();
         context.addAction(optimize_);
+        if (mount_)
+            context.addAction(mount_);
         context.exec(tree_->viewport()->mapToGlobal(pos));
     });
     tree_->setAlternatingRowColors(true);
@@ -650,7 +661,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         if (auto target = sd_destination())
             import_sd(*target);
         else if (const auto items = all_selected_items(*tree_);
-                 main_programs_ && items.size() == 1 && main_row(items.front()))
+                 main_programs_ && items.size() == 1 && main_program_target(items.front()))
             on_import_({}, {}, true);
         else if (auto directory = import_directory())
             on_import_({}, std::move(*directory), false);
@@ -666,15 +677,22 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
 void StoragePanel::retranslate() {
     retranslate_children(this);
     tree_->setHeaderLabels({ui("Name"), ui("Size")});
-    if (tree_->topLevelItemCount() &&
-        tree_->topLevelItem(0)->data(0, path_role).toString() == QStringLiteral("/"))
-        tree_->topLevelItem(0)->setText(0, ui("Storage memory"));
-    refresh_media();
-    if (!busy() && !catalog_valid_ && entries_.empty())
-        status_->setText(runtime_.observation().examination_mode
-                             ? ui("Storage is unavailable during examination mode.")
-                         : loaded_ ? ui("Refresh to read storage")
-                                   : ui("No ROM"));
+    // Rebuild derived labels, tooltips and sizes from cached records. Paths
+    // remain stable across languages, so selection and expansion survive.
+    if (catalog_valid_ || !main_files_.empty() || !sd_entries_.empty())
+        populate();
+    else
+        refresh_media();
+    if (!busy()) {
+        auto status = inspection_errors();
+        if (status.isEmpty() && !catalog_valid_)
+            status = runtime_.observation().examination_mode
+                         ? ui("Storage is unavailable during examination mode.")
+                     : loaded_ ? ui("Refresh to read storage")
+                               : ui("No ROM");
+        status_->setText(status);
+    } else if (catalog_)
+        status_->setText(ui("Reading…"));
     update_controls();
 }
 
@@ -756,6 +774,12 @@ void StoragePanel::update_capacity() {
     capacity_note_->setVisible(!note.isEmpty());
     capacity_panel_->show();
 }
+void StoragePanel::set_mount_action(QAction* action) {
+    mount_ = action;
+    manage_->menu()->addSeparator();
+    manage_->menu()->addAction(action);
+    connect(action, &QAction::changed, this, [this] { update_controls(); });
+}
 void StoragePanel::set_sd_actions(QAction* create, QAction* attach, QAction* readonly,
                                   QAction* copy, QAction* export_image, QAction* eject) {
     sd_actions_ = {create, attach, readonly, copy, export_image, eject};
@@ -822,8 +846,9 @@ void StoragePanel::render_sd_entries() {
 }
 
 void StoragePanel::set_loaded(bool loaded) {
+    const bool changed = loaded_ != loaded;
     loaded_ = loaded;
-    if (!loaded_)
+    if (changed)
         invalidate();
     refresh_media();
     update_controls();
@@ -863,6 +888,7 @@ void StoragePanel::invalidate() {
     sd_usage_.reset();
     entries_.clear();
     sd_entries_.clear();
+    internal_error_.clear();
     sd_error_.clear();
     sd_item_ = nullptr;
     tree_->clear();
@@ -920,7 +946,8 @@ void StoragePanel::update_controls() {
     const auto sd_item = sd_item_selection();
     const bool edit_sd = available && sd_editable() && sd_target.has_value();
     const auto selection = all_selected_items(*tree_);
-    const bool main_target = main_programs_ && selection.size() == 1 && main_row(selection.front());
+    const bool main_target =
+        main_programs_ && selection.size() == 1 && main_program_target(selection.front());
     import_->setEnabled(edit_sd ||
                         (available && import_allowed_ && (main_target || target.has_value())));
     import_->setToolTip(
@@ -947,7 +974,8 @@ void StoragePanel::update_controls() {
                           });
     copy_->setEnabled(available && !main && !copy_selection().empty());
     paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
-    manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
+    manage_->setEnabled(editable || edit_sd || copy_->isEnabled() ||
+                        (available && mount_ && mount_->isEnabled()));
     mkdir_->setEnabled((editable && (!fat_storage() || target.has_value())) || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
@@ -964,21 +992,31 @@ void StoragePanel::request_refresh() {
     refresh_pending_ = true;
 }
 
-void StoragePanel::reload() {
+void StoragePanel::reload(bool automatic) {
     if (busy() || !loaded_ || !available_ || runtime_.observation().examination_mode)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
-    catalog_valid_ = false;
-    obsolete_.reset();
-    sd_usage_.reset();
     on_busy_(true, ui("Reading storage…"));
     // Pause is a barrier; consume the actual revision after pausing, not the
     // earlier one observed while a write might still have been in progress.
     refresh_pending_ = false;
-    catalog_revision_ = runtime_.observation().storage_revision;
+    const auto observed = runtime_.observation();
+    // Legacy storage is read by cold-booting the flash alone. Reuse that
+    // exact catalog until the machine or any medium changes. RAM and SD
+    // must still be reread. USB disks also project live RAM into @MainMem.
+    std::optional<StorageCatalog> cached;
+    if (catalog_valid_ && !observed.usb_mass_storage && observed.storage_io_idle &&
+        catalog_revision_ == observed.storage_revision)
+        cached = StorageCatalog{entries_, capacity_, {}, obsolete_, internal_capacity_};
+    catalog_valid_ = false;
+    obsolete_.reset();
+    sd_usage_.reset();
+    catalog_revision_ = observed.storage_revision;
     try {
         catalog_.emplace(
-            runtime_.submit([](Session& session) { return inspect_storage(session); }));
+            runtime_.submit([automatic, cached = std::move(cached)](Session& session) mutable {
+                return inspect_storage(session, std::move(cached), automatic);
+            }));
         status_->setText(ui("Reading…"));
     } catch (const std::exception& e) {
         entries_.clear();
@@ -990,12 +1028,19 @@ void StoragePanel::reload() {
     update_controls();
 }
 
-StoragePanel::Inspection StoragePanel::inspect_storage(Session& session) {
+StoragePanel::Inspection StoragePanel::inspect_storage(Session& session,
+                                                       std::optional<StorageCatalog> cached,
+                                                       bool automatic) {
     Inspection result;
-    if (!session.machine().uses_usb_mass_storage())
-        result.main_files = session.machine().main_memory_files();
+    if (!session.machine().uses_usb_mass_storage() && !session.machine().examination_mode())
+        result.main_files = session.main_memory_files();
     try {
-        result.internal = session.storage_catalog();
+        if (cached && !session.machine().examination_mode())
+            result.internal = std::move(cached);
+        else
+            result.internal = session.storage_catalog();
+    } catch (const UsbStorageNotReady& error) {
+        result.internal_error = automatic ? "Refresh to read storage" : error.what();
     } catch (const std::exception& error) {
         result.internal_error = error.what();
     }
@@ -1131,8 +1176,8 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         else if (tree_->topLevelItemCount() && !sd_row(tree_->topLevelItem(0)))
             item = tree_->topLevelItem(0);
     }
-    const bool main_target = main_row(item);
-    if (item && (item->isHidden() || (main_target && !main_programs_))) {
+    const bool main_target = main_programs_ && main_program_target(item);
+    if (item && (item->isHidden() || (main_row(item) && !main_target))) {
         reject();
         return;
     }
@@ -1806,15 +1851,46 @@ void StoragePanel::populate() {
         root->setToolTip(0, main_programs_
                                 ? ui("Import BASIC programs from G1M archives")
                                 : ui("Read-only snapshot of main memory. Refresh to update."));
+        // Group names are the calculator's own data categories. A native
+        // program can have the same name as a system record.
+        QMap<QString, QTreeWidgetItem*> groups;
+        const auto group = [&](const QString& name) {
+            auto*& item = groups[name];
+            if (!item) {
+                item = new QTreeWidgetItem(root, {name});
+                item->setData(0, path_role, QStringLiteral("@ram/") + name);
+                item->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+            }
+            return item;
+        };
+        group(QStringLiteral("PROGRAM"));
+        group(QStringLiteral("SYSTEM"));
         for (std::size_t i = 0; i < main_files_.size(); ++i) {
             const auto& file = main_files_[i];
-            auto* item = new QTreeWidgetItem(root);
             const auto name = QString::fromStdString(file.name);
+            QString category;
+            if ((file.name.ends_with(".g1m") || file.name.ends_with(".g2m")) &&
+                file.data.size() >= 76) {
+                const auto* header = reinterpret_cast<const char*>(file.data.data());
+                category = QString::fromLatin1(header + 32, 16).section(QChar::Null, 0, 0);
+            } else if (name.startsWith(QStringLiteral("MAT_")))
+                category = QStringLiteral("MATRIX");
+            else if (name.mid(1, 4) == QStringLiteral("LIST"))
+                category = QStringLiteral("LIST FILE");
+            else if (name.startsWith(QStringLiteral("STR")))
+                category = QStringLiteral("STRING");
+            else
+                category = QStringLiteral("MAIN");
+            auto* parent = group(category);
+            auto* item = new QTreeWidgetItem(parent);
             item->setText(0, name);
+            item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
             item->setText(1, display_size(file.data.size(), size_style_));
-            item->setData(0, path_role, QStringLiteral("@ram/") + name);
+            item->setData(0, path_role,
+                          parent->data(0, path_role).toString() + QLatin1Char('/') + name);
             item->setData(0, main_index_role, qulonglong(i));
         }
+        root->sortChildren(0, Qt::AscendingOrder);
     }
     refresh_media();
     render_sd_entries();
@@ -1835,6 +1911,16 @@ void StoragePanel::apply_filter() {
     for (int i = 0; i < tree_->topLevelItemCount(); ++i)
         filter_item(*tree_->topLevelItem(i), query);
     update_controls();
+}
+
+QString StoragePanel::inspection_errors() const {
+    QStringList errors;
+    if (!internal_error_.empty())
+        errors.append(ui("Storage memory") + QStringLiteral(": ") +
+                      localized_error(internal_error_.c_str()));
+    if (!sd_error_.empty())
+        errors.append(ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str()));
+    return errors.join(QLatin1Char('\n'));
 }
 
 void StoragePanel::poll() {
@@ -1931,15 +2017,8 @@ void StoragePanel::poll() {
             sd_usage_ = inspection.sd_usage;
             sd_error_ = std::move(inspection.sd_error);
             populate();
-            QString errors;
-            if (!inspection.internal_error.empty())
-                errors = ui("Storage memory") + QStringLiteral(": ") +
-                         localized_error(inspection.internal_error.c_str());
-            if (!sd_error_.empty()) {
-                if (!errors.isEmpty())
-                    errors += QLatin1Char('\n');
-                errors += ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str());
-            }
+            internal_error_ = std::move(inspection.internal_error);
+            const auto errors = inspection_errors();
             if (copied) {
                 catalog_revision_ = runtime_.observation().storage_revision;
                 refresh_pending_ = false;
@@ -2026,7 +2105,8 @@ void StoragePanel::poll() {
     // catalog read on a clock: schedule once when a changed medium is idle.
     if (!observed.examination_mode && !was_busy && !busy() && available_ && loaded_ &&
         isVisible() && auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle &&
-        !drop_status_)
-        reload();
+        !observed.deep_standby && observed.lcd_enabled && observed.fault.empty() &&
+        !property("macro-active").toBool() && !drop_status_)
+        reload(true);
 }
 } // namespace emu98::desktop

@@ -253,7 +253,7 @@ static bool os_descriptor(std::span<const u8> image, std::size_t end) {
 }
 // CASIOBLOCK has a three-digit product ID, region and SD flag. The first
 // byte may have its high bit set. Do not limit detection to CY49x boards.
-static std::optional<bool> sd_capability(std::span<const u8> image) {
+static std::optional<bool> sd_capability(std::span<const u8> image, RomIdentity& identity) {
     const auto read = [&](std::size_t offset) -> std::optional<bool> {
         const auto code = image.subspan(offset, 5);
         const auto digit = [](int value) { return value >= '0' && value <= '9'; };
@@ -263,16 +263,15 @@ static std::optional<bool> sd_capability(std::span<const u8> image) {
         // The Australian 365E OS uses erased padding here and has no slot.
         return code[3] != 'E' && code[4] == 0xff;
     };
-    // An OS upgrade may leave the old boot block in place. An explicit
-    // disabled flag in the running OS is conclusive, including on SD boards.
+    if (has_boot_descriptor(image))
+        identity.boot_sd_slot = read(0x300);
+    // Keep the guest flag for tools that inspect the installed OS.
     for (const auto end : {0x250000u, 0x270000u}) {
         if (os_descriptor(image, end))
             if (const auto flag = read(end - 0x120))
                 return flag;
     }
-    if (has_boot_descriptor(image))
-        return read(0x300);
-    return {};
+    return identity.boot_sd_slot;
 }
 
 MachineProfile board_defaults(MachineProfile model, std::span<const u8> image) noexcept {
@@ -405,7 +404,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
             result.os_checksum = RomChecksumStatus::valid;
             result.sd_enabled = true;
             result.sd_known = true;
-        } else if (const auto sd = sd_capability(image)) {
+        } else if (const auto sd = sd_capability(image, result)) {
             result.sd_known = true;
             result.sd_enabled = *sd;
         }
@@ -428,6 +427,7 @@ RomIdentity identify_rom(std::span<const u8> image) {
             }
         }
         if (result.profile_id == fx_sh3_slim_boot.id) {
+            result.boot_sd_slot = false;
             result.sd_known = true;
             result.sd_enabled = false;
         }

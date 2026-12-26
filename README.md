@@ -91,7 +91,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Install Qt 6 Widgets and SVG for the desktop. Set `-DEMU98_QT=OFF` for a headless build. See the [complete reference](docs/cli-reference.md#build) for quality checks, local firmware regressions, and packaging.
+For the desktop, install Qt 6 Widgets, SVG, Help, the SQLite driver and Qt Help Generator. The offline manual opens from **Help → User manual**. Set `-DEMU98_QT=OFF` for a headless build. See the [complete reference](docs/cli-reference.md#build) for quality checks, local firmware regressions, and packaging.
 
 ## Automate your calculator
 

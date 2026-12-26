@@ -1,4 +1,5 @@
-#include "emu98/machine.hpp"
+#include "emu98/session.hpp"
+#include "emu98/bfile.hpp"
 #include "basic_decimal.hpp"
 #include "basic_tokens.hpp"
 
@@ -126,12 +127,15 @@ struct MainObjectView {
     u32 tag, address;
     std::span<const u8> payload;
 };
-std::vector<MainObjectView> main_objects(std::span<const u8> ram, u32 base, std::size_t root) {
-    if (!directory_at(ram, base, root))
+std::vector<MainObjectView> main_objects(std::span<const u8> ram, u32 base, std::size_t root,
+                                         std::size_t index = 2) {
+    if (!directory_at(ram, base, root) || index < 2 || index > root / descriptor_size)
         return {};
-    const auto descriptor = root - 2 * descriptor_size;
+    const auto descriptor = root - index * descriptor_size;
     const auto start = std::size_t(word(ram, descriptor + 8) - base);
     const auto end = std::size_t(word(ram, descriptor + 24) - base);
+    if (start < root || start > end || end > ram.size() || ((start | end) & 3))
+        return {};
     const auto count = std::size_t(half(ram, descriptor + 12));
     const auto group = ram.subspan(start, end - start);
     if (count > 512 || count * file_header_size > group.size())
@@ -499,6 +503,10 @@ StorageFile main_archive(std::string name, std::string_view group, std::string_v
     data[15] = 0xfe;
     be32(16, ~size);
     data[20] = u8(~(size + 0xb8u));
+    if (name.ends_with(".g2m")) {
+        data[8] = u8(~0x62u);
+        data[21] = 1;
+    }
     data[30] = 0xff;
     data[31] = 0xfe;
     std::ranges::copy(group, data.begin() + 32);
@@ -534,6 +542,31 @@ std::vector<StorageFile> Machine::main_memory_files() const {
         result.push_back(main_archive(program.name + ".g1m", "PROGRAM", "system",
                                       program.native_name, 1, ram.subspan(start, length)));
     }
+    // The native application directories immediately precede "main".
+    // GII Memory Manager exports their binary files as type FE. RUN-MAT
+    // replay and input buffers are grouped under SYSTEM on the calculator.
+    for (std::size_t index = 3; index <= *root / descriptor_size; ++index) {
+        const auto bytes = ram.subspan(*root - index * descriptor_size, 8);
+        if (bytes.front() != '@')
+            break;
+        const auto stop = std::ranges::find(bytes, u8(0));
+        const auto printable = [](unsigned char c) {
+            return c >= 32 && c < 127 && c != '/' && c != '\\';
+        };
+        if (!std::all_of(bytes.begin(), stop, printable) ||
+            !std::all_of(stop, bytes.end(), [](u8 c) { return c == 0; }))
+            break;
+        const std::string folder(bytes.begin(), stop);
+        for (const auto& object : main_objects(ram, base, *root, index)) {
+            if ((object.tag >> 24) != 0xd4 || object.id.empty() ||
+                !std::ranges::all_of(object.id, printable))
+                continue;
+            const auto* native_name = reinterpret_cast<const u8*>(object.id.data());
+            result.push_back(main_archive(object.id + ".g2m",
+                                          folder == "@RUNMAT" ? "SYSTEM" : folder, folder,
+                                          {native_name, object.id.size()}, 0xfe, object.payload));
+        }
+    }
     for (const auto& object : main_objects(ram, base, *root)) {
         if (object.id.empty() ||
             !std::ranges::all_of(object.id, [](unsigned char c) { return c >= 32 && c < 127; }))
@@ -541,6 +574,48 @@ std::vector<StorageFile> Machine::main_memory_files() const {
         // Unknown record types are useful for inspection. Do not pass
         // their native RAM representation off as an interchange archive.
         result.push_back({object.id + ".bin", {object.payload.begin(), object.payload.end()}});
+    }
+    return result;
+}
+
+std::vector<StorageFile> Session::main_memory_files() const {
+    const auto& source = machine();
+    if (source.examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
+    auto result = source.main_memory_files();
+    if (source.uses_usb_mass_storage() ||
+        !(source.storage_transfer_idle() || source.sh3_storage_idle()) ||
+        source.serial_attached() || (source.usb() && source.usb()->attached()))
+        return result;
+
+    // SETUP is a fixed-size system area, outside the ordinary directories.
+    // Get its location from the native setup-info call on a disposable
+    // machine. The address differs across SH3, SH4A and OS builds.
+    try {
+        auto fork = storage_fork();
+        auto& guest = fork.machine();
+        const auto entry = inspect_bfile_abi(guest.flash_image()).dispatcher;
+        const auto base = guest.profile.ram_base | ram_alias;
+        const auto in_ram = [&](u32 address, u32 length) {
+            return address >= base && u64(address) + length <= u64(base) + guest.profile.ram_bytes;
+        };
+        const auto scratch = guest.call_storage_os(entry, 0x0acd, {256}, {});
+        if (!in_ram(scratch, 256) || (scratch & 3) ||
+            guest.call_storage_os(entry, 0x03dc, {0, 0, scratch}, {}) != 0)
+            return result;
+        const auto info = fork.read_array(scratch, 42);
+        const auto address = word(info, 32), length = word(info, 36);
+        if (!name_at(info, 0, std::string_view{"SETUP.g1m\0", 10}) ||
+            !name_at(info, 13, std::string_view{"$GLOBAL\0", 8}) ||
+            !name_at(info, 22, std::string_view{"SETUP\0\0\0", 8}) || info[40] != 0x80 ||
+            length != 100 || !in_ram(address, length))
+            return result;
+        result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL",
+                                      std::span(info).subspan(22, 8), 0x14,
+                                      read_array(address, length)));
+    } catch (const Fault&) {
+        // A ROM with an incompatible dispatcher can still expose its RAM
+        // directory. Never infer a SETUP address from a different ROM.
     }
     return result;
 }

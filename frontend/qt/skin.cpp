@@ -487,9 +487,8 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
         named == QString::fromLatin1(sd_skin_path) || named == variant_path("gii-sd-sh3") ||
         named == variant_path("9860-sd") || named == variant_path("graph85sd") ||
         named == variant_path("graph95-sh3") || named == variant_path("graph95-sh4");
-    if (!identity.sd_known && !identity.sd_enabled && names_sd &&
-        identity.profile_id != fx_sh3_slim_boot.id && (os.empty() || os.starts_with("Gy36300")) &&
-        !os.ends_with("00F")) {
+    if (!identity.sd_slot() && names_sd && identity.profile_id != fx_sh3_slim_boot.id &&
+        (os.empty() || os.starts_with("Gy36300")) && !os.ends_with("00F")) {
         if (identity.profile_id == fx_sh3_gii_boot.id)
             return {variant_path(french || named.contains(QStringLiteral("graph95"))
                                      ? "graph95-sh3"
@@ -497,7 +496,7 @@ SkinMatch match_rom_skin(const RomIdentity& identity, const QString& source,
                     SkinMatchEvidence::filename};
         return {named, SkinMatchEvidence::filename};
     }
-    if (identity.sd_enabled && identity.profile_id != fx_sh3_slim_boot.id) {
+    if (identity.sd_slot().value_or(false) && identity.profile_id != fx_sh3_slim_boot.id) {
         if (identity.profile_id == fx_sh3_gii_boot.id ||
             (identity.profile_id.empty() && os == "Gy363006"))
             return {variant_path(french ? "graph95-sh3" : "gii-sd-sh3"), evidence};

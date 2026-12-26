@@ -469,7 +469,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         try {
             open_resource_directory(QStringLiteral("lcds"));
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("LCD color schemes"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("LCD color schemes"), localized_error(e.what()));
         }
     });
     QObject::connect(import, &QPushButton::clicked, &dialog, [&] {
@@ -481,7 +481,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                 (void)staged.select(palette.id);
             } catch (const std::exception& e) {
                 QMessageBox::warning(&dialog, ui("Invalid color scheme"),
-                                     QString::fromUtf8(e.what()));
+                                     localized_error(e.what()));
             }
         }
         rebuild();
@@ -525,7 +525,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
             (void)staged.select(palette.id);
             rebuild();
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Invalid color scheme"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Invalid color scheme"), localized_error(e.what()));
         }
     });
     QObject::connect(rename, &QPushButton::clicked, &dialog, [&] {
@@ -543,7 +543,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
                 rebuild();
             } catch (const std::exception& e) {
                 QMessageBox::warning(&dialog, ui("Invalid color scheme"),
-                                     QString::fromUtf8(e.what()));
+                                     localized_error(e.what()));
             }
         }
     });
@@ -558,7 +558,7 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
         try {
             trash_resource(found->resource);
         } catch (const std::exception& e) {
-            QMessageBox::warning(&dialog, ui("Invalid color scheme"), QString::fromUtf8(e.what()));
+            QMessageBox::warning(&dialog, ui("Invalid color scheme"), localized_error(e.what()));
             return;
         }
         staged.custom.erase(found);

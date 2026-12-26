@@ -38,29 +38,54 @@ class ReleaseAssemblyTest(unittest.TestCase):
         with zipfile.ZipFile(source, "w") as archive:
             archive.comment = COMMIT.encode("ascii")
             archive.writestr("emu98/README.md", "synthetic fixture")
+            for size in (16, 32, 64, 128):
+                archive.writestr(f"emu98/frontend/qt/icons/emu98-{size}.png", b"\x89PNG\r\n\x1a\n")
+        self.checkpoint = source
         self.windows = self.source / f"{PREFIX}-Windows-x64"
         for name in (
             "emu98-qt.exe",
             "emu98-cli.exe",
-            "platforms/qwindows.dll",
-            "platforms/qoffscreen.dll",
-            "Qt6Core.dll",
-            "Qt6Gui.dll",
-            "Qt6Widgets.dll",
-            "Qt6Svg.dll",
+            "runtime/emu98-ui.dll",
+            "runtime/libusb-1.0.dll",
+            "runtime/platforms/qwindows.dll",
+            "runtime/platforms/qoffscreen.dll",
+            "runtime/styles/qmodernwindowsstyle.dll",
+            "runtime/sqldrivers/qsqlite.dll",
+            "runtime/Qt6Core.dll",
+            "runtime/Qt6Gui.dll",
+            "runtime/Qt6Widgets.dll",
+            "runtime/Qt6Svg.dll",
+            "runtime/Qt6Sql.dll",
+            "runtime/Qt6Help.dll",
+            "data/manual.qch",
+            "data/rom-dumper/E98DUMP-NATIVE.G1A",
+            "data/rom-dumper/E98DUMP.G1A",
+            "data/layouts/01-calculator.e98layout",
+            "data/lcds/01-classic-green.e98lcd",
+            "data/skins/fx9860gii.e98skin",
+            "data/macro/01-examination.e98macro",
             "LICENSE",
-            "README.md",
-            "pyproject.toml",
-            "python/emu98_agent/client.py",
-            "qt-licenses/LGPL-3.0-only.txt",
-            "qt-licenses/qtsvg/LGPL-3.0-only.txt",
-            "qt-licenses/SOURCE.txt",
             "BUILD.txt",
         ):
             file = self.windows / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(BUILD_INFO if name == "BUILD.txt" else "fixture", encoding="ascii")
-        for module in ("qtbase", "qtsvg"):
+        self.notices = self.windows / "data/NOTICES.zip"
+        with zipfile.ZipFile(self.notices, "w") as archive:
+            for name in (
+                "qtbase/LGPL-3.0-only.txt",
+                "qtsvg/LGPL-3.0-only.txt",
+                "qttools/LGPL-3.0-only.txt",
+                "libusb/COPYING",
+                "libusb/libusb-1.0.30.tar.bz2",
+                "SOURCE.txt",
+            ):
+                archive.writestr("notices/" + name, "fixture")
+        wheel = self.source / f"{PREFIX}-Python" / f"emu98_agent-{VERSION}-py3-none-any.whl"
+        wheel.parent.mkdir(parents=True)
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr("emu98_agent/client.py", "fixture")
+        for module in ("qtbase", "qtsvg", "qttools"):
             tar_fixture(
                 self.source / f"{module}-source-6.8.3" / f"{module}-source-6.8.3.tar.gz",
                 {
@@ -74,9 +99,8 @@ class ReleaseAssemblyTest(unittest.TestCase):
                 self.source / name / f"{name}.tar.gz",
                 {
                     "./LICENSE": b"license",
-                    "./README.md": b"documentation",
-                    "./pyproject.toml": b"package metadata",
-                    "./python/emu98_agent/client.py": b"sdk",
+                    "./cli-reference.md": b"documentation",
+                    "./licenses/Emu98-original-MIT.txt": b"license",
                     "./emu98-cli": b"executable fixture",
                     "./BUILD.txt": BUILD_INFO.encode("ascii"),
                 },
@@ -84,15 +108,17 @@ class ReleaseAssemblyTest(unittest.TestCase):
 
     def test_assembly(self) -> None:
         assemble(self.source, self.output, COMMIT, VERSION)
-        self.assertEqual(len(list(self.output.iterdir())), 7)
+        self.assertEqual(len(list(self.output.iterdir())), 9)
         checksums = (self.output / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
-        self.assertEqual(len(checksums), 6)
+        self.assertEqual(len(checksums), 8)
         for line in checksums:
             digest, name = line.split("  ", 1)
             self.assertEqual(digest, hashlib.sha256((self.output / name).read_bytes()).hexdigest())
         with zipfile.ZipFile(self.output / f"{PREFIX}-Windows-x64.zip") as archive:
             self.assertIsNone(archive.testzip())
-            self.assertIn("platforms/qwindows.dll", archive.namelist())
+            self.assertIn("runtime/platforms/qwindows.dll", archive.namelist())
+            self.assertIn("data/manual.qch", archive.namelist())
+        self.assertTrue((self.output / f"emu98_agent-{VERSION}-py3-none-any.whl").is_file())
         with self.assertRaises(FileExistsError):
             assemble(self.source, self.output, COMMIT, VERSION)
 
@@ -110,7 +136,25 @@ class ReleaseAssemblyTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_missing_license(self) -> None:
-        (self.windows / "qt-licenses/LGPL-3.0-only.txt").unlink()
+        with zipfile.ZipFile(self.notices, "w") as archive:
+            archive.writestr("notices/SOURCE.txt", "fixture")
+        with self.assertRaisesRegex(ValueError, "Missing notice"):
+            assemble(self.source, self.output, COMMIT, VERSION)
+        self.assertFalse(self.output.exists())
+
+    def test_unexpected_root_dll(self) -> None:
+        (self.windows / "Qt6Gui.dll").touch()
+        with self.assertRaisesRegex(ValueError, "Unexpected Windows package layout"):
+            assemble(self.source, self.output, COMMIT, VERSION)
+
+    def test_missing_commit_comment(self) -> None:
+        with zipfile.ZipFile(self.checkpoint, "a") as archive:
+            archive.comment = b""
+        with self.assertRaisesRegex(ValueError, "Source archive commit mismatch"):
+            assemble(self.source, self.output, COMMIT, VERSION)
+
+    def test_missing_manual(self) -> None:
+        (self.windows / "data/manual.qch").unlink()
         with self.assertRaisesRegex(ValueError, "Missing Windows package file"):
             assemble(self.source, self.output, COMMIT, VERSION)
         self.assertFalse(self.output.exists())
