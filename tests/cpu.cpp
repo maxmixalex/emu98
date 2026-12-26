@@ -266,6 +266,39 @@ void architecture_slots() {
         require(f.cpu.last_exception == 0x1a0 && !f.cpu.spc, "SH4A system instruction in slot");
     }
 }
+void dsp_control() {
+    Fixture f;
+    for (u16 op : std::array<u16, 9>{0x015a, 0x4152, 0x4156, 0x415a, 0x016a, 0x4162, 0x4166, 0x416a,
+                                     0xf000}) {
+        f.reset();
+        f.cpu.r[1] = 0x205;
+        f.op(op);
+        require(f.cpu.last_exception == 0x180 && f.cpu.bank[1] == 0x205 && !f.bus.reported,
+                "Disabled DSP and absent FPU trap before access");
+    }
+    f.reset();
+    f.bus.write(2, 2, 0xf000);
+    f.op(0xa001);
+    require(f.cpu.last_exception == 0x1a0 && f.cpu.spc == 0, "Disabled DSP in delay slot");
+    f.reset();
+    f.cpu.sr = MD | DSP;
+    f.cpu.r[1] = 0xfedc1234;
+    f.op(0x416a);
+    f.op(0x026a);
+    require(f.cpu.r[2] == 0x1234, "DSR reserved bits read zero");
+    f.cpu.r[1] = 0x204;
+    f.op(0x4162);
+    require(f.cpu.r[1] == 0x200 && f.bus.read(0x200, 4) == 0x1234, "STS.L DSR");
+    f.bus.write(0x200, 4, 0xaaaafedc);
+    f.op(0x4166);
+    require(f.cpu.r[1] == 0x204 && f.cpu.dsr == 0xfedc, "LDS.L DSR");
+    f.cpu.sr = DSP | T;
+    f.cpu.r[1] = 0xffffffff;
+    f.op(0x410e);
+    f.op(0x0202);
+    require(f.cpu.r[2] == (DSP | T | 0x0fff0c0cu) && f.cpu.sr == f.cpu.r[2],
+            "User DSP SR write preserves privilege and flags");
+}
 void precise_faults() {
     Fixture f;
     f.cpu.r[15] = 0x303;
@@ -353,6 +386,7 @@ int main() {
         memory();
         control_flow();
         architecture_slots();
+        dsp_control();
         precise_faults();
         translation_faults();
         std::cout << "Standalone SH4A CPU port and instruction semantics passed\n";

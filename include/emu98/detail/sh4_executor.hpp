@@ -32,13 +32,13 @@ constexpr bool slot_forbidden(u16 op, bool sh3) {
 // Check before a postincrement, memory access or register-bank switch.
 // GBR transfers are ordinary user instructions. DBR and SGR use the
 // system-register encoding but are privileged control registers.
-constexpr bool privileged(u16 op) {
+constexpr bool privileged(u16 op, bool dsp) {
     if (op == 0x002b || op == 0x0038 || op == 0x001b)
         return true;
     const auto kind = op & 0xf00f;
     const auto reg = (op >> 4) & 15;
     if (kind == 0x0002 || kind == 0x400e || kind == 0x4007 || kind == 0x4003)
-        return reg != 1;
+        return reg != 1 && !(dsp && reg == 0);
     return (reg == 3 || reg == 15) &&
            (kind == 0x000a || kind == 0x400a || kind == 0x4006 || kind == 0x4002);
 }
@@ -169,7 +169,8 @@ template <class Port> void Sh4Executor<Port>::execute_next() {
     ++cpu.cycles;
 }
 template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
-    if (!(cpu.sr & MD) && detail::privileged(op))
+    const bool dsp = !sh3_ && (cpu.sr & DSP);
+    if (!(cpu.sr & MD) && detail::privileged(op, dsp))
         return illegal(op);
     auto& r = cpu.r;
     const unsigned n = (op >> 8) & 15, m = (op >> 4) & 15, d = op & 15, imm = op & 255,
@@ -291,6 +292,11 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
             if (sh3_)
                 return illegal(op);
             r[n] = cpu.sgr;
+            return;
+        case 0x6a:
+            if (!dsp)
+                return illegal(op);
+            r[n] = cpu.dsr & 0xffffu;
             return;
         case 0xfa:
             if (sh3_)
@@ -593,13 +599,14 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
             if (mode == 0xe || mode == 7 || mode == 3)
                 cr = &cpu.spc;
             break;
-        case 5:
-            if (mode == 0xa || mode == 6 || mode == 2)
-                cr = &cpu.fpul;
-            break;
         case 6:
-            if (mode == 0xa || mode == 6 || mode == 2)
-                cr = &cpu.fpscr;
+            // SH4AL-DSP §§2,5. Reject disabled DSP transfers before any
+            // access. The FPUL encodings (register 5) are not implemented.
+            if (mode == 0xa || mode == 6 || mode == 2) {
+                if (!dsp)
+                    return illegal(op);
+                cr = &cpu.dsr;
+            }
             break;
         case 15:
             if (mode == 0xa || mode == 6 || mode == 2)
@@ -608,28 +615,32 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         default:
             break;
         }
-        if (cr && sh3_ && (cr == &cpu.sgr || cr == &cpu.dbr || cr == &cpu.fpul || cr == &cpu.fpscr))
+        if (sh3_ && (cr == &cpu.sgr || cr == &cpu.dbr))
             return illegal(op);
         if (cr) {
+            const auto load_control = [&](u32 value) {
+                if (cr == &cpu.sr) {
+                    // User DSP mode can only update RC, DMX, DMY and RF.
+                    constexpr u32 user_dsp_fields = 0x0fff0c0cu;
+                    if (!(cpu.sr & MD))
+                        value = (cpu.sr & ~user_dsp_fields) | (value & user_dsp_fields);
+                    sh4_set_sr(cpu, value);
+                } else
+                    *cr = cr == &cpu.dsr ? value & 0xffffu : value;
+            };
             if (mode == 0xe || mode == 0xa) {
-                if (cr == &cpu.sr)
-                    sh4_set_sr(cpu, r[n]);
-                else
-                    *cr = r[n];
+                load_control(r[n]);
                 return;
             }
             if (mode == 7 || mode == 6) {
                 u32 v = read(r[n], 4);
                 // Postincrement the issuing register bank before LDC changes RB.
                 r[n] += 4;
-                if (cr == &cpu.sr)
-                    sh4_set_sr(cpu, v);
-                else
-                    *cr = v;
+                load_control(v);
                 return;
             }
             if (mode == 3 || mode == 2) {
-                write(r[n] - 4, 4, *cr);
+                write(r[n] - 4, 4, cr == &cpu.dsr ? *cr & 0xffffu : *cr);
                 r[n] -= 4;
                 return;
             }
@@ -821,8 +832,9 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         return;
     case 15:
         // H'FFFD is explicitly defined to trap on SH-4A (§5.6).
-        // The selected SH-3 targets have no optional FPU/DSP unit.
-        if (sh3_ || op == 0xfffd)
+        // With SR.DSP clear the CPU traps before DSP execution. Never
+        // turn an unsupported enabled DSP operation into a successful NOP.
+        if (!dsp || op == 0xfffd)
             return illegal(op);
         throw Fault("SH4AL-DSP opcode not implemented");
     default:

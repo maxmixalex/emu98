@@ -318,8 +318,8 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     auto& c = m.cpu;
     array(a, c.r);
     array(a, c.bank);
-    a(c.pc, c.sr, c.pr, c.gbr, c.vbr, c.ssr, c.spc, c.sgr, c.dbr, c.mach, c.macl, c.fpul, c.fpscr,
-      c.cycles, c.idle, c.interrupts, c.exceptions, c.illegal, c.last_exception, c.sleeping,
+    a(c.pc, c.sr, c.pr, c.gbr, c.vbr, c.ssr, c.spc, c.sgr, c.dbr, c.mach, c.macl, c.legacy_fpul,
+      c.dsr, c.cycles, c.idle, c.interrupts, c.exceptions, c.illegal, c.last_exception, c.sleeping,
       c.reservation);
     a.bytes(m.memory_.ram_);
     a.bytes(m.memory_.ilram_);
