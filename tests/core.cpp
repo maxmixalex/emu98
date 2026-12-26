@@ -275,7 +275,7 @@ static void delay_semantics(const std::vector<u8>& rom) {
 static void bus_waits(const std::vector<u8>& rom) {
     Machine m(rom, true);
     Machine::BusTiming bus;
-    bus.bus_hz = m.profile.model_ips;
+    bus.bus_hz = u32(m.profile.model_ips);
     m.configure_bus(bus);
     m.write(0xfec10024, 4, 0x05c0);
     m.write(0xfec1002c, 4, 0x24d0);

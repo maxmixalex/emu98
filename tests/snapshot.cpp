@@ -152,7 +152,7 @@ void dma_snapshot() {
     Session session(make(fixture()));
     auto& m = session.machine();
     Machine::BusTiming timing;
-    timing.bus_hz = m.profile.model_ips;
+    timing.bus_hz = u32(m.profile.model_ips);
     m.configure_bus(timing);
     m.cpu.sleeping = true;
     constexpr u32 sar = 0xfe008020, dst = 0x88006000;
@@ -184,7 +184,7 @@ void hardware_snapshot() {
     require(m.read(p2, 4) == 0x88776655, "SH7305 P2 visibility after P1 stack hit");
     Machine::BusTiming timing;
     timing.coherent_p1_ram = false;
-    timing.bus_hz = m.profile.model_ips;
+    timing.bus_hz = u32(m.profile.model_ips);
     m.configure_bus(timing);
     m.write(p1, 4, 0x11223344);
     require(m.read(p2, 4) == 0x88776655 && m.read(p1, 4) == 0x11223344, "Copy-back separation");
