@@ -275,6 +275,14 @@ static std::optional<bool> sd_capability(std::span<const u8> image) {
     return {};
 }
 
+MachineProfile board_defaults(MachineProfile model, std::span<const u8> image) noexcept {
+    // Physical strap observation on fx-9860GII SD, PQCR=00FF, PQDR=07.
+    // A flash upgrade can change the OS capability byte independently.
+    if (model.id == gii_sh4a.id && image.size() >= 0x306 && (image[0x300] & 127) == '4' &&
+        image[0x301] == '9' && image[0x302] == '7' && image[0x303] == 'A' && image[0x304] == 0xff)
+        model.port_q_inputs = 7;
+    return model;
+}
 BoardVariant identify_board(std::span<const u8> image) noexcept {
     // PolyOS documents the FD10 Pro 1.00 block ending at 0x230000,
     // distinct from the 2.xx GII block. Never infer this from a filename.

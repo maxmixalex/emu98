@@ -18,12 +18,49 @@ void program(std::span<u8> b, u32 a, u32 v) {
     b[a + 1] &= u8(v);
 }
 } // namespace
+// Infineon 001-98286 Rev. K, Embedded Algorithm Performance.
+// Typical times exclude host overhead. Round up to a whole model cycle.
+static u64 microseconds(u32 hz, u32 us) {
+    return (u64(hz) * us + 999999) / 1000000;
+}
+void NorProfile::use_gl064s_timings(u32 model_hz) {
+    if (model_hz < 100000 || model_hz > 500000000)
+        throw Fault("Invalid NOR model frequency");
+    gl064s_hz = model_hz;
+    program_cycles = microseconds(model_hz, 150);
+    erase_cycles = microseconds(model_hz, 300000);
+}
+u64 NorProfile::write_time(std::size_t words) const {
+    if (!words || words > 128)
+        throw Fault("Invalid NOR buffer length");
+    if (!gl064s_hz || words == 1)
+        return program_cycles * words;
+    // Interpolate only between published lengths, never multiply a full
+    // single-word program latency by the number of words in a buffer.
+    constexpr u32 points[] = {1, 16, 32, 64, 128}, us[] = {150, 200, 220, 300, 400};
+    unsigned i = 1;
+    while (points[i] < words)
+        ++i;
+    const auto span = points[i] - points[i - 1];
+    const auto units = us[i - 1] * span + (u32(words) - points[i - 1]) * (us[i] - us[i - 1]);
+    return (u64(gl064s_hz) * units + span * 1000000 - 1) / (span * 1000000);
+}
+u64 NorProfile::erase_time(u32 bytes) const {
+    return gl064s_hz && bytes == 8192 ? microseconds(gl064s_hz, 235000) : erase_cycles;
+}
 TimedNor::TimedNor(NorProfile p, u32 capacity) : profile_(std::move(p)) {
     if (capacity != 0x400000 && capacity != 0x800000)
         throw Fault("unsupported timed NOR capacity");
-    if (profile_.program_cycles < 8 || profile_.program_cycles > 2048 ||
-        profile_.erase_cycles < 8 || profile_.erase_cycles > 1'000'000)
+    if (profile_.program_cycles < 8 || profile_.program_cycles > 1'000'000 ||
+        profile_.erase_cycles < 8 || profile_.erase_cycles > 500'000'000)
         throw Fault("NOR timing outside model bounds");
+    if (profile_.gl064s_hz) {
+        NorProfile ref;
+        ref.use_gl064s_timings(profile_.gl064s_hz);
+        if (capacity != 0x800000 || ref.program_cycles != profile_.program_cycles ||
+            ref.erase_cycles != profile_.erase_cycles)
+            throw Fault("Inconsistent GL064S timings");
+    }
     if (!profile_.identification) {
         if (capacity != 0x400000)
             throw Fault("8 MiB NOR requires explicit identification and geometry");
@@ -313,8 +350,7 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
         for (const auto& word : buffer_words_)
             if ((array_read(b, word.address, 2) & word.value) != word.value)
                 bad("write buffer would require 0-to-1 transition");
-        // Deterministic provisional latency; not a measured chip timing.
-        const auto delay = profile_.program_cycles * buffer_words_.size();
+        const auto delay = profile_.write_time(buffer_words_.size());
         if (now > never - delay)
             bad("deadline overflow");
         const auto& last = buffer_words_.back();
@@ -329,7 +365,7 @@ void TimedNor::write(std::span<u8> b, u32 a, unsigned n, u32 v, u64 now) {
         auto [base, size] = sector(a);
         if (protected_at(base))
             bad("protected sector erase");
-        start(true, base, size, profile_.erase_cycles);
+        start(true, base, size, profile_.erase_time(size));
         return;
     }
     }

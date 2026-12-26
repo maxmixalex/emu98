@@ -73,24 +73,17 @@ int main() {
               "Do not infer chip identity");
         cache.write(0xff00001c, 4, 0x90d);
         check(cache.read(0xff00001c, 4) == 0x105, "Cache invalidation commands self-clear");
-        const auto rejected_store = [&](u32 address, bool expected_context) {
-            try {
-                cache.write(address, 4, 0x00800000);
-            } catch (const Fault& fault) {
-                check((std::string_view(fault.what()).find("operand cache not modeled") !=
-                       std::string_view::npos) == expected_context,
-                      "NOR rejection reports cache limitation only on copy-back aliases");
-                return;
-            }
-            throw Fault("Expected rejected flash store");
-        };
-        rejected_store(0x0000000c, true);
-        rejected_store(0x8000000c, true);
-        rejected_store(0xa000000c, false);
-        cache.write(0xff00001c, 4, 3);
-        rejected_store(0x0000000c, false);
-        check(cache.nor_status()->rejected == 4 && std::ranges::equal(cache.flash_image(), rom),
-              "Cache diagnostics preserve strict NOR rejection and original flash");
+        cache.write(0x0000000c, 4, 0x00800000);
+        check(cache.read(0x8000000c, 4) == 0x00800000 && cache.read(0xa000000c, 4) == 0xffffffff &&
+                  !cache.nor_status()->rejected,
+              "Dirty NOR alias remains private to OC");
+        fails([&] { cache.write(0xa000000c, 4, 0x00800000); });
+        cache.write(0xff00001c, 4, 0xb);
+        check(cache.read(0x0000000c, 4) == 0xffffffff,
+              "OCI discards dirty data without programming NOR");
+        fails([&] { cache.write(0x0000000c, 4, 0x00800000); });
+        check(cache.nor_status()->rejected == 2 && std::ranges::equal(cache.flash_image(), rom),
+              "Uncached and write-through stores obey NOR command checks");
         Machine m(rom, false, profile);
         loop(m);
         program(m, a, 0x00f0);

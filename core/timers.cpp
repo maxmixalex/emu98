@@ -85,14 +85,55 @@ bool Machine::adc_clock_enabled() const {
     // SH7305 MSTPCR2.MSTP227 (ADC); SH3 has a different power controller.
     return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150038) & 0x08000000u);
 }
+void Machine::set_adc_input(unsigned channel, u16 code) {
+    if (channel >= analog_.size() || code > 1023)
+        throw Fault("Invalid ADC channel or pin code");
+    analog_[channel] = code;
+    custom_adc_ = true;
+}
+void Machine::set_adc_voltage(unsigned channel, u32 millivolts, u32 reference_mv) {
+    if (!reference_mv)
+        throw Fault("Zero ADC reference");
+    set_adc_input(channel, u16(std::min<u64>(1023, u64(millivolts) * 1024 / reference_mv)));
+}
+void Machine::begin_adc(u32 control) {
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    // SH7705 hardware manual, tables 21.3 and 21.4. Use the upper
+    // synchronization bound for the first sample on the SH3 P-clock.
+    constexpr unsigned initial[] = {151, 285, 545, 545};
+    adc_sw_ = true;
+    adc_mode_ = true;
+    adc_channel_ = sh3 && (control & 0x20u) ? 0 : u8(control & 3u);
+    adc_sample_ = analog_[adc_channel_];
+    adc_sw_done_ = (adc_clock_enabled() ? cpu.cycles : 0) +
+                   (sh3 ? initial[(control >> 6) & 3u] : profile.model_ips / 10000);
+}
+void Machine::complete_adc() {
+    const bool sh3 = profile.architecture == CpuArchitecture::sh3;
+    const u32 base = sh3 ? 0xa4000080 : 0xa4610080;
+    auto& control = regs_[base + 8];
+    regs_[base + 2 * adc_channel_] = u32(adc_sample_) << 6;
+    const bool multi = sh3 && (control & 0x20u);
+    const bool last = !multi || adc_channel_ >= (control & 3u);
+    if (last)
+        control |= 0x8000u;
+    if (last && !(multi && (control & 0x10u))) {
+        control &= ~0x2000u;
+        adc_sw_ = false;
+        return;
+    }
+    adc_channel_ = last ? 0 : u8(adc_channel_ + 1);
+    adc_sample_ = analog_[adc_channel_];
+    adc_sw_done_ = cpu.cycles + (128u << ((control >> 6) & 3u));
+}
 void Machine::advance_adc() {
     if (!adc_clock_enabled() || deep_standby())
         return;
-    if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
-        adc_sw_ = false;
-        regs_[0xa4610088] |= 0x8000u;
-    }
-    if (adc_armed_ && cpu.idle >= adc_done_) {
+    if (adc_sw_ && cpu.cycles >= adc_sw_done_)
+        complete_adc();
+    if (adc_armed_ && cpu.cycles >= adc_done_) {
+        const auto channel = reg(0xa4610088) & 3u;
+        regs_[0xa4610080 + channel * 2] = u32(analog_[channel]) << 6;
         adc_armed_ = false;
         regs_[0xa461008c] &= ~0x8000u;
         regs_[0xa4610088] |= 0x8000u;
@@ -107,12 +148,12 @@ void Machine::write_adc_clock_gate(u32 value) {
             if (adc_sw_)
                 adc_sw_done_ = adc_sw_done_ > cpu.cycles ? adc_sw_done_ - cpu.cycles : 0;
             if (adc_armed_)
-                adc_done_ = adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0;
+                adc_done_ = adc_done_ > cpu.cycles ? adc_done_ - cpu.cycles : 0;
         } else {
             if (adc_sw_)
                 adc_sw_done_ += cpu.cycles;
             if (adc_armed_)
-                adc_done_ += cpu.idle;
+                adc_done_ += cpu.cycles;
         }
     }
     regs_[address] = value;

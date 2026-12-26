@@ -31,6 +31,7 @@ void standalone() {
     require(mmu.translate(va + 0xffc, false, false, asid, 1) == 0xa8004ffc &&
                 mmu.translate(va + 8, true, false, asid, 1) == 0xa8004008,
             "Page translation and cached hit");
+    require(mmu.instruction_miss() && !mmu.instruction_miss(), "Instruction TLB fill and reuse");
     require(mmu.translate(0xa8004008, false, false, 0, 1) == 0xa8004008, "Untranslated P2 segment");
     fault([&] { mmu.translate(va, false, false, asid + 1, 1); }, va, 0x40, 0x400);
     require(mmu.translate(va, false, true, asid + 1, 0x101) == 0xa8004000,
@@ -45,6 +46,7 @@ void standalone() {
     mmu.write_array(0xf6000080, va | asid | 0x300, 1);
     require(mmu.translate(va, true, false, asid, 1) == 0xa8004000,
             "Associative dirty/valid update");
+    require(mmu.instruction_miss(), "Invalidate instruction hit on UTLB rewrite");
     mmu.write_array(0xf7000500, pa | 0x116, 1);
     require(mmu.translate(va, false, true, asid + 1, 1) == 0xa8004000, "Shared page");
     fault([&] { mmu.translate(va, false, false, asid, 1); }, va, 0xa0, 0x100);

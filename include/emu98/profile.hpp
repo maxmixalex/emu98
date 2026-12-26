@@ -92,6 +92,7 @@ bool matches_reference_os(std::span<const std::uint8_t> image);
 // Model hints are descriptive only: shared or upgraded firmware may not
 // identify the physical product. They never participate in core admission.
 enum class RomRegion : std::uint8_t { unknown, international, france, australia, singapore };
+MachineProfile board_defaults(MachineProfile model, std::span<const std::uint8_t> image) noexcept;
 enum class BoardVariant : std::uint8_t { generic_gii, graph35e, graph75e, graph35e2, fd10_pro };
 BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 enum class RomChecksumStatus : std::uint8_t { unknown, valid, mismatch };

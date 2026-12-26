@@ -272,6 +272,24 @@ static void delay_semantics(const std::vector<u8>& rom) {
     m.write(base + 0x60, 2, 5);
     expect(m.read(base + 0x60, 2) == 5, "Match flag clears without a new completion");
 }
+static void bus_waits(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    Machine::BusTiming bus;
+    bus.bus_hz = m.profile.model_ips;
+    m.configure_bus(bus);
+    m.write(0xfec10024, 4, 0x05c0);
+    m.write(0xfec1002c, 4, 0x24d0);
+    m.cpu.pc = 0x88002000;
+    m.write(m.cpu.pc, 2, 0x6011);
+    m.write(m.cpu.pc + 2, 2, 0x6011);
+    m.cpu.r[1] = 0xa0000000;
+    m.step();
+    expect(m.bus_stats().stalls == 6 + 19 && m.cpu.cycles == 26, "BSC RAM and flash beat delays");
+    m.write(0xfec10024, 4, 0);
+    m.step();
+    expect(m.bus_stats().stalls == 25 + 6 + 1 && m.cpu.cycles == 34,
+           "Changed CS0 wait takes effect");
+}
 static void adc_gate(const std::vector<u8>& rom) {
     Machine m(rom, true);
     peripheral_loop(m);
@@ -443,6 +461,7 @@ int main() {
         bsc_cmod_semantics(rom);
         peripheral_semantics(rom);
         clock_semantics(rom);
+        bus_waits(rom);
         adc_gate(rom);
         delay_semantics(rom);
         irq_lifecycle(rom);
@@ -601,8 +620,12 @@ int main() {
         m.write(0xa0000aaa, 2, 0x80);
         unlock();
         m.write(0xa0270000, 2, 0x30);
-        for (int i = 0; i < 4; ++i)
-            (void)m.read(0xa0270000, 2);
+        for (int i = 0; i < 64; ++i)
+            expect(m.read(0xa0270000, 2) != 0xffff, "Polling cannot accelerate erase");
+        m.cpu.sleeping = true;
+        m.run(4095);
+        expect(m.peek(0xa0270000, 2) == 0x1234, "No early erase commit");
+        m.run(1);
         expect(m.read(0xa0270000, 2) == 0xffff, "NOR erase");
         m.write(0xa4cb0004, 4, 0x99999999);
         m.write(0xa4cb0008, 4, 1);

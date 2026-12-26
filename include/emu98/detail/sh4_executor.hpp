@@ -107,7 +107,8 @@ template <class Port> void Sh4Executor<Port>::branch(u32 target, bool restore_sr
     const u16 op = fetch(cpu.pc);
     if (restore_sr)
         sh4_set_sr(cpu, cpu.ssr);
-    if (detail::slot_forbidden(op, sh3_)) {
+    if (detail::slot_forbidden(op, sh3_) ||
+        (!sh3_ && (cpu.sr & DSP) && ((op & 0xf800) == 0xf800 || (op & 0xfd00) == 0x8c00))) {
         ++cpu.illegal;
         exception(0x1a0, at);
         return;
@@ -133,9 +134,20 @@ template <class Port> void Sh4Executor<Port>::branch(u32 target, bool restore_sr
     cpu.pc = target;
 }
 template <class Port> void Sh4Executor<Port>::execute_instruction() {
-    const auto op = fetch(cpu.pc);
+    const auto at = cpu.pc;
+    const auto op = fetch(at);
     cpu.pc += 2;
+    const bool repeat =
+        !sh3_ && (cpu.sr & DSP) && (cpu.sr & 0x0fff0000u) && ((cpu.dsp.re & ~1u) == at);
+    const auto before = cpu.exceptions;
     execute(op, cpu.pc + 2);
+    if (repeat && cpu.exceptions == before && (cpu.sr & 0x0fff0000u)) {
+        cpu.sr -= 1u << 16;
+        if (cpu.sr & 0x0fff0000u)
+            cpu.pc = cpu.dsp.rs;
+        else
+            cpu.sr &= ~12u;
+    }
 }
 template <class Port> void Sh4Executor<Port>::handle_address_fault(const MmuFault& fault, u32 at) {
     bus_.record_mmu_fault(fault);
@@ -170,6 +182,8 @@ template <class Port> void Sh4Executor<Port>::execute_next() {
 }
 template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
     const bool dsp = !sh3_ && (cpu.sr & DSP);
+    if (dsp && dsp_control(op))
+        return;
     if (!(cpu.sr & MD) && detail::privileged(op, dsp))
         return illegal(op);
     auto& r = cpu.r;
@@ -314,6 +328,8 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
             branch(cpu.pc + 2 + r[n]);
             return;
         case 0x83:
+            if constexpr (requires { bus_.cache_op(u8(op), r[n]); })
+                bus_.cache_op(u8(op), r[n]);
             return;
         case 0x93:
         case 0xa3:
@@ -322,6 +338,8 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         case 0xe3:
             if (sh3_)
                 return illegal(op);
+            if constexpr (requires { bus_.cache_op(u8(op), r[n]); })
+                bus_.cache_op(u8(op), r[n]);
             return;
         case 0x63:
             if (sh3_)
@@ -340,6 +358,9 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         case 0xc3:
             if (sh3_)
                 return illegal(op);
+            check_address(r[n], 4, true);
+            if constexpr (requires { bus_.cache_op(u8(op), r[n]); })
+                bus_.cache_op(u8(op), r[n]);
             write(r[n], 4, r[0]);
             return;
         default:
@@ -836,10 +857,11 @@ template <class Port> void Sh4Executor<Port>::execute(u16 op, u32 relative_pc) {
         // turn an unsupported enabled DSP operation into a successful NOP.
         if (!dsp || op == 0xfffd)
             return illegal(op);
-        throw Fault("SH4AL-DSP opcode not implemented");
+        return dsp_packet(op);
     default:
         break;
     }
     illegal(op);
 }
 } // namespace emu98
+#include "emu98/detail/dsp.hpp"

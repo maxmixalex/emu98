@@ -96,9 +96,42 @@ void Machine::rtc_latch_periodic() {
     rtc2_ |= 0x80;
     dirty_ = true;
 }
+void Machine::schedule_alarm() {
+    alarm_next_ = 0;
+    if ((rtc2_ & 9u) != 9u)
+        return;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (reg(rtc_base + 0x10 + 2 * i) & 128u) {
+            const auto phase = rtc_at().phase % profile.model_ips;
+            alarm_next_ = cpu.cycles + profile.model_ips - phase;
+            return;
+        }
+    }
+}
+void Machine::advance_alarm() {
+    if (!alarm_next_ || cpu.cycles < alarm_next_)
+        return;
+    const auto fields = rtc_at().calendar;
+    bool match = true;
+    for (unsigned i = 0; i < 6; ++i) {
+        const auto alarm = reg(rtc_base + 0x10 + 2 * i);
+        if ((alarm & 128u) && (alarm & 127u) != fields[i])
+            match = false;
+    }
+    if (match)
+        rtc1_ |= 1u;
+    schedule_alarm();
+}
 void Machine::rtc_write(u32 offset, u32 value) {
+    advance_alarm();
+    if (offset >= 0x10 && offset <= 0x1a && !(offset & 1u)) {
+        constexpr unsigned masks[] = {0xff, 0xff, 0xbf, 0x87, 0xbf, 0x9f};
+        regs_[rtc_base + offset] = value & masks[(offset - 0x10) / 2];
+        schedule_alarm();
+        return;
+    }
     if (offset == 0x1c) {
-        rtc1_ = value & 255u;
+        rtc1_ = (value & 0x18u) | (rtc1_ & value & 0x81u);
         return;
     }
     if (offset == 0x1e) {
@@ -121,6 +154,7 @@ void Machine::rtc_write(u32 offset, u32 value) {
         }
         if (value & 6u)
             rtc_clock_.phase = 0;
+        schedule_alarm();
         const auto period = rtc_period();
         if (!period)
             rtc_next_ = 0;
@@ -139,7 +173,7 @@ void Machine::rtc_write(u32 offset, u32 value) {
         }
         return;
     }
-    // Alarm comparison and interrupt routing have not been qualified yet.
+    // Remaining extended registers are still diagnostic shadows.
     regs_[rtc_base + offset] = value;
     ++shadow_mmio_[rtc_base + offset][1];
 }

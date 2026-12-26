@@ -232,6 +232,21 @@ void synthetic() {
     m.write(0xa4000088, 2, 0);
     rejects([&] { m.write(0xa4000088, 2, 0x3000); });
     require(m.read(0xa4000088, 2) == 0, "Rejected conversion leaves control unchanged");
+    {
+        auto scan = session.fork();
+        auto& s = scan.machine();
+        s.cpu.sleeping = true;
+        s.set_adc_input(0, 42);
+        s.set_adc_input(1, 999);
+        s.write(0xa4000088, 2, 0x2021);
+        s.set_adc_input(0, 0);
+        s.run(152);
+        require(s.read(0xa4000080, 2) == (42u << 6) && (s.read(0xa4000088, 2) & 0xa000) == 0x2000,
+                "SH3 multi-channel first sample held");
+        s.run(128);
+        require(s.read(0xa4000082, 2) == (999u << 6) && (s.read(0xa4000088, 2) & 0xa000) == 0x8000,
+                "SH3 multi-channel group completion");
+    }
     // A pending ADC IRQ must honor IMASK, then enter the native SH3 vector.
     m.cpu.vbr = 0x88000000;
     m.write(m.cpu.vbr + 0x600, 2, 0x0009);

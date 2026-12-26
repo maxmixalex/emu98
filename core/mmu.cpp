@@ -51,9 +51,27 @@ u32 Sh4Mmu::translate(u32 address, bool write, bool privileged, u32 pteh, u32 mm
     return 0xa0000000 | ((e.data & 0x1ffffc00 & ~mask) | (address & mask));
 }
 
+bool Sh4Mmu::instruction_miss() noexcept {
+    unsigned i = 0;
+    while (i < instruction_.size() && instruction_[i] != last_)
+        ++i;
+    const bool miss = i == instruction_.size();
+    if (miss)
+        --i;
+    for (; i > 0; --i)
+        instruction_[i] = instruction_[i - 1];
+    instruction_[0] = u8(last_);
+    return miss;
+}
+void Sh4Mmu::invalidate_instruction(unsigned index) noexcept {
+    for (auto& i : instruction_)
+        if (i == index)
+            i = 64;
+}
 u32 Sh4Mmu::write_control(u32 value) noexcept {
     hits_ = {};
     if (value & 4) {
+        instruction_.fill(64);
         for (auto& e : entries_)
             e.data &= ~0x100u;
         value &= ~4u;
@@ -64,6 +82,7 @@ u32 Sh4Mmu::write_control(u32 value) noexcept {
 
 void Sh4Mmu::load_entry(u32 mmucr, u32 pteh, u32 ptel, u32 ptea) noexcept {
     hits_ = {};
+    invalidate_instruction((mmucr >> 10) & 63);
     auto& e = entries_[(mmucr >> 10) & 63];
     e = {pteh & 0xfffffc00, pteh & 255, ptel & 0x1ffffdff, ptea};
 }
@@ -79,6 +98,7 @@ u32 Sh4Mmu::read_array(u32 address) const {
 void Sh4Mmu::write_array(u32 address, u32 value, u32 mmucr) {
     require_array_address(address);
     hits_ = {};
+    invalidate_instruction((address >> 8) & 63);
     auto& e = entries_[(address >> 8) & 63];
     if (address >= 0xf7800000)
         e.ptea = value;
@@ -93,6 +113,7 @@ void Sh4Mmu::write_array(u32 address, u32 value, u32 mmucr) {
             e.asid = value & 255;
             setvd(e);
         } else {
+            instruction_.fill(64);
             for (auto& entry : entries_)
                 if (page_matches(entry, value) &&
                     ((entry.data & 2) || (mmucr & 0x100) || entry.asid == (value & 255)))

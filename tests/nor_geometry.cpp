@@ -97,6 +97,15 @@ int main() {
         fails([] { TimedNor nor({}, 0x800000); });
         fails([] { TimedNor nor(fixture(0x800000, true, true), 0x400000); });
         fails([] { TimedNor nor(fixture(0x400000, true, true), 0x800000); });
+        auto gl = fixture(0x800000, true, true);
+        gl.use_gl064s_timings(59000000);
+        check(gl.write_time(1) == 8850 && gl.write_time(16) == 11800 &&
+                  gl.write_time(24) == 12390 && gl.write_time(32) == 12980 &&
+                  gl.write_time(64) == 17700 && gl.write_time(128) == 23600,
+              "GL064S word and buffered program times");
+        check(gl.erase_time(8192) == 13865000 && gl.erase_time(65536) == 17700000,
+              "GL064S parameter and main sector timing");
+        fails([&] { (void)gl.write_time(129); });
         auto invalid = fixture(0x800000, true, true);
         invalid.identification->cfi.at(0x31 - 0x10) = 127;
         fails([&] { TimedNor nor(invalid, 0x800000); });

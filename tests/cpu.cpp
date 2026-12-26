@@ -299,6 +299,68 @@ void dsp_control() {
     require(f.cpu.r[2] == (DSP | T | 0x0fff0c0cu) && f.cpu.sr == f.cpu.r[2],
             "User DSP SR write preserves privilege and flags");
 }
+void dsp_packets() {
+    Fixture f;
+    auto& c = f.cpu;
+    c.sr = MD | DSP;
+    auto packet = [&](u16 alu, u16 prefix = 0xf800) {
+        f.bus.write(c.pc + 2, 2, alu);
+        f.op(prefix);
+    };
+    c.r[1] = 0x40000000;
+    f.op(0x418a);
+    f.op(0x41aa);
+    f.op(0x028a);
+    require(c.r[2] == c.r[1], "DSP register transfer");
+    packet(0x4000);
+    require(c.dsp.reg[12] == 0x20000000, "Fractional PMULS");
+    c.r[4] = 0x200;
+    c.r[6] = 0x206;
+    f.bus.write(0x200, 2, 0x9000);
+    f.bus.write(0x206, 2, 0x1000);
+    packet(0xb107, 0xf80a);
+    require(c.dsp.reg[7] == 0x80000000 && !c.dsp.reg[15] && (c.dsr & 16) &&
+                c.dsp.reg[8] == 0x90000000 && c.dsp.reg[10] == 0x10000000 && c.r[4] == 0x202 &&
+                c.r[6] == 0x208,
+            "ALU reads pre-packet X and Y");
+    packet(0x7002);
+    require(c.dsp.reg[7] == 0xa0000000 && c.dsp.reg[15] == 255 && c.dsp.reg[12] == 0xf2000000,
+            "Parallel addition and signed fractional product");
+    c.sr |= S;
+    c.dsp.reg[8] = c.dsp.reg[10] = 0x80000000;
+    packet(0xb107);
+    require(c.dsp.reg[7] == 0x80000000 && c.dsp.reg[15] == 255, "Negative saturation");
+    c.dsp.mod = 0x02000202;
+    f.op(0x0098);
+    f.op(0xf008);
+    require(c.r[4] == 0x200 && (c.sr & 0xc00) == 0x400, "X modulo addressing");
+    c.r[4] = 0x210;
+    f.op(0xf47b);
+    require(f.bus.read(0x210, 4) == 0x80000000 && c.r[4] == 0x214, "MOVS.L postincrement store");
+    c.r[6] = 0x201;
+    const auto old = c.dsp;
+    const auto fault_pc = c.pc;
+    packet(0xb107, 0xf80a);
+    require(c.dsp == old && c.spc == fault_pc && c.last_exception == 0xe0 && c.bank[4] == 0x214,
+            "Second address fault cancels packet");
+    f.reset();
+    c.sr = MD | DSP;
+    f.op(0x8c02);
+    f.op(0x8e01);
+    f.op(0x8a03);
+    f.op(9);
+    for (int i = 0; i < 3; ++i)
+        f.op(0x7001);
+    require(c.r[0] == 3 && c.pc == 10 && !(c.sr & 0xfff0000), "Extended single-instruction repeat");
+    f.reset();
+    c.sr = MD | DSP;
+    c.dsp.rs = c.dsp.re = 12;
+    f.bus.write(8, 2, 0xf800);
+    f.op(0x8202);
+    require(c.dsp.rs == 8 && c.dsp.re == 15, "SETRC includes both halves of 32-bit packet");
+    packet(0xffff);
+    require(c.last_exception == 0x180 && c.spc == 2, "Reserved DSP arithmetic traps");
+}
 void precise_faults() {
     Fixture f;
     f.cpu.r[15] = 0x303;
@@ -387,6 +449,7 @@ int main() {
         control_flow();
         architecture_slots();
         dsp_control();
+        dsp_packets();
         precise_faults();
         translation_faults();
         std::cout << "Standalone SH4A CPU port and instruction semantics passed\n";

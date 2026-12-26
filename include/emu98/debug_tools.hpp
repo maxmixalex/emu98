@@ -40,6 +40,7 @@ struct InstructionTrace {
     u16 opcode;
     bool delay_slot = false, completed = false;
     u32 exception = 0;
+    std::optional<u16> extension{};
 };
 // Synchronous exception. pc is the faulting fetch or instruction, while
 // spc is the architectural resume address (e.g. branch PC or post-TRAPA).

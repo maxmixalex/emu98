@@ -33,6 +33,8 @@ template <class Port> class Sh4Executor {
     void execute_translated();
     void handle_address_fault(const MmuFault& fault, u32 at);
     const bool sh3_;
+    bool dsp_control(u16 op);
+    void dsp_packet(u16 op);
     void execute(u16 op, u32 relative_pc);
     void branch(u32 target, bool restore_sr = false);
     u16 fetch(u32 address);

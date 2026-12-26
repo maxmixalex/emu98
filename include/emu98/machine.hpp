@@ -85,9 +85,31 @@ class Machine final {
     // Optional GIII board matching and calibration for validated images.
     // Missing flash tail is erased in a private copy, never written to the input.
     enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2, fx9860giii = 3 };
+    enum class NorSpeed : u8 { accelerated, datasheet };
     static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
                                                        std::optional<GiiiResearchBoard> model = {},
-                                                       std::optional<u8> port_q = {});
+                                                       std::optional<u8> port_q = {},
+                                                       NorSpeed speed = NorSpeed::accelerated);
+    // Timing is optional: the legacy model clock counts dispatches.
+    // bus_hz=0 disables stalls, without disabling guest caches.
+    struct BusTiming {
+        // On the sampled SH7305 board a P1 stack write is visible in P2
+        // with CCR=105h. Disable for generic CCR.CB behavior.
+        bool coherent_p1_ram = true;
+        u32 bus_hz = 0;
+        u16 ram_first = 3, ram_next = 1, itlb_refill = 2;
+    };
+    struct BusStats {
+        u64 instruction_misses = 0, data_misses = 0, writebacks = 0, beats = 0, stalls = 0,
+            itlb_fills = 0;
+    };
+    void configure_bus(BusTiming timing);
+    const BusStats& bus_stats() const {
+        return bus_stats_;
+    }
+    // Both setters describe the ADC pin after the board divider.
+    void set_adc_input(unsigned channel, u16 code);
+    void set_adc_voltage(unsigned channel, u32 millivolts, u32 reference_mv);
     static std::vector<u8> create_giii_image(std::span<const u8> prefix);
     static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
@@ -250,6 +272,8 @@ class Machine final {
                !conditional_breakpoints_.empty() || !freezes_.empty() || basic_binding_.has_value();
     }
     bool at_breakpoint() const {
+        if (wait_cycles_)
+            return false;
         return watch_hit_.has_value() ||
                ((debug_stop_ && cpu.pc == *debug_stop_) && !instruction_refill_pending()) ||
                (!suppress_instruction_breakpoints_ &&
@@ -276,6 +300,42 @@ class Machine final {
             std::string_view profile_id);
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             const MachineProfile& model);
+    struct CacheLine {
+        std::array<u8, 32> bytes{};
+        u32 base = 0;
+        u8 rank = 0;
+        bool valid = false, dirty = false;
+    };
+    struct CacheBank {
+        std::vector<CacheLine> lines;
+        u32 sets = 0;
+        unsigned size = 0;
+        void configure(u32 count, unsigned length);
+        CacheLine* find(u32 va, u32 pa, bool allocate);
+        void touch(u32 va, CacheLine& line);
+    };
+    CacheBank icache_, dcache_;
+    u32 ccr_ = 0;
+    BusTiming bus_{};
+    BusStats bus_stats_{};
+    bool issuing_ = false;
+    u64 wait_cycles_ = 0;
+    u64 bus_cost(u32 p, unsigned bytes) const;
+    u64 dma_next_ = 0;
+    unsigned dma_channel_ = 0;
+    void transfer_bus(u32 p, unsigned bytes);
+    bool cacheable(u32 va, u32 pa, bool instruction) const;
+    void set_ccr(u32 value);
+    CacheBank& cache_bank(bool instruction);
+    void write_back(CacheBank& bank, CacheLine& line);
+    CacheLine& fill(CacheBank& bank, u32 va, u32 p, bool allocate_only = false);
+    u32 cached_read(u32 va, u32 p, unsigned width, bool instruction);
+    bool copy_back_enabled(u32 va, u32 p) const;
+    bool cached_write(u32 va, u32 p, unsigned width, u32 value);
+    void cache_op(u8 operation, u32 va);
+    bool cache_array(u32 a, unsigned n, u32& value, bool write);
+    u32 data_read(u32 va, unsigned width, bool instruction);
+    u32 sh3_ptel_ = 0;
     MemoryBus memory_;
     std::optional<TimedNor> timed_nor_;
     std::unique_ptr<SdController> sd_;
@@ -373,6 +433,9 @@ class Machine final {
     } rtc_clock_;
     bool rtc_configured_ = false;
     RtcClock rtc_at() const;
+    u64 alarm_next_ = 0;
+    void schedule_alarm();
+    void advance_alarm();
     static void rtc_add_seconds(RtcClock&, u64 seconds);
     static bool rtc_valid_calendar(const RtcClock&);
     u32 rtc_read(u32 offset) const;
@@ -419,6 +482,12 @@ class Machine final {
     bool adc_clock_enabled() const;
     void write_adc_clock_gate(u32 value);
     void advance_adc();
+    void begin_adc(u32 control);
+    void complete_adc();
+    std::array<u16, 4> analog_{};
+    u16 adc_sample_ = 0;
+    u8 adc_channel_ = 0;
+    bool custom_adc_ = false;
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
     u64 adc_done_ = 0, adc_sw_done_ = 0;
     enum class Nor : std::uint8_t {
@@ -437,7 +506,9 @@ class Machine final {
         bypass_exit
     };
     Nor nor_ = Nor::idle;
-    unsigned erase_reads_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
+    void finish_erase();
+    u64 erase_end_ = 0;
+    unsigned legacy_polls_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
     u32 nor_sector_ = 0;
     struct FlashWord {
         u32 addr;
@@ -478,7 +549,7 @@ class Machine final {
     u64 rtc_period() const;
     void load_tlb();
     bool instruction_refill_pending() const;
-    u32 sh3_lookup(u32, bool, u32& replacement) const;
+    u32 sh3_lookup(u32, bool, u32& replacement, u32* ptel = nullptr) const;
     u32 sh3_translate(u32, bool);
     u32 sh3_tlb_array_address(u32) const;
     void sh3_mmu_control(u32);

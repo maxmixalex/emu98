@@ -97,8 +97,17 @@ struct Machine::WatchPort {
     Machine& machine;
     u32 instruction = 0;
     std::optional<u16> first_opcode;
+    void cache_op(u8 op, u32 address) {
+        machine.cache_op(op, address);
+    }
     unsigned fetched = 0, attempts = 0;
     std::optional<u32> fault_address{};
+    u16 fetch_extension(u32 address) {
+        const auto value = machine.fetch(address);
+        if (machine.trace_instructions_)
+            machine.instruction_trace_.back().extension = value;
+        return value;
+    }
     u16 fetch(u32 address) {
         ++attempts;
         instruction = address;
@@ -135,12 +144,18 @@ struct Machine::WatchPort {
     }
 };
 void Machine::step() {
+    if (wait_cycles_)
+        run(wait_cycles_);
     run(1);
+    if (wait_cycles_)
+        run(wait_cycles_);
 }
 void Machine::step_cpu() {
     if (!freezes_.empty())
         apply_debug_freezes();
     auto finish_nor = [&] {
+        if (erase_end_)
+            finish_erase();
         if (timed_nor_ && timed_nor_->deadline() <= cpu.cycles)
             timed_nor_->advance(memory_.flash_, cpu.cycles);
     };
@@ -164,6 +179,13 @@ void Machine::step_cpu() {
         if (at_breakpoint())
             return;
     }
+    struct Issue {
+        bool& active;
+        ~Issue() {
+            active = false;
+        }
+    } guard{issuing_};
+    issuing_ = true;
     if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
         Sh4Executor(cpu, pipeline_, *this, profile.architecture).execute_next();
     else {
@@ -206,21 +228,19 @@ u64 Machine::rtc_period() const {
     return p == 7 ? 2 * profile.model_ips : p ? profile.model_ips / div[p] : 0;
 }
 void Machine::tick() {
+    advance_alarm();
+    if (dma_next_ && cpu.cycles >= dma_next_)
+        service_sh4a_dma();
+    if (erase_end_)
+        finish_erase();
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);
     if (profile.architecture == CpuArchitecture::sh3) {
         update_sh3_wdt();
         auto& t = etmu_[0];
         t.advance(cpu.cycles, timer_clock(t, true), 2);
-        if (adc_sw_ && cpu.cycles >= adc_sw_done_) {
-            adc_sw_ = false;
-            const auto control = reg(0xa4000088);
-            // Nominal healthy-battery sample (10-bit value 0x240).
-            // The classic CDHD firmware compares against 0x200 on wake.
-            // Physical voltage calibration remains pending.
-            regs_[0xa4000080 + (control & 3u) * 2u] = 0x9000;
-            regs_[0xa4000088] = (control & ~0x2000u) | 0x8000u;
-        }
+        if (adc_sw_ && cpu.cycles >= adc_sw_done_)
+            complete_adc();
         for (unsigned i = 0; i < tmu_.size(); ++i) {
             auto& timer = tmu_[i];
             timer.advance(cpu.cycles, timer_clock(timer, false), 0x100);
@@ -229,6 +249,7 @@ void Machine::tick() {
         sync_irq_source(0xf00, (t.control & 3u) == 3u);
         sync_irq_source(0x980, (reg(0xa4000088) & 0xc000u) == 0xc000u);
         rtc_latch_periodic();
+        sync_irq_source(0x480, (rtc1_ & 9u) == 9u);
         sync_irq_source(0x4a0, rtc_period() && (rtc2_ & 0x80u));
         update_sh3_key_irq();
         sync_sh3_dma_irq();
@@ -261,6 +282,10 @@ void Machine::tick() {
 u64 Machine::next_event() const {
     if (profile.architecture == CpuArchitecture::sh3) {
         u64 d = timed_nor_ ? timed_nor_->deadline() : never;
+        if (erase_end_)
+            d = std::min(d, erase_end_);
+        if (alarm_next_)
+            d = std::min(d, alarm_next_);
         if (reg(0xffffff86) & 0x80u)
             d = std::min(d, timer_next_);
         if (adc_sw_)
@@ -277,6 +302,12 @@ u64 Machine::next_event() const {
         return d;
     }
     u64 d = std::min(scan_next_, next_timer_event());
+    if (dma_next_)
+        d = std::min(d, dma_next_);
+    if (erase_end_)
+        d = std::min(d, erase_end_);
+    if (alarm_next_)
+        d = std::min(d, alarm_next_);
     if (timed_nor_)
         d = std::min(d, timed_nor_->deadline());
     if (serial_)
@@ -286,8 +317,8 @@ u64 Machine::next_event() const {
     if (!deep_standby() && adc_clock_enabled()) {
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
-        if (adc_armed_ && cpu.sleeping)
-            d = std::min(d, cpu.cycles + (adc_done_ > cpu.idle ? adc_done_ - cpu.idle : 0));
+        if (adc_armed_)
+            d = std::min(d, adc_done_);
     }
     if (tap_active_)
         d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
@@ -305,6 +336,19 @@ void Machine::run(u64 n) {
         apply_debug_freezes();
     dirty_ = true;
     while (cpu.cycles < end && !at_breakpoint()) {
+        if (wait_cycles_) {
+            if (dirty_ || cpu.cycles >= next_event()) {
+                dirty_ = false;
+                tick();
+                drive_keys();
+            }
+            const auto edge = next_event();
+            const auto cycles = std::min(
+                {wait_cycles_, end - cpu.cycles, edge <= cpu.cycles ? u64{1} : edge - cpu.cycles});
+            wait_cycles_ -= cycles;
+            cpu.cycles += cycles;
+            continue;
+        }
         if (dirty_ || cpu.cycles >= next_event()) {
             dirty_ = false;
             tick();
@@ -321,13 +365,20 @@ void Machine::run(u64 n) {
             cpu.cycles = stop;
             continue;
         }
-        while (cpu.cycles < stop && !dirty_ && !cpu.sleeping && !at_breakpoint())
+        while (cpu.cycles < stop && !wait_cycles_ && !dirty_ && !cpu.sleeping && !at_breakpoint())
             step_cpu();
-        if (cpu.cycles < stop && !dirty_ && cpu.sleeping && !pending_.empty() && !at_breakpoint())
+        if (cpu.cycles < stop && !wait_cycles_ && !dirty_ && cpu.sleeping && !pending_.empty() &&
+            !at_breakpoint())
             step_cpu();
     }
+    if (dma_next_ && cpu.cycles >= dma_next_)
+        service_sh4a_dma();
+    if (erase_end_)
+        finish_erase();
     if (timed_nor_)
         timed_nor_->advance(memory_.flash_, cpu.cycles);
+    advance_alarm();
+    advance_adc();
     advance_delay();
     if (serial_) {
         serial_->advance(cpu.cycles);

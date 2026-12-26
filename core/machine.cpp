@@ -70,12 +70,19 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
     : Machine(rom, strict, std::move(nor), known_model, runnable_profile(profile_id)) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, const MachineProfile& model)
-    : profile(model), board(identify_board(rom)), memory_(rom, profile), strict_(strict) {
+    : profile(board_defaults(model, rom)), board(identify_board(rom)), memory_(rom, profile),
+      strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
                     "(use --profiles to list experimental SH3 models)");
     if (profile.id == giii_sh4a_research.id)
         ml_lcd_.emplace();
+    // Nominal board pin voltages in 10-bit ADC codes until calibrated.
+    analog_.fill(profile.architecture == CpuArchitecture::sh3 ? 576u : 453u);
+    // ADCDR2 sample from the SD board. This is an initial pin level,
+    // not a forced result: conversions sample the current input.
+    if (profile.id == gii_sh4a.id && profile.port_q_inputs == 7)
+        analog_[2] = 567;
     if (nor)
         timed_nor_.emplace(std::move(*nor), profile.flash_bytes);
     serial_ =
@@ -131,7 +138,7 @@ std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> im
 }
 std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
                                                      std::optional<GiiiResearchBoard> requested,
-                                                     std::optional<u8> port_q) {
+                                                     std::optional<u8> port_q, NorSpeed speed) {
     auto [board, model] = giii_research_model(image);
     if (port_q && *port_q != model.port_q_inputs) {
         if (!valid_giii_q(board, *port_q))
@@ -150,6 +157,11 @@ std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
         {0u, u16{0x0001}}, {1u, u16{0x227e}}, {0x0eu, u16{0x2210}}, {0x0fu, u16{0x2200}}};
     NorProfile nor;
     nor.identification = std::move(id);
+    // Ordinary sessions and the SDK retain the historical single-word
+    // budget. Scale the *whole* GL-S timing curve by the same ratio.
+    const auto hz =
+        speed == NorSpeed::datasheet ? model.model_ips : nor.program_cycles * 1000000 / 150;
+    nor.use_gl064s_timings(u32(hz));
     std::vector<u8> scratch(image.begin(), image.end());
     scratch.resize(model.flash_bytes, 0xff);
     auto m = std::unique_ptr<Machine>(new Machine(scratch, true, std::move(nor), true, model));
@@ -288,8 +300,24 @@ u32 Machine::peek(u32 a, unsigned n) const {
     throw Fault("peek supports mapped array memory only: " + hex(a));
 }
 u32 Machine::read(u32 a, unsigned n) {
+    return data_read(a, n, false);
+}
+u32 Machine::data_read(u32 va, unsigned n, bool instruction) {
     MemoryBus::check_width(n);
-    a = translate(a, false);
+    const auto a = translate(va, false);
+    if (instruction && issuing_ && bus_.bus_hz && profile.architecture == CpuArchitecture::sh4a &&
+        mmu_.translates(va) && mmu_.instruction_miss()) {
+        ++bus_stats_.itlb_fills;
+        bus_stats_.stalls += bus_.itlb_refill;
+        wait_cycles_ += bus_.itlb_refill;
+    }
+    if (a < 0xe0000000) {
+        const auto physical = MemoryBus::physical(a);
+        if (ccr_ && cacheable(va, physical, instruction))
+            return cached_read(va, physical, n, instruction);
+        if (bus_.bus_hz)
+            transfer_bus(physical, n);
+    }
     if (const auto value = memory_.read_ram(a, n))
         return *value;
     if (a >= 0xe0000000 || (a >= 0xa4000000 && a < 0xc0000000)) {
@@ -306,7 +334,15 @@ u32 Machine::read(u32 a, unsigned n) {
 void Machine::write(u32 a, unsigned n, u32 v) {
     MemoryBus::check_width(n);
     v &= mask(n);
+    const auto va = a;
     a = translate(a, true);
+    if (a < 0xe0000000) {
+        const auto physical = MemoryBus::physical(a);
+        if (ccr_ && cacheable(va, physical, false) && cached_write(va, physical, n, v))
+            return;
+        if (bus_.bus_hz)
+            transfer_bus(physical, n);
+    }
     if (memory_.write_ram(a, n, v)) {
         if (!freezes_.empty())
             apply_memory_freezes();
@@ -320,21 +356,7 @@ void Machine::write(u32 a, unsigned n, u32 v) {
     }
     const auto p = MemoryBus::physical(a);
     if (p < 0x08000000) {
-        try {
-            flash_write(p, n, v);
-        } catch (const Fault& fault) {
-            // Without an operand-cache model a cacheable store goes directly to NOR.
-            // Report this limitation, but never turn a rejected write into a success.
-            const auto ccr = reg(0xff00001c);
-            const bool copy_back = (a < 0x80000000 || (a >= 0xc0000000 && a < 0xe0000000))
-                                       ? !(ccr & 2u)
-                                       : a < 0xa0000000 && (ccr & 4u);
-            if (profile.architecture == CpuArchitecture::sh4a && !mmu_.enabled() && (ccr & 1u) &&
-                copy_back)
-                throw Fault(std::string(fault.what()) + "; SH4A copy-back store at " + hex(a) +
-                            " (CCR=" + hex(ccr & ~0x808u) + "; operand cache not modeled)");
-            throw;
-        }
+        flash_write(p, n, v);
         return;
     }
     throw Fault("unmapped memory write: " + hex(a));
@@ -345,7 +367,9 @@ u16 Machine::fetch(u32 a) {
         if (!boot_outside_ && (a < 0xa0000000 || a >= 0xa0010000))
             boot_outside_ = a;
     }
-    if (!mmu_.enabled() && a < 0xa4000000) {
+    if (!mmu_.enabled() && a < 0xa4000000 && !bus_.bus_hz &&
+        (a >= 0xa0000000 ||
+         !(ccr_ & (profile.architecture == CpuArchitecture::sh3 ? 1u : 0x100u)))) {
         const auto p = a & 0x1fffffff;
         if (p + 2 <= memory_.flash_.size())
             return timed_nor_ ? u16(flash_read(p, 2, true))
@@ -353,15 +377,21 @@ u16 Machine::fetch(u32 a) {
         if (const auto value = memory_.fetch_ram(p))
             return *value;
     }
-    return u16(read(a, 2));
+    return u16(data_read(a, 2, true));
+}
+void Machine::finish_erase() {
+    if (!erase_end_ || cpu.cycles < erase_end_)
+        return;
+    std::fill_n(memory_.flash_.begin() + nor_sector_, profile.sector_bytes, u8{0xff});
+    ++flash_change_count_;
+    erase_end_ = 0;
 }
 u32 Machine::flash_read(u32 a, unsigned n, bool) {
     if (u64(a) + n > memory_.flash_.size())
         return mask(n);
     if (timed_nor_)
         return timed_nor_->read(memory_.flash_, a, n, cpu.cycles);
-    if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == nor_sector_) {
-        --erase_reads_;
+    if (erase_end_ && (a & ~(profile.sector_bytes - 1)) == nor_sector_) {
         erase_toggle_ ^= 0x44;
         return (8 | erase_toggle_) * (0x01010101u >> ((4 - n) * 8));
     }
@@ -385,7 +415,9 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         dirty_ = true;
         return;
     }
-    // The untimed compatibility path is also x16. Do not interpret
+    if (erase_end_)
+        return;
+    // The compatibility path is also x16. Do not interpret
     // a byte/long store or the low byte of an unrelated word as a command.
     const auto sector = a & ~(profile.sector_bytes - 1);
     const bool buffering =
@@ -414,8 +446,6 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         else if (off == 0xaaa && n == 2 && v == 0x20)
             nor_ = Nor::bypass;
         else if (cmd == 0x25) {
-            // A new buffer command supersedes the previous erase poll.
-            erase_reads_ = 0;
             nor_sector_ = sector;
             buffer_.clear();
             nor_ = Nor::buffer_count;
@@ -452,9 +482,10 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         if (cmd == 0x30) {
             nor_sector_ = a & ~(profile.sector_bytes - 1);
             if (u64(nor_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
-                std::fill_n(memory_.flash_.begin() + nor_sector_, profile.sector_bytes, u8{0xff});
-                ++flash_change_count_;
-                erase_reads_ = 4;
+                if (cpu.cycles > std::numeric_limits<u64>::max() - 4096)
+                    throw Fault("NOR deadline overflow");
+                erase_end_ = cpu.cycles + 4096;
+                dirty_ = true;
             }
         } else if (off == 0xaaa && cmd == 0x10) {
             std::fill(memory_.flash_.begin(), memory_.flash_.end(), u8{0xff});
@@ -494,7 +525,7 @@ int Machine::irq_priority(u32 event, bool& masked) const {
         // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
         if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
             return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
-        if (event == 0x4a0)
+        if (event == 0x480 || event == 0x4a0)
             return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
@@ -646,6 +677,9 @@ void Machine::drive_keys() {
     }
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
+    u32 data = 0;
+    if (raw >= 0xf0000000 && cache_array(raw, n, data, false))
+        return data;
     auto a = mmio_alias(raw);
     if (profile.architecture == CpuArchitecture::sh3) {
         if (a >= 0xfffffec0 && a <= 0xfffffede)
@@ -680,6 +714,21 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     // board-specific. Only the observed register widths are modeled here.
     if (profile.architecture == CpuArchitecture::sh4a &&
         ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
+        return reg(a);
+    if (a == 0xa405011a && n == 2)
+        return reg(a);
+    if (b == 0xa4140000 &&
+        ((o == 0x10 && n == 4) || (o == 0x1c && n == 2) || ((o == 0x24 || o == 0x44) && n == 1)))
+        return reg(a);
+    if (a == 0xa4140064 && n == 1)
+        return 0;
+    if (n == 4 && (a == 0xff000010 || a == 0xff000028 || a == 0xfec10024 || a == 0xfec1002c))
+        return reg(a);
+    if (a == sh4a_dmaor && (n == 2 || n == 4))
+        return reg(a) & mask(n);
+    if (b == 0xfe008000 && n == 4 && !(a & 3u) &&
+        std::ranges::any_of(sh4a_dma_channels,
+                            [a](u32 base) { return a >= base && a < base + 12; }))
         return reg(a);
     if (a == 0xa405013a && n == 1)
         return port_q_data();
@@ -744,6 +793,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
         if (o == 0)
             return reg(a) & 0x7fffffff;
+        if (o == 0x30 && n == 4) {
+            if (reg(a) & ~0xc080u)
+                ++shadow_mmio_[a][0];
+            return reg(a);
+        }
         if (o == 0x38 && n == 4) {
             if (reg(a) & ~0x08000000u)
                 ++shadow_mmio_[a][0];
@@ -751,16 +805,15 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
     }
     if (b == 0xa4610000) {
-        if (o == 0x82 || o == 0x84) {
-            ++shadow_mmio_[a][0]; // Nominal analog input, not measured voltage.
-            return 0x7140;
-        }
-        if ((o == 0x88 || o == 0x8a) && n == 2)
+        advance_adc();
+        if (n == 2 && o >= 0x80 && o <= 0x8c && !(o & 1u))
             return reg(a);
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
-        if ((a - 0xa413fec0 > 0x0e || (a & 1u)) && a != 0xa413fedc && a != 0xa413fede)
+        if (a > 0xa413fede || (a & 1u))
             ++shadow_mmio_[a][0];
+        if (a == 0xa413fedc)
+            advance_alarm();
         if (a == 0xa413fede)
             rtc_latch_periodic();
         return rtc_read(a - 0xa413fec0);
@@ -791,11 +844,6 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if (o == 0x44)
             return 0x00002c00;
     }
-    // The SH7305 OFF routine walks 1024 operand-cache tags at a 32-byte stride.
-    // Memory is coherent in this interpreter and has no resident dirty lines.
-    if (profile.architecture == CpuArchitecture::sh4a && n == 4 && a >= 0xf4000000 &&
-        a < 0xf4008000 && (a & 31u) == 0)
-        return 0;
     if (a >= 0xf6000000 && a < 0xf8000000)
         return mmu_.read_array(a);
     if (b == 0xa4cb0000) {
@@ -864,6 +912,8 @@ u8 Machine::exam_led_level() const noexcept {
     }
 }
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
+    if (raw >= 0xf0000000 && cache_array(raw, n, v, true))
+        return;
     auto a = mmio_alias(raw);
     dirty_ = true;
     if (profile.architecture == CpuArchitecture::sh3) {
@@ -930,9 +980,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         sync_usb_irq();
         return;
     }
-    if (usb_ && b == 0xa4140000 &&
-        ((n == 1 && (o == 0x24 || o == 0x44 || o == 0x64)) || (n == 2 && o == 0x1c) ||
-         (n == 4 && o == 0x10))) {
+    if ((a == 0xa405011a && n == 2) || (a == 0xa405013a && n == 1) ||
+        (n == 4 && (a == 0xff000028 || a == 0xfec10024 || a == 0xfec1002c))) {
+        regs_[a] = v;
+        return;
+    }
+    if (b == 0xa4140000 && ((n == 1 && (o == 0x24 || o == 0x44 || o == 0x64)) ||
+                            (n == 2 && o == 0x1c) || (n == 4 && o == 0x10))) {
         if (n == 1 && (o == 0x44 || o == 0x64)) {
             if (o == 0x44)
                 regs_[b + 0x44] |= v;
@@ -945,7 +999,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 regs_[b + 0x24] &= ~0x40u;
             regs_[a] = v;
         }
-        sync_usb_irq();
+        if (usb_)
+            sync_usb_irq();
         return;
     }
     if (a >= SdController::base && a < SdController::base + 0x100) {
@@ -1063,25 +1118,32 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     }
     if (b == 0xa4610000) {
         advance_adc();
-        if (o == 0x88 && (v & 0x2000)) {
-            adc_mode_ = adc_sw_ = true;
-            adc_sw_done_ = (adc_clock_enabled() ? cpu.cycles : 0) + profile.model_ips / 10000;
-            v &= ~0x2000;
-        }
-        if ((o == 0x88 || o == 0x8a) && n == 2) {
+        if (n == 2 && o >= 0x80 && o < 0x88 && !(o & 1u))
+            return;
+        if (o == 0x88 && n == 2) {
+            // ADF is hardware set. Do not restart an in-flight conversion
+            // just because software acknowledges the previous completion.
+            v = (v & 0x7fffu) | (reg(a) & v & 0x8000u);
+            if ((v & 0x2000u) && !adc_sw_)
+                begin_adc(v);
+            else if (!(v & 0x2000u))
+                adc_sw_ = false;
             regs_[a] = v;
             return;
         }
-        if (o == 0x8c) {
+        if (o == 0x8a && n == 2) {
+            regs_[a] = v;
+            return;
+        }
+        if (o == 0x8c && n == 2) {
             adc_armed_ = v & 0x8000;
             if (adc_armed_) {
                 adc_mode_ = true;
-                // The RTC-clock timer must be able to finish its native
-                // quarter-second indicator pulse before this background
-                // conversion wakes software standby. 500 ms is a functional
-                // timing approximation, not a measured ADC conversion time.
-                adc_done_ = (adc_clock_enabled() ? cpu.idle : 0) + profile.model_ips / 2;
+                // Nominal background trigger period, separate from ADST.
+                adc_done_ = (adc_clock_enabled() ? cpu.cycles : 0) + profile.model_ips / 2;
             }
+            regs_[a] = v;
+            return;
         }
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
@@ -1111,15 +1173,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         timer_write(a, v);
         return;
     }
-    if (b == 0xa4140000 && o == 0x24 && n == 1) {
-        regs_[a] &= v;
+    if (a == 0xff000010 && n == 4) {
+        regs_[a] = mmu_.write_control(v);
         return;
     }
-    if (a == 0xff000010)
-        v = mmu_.write_control(v);
     // ICI and OCI are invalidate commands, not latched cache enable bits.
     if (a == 0xff00001c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
-        v &= ~0x808u;
+        return set_ccr(v);
     if (a >= 0xf6000000 && a < 0xf8000000) {
         mmu_.write_array(a, v, reg(0xff000010));
         return;
@@ -1180,12 +1240,25 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::service_sh4a_dma() {
-    // This path models bounded, instantaneous dual-address auto-request DMA.
-    // External/peripheral requests and bus contention need separate models;
-    // do not manufacture transfers just because DE was written.
-    if ((reg(sh4a_dmaor) & 7u) != 1u)
+    // Only dual-address auto requests. In timed mode the controller
+    // grants one transfer unit at a time in channel order.
+    const bool timed = bus_.bus_hz != 0;
+    if ((reg(sh4a_dmaor) & 7u) != 1u) {
+        dma_next_ = 0;
+        sync_sh4a_dma_irq();
         return;
-    for (unsigned ch = 0; ch < sh4a_dma_channels.size(); ++ch) {
+    }
+    if (dma_next_) {
+        const auto chcr = reg(sh4a_dma_channels[dma_channel_] + 12);
+        if ((chcr & 0xf03u) != 0x401u)
+            dma_next_ = 0;
+        else if (cpu.cycles < dma_next_) {
+            sync_sh4a_dma_irq();
+            return;
+        }
+    }
+    const auto first = dma_next_ ? dma_channel_ : 0;
+    for (unsigned ch = first; ch < sh4a_dma_channels.size(); ++ch) {
         const auto base = sh4a_dma_channels[ch];
         const auto control = reg(base + 12);
         if ((control & 3u) != 1u || ((control >> 8) & 15u) != 4u)
@@ -1210,6 +1283,18 @@ void Machine::service_sh4a_dma() {
         auto dmaaddr = [](u32 x) {
             return x >= 0xe5000000 && x < 0xe5210000 ? x : 0xa0000000 | (x & 0x1fffffff);
         };
+        if (timed && !dma_next_) {
+            auto cost = [&](u32 a) {
+                if (a >= 0xe5000000 && a < 0xe5210000)
+                    return u64{1};
+                return std::max(u64{1}, bus_cost(a & 0x1fffffffu, unit));
+            };
+            dma_channel_ = ch;
+            dma_next_ = cpu.cycles + wait_cycles_ + cost(src) + cost(dst);
+            dirty_ = true;
+            break;
+        }
+        dma_next_ = 0;
         std::array<u8, 32> data{};
         // Claim the synchronous transaction before memory accesses so an
         // emulated DMA write cannot recursively service the same channel.
@@ -1231,13 +1316,19 @@ void Machine::service_sh4a_dma() {
                 regs_[base] = src;
                 regs_[base + 4] = dst;
                 regs_[base + 8] = --count;
+                if (timed)
+                    break;
             }
         } catch (...) {
             regs_[base + 12] = control;
             regs_[sh4a_dmaor] |= 4u;
             throw;
         }
-        regs_[base + 12] = control | 2u;
+        regs_[base + 12] = count ? control : control | 2u;
+        if (timed) {
+            service_sh4a_dma();
+            return;
+        }
     }
     sync_sh4a_dma_irq();
 }
@@ -1314,7 +1405,7 @@ bool Machine::storage_transfer_idle() const noexcept {
            conditional_breakpoints_.empty() && freezes_.empty() && cpu.sleeping && !tap_active_ &&
            tap_queue_.empty() && key_down_at_.empty() && key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
-           !erase_reads_;
+           !erase_end_;
 }
 bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
@@ -1498,6 +1589,9 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         fresh->sd_->modified_ = sd_->modified_;
     }
     fresh->gpio_keys_ = gpio_keys_;
+    fresh->configure_bus(bus_);
+    fresh->analog_ = analog_;
+    fresh->custom_adc_ = custom_adc_;
     return fresh;
 }
 std::string Machine::status_json() const {
@@ -1551,7 +1645,8 @@ std::string Machine::status_json() const {
           << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected;
         const auto& config = *nor_profile();
         s << ",\"program_cycles\":" << config.program_cycles
-          << ",\"erase_cycles\":" << config.erase_cycles << ",\"identification_source\":";
+          << ",\"erase_cycles\":" << config.erase_cycles << ",\"gl064s_hz\":" << config.gl064s_hz
+          << ",\"identification_source\":";
         if (const auto& id = config.identification) {
             write_source(s, id->source);
             s << ",\"protected_sector_count\":" << id->protected_sectors.size();

@@ -387,10 +387,36 @@ void Machine::debug_remove_freeze(std::size_t index) {
         throw Fault("Invalid freeze index");
     freezes_.erase(freezes_.begin() + std::ptrdiff_t(index));
 }
+namespace {
+// Debugger edits are external mutations. Patch every resident alias of
+// the edited bytes without touching LRU state or unrelated dirty words.
+void patch_cache(auto& bank, u32 address, unsigned width, u32 value) {
+    if (!bank.sets || address >= 0xe0000000)
+        return;
+    const auto p = MemoryBus::physical(address);
+    // All translations preserve at least the low ten address bits.
+    // Limit the search to possible virtual colors even for a hot freeze.
+    for (unsigned i = 0; i < width; ++i) {
+        const auto base = (p + i) & ~(bank.size - 1);
+        const auto data = u8(value >> (8 * (width - i - 1)));
+        for (auto j = 4 * ((base & 1023u) / bank.size); j < bank.lines.size();
+             j += 4096 / bank.size) {
+            for (unsigned way = 0; way < 4; ++way) {
+                auto& line = bank.lines[j + way];
+                if (line.valid && line.base == base)
+                    line.bytes[p + i - base] = data;
+            }
+        }
+    }
+}
+} // namespace
 void Machine::apply_memory_freezes() {
     for (const auto& point : freezes_)
-        if (point.memory_width)
+        if (point.memory_width) {
             (void)memory_.write_ram(point.address, point.memory_width, point.value);
+            patch_cache(dcache_, point.address, point.memory_width, point.value);
+            patch_cache(icache_, point.address, point.memory_width, point.value);
+        }
 }
 void Machine::apply_debug_freezes() {
     for (const auto& point : freezes_)
@@ -450,8 +476,11 @@ void Machine::debug_write_array(u32 address, std::span<const u8> bytes) {
     for (std::size_t i = 0; i < bytes.size(); ++i)
         if (!memory_.read_ram(address + u32(i), 1))
             throw Fault("RAM edit refused: address is not writable mapped RAM");
-    for (std::size_t i = 0; i < bytes.size(); ++i)
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
         (void)memory_.write_ram(address + u32(i), 1, bytes[i]);
+        patch_cache(dcache_, address + u32(i), 1, bytes[i]);
+        patch_cache(icache_, address + u32(i), 1, bytes[i]);
+    }
     if (!freezes_.empty())
         apply_memory_freezes();
 }

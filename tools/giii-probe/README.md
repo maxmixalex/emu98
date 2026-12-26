@@ -22,3 +22,16 @@ To run the optional OS 3.50 or 3.71 regression from the repository root, use
 It starts with an erased unit record, imports E98Q through MSC, confirms
 the OS registration, opens the first installed Add-in, refreshes the
 reading, checks the LCD and debugger, and verifies USB export byte for byte.
+
+## SH7305 hardware sample
+
+Use `E98_HW_ONLY=1 ./build.sh` for **E98BUS.G1A** alone. Run it on
+SH7305 hardware only. EXE resamples and EXIT returns. It reads CCR,
+FRQCR, CS0WCR, CS3WCR, MSTPCR2, ADC channel 1 and 2 results, ADCSR,
+PQCR and PQDR. It skips the ADC when the module is stopped.
+
+The last row tests the visibility of two stores to one aligned word on
+the add-in's own P1 stack. The comparison uses a volatile P2 alias and
+32 NOPs after the second store. No cache maintenance or MMIO writes
+are issued by the probe. "visible" describes this particular access
+sequence. It does not establish write-buffer latency or DMA coherence.

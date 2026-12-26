@@ -18,6 +18,11 @@ struct NorIdentification {
 struct NorProfile {
     std::uint64_t program_cycles = 64, erase_cycles = 4096;
     std::optional<NorIdentification> identification;
+    // Zero selects the explicit legacy per-word and per-sector costs.
+    std::uint32_t gl064s_hz = 0;
+    void use_gl064s_timings(std::uint32_t model_hz);
+    std::uint64_t write_time(std::size_t words) const;
+    std::uint64_t erase_time(std::uint32_t bytes) const;
 };
 enum class CutOutcome : std::uint8_t { unchanged, partial, complete };
 struct NorStatus {
