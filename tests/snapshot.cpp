@@ -227,6 +227,45 @@ void hardware_snapshot() {
     require(fork.save_snapshot() == session.save_snapshot(),
             "Deterministic cache and bus continuation");
 }
+void idle_adc_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    constexpr u32 gate = 0xa4150038, standby = 0xa4150020;
+    const auto period = m.profile.model_ips / 2;
+    m.run(100); // Distinguish CPU and idle time in the serialized deadline.
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.write(0xa4080004, 2, 0);
+    m.set_adc_input(1, 333);
+    m.write(0xa4610088, 2, 0x41);
+    m.write(0xa461008c, 2, 0x8000);
+    m.write(0xa461008a, 2, 0x1cf);
+    m.run(1000);
+    m.write(gate, 4, 0x08000000);
+    m.run(period);
+    auto gated = session.fork();
+    require(gated.save_snapshot() == session.save_snapshot(), "Gated idle trigger round trip");
+    for (auto* guest : {&m, &gated.machine()}) {
+        guest->write(gate, 4, 0);
+        guest->write(standby, 4, 0x20);
+        guest->run(period);
+        require(guest->deep_standby(), "Idle ADC does not wake deep standby");
+        guest->write(standby, 4, 0);
+        guest->run(2000);
+    }
+    auto clocked = session.fork();
+    for (auto* guest : {&m, &gated.machine(), &clocked.machine()}) {
+        guest->run(period - 3001);
+        require(guest->read(0xa461008c, 2) == 0x8000 && !guest->read(0xa4610088, 2),
+                "Only clocked light sleep advances idle conversion");
+        guest->run(1);
+        require(guest->read(0xa4610088, 2) == 0x8041 && guest->read(0xa4610082, 2) == (333u << 6),
+                "Idle ADC restores channel and remaining ticks");
+    }
+    require(gated.save_snapshot() == session.save_snapshot() &&
+                clocked.save_snapshot() == session.save_snapshot(),
+            "Idle ADC continuation equality");
+}
 void gated_peripheral_snapshot() {
     Session session(make(fixture()));
     auto& m = session.machine();
@@ -877,6 +916,7 @@ int main(int argc, char** argv) {
             dma_snapshot();
             hardware_snapshot();
             gated_peripheral_snapshot();
+            idle_adc_snapshot();
             timed_nor();
             peripherals();
             writable_sd();

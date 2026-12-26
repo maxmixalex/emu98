@@ -41,7 +41,7 @@ icons = {
     "E98Q": "01ddd80001155400019dd40001055c0001ddcc00000000001f8fc7e0205028102f532bd029532a5029532a5029532a5029532a502f532bd0205028101f8fc7e000000000",
     "E98Probe": "1dddd9801155554019ddd980105515401ddd1580000000000ffe0000080100000bff0000080100400bf1002008017ff00bf10020080100400ffe00000000000000000000",
 }
-data[0x4c:0x90] = bytes.fromhex(icons["E98Q" if sys.argv[3]=="E98BUS" else sys.argv[3]])
+data[0x4c:0x90] = bytes.fromhex(icons["E98Q" if sys.argv[3] in ("E98BUS", "E98ADC") else sys.argv[3]])
 p.write_bytes(data)
 PY
 )
@@ -52,3 +52,5 @@ cp "$out/q/E98Q.G1A" "$out/E98Q.G1A"
 fi
 build_addin "$out/hardware" hardware.c E98BUS @E98BUS E98BUS -DE98_Q_ONLY
 cp "$out/hardware/E98BUS.G1A" "$out/E98BUS.G1A"
+build_addin "$out/adc" adc.c E98ADC @E98ADC E98ADC -DE98_Q_ONLY
+cp "$out/adc/E98ADC.G1A" "$out/E98ADC.G1A"

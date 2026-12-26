@@ -51,7 +51,8 @@ static int file_test(void) {
      * GIII Fugue grows an initially empty file. All data lives in guest RAM. */
     uint16_t path[] = {'\\', '\\', 'f', 'l', 's', '0', '\\', 'E', '9',
                        '8',  'N',  'A', 'T', '.', 'b', 'i',  'n', 0};
-    unsigned char payload[8] = {'E', '9', '8', '-', 'G', 'I', 'I', 'I'};
+    unsigned char payload[8];
+    memcpy(payload, "E98-GIII", sizeof payload);
     unsigned char readback[8] = {0};
     int length = 0;
     int rc = create(path, 1, &length);

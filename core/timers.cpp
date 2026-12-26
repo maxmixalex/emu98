@@ -126,16 +126,21 @@ void Machine::complete_adc() {
     adc_sample_ = analog_[adc_channel_];
     adc_sw_done_ = cpu.cycles + (128u << ((control >> 6) & 3u));
 }
+void Machine::stop_idle_adc() {
+    adc_armed_ = false;
+    adc_idle_left_ = 0;
+    regs_[0xa461008c] &= ~0x8000u;
+    regs_[0xa461008a] = 0;
+}
 void Machine::advance_adc() {
     if (!adc_clock_enabled() || deep_standby())
         return;
     if (adc_sw_ && cpu.cycles >= adc_sw_done_)
         complete_adc();
-    if (adc_armed_ && cpu.cycles >= adc_done_) {
+    if (adc_armed_ && !adc_idle_left_) {
         const auto channel = reg(0xa4610088) & 3u;
         regs_[0xa4610080 + channel * 2] = u32(analog_[channel]) << 6;
-        adc_armed_ = false;
-        regs_[0xa461008c] &= ~0x8000u;
+        stop_idle_adc();
         regs_[0xa4610088] |= 0x8000u;
     }
 }
@@ -147,14 +152,8 @@ void Machine::write_adc_clock_gate(u32 value) {
             advance_adc();
             if (adc_sw_)
                 adc_sw_done_ = adc_sw_done_ > cpu.cycles ? adc_sw_done_ - cpu.cycles : 0;
-            if (adc_armed_)
-                adc_done_ = adc_done_ > cpu.cycles ? adc_done_ - cpu.cycles : 0;
-        } else {
-            if (adc_sw_)
-                adc_sw_done_ += cpu.cycles;
-            if (adc_armed_)
-                adc_done_ += cpu.cycles;
-        }
+        } else if (adc_sw_)
+            adc_sw_done_ += cpu.cycles;
     }
     regs_[address] = value;
     if ((old | value) & ~stop)

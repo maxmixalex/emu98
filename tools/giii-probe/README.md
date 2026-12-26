@@ -25,7 +25,7 @@ reading, checks the LCD and debugger, and verifies USB export byte for byte.
 
 ## SH7305 hardware sample
 
-Use `E98_HW_ONLY=1 ./build.sh` for **E98BUS.G1A** alone. Run it on
+Use `E98_HW_ONLY=1 ./build.sh` for **E98BUS.G1A** and **E98ADC.G1A**. Run it on
 SH7305 hardware only. EXE resamples and EXIT returns. It reads CCR,
 FRQCR, CS0WCR, CS3WCR, MSTPCR2, ADC channel 1 and 2 results, ADCSR,
 PQCR and PQDR. It skips the ADC when the module is stopped.
@@ -35,3 +35,27 @@ the add-in's own P1 stack. The comparison uses a volatile P2 alias and
 32 NOPs after the second store. No cache maintenance or MMIO writes
 are issued by the probe. "visible" describes this particular access
 sequence. It does not establish write-buffer latency or DMA coherence.
+
+## SH7305 ADC readback
+
+E98ADC samples CH2, CSR, CR and TR before its first display (row 0).
+Press EXE to capture immediately after GetKey returns (row 1) and then
+after a further 32,768, 1,048,576 and 4,194,304 loop iterations (rows 2–4).
+There are no OS calls between these four samples. The loops are not a
+calibrated clock. EXE repeats the group and EXIT returns. A stopped ADC
+is reported as GATED with the MSTPCR2 value. The probe performs no MMIO
+writes. Use only on SH7305.
+
+Observed on fx-9860GII SD OS 02.05.0201, with the same values on emu98
+using channel 2 input code 567:
+
+| Row | CH2 | CSR | CR | TR |
+| --- | --- | --- | --- | --- |
+| 0 | 8DC0 | 0042 | 0000 | 0000 |
+| 1–4 | 0000 | 0000 | 01CF | 8000 |
+
+CH2 depends on the battery. Zero during idle acquisition does not measure
+the battery voltage. The [independent CG50 probe](https://hexbinoct.github.io/casio-cg50/peripherals/battery-adc/)
+also found zero data and CSR, a readable CR/TR pair and a mirrored read
+window. The measurements constrain what running software can observe.
+They do not determine the time required in SLEEP.

@@ -806,8 +806,12 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     }
     if (b == 0xa4610000) {
         advance_adc();
-        if (n == 2 && o >= 0x80 && o <= 0x8c && !(o & 1u))
-            return reg(a);
+        // SH7305 probes read the same words at +0x90..+0x9c. During
+        // idle acquisition only CR/TR are visible. Keep the programmed
+        // channel internally for conversion and interrupt delivery.
+        const auto offset = o & ~0x10u;
+        if (n == 2 && offset >= 0x80 && offset <= 0x8c && !(o & 1u))
+            return adc_armed_ && offset <= 0x88 ? 0 : reg(b + offset);
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
         if (a > 0xa413fede || (a & 1u))
@@ -1124,9 +1128,11 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             // ADF is hardware set. Do not restart an in-flight conversion
             // just because software acknowledges the previous completion.
             v = (v & 0x7fffu) | (reg(a) & v & 0x8000u);
-            if ((v & 0x2000u) && !adc_sw_)
+            if ((v & 0x2000u) && !adc_sw_) {
+                if (adc_armed_)
+                    stop_idle_adc();
                 begin_adc(v);
-            else if (!(v & 0x2000u))
+            } else if (!(v & 0x2000u))
                 adc_sw_ = false;
             regs_[a] = v;
             return;
@@ -1136,12 +1142,14 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             return;
         }
         if (o == 0x8c && n == 2) {
-            adc_armed_ = v & 0x8000;
-            if (adc_armed_) {
-                adc_mode_ = true;
-                // Nominal background trigger period, separate from ADST.
-                adc_done_ = (adc_clock_enabled() ? cpu.cycles : 0) + profile.model_ips / 2;
-            }
+            if (v & 0x8000u) {
+                adc_mode_ = adc_armed_ = true;
+                adc_sw_ = false;
+                regs_[0xa4610088] &= ~0xa000u; // clear stale ADF and ADST
+                // Nominal interval in ordinary sleep, independent of ADST.
+                adc_idle_left_ = profile.model_ips / 2;
+            } else if (adc_armed_)
+                stop_idle_adc();
             regs_[a] = v;
             return;
         }

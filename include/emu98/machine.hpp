@@ -489,7 +489,8 @@ class Machine final {
     u8 adc_channel_ = 0;
     bool custom_adc_ = false;
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
-    u64 adc_done_ = 0, adc_sw_done_ = 0;
+    u64 adc_idle_left_ = 0, adc_sw_done_ = 0;
+    void stop_idle_adc();
     enum class Nor : std::uint8_t {
         idle,
         unlock1,
@@ -540,6 +541,7 @@ class Machine final {
     bool standby_wake_event(u32 event) const noexcept;
     void request_irq(u32, u32);
     void step_cpu();
+    void sleep_cycles(u64 cycles);
     void tick();
     void sync_irq_source(u32 event, bool asserted);
     u64 next_event() const;

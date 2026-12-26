@@ -289,6 +289,15 @@ static void bus_waits(const std::vector<u8>& rom) {
     m.step();
     expect(m.bus_stats().stalls == 25 + 6 + 1 && m.cpu.cycles == 34,
            "Changed CS0 wait takes effect");
+    m.write(0xa4080004, 2, 0);
+    m.write(0xa461008c, 2, 0x8000);
+    m.write(m.cpu.pc, 2, 0x001b); // SLEEP has six outstanding fetch waits.
+    m.step();
+    expect(m.cpu.sleeping && !m.cpu.idle && m.cpu.cycles == 41, "SLEEP fetch waits precede idle");
+    m.run(m.profile.model_ips / 2 - 1);
+    expect(m.read(0xa461008c, 2) == 0x8000, "SLEEP fetch waits cannot advance idle ADC");
+    m.step();
+    expect(m.read(0xa4610088, 2) == 0x8000, "Single-step finishes idle ADC");
 }
 static void adc_gate(const std::vector<u8>& rom) {
     Machine m(rom, true);
@@ -307,6 +316,64 @@ static void adc_gate(const std::vector<u8>& rom) {
     m.write(gate, 4, 0);
     m.run(length / 2 + 1);
     expect(m.read(status, 2) & 0x8000, "ADC conversion resumes with remaining time");
+}
+static void adc_idle(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    peripheral_loop(m);
+    constexpr u32 ch2 = 0xa4610084, csr = 0xa4610088, cr = 0xa461008a, tr = 0xa461008c;
+    const auto software = m.profile.model_ips / 10000;
+    const auto idle = m.profile.model_ips / 2;
+    m.set_adc_input(2, 567);
+    m.write(csr, 2, 0x6042);
+    m.run(software);
+    expect(m.read(csr, 2) == 0xc042, "Software ADC completes while CPU runs");
+    m.write(csr, 2, 0x42);
+    expect(m.read(ch2, 2) == 0x8dc0 && m.read(csr, 2) == 0x42 && !m.read(cr, 2) && !m.read(tr, 2),
+           "GII SD software sample after acknowledgment");
+    auto arm = [&] {
+        m.write(cr, 2, m.read(cr, 2) & ~0x2000u);
+        m.write(tr, 2, 0);
+        m.write(csr, 2, 0x42);
+        m.write(tr, 2, 0x8000);
+        m.write(cr, 2, 0x1cf);
+    };
+    auto pending = [&] {
+        for (u32 offset : {0u, 0x10u})
+            expect(!m.read(ch2 + offset, 2) && !m.read(csr + offset, 2) &&
+                       m.read(cr + offset, 2) == 0x1cf && m.read(tr + offset, 2) == 0x8000,
+                   "GII SD GetKey idle trigger hides stale sample and control");
+    };
+    arm();
+    pending();
+    m.cpu.sleeping = true;
+    m.run(idle - 1);
+    m.cpu.sleeping = false;
+    // One tick left. Busy execution must not finish this conversion.
+    for (unsigned i = 0; i < 4; ++i) {
+        m.run(32768);
+        pending();
+    }
+    m.set_adc_input(2, 123);
+    m.cpu.sleeping = true;
+    m.run(1);
+    expect(m.read(ch2, 2) == (123u << 6) && m.read(csr, 2) == 0x8042 && !m.read(tr, 2) &&
+               !m.read(cr, 2),
+           "Idle ADC samples selected input on last sleep tick");
+    m.cpu.sleeping = false;
+    arm();
+    pending();
+    m.write(tr, 2, 0);
+    expect(!m.read(cr, 2) && !(m.read(csr, 2) & 0x8000), "Cancel clears trigger configuration");
+    m.set_adc_input(1, 271);
+    m.write(csr, 2, 0x2041);
+    arm();
+    m.run(software + 1);
+    pending();
+    m.write(csr, 2, 0x2041);
+    m.run(software);
+    expect(m.read(ch2 - 2, 2) == (271u << 6) && m.read(csr, 2) == 0x8041 && !m.read(cr, 2) &&
+               !m.read(tr, 2),
+           "ADST takes over from idle trigger on another channel");
 }
 static void irq_lifecycle(const std::vector<u8>& rom) {
     {
@@ -463,6 +530,7 @@ int main() {
         clock_semantics(rom);
         bus_waits(rom);
         adc_gate(rom);
+        adc_idle(rom);
         delay_semantics(rom);
         irq_lifecycle(rom);
         Machine m(rom);

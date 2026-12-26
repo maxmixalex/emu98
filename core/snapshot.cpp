@@ -355,8 +355,19 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
         timer(t);
     for (auto& t : m.tmu_)
         timer(t);
-    a(m.adc_mode_, m.adc_armed_, m.adc_sw_, m.adc_done_, m.adc_sw_done_, m.nor_, m.legacy_polls_,
+    // Preserve the v16 wire format: absolute CPU deadline when clocked,
+    // remaining ticks when gated. Decode after reading the extensions.
+    u64 idle_time = m.adc_idle_left_;
+    if constexpr (!Archive::reading) {
+        if (m.adc_armed_ && m.adc_clock_enabled()) {
+            require(idle_time <= std::numeric_limits<u64>::max() - c.cycles, "ADC time overflow");
+            idle_time += c.cycles;
+        }
+    }
+    a(m.adc_mode_, m.adc_armed_, m.adc_sw_, idle_time, m.adc_sw_done_, m.nor_, m.legacy_polls_,
       m.erase_toggle_, m.buffer_left_, m.nor_sector_);
+    if constexpr (Archive::reading)
+        m.adc_idle_left_ = idle_time;
     sequence(a, m.buffer_, 65536, [](auto& ar, auto& w) { ar(w.addr, w.bytes, w.value); });
     if (m.timed_nor_)
         transfer_nor(a, *m.timed_nor_);
@@ -954,20 +965,16 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         m->regs_[0xa44a0060] = (m->reg(0xa44a0060) & ~0x2000u) | 0x8000u;
         m->delay_origin_ = m->cpu.cycles;
     }
-    if (!rational_clock && !m->adc_clock_enabled()) {
-        // Legacy states stored absolute deadlines even when the module was stopped.
-        if (m->adc_sw_)
-            m->adc_sw_done_ = m->adc_sw_done_ > m->cpu.cycles ? m->adc_sw_done_ - m->cpu.cycles : 0;
-        if (m->adc_armed_)
-            m->adc_done_ = m->adc_done_ > m->cpu.idle ? m->adc_done_ - m->cpu.idle : 0;
+    if (!rational_clock && !m->adc_clock_enabled() && m->adc_sw_)
+        m->adc_sw_done_ = m->adc_sw_done_ > m->cpu.cycles ? m->adc_sw_done_ - m->cpu.cycles : 0;
+    if (m->adc_armed_ && (m->adc_clock_enabled() || !rational_clock)) {
+        // Older snapshots used absolute idle ticks, even while gated.
+        const auto origin = hardware ? m->cpu.cycles : m->cpu.idle;
+        m->adc_idle_left_ -= std::min(m->adc_idle_left_, origin);
     }
     // The serial clock is derived from saved CPG registers. Restore its
     // reference time before loading serialized absolute SCIF deadlines.
     m->sync_serial_clock();
-    if (!hardware && m->adc_armed_ && m->adc_clock_enabled()) {
-        m->adc_done_ =
-            m->cpu.cycles + (m->adc_done_ > m->cpu.idle ? m->adc_done_ - m->cpu.idle : 0);
-    }
     if (rtc_extension) {
         m->rtc_clock_ = rtc_clock;
         m->rtc_configured_ = true;

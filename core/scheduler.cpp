@@ -150,6 +150,14 @@ void Machine::step() {
     if (wait_cycles_)
         run(wait_cycles_);
 }
+void Machine::sleep_cycles(u64 cycles) {
+    // The SH7305 idle trigger makes no progress in a busy loop. Bus
+    // waits do not count as SLEEP, even after issuing the SLEEP opcode.
+    if (adc_armed_ && !deep_standby() && adc_clock_enabled())
+        adc_idle_left_ -= std::min(adc_idle_left_, cycles);
+    cpu.idle += cycles;
+    cpu.cycles += cycles;
+}
 void Machine::step_cpu() {
     if (!freezes_.empty())
         apply_debug_freezes();
@@ -160,8 +168,7 @@ void Machine::step_cpu() {
             timed_nor_->advance(memory_.flash_, cpu.cycles);
     };
     if (cpu.sleeping) {
-        ++cpu.cycles;
-        ++cpu.idle;
+        sleep_cycles(1);
         finish_nor();
         if (profile.architecture == CpuArchitecture::sh3) {
             // SH3 accepts an enabled interrupt in SLEEP/standby even with BL set.
@@ -317,8 +324,8 @@ u64 Machine::next_event() const {
     if (!deep_standby() && adc_clock_enabled()) {
         if (adc_sw_)
             d = std::min(d, adc_sw_done_);
-        if (adc_armed_)
-            d = std::min(d, adc_done_);
+        if (adc_armed_ && cpu.sleeping && d > cpu.cycles && adc_idle_left_ < d - cpu.cycles)
+            d = cpu.cycles + adc_idle_left_;
     }
     if (tap_active_)
         d = std::min(d, tap_release_ ? tap_release_ - 1 : 0);
@@ -361,8 +368,7 @@ void Machine::run(u64 n) {
         const bool wake = irq >= 0 && (profile.architecture == CpuArchitecture::sh4a ||
                                        pending_[irq].level > ((cpu.sr & IMASK) >> 4));
         if (cpu.sleeping && !wake) {
-            cpu.idle += stop - cpu.cycles;
-            cpu.cycles = stop;
+            sleep_cycles(stop - cpu.cycles);
             continue;
         }
         while (cpu.cycles < stop && !wait_cycles_ && !dirty_ && !cpu.sleeping && !at_breakpoint())
