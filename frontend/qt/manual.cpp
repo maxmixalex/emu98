@@ -26,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextBrowser>
+#include <QTextTable>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -35,26 +36,43 @@
 namespace emu98::desktop {
 namespace {
 // Keep the writable Qt Help index out of the read-only installation directory.
-QStringList pages(const QString& language) {
+struct Topic {
+    QString file, html;
+    bool child;
+};
+QList<Topic> pages(const QString& language) {
     QTemporaryDir scratch;
     if (!scratch.isValid())
         return {};
     QHelpEngineCore help(scratch.filePath(QStringLiteral("manual.qhc")));
     help.setReadOnly(false);
-    const auto file =
+    const auto path =
         QCoreApplication::applicationDirPath() + QStringLiteral("/resources/manual.qch");
-    if (!help.setupData() || !help.registerDocumentation(file))
+    if (!help.setupData() || !help.registerDocumentation(path))
         return {};
     const auto name =
         language == QStringLiteral("zh_CN") ? QStringLiteral("zh_CN") : QStringLiteral("en");
-    QStringList result;
-    for (const auto& fileName :
-         {name, QStringLiteral("macro.") + name, QStringLiteral("basic.") + name,
-          QStringLiteral("python.") + name}) {
-        auto html = QString::fromUtf8(help.fileData(
-            QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1.html").arg(fileName))));
+    const auto suffix = name + ".html";
+    const auto ns = QStringLiteral("org.emu98.manual");
+    const auto files = help.files(ns, QStringList{}, QStringLiteral("html"));
+    QStringList names;
+    for (const auto& url : files)
+        names.append(url.fileName());
+    names.sort();
+    QList<Topic> result;
+    const auto append = [&](const QString& file, bool child) {
+        auto html = QString::fromUtf8(
+            help.fileData(QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1").arg(file))));
         if (!html.isEmpty())
-            result.append(html);
+            result.append(Topic{file, html, child});
+    };
+    append(suffix, false);
+    for (const QString& key :
+         {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
+        append(key + "." + suffix, false);
+        for (const auto& file : names)
+            if (file.startsWith(key + "-") && file.endsWith("." + suffix))
+                append(file, true);
     }
     return result;
 }
@@ -199,6 +217,18 @@ class Manual final : public QDialog {
         reader = new QTextBrowser(splitter);
         reader->setObjectName(QStringLiteral("manual-page"));
         reader->setOpenLinks(false);
+        // Only generated topic links can navigate this browser. Keep the
+        // native tree, history and search selection on the same page.
+        connect(reader, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+            if (!url.isRelative() || url.path() != url.fileName())
+                return;
+            for (int i = 0; i < topics.size(); ++i) {
+                if (topics.at(i).file == url.fileName()) {
+                    visit(items.at(i)->data(0, Qt::UserRole).toInt());
+                    return;
+                }
+            }
+        });
         reader->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(reader, &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
             QMenu context(reader);
@@ -263,6 +293,7 @@ class Manual final : public QDialog {
             return;
         const int n = id == "e98macro" ? 1 : id == "casio-basic" ? 2 : 3;
         if (auto* item = contents->topLevelItem(n)) {
+            item->setExpanded(true);
             tabs->setCurrentIndex(0);
             visit(item->data(0, Qt::UserRole).toInt());
         }
@@ -271,7 +302,7 @@ class Manual final : public QDialog {
         auto* host = parentWidget();
         while (host && host->parentWidget())
             host = host->parentWidget();
-        keys = illustrate(host, html.value(0));
+        keys = illustrate(host, topics.value(0).html);
         render_page();
     }
 
@@ -285,7 +316,8 @@ class Manual final : public QDialog {
     QToolButton *previous, *next;
     QTextBrowser* reader;
     int size = 10;
-    QStringList html;
+    QList<Topic> topics;
+    QList<QTreeWidgetItem*> items;
     QList<QTextDocument*> documents;
     KeyImages keys;
     QList<QTextBlock> sections;
@@ -317,7 +349,10 @@ class Manual final : public QDialog {
                 continue;
             if (reader->document() != documents[i])
                 reader->setDocument(documents[i]);
-            contents->setCurrentItem(contents->topLevelItem(i));
+            if (auto* parent = items.at(i)->parent())
+                parent->setExpanded(true);
+            contents->setCurrentItem(items.at(i));
+            contents->scrollToItem(items.at(i));
             break;
         }
         auto* scroll = reader->verticalScrollBar();
@@ -379,6 +414,10 @@ class Manual final : public QDialog {
         int topic = 0;
         for (auto* doc : documents)
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                // Table headers are visually bold but carry no index terms.
+                if (auto* table = QTextCursor(block).currentTable();
+                    table && table->cellAt(block.position()).row() == 0)
+                    continue;
                 const bool heading = block.blockFormat().headingLevel() > 0;
                 if (heading)
                     topic = int(sections.indexOf(block));
@@ -502,23 +541,38 @@ class Manual final : public QDialog {
     void render_page() {
         const int selected = current_section;
         const QSignalBlocker blocker(contents);
+        QSet<QString> expanded;
+        for (auto* item : std::as_const(items))
+            if (item->isExpanded())
+                expanded.insert(item->text(0));
         contents->clear();
+        items.clear();
         sections.clear();
         current_section = 0;
-        while (documents.size() < html.size())
+        while (documents.size() < topics.size())
             documents.append(new QTextDocument(this));
-        for (int pageNumber = 0; pageNumber < html.size(); ++pageNumber) {
+        for (int pageNumber = 0; pageNumber < topics.size(); ++pageNumber) {
             auto* doc = documents[pageNumber];
             doc->setDocumentMargin(14);
             QFont body = font();
             body.setPointSize(size);
             doc->setDefaultFont(body);
-            doc->setDefaultStyleSheet(QStringLiteral("h1 { font-size:%1pt; margin:0px 0px 12px; } "
-                                                     "h2 { font-size:%2pt; margin:16px 0px 6px; } "
-                                                     "p { line-height:130%; margin:6px 0px; }")
-                                          .arg(size + 5)
-                                          .arg(size + 2));
-            auto rich = html.at(pageNumber);
+            const bool dark = reader->palette().base().color().lightness() < 128;
+            doc->setDefaultStyleSheet(
+                QStringLiteral("h1 { font-size:%1pt; color:%3; margin:0px 0px 8px; }"
+                               "h2 { font-size:%2pt; color:%3; margin:16px 0px 5px; }"
+                               "p { line-height:135%; margin:7px 0px; }"
+                               "a { color:%4; text-decoration:underline; }"
+                               "code { color:%5; }"
+                               "pre { background-color:%6; margin:8px 0px; }"
+                               "th { background-color:%7; color:%3; }"
+                               "td,th { border:1px solid %8; }")
+                    .arg(size + 5)
+                    .arg(size + 2)
+                    .arg(dark ? "#c8def7" : "#203c5a", dark ? "#83c9ff" : "#0058a3",
+                         dark ? "#a1d8b9" : "#075637", dark ? "#262e36" : "#f1f4f7",
+                         dark ? "#303f50" : "#e3ebf4", dark ? "#526070" : "#c9d2db"));
+            auto rich = topics.at(pageNumber).html;
             if (pageNumber == 0)
                 for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
                     const auto url = QStringLiteral("key:") + it.key();
@@ -546,8 +600,15 @@ class Manual final : public QDialog {
                 // The TOC describes help pages. Headings remain targets for the
                 // index, search and navigation history within the current page.
                 if (level == 1) {
-                    auto* page = new QTreeWidgetItem(contents);
-                    page->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+                    auto* page = topics.at(pageNumber).child
+                                     ? new QTreeWidgetItem(contents->topLevelItem(
+                                           contents->topLevelItemCount() - 1))
+                                     : new QTreeWidgetItem(contents);
+                    items.append(page);
+                    const bool category = !page->parent() && pageNumber;
+                    page->setIcon(0, style()->standardIcon(category ? QStyle::SP_DirIcon
+                                                                    : QStyle::SP_FileIcon));
+                    page->setExpanded(expanded.contains(block.text()));
                     page->setText(0, block.text());
                     page->setToolTip(0, block.text());
                     page->setData(0, Qt::UserRole, int(sections.size()));
@@ -563,7 +624,7 @@ class Manual final : public QDialog {
             forward->setEnabled(false);
             return;
         }
-        contents->setRootIsDecorated(false);
+        contents->setRootIsDecorated(true);
         build_index();
         search_page();
         jump(qMin(selected, int(sections.size()) - 1));
@@ -581,7 +642,7 @@ class Manual final : public QDialog {
         forward->setText(ui("Go forward"));
         home->setText(ui("Home"));
         options->setText(ui("Options"));
-        find_on_page->setText(ui("Find on page"));
+        find_on_page->setText(ui("Search"));
         copy->setText(ui("Copy"));
         larger->setText(ui("Zoom in"));
         smaller->setText(ui("Zoom out"));
@@ -591,16 +652,19 @@ class Manual final : public QDialog {
         contents->setAccessibleName(ui("Contents"));
         keyword->setPlaceholderText(ui("Keyword"));
         keyword->setAccessibleName(ui("Keyword"));
-        search->setPlaceholderText(ui("Find on page"));
-        search->setAccessibleName(ui("Find on page"));
+        search->setPlaceholderText(ui("Search"));
+        search->setAccessibleName(ui("Search"));
         previous->setToolTip(ui("Previous match"));
         next->setToolTip(ui("Next match"));
         previous->setAccessibleName(previous->toolTip());
         next->setAccessibleName(next->toolTip());
-        html = pages(active_language());
-        history = {0};
-        position = 0;
-        current_section = 0;
+        const auto loaded = pages(active_language());
+        if (loaded.size() != topics.size()) {
+            history = {0};
+            position = 0;
+            current_section = 0;
+        }
+        topics = loaded;
         refresh_skin();
     }
     void changeEvent(QEvent* event) override {

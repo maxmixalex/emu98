@@ -261,6 +261,94 @@ std::unique_ptr<Machine> open_image(const QString& path) {
     return Machine::open_image(image);
 }
 
+enum class MenuArt : u8 {
+    screenshot,
+    film,
+    finish_film,
+    save_state,
+    load_state,
+    import_files,
+    flash,
+    device
+};
+static QIcon menu_art(const QPalette& palette, MenuArt art) {
+    QIcon result;
+    for (int size : {16, 20, 24, 32, 48, 64}) {
+        QPixmap image(size, size);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        p.scale(size / 20., size / 20.);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto ink = palette.color(QPalette::WindowText);
+        const QColor accent = ink.lightness() < 128 ? QColor("#1675b9") : QColor("#71bffa");
+        p.setPen(QPen(ink, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        switch (art) {
+        case MenuArt::screenshot:
+            p.drawPolygon(QPolygonF{{1.5, 6},
+                                    {6, 6},
+                                    {7.5, 3.5},
+                                    {12.5, 3.5},
+                                    {14, 6},
+                                    {18.5, 6},
+                                    {18.5, 17},
+                                    {1.5, 17}});
+            p.setPen(QPen(accent, 1.7));
+            p.drawEllipse(QPointF(10, 11), 3.5, 3.5);
+            p.drawPoint(16, 8);
+            break;
+        case MenuArt::film:
+        case MenuArt::finish_film:
+            p.drawRoundedRect(QRectF(1.5, 3, 17, 14), 1, 1);
+            for (int x : {4, 16})
+                for (int y : {6, 10, 14})
+                    p.drawPoint(x, y);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor("#df3830"));
+            if (art == MenuArt::film)
+                p.drawEllipse(QPointF(10, 10), 3.5, 3.5);
+            else
+                p.drawRect(QRectF(7, 7, 6, 6));
+            break;
+        case MenuArt::save_state:
+        case MenuArt::load_state:
+            p.drawArc(QRectF(2, 2, 15, 15), 0, 270 * 16);
+            p.drawPolyline(QPolygonF{{9.5, 5.5}, {9.5, 9.5}, {6.5, 11.5}});
+            p.translate(15, 14);
+            if (art == MenuArt::load_state)
+                p.rotate(180);
+            p.setPen(QPen(accent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawLine(0, -4, 0, 4);
+            p.drawPolyline(QPolygonF{{-3, 1}, {0, 4}, {3, 1}});
+            break;
+        case MenuArt::import_files:
+            p.drawPolyline(QPolygonF{{2, 11}, {2, 17}, {18, 17}, {18, 11}});
+            p.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawLine(10, 2, 10, 13);
+            p.drawPolyline(QPolygonF{{6, 9}, {10, 13}, {14, 9}});
+            break;
+        case MenuArt::device:
+        case MenuArt::flash:
+            p.drawRoundedRect(QRectF(4, 4, 12, 12), 1.4, 1.4);
+            for (int i = 0; i < 4; ++i) {
+                for (int x : {7, 10, 13})
+                    p.drawLine(x, 2, x, 4);
+                p.translate(20, 0);
+                p.rotate(90);
+            }
+            p.setPen(QPen(accent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            if (art == MenuArt::flash)
+                p.drawPolyline(QPolygonF{{11, 6.5}, {8, 10}, {12, 10}, {9, 13.5}});
+            else {
+                p.drawPoint(10, 7);
+                p.drawLine(10, 10, 10, 13);
+            }
+            break;
+        }
+        p.end();
+        result.addPixmap(image);
+    }
+    return result;
+}
 class Screen final : public QWidget {
   public:
     explicit Screen(const SkinDefinition& skin, QWidget* parent, bool in_faceplate)
@@ -350,6 +438,7 @@ class Screen final : public QWidget {
         // This is a host indicator. Leave the guest framebuffer, exports and recording alone.
         if (paused_) {
             painter.resetTransform();
+            painter.fillRect(rect(), overlay_shade);
             auto font = QApplication::font();
             const auto message = ui("Paused");
             int px = std::clamp(qRound(target.height() / 10), 11, 18);
@@ -357,19 +446,16 @@ class Screen final : public QWidget {
                 font.setPixelSize(px--);
             } while (px > 7 && QFontMetrics(font).horizontalAdvance(message) + 34 > width());
             painter.setFont(font);
-            const auto fm = painter.fontMetrics();
-            const int w = fm.horizontalAdvance(message) + 34;
-            const int h = fm.height() + 10;
-            QRect tag((width() - w) / 2, (height() - h) / 2, w, h);
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(QColor(40, 48, 52, 126));
-            painter.setBrush(QColor(216, 220, 223, 230));
-            painter.drawRoundedRect(tag, 4, 4);
-            const QColor color(32, 39, 44);
-            painter.setPen(color);
-            for (int i : {9, 14})
-                painter.fillRect(tag.left() + i, tag.top() + h / 2 - 5, 3, 10, color);
-            painter.drawText(tag.adjusted(24, 0, -8, 0), Qt::AlignCenter, message);
+            const int h = painter.fontMetrics().height();
+            const int bar = std::max(2, h / 6);
+            const int w = painter.fontMetrics().horizontalAdvance(message) + 3 * bar + 7;
+            const int x = (width() - w) / 2;
+            const int y = (height() - h) / 2;
+            painter.setPen(Qt::white);
+            for (int delta : {0, 2 * bar})
+                painter.fillRect(x + delta, y + h / 6, bar, h - 2 * (h / 6), Qt::white);
+            painter.drawText(QRect(x + 3 * bar + 7, y, w - 3 * bar - 7, h), Qt::AlignCenter,
+                             message);
         }
     }
 
@@ -1030,15 +1116,15 @@ void CalculatorWindow::build_actions() {
     toolbar->addAction(open);
     icon(action(file, "ROM wizard…", [this] { rom_wizard(); }), QStyle::SP_FileDialogContentsView)
         ->setObjectName(QStringLiteral("rom-wizard"));
-    rom_information_action_ = icon(action(file, "ROM information…", [this] { rom_information(); }),
-                                   QStyle::SP_MessageBoxInformation);
+    rom_information_action_ = action(file, "ROM information…", [this] { rom_information(); });
+    rom_information_action_->setIcon(menu_art(palette(), MenuArt::device));
     rom_information_action_->setObjectName(QStringLiteral("rom-information"));
     action(file, "New &window", [this] { new_window(false); })->setShortcut(QKeySequence::New);
     recent_menu_ = submenu(file, "Recent ROMs");
     connect(recent_menu_, &QMenu::aboutToShow, this, [this] { rebuild_recent(); });
     file->addSeparator();
-    save_action_ =
-        icon(action(file, "Export &flash…", [this] { save_flash(); }), QStyle::SP_DialogSaveButton);
+    save_action_ = action(file, "Export &flash…", [this] { save_flash(); });
+    save_action_->setIcon(menu_art(palette(), MenuArt::flash));
     save_action_->setShortcut(QKeySequence::SaveAs);
     file->addSeparator();
     auto* preferences_action = action(file, "Preferences…", [this] { preferences(); });
@@ -1090,12 +1176,12 @@ void CalculatorWindow::build_actions() {
     battery_action_ = action(emulation, "Battery…", [this] { edit_battery(); });
     battery_action_->setObjectName(QStringLiteral("battery-input"));
     emulation->addSeparator();
-    state_save_action_ = icon(action(emulation, "Save &state…", [this] { save_state(); }),
-                              QStyle::SP_DialogSaveButton);
+    state_save_action_ = action(emulation, "Save &state…", [this] { save_state(); });
+    state_save_action_->setIcon(menu_art(palette(), MenuArt::save_state));
     state_save_action_->setShortcut(QKeySequence::Save);
     state_save_action_->setObjectName(QStringLiteral("state-save"));
-    state_load_action_ = icon(action(emulation, "&Load state…", [this] { load_state(); }),
-                              QStyle::SP_DialogOpenButton);
+    state_load_action_ = action(emulation, "&Load state…", [this] { load_state(); });
+    state_load_action_->setIcon(menu_art(palette(), MenuArt::load_state));
     state_load_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
     state_load_action_->setObjectName(QStringLiteral("state-load"));
     state_fork_action_ = action(emulation, "Clone running calculator", [this] { fork_window(); });
@@ -1226,13 +1312,13 @@ void CalculatorWindow::build_actions() {
     rebuild_layout_menu();
 
     auto* tools = menu("&Tools");
-    screenshot_action_ = icon(action(tools, "Save &screenshot…", [this] { save_screen(); }),
-                              QStyle::SP_DialogSaveButton);
+    screenshot_action_ = action(tools, "Save &screenshot…", [this] { save_screen(); });
+    screenshot_action_->setIcon(menu_art(palette(), MenuArt::screenshot));
     copy_action_ = action(tools, "Copy LCD to clipboard",
                           [this] { QApplication::clipboard()->setImage(rendered()); });
     copy_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
-    gif_action_ =
-        icon(action(tools, "Record LCD GIF…", [this] { toggle_gif(); }), QStyle::SP_MediaPlay);
+    gif_action_ = action(tools, "Record LCD GIF…", [this] { toggle_gif(); });
+    gif_action_->setIcon(menu_art(palette(), MenuArt::film));
     gif_action_->setObjectName(QStringLiteral("record-gif"));
     tools->setObjectName(QStringLiteral("tools-menu"));
     tools->addSeparator();
@@ -1244,8 +1330,8 @@ void CalculatorWindow::build_actions() {
 
     auto* storage = menu("&Storage and connectivity");
     storage->setObjectName(QStringLiteral("storage-menu"));
-    import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
-                          QStyle::SP_DialogOpenButton);
+    import_action_ = action(storage, "&Import files…", [this] { import_files(); });
+    import_action_->setIcon(menu_art(palette(), MenuArt::import_files));
     import_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+I")));
     msc_mount_action_ =
         icon(action(storage, "Mount storage to system…", [this] { mount_storage(); }),
@@ -3575,7 +3661,7 @@ void CalculatorWindow::update_gif_action() {
     if (!gif_action_)
         return;
     gif_action_->setText(gif_ ? ui("Stop GIF recording") : ui("Record LCD GIF…"));
-    gif_action_->setIcon(style()->standardIcon(gif_ ? QStyle::SP_MediaStop : QStyle::SP_MediaPlay));
+    gif_action_->setIcon(menu_art(palette(), gif_ ? MenuArt::finish_film : MenuArt::film));
     gif_action_->setEnabled(gif_.has_value() || observation().loaded);
 }
 

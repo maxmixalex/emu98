@@ -105,14 +105,20 @@ if(EMU98_QT)
     endif()
     add_executable(emu98-desktop-assets tools/desktop_assets.cpp)
     target_link_libraries(emu98-desktop-assets PRIVATE Qt6::Gui)
+    file(GLOB EMU98_MANUAL_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/manual/*.md")
+    set(EMU98_MANUAL_PAGES)
+    foreach(source IN LISTS EMU98_MANUAL_SOURCES)
+      get_filename_component(stem "${source}" NAME_WLE)
+      list(APPEND EMU98_MANUAL_PAGES "${EMU98_ASSETS}/${stem}.html")
+    endforeach()
     add_custom_command(OUTPUT "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico"
-      BYPRODUCTS "${EMU98_ASSETS}/en.html" "${EMU98_ASSETS}/zh_CN.html" "${EMU98_ASSETS}/macro.en.html" "${EMU98_ASSETS}/macro.zh_CN.html" "${EMU98_ASSETS}/basic.en.html" "${EMU98_ASSETS}/basic.zh_CN.html" "${EMU98_ASSETS}/python.en.html" "${EMU98_ASSETS}/python.zh_CN.html" "${EMU98_ASSETS}/manual.qhp"
+      BYPRODUCTS ${EMU98_MANUAL_PAGES} "${EMU98_ASSETS}/manual.qhp"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "$<TARGET_FILE:emu98-desktop-assets>"
               "${PROJECT_SOURCE_DIR}/docs/manual" "${EMU98_ICON_DIR}" "${EMU98_ASSETS}"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"
               manual.qhp -o manual.qch
       WORKING_DIRECTORY "${EMU98_ASSETS}"
-      DEPENDS emu98-desktop-assets docs/manual/en.md docs/manual/zh_CN.md docs/manual/macro.en.md docs/manual/macro.zh_CN.md docs/manual/basic.en.md docs/manual/basic.zh_CN.md docs/manual/python.en.md docs/manual/python.zh_CN.md
+      DEPENDS emu98-desktop-assets ${EMU98_MANUAL_SOURCES}
         "${EMU98_ICON_DIR}/emu98-16.png" "${EMU98_ICON_DIR}/emu98-32.png"
         "${EMU98_ICON_DIR}/emu98-64.png" "${EMU98_ICON_DIR}/emu98-128.png" VERBATIM)
     set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/editor_tools.cpp frontend/qt/character_picker.cpp frontend/qt/token_editor.cpp frontend/qt/language_server.cpp frontend/qt/python_language.cpp frontend/qt/types.qrc frontend/qt/basic_language.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/resource_profiles.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)
@@ -131,6 +137,16 @@ if(EMU98_QT)
       set(EMU98_UI emu98-qt)
       add_executable(emu98-qt ${EMU98_UI_SOURCES})
     endif()
+    file(GLOB EMU98_LICENSES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/licenses/*.txt")
+    list(APPEND EMU98_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    file(GLOB EMU98_BUNDLED_LICENSES CONFIGURE_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/notices/*.txt")
+    set(EMU98_LICENSE_FILES "")
+    foreach(notice IN LISTS EMU98_LICENSES EMU98_BUNDLED_LICENSES)
+      get_filename_component(name "${notice}" NAME)
+      string(APPEND EMU98_LICENSE_FILES "<file alias=\"${name}\">${notice}</file>\n")
+    endforeach()
+    configure_file(frontend/qt/licenses.qrc.in "${CMAKE_CURRENT_BINARY_DIR}/licenses.qrc" @ONLY)
+    target_sources(${EMU98_UI} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/licenses.qrc")
     # CI supplies the exact source commit; local Git checkouts provide a fallback.
     set(EMU98_BUILD_COMMIT "$ENV{GITHUB_SHA}" CACHE STRING "Source commit for About dialog")
     if(NOT EMU98_BUILD_COMMIT)

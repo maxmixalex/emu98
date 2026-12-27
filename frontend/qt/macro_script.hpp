@@ -164,6 +164,35 @@ inline void condition(Statement& s, int line) {
     }
 }
 
+inline QString describe_control(const Statement& s) {
+    if (s.op == "IF") {
+        QStringList parts;
+        if (s.test_power)
+            parts << ui("the calculator is on");
+        for (const auto& name : s.exclude)
+            parts << ui("the ROM series is not %1").arg(name);
+        return ui("If %1").arg(parts.join(ui(" and ")));
+    }
+    if (s.op == "END") {
+        const auto block = s.args.toUpper();
+        if (block == "IF")
+            return ui("End condition");
+        if (block == "SELECT")
+            return ui("End selection");
+        return ui("End subroutine");
+    }
+    if (s.op == "SELECT")
+        return ui("Select by ROM series");
+    if (s.op == "CASE")
+        return ui("For series %1").arg(s.args.mid(1, s.args.size() - 2).toUpper());
+    if (s.op == "SUB")
+        return ui("Subroutine %1").arg(s.args);
+    if (s.op == "CALL")
+        return ui("Call %1").arg(s.args);
+    if (s.op == "STOP")
+        return ui("Stop playback");
+    return {};
+}
 inline QStringList chord(const QString& text, int line) {
     // A literal comma in key position is the comma key. A comma after a
     // complete key is the separator, so even punctuation chords round-trip.
@@ -343,7 +372,7 @@ inline Program compile(const QString& script, const Context& context,
                 row.depth = preview->at(std::size_t(s.parent)).depth + 1;
             row.step = s.action;
             if (!s.action)
-                row.heading = code_part(lines[i]);
+                row.heading = describe_control(s);
         }
     }
 

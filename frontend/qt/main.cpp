@@ -8,6 +8,8 @@
 #include "layout_recipe.hpp"
 #include "macro_script.hpp"
 #include "macro_editor.hpp"
+#include "signature_help.hpp"
+#include <QWheelEvent>
 #include "faceplate.hpp"
 #include "storage_dialog.hpp"
 #include "import_conflicts.hpp"
@@ -20,6 +22,7 @@
 #include <QColorDialog>
 #include <QIcon>
 #include <QPixmap>
+#include <QPainter>
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -1191,8 +1194,10 @@ void auto_skin_test() {
                         if (!preview_image.isEmpty())
                             dialog->grab().save(preview_image);
                         auto* group = preview->topLevelItem(1);
-                        inspected =
-                            inspected && group && group->childCount() == 5 && group->isExpanded();
+                        inspected = inspected && group && group->childCount() == 5 &&
+                                    group->isExpanded() &&
+                                    has_step(QStringLiteral("如果计算器已开机")) &&
+                                    has_step(ui("End condition"));
                         if (auto* row = group ? group->child(1) : nullptr) {
                             if (!editor_image.isEmpty()) {
                                 tabs->setCurrentIndex(1);
@@ -1212,7 +1217,10 @@ void auto_skin_test() {
         });
         auto* manage = keys.findChild<QAction*>(QStringLiteral("manage-macros"));
         require(manage && manage->icon().isNull(), "No icon on macro manager action");
+        const auto language_before = active_language();
+        require(set_ui_language("zh_CN", false), "Localize macro action descriptions");
         manage->trigger();
+        require(set_ui_language(language_before, false), "Restore macro display language");
         require(inspected, "Macro preview and read-only built-in library");
         keys.close();
     }
@@ -1286,6 +1294,18 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     auto* basic_editor = dynamic_cast<CodeEditor*>(code);
     require(basic_editor && form->findChild<QToolButton*>(QStringLiteral("program-characters")),
             "Native BASIC palette");
+    const auto initial_size = code->font().pointSize();
+    const auto wheel = [&](int delta) {
+        QWheelEvent roll(QPointF(16, 16), QPointF(16, 16), {}, QPoint(0, delta), Qt::NoButton,
+                         Qt::ControlModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(code->viewport(), &roll);
+    };
+    wheel(60);
+    wheel(60);
+    require(code->font().pointSize() == initial_size + 1,
+            "Ctrl+wheel includes high resolution deltas");
+    wheel(-120);
+    require(code->font().pointSize() == initial_size, "Ctrl+wheel restores editor scale");
     code->setPlainText(QStringLiteral("If A\nThen 1→B\nElse\n2→B\nIfEnd"));
     basic_editor->toggle_fold(0);
     require(!code->document()->findBlockByNumber(1).isVisible() &&
@@ -1312,7 +1332,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         auto* python = prefs->findChild<QComboBox*>("editor-theme-casio-python");
         auto* macro = prefs->findChild<QComboBox*>("editor-theme-e98macro");
         auto* manage = prefs->findChild<QPushButton*>("manage-editor");
-        if (basic && python && macro && manage && basic->isVisible() && basic->count() >= 3) {
+        if (basic && python && macro && manage && basic->isVisible() && basic->count() >= 14) {
             const auto before = editor_selections();
             python->setCurrentIndex((python->currentIndex() + 1) % python->count());
             const bool staged =
@@ -1322,7 +1342,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 if (auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                     auto* table = manager->findChild<QTableWidget*>("editor-colors");
                     editor_page = staged && manager->objectName() == "editor-manager" && table &&
-                                  table->rowCount() == int(Ink::count);
+                                  table->rowCount() == int(Ink::count) && table->columnCount() == 3;
                     manager->reject();
                 }
             });
@@ -1426,6 +1446,53 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Do not replace an exact Python parameter with yield");
     capture("add.png");
     save->trigger();
+    require(code->font().pointSize() == initial_size, "BASIC and Python use one initial scale");
+    const auto signatures = folder.filePath("tips.py");
+    write_resource(
+        signatures,
+        QByteArray("def calc(a: int, b: str = 'a,b'):\n    return a\n\ncalc(len('x,y'), "));
+    offline.open_program_editor(signatures, {}, 4);
+    code->moveCursor(QTextCursor::End);
+    QKeyEvent parameters(QEvent::KeyPress, Qt::Key_Space, Qt::ControlModifier | Qt::ShiftModifier);
+    QApplication::sendEvent(code, &parameters);
+    auto* hint = code->findChild<QTextBrowser*>("code-signature");
+    const auto emphasized = [&](const QString& word) {
+        auto found = hint->document()->find(word, QTextDocument::FindWholeWords);
+        if (found.isNull())
+            return false;
+        found.setPosition(found.selectionStart() + 1);
+        return found.charFormat().fontWeight() >= QFont::Bold;
+    };
+    require(hint && hint->isVisible() && hint->toPlainText().contains("calc(") && emphasized("b") &&
+                !emphasized("a"),
+            "Signature parameter after a nested call");
+    auto keyword = hint->document()->find("def");
+    auto function = hint->document()->find("calc");
+    require(!keyword.isNull() && !function.isNull() &&
+                keyword.charFormat().foreground().color() == ink(Ink::keyword, "casio-python") &&
+                function.charFormat().foreground().color() == ink(Ink::function, "casio-python"),
+            "Hover signature uses editor scopes");
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(code, &escape);
+    require(!hint->isVisible(), "Escape dismisses signature help");
+    const QJsonArray param{QJsonObject{{"label", QJsonArray{1, 7}}}};
+    const QJsonObject def{{"label", "(x: int)"}, {"parameters", param}};
+    const auto indexed = hints::signature(QJsonObject{{"signatures", QJsonArray{def}}}, 0, "f");
+    require(indexed.signature.mid(indexed.active_start,
+                                  indexed.active_end - indexed.active_start) == "x: int",
+            "Signature ranges refer to the original UTF-16 label");
+    if (!capture_dir.isEmpty()) {
+        const auto another = folder.filePath("opening.py");
+        write_resource(another, QByteArray("open('readme.txt', "));
+        offline.open_program_editor(another, {}, 1);
+        code->moveCursor(QTextCursor::End);
+        QApplication::sendEvent(code, &parameters);
+        QApplication::processEvents();
+        require(hint->isVisible() && emphasized("mode") &&
+                    hint->grab().save(QDir(capture_dir).filePath("signature.png")),
+                "Capture active mode and real overloads");
+        QApplication::sendEvent(code, &escape);
+    }
     require(form->close(), "Close program editor");
     if (!capture_dir.isEmpty())
         require(set_ui_language(previous, false), "Restore program language");
@@ -1907,8 +1974,10 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            skin_ok = list && list->topLevelItemCount() == 8 && list->currentItem() &&
-                      list->currentItem()->parent() && preview && !preview->pixmap().isNull();
+            auto* meta = dialog->findChild<QLabel*>("skin-manager-metadata");
+            skin_ok = meta && !meta->text().isEmpty() && list && list->topLevelItemCount() == 8 &&
+                      list->currentItem() && list->currentItem()->parent() && preview &&
+                      !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -2625,7 +2694,10 @@ void rom_wizard_test() {
     auto* go_forward = book->findChild<QAction*>(QStringLiteral("manual-forward"));
     require(sidebar && sidebar->count() == 3 && toggle_sidebar && contents && keyword && terms &&
                 search && go_back && go_forward && contents->topLevelItemCount() == 4 &&
-                contents->topLevelItem(0)->childCount() == 0,
+                contents->topLevelItem(0)->childCount() == 0 &&
+                contents->topLevelItem(1)->childCount() >= 7 &&
+                contents->topLevelItem(2)->childCount() >= 12 &&
+                contents->topLevelItem(3)->childCount() >= 13,
             "Native Qt Help contents, index and search");
     toggle_sidebar->trigger();
     require(sidebar->isHidden(), "Hide manual navigation");
@@ -2658,6 +2730,17 @@ void rom_wizard_test() {
                 reader->textCursor().selectedText() == QStringLiteral("Calc.Rom.Series"),
             "Search jumps to macro syntax in a separate topic");
     search->clear();
+    reader->anchorClicked(QUrl(QStringLiteral("macro-01-source.en.html")));
+    require(contents->currentItem() == contents->topLevelItem(1)->child(0) &&
+                contents->topLevelItem(1)->isExpanded() &&
+                reader->toPlainText().contains(QStringLiteral("UTF-8")),
+            "A reference link opens a child page and expands its chapter");
+    go_back->trigger();
+    require(contents->currentItem() == contents->topLevelItem(1), "Back to reference overview");
+    go_forward->trigger();
+    require(contents->currentItem() == contents->topLevelItem(1)->child(0),
+            "Forward to linked reference page");
+    go_back->trigger();
     go_back->trigger();
     require(contents->currentItem() == chapter, "Back across topics");
     reader->moveCursor(QTextCursor::Start);
@@ -2694,6 +2777,13 @@ void rom_wizard_test() {
             "An anchor or fallback font must not split a Chinese heading");
     contents->setCurrentItem(contents->topLevelItem(0));
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_CAPTURE");
+    reader->anchorClicked(QUrl(QStringLiteral("python.zh_CN.html")));
+    reader->anchorClicked(QUrl(QStringLiteral("python-11-plot.zh_CN.html")));
+    require(contents->currentItem()->parent() == contents->topLevelItem(3) &&
+                reader->toPlainText().contains(QStringLiteral("绘图函数")) &&
+                reader->toPlainText().contains(QStringLiteral("cp.get_pixel")),
+            "Chinese Python overview links to the graphics API");
+    contents->itemActivated(contents->topLevelItem(0), 0);
     require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
     QApplication::processEvents();
     require(reader->toPlainText().contains(QStringLiteral("Getting started with Emu98")),
@@ -2726,6 +2816,22 @@ void rom_wizard_test() {
               commit->text().contains(QStringLiteral(">") + hash.left(7) +
                                       QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
+        const auto initial = dialog->height();
+        auto* details = dialog->findChild<QToolButton*>("about-details");
+        auto* texts = dialog->findChild<QComboBox*>("about-licenses");
+        auto* terms_view = dialog->findChild<QPlainTextEdit*>("about-license-text");
+        about_ok = about_ok && details && texts && terms_view && !terms_view->isVisible();
+        if (about_ok) {
+            details->click();
+            about_ok = terms_view->isVisible() && terms_view->isReadOnly() &&
+                       dialog->height() > initial &&
+                       terms_view->toPlainText().contains("GNU GENERAL PUBLIC LICENSE");
+            capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_DETAILS");
+            texts->setCurrentText("Pygments.txt");
+            about_ok = about_ok && terms_view->toPlainText().contains("Pygments");
+            details->click();
+            about_ok = about_ok && !terms_view->isVisible() && dialog->height() == initial;
+        }
         dialog->accept();
     });
     about->trigger();
@@ -2945,6 +3051,85 @@ void debug_workspace_test(QApplication& app) {
     app.processEvents();
 }
 // Opt-in real firmware UI test; all source is created with the stock PRGM editor.
+void python_modules_ui_test(QApplication& app, Session session) {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Temporary Python project");
+    const auto script = [&](const QString& name, const QByteArray& content) {
+        QFile output(directory.filePath(name));
+        require(output.open(QIODevice::WriteOnly) && output.write(content) == content.size(),
+                "Write Python module");
+    };
+    script("main.py", "from arith import twice\nq=21\nresult=twice(q)\nprint(result)\n");
+    script("arith.py", "import num\ndef twice(n):\n    mid=num.add(n,n)\n    return mid\n");
+    script("num.py", "def add(a,b):\n    x=a+b\n    return x\n");
+    script("junk.py", QByteArray("bad\0source", 10));
+    CalculatorWindow view(std::move(session), {}, true);
+    view.show();
+    view.open_program_editor(directory.filePath("arith.py"), {}, 3);
+    auto* editor = view.findChild<QMainWindow*>("program-editor-window");
+    auto* source = view.findChild<QPlainTextEdit*>("program-source");
+    auto* stack = view.findChild<QTableWidget*>("debug-python-frames");
+    auto* vars = view.findChild<QTableWidget*>("debug-python-variables");
+    auto* file_name = view.findChild<QLineEdit*>("program-name");
+    auto* point = view.findChild<QAction*>("program-breakpoint");
+    auto* run = view.findChild<QAction*>("program-debug");
+    auto* step = view.findChild<QAction*>("program-into");
+    auto* out = view.findChild<QAction*>("program-out");
+    auto* stop = view.findChild<QAction*>("program-stop");
+    require(editor && source && stack && vars && file_name && point && run && step && out && stop,
+            "Python project editor controls");
+    point->trigger();
+    view.open_program_editor(directory.filePath("main.py"));
+    source->appendPlainText("# import junk\nlabel='import junk'");
+    const auto unsaved = source->toPlainText();
+    const auto wait_for = [&](const auto& predicate) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!predicate() && timer.elapsed() < 10000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            QEventLoop loop;
+            QTimer::singleShot(20, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return predicate();
+    };
+    const auto stopped = [&](int frames, const QString& file, int line) {
+        return wait_for([&] {
+            return !view.observation().running && step->isEnabled() &&
+                   stack->rowCount() == frames && stack->item(0, 2) &&
+                   stack->item(0, 2)->text() == file && file_name->text() == file &&
+                   source->textCursor().blockNumber() == line - 1;
+        });
+    };
+    require(wait_for([&] { return run->isEnabled(); }), "Start Python project");
+    run->trigger();
+    require(stopped(2, "arith.py", 3) && source->toPlainText().contains("def twice") &&
+                stack->item(1, 2)->text() == "main.py",
+            "F5 transfers dependencies and honors a module-only breakpoint");
+    step->trigger();
+    require(stopped(3, "num.py", 2) && source->toPlainText().contains("def add"),
+            "Python step into a transitive dependency");
+    stack->selectRow(1);
+    require(wait_for([&] {
+                return source->toPlainText().contains("def twice") &&
+                       !vars->findItems("n", Qt::MatchExactly).empty();
+            }),
+            "Python caller source and locals");
+    stack->selectRow(0);
+    require(wait_for([&] { return source->toPlainText().contains("def add"); }),
+            "Python current frame");
+    out->trigger();
+    require(stopped(2, "arith.py", 4), "Python return to first module");
+    out->trigger();
+    require(stopped(1, "main.py", 4) && source->toPlainText() == unsaved &&
+                editor->isWindowModified() && !source->isReadOnly() &&
+                !vars->findItems("42", Qt::MatchExactly).empty(),
+            "Python return to unsaved entry source and imported result");
+    source->setPlainText("from arith import twice\nq=21\nresult=twice(q)\nprint(result)\n");
+    stop->trigger();
+    view.close();
+}
+
 int python_ui_test(QApplication& app, const QString& path) {
     QFile file(path);
     require(file.open(QIODevice::ReadOnly), "Open native Python test ROM");
@@ -2953,6 +3138,7 @@ int python_ui_test(QApplication& app, const QString& path) {
     session.run(200'000'000);
     session.machine().key("EXIT");
     session.run(120'000'000);
+    python_modules_ui_test(app, session.fork());
     constexpr std::string_view script =
         "def twice(a):\n    return a*2\nx = 3\ny = twice(x)\nprint(y)\n";
     session.import_storage(std::array{StorageFile{"DEMO.py", {script.begin(), script.end()}}});
@@ -3355,6 +3541,16 @@ int basic_ui_test(QApplication& app, const QString& path) {
 }
 // Exercise the desktop's real file-opening path, capability gating, and native
 // LCD rendering independently of the private firmware acceptance fixture.
+// Composite the expected host shade over one reference pixel, independently
+// of the LCD renderer. All physical margins must be shaded as well.
+QRgb paused_pixel(QRgb color) {
+    QImage swatch(1, 1, QImage::Format_RGB32);
+    swatch.fill(color);
+    QPainter painter(&swatch);
+    painter.fillRect(swatch.rect(), overlay_shade);
+    painter.end();
+    return swatch.pixel(0, 0);
+}
 void giii_desktop_test(QApplication& app) {
     const QTemporaryDir directory;
     require(directory.isValid(), "GIII temporary directory");
@@ -3456,7 +3652,7 @@ void giii_desktop_test(QApplication& app) {
             std::ranges::find_if(widgets, [](QWidget* w) { return w->isVisible(); });
         require(visible != widgets.end(), name);
         const auto picture = (*visible)->grab().toImage();
-        const auto ink = window.rendered().pixel(0, 0);
+        const auto ink = paused_pixel(window.rendered().pixel(0, 0));
         QRect active;
         for (int y = 0; y < picture.height(); ++y)
             for (int x = 0; x < picture.width(); ++x)
@@ -4655,7 +4851,10 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             QTimer::singleShot(0, &window, [&] {
                 if (auto* manager = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
                     auto* table = manager->findChild<QTableWidget*>("bindings-table");
-                    good = manager->objectName() == "hotkey-manager" && table &&
+                    auto* groups = manager->findChild<QTreeWidget*>("hotkey-manager-list");
+                    good = groups && groups->topLevelItemCount() == 3 && groups->currentItem() &&
+                           groups->currentItem()->parent() &&
+                           manager->objectName() == "hotkey-manager" && table &&
                            table->rowCount() == int(default_host_bindings(fd).size());
                     manager->reject();
                 }
@@ -5221,7 +5420,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 app.processEvents();
                 auto* lcd = visible_lcd("faceplate-lcd");
                 const auto image = lcd->grab().toImage().convertToFormat(QImage::Format_RGB32);
-                const auto ink = ink_bounds(image, skin.lcd_on);
+                const auto ink = ink_bounds(image, paused_pixel(skin.lcd_on));
                 const auto logical = angle % 180 ? image.size().transposed() : image.size();
                 const auto& glass = skin.display_bounds;
                 const auto& active = skin.display_active_bounds;
@@ -5241,7 +5440,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                             std::abs(ink.y() - mapped_rect.y()) <= 2 &&
                             std::abs(ink.width() - mapped_rect.width()) <= 2 &&
                             std::abs(ink.height() - mapped_rect.height()) <= 2 &&
-                            image.pixel(0, 0) == skin.lcd_off,
+                            image.pixel(0, 0) == paused_pixel(skin.lcd_off),
                         "Actual LCD pixels and inactive glass follow calibrated geometry");
                 require(window.observation().lcd == full_frame,
                         "Appearance and rotation preserve raw LCD bytes");
@@ -5261,7 +5460,8 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* lcd = visible_lcd("detached-lcd");
                 require(lcd_dock->widget() == lcd, "Current detached LCD is visible");
                 const auto detached = lcd->grab().toImage().convertToFormat(QImage::Format_RGB32);
-                const auto detached_ink = ink_bounds(detached, window.rendered().pixel(0, 0));
+                const auto detached_ink =
+                    ink_bounds(detached, paused_pixel(window.rendered().pixel(0, 0)));
                 const auto native_size = angle % 180 ? QSize(64, 128) : QSize(128, 64);
                 const auto expected = native_size.scaled(detached.size(), Qt::KeepAspectRatio);
                 require(std::abs(detached_ink.width() - expected.width()) <= 2 &&

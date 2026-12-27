@@ -14,6 +14,7 @@ class QResizeEvent;
 class QSvgRenderer;
 
 namespace emu98::desktop {
+inline const QColor overlay_shade{0, 0, 0, 171};
 // This widget owns the original vector housing and real, accessible Qt buttons.
 // Only the presentation is scaled; the LCD's source remains 128 x 64 pixels.
 class Faceplate final : public QWidget {

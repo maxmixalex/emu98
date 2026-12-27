@@ -891,12 +891,23 @@ void CalculatorWindow::manage_skins() {
     auto* title = new QLabel(&dialog);
     title->setTextFormat(Qt::PlainText);
     title->setWordWrap(true);
+    title->setAlignment(Qt::AlignCenter);
+    auto heading_font = title->font();
+    heading_font.setBold(true);
+    title->setFont(heading_font);
     detail->addWidget(title);
     auto* preview = new QLabel(&dialog);
     preview->setObjectName(QStringLiteral("skin-manager-preview"));
     preview->setAlignment(Qt::AlignCenter);
     preview->setMinimumSize(310, 460);
     detail->addWidget(preview, 1);
+    auto* metadata = new QLabel(&dialog);
+    metadata->setObjectName("skin-manager-metadata");
+    metadata->setTextFormat(Qt::PlainText);
+    metadata->setAlignment(Qt::AlignCenter);
+    metadata->setWordWrap(true);
+    metadata->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    detail->addWidget(metadata);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     outer->addWidget(buttons);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("OK"));
@@ -910,6 +921,8 @@ void CalculatorWindow::manage_skins() {
         import_button->setEnabled(library.size() < library_limit);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         preview->clear();
+        metadata->clear();
+        metadata->setToolTip({});
         try {
             if (path.isEmpty()) {
                 title->clear();
@@ -917,6 +930,14 @@ void CalculatorWindow::manage_skins() {
             }
             const auto skin = load_skin(path);
             title->setText(skin_title(skin.name));
+            std::size_t key_count = 0;
+            for (const auto& group : skin.groups)
+                key_count += group.keys.size();
+            metadata->setText(
+                ui("Keyboard layout: %1").arg(keyboard_layout_title(skin.keyboard_layout)) + "\n" +
+                ui("Keys: %1").arg(qulonglong(key_count)) + "    " +
+                ui("Canvas: %1 × %2").arg(skin.canvas.width()).arg(skin.canvas.height()));
+            metadata->setToolTip(QStringLiteral("keyboard-layout=%1").arg(skin.keyboard_layout));
             const auto state = observation();
             preview->setPixmap(skin_preview(skin, state.lcd, display_.current(), false,
                                             QSize(320, 490), state.lcd_contrast_offset));

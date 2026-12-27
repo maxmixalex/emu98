@@ -302,8 +302,17 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             if (!hint.signature.contains(name) && !name.isEmpty())
                 hint.signature = name + " : " + hint.signature;
         }
-        if (!doc.isEmpty())
-            hint.description += (hint.description.isEmpty() ? QString{} : "\n") + doc;
+        if (code.hasMatch() && !hint.description.isEmpty()) {
+            const auto where = rpc("textDocument/definition", params);
+            const auto first = where.isArray() ? where[0] : where;
+            const auto path = QUrl(first["uri"].toString()).toLocalFile();
+            if (path.endsWith(".py", Qt::CaseInsensitive)) {
+                hint.description.clear();
+                hint.example.clear();
+            }
+        }
+        if (hint.description.isEmpty())
+            hint.description = doc;
         if (hint.signature.isEmpty() && hint.description.isEmpty())
             return {};
         Array parts{Obj{{"language", "python"}, {"value", hint.signature}}};

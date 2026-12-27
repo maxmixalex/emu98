@@ -118,12 +118,22 @@ void CodeEditor::paint_tokens(QPainter& painter, const QTextBlock& block, const 
             const int w = std::clamp(right - left, 6, std::max(6, qRound(row.height() * 0.75)));
             const int h = std::clamp(qRound(w * 8.0 / 6), 8, std::max(8, int(row.height()) - 2));
             const int top = qRound(origin.y() + (row.height() - h) / 2);
+            // Draw styles in cell space. Keep each glyph inside its actual cursor interval.
+            const int slant = run.format.fontItalic() ? std::max(1, w / 5) : 0;
+            const int weight = run.format.fontWeight() >= QFont::DemiBold ? 1 : 0;
+            const auto edge = [&](int x, int y) {
+                return left + (x * (w - slant) + 3) / 6 + (7 - y) * slant / 7;
+            };
             for (int x = 0; x < 6; ++x)
                 for (int y = 0; y < 8; ++y)
                     if (columns[x] & (1u << y))
-                        painter.fillRect(left + x * w / 6, top + y * h / 8,
-                                         (x + 1) * w / 6 - x * w / 6, (y + 1) * h / 8 - y * h / 8,
-                                         fg);
+                        painter.fillRect(edge(x, y), top + y * h / 8,
+                                         std::min(right, edge(x + 1, y) + weight) - edge(x, y),
+                                         (y + 1) * h / 8 - y * h / 8, fg);
+            if (run.format.fontUnderline())
+                painter.fillRect(left, top + h, right - left, 1, fg);
+            if (run.format.fontStrikeOut())
+                painter.fillRect(left, top + h / 2, right - left, 1, fg);
         }
     }
 }

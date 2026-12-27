@@ -25,3 +25,7 @@ The result is **5**. Press `MENU` to return to the main menu.
 Choose **Emulation → Save state** (**Ctrl+S**) to create an **.e98state** file. To continue later, open the same original backup and choose **Emulation → Load state** (**Ctrl+L**).
 
 Keep both files. A state file can contain personal programs and data. The original backup stays unchanged. To save a separate copy of the modified flash, choose **File → Export flash**.
+
+## Programming references
+
+[E98MACRO BASIC](macro.en.md)  /  [CASIO BASIC](basic.en.md)  /  [CASIO Python](python.en.md)

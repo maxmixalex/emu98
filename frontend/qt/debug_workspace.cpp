@@ -1,5 +1,6 @@
 #include "resource_library.hpp"
 #include "debug_workspace.hpp"
+#include "python_project.hpp"
 #include "guest_task.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
@@ -969,7 +970,7 @@ void DebugWorkspace::retranslate() {
     basic_frames_->setHorizontalHeaderLabels({ui("Program"), ui("Line"), ui("Offset")});
     python_table_->setHorizontalHeaderLabels({ui("Breakpoint"), ui("Line"), ui("Source")});
     python_frames_->setHorizontalHeaderLabels(
-        {ui("Function"), ui("Line"), ui("Offset"), ui("Opcode")});
+        {ui("Function"), ui("Line"), ui("File name"), ui("Offset"), ui("Opcode")});
     python_vars_->setHorizontalHeaderLabels({ui("Scope"), ui("Name"), ui("Type"), ui("Value")});
     hardware_table_->setHorizontalHeaderLabels({ui("Name"), ui("Value")});
     irq_table_->setHorizontalHeaderLabels({ui("Event"), ui("Priority")});
@@ -1028,11 +1029,11 @@ void DebugWorkspace::build_python() {
     QObject::connect(python_toggle_, &QPushButton::clicked, &window_, [this] {
         const u32 line = u32(python_table_->currentRow() + 1);
         const bool remove = std::ranges::binary_search(py_.breakpoints, line);
-        python_action([line, remove](Machine& m) {
+        python_action([line, remove, file = py_.file](Machine& m) {
             if (remove)
-                m.debug_python_remove(line);
+                m.debug_python_remove(line, file);
             else
-                m.debug_python_break(line);
+                m.debug_python_break(line, file);
         });
     });
     QObject::connect(python_table_, &QTableWidget::cellClicked, &window_, [this](int, int col) {
@@ -1076,11 +1077,18 @@ void DebugWorkspace::build_python() {
     auto* frames = new QWidget;
     auto* frame_layout = new QVBoxLayout(frames);
     frame_layout->setContentsMargins(0, 0, 0, 0);
-    python_frames_ = table(frame_layout, "debug-python-frames",
-                           {ui("Function"), ui("Line"), ui("Offset"), ui("Opcode")});
+    python_frames_ =
+        table(frame_layout, "debug-python-frames",
+              {ui("Function"), ui("Line"), ui("File name"), ui("Offset"), ui("Opcode")});
     split->addWidget(frames);
     split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 1);
+    QObject::connect(python_frames_, &QTableWidget::currentCellChanged, &window_,
+                     [this](int row, int, int old_row, int) {
+                         if (row >= 0 && row != old_row && !window_.observation().running &&
+                             available() && py_.stopped)
+                             refresh_python();
+                     });
     QObject::connect(python_frames_, &QTableWidget::cellDoubleClicked, &window_,
                      [this](int row, int) {
                          const int line = python_frames_->item(row, 1)->text().toInt();
@@ -1143,8 +1151,15 @@ void DebugWorkspace::select_python() {
             window_.serial_connected())
             return;
         window_.runtime_.call([name = file.toStdString()](Session& s) {
-            const auto bytes = s.export_storage(name);
-            s.machine().debug_python_enable(name, std::string(bytes.begin(), bytes.end()));
+            const auto files = python_project::installed(s);
+            const auto entry = files.constFind(QString::fromStdString(name).toCaseFolded());
+            if (entry == files.cend())
+                throw Fault("Storage copy source changed; refresh storage");
+            const auto project = python_project::collect(*entry, {}, files);
+            auto& machine = s.machine();
+            machine.debug_python_enable(name, python_project::text(entry->data).toStdString());
+            for (const auto& doc : project)
+                machine.debug_python_module(doc.file.name, doc.source.toStdString());
         });
         refresh();
     } catch (const std::exception& e) {
@@ -1167,15 +1182,23 @@ void DebugWorkspace::edit_python_variable() {
                 m.debug_python_assign(var.local(), var.name, value);
         });
 }
+std::size_t DebugWorkspace::python_frame_depth() const {
+    const auto observed = window_.observation();
+    if (observed.running || observed.cpu.cycles != python_stop_cycle_ || !py_.stopped)
+        return 0;
+    return std::size_t(std::max(0, python_frames_->currentRow()));
+}
 void DebugWorkspace::refresh_python() {
     const auto observed = window_.observation();
     // The program editor can arm the debugger and start emulation in one
     // action. Reflect that binding even before the first breakpoint.
-    auto state =
-        window_.runtime_.call([](Session& s) { return s.machine().debug_python_inspection(); });
+    const auto depth = python_frame_depth();
+    auto state = window_.runtime_.call(
+        [depth](Session& s) { return s.machine().debug_python_inspection(depth); });
     const auto changed_source = py_.source != state.source || py_.file != state.file;
-    const auto new_stop = !observed.running && state.stopped &&
-                          (changed_source || python_stop_cycle_ != observed.cpu.cycles);
+    const auto new_stop =
+        !observed.running && state.stopped &&
+        (changed_source || state.line != py_.line || python_stop_cycle_ != observed.cpu.cycles);
     const auto line_changed =
         changed_source || state.line != py_.line || py_.breakpoints != state.breakpoints;
     const auto previous = std::move(py_);
@@ -1232,13 +1255,16 @@ void DebugWorkspace::refresh_python() {
         python_table_->selectRow(int(py_.line) - 1);
         python_table_->scrollToItem(python_table_->item(int(py_.line) - 1, 1));
     }
+    const QSignalBlocker updating(python_frames_);
     python_frames_->setRowCount(int(py_.frames.size()));
     for (std::size_t i = 0; i < py_.frames.size(); ++i) {
         const auto& frame = py_.frames[py_.frames.size() - i - 1];
         set_row(python_frames_, int(i),
-                {QString::fromStdString(frame.function), dec(frame.line), hx(frame.offset, 4),
-                 hx(frame.opcode, 2)});
+                {QString::fromStdString(frame.function), dec(frame.line),
+                 QString::fromStdString(frame.file), hx(frame.offset, 4), hx(frame.opcode, 2)});
     }
+    if (new_stop && depth < py_.frames.size())
+        python_frames_->selectRow(int(depth));
     python_vars_->setRowCount(int(py_.variables.size()));
     for (std::size_t i = 0; i < py_.variables.size(); ++i) {
         const auto& var = py_.variables[i];

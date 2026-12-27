@@ -25,3 +25,7 @@
 选择 **仿真 → 保存状态**（**Ctrl+S**），创建一个 **.e98state** 文件。下次先打开同一份原始备份，再选择 **仿真 → 载入状态**（**Ctrl+L**），就能继续上次的操作。
 
 请同时保留这两个文件。状态文件可能包含个人程序和数据。原始备份始终保持不变。要另存修改后的闪存，请选择 **文件 → 导出闪存**。
+
+## 编程参考
+
+[E98MACRO BASIC](macro.zh_CN.md)　[CASIO BASIC](basic.zh_CN.md)　[CASIO Python](python.zh_CN.md)

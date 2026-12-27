@@ -1,5 +1,6 @@
 """Check that every frontend translation key and interpolation argument is present."""
 
+import ast
 import json
 import re
 import unittest
@@ -13,6 +14,8 @@ CALL = re.compile(rf"\bui\(\s*((?:{STRING}\s*)+)\)")
 BOUND = re.compile(rf"\b(?:caption|hint|placeholder|action|submenu)\([^\n]*?,\s*({STRING})")
 DEBUG_BUTTON = re.compile(rf"\b(?:button|field)\([^\n]*?,\s*({STRING})")
 SINGLE = re.compile(rf"\b(?:menu|link|add_skin|step_button)\(\s*({STRING})")
+TOPIC_FIELD = rf"((?:{STRING}\s*)+)"
+TOPIC = re.compile(r"\{\s*" + r",\s*".join([TOPIC_FIELD] * 4) + r"\},")
 PLACEHOLDER = re.compile(r"%\d+|%n")
 
 
@@ -47,6 +50,35 @@ class UiCatalogTests(unittest.TestCase):
                 self.assertEqual(catalog["Mode Examen"], "Mode Examen")
                 self.assertNotEqual(catalog["LCD colors"], "LCD colors")
                 self.assertNotEqual(catalog["&File"], "&File")
+
+    def test_program_hints(self) -> None:
+        # Descriptions are translated at lookup time to follow the current UI.
+        source = (QT_DIR / "program_hints.hpp").read_text(encoding="utf-8")
+        python, basic = source.split("Topic basic_topics[]", 1)
+        descriptions = set()
+        for table, expected in (
+            (python, {"open", "draw_string", "math", "return", "nonlocal"}),
+            (basic, {"Locate", "Prog", "IfEnd", "PxlTest", "Getkey"}),
+        ):
+            words: set[str] = set()
+            for fields in TOPIC.findall(table):
+                aliases, signature, description, example = (
+                    "".join(json.loads(part) for part in re.findall(STRING, field))
+                    for field in fields
+                )
+                self.assertTrue(signature and description and example)
+                descriptions.add(description)
+                for word in aliases.split():
+                    self.assertNotIn(word, words)
+                    words.add(word)
+                    if table is python:
+                        ast.parse(example.replace("@", word))
+            self.assertLessEqual(expected, words)
+        for language in sorted(LANGUAGES):
+            path = QT_DIR / "i18n" / f"{language}.json"
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+            with self.subTest(language=language):
+                self.assertFalse(descriptions.difference(catalog), descriptions.difference(catalog))
 
     def test_embedded_resources(self) -> None:
         root = ET.parse(QT_DIR / "i18n.qrc").getroot()

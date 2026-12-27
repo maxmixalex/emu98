@@ -198,9 +198,11 @@ void Session::run_selected_program(std::optional<std::string_view> basic_name, B
             return;
         }
         auto points = p->state.breakpoints;
+        auto modules = p->state.modules;
         launch_program(p->state.file, p->state.source);
         auto& state = machine().python_->state;
         state.breakpoints = std::move(points);
+        state.modules = std::move(modules);
         if (step == BasicStep::resume && !std::ranges::binary_search(state.breakpoints, state.line))
             machine().debug_python_step(step);
         return;

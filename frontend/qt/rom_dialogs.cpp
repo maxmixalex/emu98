@@ -21,6 +21,10 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QPlainTextEdit>
+#include <QComboBox>
+#include <QToolButton>
+#include <QScreen>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
@@ -583,10 +587,58 @@ void show_about(QWidget* parent) {
                           "owners."));
     disclaimer->setObjectName(QStringLiteral("about-disclaimer"));
     layout->addWidget(disclaimer);
+    auto* panel = new QWidget(&dialog);
+    auto* notices = new QVBoxLayout(panel);
+    notices->setContentsMargins(0, 0, 0, 0);
+    auto* files = new QComboBox(panel);
+    files->setObjectName("about-licenses");
+    files->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    auto* text = new QPlainTextEdit(panel);
+    text->setObjectName("about-license-text");
+    text->setReadOnly(true);
+    text->setMinimumHeight(80);
+    text->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    notices->addWidget(files);
+    notices->addWidget(text);
+    panel->hide();
+    layout->addWidget(panel, 1);
+    QObject::connect(files, &QComboBox::currentTextChanged, &dialog, [text](const QString& name) {
+        QFile license(QStringLiteral(":/licenses/") + name);
+        if (license.open(QIODevice::ReadOnly))
+            text->setPlainText(QString::fromUtf8(license.readAll()));
+    });
+    auto names = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
+    names.removeAll("LICENSE");
+    names.prepend("LICENSE");
+    files->addItems(names);
+    auto* bottom = new QHBoxLayout;
+    auto* details = new QToolButton(&dialog);
+    details->setObjectName("about-details");
+    details->setText(ui("Details"));
+    details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    details->setArrowType(Qt::RightArrow);
+    details->setCheckable(true);
+    bottom->addWidget(details);
+    bottom->addStretch();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     buttons->button(QDialogButtonBox::Close)->setText(ui("Close"));
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
+    bottom->addWidget(buttons);
+    layout->addLayout(bottom);
+    QObject::connect(
+        details, &QToolButton::toggled, &dialog, [&, compact = 0](bool expanded) mutable {
+            if (expanded)
+                compact = dialog.height();
+            details->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+            panel->setVisible(expanded);
+            layout->activate();
+            const auto room = dialog.screen()->availableGeometry();
+            dialog.resize(dialog.width(),
+                          expanded ? std::min(compact + 214, room.height() - 60) : compact);
+            if (expanded && dialog.frameGeometry().bottom() > room.bottom())
+                dialog.move(dialog.x(),
+                            std::max(room.top(), room.bottom() - dialog.frameGeometry().height()));
+        });
     dialog.resize(540, dialog.sizeHint().height());
     dialog.exec();
 }

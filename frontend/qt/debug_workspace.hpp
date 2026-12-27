@@ -38,6 +38,7 @@ class DebugWorkspace {
     std::vector<QDockWidget*> panels() const;
     void update_available();
     void refresh_on_stop();
+    std::size_t python_frame_depth() const;
     void set_busy(bool busy);
     void retranslate();
 

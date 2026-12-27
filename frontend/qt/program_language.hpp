@@ -2,6 +2,7 @@
 #include "code_editor.hpp"
 #include "emu98/program_source.hpp"
 #include "localization.hpp"
+#include "program_hints.hpp"
 #include "../../core/basic_tokens.hpp"
 #include <QRegularExpression>
 #include <QSyntaxHighlighter>
@@ -38,126 +39,40 @@ inline QStringList vocabulary(bool python) {
     return tokens;
 }
 inline CodeHint describe(const QString& text, bool python) {
-    const auto name = text.trimmed();
+    auto name = text.trimmed();
+    if (name.endsWith('('))
+        name.chop(1);
     if (name.isEmpty())
         return {};
     if (python) {
-        if (name == "print")
-            return {"print(value, ...)", ui("Display values in the Python shell."), "print(2 + 3)"};
-        if (name == "range")
-            return {"range(start, stop, step)",
-                    ui("Generate integers up to the stop value, excluding it."),
-                    "for i in range(5):\n    print(i)"};
-        if (name == "input")
-            return {"input(prompt)", ui("Read one line of text."), "n = int(input('n?'))"};
-        if (name == "len")
-            return {"len(sequence)", ui("Count the items in a sequence."), "len([1, 2, 3])"};
-        if (name == "sqrt" || name == "sin" || name == "cos" || name == "tan" || name == "exp" ||
-            name == "log" || name == "floor" || name == "ceil" || name == "fabs" ||
-            name == "degrees" || name == "radians")
-            return {"math." + name + "(x)", {}, "import math\nprint(math." + name + "(1))"};
-        if (name == "pi" || name == "e")
-            return {"math." + name, {}, "import math\nprint(math." + name + ")"};
-        if (name == "randint")
-            return {"random.randint(a, b)", {}, "import random\nprint(random.randint(1, 6))"};
-        if (name == "def")
-            return {"def name(parameters):", ui("Define a function."),
-                    "def square(x):\n    return x*x"};
-        if (name == "nonlocal")
-            return {"nonlocal name", ui("Closure"),
-                    "def counter(n):\n    def step():\n        nonlocal n\n        n += 1\n        "
-                    "return n\n    return step"};
-        if (name == "global")
-            return {"global name", ui("Global"), "n = 0\ndef reset():\n    global n\n    n = 0"};
-        if (name == "return")
-            return {"return [expression]", {}, "def double(x):\n    return 2*x"};
-        if (name == "yield")
-            return {"yield [expression]",
-                    {},
-                    "def squares(n):\n    for i in range(n):\n        yield i*i"};
-        if (name == "lambda")
-            return {"lambda parameters: expression", {}, "square = lambda x: x*x"};
-        if (name == "import" || name == "from" || name == "as")
-            return {"from module import name [as alias]",
-                    {},
-                    "import math as m\nfrom math import pi\nprint(m.cos(pi))"};
-        if (name == "for" || name == "in" || name == "continue")
-            return {"for item in iterable:",
-                    {},
-                    "for x in range(10):\n    if x == 3:\n        continue\n    print(x)"};
-        if (name == "while" || name == "break")
-            return {"while condition:", {}, "while True:\n    if input() == 'q':\n        break"};
-        if (name == "if" || name == "elif" || name == "else")
-            return {"if condition:", ui("Execute a branch according to a condition."),
-                    "if x < 0:\n    print(-1)\nelif x == 0:\n    print(0)\nelse:\n    print(1)"};
-        if (name == "try" || name == "except" || name == "finally")
-            return {"try: … except Exception as error: … finally: …",
-                    {},
-                    "try:\n    n = int(input())\nexcept ValueError:\n    n = 0"};
-        if (name == "del")
-            return {"del target", {}, "a = [1, 2, 3]\ndel a[1]"};
-        if (name == "set_pixel" || name == "show_screen" || name == "draw_string" ||
-            name == "clear_screen" || name == "get_pixel" || name == "casioplot")
-            return {name == "draw_string" ? "draw_string(x, y, text, color, size)"
-                    : name == "set_pixel" ? "set_pixel(x, y, color)"
-                    : name == "get_pixel" ? "get_pixel(x, y)"
-                                          : name + "()",
-                    ui("Draw on the calculator display with casioplot."),
-                    "from casioplot import *\nset_pixel(10, 10)\nshow_screen()"};
-    } else {
-        if (name == "For" || name == "Next")
-            return {"For start→I To end Step n",
-                    ui("Repeat the body for each value of the counter."), "For 1→I To 5\nI◢\nNext"};
-        if (name == "Locate")
-            return {"Locate x,y,value", ui("Display a value at the given column and row."),
-                    "Locate 1,1,\"HELLO\""};
-        if (name == "If" || name == "Then" || name == "Else" || name == "IfEnd")
-            return {"If … Then … Else … IfEnd", ui("Execute a branch according to a condition."),
-                    "If A>0\nThen A◢\nIfEnd"};
-        if (name == "Prog")
-            return {"Prog \"NAME\"", ui("Call a BASIC program from main memory."), "Prog \"TEST\""};
-        if (name == "Getkey")
-            return {"Getkey", ui("Read the code of the current key, or zero."), "Getkey→K"};
-        if (name == "Goto" || name == "Lbl")
-            return {"Goto n / Lbl n", ui("Jump to a label in this program."), "Goto 1\nLbl 1"};
-        if (name == "→" || name == "->")
-            return {"expression→A", ui("Store the value in a variable."), "2+3→A"};
-        if (name == "While" || name == "WhileEnd")
-            return {"While condition … WhileEnd", ui("Repeat while the condition is true."),
-                    "While A<10\nA+1→A\nWhileEnd"};
-        if (name == "Do" || name == "LpWhile")
-            return {"Do … LpWhile condition", ui("Test the condition after the loop body."),
-                    "Do\nA+1→A\nLpWhile A<10"};
-        if (name == "List" || name == "Mat" || name == "Dim" || name == "Str")
-            return {name,
-                    name == "Str"    ? "String"
-                    : name == "Mat"  ? "Matrix"
-                    : name == "List" ? "List"
-                                     : "Integer",
-                    name == "Str"    ? "\"ABC\"→Str 1"
-                    : name == "Mat"  ? "Mat A[1,2]"
-                    : name == "List" ? "{1,2,3}→List 1"
-                                     : "Dim List 1→N"};
-        if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "ln" ||
-            name == "Abs" || name == "Int")
-            return {name + " x → Real", {}, name + " 1→A"};
-        static const auto lookup = [] {
-            QHash<QString, u16> table;
-            for (const auto& e : basic_tokens::entries) {
-                const auto key =
-                    QString::fromUtf8(e.text.data(), qsizetype(e.text.size())).trimmed();
-                if (!key.isEmpty() && !table.contains(key))
-                    table.insert(key, e.code);
-            }
-            return table;
-        }();
-        if (const auto code = lookup.value(name);
-            code && (name.size() > 1 || name.front().unicode() > 127))
-            return {name,
-                    QStringLiteral("CASIO BASIC   0x%1")
-                        .arg(code, code > 255 ? 4 : 2, 16, QLatin1Char('0')),
-                    {}};
+        const auto dot = name.lastIndexOf('.');
+        auto result = reference::lookup(name.mid(dot + 1), true);
+        if (dot >= 0 && !result.signature.startsWith(name + '(') &&
+            !result.signature.startsWith(name + ':'))
+            return {};
+        return result;
     }
+    auto topic = reference::lookup(name, false);
+    if (!topic.signature.isEmpty())
+        return topic;
+    // Keep the token number available for less common calculator commands.
+    static const auto lookup = [] {
+        QHash<QString, u16> table;
+        for (const auto& e : basic_tokens::entries) {
+            auto key = QString::fromUtf8(e.text.data(), qsizetype(e.text.size())).trimmed();
+            if (key.endsWith('('))
+                key.chop(1);
+            if (!key.isEmpty() && !table.contains(key))
+                table.insert(key, e.code);
+        }
+        return table;
+    }();
+    if (const auto code = lookup.value(name);
+        code && (name.size() > 1 || name.front().unicode() > 127))
+        return {name,
+                QStringLiteral("CASIO BASIC   0x%1")
+                    .arg(code, code > 255 ? 4 : 2, 16, QLatin1Char('0')),
+                {}};
     return {};
 }
 inline QVector<int> fold_ranges(const QStringList& rows, bool python) {
@@ -226,22 +141,29 @@ class Highlight final : public QSyntaxHighlighter {
             R"re(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_]\w*|\b\d+(?:\.\d+)?|[-+*/=<>:])re"));
         static const QRegularExpression basic(QStringLiteral(
             R"re('[^\n]*|"[^"]*"|\b[A-Za-z]+\d*|\d+(?:\.\d+)?|[◢→≠≤≥⇒+*/=<>×÷√−])re"));
+        const auto styled = [&](Ink role) {
+            QTextCharFormat fmt;
+            fmt.setForeground(edit_->color(role));
+            ink_style(role,
+                      python_ ? QStringLiteral("casio-python") : QStringLiteral("casio-basic"))
+                .apply(fmt);
+            return fmt;
+        };
         auto matches = (python_ ? py : basic).globalMatch(text);
         while (matches.hasNext()) {
             const auto m = matches.next();
             const auto word = m.captured();
             QTextCharFormat fmt;
             if (word.startsWith(python_ ? '#' : '\''))
-                fmt.setForeground(edit_->color(Ink::comment));
+                fmt = styled(Ink::comment);
             else if (word.startsWith('"') || word.startsWith('\''))
-                fmt.setForeground(edit_->color(Ink::string));
+                fmt = styled(Ink::string);
             else if (words_.contains(word)) {
-                fmt.setForeground(edit_->color(Ink::keyword));
-                fmt.setFontWeight(QFont::DemiBold);
+                fmt = styled(Ink::keyword);
             } else if (word.front().isDigit())
-                fmt.setForeground(edit_->color(Ink::number));
+                fmt = styled(Ink::number);
             else if (!word.front().isLetterOrNumber())
-                fmt.setForeground(edit_->color(Ink::op));
+                fmt = styled(Ink::op);
             else
                 continue;
             setFormat(int(m.capturedStart()), int(m.capturedLength()), fmt);
@@ -251,9 +173,7 @@ class Highlight final : public QSyntaxHighlighter {
             if (m.start < 0 || m.start >= text.size() || m.length <= 0 ||
                 m.start + m.length > text.size())
                 continue;
-            auto fmt = format(m.start);
-            fmt.setForeground(edit_->color(m.role));
-            setFormat(m.start, m.length, fmt);
+            setFormat(m.start, m.length, styled(m.role));
         }
         if (python_ || !edit_->glyphs().available())
             return;

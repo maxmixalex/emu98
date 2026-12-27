@@ -1221,7 +1221,15 @@ QPixmap Faceplate::keypad_shade(const QColor& tint) {
     QPainter painter(&shade);
     painter.save();
     painter.translate(-region.topLeft());
+    painter.save();
     paint_body(painter);
+    painter.restore();
+    // External side keys and custom keycaps can extend past the shell.
+    for (const auto& element : buttons_) {
+        auto* button = element.first;
+        if (button->isVisible())
+            button->render(&painter, button->pos(), {}, QWidget::DrawChildren);
+    }
     painter.restore();
     // Preserve the skin's alpha, including rounded case corners and side keys.
     painter.setCompositionMode(QPainter::CompositionMode_SourceIn);

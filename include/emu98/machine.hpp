@@ -266,11 +266,13 @@ class Machine final {
     void debug_python_enable(std::string_view file = {}, std::string_view source = {});
     bool supports_python() const;
     void debug_python_disable() noexcept;
-    void debug_python_break(u32 line);
-    void debug_python_remove(u32 line);
+    void debug_python_module(std::string_view file, std::string_view source);
+    void debug_python_break(u32 line, std::string_view file = {});
+    void debug_python_remove(u32 line, std::string_view file = {});
     void debug_python_step(BasicStep step);
     void debug_python_assign(bool local, std::string_view name, std::int32_t value);
-    PythonDebugInspection debug_python_inspection() const;
+    // Frame 0 is the current instruction; larger indices inspect its callers.
+    PythonDebugInspection debug_python_inspection(std::size_t depth = 0) const;
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -403,6 +405,7 @@ class Machine final {
             std::vector<std::pair<u32, u32>> lines;
             std::map<u32, Name> locals;
             u32 stores = 0;
+            std::size_t document = 0;
         };
         u32 dispatch = 0, stop_pc = 0, return_pc = 0, caller_sp = 0;
         std::size_t step_depth = 0;
@@ -413,7 +416,8 @@ class Machine final {
     };
     std::optional<PythonBinding> python_;
     void observe_python_execution();
-    std::vector<PythonVariable> python_variables(std::vector<u32>* addresses = nullptr) const;
+    std::vector<PythonVariable> python_variables(std::vector<u32>* addresses = nullptr,
+                                                 std::size_t depth = 0) const;
     struct BasicBinding {
         u32 pc, return_pc;
         std::size_t directory;

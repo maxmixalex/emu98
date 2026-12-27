@@ -12,7 +12,7 @@
 #include <functional>
 #include <memory>
 
-class QLabel;
+class QTextBrowser;
 namespace emu98::desktop {
 // Language callbacks receive the real document cursor. Public line numbers
 // are one-based, while the fold vector uses QTextBlock's zero-based indexes.
@@ -21,6 +21,8 @@ struct CodeHint {
     QString description;
     QString example;
     bool live = false;
+    int active_start = -1, active_end = -1;
+    int overload = 0, total = 0;
 };
 struct CodeLanguage {
     QString id, path;
@@ -82,6 +84,7 @@ class CodeEditor : public QPlainTextEdit {
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* target, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     QWidget gutter_;
     QCompleter& completer() {
@@ -111,8 +114,14 @@ class CodeEditor : public QPlainTextEdit {
     int active_line_ = 0, error_line_ = 0;
     QString diagnostic_;
     bool stale_ = true;
-    QLabel* popup_ = nullptr;
-    QTimer analysis_, hover_, external_;
+    QTextBrowser *popup_ = nullptr, *signature_ = nullptr;
+    QTimer analysis_, hover_, external_, parameters_;
+    int zoom_points_ = 12, wheel_remainder_ = 0, overload_ = -1;
+    void zoom_to(int points);
+    void signature_help(int step = 0);
+    void close_signature();
+    void display(QTextBrowser* view, const CodeHint& hint, const QPoint& anchor,
+                 bool has_definition, bool beside = false);
     QPoint hover_at_;
     std::unique_ptr<QTemporaryDir> directory_;
     QString external_path_, external_saved_;

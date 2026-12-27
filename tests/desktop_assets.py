@@ -1,11 +1,14 @@
 """Check the generated shell resources and the deployed Qt Help manual."""
 
+import ast
+import re
 import sqlite3
 import struct
 import sys
 import xml.etree.ElementTree as ET
 import zlib
 from contextlib import closing
+from html import unescape
 from pathlib import Path
 
 
@@ -33,60 +36,79 @@ def check_icon(path: Path) -> None:
     assert start == len(data)
 
 
+def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) -> set[str]:
+    name = section.attrib["ref"]
+    md = (source / name).with_suffix(".md").read_text(encoding="utf-8")
+    title = md.splitlines()[0].removeprefix("# ")
+    html = (assets / name).read_text(encoding="utf-8")
+    assert section.get("title") == title
+    assert f"<title>{title}</title>" in html and html.count("<h1 ") == 1
+    assert "font-family" not in html
+    headings = re.findall(r"^##? ", md, re.MULTILINE)
+    assert re.findall(r'id="section-(\d+)"', html) == [str(i) for i in range(len(headings))]
+
+    # Internal links must survive Markdown conversion, including those in tables.
+    links = re.findall(r'href="([^"]+)"', html)
+    assert links == [f"{stem}.html" for stem in re.findall(r"\]\(([^)]+)\.md\)", md)], name
+    for target in links:
+        assert Path(target).name == target and target.endswith(f".{locale}.html")
+        assert (assets / target).is_file() and (source / target).with_suffix(".md").is_file()
+    if "| --- |" in md:
+        assert "<table " in html and "<th " in html and "<td>" in html
+    if name == f"{locale}.html":
+        assert html.count("<code>EXE</code>") == 2
+
+    # Escaping must preserve indentation, line breaks and literal operators.
+    examples = re.findall(r"^```(\w+)\n(.*?)\n```", md, re.MULTILINE | re.DOTALL)
+    rendered = re.findall(r"<pre>(.*?)</pre>", html, re.DOTALL)
+    assert [code for _, code in examples] == [unescape(text) for text in rendered], name
+    for language, code in examples:
+        if language == "python":
+            ast.parse(code, filename=name)
+    return set(links)
+
+
 def check_manual(assets: Path, installed: Path) -> None:
-    toc = ET.parse(assets / "manual.qhp").findall(".//toc/section")
-    assert len(toc) == 8
-    for section, language in zip(
-        toc,
-        (
-            "en",
-            "zh_CN",
-            "macro.en",
-            "macro.zh_CN",
-            "basic.en",
-            "basic.zh_CN",
-            "python.en",
-            "python.zh_CN",
-        ),
-        strict=True,
-    ):
-        md = Path(__file__).resolve().parents[1] / "docs" / "manual" / f"{language}.md"
-        title = md.read_text(encoding="utf-8").splitlines()[0].removeprefix("# ")
-        html = (assets / f"{language}.html").read_text(encoding="utf-8")
-        assert f"<title>{title}</title>" in html and "<h1" in html
-        assert section.get("title") == title
-        assert section.get("ref") == f"{language}.html"
-        assert "font-family" not in html
-        if language.startswith("macro."):
-            assert "Calc.Rom.Series" in html and "SELECT CASE" in html and "END SUB" in html
-        elif "." not in language:
-            assert html.count("<code>EXE</code>") == 2
-        headings = [
-            line[3:]
-            for line in md.read_text(encoding="utf-8").splitlines()
-            if line.startswith("## ")
-        ]
-        assert len(section) == 0
-        for number in range(1, len(headings) + 1):
-            assert f'id="section-{number}"' in html
+    source = Path(__file__).resolve().parents[1] / "docs" / "manual"
+    expected = {p.with_suffix(".html").name for p in source.glob("*.md")}
+    manual = ET.parse(assets / "manual.qhp")
+    assert {e.text for e in manual.findall(".//files/file")} == expected
+    # The native browser keeps history by section number when the language changes.
+    for name in sorted(expected):
+        if name.endswith(".en.html"):
+            en = (assets / name).read_text(encoding="utf-8")
+            zh = (assets / name.replace(".en.html", ".zh_CN.html")).read_text(encoding="utf-8")
+            assert en.count('id="section-') == zh.count('id="section-'), name
+
+    seen: set[str] = set()
+    for home, locale in zip(manual.findall(".//toc/section"), ("en", "zh_CN"), strict=True):
+        assert home.get("ref") == f"{locale}.html"
+        for section in home.iter("section"):
+            assert section.attrib["ref"] not in seen
+            seen.add(section.attrib["ref"])
+            links = check_topic(source, assets, section, locale)
+            assert all(child.attrib["ref"] in links for child in section)
+        for group, stem in zip(home, ("macro", "basic", "python"), strict=True):
+            root = f"{stem}.{locale}.html"
+            assert group.get("ref") == root
+            children = sorted(
+                p.with_suffix(".html").name for p in source.glob(f"{stem}-*.{locale}.md")
+            )
+            assert len(children) >= 7
+            assert [item.get("ref") for item in group] == children
+            for child in children:
+                assert f'href="{root}"' in (assets / child).read_text(encoding="utf-8")
+    assert seen == expected
+
     qch = assets / "manual.qch"
     assert installed.read_bytes() == qch.read_bytes()
     with closing(sqlite3.connect(qch.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         stored = db.execute("SELECT Name, Data FROM FileNameTable JOIN FileDataTable ON FileId=Id")
         pages = {name: zlib.decompress(data[4:]) for name, data in stored if name.endswith(".html")}
-        for language in (
-            "en",
-            "zh_CN",
-            "macro.en",
-            "macro.zh_CN",
-            "basic.en",
-            "basic.zh_CN",
-            "python.en",
-            "python.zh_CN",
-        ):
-            name = f"{language}.html"
-            assert pages[name] == (assets / name).read_bytes()
+        assert set(pages) == expected
+        for name, content in pages.items():
+            assert content == (assets / name).read_bytes()
 
 
 if __name__ == "__main__":

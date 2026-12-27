@@ -13,8 +13,7 @@ class Highlighter final : public QSyntaxHighlighter {
         for (auto t : lex(text)) {
             QTextCharFormat format;
             format.setForeground(ink(t.color, QStringLiteral("e98macro")));
-            if (t.color == Ink::keyword)
-                format.setFontWeight(QFont::Bold);
+            ink_style(t.color, QStringLiteral("e98macro")).apply(format);
             setFormat(t.start, t.size, format);
         }
     }

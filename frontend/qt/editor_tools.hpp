@@ -4,6 +4,7 @@
 #include <QPalette>
 #include <array>
 class QFormLayout;
+class QTextCharFormat;
 namespace emu98::desktop {
 enum class ToolIcon : std::uint8_t {
     save,
@@ -53,6 +54,13 @@ enum class Ink : std::uint8_t {
 };
 using EditorColors = std::array<QColor, int(Ink::count)>;
 QColor ink(Ink role, const QString& language = {});
+struct InkStyle {
+    bool bold = false, italic = false, underline = false, strike = false;
+    bool operator==(const InkStyle&) const = default;
+    void apply(QTextCharFormat& format) const;
+    QString css() const;
+};
+InkStyle ink_style(Ink role, const QString& language = {});
 using EditorSelections = std::array<QString, 3>;
 EditorSelections editor_selections();
 void edit_colors(QFormLayout* form, EditorSelections& draft);

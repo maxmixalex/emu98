@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QTextDocument>
 #include <QTextBlock>
+#include <QTextTable>
 
 #include <array>
 #include <cstdio>
@@ -18,64 +19,110 @@ void save(const QString& path, const QByteArray& data) {
         throw std::runtime_error("Cannot write desktop asset");
 }
 
+QString inline_html(const QTextBlock& block) {
+    QString text;
+    for (auto it = block.begin(); !it.atEnd(); ++it) {
+        const auto fragment = it.fragment();
+        const auto format = fragment.charFormat();
+        auto content = fragment.text().toHtmlEscaped();
+        if (format.fontFixedPitch())
+            content = QStringLiteral("<code>%1</code>").arg(content);
+        else if (format.fontWeight() >= QFont::Bold)
+            content = QStringLiteral("<strong>%1</strong>").arg(content);
+        else if (format.fontItalic())
+            content = QStringLiteral("<em>%1</em>").arg(content);
+        if (format.isAnchor()) {
+            auto href = format.anchorHref();
+            if (!href.endsWith(".md") || href.contains('/') || href.contains('\\'))
+                throw std::runtime_error("Manual links must reference another Markdown topic");
+            href.chop(3);
+            content =
+                QStringLiteral("<a href=\"%1.html\">%2</a>").arg(href.toHtmlEscaped(), content);
+        }
+        text += content;
+    }
+    return text;
+}
+
+QString table_html(const QTextTable& table) {
+    QString html = QStringLiteral("<table cellspacing=\"0\" cellpadding=\"5\" width=\"100%\">\n");
+    for (int row = 0; row < table.rows(); ++row) {
+        html += QStringLiteral("<tr>");
+        for (int col = 0; col < table.columns(); ++col) {
+            const auto body = inline_html(table.cellAt(row, col).firstCursorPosition().block());
+            html += (row == 0 ? QStringLiteral("<th align=\"left\">%1</th>")
+                              : QStringLiteral("<td>%1</td>"))
+                        .arg(body);
+        }
+        html += QStringLiteral("</tr>\n");
+    }
+    return html + QStringLiteral("</table>\n");
+}
+
+// Keep native font choices out of the HTML. Qt parses the same Markdown
+// used by the repository viewer. Only code, headings, prose and tables
+// are serialized so the desktop and standalone topics share stable markup.
+QString topic(const QDir& source, const QDir& out, QString file, QString& files) {
+    QFile md(source.filePath(file));
+    if (!md.open(QIODevice::ReadOnly))
+        throw std::runtime_error("Missing manual source");
+    file.chop(3);
+    file += QStringLiteral(".html");
+    QTextDocument document;
+    document.setMarkdown(QString::fromUtf8(md.readAll()));
+    const auto title = document.begin().text().toHtmlEscaped();
+    if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
+        throw std::runtime_error("Missing manual title");
+    QString html =
+        QStringLiteral(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%1</title>"
+            "<style>body{max-width:52em;margin:1em auto;padding:0 1em}"
+            "table{border-collapse:collapse}th,td{vertical-align:top;text-align:left}"
+            "pre{white-space:pre-wrap}a{text-decoration:underline}</style></head><body>\n")
+            .arg(title);
+    int index = 0;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        const int level = block.blockFormat().headingLevel();
+        if (level) {
+            const auto id = QStringLiteral("section-%1").arg(index++);
+            html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n")
+                        .arg(level)
+                        .arg(id, block.text().toHtmlEscaped());
+        } else if (auto* table = QTextCursor(block).currentTable()) {
+            html += table_html(*table);
+            block = table->lastCursorPosition().block();
+        } else if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
+            html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
+            while (block.next().isValid() &&
+                   block.next().blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
+                block = block.next();
+                html += QLatin1Char('\n') + block.text().toHtmlEscaped();
+            }
+            html += QStringLiteral("</pre>\n");
+        } else if (!block.text().isEmpty())
+            html += QStringLiteral("<p>%1</p>\n").arg(inline_html(block));
+    }
+    html += QStringLiteral("</body></html>");
+    save(out.filePath(file), html.toUtf8());
+    files += QStringLiteral("<file>%1</file>").arg(file);
+    return QStringLiteral("<section title=\"%1\" ref=\"%2\">").arg(title, file);
+}
+
 void manual(const QDir& source, const QDir& out) {
     QString sections, files;
-    for (const auto* language : {"en", "zh_CN", "macro.en", "macro.zh_CN", "basic.en",
-                                 "basic.zh_CN", "python.en", "python.zh_CN"}) {
-        const QString name = QString::fromLatin1(language);
-        QFile md(source.filePath(name + ".md"));
-        if (!md.open(QIODevice::ReadOnly))
-            throw std::runtime_error("Missing manual source");
-        // Keep the build host's fonts out of the document. The manual uses
-        // headings, ordinary paragraphs, emphasis and inline code for keys.
-        QTextDocument document;
-        document.setMarkdown(QString::fromUtf8(md.readAll()));
-        const auto title = document.begin().text().toHtmlEscaped();
-        if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
-            throw std::runtime_error("Missing manual title");
-        QString html =
-            QStringLiteral(
-                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%1</title></head><body>")
-                .arg(title);
-        sections += QStringLiteral("<section title=\"%1\" ref=\"%2.html\">").arg(title, name);
-        int index = 0;
-        for (auto block = document.begin(); block.isValid(); block = block.next()) {
-            const int level = block.blockFormat().headingLevel();
-            if (level) {
-                const auto label = block.text().toHtmlEscaped();
-                const auto id = QStringLiteral("section-%1").arg(index++);
-                html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, label);
-                continue;
-            }
-            if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
-                html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
-                while (block.next().isValid() &&
-                       block.next().blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
-                    block = block.next();
-                    html += QLatin1Char('\n') + block.text().toHtmlEscaped();
-                }
-                html += QStringLiteral("</pre>\n");
-                continue;
-            }
-            html += QStringLiteral("<p>");
-            for (auto it = block.begin(); !it.atEnd(); ++it) {
-                const auto fragment = it.fragment();
-                const auto format = fragment.charFormat();
-                auto content = fragment.text().toHtmlEscaped();
-                if (format.fontFixedPitch())
-                    content = QStringLiteral("<code>%1</code>").arg(content);
-                else if (format.fontWeight() >= QFont::Bold)
-                    content = QStringLiteral("<strong>%1</strong>").arg(content);
-                else if (format.fontItalic())
-                    content = QStringLiteral("<em>%1</em>").arg(content);
-                html += content;
-            }
-            html += QStringLiteral("</p>\n");
+    for (const QString& language : {QStringLiteral("en"), QStringLiteral("zh_CN")}) {
+        const auto suffix = language + QStringLiteral(".md");
+        sections += topic(source, out, suffix, files);
+        for (const QString& category :
+             {QStringLiteral("macro"), QStringLiteral("basic"), QStringLiteral("python")}) {
+            sections += topic(source, out, category + "." + suffix, files);
+            const auto children =
+                source.entryList({category + "-*." + suffix}, QDir::Files, QDir::Name);
+            for (const auto& child : children)
+                sections += topic(source, out, child, files) + QStringLiteral("</section>");
+            sections += QStringLiteral("</section>");
         }
-        html += QStringLiteral("</body></html>");
         sections += QStringLiteral("</section>");
-        save(out.filePath(name + ".html"), html.toUtf8());
-        files += QStringLiteral("<file>%1.html</file>").arg(name);
     }
     const auto project =
         QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"

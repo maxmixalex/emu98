@@ -24,6 +24,7 @@
 #include <QStyle>
 #include <QPlainTextEdit>
 #include <QPainter>
+#include <QBitmap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -298,17 +299,24 @@ class KeypadShade final : public QWidget {
         if (line_width > width() - 20)
             font.setPixelSize(std::max(8, size * std::max(1, width() - 20) / line_width));
         p.setFont(font);
-        p.setPen(QColor(35, 39, 45));
+        p.setPen(Qt::white);
         p.drawText(rect(), Qt::AlignCenter | Qt::TextSingleLine, message);
     }
 
   private:
     QPixmap shade_;
-    const QColor tint_{195, 199, 203, 206};
+    const QColor tint_ = overlay_shade;
     void place() {
         if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
             setGeometry(face->keypad_region());
             shade_ = face->keypad_shade(tint_);
+            if (!shade_.isNull()) {
+                // A faceplate may have transparent cutouts or a projecting side key.
+                const QRegion visible(shade_.mask());
+                setMask(QTransform::fromScale(1.0 / shade_.devicePixelRatio(),
+                                              1.0 / shade_.devicePixelRatio())
+                            .map(visible));
+            }
             update();
         } else {
             QRect keys;
@@ -595,7 +603,7 @@ void preview_line(QTreeWidgetItem* row, int line, const QString& source,
         row->setText(
             2, text + (text.isEmpty() || suffix.isEmpty() ? QString{} : QStringLiteral("    ")) +
                    suffix);
-        row->setToolTip(2, source.toHtmlEscaped());
+        row->setToolTip(2, row->text(2).toHtmlEscaped());
     };
     const auto muted = table->palette().color(QPalette::PlaceholderText);
     if (!info.active)

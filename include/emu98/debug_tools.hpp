@@ -185,6 +185,7 @@ struct PythonFrame {
     std::string function;
     u32 line = 0, offset = 0;
     u8 opcode = 0;
+    std::string file;
 };
 enum class PythonScope : u8 { global, parameter, local, cell, closure };
 struct PythonVariable {
@@ -198,12 +199,17 @@ struct PythonVariable {
         return scope != PythonScope::global;
     }
 };
-struct PythonDebugInspection {
-    bool enabled = false, stopped = false, completed = false, error = false;
+struct PythonScript {
     std::string file, source;
+    std::vector<u32> breakpoints;
+};
+// The inherited fields describe the displayed frame. The remaining scripts
+// retain independent source maps and line breakpoints, even before import.
+struct PythonDebugInspection : PythonScript {
+    bool enabled = false, stopped = false, completed = false, error = false;
     u32 line = 0;
     BasicStep step = BasicStep::resume;
-    std::vector<u32> breakpoints;
+    std::vector<PythonScript> modules;
     std::vector<PythonFrame> frames;
     std::vector<PythonVariable> variables;
     std::string exception;

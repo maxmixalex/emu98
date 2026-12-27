@@ -127,6 +127,66 @@ void prepare(Session& s, std::string_view source) {
     s.machine().key("H");
     s.run(42'000'000);
 }
+void modules(Session& s) {
+    constexpr std::string_view entry =
+        "from arith import twice\nq=21\nresult=twice(q)\nprint(result)\n";
+    constexpr std::string_view lib =
+        "import num\ndef twice(n):\n    mid=num.add(n,n)\n    return mid\n";
+    constexpr std::string_view sub = "def add(a,b):\n    x=a+b\n    return x\n";
+    s.import_storage(std::array{StorageFile{"main.py", {entry.begin(), entry.end()}},
+                                StorageFile{"arith.py", {lib.begin(), lib.end()}},
+                                StorageFile{"num.py", {sub.begin(), sub.end()}}});
+    auto& original = s.machine();
+    original.debug_python_enable("main.py", entry);
+    original.debug_python_module("arith.py", lib);
+    original.debug_python_module("num.py", sub);
+    original.debug_python_break(3, "ARITH.PY");
+    original.debug_python_break(2, "num.py");
+    s.run_selected_program(std::nullopt, BasicStep::into);
+    auto& m = s.machine();
+    auto state = m.debug_python_inspection();
+    check(state.file == "main.py" && state.line == 1 && state.breakpoints.empty(),
+          "First instruction and file-specific breakpoints");
+    m.debug_python_step(BasicStep::into);
+    state = inspect(s, 1);
+    check(state.file == "arith.py" && state.source == lib && state.frames.size() == 2 &&
+              state.frames[0].file == "main.py" && state.frames[1].file == state.file &&
+              state.breakpoints == std::vector<u32>{3},
+          "Step into an imported module initializer");
+    m.debug_python_step(BasicStep::over);
+    state = inspect(s, 2);
+    check(state.file == "arith.py", "Step over nested import");
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 3);
+    check(state.file == "arith.py" && state.frames.back().function == "twice",
+          "Module breakpoint in a function called from another script");
+    variable(state, "n", "21", true);
+    m.debug_python_step(BasicStep::into);
+    state = inspect(s, 2);
+    check(state.file == "num.py" && state.source == sub && state.frames.size() == 3 &&
+              state.frames.back().function == "add" && state.breakpoints == std::vector<u32>{2},
+          "Third script has its own line map");
+    variable(state, "a", "21", true);
+    const auto caller = m.debug_python_inspection(1);
+    check(caller.file == "arith.py" && caller.line == 3 && caller.source == lib &&
+              std::ranges::none_of(caller.variables, &PythonVariable::editable),
+          "Caller source and variables while the callee is paused");
+    variable(caller, "n", "21", true);
+    variable(m.debug_python_inspection(2), "q", "21");
+    m.debug_python_remove(2);
+    m.debug_python_step(BasicStep::over);
+    state = inspect(s, 3);
+    variable(state, "x", "42", true);
+    m.debug_python_step(BasicStep::out);
+    state = inspect(s, 4);
+    check(state.file == "arith.py" && state.source == lib, "Return to the intermediate script");
+    variable(state, "mid", "42", true);
+    m.debug_python_step(BasicStep::out);
+    state = inspect(s, 4);
+    check(state.file == "main.py" && state.source == entry && state.breakpoints.empty(),
+          "Return to the entry script at the same line number");
+    variable(state, "result", "42");
+}
 void closures(Session& s) {
     constexpr std::string_view code = R"(def outer(a):
     x,y=3,4
@@ -223,12 +283,14 @@ int main(int argc, char** argv) try {
     s.run(120'000'000);
     auto loop = s.fork();
     auto nested = s.fork();
+    auto package = s.fork();
     prepare(s, script);
     auto second = s.fork();
     debug(s);
     error(second);
     same_instruction_loop(loop);
     closures(nested);
+    modules(package);
     std::cout << "Native Python debugger passed\n";
     return 0;
 } catch (const std::exception& e) {

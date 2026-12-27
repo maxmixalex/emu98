@@ -213,7 +213,13 @@ The Python strip inserts Python expressions. Add
 Python and macro blocks indent automatically. In Python, type `math.`,
 `random.` or `casioplot.` for module members. **Ctrl+Space** brings up
 completions. Hover over a name for its signature,
-an example or its value at a debugger stop. Use **F12** to jump to a
+an example or its value at a debugger stop. While entering arguments,
+**Ctrl+Shift+Space** shows the call signature and highlights the current
+parameter. Use **Alt+Up** and **Alt+Down** to inspect other signatures and
+**Esc** to dismiss the hint. Hold **Ctrl** and roll the mouse wheel to change
+the font size. **Ctrl+0** restores the initial size.
+
+Use **F12** to jump to a
 definition, **Ctrl+G** for a line and **Ctrl+/** to comment a selection.
 **Open in external editor** creates a temporary text copy and reads edits
 back into Emu98. Save in Emu98 to commit them to the file or calculator.
@@ -227,6 +233,13 @@ Use **F9** or the gutter to toggle a breakpoint. **F5** sends the program
 and opens its debugging layout. Emu98 navigates PRGM or Python using the
 emulated keyboard and checks which program the interpreter actually opened.
 If navigation fails, return to the calculator's main menu and try F5 again.
+For a local Python file, F5 follows `import` and `from … import` statements
+recursively through neighboring `.py` files. Keep the modules in one directory.
+The calculator imports files from the storage root. Emu98 skips unrelated
+scripts, uses modules already on the calculator when a local file is absent,
+and leaves dynamic imports to the interpreter. To stop inside an imported
+function, set its breakpoint first, then open the entry script and press F5.
+
 With no breakpoints, execution pauses at the first statement. Use **F10**
 to step over, **F11** to step into, **Shift+F11** to step out and **F5**
 to continue. **Shift+F5** interrupts a running program with the calculator’s
@@ -246,18 +259,25 @@ Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
 unchanged.
 
 **Manage editor color schemes…** opens a two-pane library. Select a preset
-and choose **New…** to make an editable copy. Pick colors on the right and
-switch the preview language to check them. **Save** commits changes to
+and choose **New…** to make an editable copy. Choose a color and toggle
+bold, italic, underline or strikethrough for each syntax or symbol role.
+Switch the preview language to check the result. **Save** commits changes to
 the library. Return to Preferences to choose where to use your theme.
 
 An `.e98editor` file uses the TextMate XML property list format. The first
 settings dictionary supplies the foreground, background, selection, line
 highlight and gutter. Named scopes such as `variable.parameter` and
 `entity.name.function` define syntax and symbol colors. The manager also
-imports `.tmTheme` files. It uses the foreground of the most specific
-matching dotted scope from comma-separated selectors. A saved copy contains
-the 21 supported color roles. Font styles and nested scope selectors are
-outside this color format.
+imports `.tmTheme` files. For each of `foreground` and `fontStyle` it uses
+the most specific matching dotted scope from comma-separated selectors.
+An empty `fontStyle` clears inherited styles. A saved copy contains 21 color
+roles and styles for the 13 syntax and symbol roles. Nested scope selectors
+are unsupported.
+
+The 14 built-in themes include 11 adapted from Pygments. Maintainers can
+reproduce those XML files and their license notice with Pygments 2.21.0
+and `python tools/generate_editor_themes.py`. The desktop app reads the
+packaged files directly.
 
 Both editors share a protocol client and use independent language services.
 CASIO BASIC uses the calculator token table, E98MACRO BASIC uses its script
@@ -303,8 +323,9 @@ captured locals. Inside a closure, the scope column names the function
 that originally bound each captured variable. Double-click a small integer
 at a source stop to change its value. Editing a captured value updates the
 shared cell seen by the other closures from that invocation.
-Containers have bounded previews. Double-click a call frame to jump to its
-line. An uncaught runtime exception stops execution and shows its type.
+Containers have bounded previews. Select a frame to inspect its module,
+source line and local variables. Selecting a caller leaves execution paused in
+the current frame. Select the top frame to return to the current instruction. An uncaught runtime exception stops execution and shows its type.
 Disable debugging to release breakpoints before editing storage.
 
 To attach to the next script without selecting a file, check **Enable
@@ -576,12 +597,16 @@ keyboard layout. Switching to another skin with the same key set preserves
 your choice. The horizontal fx-9860G Slim and the fx-FD10 Pro with three
 side keys each have their own layout.
 
-Use **Manage keyboard shortcuts…** and **New…** to copy the built-in set.
+The skin manager shows the keyboard layout, key count and canvas size below
+each preview. **Manage keyboard shortcuts…** groups all sets by keyboard
+layout. Expand a layout and choose **New…** to copy a set.
 Click a cell to assign one host key or a Shift combination. Each calculator
 key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
 **Clear selected** removes one binding. **Restore defaults** resets the
-current draft. **Apply** validates and activates the selected set. A host
-shortcut can only appear once.
+current draft. **Apply** validates the selected set. A set for the current
+layout takes effect immediately. A set for a different layout becomes active
+when you switch to a matching skin. Each host shortcut can appear only once
+in a set.
 
 A `.e98hotkey` file is UTF-8 JSON. It contains `format` set to `e98hotkey`,
 `version` set to 1, a display `name`, the skin's `keyboard-layout` ID, and

@@ -26,6 +26,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTableWidget>
+#include <QTreeWidget>
+#include <QToolButton>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <algorithm>
@@ -33,10 +35,21 @@
 #include <utility>
 
 namespace emu98::desktop {
+QString keyboard_layout_title(const QString& layout) {
+    if (layout == "fx-fd10")
+        return QStringLiteral("fx-FD10 Pro");
+    if (layout == "fx-9860-slim")
+        return QStringLiteral("fx-9860G Slim");
+    return layout == "fx-9860" ? QStringLiteral("fx-9860G") : layout;
+}
+
 namespace {
+constexpr std::array keyboard_layouts{"fx-9860", "fx-9860-slim", "fx-fd10"};
+using FontStyles = std::array<InkStyle, int(Ink::count)>;
 struct Profile {
     QString ref, name, layout;
     EditorColors colors{};
+    FontStyles fonts{};
     HostBindings bindings;
     bool builtin() const {
         return ref.startsWith("data:built-in/");
@@ -50,7 +63,7 @@ struct Profile {
             return ui("Dark");
         if (name == "Paper")
             return ui("Paper");
-        return ui("Default");
+        return name == "Default" ? ui("Default") : name;
     }
 };
 
@@ -119,6 +132,27 @@ QColor parse_color(const QString& code) {
     check(result.isValid());
     return result;
 }
+bool font_role(Ink role) {
+    return (role >= Ink::keyword && role <= Ink::op) ||
+           (role >= Ink::variable && role < Ink::count);
+}
+InkStyle parse_font(const QString& value) {
+    const auto words = value.simplified().toLower().split(' ');
+    return {words.contains("bold"), words.contains("italic"), words.contains("underline"),
+            words.contains("strikethrough")};
+}
+QString serialize_font(const InkStyle& font) {
+    QStringList words;
+    if (font.bold)
+        words << "bold";
+    if (font.italic)
+        words << "italic";
+    if (font.underline)
+        words << "underline";
+    if (font.strike)
+        words << "strikethrough";
+    return words.join(' ');
+}
 void parse(Profile& profile, const QByteArray& bytes) {
     check(!bytes.contains("<!ENTITY") && !bytes.contains('\0'));
     QXmlStreamReader in(bytes);
@@ -134,7 +168,9 @@ void parse(Profile& profile, const QByteArray& bytes) {
     const auto entries = root.value("settings").toList();
     check(!entries.empty());
     auto& palette = profile.colors;
-    std::array<qsizetype, int(Ink::count)> ranks{};
+    // Foreground and fontStyle cascade independently. An explicit empty
+    // fontStyle removes the inherited style without resetting the color.
+    std::array<qsizetype, int(Ink::count)> color_ranks{}, font_ranks{};
     for (const auto& entry : entries) {
         const auto rule = entry.toMap();
         const auto settings = rule.value("settings").toMap();
@@ -145,20 +181,28 @@ void parse(Profile& profile, const QByteArray& bytes) {
                     palette[int(role)] = parse_color(settings.value(key).toString());
             continue;
         }
-        if (!settings.contains("foreground"))
-            continue;
-        const auto fg = parse_color(settings.value("foreground").toString());
+        const bool has_font = settings.contains("fontStyle");
+        const auto font = parse_font(settings.value("fontStyle").toString());
+        const auto fg = settings.contains("foreground")
+                            ? parse_color(settings.value("foreground").toString())
+                            : QColor{};
         for (const auto& selector : selectors.split(',')) {
             const auto name = selector.trimmed();
             if (name.isEmpty())
                 continue;
             for (const auto& [role, scope] : scopes) {
                 const auto target = QLatin1String(scope);
-                if ((target == name || (target.startsWith(name) && target.size() > name.size() &&
-                                        target.at(name.size()) == QLatin1Char('.'))) &&
-                    ranks[int(role)] <= name.size()) {
-                    ranks[int(role)] = name.size();
-                    palette[int(role)] = fg;
+                if (target != name && !(target.startsWith(name) && target.size() > name.size() &&
+                                        target.at(name.size()) == QLatin1Char('.')))
+                    continue;
+                const auto index = int(role);
+                if (fg.isValid() && color_ranks[index] <= name.size()) {
+                    color_ranks[index] = name.size();
+                    palette[index] = fg;
+                }
+                if (has_font && font_role(role) && font_ranks[index] <= name.size()) {
+                    font_ranks[index] = name.size();
+                    profile.fonts[index] = font;
                 }
             }
         }
@@ -220,6 +264,8 @@ QByteArray serialize(const Profile& p) {
         out.writeTextElement("key", "settings");
         out.writeStartElement("dict");
         item("foreground", color(role));
+        if (font_role(role))
+            item("fontStyle", serialize_font(p.fonts[int(role)]));
         out.writeEndElement();
         out.writeEndElement();
     }
@@ -243,8 +289,8 @@ Profile parse_profile(const QString& path, bool editor) {
         result.layout = data.value("keyboard-layout").toString();
         const auto bindings = data.value("bindings").toObject();
         check(data.value("format") == "e98hotkey" && data.value("version") == 1 &&
-              (result.layout == "fx-9860" || result.layout == "fx-9860-slim" ||
-               result.layout == "fx-fd10"));
+              std::ranges::any_of(keyboard_layouts,
+                                  [&](const auto* id) { return result.layout == id; }));
         for (auto it = bindings.begin(); it != bindings.end(); ++it) {
             check(it.value().isArray());
             auto& values = result.bindings[it.key().toStdString()];
@@ -282,14 +328,14 @@ QString category(bool editor) {
     return editor ? QStringLiteral("editor") : QStringLiteral("hotkey");
 }
 
-std::vector<Profile> library(const QString& layout) {
+std::vector<Profile> library(const QString& layout, bool all_layouts = false) {
     const bool editor = layout.isEmpty();
     std::vector<Profile> profiles;
     for (bool built : {true, false})
         for (const auto& ref : resource_files(category(editor), built)) {
             try {
                 auto item = parse_profile(ref, editor);
-                if (item.layout == layout)
+                if (all_layouts || item.layout == layout)
                     profiles.push_back(std::move(item));
             } catch (const std::exception&) {
                 // A malformed file in a user folder must not block startup.
@@ -306,6 +352,7 @@ constexpr std::array languages{"casio-basic", "e98macro", "casio-python"};
 struct Themes {
     EditorSelections refs;
     std::array<EditorColors, languages.size()> palettes;
+    std::array<FontStyles, languages.size()> fonts{};
 };
 QString theme_key(std::size_t i) {
     return QStringLiteral("editor/theme/") + languages.at(i);
@@ -322,6 +369,7 @@ Themes resolve(const EditorSelections& selection) {
         if (selected) {
             result.refs[i] = selected->ref;
             result.palettes[i] = selected->colors;
+            result.fonts[i] = selected->fonts;
         } else {
             // Keep the editor usable when started outside its distribution.
             auto& palette = result.palettes[i];
@@ -373,24 +421,27 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
     preview->setFrameShape(QFrame::StyledPanel);
     preview->setMargin(6);
     layout->addWidget(preview);
-    auto* table = new QTableWidget(int(Ink::count), 2, page);
+    auto* table = new QTableWidget(int(Ink::count), 3, page);
     table->setObjectName("editor-colors");
-    table->setHorizontalHeaderLabels({ui("Name"), ui("Color")});
+    table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font style")});
     table->verticalHeader()->hide();
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionMode(QAbstractItemView::NoSelection);
-    table->verticalHeader()->setDefaultSectionSize(28);
+    table->verticalHeader()->setDefaultSectionSize(
+        std::max(30, table->fontMetrics().height() + 12));
     layout->addWidget(table, 1);
     auto& colors = profile.colors;
-    const auto refresh = [&colors, table, preview, syntax] {
+    auto& fonts = profile.fonts;
+    const auto refresh = [&colors, &fonts, table, preview, syntax] {
         auto palette = preview->palette();
         palette.setColor(QPalette::Window, colors[int(Ink::background)]);
         palette.setColor(QPalette::WindowText, colors[int(Ink::text)]);
         preview->setPalette(palette);
-        const auto fragment = [&colors](Ink role, const QString& src) {
-            return QStringLiteral("<span style='color:%1'>%2</span>")
-                .arg(colors[int(role)].name(), src.toHtmlEscaped());
+        const auto fragment = [&colors, &fonts](Ink role, const QString& src) {
+            return QStringLiteral("<span style='color:%1;%2'>%3</span>")
+                .arg(colors[int(role)].name(), fonts[int(role)].css(), src.toHtmlEscaped());
         };
         if (syntax->currentIndex() == 1) {
             preview->setText(fragment(Ink::keyword, "For ") + fragment(Ink::number, "1") +
@@ -455,12 +506,56 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
                                 ui("Built-in functions"),
                                 ui("Constants"),
                                 ui("Modules")};
+    constexpr std::array attributes{&InkStyle::bold, &InkStyle::italic, &InkStyle::underline,
+                                    &InkStyle::strike};
+    constexpr std::array letters{"B", "I", "U", "S"};
+    const std::array tips{ui("Bold"), ui("Italic"), ui("Underline"), ui("Strikethrough")};
     for (int row = 0; row < table->rowCount(); ++row) {
         auto* item = new QTableWidgetItem(labels.at(row));
         for (const auto& [id, scope] : textmate::scopes)
             if (int(id) == row)
                 item->setToolTip(scope);
         table->setItem(row, 0, item);
+        if (textmate::font_role(Ink(row))) {
+            auto* style = new QWidget(table);
+            auto* buttons = new QHBoxLayout(style);
+            buttons->setContentsMargins(3, 1, 3, 1);
+            buttons->setSpacing(2);
+            for (std::size_t i = 0; i < attributes.size(); ++i) {
+                const auto attr = attributes[i];
+                auto* control = new QToolButton(style);
+                control->setObjectName(QStringLiteral("ink-%1-%2").arg(row).arg(letters[i]));
+                control->setText(QString::fromLatin1(letters[i]));
+                control->setToolTip(tips[i]);
+                control->setAccessibleName(labels.at(row) + " " + tips[i]);
+                control->setCheckable(true);
+                control->setChecked(fonts[row].*attr);
+                if (profile.builtin()) {
+                    control->setAutoRaise(true);
+                    control->setEnabled(false);
+                    if (control->isChecked()) {
+                        auto palette = control->palette();
+                        palette.setColor(QPalette::Disabled, QPalette::ButtonText,
+                                         palette.color(QPalette::Active, QPalette::ButtonText));
+                        control->setPalette(palette);
+                    }
+                }
+                auto font = control->font();
+                font.setBold(i == 0);
+                font.setItalic(i == 1);
+                font.setUnderline(i == 2);
+                font.setStrikeOut(i == 3);
+                control->setFont(font);
+                control->setMinimumWidth(26);
+                QObject::connect(control, &QToolButton::toggled, page,
+                                 [&fonts, row, attr, refresh](bool enabled) {
+                                     fonts[row].*attr = enabled;
+                                     refresh();
+                                 });
+                buttons->addWidget(control);
+            }
+            table->setCellWidget(row, 2, style);
+        }
         if (profile.builtin()) {
             auto* color = new QTableWidgetItem;
             color->setToolTip(ui("Create a copy to edit this preset."));
@@ -488,13 +583,13 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
 // A single two-pane library for native themes and keyboard layouts. All
 // changes are staged locally and validated before touching the user files.
 class ProfileManager final : public QDialog {
-    const QString layout_id_;
     const bool editor_;
     const QString category_;
     std::vector<Profile> profiles_;
     std::vector<QString> removed_;
     QSet<QString> modified_;
-    QListWidget* list_;
+    QListWidget* list_ = nullptr;
+    QTreeWidget* tree_ = nullptr;
     QPushButton *rename_, *remove_, *create_, *accept_;
     QVBoxLayout* detail_;
     QWidget* page_ = nullptr;
@@ -546,8 +641,8 @@ class ProfileManager final : public QDialog {
         if (editor_) {
             page_ = theme_editor(this, selected());
             if (editable) {
-                for (auto* b : page_->findChildren<QPushButton*>())
-                    connect(b, &QPushButton::clicked, this,
+                for (auto* b : page_->findChildren<QAbstractButton*>())
+                    connect(b, &QAbstractButton::clicked, this,
                             [this] { modified_.insert(selected().ref); });
             }
         } else {
@@ -557,7 +652,45 @@ class ProfileManager final : public QDialog {
         }
         detail_->addWidget(page_, 1);
     }
+    void rebuild_layouts(int index) {
+        const QSignalBlocker block(tree_);
+        QSet<QString> collapsed;
+        for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+            const auto* heading = tree_->topLevelItem(i);
+            if (!heading->isExpanded())
+                collapsed.insert(heading->text(0));
+        }
+        tree_->clear();
+        for (const auto* id : keyboard_layouts) {
+            const auto title = keyboard_layout_title(QString::fromLatin1(id));
+            auto* group = new QTreeWidgetItem(tree_, QStringList{title});
+            group->setFlags(Qt::ItemIsEnabled);
+            auto font = group->font(0);
+            font.setBold(true);
+            group->setFont(0, font);
+            group->setExpanded(!collapsed.contains(title));
+            for (int i = 0; i < int(profiles_.size()); ++i) {
+                const auto& profile = profiles_[std::size_t(i)];
+                if (profile.layout != id)
+                    continue;
+                auto* item = new QTreeWidgetItem(group, QStringList{profile.title()});
+                item->setData(0, Qt::UserRole, i);
+                item->setToolTip(0, QFileInfo(profile.ref).fileName());
+                if (i == index) {
+                    group->setExpanded(true);
+                    tree_->setCurrentItem(item);
+                }
+            }
+        }
+        if (tree_->currentItem())
+            tree_->scrollToItem(tree_->currentItem());
+    }
     void rebuild(int index) {
+        if (!editor_) {
+            rebuild_layouts(index);
+            switch_to(index);
+            return;
+        }
         const QSignalBlocker block(list_);
         list_->clear();
         for (const bool builtin : {true, false}) {
@@ -571,8 +704,7 @@ class ProfileManager final : public QDialog {
                 if (p.builtin() != builtin)
                     continue;
                 auto* item = new QListWidgetItem(p.title(), list_);
-                if (editor_)
-                    item->setIcon(swatch(p.colors));
+                item->setIcon(swatch(p.colors));
                 item->setData(Qt::UserRole, i);
                 item->setToolTip(QFileInfo(p.ref).fileName());
                 if (i == index)
@@ -581,17 +713,17 @@ class ProfileManager final : public QDialog {
         }
         switch_to(index);
     }
-    QString unique_name(const QString& name) const {
+    QString unique_name(const QString& name, const QString& layout) const {
         QString candidate = name.left(96);
         int index = 2;
         while (std::ranges::any_of(profiles_, [&](const Profile& p) {
-            return p.title().compare(candidate, Qt::CaseInsensitive) == 0;
+            return p.layout == layout && p.title().compare(candidate, Qt::CaseInsensitive) == 0;
         }))
             candidate = name.left(88) + " (" + QString::number(index++) + ")";
         return candidate;
     }
     void append(Profile item) {
-        item.name = unique_name(item.name);
+        item.name = unique_name(item.name, item.layout);
         auto ref = new_resource_path(category_, item.name);
         int i = 2;
         // Two pending names can normalize to the same portable filename.
@@ -608,12 +740,13 @@ class ProfileManager final : public QDialog {
         if (!sync())
             return;
         const auto title = copy ? ui("New…") : ui("Rename…");
-        const auto initial = copy ? unique_name(selected().title()) : selected().name;
+        const auto initial =
+            copy ? unique_name(selected().title(), selected().layout) : selected().name;
         const auto name =
             QInputDialog::getText(this, title, ui("Name"), QLineEdit::Normal, initial).trimmed();
         if (name.isEmpty() || (!copy && name == selected().name))
             return;
-        if (!valid_title(name) || unique_name(name) != name) {
+        if (!valid_title(name) || unique_name(name, selected().layout) != name) {
             QMessageBox::warning(this, title, ui("Choose a unique name."));
             return;
         }
@@ -641,9 +774,6 @@ class ProfileManager final : public QDialog {
         for (const auto& path : files) {
             try {
                 auto item = parse_profile(path, editor_);
-                if (item.layout != layout_id_)
-                    throw Fault(
-                        ui("This shortcut set uses a different keyboard layout.").toStdString());
                 append(std::move(item));
             } catch (const std::exception& e) {
                 warn(e);
@@ -667,27 +797,52 @@ class ProfileManager final : public QDialog {
 
   public:
     ProfileManager(QWidget* parent, const QString& layout, const QString& ref)
-        : QDialog(parent), layout_id_(layout), editor_(layout.isEmpty()),
-          category_(category(editor_)), profiles_(library(layout)) {
+        : QDialog(parent), editor_(layout.isEmpty()), category_(category(editor_)),
+          profiles_(library(layout, !editor_)) {
         setObjectName(category_ + "-manager");
         setWindowTitle((editor_ ? ui("Editor colors") : ui("Keyboard shortcuts")) + " - Emu98");
-        resize(845, 585);
+        resize(editor_ ? 895 : 845, 585);
         auto* outer = new QVBoxLayout(this);
         auto* panes = new QHBoxLayout;
         outer->addLayout(panes, 1);
         auto* left = new QVBoxLayout;
         panes->addLayout(left, 2);
-        if (!editor_) {
-            const auto title = layout == "fx-fd10"        ? QStringLiteral("fx-FD10 Pro")
-                               : layout == "fx-9860-slim" ? QStringLiteral("fx-9860G Slim")
-                                                          : QStringLiteral("fx-9860");
-            left->addWidget(new QLabel(ui("Keyboard layout: %1").arg(title), this));
+        if (editor_) {
+            list_ = new QListWidget(this);
+            list_->setObjectName(objectName() + "-list");
+            list_->setIconSize(QSize(42, 18));
+            list_->setMinimumWidth(210);
+            left->addWidget(list_, 1);
+            connect(list_, &QListWidget::currentItemChanged, this,
+                    [this](QListWidgetItem* item, QListWidgetItem* old) {
+                        if (!item || !item->data(Qt::UserRole).isValid())
+                            return;
+                        if (!sync()) {
+                            const QSignalBlocker block(list_);
+                            list_->setCurrentItem(old);
+                            return;
+                        }
+                        switch_to(item->data(Qt::UserRole).toInt());
+                    });
+        } else {
+            tree_ = new QTreeWidget(this);
+            tree_->setObjectName(objectName() + "-list");
+            tree_->setMinimumWidth(210);
+            tree_->setHeaderHidden(true);
+            tree_->setIndentation(16);
+            left->addWidget(tree_, 1);
+            connect(tree_, &QTreeWidget::currentItemChanged, this,
+                    [this](QTreeWidgetItem* item, QTreeWidgetItem* old) {
+                        if (!item || !item->parent())
+                            return;
+                        if (!sync()) {
+                            const QSignalBlocker block(tree_);
+                            tree_->setCurrentItem(old);
+                            return;
+                        }
+                        switch_to(item->data(0, Qt::UserRole).toInt());
+                    });
         }
-        list_ = new QListWidget(this);
-        list_->setObjectName(objectName() + "-list");
-        list_->setIconSize(QSize(42, 18));
-        list_->setMinimumWidth(210);
-        left->addWidget(list_, 1);
         auto* actions = new QHBoxLayout;
         left->addLayout(actions);
         create_ = new QPushButton(ui("New…"), this);
@@ -712,17 +867,6 @@ class ProfileManager final : public QDialog {
         outer->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] { save(); });
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(list_, &QListWidget::currentItemChanged, this,
-                [this](QListWidgetItem* item, QListWidgetItem* old) {
-                    if (!item || !item->data(Qt::UserRole).isValid())
-                        return;
-                    if (!sync()) {
-                        const QSignalBlocker block(list_);
-                        list_->setCurrentItem(old);
-                        return;
-                    }
-                    switch_to(item->data(Qt::UserRole).toInt());
-                });
         connect(create_, &QPushButton::clicked, this, [this] { name_dialog(true); });
         connect(rename_, &QPushButton::clicked, this, [this] { name_dialog(false); });
         connect(remove_, &QPushButton::clicked, this, [this] {
@@ -731,13 +875,17 @@ class ProfileManager final : public QDialog {
                                       QMessageBox::No) != QMessageBox::Yes)
                 return;
             const auto target = selected().ref;
+            const auto removed_layout = selected().layout;
             if (QFileInfo::exists(resource_path(target)))
                 removed_.push_back(target);
             modified_.remove(target);
             const auto pos = index_;
             clear_detail();
             profiles_.erase(profiles_.begin() + pos);
-            rebuild(std::min(pos, int(profiles_.size()) - 1));
+            const auto fallback = std::ranges::find(profiles_, removed_layout, &Profile::layout);
+            rebuild(!editor_ && fallback != profiles_.end()
+                        ? int(fallback - profiles_.begin())
+                        : std::min(pos, int(profiles_.size()) - 1));
         });
         connect(load, &QPushButton::clicked, this, [this] { import_items(); });
         connect(directory, &QPushButton::clicked, this, [this] {
@@ -747,7 +895,9 @@ class ProfileManager final : public QDialog {
                 warn(e);
             }
         });
-        const auto item = std::ranges::find(profiles_, ref, &Profile::ref);
+        auto item = std::ranges::find(profiles_, ref, &Profile::ref);
+        if (item == profiles_.end() && !editor_)
+            item = std::ranges::find(profiles_, layout, &Profile::layout);
         rebuild(item != profiles_.end() ? int(item - profiles_.begin())
                 : profiles_.empty()     ? -1
                                         : 0);
@@ -769,6 +919,10 @@ QColor ink(Ink role, const QString& language) {
     const auto i = language == "casio-python" ? 2 : language == "e98macro" ? 1 : 0;
     return active().palettes[i][int(role)];
 }
+InkStyle ink_style(Ink role, const QString& language) {
+    const auto i = language == "casio-python" ? 2 : language == "e98macro" ? 1 : 0;
+    return active().fonts[i][int(role)];
+}
 EditorSelections editor_selections() {
     return active().refs;
 }
@@ -777,7 +931,8 @@ void save_colors(const EditorSelections& draft) {
     QSettings settings;
     for (std::size_t i = 0; i < languages.size(); ++i)
         settings.setValue(theme_key(i), updated.refs[i]);
-    if (active().refs == updated.refs && active().palettes == updated.palettes)
+    if (active().refs == updated.refs && active().palettes == updated.palettes &&
+        active().fonts == updated.fonts)
         return;
     active() = updated;
     for (auto* w : QApplication::allWidgets())
@@ -867,7 +1022,17 @@ void CalculatorWindow::rebuild_hotkey_menu(QMenu* menu) {
         ProfileManager dialog(this, keyboard_layout_, hotkey_profile_);
         if (dialog.exec() == QDialog::Accepted) {
             try {
-                select_hotkeys(dialog.current(), true);
+                const auto ref = dialog.current();
+                const auto layout = hotkey_layout(ref);
+                if (layout == keyboard_layout_)
+                    select_hotkeys(ref, true);
+                else {
+                    // An inactive layout can be edited without changing the
+                    // current keyboard. Apply it on the next matching skin.
+                    if (!test_mode_)
+                        QSettings().setValue(QStringLiteral("input/layout/") + layout, ref);
+                    select_hotkeys({}, false);
+                }
             } catch (const std::exception& e) {
                 QMessageBox::warning(this, ui("Keyboard shortcuts"), localized_error(e.what()));
             }

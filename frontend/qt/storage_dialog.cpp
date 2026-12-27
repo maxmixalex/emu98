@@ -11,6 +11,7 @@
 #include <QFrame>
 #include <QDialog>
 #include <QProgressBar>
+#include <QPainter>
 #include <QEventLoop>
 #include <QScopeGuard>
 #include <QMainWindow>
@@ -139,6 +140,26 @@ class StorageDropTree final : public QTreeWidget {
                 expand(target_);
         });
     }
+    void show_exam_message(bool locked) {
+        const auto next =
+            locked ? ui("Storage is unavailable during examination mode.") : QString{};
+        if (message_ == next)
+            return;
+        message_ = next;
+        setAccessibleDescription(message_);
+        viewport()->update();
+    }
+    void paintEvent(QPaintEvent* event) override {
+        if (message_.isEmpty()) {
+            QTreeWidget::paintEvent(event);
+            return;
+        }
+        QPainter painter(viewport());
+        painter.fillRect(viewport()->rect(), palette().base());
+        painter.setPen(palette().color(QPalette::Active, QPalette::Text));
+        painter.drawText(viewport()->rect().adjusted(8, 0, -8, 0),
+                         Qt::AlignCenter | Qt::TextWordWrap, message_);
+    }
     void highlight(QTreeWidgetItem* item) {
         const auto index = item ? indexFromItem(item) : QModelIndex{};
         if (index == target_ && (item || !hovering_))
@@ -159,6 +180,7 @@ class StorageDropTree final : public QTreeWidget {
     }
 
   private:
+    QString message_;
     QPersistentModelIndex target_;
     QPoint previous_hover_{-1, -1};
     bool hovering_ = false;
@@ -1007,6 +1029,8 @@ std::optional<std::string> StoragePanel::import_directory() const {
 }
 
 void StoragePanel::update_controls() {
+    static_cast<StorageDropTree*>(tree_)->show_exam_message(
+        loaded_ && runtime_.observation().examination_mode);
     const auto rows = selected();
     const bool available =
         loaded_ && available_ && !busy() && !runtime_.observation().examination_mode;
@@ -2633,7 +2657,7 @@ void StoragePanel::poll() {
     const std::array<u64, 4> media{observed.storage_revision, observed.sd_capacity,
                                    u64(observed.sd_present) | (u64(observed.sd_writable) << 1) |
                                        (u64(observed.sd_busy) << 2),
-                                   u64(observed.loaded)};
+                                   u64(observed.loaded) | (u64(observed.examination_mode) << 1)};
     const bool media_changed = controls_media_ != media;
     if (media_changed && observed.storage_revision != catalog_revision_) {
         refresh_pending_ = true;

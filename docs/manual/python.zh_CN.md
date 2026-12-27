@@ -1,154 +1,29 @@
 # CASIO Python 语法参考
 
-Emu98 在计算器 ROM 内的 MicroPython 解释器上运行程序。桌面编辑器使用 Astral ty 分析 Python 源码。类型提示用于辅助编写代码，实际语法、可用模块、内存上限和错误消息由计算器系统决定。
+Emu98 将 `.py` 文件写入存储闪存。**PYTHON** 模式中的 MicroPython 解释器负责运行。本文以 fx-9750GIII 软件手册 3.40 第 14 章的环境为基准。可用模块、语言特性和内存取决于 ROM。
 
-## 源文件与入口
+## 快速定位
 
-文件扩展名为 **.py**。发送到计算器时，编辑器把当前文件放在存储闪存的根目录。为了便于在计算器上编辑和导入，建议文件名使用不超过八个英文字母或数字，首字符为字母，代码使用 ASCII 字符。部分系统的内置编辑器最多读取 150 行，每行最多 127 个字符。Emu98 的本地编辑器可读写 UTF-8 文本。
+| 任务 | 入口 |
+| --- | --- |
+| 检查脚本在计算器上能否编辑 | [文件和入口](python-01-files.zh_CN.md) |
+| 用 **F5** 发送相互引用的脚本 | [模块和依赖](python-08-modules.zh_CN.md) |
+| 在另一个文件的函数中暂停 | [跨文件调试](python-13-debug.zh_CN.md) |
 
-按 **F5** 发送并调试。计算器通过导入模块运行程序，顶层语句按源文件顺序执行。不要把唯一的入口放在判断 __name__ 是否等于 "__main__" 的分支中。没有设置断点时，调试器停在第一条可执行语句。
+## 按主题查阅
 
-## 词法和缩进
-
-名称区分大小写。标识符由字母、数字或下划线组成，不能以数字开头。保留字不能用作名称。井号 # 到行尾为注释，字符串中的 # 是普通字符。单引号和双引号都可以界定字符串，三引号允许跨行。反斜杠引入转义，如 \\n 和 \\t。
-
-每个逻辑行通常包含一条语句。圆括号、方括号或花括号内的表达式可以跨行。复合语句的头部以冒号结束，后面的语句块须统一缩进。编辑器的 Tab 插入空格，建议每层四个。退回到上一层缩进结束当前块。
-
-## 数据类型与赋值
-
-整数 int 可以用十进制、0b 二进制、0o 八进制或 0x 十六进制表示。含小数点或科学计数法指数的字面量产生 float。浮点运算有舍入误差。布尔值是 True 和 False。None 表示没有值。
-
-等号 = 把右侧值绑定到左侧名称，也可给下标和属性赋值。+=、-=、*= 等复合赋值先进行运算再写回。逗号可用于解包，左侧目标数要与右侧元素数相符。
-
-```python
-a, b = 2, 5
-a, b = b, a
-a += 1
-print(a, b)
-```
-
-## 运算符与优先级
-
-常用运算按优先级从高到低排列如下。同级通常从左向右计算，幂运算从右向左结合。建议用圆括号明确负数的底数。
-
-调用、下标和属性访问。幂 **。正号、负号和按位取反 ~。乘 *、除 /、整除 // 和余数 %。加减。移位 << 和 >>。按位与 &、异或 ^、按位或 |。比较和成员关系。逻辑非 not、逻辑与 and、逻辑或 or。条件表达式 x if test else y。
-
-比较使用 ==、!=、<、<=、>、>=。in 和 not in 检查成员，is 和 is not 检查对象是否相同。比较可以连写。and 和 or 短路求值，返回实际选中的操作数。零、空容器、空字符串、None 和 False 在条件中为假。
-
-## 字符串、序列与字典
-
-字符串 str 和元组 tuple 不可原地修改，列表 list 可以。下标从零起算，-1 表示最后一个元素。切片 a[start:stop:step] 包含起点，排除终点。省略步长时默认为 1。列表的 append 加入元素，pop 取出并删除元素。len 返回元素个数。
-
-字典 dict 以键查找值。访问不存在的键会触发 KeyError，get 可给出默认值。把一个列表赋给另一个名称后，两者指向同一对象。需要浅副本时使用切片。
-
-```python
-a = [2, 3, 5]
-b = a[:]
-b.append(7)
-record = {"last": b[-1]}
-print(a, record.get("last", 0))
-```
-
-## 条件和循环
-
-**if** 先检查首个条件，随后按顺序检查零个或多个 elif。第一个为真的分支执行后结束整个条件语句。可选的 else 处理所有条件都为假的情况。
-
-**for** 迭代序列或其他可迭代对象。range(stop) 从零开始，range(start, stop, step) 允许负步长，终点不包含在内。**while** 在每次执行前检查条件。break 退出最内层循环，continue 进入下一次迭代，pass 作为空语句。
-
-```python
-total = 0
-for i in range(1, 11):
-    if i % 2 == 0:
-        continue
-    total += i
-print(total)
-```
-
-## 函数、参数与返回值
-
-**def** 后写函数名、圆括号内的形参和冒号。调用时给出实参。带默认值的普通形参放在必填形参之后。默认值在定义函数时求值。return 结束本次调用并返回表达式的值，省略表达式或走到函数末尾时返回 None。
-
-```python
-def power(x, n=2):
-    return x ** n
-
-print(power(5), power(2, 3))
-```
-
-函数可作为值传递。lambda 参数列表后用冒号引出一个表达式，表达式的值就是这次调用的结果。
-
-## 作用域、闭包和非局部赋值
-
-函数内赋值的名称通常属于本次调用。读取变量时从本地作用域开始，依次检查外层函数、模块和内置名称。global 指向当前模块的全局绑定。nonlocal 指向已经存在的外层函数绑定。
-
-内层函数可以保留外层变量。多个闭包可以共享同一次调用的变量，不同调用也可以保留各自的值。调试器会标出形参、被捕获的局部变量和闭包所属函数。
-
-```python
-def counter(n):
-    def step():
-        nonlocal n
-        n += 1
-        return n
-    return step
-
-a = counter(4)
-b = counter(9)
-print(a(), b(), a())
-```
-
-## 导入与多个文件
-
-**import** 导入模块，再用点号访问成员。**from** 指定要导入的名称，as 设置别名。模块名不含 .py。把以下两个文件放到同一目录，在计算器上使用时分别发送到根目录。F5 只发送当前文件。
-
-先保存 arith.py。
-
-```python
-def twice(x):
-    return 2 * x
-```
-
-再保存 main.py。
-
-```python
-from arith import twice
-print(twice(21))
-```
-
-编辑本地文件时，语言服务器可以分析相邻模块。打开计算器闪存中的脚本时，编辑器会读取同一根目录的 Python 模块供分析。修改其他模块后可重新打开主文件。更改已经导入的模块后，计算器可能仍在使用缓存中的旧模块，应重新启动 Python Shell。
-
-## 输入输出与异常
-
-**print** 将对象转换为文本并输出。**input** 显示提示并返回输入的字符串，数字运算前可用 int 或 float 转换。**try** 保护可能失败的语句，except 捕获匹配的异常。finally 在退出受保护区时执行。raise 主动抛出异常。
-
-```python
-try:
-    n = int(input("n? "))
-    print(10 / n)
-except ValueError:
-    print("Integer required")
-except ZeroDivisionError:
-    print("Zero")
-```
-
-## 数学与绘图模块
-
-**math** 提供 pi、sqrt、sin、cos、tan、log 等常量和函数。三角函数的角度用弧度表示。**random** 的 random() 返回从 0 到 1 之间的伪随机浮点数，不含 1。randint(a, b) 在含两个端点的区间内取整值。可用函数依系统版本而异。
-
-在提供 **casioplot** 的系统中，图形原点位于左上角。x 向右增加，y 向下增加。建议在黑白屏上使用黑色 (0, 0, 0) 或白色 (255, 255, 255)。
-
-**clear_screen()** 清空绘图缓冲区。**set_pixel(x, y, color)** 设置像素。**get_pixel(x, y)** 读取像素。**draw_string(x, y, text, color, size)** 写入字符串，字号使用 "small"、"medium" 或 "large"。**show_screen()** 显示缓冲区。写入时可省略末尾的颜色和字号参数。
-
-```python
-import casioplot as cp
-cp.clear_screen()
-for x in range(40):
-    cp.set_pixel(x, x)
-cp.draw_string(45, 10, "Line")
-cp.show_screen()
-```
-
-## 编辑与调试命令
-
-**Ctrl+Space** 显示补全。悬停可查看类型、函数签名和文档，暂停时还能看到调试器公开的值。按住 Ctrl 单击带下划线的名称或按 F12 转到定义。跨文件跳转前请按提示处理当前文件的修改。点行号栏或按 F9 切换断点。
-
-**F10** 单步跳过，**F11** 进入函数，**Shift+F11** 跳出当前调用，**F5** 继续，**Shift+F5** 中断并结束调试。调试运行使用实际计算器解释器，桌面 Python 库不会自动安装到计算器上。
+| 页面 | 查阅内容 |
+| --- | --- |
+| [文件和入口](python-01-files.zh_CN.md) | 命名、源文件编码、顶层语句和兼容性 |
+| [行、缩进和字面量](python-02-lexical.zh_CN.md) | 名称、注释、续行、数字和字符串 |
+| [赋值与运算符](python-03-expressions.zh_CN.md) | 解包、结合性、优先级和短路求值 |
+| [序列与映射](python-04-collections.zh_CN.md) | str、tuple、list、dict、set、切片和复制 |
+| [分支、循环与推导式](python-05-flow.zh_CN.md) | if、for、range、while、break 和 continue |
+| [函数与调用](python-06-functions.zh_CN.md) | def、参数绑定、默认值、return 和 lambda |
+| [作用域、闭包与对象](python-07-scope.zh_CN.md) | global、nonlocal、class、self 和 yield |
+| [模块和依赖](python-08-modules.zh_CN.md) | import、from、as、递归发送和模块缓存 |
+| [输入、输出与异常](python-09-errors.zh_CN.md) | print、input、try、except、finally 和 raise |
+| [数学与随机数](python-10-math.zh_CN.md) | math、random、单位、定义域和端点 |
+| [casioplot 图形接口](python-11-plot.zh_CN.md) | 坐标、颜色、像素读写和文字尺寸 |
+| [代码编辑与类型信息](python-12-editor.zh_CN.md) | 补全、签名、跳转、缩放和配色 |
+| [跨文件调试](python-13-debug.zh_CN.md) | 断点、单步、调用栈、变量和调试副本 |

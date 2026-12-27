@@ -111,14 +111,35 @@ def test(executable: str, builtin: Path) -> None:
 
 def check_profiles(data: Path) -> dict[str, set[str]]:
     themes = list((data / "editor").glob("*.e98editor"))
-    assert len(themes) >= 3
+    names: set[str] = set()
+    styles: set[str] = set()
     for path in themes:
         theme = plistlib.loads(path.read_bytes())
-        assert theme["name"]
+        assert theme["name"] and theme["name"] not in names
+        names.add(theme["name"])
         base = theme["settings"][0]["settings"]
         assert base["background"] != base["foreground"]
         scopes = {rule["scope"] for rule in theme["settings"] if "scope" in rule}
         assert {"variable", "variable.parameter", "entity.name.function"} <= scopes
+        for rule in theme["settings"]:
+            styles.update(rule["settings"].get("fontStyle", "").split())
+    assert {"bold", "italic"} <= styles <= {"bold", "italic", "underline", "strikethrough"}
+    assert {
+        "Light",
+        "Dark",
+        "Paper",
+        "Pygments",
+        "Dracula",
+        "GitHub Dark",
+        "Gruvbox Dark",
+        "Gruvbox Light",
+        "Monokai",
+        "Nord",
+        "One Dark",
+        "Solarized Dark",
+        "Solarized Light",
+        "Xcode",
+    } <= names
 
     layouts: dict[str, set[str]] = {}
     for path in (data / "hotkey").glob("*.e98hotkey"):

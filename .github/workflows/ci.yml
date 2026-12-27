@@ -140,6 +140,13 @@ jobs:
         run: ./tools/prepare_libusb.ps1
       - name: Configure and build
         run: |
+          python tools/stage_ty.py build-qt/Release/runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path build-qt/notices | Out-Null
+          Copy-Item build-qt/Release/runtime/ty-LICENSE build-qt/notices/ty-LICENSE.txt
+          Copy-Item $env:EMU98_LIBUSB_LICENSE build-qt/notices/libusb-COPYING.txt
+          $qtSrc = Join-Path (Split-Path $env:QT_ROOT_DIR -Parent) "Src/qtbase/LICENSES"
+          Copy-Item "$qtSrc/LGPL-3.0-only.txt" build-qt/notices/Qt-LGPL-3.0.txt
           cmake -S . -B build-qt -G "Visual Studio 17 2022" -A x64 -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON "-DEMU98_LIBUSB_INCLUDE_DIR=$env:EMU98_LIBUSB_INCLUDE_DIR" "-DEMU98_LIBUSB_LIBRARY=$env:EMU98_LIBUSB_LIBRARY"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-qt --config Release --parallel 2
@@ -153,8 +160,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path build-qt/Release/resources/rom-dumper | Out-Null
           Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A -Destination build-qt/Release/resources/rom-dumper
           Copy-Item $env:EMU98_LIBUSB_DLL -Destination build-qt/Release
-          python tools/stage_ty.py build-qt/Release/runtime
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

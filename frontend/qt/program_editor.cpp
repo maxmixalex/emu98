@@ -1,5 +1,6 @@
 #include "guest_task.hpp"
 #include "debug_workspace.hpp"
+#include "python_project.hpp"
 #include "character_picker.hpp"
 #include "emu98/sd_catalog.hpp"
 #include "workbench.hpp"
@@ -33,7 +34,10 @@ namespace emu98::desktop {
 namespace {
 using Bytes = std::vector<u8>;
 enum class Place : u8 { untitled, local, main, flash, sd };
-constexpr std::size_t max_source = 1024 * 1024;
+using python_project::max_source;
+using python_project::module_name;
+using python_project::read_local;
+
 QString editor_title() {
     return ui("Program editor");
 }
@@ -56,17 +60,6 @@ std::vector<std::u16string> card_path(const QString& path) {
     for (const auto& part : path.split('/'))
         result.push_back(part.toStdU16String());
     return result;
-}
-StorageFile read_local(const QString& path) {
-    QFile in(path);
-    if (!in.open(QIODevice::ReadOnly))
-        throw Fault(in.errorString().toStdString());
-    const auto bytes = in.read(qint64(max_source + 1));
-    if (in.error() != QFileDevice::NoError)
-        throw Fault(in.errorString().toStdString());
-    if (bytes.size() > qsizetype(max_source))
-        throw Fault(ui("Program file is too large.").toStdString());
-    return {base(path).toStdString(), Bytes(bytes.begin(), bytes.end())};
 }
 std::optional<StorageFile> read_guest(Session& session, Place place, const QString& path) {
     const auto name = base(path).toStdString();
@@ -137,15 +130,6 @@ void write_guest(Session& session, Place place, const QString& path, StorageFile
         session.edit_sd(edits);
     } else
         throw Fault("Storage copy source changed; refresh storage");
-}
-QString source_text(const Bytes& bytes) {
-    auto view =
-        QByteArrayView(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size()));
-    if (!view.isValidUtf8() || view.contains('\0'))
-        throw Fault(ui("Open a UTF-8 or ASCII text file.").toStdString());
-    return QString::fromUtf8(view)
-        .replace(QStringLiteral("\r\n"), QStringLiteral("\n"))
-        .replace('\r', '\n');
 }
 Bytes as_bytes(QString text, const Bytes& original) {
     const auto raw =
@@ -380,12 +364,6 @@ class ProgramEditor final : public QMainWindow {
             return modules_->filePath("untitled.py");
         return modules_->filePath(name);
     }
-    static bool module_name(const QString& name) {
-        static const QRegularExpression valid(R"(^[A-Za-z_][A-Za-z0-9_]*\.[Pp][Yy]$)");
-        static const QRegularExpression reserved(R"(^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])\.)",
-                                                 QRegularExpression::CaseInsensitiveOption);
-        return valid.match(name).hasMatch() && !reserved.match(name).hasMatch();
-    }
     std::size_t record_ = 0;
     QList<int> points_;
     QMap<QString, CodeHint> values_;
@@ -413,6 +391,15 @@ class ProgramEditor final : public QMainWindow {
             ui("Line %1, column %2").arg(c.blockNumber() + 1).arg(c.positionInBlock() + 1));
     }
     bool discard() {
+        // Modal save prompts process timer events. Do not switch to a stopped
+        // dependency while answering a prompt about the unsaved entry file.
+        const bool polling = poll_.isActive();
+        poll_.stop();
+        const auto resume = qScopeGuard([&] {
+            if (polling)
+                poll_.start();
+        });
+        restore_entry();
         if (!dirty())
             return true;
         const auto result = QMessageBox::question(
@@ -565,6 +552,8 @@ class ProgramEditor final : public QMainWindow {
         current_ = 0;
         points_.clear();
         values_.clear();
+        project_.clear();
+        pinned_.reset();
         python_ = python;
         place_ = place;
         path_ = path;
@@ -581,7 +570,11 @@ class ProgramEditor final : public QMainWindow {
         name_->setReadOnly(place != Place::untitled && (place != Place::local || !is_text(path)));
         configure_language();
         editor_->setPlainText(text);
-        editor_->set_breakpoints({});
+        if (python && !path.isEmpty()) {
+            points_ = python_points_.value(point_key(place, path));
+            points_.removeIf([&](int line) { return line > editor_->blockCount(); });
+        }
+        editor_->set_breakpoints(points_);
         editor_->set_diagnostic(0, {});
         set_message({});
         loading_ = false;
@@ -685,6 +678,10 @@ class ProgramEditor final : public QMainWindow {
             path.remove(0, 4);
         } else if (!QFileInfo(path).isAbsolute())
             place = is_script(path) ? Place::flash : Place::main;
+        if (armed_ && python_ && matches() && is_script(path) && line > 0 &&
+            (place == Place::local || place == Place::flash) && rom_ == owner_.source_ &&
+            open_debug_document(place, path, line))
+            return;
         if (path == path_ && place == place_ && rom_ == owner_.source_ && line > 0 &&
             (text.isEmpty() || text == saved_text_)) {
             if (!dirty())
@@ -694,59 +691,25 @@ class ProgramEditor final : public QMainWindow {
         }
         if (!discard())
             return;
+        modules_.reset();
         StorageFile file;
         if (place == Place::local)
             file = read_local(path);
         else if (place == Place::flash && !text.isEmpty() && is_script(path))
             file = {base(path).toStdString(), as_bytes(text, {})};
         else if (place == Place::flash && is_script(path)) {
-            // Take one read-only catalog and batched exports. Neither the language
-            // server nor a definition jump has access to writable guest media.
-            auto bundle = guest([path](Session& s) {
-                auto primary = read_guest(s, Place::flash, path);
-                if (!primary)
+            // Keep the analyzer's read-only sibling directory separate from the guest disk.
+            auto files = guest([](Session& s) { return python_project::installed(s); });
+            const auto key = path.toCaseFolded();
+            if (files.contains(key))
+                file = files.take(key);
+            else {
+                auto got = guest([path](Session& s) { return read_guest(s, Place::flash, path); });
+                if (!got)
                     throw Fault("Storage copy source changed; refresh storage");
-                auto listing = s.storage_catalog();
-                std::vector<StorageFile> siblings;
-                std::vector<std::string> names;
-                const auto flush = [&] {
-                    if (names.empty())
-                        return;
-                    auto files = s.export_storage_batch(names);
-                    for (auto& f : files)
-                        siblings.push_back(std::move(f));
-                    names.clear();
-                };
-                std::size_t total = 0;
-                for (const auto& entry : listing.entries) {
-                    const auto name = QString::fromStdString(entry.name);
-                    if (!entry.directory.empty() || entry.size > max_source || !module_name(name) ||
-                        name.compare(path, Qt::CaseInsensitive) == 0)
-                        continue;
-                    if (names.size() == Session::export_file_limit ||
-                        total + entry.size > Session::export_byte_limit) {
-                        flush();
-                        total = 0;
-                    }
-                    names.push_back(entry.name);
-                    total += entry.size;
-                }
-                flush();
-                return std::pair{std::move(*primary), std::move(siblings)};
-            });
-            file = std::move(bundle.first);
-            auto folder = std::make_unique<QTemporaryDir>();
-            if (folder->isValid())
-                for (const auto& entry : bundle.second) {
-                    const auto name = QString::fromStdString(entry.name);
-                    if (!module_name(name))
-                        continue;
-                    QFile module(folder->filePath(name));
-                    if (module.open(QIODevice::NewOnly | QIODevice::WriteOnly))
-                        module.write(reinterpret_cast<const char*>(entry.data.data()),
-                                     qint64(entry.data.size()));
-                }
-            modules_ = std::move(folder);
+                file = std::move(*got);
+            }
+            cache_modules(files);
         } else {
             auto got = guest([=](Session& s) { return read_guest(s, place, path); });
             if (!got)
@@ -754,7 +717,7 @@ class ProgramEditor final : public QMainWindow {
             file = std::move(*got);
         }
         if (is_text(path)) {
-            auto source = source_text(file.data);
+            auto source = python_project::text(file.data);
             auto name =
                 is_script(path) ? base(path) : QFileInfo(path).completeBaseName().left(8).toUpper();
             assign(is_script(path), place, path, std::move(file), name, source, 0);
@@ -799,7 +762,8 @@ class ProgramEditor final : public QMainWindow {
             const auto old = read_guest(s, place, path);
             if (bool(old) != bool(expected) ||
                 (old && old->data != expected->data &&
-                 (!is_script(path) || source_text(old->data) != source_text(expected->data))))
+                 (!is_script(path) ||
+                  python_project::text(old->data) != python_project::text(expected->data))))
                 throw Fault("Storage copy source changed; refresh storage");
             if (!old || old->data != file.data)
                 write_guest(s, place, path, file, old);
@@ -870,6 +834,7 @@ class ProgramEditor final : public QMainWindow {
         saved_text_ = editor_->toPlainText();
         name_->setReadOnly(place_ != Place::local || !is_text(path_));
         update_title();
+        remember_points();
         set_message(ui("Saved."));
         return true;
     }
@@ -881,6 +846,174 @@ class ProgramEditor final : public QMainWindow {
     QString debug_text_, debug_name_;
     bool matches() const {
         return name_->text() == debug_name_ && editor_->toPlainText() == debug_text_;
+    }
+    python_project::Project project_;
+    QMap<QString, QList<int>> python_points_;
+    // The entry editor can hold unsaved text, including a never-saved program.
+    // Imported modules use the exact deployed source while stepping.
+    struct Entry {
+        Place place;
+        QString path, name, text, saved_name, saved_text;
+        StorageFile original;
+        QList<int> points;
+        int position;
+    };
+    std::optional<Entry> entry_;
+    std::optional<std::pair<u64, std::size_t>> pinned_;
+    auto frame_key() const {
+        return std::pair{owner_.observation().cpu.cycles,
+                         owner_.debug_workspace_->python_frame_depth()};
+    }
+    QString point_key(Place place, const QString& path) const {
+        if (place == Place::local)
+            return QFileInfo(path).absoluteFilePath();
+        return rom_ + QChar::Null + QString::number(int(place)) + "/" + path.toCaseFolded();
+    }
+    void remember_points() {
+        if (python_ && !path_.isEmpty())
+            python_points_.insert(point_key(place_, path_), points_);
+    }
+    void cache_modules(const python_project::Files& files) {
+        auto folder = std::make_unique<QTemporaryDir>();
+        if (folder->isValid())
+            for (const auto& entry : files) {
+                const auto name = QString::fromStdString(entry.name);
+                if (!module_name(name))
+                    continue;
+                QFile module(folder->filePath(name));
+                if (module.open(QIODevice::NewOnly | QIODevice::WriteOnly))
+                    module.write(reinterpret_cast<const char*>(entry.data.data()),
+                                 qint64(entry.data.size()));
+            }
+        modules_ = std::move(folder);
+        if (python_ && place_ == Place::flash)
+            editor_->set_source_path(language_path());
+    }
+    void display(Entry view) {
+        loading_ = true;
+        editor_->detach_external();
+        diagnose_.stop();
+        place_ = view.place;
+        path_ = std::move(view.path);
+        saved_name_ = std::move(view.saved_name);
+        saved_text_ = std::move(view.saved_text);
+        original_ = std::move(view.original);
+        debug_name_ = view.name;
+        debug_text_ = view.text;
+        name_->setText(view.name);
+        name_->setReadOnly(entry_ || (place_ != Place::untitled && place_ != Place::local));
+        editor_->setReadOnly(bool(entry_));
+        strip_->setEnabled(!entry_);
+        for (const auto* id : {"program-external", "program-save", "program-save-as"})
+            findChild<QAction*>(QString::fromLatin1(id))->setEnabled(!entry_);
+        editor_->set_source_path(language_path());
+        editor_->setPlainText(view.text);
+        auto cursor = editor_->textCursor();
+        cursor.setPosition(view.position);
+        editor_->setTextCursor(cursor);
+        current_ = 0;
+        values_.clear();
+        points_ = path_.isEmpty() ? std::move(view.points)
+                                  : python_points_.value(point_key(place_, path_));
+        editor_->set_breakpoints(points_);
+        editor_->set_diagnostic(0, {});
+        loading_ = false;
+        update_title();
+        update_position();
+    }
+    void restore_entry() {
+        pinned_.reset();
+        if (!entry_)
+            return;
+        auto view = std::move(*entry_);
+        entry_.reset();
+        display(std::move(view));
+    }
+    void show_script(const QString& file, const QString& source) {
+        if (file == name_->text())
+            return;
+        if (entry_ && entry_->name == file) {
+            restore_entry();
+            return;
+        }
+        if (!entry_)
+            entry_.emplace(Entry{place_, path_, name_->text(), editor_->toPlainText(), saved_name_,
+                                 saved_text_, original_, points_,
+                                 editor_->textCursor().position()});
+        const auto doc = project_.constFind(file.toCaseFolded());
+        const bool local = doc != project_.cend() && !doc->path.isEmpty();
+        display({local ? Place::local : Place::flash,
+                 local ? doc->path : file,
+                 file,
+                 source,
+                 file,
+                 source,
+                 doc != project_.cend() ? doc->file : StorageFile{},
+                 {},
+                 0});
+    }
+    bool open_debug_document(Place place, const QString& path, int line) {
+        // A definition jump at a breakpoint stays visible until the next stop.
+        const auto doc = project_.constFind(base(path).toCaseFolded());
+        if (doc == project_.cend() ||
+            (place == Place::local ? path != doc->path : !doc->path.isEmpty()))
+            return false;
+        show_script(QString::fromStdString(doc->file.name), doc->source);
+        pinned_ = frame_key();
+        sync(false);
+        editor_->jump(line);
+        return true;
+    }
+    bool deploy_python(const StorageFile& file, bool same) {
+        const auto flash = guest([](Session& s) { return python_project::installed(s); });
+        const auto project =
+            python_project::collect(file, place_ == Place::local ? path_ : QString{}, flash);
+        std::vector<SdEditRequest> edits;
+        QStringList replace;
+        for (auto it = project.cbegin(); it != project.cend(); ++it) {
+            const auto old = flash.constFind(it.key());
+            const bool exists = old != flash.cend();
+            const auto& next = it->file;
+            if (exists && old->data == next.data)
+                continue;
+            const bool original = same && next.name == file.name;
+            if (original && (!exists || (old->data != original_.data &&
+                                         python_project::text(old->data) != saved_text_)))
+                throw Fault("Storage copy source changed; refresh storage");
+            const auto name = QString::fromStdString(exists ? old->name : next.name);
+            if (exists && !original)
+                replace << name;
+            edits.push_back({exists ? SdEdit::replace_file : SdEdit::import_file,
+                             {name.toStdU16String()},
+                             {},
+                             next.data,
+                             exists ? std::optional<u32>(old->data.size()) : std::nullopt,
+                             false});
+        }
+        if (!replace.isEmpty() &&
+            QMessageBox::question(
+                this, editor_title(), ui("Replace %1 on the calculator?").arg(replace.join(", ")),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return false;
+        if (!edits.empty()) {
+            guest([flash, project, changes = std::move(edits)](Session& s) {
+                // Revalidate the bytes, including unchanged dependencies, after any prompt.
+                const auto now = python_project::installed(s);
+                for (auto it = project.cbegin(); it != project.cend(); ++it) {
+                    const auto before = flash.constFind(it.key());
+                    const auto after = now.constFind(it.key());
+                    if ((before == flash.cend()) != (after == now.cend()) ||
+                        (before != flash.cend() && before->data != after->data))
+                        throw Fault("Storage copy source changed; refresh storage");
+                }
+                // One transactional volume edit. A failed import leaves the old project intact.
+                s.edit_giii_usb_storage(changes);
+            });
+            owner_.storage_panel_->invalidate();
+            owner_.memory_->clear();
+        }
+        project_ = project;
+        return true;
     }
     bool deploy() {
         check_rom();
@@ -900,19 +1033,22 @@ class ProgramEditor final : public QMainWindow {
         }
         if (armed_ && matches())
             return true;
-        auto old = guest([=](Session& s) { return read_guest(s, dest, filename); });
-        if (old && (old->data == file.data ||
-                    (python_ && source_text(old->data) == editor_->toPlainText())))
-            return true;
-        if (same && (!old || (old->data != original_.data &&
-                              (!python_ || source_text(old->data) != saved_text_))))
-            throw Fault("Storage copy source changed; refresh storage");
-        if (!same && old &&
-            QMessageBox::question(
-                this, editor_title(), ui("Replace %1 on the calculator?").arg(filename),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-            return false;
-        write(dest, filename, file, old);
+        if (python_) {
+            if (!deploy_python(file, same))
+                return false;
+        } else {
+            auto old = guest([=](Session& s) { return read_guest(s, dest, filename); });
+            if (old && old->data == file.data)
+                return true;
+            if (same && (!old || old->data != original_.data))
+                throw Fault("Storage copy source changed; refresh storage");
+            if (!same && old &&
+                QMessageBox::question(
+                    this, editor_title(), ui("Replace %1 on the calculator?").arg(filename),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+                return false;
+            write(dest, filename, file, old);
+        }
         if (same) {
             original_ = file;
             saved_text_ = editor_->toPlainText();
@@ -949,16 +1085,17 @@ class ProgramEditor final : public QMainWindow {
                 if (!python_)
                     basic_point(m, program, line, set);
                 else if (set)
-                    m.debug_python_break(u32(line));
+                    m.debug_python_break(u32(line), program);
                 else
-                    m.debug_python_remove(u32(line));
+                    m.debug_python_remove(u32(line), program);
             });
         }
         if (set)
             points_ << line;
         else
             points_.removeAll(line);
-        editor_->set_breakpoints(points_, matches() ? current_ : 0);
+        remember_points();
+        editor_->set_breakpoints(points_, matches() && !pinned_ ? current_ : 0);
     }
     void start_debug() {
         if (blocked())
@@ -970,6 +1107,8 @@ class ProgramEditor final : public QMainWindow {
         }
         if (armed_ && completed_)
             detach(false);
+        else if (entry_)
+            restore_entry();
         if (!deploy())
             return;
         const auto source = editor_->toPlainText();
@@ -978,13 +1117,41 @@ class ProgramEditor final : public QMainWindow {
         std::vector<u32> lines;
         for (auto line : points_)
             lines.push_back(u32(line));
+        std::vector<PythonScript> modules;
+        if (py) {
+            for (const auto& doc : std::as_const(project_)) {
+                const auto file = QString::fromStdString(doc.file.name);
+                if (file.compare(name, Qt::CaseInsensitive) == 0)
+                    continue;
+                PythonScript script{doc.file.name, doc.source.toStdString(), {}};
+                const auto key = doc.path.isEmpty() ? point_key(Place::flash, file)
+                                                    : point_key(Place::local, doc.path);
+                const auto points = python_points_.value(key);
+                const auto rows = doc.source.count('\n') + 1;
+                for (int line : points)
+                    if (line <= rows)
+                        script.breakpoints.push_back(u32(line));
+                modules.push_back(std::move(script));
+            }
+        }
         owner_.set_running(false);
         const bool paused = guest(
             [=](Session& s) {
                 const auto text = source.toStdString();
                 s.launch_program(name.toStdString(),
                                  py ? std::optional<std::string_view>(text) : std::nullopt, lines);
-                return s.machine().at_breakpoint();
+                auto& m = s.machine();
+                bool module_break = false;
+                for (const auto& module : modules) {
+                    m.debug_python_module(module.file, module.source);
+                    for (auto line : module.breakpoints) {
+                        m.debug_python_break(line, module.file);
+                        module_break = true;
+                    }
+                }
+                if (module_break && lines.empty())
+                    m.debug_python_step(BasicStep::resume);
+                return m.at_breakpoint();
             },
             ui("Starting the program on the calculator…"));
         armed_ = true;
@@ -1014,6 +1181,7 @@ class ProgramEditor final : public QMainWindow {
                 s.machine().debug_basic_step(op);
         });
         current_ = 0;
+        pinned_.reset();
         values_.clear();
         editor_->set_breakpoints(points_);
         set_message({});
@@ -1024,6 +1192,7 @@ class ProgramEditor final : public QMainWindow {
             owner_.set_running(false);
             guest([py = python_](Session& s) { s.stop_program(py); },
                   ui("Stopping the program on the calculator…"));
+            restore_entry();
             armed_ = false;
             completed_ = false;
             values_.clear();
@@ -1040,8 +1209,13 @@ class ProgramEditor final : public QMainWindow {
             return;
         const auto program = name_->text().toStdString();
         const bool py = python_;
+        const auto depth = py ? owner_.debug_workspace_->python_frame_depth() : 0;
+        if (py && pinned_ && *pinned_ != frame_key())
+            pinned_.reset();
         struct State {
             bool active = false, completed = false;
+            QString file, source;
+            std::vector<PythonScript> modules;
             int line = 0;
             QList<int> points;
             QMap<QString, QString> variables;
@@ -1052,12 +1226,24 @@ class ProgramEditor final : public QMainWindow {
             State result;
             auto& m = s.machine();
             if (py) {
-                const auto p = m.debug_python_inspection();
-                if (!p.enabled || p.file != program)
+                auto p = m.debug_python_inspection(depth);
+                if (!p.enabled || (p.file != program && (attach || !armed_)))
                     return result;
+                const auto* shown = static_cast<const PythonScript*>(&p);
+                if (p.file != program) {
+                    const auto current = std::ranges::find(p.modules, program, &PythonScript::file);
+                    if (current == p.modules.end())
+                        return result;
+                    if (pinned_ || !p.stopped)
+                        shown = &*current;
+                }
                 result.active = true;
-                for (auto line : p.breakpoints)
+                result.file = QString::fromStdString(shown->file);
+                result.source = QString::fromStdString(shown->source);
+                for (auto line : shown->breakpoints)
                     result.points << int(line);
+                if (attach)
+                    result.modules = std::move(p.modules);
                 if (p.stopped) {
                     result.line = int(p.line);
                     result.completed = p.completed;
@@ -1088,12 +1274,38 @@ class ProgramEditor final : public QMainWindow {
             return result;
         });
         armed_ = state.active;
+        if (!armed_)
+            restore_entry();
+        if (armed_ && py) {
+            if (attach && project_.isEmpty()) {
+                python_project::Files files;
+                for (const auto& module : state.modules) {
+                    const auto name = QString::fromStdString(module.file);
+                    const auto key = name.toCaseFolded();
+                    StorageFile file{module.file, {module.source.begin(), module.source.end()}};
+                    files.insert(key, file);
+                    project_.insert(key,
+                                    {std::move(file), QString::fromStdString(module.source), {}});
+                    QList<int> markers;
+                    for (auto line : module.breakpoints)
+                        markers << int(line);
+                    python_points_.insert(point_key(Place::flash, name), markers);
+                }
+                if (place_ == Place::flash && !modules_)
+                    cache_modules(files);
+                project_.insert(name_->text().toCaseFolded(), {original_, state.source, {}});
+            }
+            if (state.file != name_->text())
+                show_script(state.file, state.source);
+        }
         if (armed_ && attach) {
             debug_name_ = name_->text();
             debug_text_ = editor_->toPlainText();
         }
-        if (armed_)
+        if (armed_) {
             points_ = state.points;
+            remember_points();
+        }
         values_.clear();
         for (auto it = state.variables.cbegin(); it != state.variables.cend(); ++it)
             values_.insert(it.key(),
@@ -1108,13 +1320,15 @@ class ProgramEditor final : public QMainWindow {
                                           {},
                                           true});
         }
-        if (state.line && current_ != state.line) {
+        if (pinned_)
+            values_.clear();
+        if (!pinned_ && state.line && current_ != state.line) {
             editor_->jump(state.line);
             set_message(state.error.isEmpty() ? ui("Line %1").arg(state.line) : state.error);
         }
         current_ = state.line;
         completed_ = state.completed;
-        editor_->set_breakpoints(points_, current_);
+        editor_->set_breakpoints(points_, pinned_ ? 0 : current_);
     }
     void observe() {
         const auto obs = owner_.observation();
@@ -1130,6 +1344,7 @@ class ProgramEditor final : public QMainWindow {
         const bool ok =
             obs.loaded && (!python_ || allow_python) && !blocked() && !obs.examination_mode;
         if (armed_ && (!obs.loaded || rom_ != owner_.source_)) {
+            restore_entry();
             armed_ = false;
             current_ = 0;
             values_.clear();
@@ -1139,6 +1354,7 @@ class ProgramEditor final : public QMainWindow {
             try {
                 sync(false);
             } catch (const std::exception& e) {
+                restore_entry();
                 armed_ = false;
                 current_ = 0;
                 set_message(localized_error(e.what()));

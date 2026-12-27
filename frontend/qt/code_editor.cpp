@@ -6,7 +6,9 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QFile>
-#include <QLabel>
+#include <QTextBrowser>
+#include <QWheelEvent>
+#include "signature_help.hpp"
 #include <QMessageBox>
 #include <QProcess>
 #include <QSaveFile>
@@ -37,6 +39,7 @@ namespace emu98::desktop {
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
     auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    fixed.setPointSize(zoom_points_);
     fixed.setStyleStrategy(QFont::PreferNoShaping);
     setFont(fixed);
     setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -67,9 +70,12 @@ CodeEditor::CodeEditor(QWidget* parent)
     bind(QStringLiteral("F12"), [this] { go_to_definition(); });
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::resize_gutter);
     connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect& area, int dy) {
-        if (dy)
-            gutter_.scroll(0, dy);
-        else
+        if (dy) {
+            // The backing-store scroll is rounded to physical pixels at fractional DPI.
+            // Repaint cells and gutter together, including partially exposed lines.
+            gutter_.update();
+            viewport()->update();
+        } else
             gutter_.update(0, area.y(), gutter_.width(), area.height());
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::mark_line);
@@ -89,22 +95,31 @@ CodeEditor::CodeEditor(QWidget* parent)
         analyze_tokens();
         mark_line();
     });
-    popup_ = new QLabel(this, Qt::ToolTip | Qt::FramelessWindowHint);
-    popup_->setAttribute(Qt::WA_ShowWithoutActivating);
-    popup_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    popup_->setMargin(5);
-    popup_->setWordWrap(true);
-    popup_->setObjectName(QStringLiteral("code-hover"));
-    popup_->setTextFormat(Qt::RichText);
-    popup_->setAutoFillBackground(true);
-    popup_->setBackgroundRole(QPalette::Base);
-    popup_->setForegroundRole(QPalette::Text);
-    popup_->setFrameShape(QFrame::StyledPanel);
-    popup_->setFont(QApplication::font());
+    auto card = [this](const QString& name) {
+        auto* view = new QTextBrowser(this);
+        view->setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
+        view->setAttribute(Qt::WA_ShowWithoutActivating);
+        view->setFocusPolicy(Qt::NoFocus);
+        view->installEventFilter(this);
+        view->setObjectName(name);
+        view->setOpenLinks(false);
+        view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        view->document()->setDocumentMargin(8);
+        return view;
+    };
+    popup_ = card(QStringLiteral("code-hover"));
+    signature_ = card(QStringLiteral("code-signature"));
+    parameters_.setSingleShot(true);
+    connect(&parameters_, &QTimer::timeout, this, [this] { signature_help(); });
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        if (signature_->isVisible())
+            parameters_.start(45);
+    });
     viewport()->setMouseTracking(true);
     hover_.setSingleShot(true);
     connect(&hover_, &QTimer::timeout, this, [this] {
-        if (completion_.popup()->isVisible() || !isVisible())
+        if (completion_.popup()->isVisible() || signature_->isVisible() || !isVisible())
             return;
         const auto cursor = cursorForPosition(hover_at_);
         const auto rect = cursorRect(cursor);
@@ -166,17 +181,8 @@ void CodeEditor::refresh_colors() {
 }
 void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
-    auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    face.setStyleStrategy(QFont::PreferNoShaping);
-    // Keep the ROM's 6×8 cells at a readable two device-independent pixels
-    // per dot, including when the system fixed-width font changes.
-    if (glyphs().available()) {
-        face.setPixelSize(20);
-        const auto advance = QFontMetricsF(face).horizontalAdvance(QLatin1Char('0'));
-        face.setLetterSpacing(QFont::AbsoluteSpacing, 12.0 - advance);
-    }
-    setFont(face);
-    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    close_signature();
+    zoom_to(zoom_points_);
     lsp_.open(language_.id, language_.path);
     semantic_.clear();
     refresh_colors();
@@ -187,6 +193,34 @@ void CodeEditor::configure(CodeLanguage language) {
     completion_.popup()->hide();
     resize_gutter();
     refresh_folds();
+}
+void CodeEditor::zoom_to(int points) {
+    QScopedValueRollback guard(highlighting_, true);
+    zoom_points_ = std::clamp(points, 8, 40);
+    auto face = font();
+    face.setPointSize(zoom_points_);
+    setFont(face);
+    completion_.popup()->setFont(face);
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    for (auto* highlighter : document()->findChildren<QSyntaxHighlighter*>())
+        highlighter->rehighlight();
+    resize_gutter();
+    ensureCursorVisible();
+    gutter_.update();
+    viewport()->update();
+}
+void CodeEditor::wheelEvent(QWheelEvent* event) {
+    if (event->modifiers() != Qt::ControlModifier) {
+        QPlainTextEdit::wheelEvent(event);
+        return;
+    }
+    event->accept();
+    const int delta = event->angleDelta().y();
+    wheel_remainder_ += delta ? delta : event->pixelDelta().y() * 3;
+    const int steps = wheel_remainder_ / 120;
+    wheel_remainder_ %= 120;
+    if (steps)
+        zoom_to(zoom_points_ + steps);
 }
 void CodeEditor::refresh_folds() {
     if (!stale_)
@@ -285,8 +319,11 @@ void CodeEditor::toggle_fold(int header) {
 // Handle Tab before QWidget can move focus to another control. Arrow keys
 // and mouse selection are handled by QCompleter's normal popup filter.
 bool CodeEditor::event(QEvent* event) {
-    if (event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate)
+    if (event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate) {
         dismiss_hint();
+        if (!completion_.popup()->isVisible())
+            close_signature();
+    }
     if (event->type() == QEvent::KeyPress && completion_.popup()->isVisible()) {
         const auto key = static_cast<QKeyEvent*>(event)->key();
         if (key == Qt::Key_Escape || key == Qt::Key_Tab || key == Qt::Key_Return ||
@@ -308,6 +345,8 @@ void CodeEditor::resizeEvent(QResizeEvent* event) {
 }
 
 bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
+    if (event->type() == QEvent::Leave && target == popup_ && !completion_.popup()->isVisible())
+        dismiss_hint();
     if (event->type() == QEvent::Hide && target == completion_.popup())
         dismiss_hint();
     if (target != &gutter_)
@@ -435,6 +474,26 @@ void CodeEditor::keyReleaseEvent(QKeyEvent* event) {
 void CodeEditor::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Control)
         update_pointer(viewport()->mapFromGlobal(QCursor::pos()), true);
+    if (event->key() == Qt::Key_Escape && (signature_->isVisible() || popup_->isVisible())) {
+        close_signature();
+        dismiss_hint();
+        return;
+    }
+    if (event->key() == Qt::Key_0 && event->modifiers() == Qt::ControlModifier) {
+        wheel_remainder_ = 0;
+        zoom_to(12);
+        return;
+    }
+    if (event->key() == Qt::Key_Space &&
+        event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        signature_help();
+        return;
+    }
+    if (signature_->isVisible() && event->modifiers() == Qt::AltModifier &&
+        (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
+        signature_help(event->key() == Qt::Key_Up ? -1 : 1);
+        return;
+    }
     if (token_editor() && edit_token(event))
         return;
     if (event->key() == Qt::Key_Space && event->modifiers() == Qt::ControlModifier) {
@@ -467,13 +526,13 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         }
     }
     QPlainTextEdit::keyPressEvent(event);
-    if (event->text() == "(" || event->text() == ",") {
-        const auto reply = lsp_.query("signatureHelp", textCursor());
-        const auto item = reply["signatures"][0];
-        if (item.isObject()) {
+    if (event->text() == "(" || event->text() == "," ||
+        (event->text() == " " && language_.id != "casio-python")) {
+        if (event->text() == "(")
+            overload_ = -1;
+        signature_help();
+        if (signature_->isVisible() && event->text() != " ") {
             completion_.popup()->hide();
-            show_hint({item["label"].toString(), item["documentation"].toString(), {}},
-                      viewport()->mapToGlobal(cursorRect().bottomLeft()), false);
             return;
         }
     }
@@ -688,8 +747,10 @@ void CodeEditor::complete(bool manual) {
             (language_.id != "e98macro" || list.contains(key, Qt::CaseInsensitive))) {
             if (!list.contains(key))
                 list.append(key);
-            completion_hints_[key] = {
-                candidate["detail"].toString(), candidate["documentation"].toString(), {}};
+            auto detail = candidate["detail"].toString();
+            if (language_.id == "casio-python")
+                detail = hints::completion(key, detail, candidate["kind"].toInt());
+            completion_hints_[key] = {detail, hints::description(candidate["documentation"]), {}};
         }
     }
     if (language_.id == "casio-python" && !manual && !prefix.isEmpty() && list.contains(prefix)) {
@@ -748,9 +809,18 @@ bool CodeEditor::viewportEvent(QEvent* event) {
     case QEvent::ToolTip:
         // Avoid the platform's separate tooltip obscuring the definition card.
         return true;
+    case QEvent::Leave:
+        hover_.stop();
+        QTimer::singleShot(180, this, [this] {
+            if (!popup_->underMouse() && !viewport()->underMouse() &&
+                !completion_.popup()->isVisible())
+                dismiss_hint();
+        });
+        update_pointer({}, false);
+        break;
     case QEvent::Hide:
     case QEvent::Wheel:
-    case QEvent::Leave:
+        close_signature();
         update_pointer({}, false);
         dismiss_hint();
         break;
@@ -773,7 +843,9 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
         values.isEmpty() ? QString{} : values.first().toObject().value("value").toString();
     const bool live =
         info.live && !declaration.startsWith("def ") && !declaration.startsWith("class ");
-    if (!live && info.live)
+    const auto location =
+        language_.id == "casio-python" && !values.isEmpty() ? target(cursor) : QJsonObject{};
+    if (!live && (info.live || !location.isEmpty()))
         info = {};
     if (!values.isEmpty()) {
         bool signature = false;
@@ -810,7 +882,6 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
         }
     }
     if (language_.id == "casio-python" && !info.signature.isEmpty()) {
-        const auto location = target(cursor);
         const auto dest = location["uri"].toString();
         if (!dest.isEmpty()) {
             auto ref = ui("Defined on line %1").arg(location["range"]["start"]["line"].toInt() + 1);
@@ -836,63 +907,144 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
     return info;
 }
 
+void CodeEditor::close_signature() {
+    parameters_.stop();
+    overload_ = -1;
+    if (signature_)
+        signature_->hide();
+}
+void CodeEditor::signature_help(int step) {
+    parameters_.stop();
+    const auto cursor = textCursor();
+    if (cursor.hasSelection() || !isVisible()) {
+        close_signature();
+        return;
+    }
+    const auto reply = lsp_.query("signatureHelp", cursor).toObject();
+    const auto count = int(reply["signatures"].toArray().size());
+    if (!count) {
+        close_signature();
+        return;
+    }
+    if (step) {
+        const auto current = overload_ >= 0 ? overload_ : reply["activeSignature"].toInt();
+        overload_ = (current + step + count) % count;
+    }
+    auto symbol = cursor;
+    const auto name = language_.id == "casio-python" ? hints::callee(cursor, &symbol) : QString{};
+    auto info = hints::signature(reply, overload_, name);
+    if (language_.documentation && !name.isEmpty()) {
+        const auto entry = language_.documentation(name.section('.', -1));
+        // User-defined functions can shadow a built-in of the same name.
+        if (!entry.description.isEmpty() && target(symbol).isEmpty())
+            info.description = entry.description;
+    }
+    if (!completion_.popup()->isVisible())
+        dismiss_hint();
+    display(signature_, info, viewport()->mapToGlobal(cursorRect().topLeft() - QPoint(0, 4)),
+            false);
+}
 void CodeEditor::show_hint(const CodeHint& info, const QPoint& anchor, bool has_definition) {
     dismiss_hint();
-    if (info.signature.isEmpty() && info.description.isEmpty())
+    display(popup_, info, anchor, has_definition, completion_.popup()->isVisible());
+}
+// ty expands type aliases and truncates large Literal unions in its LSP labels.
+// Keep offsets in the original signature; compact only the visible copy.
+static CodeHint display_label(CodeHint info) {
+    auto& label = info.signature;
+    const auto replace_type = [&](const QString& type, const QString& alias) {
+        const int at = int(label.indexOf(type));
+        if (at < 0 || type.isEmpty())
+            return;
+        const int delta = int(alias.size() - type.size());
+        if (info.active_start > at)
+            info.active_start += delta;
+        if (info.active_end > at)
+            info.active_end += delta;
+        label.replace(at, type.size(), alias);
+    };
+    if (label.startsWith("def open(") &&
+        label.contains("file: int | str | bytes | PathLike[str] | PathLike[bytes]")) {
+        replace_type("int | str | bytes | PathLike[str] | PathLike[bytes]", "FileDescriptorOrPath");
+        replace_type("((str, int, /) -> int)", "_Opener");
+        static const QRegularExpression modes(R"(mode: (Literal\[[^\]]+\]))");
+        const auto match = modes.match(label);
+        if (match.hasMatch() && label.contains(" -> TextIOWrapper"))
+            replace_type(match.captured(1), "OpenTextMode");
+    }
+    static const QRegularExpression omitted(R"(, \.\.\. omitted \d+ literals)");
+    const auto truncation = omitted.match(label);
+    if (truncation.hasMatch())
+        replace_type(truncation.captured(), ", …");
+    return info;
+}
+void CodeEditor::display(QTextBrowser* view, const CodeHint& info, const QPoint& anchor,
+                         bool has_definition, bool beside) {
+    if (info.signature.isEmpty() && info.description.isEmpty()) {
+        view->hide();
         return;
-    const auto bg = palette().color(QPalette::Base);
-    const auto fg = palette().color(QPalette::Text);
+    }
+    const auto bg = color(Ink::background);
+    const auto fg = color(Ink::text);
     const auto tint = [&](int percent) {
         const auto blend = [&](int a, int b) { return (a * percent + b * (100 - percent)) / 100; };
         return QColor(blend(fg.red(), bg.red()), blend(fg.green(), bg.green()),
                       blend(fg.blue(), bg.blue()))
             .name();
     };
-    const auto code = [](const QString& text) {
-        auto rows = text.split(QLatin1Char('\n'));
-        for (auto& row : rows) {
-            row = row.toHtmlEscaped().replace(QLatin1Char('\t'), QStringLiteral("    "));
-            // HTML otherwise collapses the indentation of Python examples.
-            qsizetype indent = 0;
-            while (indent < row.size() && row[indent] == QLatin1Char(' '))
-                ++indent;
-            row = QStringLiteral("&nbsp;").repeated(indent) + row.mid(indent);
-        }
-        return rows.join(QStringLiteral("<br>"));
+    view->setStyleSheet(
+        QStringLiteral(
+            "QTextBrowser { color:%1; background:%2; border:1px solid %3; border-radius:5px; }")
+            .arg(fg.name(), tint(4), tint(24)));
+    const auto face = font().family().toHtmlEscaped();
+    const auto visible = display_label(info);
+    view->setAccessibleDescription(info.signature);
+    const auto code = [&](bool sample) {
+        return QStringLiteral("<div style=\"font-family:'%1';font-size:%2pt;\">%3</div>")
+            .arg(face, QString::number(std::min(zoom_points_, 22)),
+                 hints::markup(visible, language_.id, sample));
     };
-    QString html = QStringLiteral("<table cellspacing='0' cellpadding='5' width='100%'>");
-    if (!info.signature.isEmpty()) {
-        const auto accent =
-            bg.lightness() < 128 ? QStringLiteral("#9cd7ff") : QStringLiteral("#004e91");
-        html += QStringLiteral("<tr><td><b><code style='color:%1'>%2</code></b></td></tr>")
-                    .arg(accent, code(info.signature));
-    }
-    if (!info.description.isEmpty())
-        html += QStringLiteral("<tr><td>%1</td></tr>").arg(code(info.description));
+    QStringList pieces;
+    if (!info.signature.isEmpty())
+        pieces << code(false);
+    if (!info.description.trimmed().isEmpty())
+        pieces << info.description.trimmed().toHtmlEscaped().replace('\n', "<br>");
     if (!info.example.isEmpty())
-        html += QStringLiteral("<tr><td bgcolor='%1'><code>%2</code></td></tr>")
-                    .arg(tint(6), code(info.example));
+        pieces << code(true);
     if (has_definition)
-        html += QStringLiteral("<tr><td style='color:%1'>%2</td></tr>")
-                    .arg(tint(77), ui("Go to definition (F12 or Ctrl+click)").toHtmlEscaped());
-    popup_->setText(html + QStringLiteral("</table>"));
+        pieces << ui("Go to definition (F12 or Ctrl+click)").toHtmlEscaped();
+    if (info.total > 1)
+        pieces << QStringLiteral("<span style='color:%1'>%2 / %3 &nbsp; Alt+↑ &nbsp; Alt+↓</span>")
+                      .arg(tint(75))
+                      .arg(info.overload + 1)
+                      .arg(info.total);
     const auto available = screen()->availableGeometry().adjusted(6, 6, -6, -6);
-    const int width = std::min(
-        available.width(),
-        std::clamp(fontMetrics().horizontalAdvance(info.signature.left(90)) + 32, 315, 720));
-    // The previous fixed height is also a minimum for QLabel::heightForWidth.
-    popup_->setMinimumHeight(0);
-    popup_->setMaximumHeight(QWIDGETSIZE_MAX);
-    popup_->setFixedWidth(width);
-    popup_->setFixedHeight(std::min(available.height(), popup_->heightForWidth(width)));
+    const int cap = std::min(available.width(), beside ? 485 : 680);
+    auto prose = QApplication::font();
+    prose.setPointSizeF(std::clamp(zoom_points_ - 1, 10, 16));
+    view->setFont(prose);
+    view->setHtml(pieces.join(QStringLiteral("<hr style='background-color:%1'>").arg(tint(19))));
+    auto* doc = view->document();
+    doc->setTextWidth(cap - 6);
+    const int width = std::min(cap, std::max(260, qCeil(doc->idealWidth()) + 30));
+    doc->setTextWidth(width - 24);
+    const int height = std::min({available.height(), std::max(175, available.height() * 2 / 3),
+                                 qCeil(doc->size().height()) + 6});
+    view->resize(width, height);
     auto point = anchor;
-    if (point.y() + popup_->height() > available.bottom())
-        point.ry() -= popup_->height() + fontMetrics().height() + 8;
+    if (view == signature_) {
+        point.ry() -= height;
+        if (point.y() < available.top())
+            point.setY(anchor.y() + fontMetrics().height() + 8);
+    } else if (!beside && point.y() + height > available.bottom()) {
+        point.ry() -= height + fontMetrics().height() + 8;
+    }
     point.setX(std::clamp(point.x(), available.left(), available.right() - width + 1));
-    point.setY(std::clamp(point.y(), available.top(), available.bottom() - popup_->height() + 1));
-    popup_->move(point);
-    popup_->show();
+    point.setY(std::clamp(point.y(), available.top(), available.bottom() - height + 1));
+    view->move(point);
+    view->show();
 }
+
 void CodeEditor::show_completion_hint(const QString& keyword) {
     const auto* list = completion_.popup();
     if (!language_.documentation || !list->isVisible())
@@ -905,8 +1057,13 @@ void CodeEditor::show_completion_hint(const QString& keyword) {
     const auto extra = completion_hints_.value(keyword);
     if (!extra.signature.isEmpty())
         hint.signature = extra.signature;
-    if (!extra.description.isEmpty())
+    if (!extra.description.isEmpty() &&
+        (hint.description.isEmpty() ||
+         (language_.id == "casio-python" && extra.signature.startsWith("def ") &&
+          !target(textCursor()).isEmpty()))) {
         hint.description = extra.description;
+        hint.example = extra.example;
+    }
     show_hint(hint, anchor, false);
 }
 

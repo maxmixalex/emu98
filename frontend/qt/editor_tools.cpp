@@ -1,7 +1,31 @@
 #include "editor_tools.hpp"
 #include <QPainter>
 #include <QPainterPath>
+#include <QTextCharFormat>
 namespace emu98::desktop {
+void InkStyle::apply(QTextCharFormat& format) const {
+    format.setFontWeight(bold ? QFont::Bold : QFont::Normal);
+    format.setFontItalic(italic);
+    format.setFontUnderline(underline);
+    format.setFontStrikeOut(strike);
+}
+QString InkStyle::css() const {
+    QString value;
+    if (bold)
+        value += QStringLiteral("font-weight:bold;");
+    if (italic)
+        value += QStringLiteral("font-style:italic;");
+    if (underline || strike) {
+        value += QStringLiteral("text-decoration:");
+        if (underline)
+            value += QStringLiteral(" underline");
+        if (strike)
+            value += QStringLiteral(" line-through");
+        value += QLatin1Char(';');
+    }
+    return value;
+}
+
 QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
     QPixmap image(40, 40);
     image.fill(Qt::transparent);

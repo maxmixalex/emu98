@@ -196,6 +196,41 @@ std::string python_key(std::string_view name) {
             c = char(c + 32);
     return result;
 }
+// Document zero is the entry point. Invocation records store indices rather
+// than pointers so adding modules, forking a machine or inspecting a frame
+// never invalidates the dispatcher's references.
+std::optional<std::size_t> script_index(const PythonDebugInspection& state, std::string_view file) {
+    const auto key = python_key(file);
+    if (key == python_key(state.file))
+        return 0;
+    for (std::size_t i = 0; i < state.modules.size(); ++i)
+        if (python_key(state.modules[i].file) == key)
+            return i + 1;
+    return {};
+}
+PythonScript& script(PythonDebugInspection& state, std::size_t index) {
+    return index == 0 ? static_cast<PythonScript&>(state) : state.modules.at(index - 1);
+}
+PythonScript& breakpoint_script(PythonDebugInspection& state, std::string_view file) {
+    if (file.empty())
+        file = state.frames.empty() ? state.file : state.frames.back().file;
+    const auto index = script_index(state, file);
+    if (!index)
+        throw Fault("Select a Python script.");
+    return script(state, *index);
+}
+PythonScript python_script(std::string_view file, std::string_view source) {
+    if ((!file.empty() && !python_key(file).ends_with(".py")) || file.size() > 255 ||
+        (file.empty() && !source.empty()))
+        throw Fault("Select a Python script.");
+    if (source.size() > 1024 * 1024 || std::ranges::count(source, '\n') >= 65536 ||
+        std::ranges::count(source, '\r') >= 65536)
+        throw Fault("Program file is too large.");
+    PythonScript result{std::string(file), std::string(source), {}};
+    if (source.find('\n') == source.npos)
+        std::ranges::replace(result.source, '\r', '\n');
+    return result;
+}
 u32 dispatch_site(const Machine& m) {
     if (m.profile.id != giii_sh4a_research.id || m.board == BoardVariant::fd10_pro)
         return 0;
@@ -265,14 +300,8 @@ std::string stored_identifier(std::string_view source, u32 line, u32 position) {
 }
 } // namespace
 void Machine::debug_python_enable(std::string_view file, std::string_view source) {
-    if ((!file.empty() && !python_key(file).ends_with(".py")) || file.size() > 255 ||
-        (file.empty() && !source.empty()))
-        throw Fault("Select a Python script.");
-    // Bound both byte storage and the number of rows exposed to the debugger.
-    if (source.size() > 1024 * 1024 || std::ranges::count(source, '\n') >= 65536 ||
-        std::ranges::count(source, '\r') >= 65536)
-        throw Fault("Program file is too large.");
-    if (python_ && python_->state.file == file && python_->state.source == source)
+    auto root = python_script(file, source);
+    if (python_ && python_->state.file == file && python_->state.source == root.source)
         return;
     const auto dispatch = dispatch_site(*this);
     if (!dispatch)
@@ -281,10 +310,7 @@ void Machine::debug_python_enable(std::string_view file, std::string_view source
     p.dispatch = dispatch;
     p.attach = file.empty();
     p.state.enabled = true;
-    p.state.file = file;
-    p.state.source = source;
-    if (source.find('\n') == source.npos)
-        std::ranges::replace(p.state.source, '\r', '\n');
+    static_cast<PythonScript&>(p.state) = std::move(root);
     if (cpu.pc == dispatch)
         observe_python_execution();
 }
@@ -294,10 +320,27 @@ bool Machine::supports_python() const {
 void Machine::debug_python_disable() noexcept {
     python_.reset();
 }
-void Machine::debug_python_break(u32 line) {
+void Machine::debug_python_module(std::string_view file, std::string_view source) {
+    if (!python_ || file.empty())
+        throw Fault("Select a Python script.");
+    auto& s = python_->state;
+    auto module = python_script(file, source);
+    if (const auto current = script_index(s, file)) {
+        if (script(s, *current).source != module.source)
+            throw Fault("Storage copy source changed; refresh storage");
+        return;
+    }
+    std::size_t total = module.source.size() + s.source.size();
+    for (const auto& existing : s.modules)
+        total += existing.source.size();
+    if (s.modules.size() >= 512 || total > 8 * 1024 * 1024)
+        throw Fault("Program file is too large.");
+    s.modules.push_back(std::move(module));
+}
+void Machine::debug_python_break(u32 line, std::string_view file) {
     if (!python_ || !line || line > 1048576)
         throw Fault("Select a Python source line.");
-    auto& s = python_->state;
+    auto& s = breakpoint_script(python_->state, file);
     if (!s.source.empty() && line > u32(std::ranges::count(s.source, '\n')) + 1)
         throw Fault("Select a Python source line.");
     auto& breaks = s.breakpoints;
@@ -308,9 +351,9 @@ void Machine::debug_python_break(u32 line) {
         throw Fault("Too many Python breakpoints.");
     breaks.insert(where, line);
 }
-void Machine::debug_python_remove(u32 line) {
+void Machine::debug_python_remove(u32 line, std::string_view file) {
     if (python_)
-        std::erase(python_->state.breakpoints, line);
+        std::erase(breakpoint_script(python_->state, file).breakpoints, line);
 }
 void Machine::debug_python_step(BasicStep step) {
     if (!python_)
@@ -413,9 +456,20 @@ void Machine::observe_python_execution() {
             const auto filename = view.qstr(pool, file_id);
             if (!python_key(filename).ends_with(".py"))
                 return;
-            if (!p.calls.empty() || !p.attach) {
-                if (python_key(filename) != python_key(s.file))
+            // Only an entry frame must match the selected script. Nested
+            // imports and function calls use the filename in their own
+            // MicroPython code info. Never attribute their lines to a caller.
+            std::size_t document = 0;
+            if (p.calls.empty()) {
+                if (!p.attach && python_key(filename) != python_key(s.file))
                     return;
+            } else if (const auto index = script_index(s, filename))
+                document = *index;
+            else {
+                if (s.modules.size() >= 512)
+                    return;
+                s.modules.push_back({filename, {}, {}});
+                document = s.modules.size();
             }
             const auto name = view.qstr(pool, block_id);
             PythonBinding::Invocation call{sp,   context, function, code, start, fast,
@@ -495,8 +549,9 @@ void Machine::observe_python_execution() {
                 p.return_pc = view.get(sp + 140);
                 p.caller_sp = sp + 172;
             }
+            call.document = document;
             p.calls.push_back(std::move(call));
-            s.frames.push_back({name});
+            s.frames.push_back({name, 0, 0, 0, script(s, document).file});
         }
         auto& call = p.calls.back();
         if (ip < call.start || s.frames.empty())
@@ -524,7 +579,7 @@ void Machine::observe_python_execution() {
             if (index < (call.fast - context - 16) / 4 &&
                 ((frame.opcode != 0x23 && found == call.locals.end()) ||
                  (frame.opcode == 0x23 && boxed && found->second.text.starts_with('#')))) {
-                auto label = stored_identifier(s.source, line, position);
+                auto label = stored_identifier(script(s, call.document).source, line, position);
                 if (label.empty() || std::ranges::any_of(call.locals, [&](const auto& entry) {
                         return entry.second.text == label;
                     }))
@@ -537,21 +592,22 @@ void Machine::observe_python_execution() {
                     call.locals[index] = {std::move(label), frame.function, PythonScope::local};
             }
         }
-        if (boundary &&
-            (std::ranges::binary_search(s.breakpoints, line) || s.step == BasicStep::into ||
-             (s.step == BasicStep::over && p.calls.size() <= p.step_depth) ||
-             (s.step == BasicStep::out && p.calls.size() < p.step_depth)))
+        if (boundary && (std::ranges::binary_search(script(s, call.document).breakpoints, line) ||
+                         s.step == BasicStep::into ||
+                         (s.step == BasicStep::over && p.calls.size() <= p.step_depth) ||
+                         (s.step == BasicStep::out && p.calls.size() < p.step_depth)))
             pause();
     } catch (const InvalidFrame&) {
         // Unknown or partially initialized runtime. Never stop on a guess.
     }
 }
-std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresses) const {
+std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresses,
+                                                      std::size_t depth) const {
     std::vector<PythonVariable> out;
-    if (!python_ || python_->calls.empty())
+    if (!python_ || depth >= python_->calls.size())
         return out;
     const PythonMemory view(*this);
-    const auto& frame = python_->calls.back();
+    const auto& frame = python_->calls[python_->calls.size() - 1 - depth];
     const u32 pool = frame.pool;
     const auto add = [&](const PythonBinding::Name& binding, u32 address) {
         try {
@@ -561,8 +617,8 @@ std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresse
             const auto object = view.get(address);
             if (!object)
                 return;
-            const bool editable =
-                python_->state.stopped && !python_->state.completed && (object & 1) != 0;
+            const bool editable = depth == 0 && python_->state.stopped &&
+                                  !python_->state.completed && (object & 1) != 0;
             out.push_back({binding.text, view.type(pool, object), view.repr(pool, object),
                            binding.scope, binding.owner, editable});
             if (addresses)
@@ -592,12 +648,23 @@ std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresse
     }
     return out;
 }
-PythonDebugInspection Machine::debug_python_inspection() const {
+PythonDebugInspection Machine::debug_python_inspection(std::size_t depth) const {
     if (!python_)
         return {};
     auto info = python_->state;
+    if (depth >= python_->calls.size())
+        depth = 0;
+    if (!python_->calls.empty()) {
+        const auto at = python_->calls.size() - 1 - depth;
+        const auto index = python_->calls[at].document;
+        if (index)
+            std::swap(static_cast<PythonScript&>(info), script(info, index));
+        info.line = info.frames[at].line;
+    }
     if (!info.completed)
-        info.variables = python_variables();
+        info.variables = python_variables(nullptr, depth);
+    else if (depth)
+        info.variables.clear();
     // Hash bucket order changes when the guest resizes its variables dict.
     // Preserve parameter order, then sort only the global bindings.
     const auto globals =

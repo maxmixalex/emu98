@@ -28,6 +28,8 @@
 			<dict>
 				<key>foreground</key>
 				<string>#234F75</string>
+				<key>fontStyle</key>
+				<string>bold</string>
 			</dict>
 		</dict>
 		<dict>
@@ -55,6 +57,8 @@
 			<dict>
 				<key>foreground</key>
 				<string>#61703A</string>
+				<key>fontStyle</key>
+				<string>italic</string>
 			</dict>
 		</dict>
 		<dict>
@@ -64,6 +68,8 @@
 			<dict>
 				<key>foreground</key>
 				<string>#613D74</string>
+				<key>fontStyle</key>
+				<string></string>
 			</dict>
 		</dict>
 		<dict>

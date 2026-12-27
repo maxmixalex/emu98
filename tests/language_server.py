@@ -230,7 +230,11 @@ def make(n: int):
         return n
     return inner
 value = twice(2)
-set_pixel(1, 2)
+set_pixel(1, 2, [0, 0, 0])
+def open(label: str) -> str:
+    "Get a label from the local project."
+    return label
+custom = open('x')
 """
         t = Transcript()
         t.send("init", "initialize")
@@ -245,6 +249,7 @@ set_pixel(1, 2)
             ("module", "definition", "value = tw"),
             ("capture", "definition", "        return n"),
             ("pixel", "hover", "set_pix"),
+            ("shadow", "hover", "custom = ope"),
             ("closure", "hover", "        return n"),
             ("tokens", "semanticTokens/full", ""),
             ("diag", "diagnostic", ""),
@@ -265,6 +270,9 @@ set_pixel(1, 2)
         assert "int" in actual["closure"]["contents"][0]["value"]
         assert "twice(n: int) -> int" in actual["hint"]["contents"][0]["value"]
         assert "set_pixel" in actual["pixel"]["contents"][0]["value"]
+        shadow = actual["shadow"]["contents"]
+        assert "open(label: str)" in shadow[0]["value"]
+        assert shadow[1:] == ["Get a label from the local project."]
         assert {0, 1, 2}.issubset(set(actual["tokens"]["data"][3::5]))
         assert not actual["diag"]["items"], actual["diag"]
 
