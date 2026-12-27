@@ -188,6 +188,7 @@ jobs:
           "@ | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
         run: |
+          $python = (Get-Command python.exe).Source
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
           $app = (Get-Item dist/emu98-qt.exe).VersionInfo
@@ -196,6 +197,8 @@ jobs:
           }
           Push-Location dist
           try {
+            & $python ../tests/language_server.py (Resolve-Path ./emu98-qt.exe).Path
+            if ($LASTEXITCODE -ne 0) { throw "Packaged language server test failed" }
             foreach ($platform in @("offscreen", "windows")) {
               $env:QT_QPA_PLATFORM = $platform
               $env:EMU98_QT_TEST_LOG = Join-Path $env:RUNNER_TEMP "emu98-$platform-self-test.log"

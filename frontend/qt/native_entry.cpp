@@ -21,9 +21,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     const std::wstring runtime = path + L"runtime";
     // Development builds use the SDK on PATH and put the GUI alongside
     // the shell. A portable install always loads from the package itself.
-    const bool packaged = GetFileAttributesW(runtime.c_str()) != INVALID_FILE_ATTRIBUTES;
+    // Both layouts may contain runtime/ty.exe. Only the portable layout
+    // places the UI DLL and Qt dependencies under runtime/.
+    const std::wstring packaged_ui = runtime + L"\\emu98-ui.dll";
+    const bool packaged = GetFileAttributesW(packaged_ui.c_str()) != INVALID_FILE_ATTRIBUTES;
     const HMODULE gui =
-        packaged ? LoadLibraryExW((runtime + L"\\emu98-ui.dll").c_str(), nullptr,
+        packaged ? LoadLibraryExW(packaged_ui.c_str(), nullptr,
                                   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
                  : LoadLibraryW((path + L"emu98-ui.dll").c_str());
     using Entry = int (*)(int, char**, const wchar_t*);
