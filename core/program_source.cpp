@@ -17,7 +17,7 @@ std::string_view token_word(u16 code) {
     return it == table.end() || it->code != code ? std::string_view{} : it->text;
 }
 struct Context {
-    bool literal = false, comment = false, unary = true;
+    bool literal = false, comment = false, unary = true, subscript = false;
     void consume(u16 token) {
         if (token == 13) {
             *this = {};
@@ -29,6 +29,11 @@ struct Context {
             comment = true;
         if (token == ' ')
             return;
+        // A List or Mat subscript like List 25[J] must not turn into the
+        // atomic conversion unit [J] (joules). Other contexts still accept it.
+        subscript =
+            token == 0x7f51 || token == 0x7f40 ||
+            (subscript && ((token >= '0' && token <= '9') || (token >= 'A' && token <= 'Z')));
         // The calculator has distinct unary and subtraction keys. Commands
         // such as sin, Pol( and Step end in a space or opening parenthesis
         // within the command token, before the first operand is read.
@@ -46,6 +51,19 @@ struct Context {
 struct Match {
     u16 code;
     std::size_t length;
+};
+// U+002D is an ASCII hyphen in strings, the negation key at the start of
+// an expression and subtraction after an operand. These explicit spellings
+// also distinguish native operator tokens in comments and quoted Prog names.
+constexpr basic_tokens::Entry aliases[] = {
+    {0x87, "﹣"},
+    {0x89, "＋"},
+    {0x99, "−"},
+    {0xa8, "＾"},
+    {0xab, "！"},
+    // Old archives use the legacy CAT sequence for list minimum. Modern
+    // 9860 programs use 7F99 for the ordinary spelling "Min(".
+    {0x7f2d, "\\Min("},
 };
 using Dictionary = std::array<std::vector<basic_tokens::Entry>, 256>;
 const Dictionary& dictionary() {
@@ -71,7 +89,8 @@ const Dictionary& dictionary() {
         add(0x11, "<>");
         add(0x12, ">=");
         add(0x13, "=>");
-        add(0x99, "−");
+        for (const auto& [code, word] : aliases)
+            add(code, word);
         add(0xf701, "Then");
         add(0xf702, "Else");
         for (auto& words : values)
@@ -102,6 +121,10 @@ Match lex(std::string_view text, Context state) {
         return {' ', 1};
     if (!state.comment && !state.literal) {
         switch (c) {
+        case '[':
+            if (state.subscript)
+                return {'[', 1};
+            break;
         case '+':
             return {0x89, 1};
         case '*':
@@ -142,7 +165,10 @@ std::string spelling(u16 code) {
     if (code >= 32 && code < 127)
         return std::string(1, char(code));
     const auto word = token_word(code);
-    return word.empty() ? escape(code) : std::string(word);
+    if (!word.empty())
+        return std::string(word);
+    const auto alt = std::ranges::find(aliases, code, &basic_tokens::Entry::code);
+    return alt == std::end(aliases) ? escape(code) : std::string(alt->text);
 }
 } // namespace
 std::vector<BasicToken> basic_tokens_in(std::string_view text) {
@@ -216,8 +242,15 @@ std::string basic_source(std::span<const u8> code) {
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         auto candidate = it->word + look;
         const auto match = candidate.empty() ? Match{} : lex(candidate, it->before);
-        if (match.code != it->token || match.length != it->word.size())
+        if (match.code != it->token || match.length != it->word.size()) {
+            const auto alt = std::ranges::find(aliases, it->token, &basic_tokens::Entry::code);
             it->word = escape(it->token);
+            if (alt != std::end(aliases)) {
+                const auto other = lex(std::string(alt->text) + look, it->before);
+                if (other.code == it->token && other.length == alt->text.size())
+                    it->word = alt->text;
+            }
+        }
         look.insert(0, it->word);
         if (look.size() > 64)
             look.resize(64);

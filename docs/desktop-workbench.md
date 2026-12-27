@@ -100,7 +100,7 @@ remains local.
 The macro submenu lists the last five macros played. Choose **Record keyboard
 macro**, use the calculator, then **Stop and save macro**. **Play keyboard
 macro** opens a picker. The upper right of the toolbar shows the current
-source line. The adjacent stop button cancels queued taps and releases held keys without
+action and source line. The adjacent stop button cancels queued taps and releases held keys without
 pausing emulation. Pausing the guest also stops the macro. During playback
 a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
 To allow manual input, clear **Disable calculator input during macro playback**
@@ -108,23 +108,23 @@ under **Preferences → Keyboard macros**.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
 preview tree keeps the source line numbers, comments, internal blank lines
-and skipped instructions. Use the arrow beside a condition, loop or function
+and skipped instructions. Use the arrow beside a condition, case or subroutine
 to expand or collapse it. Repeated operations show the time of their first
 execution in guest milliseconds and an execution count. The preview stops after 4,096
-operations or one pass through an open-ended loop. Double-click a row to jump to that line.
+operations. Double-click a row to jump to that line.
 Switching back to the preview reveals the line under the cursor.
 
 Use **Save as** on the editor toolbar to copy a read-only built-in before
 editing. The bottom bar shows the line and column and, while typing a call,
-the function signature. Suggestions include commands valid in the current
-block, function and parameter names, and keys on this calculator. Press
+the subroutine declaration. Suggestions include commands valid in the current
+block, subroutine names, and keys on this calculator. Press
 **Ctrl+Space** to open the list, **Tab** or **Enter** to accept a suggestion,
 and **Esc** to dismiss it. The editor underlines errors such as an unknown
-function, wrong argument count or a key left held. Playback requires all
+subroutine, duplicate case or invalid duration. Playback requires all
 keys on the active path to exist on the current calculator.
 
-Hover over a command to see its signature and an example. Function calls show
-the declaration and the preceding comment. Ctrl+click a function or parameter
+Hover over a command to see its signature and an example. Subroutine calls show
+the declaration and the preceding comment. Ctrl+click a subroutine
 to jump to its definition. **Open in external editor** sends a temporary UTF-8
 copy to a text editor. Keep this document open while editing the copy. Saving
 externally updates the Emu98 buffer and preserves undo history. When both
@@ -135,7 +135,7 @@ the changes back to the macro library.
 | --- | --- |
 | **Ctrl+G** | Go to a line, opening enclosing blocks as needed. |
 | **F8** | Jump to the reported error. |
-| **F12** | Go from a call to its function definition. |
+| **F12** | Go from a call to its subroutine declaration. |
 | **Ctrl+/** | Comment or uncomment the selected lines. |
 | **Ctrl+Shift+[** and **Ctrl+Shift+]** | Collapse or expand a block. You can also click the arrow beside the line number. |
 | **Ctrl+K** then **Ctrl+0** or **Ctrl+J** | Collapse or expand all blocks. |
@@ -151,63 +151,32 @@ you trust.
 
 ### E98MACRO BASIC scripts
 
-Each library has a `macro` directory. Scripts are UTF-8 text, with one
-instruction per line. Keywords and physical key names are case-insensitive.
-An apostrophe starts a comment anywhere on a line. A line beginning with
-`REM` is also a comment. See **Help → User manual** for worked examples.
+Save UTF-8 files with the `.e98macro` extension in the personal `macro`
+directory. A line holds one statement or block marker. An apostrophe starts
+a comment. **F1** or the question mark on the editor toolbar opens the
+[language reference](manual/macro.en.md), including the grammar, key labels,
+timing rules, limits and examples.
 
 ```basic
-REM From the RUN-MAT entry line, type 77 and evaluate it.
-CALL TypeDigits(7, 2)
-TAP EXE
+' Enter 77 in RUN-MAT on an active calculator.
+IF Calc.IsOn THEN
+    CALL TwoSevens
+    TAP EXE
+END IF
 
-FUNCTION TypeDigits(k AS Key, count AS Integer)
-    REPEAT count
-        TAP k
-        WAIT 300ms  ' pause between taps
-    END REPEAT
-END FUNCTION
+SUB TwoSevens
+    TAP 7
+    WAIT 300ms
+    TAP 7
+END SUB
 ```
 
-| Instruction | Behavior |
-| --- | --- |
-| `TAP 1 + 2 EXE` | Queue individual taps in order. |
-| `PRESS COS 7 AC/ON` | Press three keys simultaneously. |
-| `HOLD COS 7 AC/ON FOR 1.3s` | Press a chord, wait and release it in one operation. |
-| `WAIT 1300`, `WAIT 1300ms`, `WAIT 1.3s` | Wait 1,300 emulated milliseconds. The range is 0 through 600,000 ms per instruction. |
-| `RELEASE COS 7 AC/ON`, `RELEASE ALL` | Release a chord or all keys pressed by the macro. Each press needs a matching release. |
-| `IF IsOn() THEN`, `ELSE`, `END IF` | Evaluate a Boolean expression at this line. The alternative branch is optional. |
-| `REPEAT 3`, `END REPEAT` | Repeat a block. Omit the count to run until stopped. `NEXT` also closes a loop. |
-| `FUNCTION Strike(k, delay)`, `END FUNCTION` | Define a named sequence at the top level. Use its parameters as keys, delays, repeat counts or arguments to another call. |
-| `CALL Strike(EXE, 300)` | Run a sequence. The space-separated form `CALL Strike EXE 300` also accepts punctuation keys such as `,`. |
-| `RESTART` | Ask to cold-restart with existing flash before sending keys. |
-| `NAME Examination mode` | First-line translation key for built-ins. Personal macros use the filename. |
-
-Functions may appear before or after their calls. Names are case-insensitive
-and may contain letters, digits and underscores. Start with a letter or
-underscore and use up to 64 characters. Each function takes up to 16
-parameters. Use `FUNCTION ResetKeys()` and `CALL ResetKeys()` for a sequence
-with no parameters. Recursion is rejected.
-
-Type annotations after `AS` are optional. Parameters can be `Key`,
-`Duration`, `Integer`, `String` or `Boolean`. Conditions support
-`TRUE`, `FALSE`, parentheses, comparisons (`=`, `<>`, `<`, `>`, `<=`, `>=`),
-`NOT`, `AND` and `OR`. Double-quoted text compares case-insensitively.
-
-| Type | Device functions |
-| --- | --- |
-| Boolean | `IsOn()`, `HasSD()`, `ExamMode()` |
-| String | `RomSeries()`, `RomId()`, `OsVersion()`, `CpuArch()`, `CpuModel()` |
-| Integer | `RamBytes()`, `FlashBytes()` |
-
-For example, `IF CpuArch() = "SH3" AND HasSD() THEN` selects SH3
-calculators with a detected SD slot. `IF RomSeries() = "GIII" THEN`
-selects GIII calculators. An unknown SD slot returns `FALSE`.
-
-Playback reads the next group of key operations as needed. Each loop must
-press a key, release a key or wait. Blocks can nest eight levels deep and
-calls can nest 16 levels deep. The language has no file, network or shell
-commands.
+Use `TAP` for one key, `HOLD SHIFT, RIGHT FOR 250ms` for a chord, and
+`WAIT 1.3s` for an emulated delay. A guard such as
+`IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN` can end
+the entire macro with `STOP`. Use `SELECT CASE Calc.Rom.Series` for individual
+family branches. A `SUB` takes no arguments. It can call other subroutines
+but recursion is invalid.
 
 ## Leaving examination mode
 
@@ -272,18 +241,45 @@ the end of the program. Breakpoints in subprograms remain active.
 ### Editor preferences and language services
 
 The gear on either editor toolbar opens **Settings → Editor colors**.
-Choose a swatch, then confirm to apply it to every open editor. Cancel
-discards the draft palette. The settings dialog also checks for shortcut
-conflicts before applying changes.
+Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
+**OK** applies the choices to open editors. **Cancel** leaves the selections
+unchanged.
 
-Both editors use the same in-process language server. External editors can
-launch `emu98-qt --lsp` over standard input and output. Set the document
-language ID to `casio-basic`, `casio-python` or `e98macro`. The server
-uses UTF-16 positions, full document synchronization and pull diagnostics.
-It provides completion, hover, definition, document symbols and signature
-help. Type information comes from local declarations, assignments and known
-calculator APIs. Analysis stays within the open document and does not execute
-Python code or import files from the host.
+**Manage editor color schemes…** opens a two-pane library. Select a preset
+and choose **New…** to make an editable copy. Pick colors on the right and
+switch the preview language to check them. **Save** commits changes to
+the library. Return to Preferences to choose where to use your theme.
+
+An `.e98editor` file uses the TextMate XML property list format. The first
+settings dictionary supplies the foreground, background, selection, line
+highlight and gutter. Named scopes such as `variable.parameter` and
+`entity.name.function` define syntax and symbol colors. The manager also
+imports `.tmTheme` files. It uses the foreground of the most specific
+matching dotted scope from comma-separated selectors. A saved copy contains
+the 21 supported color roles. Font styles and nested scope selectors are
+outside this color format.
+
+Both editors share a protocol client and use independent language services.
+CASIO BASIC uses the calculator token table, E98MACRO BASIC uses its script
+parser and CASIO Python uses [Astral ty](https://docs.astral.sh/ty/).
+The Windows portable build includes the ty executable in runtime. For a local
+build, put ty on PATH or run `python tools/stage_ty.py build-qt/runtime`
+on Linux x86-64. On Windows use `build-qt/Release/runtime` for a Release build.
+The staging tool checks a pinned SHA-256 digest before extracting the server.
+
+Press F1 in the program editor or use the question mark on either toolbar to
+open the matching language reference. Ctrl+click an underlined symbol for its
+definition. Local Python scripts can refer to neighboring modules. For scripts
+opened from storage, Emu98 collects the Python modules at the calculator root in
+a private temporary directory. Reopen the script after changing other modules.
+Analysis does not run the program. The calculator OS supplies the interpreter,
+so a desktop library recognized by the type checker may be absent at run time.
+
+External editors can use `emu98-qt --lsp` over standard input and output with
+the language IDs `casio-basic`, `casio-python` and `e98macro`. This gateway
+supports UTF-16 positions, full document synchronization, pull diagnostics,
+completion, hover, definition, document symbols, semantic tokens and signature
+help.
 
 ## Python workspace
 
@@ -302,8 +298,11 @@ explicit breakpoint takes priority. **Open in program editor** opens the
 selected source line and shares the debug session. This also works from the
 BASIC debugger.
 
-The second panel lists local and global variables. Double-click a small
-integer at a source stop to change its value. Changes affect the calculation.
+The second panel distinguishes globals, arguments, ordinary locals and
+captured locals. Inside a closure, the scope column names the function
+that originally bound each captured variable. Double-click a small integer
+at a source stop to change its value. Editing a captured value updates the
+shared cell seen by the other closures from that invocation.
 Containers have bounded previews. Double-click a call frame to jump to its
 line. An uncaught runtime exception stops execution and shows its type.
 Disable debugging to release breakpoints before editing storage.
@@ -401,7 +400,10 @@ keyboard release, and desktop/CLI workflow. Drop a local ROM backup (`.bin`, `.r
 `.flash`, `.dump`, `.img`, `.e98rom`; raw or checksummed capture content must pass the normal
 ROM loader) or an `.e98state` onto the main window. Native files including `.g1a`, `.g1l`, `.g1n`, `.g1m`, `.g1r` and `.g2m` import
 into internal storage. `.e98skin`, `.e98layout`, and `.e98lcd` files import into the user resource
-library and offer immediate application. Extensions are case-insensitive. Mixed personalization
+library and offer immediate application. Drop `.e98editor` and `.e98hotkey`
+files to import editor themes and keyboard shortcuts. Shortcut profiles can
+be applied immediately when the current skin uses the same keyboard layout.
+Extensions are case-insensitive. Mixed personalization
 files can be imported together; ROM and state drops must be single files. In the storage tree,
 hover over a folder to highlight and expand it, drop onto a file to use its parent, or drop on
 empty space to use the current selection. A writable SD card accepts ordinary files; internal
@@ -479,10 +481,10 @@ are in View rather than duplicated in Preferences.
 
 The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
-same category names and formats: `lcds/*.e98lcd`, `skins/*.e98skin`, and
-`layouts/*.e98layout`. Resource references identify their origin and filename,
-not an installation-specific absolute path. All shipped LCD schemes, 35 skins and four workspace presets now load from
-files. Saved layouts and imported skins are individual user resources. The
+same categories and formats. They include `lcds/*.e98lcd`, `skins/*.e98skin`,
+`layouts/*.e98layout`, `macro/*.e98macro`, `editor/*.e98editor` and
+`hotkey/*.e98hotkey`. Each resource reference identifies its origin and
+filename. Saved layouts and imported skins are individual user resources. The
 v5 skin format uses standard SVG faceplates with live Qt input and optional
 CSS color variables; legacy template packages remain supported.
 
@@ -550,9 +552,10 @@ The acquisition page shows separate checking, installation, verification and
 receipt stages, with byte-based progress during receipt, and allows cancellation.
 Physical transfers have not yet been hardware-validated.
 File > ROM information lists the file, family, processor, OS version and
-the eight-character device ID stored in the boot sector. The serial number
-shows as unknown when that field is absent or erased. It can differ from
-the label on the physical case.
+the eight-byte device ID stored at boot offset `0xffd0`. The firmware section
+shows it in hexadecimal and its tooltip preserves the original ASCII case.
+An absent or erased field appears as unknown. The ID can differ from the
+serial number on the case.
 Unknown OS versions can be opened; internal compatibility gates for native
 storage and Bfile remain separate. The CLI retains detailed ROM identification
 for research. The most recently closed valid ROM is reopened on startup by
@@ -566,9 +569,29 @@ The native About dialog follows the project/version/credits approach of
 and [CEmu](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/mainwindow.cpp).
 These are design references, not imported source code.
 
-Settings > Keyboard shortcuts assigns two optional host keys per physical key,
-rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
-Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
+### Keyboard shortcuts
+
+**View → Keyboard shortcuts** lists the shortcut sets for the active skin's
+keyboard layout. Switching to another skin with the same key set preserves
+your choice. The horizontal fx-9860G Slim and the fx-FD10 Pro with three
+side keys each have their own layout.
+
+Use **Manage keyboard shortcuts…** and **New…** to copy the built-in set.
+Click a cell to assign one host key or a Shift combination. Each calculator
+key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
+**Clear selected** removes one binding. **Restore defaults** resets the
+current draft. **Apply** validates and activates the selected set. A host
+shortcut can only appear once.
+
+A `.e98hotkey` file is UTF-8 JSON. It contains `format` set to `e98hotkey`,
+`version` set to 1, a display `name`, the skin's `keyboard-layout` ID, and
+`bindings`. Each key ID maps to an array of zero to two Qt PortableText
+shortcuts, for example `"EXE": ["Return", "Enter"]`. Start from the matching
+file in `data/hotkey/` to include every required key.
+
+### Display and workspace layouts
+
+View > Separate LCD and keypad moves
 both the screen and keypad into independent movable, floatable docks, initially
 stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.

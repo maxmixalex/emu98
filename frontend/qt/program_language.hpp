@@ -191,26 +191,35 @@ class Highlight final : public QSyntaxHighlighter {
         static const QRegularExpression py(QStringLiteral(
             R"re(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_]\w*|\b\d+(?:\.\d+)?|[-+*/=<>:])re"));
         static const QRegularExpression basic(QStringLiteral(
-            R"re('[^\n]*|"[^"]*"|\b[A-Za-z]+\d*|\d+(?:\.\d+)?|[◢→≠≤≥⇒+*/=<>×÷√])re"));
+            R"re('[^\n]*|"[^"]*"|\b[A-Za-z]+\d*|\d+(?:\.\d+)?|[◢→≠≤≥⇒+*/=<>×÷√−])re"));
         auto matches = (python_ ? py : basic).globalMatch(text);
         while (matches.hasNext()) {
             const auto m = matches.next();
             const auto word = m.captured();
             QTextCharFormat fmt;
             if (word.startsWith(python_ ? '#' : '\''))
-                fmt.setForeground(ink(Ink::comment));
+                fmt.setForeground(edit_->color(Ink::comment));
             else if (word.startsWith('"') || word.startsWith('\''))
-                fmt.setForeground(ink(Ink::string));
+                fmt.setForeground(edit_->color(Ink::string));
             else if (words_.contains(word)) {
-                fmt.setForeground(ink(Ink::keyword));
+                fmt.setForeground(edit_->color(Ink::keyword));
                 fmt.setFontWeight(QFont::DemiBold);
             } else if (word.front().isDigit())
-                fmt.setForeground(ink(Ink::number));
+                fmt.setForeground(edit_->color(Ink::number));
             else if (!word.front().isLetterOrNumber())
-                fmt.setForeground(ink(Ink::op));
+                fmt.setForeground(edit_->color(Ink::op));
             else
                 continue;
             setFormat(int(m.capturedStart()), int(m.capturedLength()), fmt);
+        }
+        const auto marks = edit_->semantic(currentBlock().blockNumber());
+        for (const auto& m : marks) {
+            if (m.start < 0 || m.start >= text.size() || m.length <= 0 ||
+                m.start + m.length > text.size())
+                continue;
+            auto fmt = format(m.start);
+            fmt.setForeground(edit_->color(m.role));
+            setFormat(m.start, m.length, fmt);
         }
         if (python_ || !edit_->glyphs().available())
             return;
@@ -227,7 +236,7 @@ class Highlight final : public QSyntaxHighlighter {
                 fmt.setProperty(QTextFormat::UserProperty + 1,
                                 fmt.hasProperty(QTextFormat::ForegroundBrush)
                                     ? fmt.foreground().color()
-                                    : ink(Ink::text));
+                                    : edit_->color(Ink::text));
                 if (n > 1) {
                     fmt.setProperty(QTextFormat::UserProperty + 2, n);
                     // An escape is one visual cell even though its source

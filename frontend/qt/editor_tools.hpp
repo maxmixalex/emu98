@@ -13,6 +13,7 @@ enum class ToolIcon : std::uint8_t {
     go_to,
     external,
     settings,
+    help,
     program,
     macro,
     create,
@@ -40,11 +41,20 @@ enum class Ink : std::uint8_t {
     error,
     breakpoint,
     gutter,
+    variable,
+    function,
+    parameter,
+    property,
+    type,
+    builtin,
+    constant,
+    module,
     count
 };
 using EditorColors = std::array<QColor, int(Ink::count)>;
-QColor ink(Ink role);
-EditorColors editor_colors();
-void edit_colors(QFormLayout* form, EditorColors& draft);
-void save_colors(const EditorColors& draft);
+QColor ink(Ink role, const QString& language = {});
+using EditorSelections = std::array<QString, 3>;
+EditorSelections editor_selections();
+void edit_colors(QFormLayout* form, EditorSelections& draft);
+void save_colors(const EditorSelections& draft);
 } // namespace emu98::desktop

@@ -186,9 +186,17 @@ struct PythonFrame {
     u32 line = 0, offset = 0;
     u8 opcode = 0;
 };
+enum class PythonScope : u8 { global, parameter, local, cell, closure };
 struct PythonVariable {
     std::string name, type, value;
-    bool local = false, editable = false;
+    PythonScope scope = PythonScope::global;
+    // For a captured cell this identifies its defining function, even
+    // after control has returned and that frame is off the call stack.
+    std::string owner;
+    bool editable = false;
+    bool local() const {
+        return scope != PythonScope::global;
+    }
 };
 struct PythonDebugInspection {
     bool enabled = false, stopped = false, completed = false, error = false;

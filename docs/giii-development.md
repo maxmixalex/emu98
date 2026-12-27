@@ -667,9 +667,9 @@ On Windows, from an administrator terminal, a booted GIII session can
 attach its captured logical USB disk through the operating system's native
 fixed-VHD provider:
 
-    emu98-cli --research-giii owned-rom.bin --load-state menu.e98state --msc-mount calculator.vhd --save-state edited.e98state
+    emu98-cli --research-giii owned-rom.bin --load-state menu.e98state --msc-mount --save-state edited.e98state
 
-The destination must be a new .vhd file. The guest session is suspended while
+Emu98 creates a temporary VHD automatically. The CLI also accepts an explicit path to a new staging file. The guest session is suspended while
 the host edits the staging disk. Close every file and Explorer window on
 the drive, then type `commit` in the terminal to apply changes. Emu98 locks
 and flushes the staging volume, dismounts it, detaches the VHD, and reopens
@@ -685,9 +685,8 @@ Partition/geometry changes, protected @MainMem content changes, malformed
 FAT allocation, and more than 64 file edits are refused. Newly generated
 host-only System Volume Information and $RECYCLE.BIN directories are ignored;
 host timestamps, attributes and disk identifiers are not synchronized.
-The VHD is retained on success or failure; a non-commit answer discards the
-guest changes. This is a staged, exclusive mount, not a concurrent USB
-passthrough device.
+The staging VHD is deleted after readback or discard, including on error.
+Only a confirmed and verified transaction changes the guest.
 
 The portable `--msc-mount-manual` variant creates the same VHD but leaves
 mounting and safe detachment to the host operator. Detach it before typing
@@ -697,7 +696,7 @@ staging backend and pauses emulation. It keeps an unmodified copy of the
 original USB volume and the private connection for the duration of the
 mount. Both the snapshot and the original volume must still match before
 commit. A changed session cancels the operation. On Linux and macOS, mount the VHD
-manually, then detach it before confirming. Discarding changes keeps the
+manually, then detach it before confirming. Discarding changes removes the
 VHD and leaves the guest state intact.
 
 The portable msc-mount test covers container integrity, metadata isolation,

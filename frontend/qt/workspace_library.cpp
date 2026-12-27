@@ -5,6 +5,7 @@
 #include "localization.hpp"
 #include "skin.hpp"
 #include "resource_library.hpp"
+#include "resource_profiles.hpp"
 #include "layout_recipe.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -811,6 +812,12 @@ void CalculatorWindow::import_dropped_resources(const QStringList& paths) {
                                                                   item.split, item.extra_views)
                                              : apply_layout_recipe(item.recipes)))
                     throw Fault(ui("Could not restore layout").toStdString());
+            } else if (extension == QStringLiteral("e98hotkey")) {
+                const auto ref = import_profile(path, false);
+                if (hotkey_layout(ref) == keyboard_layout_ && apply_now(QFileInfo(path).fileName()))
+                    select_hotkeys(ref, true);
+            } else if (extension == QStringLiteral("e98editor")) {
+                (void)import_profile(path, true);
             } else if (extension == QStringLiteral("e98macro")) {
                 (void)read_macro(path);
                 (void)import_resource_file(path, QStringLiteral("macro"));

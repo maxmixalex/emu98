@@ -1,10 +1,10 @@
-NAME Diagnostic mode
-IF IsOn() THEN
+' Diagnostic mode
+IF Calc.IsOn THEN
     TAP SHIFT
     WAIT 600ms
     TAP AC/ON
     WAIT 2.45s
 END IF
-HOLD OPTN EXP AC/ON FOR 1.3s
+HOLD OPTN, EXP, AC/ON FOR 1.3s
 WAIT 900ms
 TAP F1

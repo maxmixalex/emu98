@@ -70,6 +70,15 @@ class PythonMemory {
             return "str";
         return qstr(pool, get(get(obj) + 4) & 65535u);
     }
+    u32 cell_object(u32 pool, u32 slot) const {
+        const auto obj = get(slot);
+        ram(obj, 8);
+        // mp_obj_cell_t has the empty qstr as its type name and holds an
+        // mp_obj_t immediately after its base. A value may be unbound (0).
+        if ((obj & 3) || !type(pool, obj).empty())
+            throw InvalidFrame{};
+        return obj;
+    }
     std::string repr(u32 pool, u32 obj, unsigned depth = 0) const {
         if (obj & 1)
             return std::to_string(std::bit_cast<std::int32_t>(obj) >> 1);
@@ -211,7 +220,10 @@ u32 dispatch_site(const Machine& m) {
         return 0;
     return site;
 }
-std::string stored_identifier(std::string_view source, u32 line) {
+// Bytecode has argument names but omits names for other locals. Match the
+// targets of a simple assignment, unpack, loop or nested definition on the
+// mapped line. A slot with no reliable name remains explicitly numbered.
+std::string stored_identifier(std::string_view source, u32 line, u32 position) {
     while (line > 1) {
         const auto end = source.find('\n');
         if (end == source.npos)
@@ -219,26 +231,37 @@ std::string stored_identifier(std::string_view source, u32 line) {
         source.remove_prefix(end + 1);
         --line;
     }
-    const auto cut = source.find('\n');
-    source = source.substr(0, cut);
+    source = source.substr(0, source.find('\n'));
     const auto skip = [&] {
         while (!source.empty() && (source.front() == ' ' || source.front() == '\t'))
             source.remove_prefix(1);
     };
     skip();
     const bool loop = source.starts_with("for ");
-    if (loop) {
+    const bool def = source.starts_with("def ");
+    if (loop || def)
         source.remove_prefix(4);
+    std::string_view label;
+    for (u32 i = 0;; ++i) {
         skip();
+        const auto name = source.substr(
+            0, source.find_first_not_of(
+                   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"));
+        if (name.empty() || (name.front() >= '0' && name.front() <= '9'))
+            return {};
+        if (i == position)
+            label = name;
+        source.remove_prefix(name.size());
+        skip();
+        if (!source.starts_with(','))
+            break;
+        source.remove_prefix(1);
     }
-    const auto name =
-        source.substr(0, source.find_first_not_of(
-                             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"));
-    source.remove_prefix(name.size());
-    skip();
-    if (name.empty() || (loop ? !source.starts_with("in ") : !source.starts_with('=')))
-        return {};
-    return std::string(name);
+    if (def    ? source.starts_with('(')
+        : loop ? source.starts_with("in ")
+               : source.starts_with('=') || source.starts_with(':'))
+        return std::string(label);
+    return {};
 }
 } // namespace
 void Machine::debug_python_enable(std::string_view file, std::string_view source) {
@@ -415,11 +438,52 @@ void Machine::observe_python_execution() {
                 }
                 call.lines.emplace_back(at, line);
             }
+            // Persistent bytecode prefixes the first instruction with a
+            // 0xff-terminated list of local slots boxed by mp_setup_code_state.
+            // The first instructions may have run before an attachment.
+            auto cells = start;
+            while (cells < ip) {
+                const auto index = view.get(cells++, 1);
+                if (index == 0xff)
+                    break;
+                if (index >= n || call.locals.contains(index))
+                    return;
+                call.locals.emplace(index, PythonBinding::Name{"#" + std::to_string(index), name,
+                                                               PythonScope::cell});
+            }
+            if (cells == start || view.get(cells - 1, 1) != 0xff)
+                return;
             const auto constants = view.get(function + 12);
             for (u32 i = 0; i < nargs; ++i) {
                 const auto arg = view.get(constants + 4 * i);
-                if ((arg & 3) == 2)
-                    call.locals[i] = view.qstr(pool, arg >> 2);
+                if ((arg & 3) != 2)
+                    continue;
+                auto label = view.qstr(pool, arg >> 2);
+                if (label == "*") {
+                    // emitbc.c uses "*" for an implicit free variable. Cells
+                    // have stable heap identity even after the creator returns.
+                    const auto cell = view.cell_object(pool, fast - 4 * i);
+                    const auto found = p.cells.find(cell);
+                    if (!p.calls.empty() && found != p.cells.end()) {
+                        auto captured = found->second;
+                        captured.scope = PythonScope::closure;
+                        call.locals[i] = std::move(captured);
+                    } else
+                        call.locals[i] = {"#" + std::to_string(i), {}, PythonScope::closure};
+                } else if (call.locals.contains(i))
+                    call.locals.at(i).text = std::move(label);
+                else
+                    call.locals[i] = {std::move(label), name, PythonScope::parameter};
+            }
+            if (p.calls.empty())
+                p.cells.clear();
+            for (const auto& [index, local] : call.locals) {
+                if (local.scope == PythonScope::cell) {
+                    const auto cell = view.cell_object(pool, fast - 4 * index);
+                    if (p.cells.size() >= 4096)
+                        p.cells.clear();
+                    p.cells[cell] = local;
+                }
             }
             if (p.calls.empty()) {
                 s.frames.clear();
@@ -445,19 +509,32 @@ void Machine::observe_python_execution() {
         frame.line = s.line = line;
         frame.offset = ip - call.start;
         frame.opcode = u8(view.get(ip, 1));
-        // Argument names are present in the constant table. Other fast
-        // locals have no name table. Label them only at a simple STORE_FAST
-        // assignment on a mapped line, otherwise expose the VM slot number.
-        if ((frame.opcode >= 0xc0 && frame.opcode <= 0xcf) || frame.opcode == 0x22) {
+        // STORE_DEREF modifies the contents of a cell. STORE_FAST, including
+        // its compact form, writes an ordinary stack slot.
+        if (boundary)
+            call.stores = 0;
+        if ((frame.opcode >= 0xc0 && frame.opcode <= 0xcf) || frame.opcode == 0x22 ||
+            frame.opcode == 0x23) {
             u32 pos = ip + 1;
-            const auto index = frame.opcode == 0x22 ? view.varuint(pos) : u32(frame.opcode - 0xc0);
-            if (index < (call.fast - context - 16) / 4 && !call.locals.contains(index)) {
-                auto label = stored_identifier(s.source, line);
+            const auto index = frame.opcode < 0xc0 ? view.varuint(pos) : u32(frame.opcode - 0xc0);
+            const auto position = call.stores++;
+            const auto found = call.locals.find(index);
+            const bool boxed =
+                found != call.locals.end() && found->second.scope == PythonScope::cell;
+            if (index < (call.fast - context - 16) / 4 &&
+                ((frame.opcode != 0x23 && found == call.locals.end()) ||
+                 (frame.opcode == 0x23 && boxed && found->second.text.starts_with('#')))) {
+                auto label = stored_identifier(s.source, line, position);
                 if (label.empty() || std::ranges::any_of(call.locals, [&](const auto& entry) {
-                        return entry.second == label;
+                        return entry.second.text == label;
                     }))
                     label = "#" + std::to_string(index);
-                call.locals.emplace(index, std::move(label));
+                if (boxed) {
+                    const auto cell = view.cell_object(call.pool, call.fast - 4 * index);
+                    found->second.text = std::move(label);
+                    p.cells[cell] = found->second;
+                } else
+                    call.locals[index] = {std::move(label), frame.function, PythonScope::local};
             }
         }
         if (boundary &&
@@ -476,16 +553,18 @@ std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresse
     const PythonMemory view(*this);
     const auto& frame = python_->calls.back();
     const u32 pool = frame.pool;
-    const auto add = [&](bool local, const std::string& name, u32 address) {
+    const auto add = [&](const PythonBinding::Name& binding, u32 address) {
         try {
             view.ram(address, 4);
+            if (binding.scope == PythonScope::cell || binding.scope == PythonScope::closure)
+                address = view.cell_object(pool, address) + 4;
             const auto object = view.get(address);
             if (!object)
                 return;
             const bool editable =
                 python_->state.stopped && !python_->state.completed && (object & 1) != 0;
-            out.push_back(
-                {name, view.type(pool, object), view.repr(pool, object), local, editable});
+            out.push_back({binding.text, view.type(pool, object), view.repr(pool, object),
+                           binding.scope, binding.owner, editable});
             if (addresses)
                 addresses->push_back(address);
         } catch (const InvalidFrame&) {
@@ -496,7 +575,7 @@ std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresse
             if (view.get(frame.context) != frame.function)
                 return {};
             for (const auto& [index, name] : frame.locals)
-                add(true, name, frame.fast - 4 * index);
+                add(name, frame.fast - 4 * index);
         }
         if (view.type(pool, frame.globals) != "dict")
             return out;
@@ -507,7 +586,7 @@ std::vector<PythonVariable> Machine::python_variables(std::vector<u32>* addresse
         for (u32 i = 0; i < count; ++i) {
             const auto id = view.get(table + 8 * i);
             if ((id & 3) == 2)
-                add(false, view.qstr(pool, id >> 2), table + 8 * i + 4);
+                add({view.qstr(pool, id >> 2), {}, PythonScope::global}, table + 8 * i + 4);
         }
     } catch (const InvalidFrame&) {
     }
@@ -521,7 +600,8 @@ PythonDebugInspection Machine::debug_python_inspection() const {
         info.variables = python_variables();
     // Hash bucket order changes when the guest resizes its variables dict.
     // Preserve parameter order, then sort only the global bindings.
-    const auto globals = std::ranges::find(info.variables, false, &PythonVariable::local);
+    const auto globals =
+        std::ranges::find(info.variables, PythonScope::global, &PythonVariable::scope);
     std::ranges::sort(globals, info.variables.end(), {}, &PythonVariable::name);
     return info;
 }
@@ -533,7 +613,7 @@ void Machine::debug_python_assign(bool local, std::string_view name, std::int32_
     const auto variables = python_variables(&addresses);
     for (std::size_t i = 0; i < variables.size(); ++i) {
         const auto& var = variables[i];
-        if (var.name == name && local == var.local && var.editable) {
+        if (var.name == name && local == var.local() && var.editable) {
             const auto encoded = u32(value) * 2 + 1;
             const std::array<u8, 4> bytes{u8(encoded >> 24), u8(encoded >> 16), u8(encoded >> 8),
                                           u8(encoded)};

@@ -8,6 +8,7 @@
 #include "storage_dialog.hpp"
 #include "macro_script.hpp"
 #include "macro_editor.hpp"
+#include "manual.hpp"
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -33,25 +34,14 @@ namespace emu98::desktop {
 namespace {
 constexpr std::size_t max_events = macros::max_events;
 constexpr u64 max_delay = macros::max_delay;
-macros::Context context(const RuntimeObservation& guest, const RomIdentity& id) {
+macros::Context context(const RuntimeObservation& guest) {
     if (!guest.loaded)
         return {};
     const auto& p = guest.profile;
-    const bool sh3 = p.architecture == CpuArchitecture::sh3;
     const auto series = p.id == giii_sh4a_research.id                           ? "GIII"
                         : p.id == fx_sh3_boot.id || p.id == fx_sh3_slim_boot.id ? "G"
                                                                                 : "GII";
-    return {
-        guest.lcd_enabled && !guest.deep_standby,
-        id.sd_slot().value_or(false),
-        guest.examination_mode,
-        QString::fromLatin1(series),
-        sh3 ? QStringLiteral("SH3") : QStringLiteral("SH4A"),
-        QString::fromUtf8(p.soc).section(' ', 0, 0),
-        QString::fromStdString(id.os_version),
-        QString::fromStdString(id.os_hardware_id.empty() ? id.boot_hardware_id : id.os_hardware_id),
-        int(p.ram_bytes),
-        int(p.flash_bytes)};
+    return {guest.lcd_enabled && !guest.deep_standby, QString::fromLatin1(series)};
 }
 const auto category = QStringLiteral("macro");
 const auto recent_key = QStringLiteral("macro/recent");
@@ -84,60 +74,65 @@ QString operation_label(const macros::Step& step) {
         return ui("Wait %1 ms").arg(step.milliseconds);
     case Op::tap:
         return ui("Tap %1").arg(keys);
-    case Op::press:
-        return ui("Press %1").arg(keys);
-    case Op::release:
-        return ui("Release %1").arg(keys);
     case Op::hold:
         return ui("Hold %1 for %2 ms").arg(keys).arg(step.milliseconds);
-    case Op::restart:
-        return ui("Restart and discard volatile RAM");
     }
     return {};
 }
-} // namespace
-
-namespace {
+// Boot preparation belongs to the host. These two distributed recipes use
+// different physical keys and require a confirmed cold restart. An imported
+// or user copy has no special privileges, regardless of its filename.
+const auto os_error = QStringLiteral("data:built-in/macro/02-os-error.e98macro");
+const auto os_error_sh3 = QStringLiteral("data:built-in/macro/02-os-error-sh3.e98macro");
+QStringList builtins(CpuArchitecture architecture) {
+    auto files = resource_files(category, true);
+    files.removeAll(architecture == CpuArchitecture::sh3 ? os_error : os_error_sh3);
+    return files;
+}
 QString macro_title(const QString& path) {
-    if (path.startsWith(QStringLiteral("data:built-in/"))) {
-        const auto text = macros::source(read_resource(path, macros::max_bytes));
-        const auto first = macros::code_part(text.section('\n', 0, 0));
-        if (first.startsWith("NAME ", Qt::CaseInsensitive))
-            return ui(first.mid(5).toUtf8().constData());
-    }
+    if (path == os_error || path == os_error_sh3)
+        return ui("OS ERROR mode");
+    if (path == QStringLiteral("data:built-in/macro/01-examination.e98macro"))
+        return ui("Examination mode");
+    if (path == QStringLiteral("data:built-in/macro/03-diagnostic.e98macro"))
+        return ui("Diagnostic mode");
+    if (path == QStringLiteral("data:built-in/macro/04-self-test.e98macro"))
+        return ui("Self-test mode");
+    if (path == QStringLiteral("data:built-in/macro/05-reset.e98macro"))
+        return ui("RESET ALL");
     return QFileInfo(path).completeBaseName();
 }
 } // namespace
 
 CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) const {
-    const auto info = context(observation(), rom_identity_);
+    const auto info = context(observation());
     auto program = macros::compile(macros::source(read_resource(path, macros::max_bytes)), info,
                                    nullptr, false);
     const auto bindings = key_bindings(
         rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
     MacroRecipe result;
     result.title = macro_title(path);
+    for (const auto& stmt : program.code)
+        result.operations << (stmt.action ? operation_label(*stmt.action) : QString{});
     result.advance = [this, program = std::move(program), cursor = macros::Cursor{},
                       bindings]() mutable {
         MacroBatch batch;
         // Fetch only to the next delay, or at most one short run of taps.
-        // Never reserve storage proportional to a repeat count.
-        const auto device = context(observation(), rom_identity_);
+        // Stop before any control transfer after a tap. A later Calc.IsOn
+        // must observe the actual resulting power state.
+        const auto device = context(observation());
         for (int n = 0; n < 64 && batch.events.size() < 64; ++n) {
+            if (!batch.events.empty() && !cursor.can_queue_tap_or_wait(program))
+                break;
             const auto step = cursor.next(program, device);
             if (!step)
                 break;
-            if (step->op == macros::Op::restart) {
-                batch.restart = true;
-                continue;
-            }
             for (const auto& key : step->keys) {
                 const auto name = key.toStdString();
                 macros::check(std::ranges::find(bindings, name, &KeyBinding::name) !=
                                   bindings.end(),
                               step->line, ui("Unknown key %1").arg(key));
-                batch.events.push_back({0, name, step->op != macros::Op::release,
-                                        step->op == macros::Op::tap, step->line});
+                batch.events.push_back({0, name, true, step->op == macros::Op::tap, step->line});
             }
             if (step->op == macros::Op::hold || step->op == macros::Op::wait) {
                 batch.events.push_back({u64(step->milliseconds), {}, false, false, step->line});
@@ -180,7 +175,7 @@ void CalculatorWindow::build_keyboard_menu(QMenu* menu) {
             menu->removeAction(old);
             old->deleteLater();
         }
-        const auto files = resource_files(category, true) + resource_files(category);
+        const auto files = builtins(observation().profile.architecture) + resource_files(category);
         const auto icon = style()->standardIcon(QStyle::SP_MediaPlay);
         for (const auto& path : QSettings().value(recent_key).toStringList().mid(0, 5)) {
             if (!files.contains(path))
@@ -247,12 +242,10 @@ void CalculatorWindow::toggle_record_keys() {
         note(ui("No keys recorded."));
         return;
     }
-    QByteArray bytes;
-    for (const auto& event : recording_) {
-        if (event.delay_ms)
-            bytes += "WAIT " + QByteArray::number(qulonglong(event.delay_ms)) + '\n';
-        bytes += event.down ? "PRESS " : "RELEASE ";
-        bytes += QByteArray::fromStdString(event.key) + '\n';
+    const auto bytes = macros::recorded(recording_).toUtf8();
+    if (bytes.isEmpty()) {
+        note(ui("No keys recorded."));
+        return;
     }
     for (;;) {
         const auto name =
@@ -261,6 +254,7 @@ void CalculatorWindow::toggle_record_keys() {
             return;
         try {
             const auto path = new_resource_path(category, name);
+            (void)macros::compile(macros::source(bytes), context(observation()), nullptr, false);
             write_resource(path, bytes);
             last_macro_ = path;
             note(ui("Macro saved."));
@@ -296,10 +290,11 @@ class KeypadShade final : public QWidget {
             p.drawPixmap(0, 0, shade_);
         const auto message = ui("Check progress or stop playback at the top right.");
         auto font = p.font();
-        const int size = std::clamp(height() / 17, 12, 22);
+        font.setWeight(QFont::Normal);
+        const int size = std::clamp(QFontMetrics(font, this).height() * 4 / 5, 10,
+                                    std::max(10, logicalDpiY() / 7));
         font.setPixelSize(size);
-        font.setWeight(QFont::DemiBold);
-        const int line_width = QFontMetrics(font).horizontalAdvance(message);
+        const int line_width = QFontMetrics(font, this).horizontalAdvance(message);
         if (line_width > width() - 20)
             font.setPixelSize(std::max(8, size * std::max(1, width() - 20) / line_width));
         p.setFont(font);
@@ -309,7 +304,7 @@ class KeypadShade final : public QWidget {
 
   private:
     QPixmap shade_;
-    const QColor tint_{238, 240, 243, 217};
+    const QColor tint_{195, 199, 203, 206};
     void place() {
         if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
             setGeometry(face->keypad_region());
@@ -321,6 +316,26 @@ class KeypadShade final : public QWidget {
                 keys = keys.united(key->geometry());
             setGeometry(keys.adjusted(-6, -6, 6, 6));
         }
+    }
+};
+// Retain the complete label for accessibility and the tooltip. In a narrow
+// calculator layout give the stop button priority over the source line.
+class PlaybackLabel final : public QLabel {
+  public:
+    using QLabel::QLabel;
+    QString compact;
+    QSize minimumSizeHint() const override {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setPen(palette().color(QPalette::WindowText));
+        const int width = contentsRect().width();
+        const auto label = fontMetrics().horizontalAdvance(text()) > width && !compact.isEmpty()
+                               ? compact
+                               : text();
+        p.drawText(contentsRect(), Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine,
+                   fontMetrics().elidedText(label, Qt::ElideRight, width));
     }
 };
 } // namespace
@@ -335,11 +350,13 @@ void CalculatorWindow::show_playback(const QString& title) {
     playback_->setToolTip(title);
     auto* row = new QHBoxLayout(playback_);
     row->setContentsMargins(4, 0, 0, 0);
-    row->addStretch();
-    playback_label_ = new QLabel(playback_);
+    playback_label_ = new PlaybackLabel(playback_);
     playback_label_->setObjectName(QStringLiteral("macro-step"));
     playback_label_->setTextFormat(Qt::PlainText);
-    row->addWidget(playback_label_);
+    auto font = playback_label_->font();
+    font.setStyleStrategy(QFont::PreferNoShaping); // Keep C/O in AC/ON distinct.
+    playback_label_->setFont(font);
+    row->addWidget(playback_label_, 1);
     auto* stop = new QToolButton(playback_);
     stop->setObjectName(QStringLiteral("macro-stop"));
     stop->setToolTip(ui("Stop playback"));
@@ -354,8 +371,24 @@ void CalculatorWindow::show_playback(const QString& title) {
     playback_->show();
 }
 void CalculatorWindow::update_playback(int line) {
-    if (playback_label_)
-        playback_label_->setText(ui("Line %1").arg(line));
+    if (playback_label_) {
+        const auto text = playback_recipe_.operations.value(line - 1) + QStringLiteral("    ") +
+                          ui("Line %1").arg(line);
+        if (playback_label_->text() != text) {
+            // A chord plus its duration and line can exceed the available
+            // width. Shorten just that case, keeping the complete tooltip.
+            QStringList chord;
+            for (const auto& event : playing_)
+                if (event.step == line && event.down && !event.tap)
+                    chord << QString::fromStdString(event.key);
+            auto& compact = static_cast<PlaybackLabel*>(playback_label_)->compact;
+            compact = chord.isEmpty() ? QString{}
+                                      : ui("Press %1").arg(chord.join('+')) +
+                                            QStringLiteral("    ") + ui("Line %1").arg(line);
+            playback_label_->setText(text);
+            playback_label_->setToolTip(text);
+        }
+    }
 }
 void CalculatorWindow::close_playback() {
     playing_.clear();
@@ -394,7 +427,7 @@ void CalculatorWindow::start_macro(const QString& path) {
                 return;
             recipe.confirmed = true;
         }
-        if (first.restart) {
+        if (path == os_error || path == os_error_sh3) {
             if (QMessageBox::question(this, recipe.title,
                                       ui("Keep virtual flash, discard volatile RAM, and restart?"),
                                       QMessageBox::Yes | QMessageBox::No,
@@ -451,7 +484,7 @@ void CalculatorWindow::play_next() {
         }
         const bool startup_chord = held_.size() > 1 && held_.contains("AC/ON");
         // At a delay boundary advance immediately, but yield to Qt after
-        // dispatching one batch. A loop of TAPs must remain cancellable.
+        // dispatching one batch. A long sequence of taps stays cancellable.
         for (int pass = 0; pass < 2; ++pass) {
             if (play_index_ == playing_.size()) {
                 if (active_tap >= 0) {
@@ -556,8 +589,7 @@ void preview_line(QTreeWidgetItem* row, int line, const QString& source,
     row->setText(0, QString::number(line));
     row->setTextAlignment(0, Qt::AlignCenter);
     row->setTextAlignment(1, Qt::AlignCenter);
-    const auto comment =
-        macros::is_comment(source.simplified()) ? 0 : source.indexOf(QLatin1Char('\''));
+    const auto comment = source.indexOf(QLatin1Char(39));
     const auto suffix = comment < 0 ? QString{} : source.mid(comment).trimmed();
     const auto annotate = [&](const QString& text) {
         row->setText(
@@ -599,21 +631,11 @@ void preview_line(QTreeWidgetItem* row, int line, const QString& source,
         symbol = QStyle::SP_MediaPlay;
         color = dark ? QColor(0x63dcb3) : QColor(0x136948);
         break;
-    case Op::press:
-        symbol = QStyle::SP_ArrowDown;
-        color = dark ? QColor(0x88c5ff) : QColor(0x19599c);
-        break;
-    case Op::release:
-        symbol = QStyle::SP_ArrowUp;
-        color = dark ? QColor(0xdeb7ff) : QColor(0x764794);
-        break;
     case Op::hold:
         if (!info.heading.isEmpty())
             description = info.heading;
         symbol = QStyle::SP_MediaPause;
         color = dark ? QColor(0x88c5ff) : QColor(0x19599c);
-        break;
-    case Op::restart:
         break;
     }
     annotate(description + times);
@@ -713,6 +735,10 @@ void CalculatorWindow::manage_macros(bool play) {
     auto* preferencesAction =
         action(QStringLiteral("macro-preferences"), ToolIcon::settings, ui("Editor colors"), {});
     connect(preferencesAction, &QAction::triggered, &dialog, [this] { preferences(true); });
+    auto* help_action = action(QStringLiteral("macro-help"), ToolIcon::help,
+                               ui("Language reference"), QKeySequence(Qt::Key_F1));
+    connect(help_action, &QAction::triggered, &dialog,
+            [&dialog] { desktop::show_manual(&dialog, QStringLiteral("e98macro")); });
     connect(external, &QAction::triggered, &dialog, [=] {
         if (editor->isReadOnly())
             copy->trigger();
@@ -790,8 +816,7 @@ void CalculatorWindow::manage_macros(bool play) {
             const auto guest = observation();
             const auto script = editor->toPlainText();
             std::vector<macros::PreviewLine> lines;
-            const auto program =
-                macros::compile(script, context(guest, rom_identity_), render ? &lines : nullptr);
+            const auto program = macros::compile(script, context(guest), render ? &lines : nullptr);
             u64 elapsed = 0;
             QString missing;
             int error_line = 0;
@@ -805,15 +830,11 @@ void CalculatorWindow::manage_macros(bool play) {
                         error_line = step.line;
                     }
             }
-            if (render) {
-                if (editor->isReadOnly() && !program.name.isEmpty())
-                    lines.front().heading =
-                        ui("Name") + QStringLiteral("  ") + ui(program.name.toUtf8().constData());
+            if (render)
                 render_rows(&lines);
-            }
             if (!missing.isEmpty()) {
-                const auto message =
-                    ui("Line %1 — %2").arg(error_line).arg(ui("Unknown key %1").arg(missing));
+                const auto message = ui("Line %1").arg(error_line) + QStringLiteral("  ") +
+                                     ui("Unknown key %1").arg(missing);
                 status->setText(message);
                 editor->set_diagnostic(error_line, message);
             } else if (program.truncated)
@@ -878,7 +899,8 @@ void CalculatorWindow::manage_macros(bool play) {
             auto font = heading->font();
             font.setBold(true);
             heading->setFont(font);
-            for (const auto& file : resource_files(category, builtin)) {
+            for (const auto& file : (builtin ? builtins(observation().profile.architecture)
+                                             : resource_files(category))) {
                 auto title = QFileInfo(file).completeBaseName();
                 if (builtin) {
                     try {
@@ -900,7 +922,7 @@ void CalculatorWindow::manage_macros(bool play) {
     auto write = [&](const QString& target, const QString& script) {
         const auto bytes = script.toUtf8();
         macros::check(bytes.size() <= macros::max_bytes);
-        (void)macros::compile(script, context(observation(), rom_identity_));
+        (void)macros::compile(script, context(observation()));
         write_resource(target, bytes);
         editor->document()->setModified(false);
         refresh_preview();
@@ -1052,7 +1074,7 @@ void CalculatorWindow::manage_macros(bool play) {
             &dialog, ui("Import…"), file_dialog_directory(), ui("Keyboard macro (*.e98macro)"));
         if (!file.isEmpty()) {
             (void)macros::compile(macros::source(read_resource(file, macros::max_bytes)),
-                                  context(observation(), rom_identity_));
+                                  context(observation()));
             reload(import_resource_file(file, category));
         }
     });

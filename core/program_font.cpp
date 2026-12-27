@@ -50,6 +50,25 @@ ProgramFont::ProgramFont(std::span<const std::uint8_t> image) {
 }
 
 std::vector<std::uint8_t> ProgramFont::columns(std::uint16_t code) const {
+    // Some operator tokens have blank ROM entries. The calculator draws
+    // their single-character opcode (Cahute chars.toml) from the ASCII
+    // page. Do not substitute the shorter negative-sign glyph at 0x87.
+    switch (code) {
+    case 0x89:
+        code = '+';
+        break;
+    case 0x99:
+        code = '-';
+        break;
+    case 0xa8:
+        code = '^';
+        break;
+    case 0xab:
+        code = '!';
+        break;
+    default:
+        break;
+    }
     const auto it = std::ranges::find(prefixes, unsigned(code >> 8));
     if (rows_.empty() || it == prefixes.end())
         return {};

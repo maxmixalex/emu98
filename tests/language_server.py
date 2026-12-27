@@ -4,7 +4,10 @@ import io
 import json
 import subprocess
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+from urllib.parse import unquote
 
 PYTHON = """# def phantom(x):
 import math as m
@@ -23,16 +26,16 @@ count: int = "wrong"
 bad = scale("bad", 2)
 missing = scale()
 """
-MACRO = """REM FUNCTION Phantom()
-' FUNCTION Ignored()
-FUNCTION Strike(k AS Key, delay AS Duration)
-    TAP k
-    WAIT delay
-END FUNCTION
-IF CpuArch() = "SH3" THEN
-    CALL Strike(EXE, 250ms)
+MACRO = """' SUB Phantom
+' SUB Ignored
+SUB Strike  ' Strike
+    TAP EXE
+    HOLD OPTN, EXP FOR 250ms
+END SUB
+IF Calc.Rom.Series <> "G" THEN
+    CALL Strike
 END IF
-CALL Strike(EXE, TRUE)
+CALL Missing
 """
 BASIC = """'4→Z
 "5→Y"
@@ -124,11 +127,12 @@ def exchange(exe: str) -> dict[str, Any]:
     request("scale-def", "casio-python", "definition", "result = sc")
     request("param-def", "casio-python", "definition", "    return value * fac")
     request("py-signature", "casio-python", "signatureHelp", "result = scale(1.5, ")
-    request("query", "e98macro", "completion", "IF Cp")
-    request("arch", "e98macro", "hover", "IF Cpu")
+    request("macro-tokens", "e98macro", "semanticTokens/full", "")
+    request("query", "e98macro", "completion", "IF Calc.")
+    request("arch", "e98macro", "hover", "IF Calc.Rom.Ser")
     request("strike", "e98macro", "hover", "    CALL Str")
     request("macro-def", "e98macro", "definition", "    CALL Str")
-    request("macro-signature", "e98macro", "signatureHelp", "    CALL Strike(EXE, ")
+    request("macro-signature", "e98macro", "signatureHelp", "    HOLD OPTN, EXP FOR ")
     request("locate", "casio-basic", "completion", "Loc")
     request("locate-tip", "casio-basic", "hover", "Loc")
     request("basic-def", "casio-basic", "definition", "Locate 1,2,A")
@@ -190,10 +194,11 @@ def check(replies: dict[str, Any]) -> None:
     assert replies["param-def"]["range"]["start"] == point(4, 4)
     assert diagnostics("casio-python") == {13, 14, 15}, replies["casio-pythondiagnostic"]
 
-    assert {"CpuArch", "CpuModel"} <= labels("query")
-    assert "CpuArch() AS String" in hover("arch")
-    assert "delay AS Duration" in hover("strike")
-    assert replies["macro-def"]["range"]["start"] == point(2, 9)
+    assert set(replies["macro-tokens"]["data"][3::5]) >= {1, 3, 5, 6, 7, 8, 9}
+    assert labels("query") == {"IsOn", "Rom"}
+    assert "Calc.Rom.Series : String" in hover("arch")
+    assert "SUB Strike" in hover("strike")
+    assert replies["macro-def"]["range"]["start"] == point(2, 4)
     assert diagnostics("e98macro") == {9}, replies["e98macrodiagnostic"]
 
     assert "Locate" in labels("locate") and "Locate x,y,value" in hover("locate-tip")
@@ -209,5 +214,61 @@ def check(replies: dict[str, Any]) -> None:
     assert replies["clean"]["items"] == []
 
 
+def check_project(exe: str) -> None:
+    """Use real files, an unsaved edit, a captured value and the case in which y is exact."""
+    with TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        module = root / "arith.py"
+        module.write_text("def twice(n: int) -> int:\n    return 2 * n\n", encoding="utf-8")
+        doc = {"uri": (root / "main.py").as_uri()}
+        script = """from arith import twice
+from casioplot import set_pixel
+def add(x: int, y: int):
+    return x+y
+def make(n: int):
+    def inner():
+        return n
+    return inner
+value = twice(2)
+set_pixel(1, 2)
+"""
+        t = Transcript()
+        t.send("init", "initialize")
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={**doc, "text": script, "languageId": "casio-python", "version": 1},
+        )
+        for name, method, prefix in (
+            ("complete", "completion", "    return x+y"),
+            ("hint", "hover", "value = tw"),
+            ("module", "definition", "value = tw"),
+            ("capture", "definition", "        return n"),
+            ("pixel", "hover", "set_pix"),
+            ("closure", "hover", "        return n"),
+            ("tokens", "semanticTokens/full", ""),
+            ("diag", "diagnostic", ""),
+        ):
+            t.send(
+                name,
+                "textDocument/" + method,
+                textDocument=doc,
+                position=lsp_position(script, prefix),
+            )
+        t.send("", "exit")
+        actual = t.run(exe)
+        assert actual["complete"][0]["label"] == "y"
+        assert unquote(actual["module"]["uri"]).lower() == unquote(module.as_uri()).lower(), actual[
+            "module"
+        ]
+        assert actual["capture"]["range"]["start"] == point(4, 9)
+        assert "int" in actual["closure"]["contents"][0]["value"]
+        assert "twice(n: int) -> int" in actual["hint"]["contents"][0]["value"]
+        assert "set_pixel" in actual["pixel"]["contents"][0]["value"]
+        assert {0, 1, 2}.issubset(set(actual["tokens"]["data"][3::5]))
+        assert not actual["diag"]["items"], actual["diag"]
+
+
 if __name__ == "__main__":
     check(exchange(sys.argv[1]))
+    check_project(sys.argv[1])

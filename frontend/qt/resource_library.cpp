@@ -37,6 +37,10 @@ void check(bool valid, const char* message) {
         throw Fault(message);
 }
 QString suffix(const QString& category) {
+    if (category == QStringLiteral("hotkey"))
+        return QStringLiteral(".e98hotkey");
+    if (category == QStringLiteral("editor"))
+        return QStringLiteral(".e98editor");
     if (category == QStringLiteral("macro"))
         return QStringLiteral(".e98macro");
     if (category == QStringLiteral("lcds"))

@@ -76,6 +76,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite libusb-1.0-0-dev
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
+      - run: python3 tools/stage_ty.py build-qt/runtime
       - uses: actions/download-artifact@v4
         with:
           name: Emu98-ROM-dumper-experimental
@@ -152,6 +153,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path build-qt/Release/resources/rom-dumper | Out-Null
           Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A -Destination build-qt/Release/resources/rom-dumper
           Copy-Item $env:EMU98_LIBUSB_DLL -Destination build-qt/Release
+          python tools/stage_ty.py build-qt/Release/runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -159,6 +162,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path dist,dist/runtime,notices,notices/libusb | Out-Null
+          New-Item -ItemType Directory -Path notices/ty | Out-Null
+          Copy-Item build-qt/Release/runtime/ty-LICENSE -Destination notices/ty/LICENSE
+          Copy-Item build-qt/Release/runtime/ty.exe -Destination dist/runtime
           Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,LICENSE -Destination dist
           Copy-Item build-qt/Release/data -Destination dist/data -Recurse
           Copy-Item build-qt/Release/resources -Destination dist/resources -Recurse
@@ -319,6 +325,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cmake --build build-quality --parallel 2
+          python3 tools/stage_ty.py build-quality/runtime
           ctest --test-dir build-quality --output-on-failure
   quality-sanitizers:
     runs-on: ubuntu-24.04

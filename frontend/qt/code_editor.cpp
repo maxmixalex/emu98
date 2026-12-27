@@ -1,4 +1,6 @@
 #include "code_editor.hpp"
+#include <QUrl>
+#include <QScopedValueRollback>
 #include "emu98/program_source.hpp"
 #include "localization.hpp"
 #include <QApplication>
@@ -43,6 +45,9 @@ CodeEditor::CodeEditor(QWidget* parent)
     gutter_.installEventFilter(this);
     gutter_.setToolTip(ui("Click a chevron to fold or unfold a block."));
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
+        if (highlighting_)
+            return;
+        link_start_ = link_end_ = -1;
         stale_ = true;
         issues_ = {};
         analysis_.start(80);
@@ -81,6 +86,7 @@ CodeEditor::CodeEditor(QWidget* parent)
     connect(&analysis_, &QTimer::timeout, this, [this] {
         refresh_folds();
         issues_ = lsp_.query("diagnostic", textCursor())["items"].toArray();
+        analyze_tokens();
         mark_line();
     });
     popup_ = new QLabel(this, Qt::ToolTip | Qt::FramelessWindowHint);
@@ -114,14 +120,45 @@ CodeEditor::CodeEditor(QWidget* parent)
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::dismiss_hint);
     connect(&external_, &QTimer::timeout, this, &CodeEditor::read_external);
 }
+void CodeEditor::set_source_path(const QString& path) {
+    if (language_.path == path)
+        return;
+    language_.path = path;
+    lsp_.open(language_.id, path);
+    analysis_.start(0);
+}
+void CodeEditor::analyze_tokens() {
+    // Macro lexemes already use their language model directly in the highlighter.
+    if (language_.id != "casio-python" && !token_editor())
+        return;
+    constexpr std::array roles{Ink::variable, Ink::function, Ink::parameter, Ink::property,
+                               Ink::type,     Ink::module,   Ink::keyword,   Ink::number,
+                               Ink::string,   Ink::constant, Ink::function};
+    const auto tokens = lsp_.query("semanticTokens/full", textCursor())["data"].toArray();
+    QHash<int, QList<Semantic>> marks;
+    int row = 0, col = 0;
+    for (qsizetype i = 0; i + 4 < tokens.size(); i += 5) {
+        const auto type = tokens[i + 3].toInt(-1);
+        row += tokens[i].toInt();
+        col = (tokens[i].toInt() ? 0 : col) + tokens[i + 1].toInt();
+        if (type >= 0 && type < int(roles.size()))
+            marks[row].append(Semantic{col, tokens[i + 2].toInt(), roles[std::size_t(type)]});
+    }
+    if (semantic_ == marks)
+        return;
+    semantic_ = std::move(marks);
+    QScopedValueRollback guard(highlighting_, true);
+    for (auto* item : document()->findChildren<QSyntaxHighlighter*>())
+        item->rehighlight();
+}
 void CodeEditor::refresh_colors() {
     auto colors = palette();
-    colors.setColor(QPalette::Base, ink(Ink::background));
-    colors.setColor(QPalette::Text, ink(Ink::text));
-    colors.setColor(QPalette::AlternateBase, ink(Ink::gutter));
-    colors.setColor(QPalette::Highlight, ink(Ink::selection));
+    colors.setColor(QPalette::Base, color(Ink::background));
+    colors.setColor(QPalette::Text, color(Ink::text));
+    colors.setColor(QPalette::AlternateBase, color(Ink::gutter));
+    colors.setColor(QPalette::Highlight, color(Ink::selection));
     colors.setColor(QPalette::HighlightedText,
-                    ink(Ink::selection).lightness() < 135 ? Qt::white : Qt::black);
+                    color(Ink::selection).lightness() < 135 ? Qt::white : Qt::black);
     setPalette(colors);
     for (auto* highlighter : document()->findChildren<QSyntaxHighlighter*>())
         highlighter->rehighlight();
@@ -140,7 +177,10 @@ void CodeEditor::configure(CodeLanguage language) {
     }
     setFont(face);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
-    lsp_.open(language_.id);
+    lsp_.open(language_.id, language_.path);
+    semantic_.clear();
+    refresh_colors();
+    analysis_.start(80);
     issues_ = {};
     stale_ = true;
     completion_.setCaseSensitivity(language_.sensitivity);
@@ -311,7 +351,7 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(Qt::NoPen);
-            painter.setBrush(ink(Ink::breakpoint));
+            painter.setBrush(color(Ink::breakpoint));
             painter.drawEllipse(QPoint(8, top + fontMetrics().height() / 2), 5, 5);
             painter.restore();
         }
@@ -356,14 +396,34 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
 }
 
 int CodeEditor::definition_at(const QTextCursor& cursor) const {
-    auto line = lsp_.query("definition", cursor)["range"]["start"]["line"];
+    const auto line = target(cursor).value("range")["start"]["line"];
     return line.isDouble()        ? line.toInt() + 1
            : language_.definition ? language_.definition(cursor)
                                   : 0;
 }
 void CodeEditor::update_pointer(const QPoint& pos, bool ctrl) {
-    const auto shape = ctrl && definition_at(cursorForPosition(pos)) > 0 ? Qt::PointingHandCursor
-                                                                         : Qt::IBeamCursor;
+    int start = -1, end = -1;
+    if (ctrl && viewport()->rect().contains(pos)) {
+        auto cursor = cursorForPosition(pos);
+        if (qAbs(cursorRect(cursor).left() - pos.x()) <= fontMetrics().height() &&
+            definition_at(cursor) > 0) {
+            const auto range = lsp_.query("hover", cursor)["range"];
+            if (range.isObject() && range["start"]["line"].toInt() == cursor.blockNumber()) {
+                start = cursor.block().position() + range["start"]["character"].toInt();
+                end = cursor.block().position() + range["end"]["character"].toInt();
+            } else {
+                cursor.select(QTextCursor::WordUnderCursor);
+                start = cursor.selectionStart();
+                end = cursor.selectionEnd();
+            }
+        }
+    }
+    if (start != link_start_ || end != link_end_) {
+        link_start_ = start;
+        link_end_ = end;
+        mark_line();
+    }
+    const auto shape = start >= 0 && end > start ? Qt::PointingHandCursor : Qt::IBeamCursor;
     if (viewport()->cursor().shape() != shape)
         viewport()->setCursor(shape);
 }
@@ -429,7 +489,7 @@ int CodeEditor::fold_width() const {
     return std::max(18, fontMetrics().height());
 }
 QColor CodeEditor::error_color() const {
-    return ink(Ink::error);
+    return color(Ink::error);
 }
 bool CodeEditor::foldable(int n) const {
     return n >= 0 && n < ends_.size() && ends_[n] > n && ends_[n] < blockCount();
@@ -438,8 +498,28 @@ int CodeEditor::parent_header(int n) const {
     return n >= 0 && n < parents_.size() ? parents_[n] : -1;
 }
 
+QJsonObject CodeEditor::target(const QTextCursor& cursor) const {
+    auto location = lsp_.query("definition", cursor).toObject();
+    const auto uri = location["uri"].toString();
+    if (!uri.isEmpty() && uri != lsp_.uri()) {
+        const auto file = QUrl(uri).toLocalFile();
+        if (!language_.open_definition || !file.endsWith(".py", Qt::CaseInsensitive) ||
+            !QFileInfo(file).isFile())
+            return {};
+    }
+    return location;
+}
+void CodeEditor::follow(const QTextCursor& cursor) {
+    const auto location = target(cursor);
+    const auto uri = location["uri"].toString();
+    if (!uri.isEmpty() && uri != lsp_.uri() && language_.open_definition) {
+        const auto open = language_.open_definition;
+        open(QUrl(uri).toLocalFile(), location["range"]["start"]["line"].toInt() + 1);
+    } else
+        jump(definition_at(cursor));
+}
 void CodeEditor::go_to_definition() {
-    jump(definition_at(textCursor()));
+    follow(textCursor());
 }
 void CodeEditor::set_folded(QTextBlock block, bool collapse) {
     // Keeping state on the header block preserves nested folds and lets
@@ -517,8 +597,8 @@ void CodeEditor::resize_gutter() {
 
 void CodeEditor::mark_line() {
     QTextEdit::ExtraSelection line;
-    auto tint = ink(Ink::current);
-    tint.setAlpha(26);
+    auto tint = color(Ink::current);
+
     line.format.setBackground(tint);
     line.format.setProperty(QTextFormat::FullWidthSelection, true);
     line.cursor = textCursor();
@@ -526,7 +606,7 @@ void CodeEditor::mark_line() {
     QList<QTextEdit::ExtraSelection> marks{line};
     if (active_line_ > 0 && active_line_ <= blockCount()) {
         line.cursor = QTextCursor(document()->findBlockByNumber(active_line_ - 1));
-        auto running = ink(Ink::execution);
+        auto running = color(Ink::execution);
         running.setAlpha(75);
         line.format.setBackground(running);
         marks.append(line);
@@ -555,6 +635,15 @@ void CodeEditor::mark_line() {
         error.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
         error.format.setUnderlineColor(error_color());
         marks.append(error);
+    }
+    if (link_start_ >= 0 && link_end_ > link_start_ && link_end_ < document()->characterCount()) {
+        QTextEdit::ExtraSelection link;
+        link.cursor = QTextCursor(document());
+        link.cursor.setPosition(link_start_);
+        link.cursor.setPosition(link_end_, QTextCursor::KeepAnchor);
+        link.format.setUnderlineStyle(QTextCharFormat::SingleUnderline);
+        link.format.setUnderlineColor(color(Ink::function));
+        marks.append(link);
     }
     setExtraSelections(marks);
     gutter_.update();
@@ -603,6 +692,12 @@ void CodeEditor::complete(bool manual) {
                 candidate["detail"].toString(), candidate["documentation"].toString(), {}};
         }
     }
+    if (language_.id == "casio-python" && !manual && !prefix.isEmpty() && list.contains(prefix)) {
+        // A complete identifier is an expression, not a request to replace y with yield.
+        popup->hide();
+        dismiss_hint();
+        return;
+    }
     if (list != options_.stringList())
         options_.setStringList(list);
     completion_.setCompletionPrefix(prefix);
@@ -643,7 +738,8 @@ bool CodeEditor::viewportEvent(QEvent* event) {
             !language_.id.isEmpty()) {
             const int line = definition_at(cursorForPosition(mouse->position().toPoint()));
             if (line > 0) {
-                jump(line);
+                update_pointer({}, false);
+                follow(cursorForPosition(mouse->position().toPoint()));
                 return true;
             }
         }
@@ -655,6 +751,7 @@ bool CodeEditor::viewportEvent(QEvent* event) {
     case QEvent::Hide:
     case QEvent::Wheel:
     case QEvent::Leave:
+        update_pointer({}, false);
         dismiss_hint();
         break;
     default:
@@ -683,8 +780,7 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
         for (const QJsonValue part : values) {
             if (part.isString()) {
                 if (!live && !info.description.contains(part.toString())) {
-                    if (!info.description.isEmpty() &&
-                        info.signature.startsWith("FUNCTION", Qt::CaseInsensitive))
+                    if (!info.description.isEmpty() && !part.toString().contains(info.description))
                         info.description += "\n" + part.toString();
                     else
                         info.description = part.toString();
@@ -714,6 +810,25 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
                                     QStringLiteral("CASIO BASIC   ") + hex;
             break;
         }
+    }
+    if (language_.id == "casio-python" && !info.signature.isEmpty()) {
+        const auto location = target(cursor);
+        const auto dest = location["uri"].toString();
+        if (!dest.isEmpty()) {
+            auto ref = ui("Defined on line %1").arg(location["range"]["start"]["line"].toInt() + 1);
+            if (dest != lsp_.uri())
+                ref = QFileInfo(QUrl(dest).toLocalFile()).fileName() + "  " + ref;
+            info.description += (info.description.isEmpty() ? QString{} : "\n") + ref;
+        }
+    }
+    for (const QJsonValue issue : std::as_const(issues_)) {
+        auto range = issue["range"];
+        if (range["start"]["line"].toInt() != cursor.blockNumber() ||
+            range["start"]["character"].toInt() > cursor.positionInBlock() ||
+            range["end"]["character"].toInt() < cursor.positionInBlock())
+            continue;
+        if (!info.description.contains(issue["message"].toString()))
+            info.description += "\n" + issue["message"].toString();
     }
     if (cursor.blockNumber() + 1 == error_line_ && !diagnostic_.isEmpty()) {
         if (!info.description.isEmpty())

@@ -10,7 +10,8 @@ namespace emu98 {
 std::shared_ptr<const unsigned> reserve_msc_mount_id();
 // The callback runs on the frontend owner thread. On Windows it receives
 // the actual drive root, otherwise the path to the detached staging VHD.
-// A false result discards the guest changes and retains the staging image.
+// A false result discards the guest changes and closes the temporary session.
+// An empty path creates a unique VHD in the system temporary directory.
 std::optional<std::vector<u8>>
 edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, bool manual,
                    const std::function<bool(const std::filesystem::path&)>& confirm,

@@ -249,6 +249,10 @@ class ProgramEditor final : public QMainWindow {
         bar->addSeparator();
         tool("program-preferences", "Editor colors", ToolIcon::settings, {},
              [this] { owner_.preferences(true); });
+        tool("program-help", "User manual", ToolIcon::help, QKeySequence("F1"), [this] {
+            owner_.show_manual(python_ ? QStringLiteral("casio-python")
+                                       : QStringLiteral("casio-basic"));
+        });
         for (auto* action : {upload_, debug_})
             if (auto* b = qobject_cast<QToolButton*>(bar->widgetForAction(action)))
                 b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -364,6 +368,23 @@ class ProgramEditor final : public QMainWindow {
     Place place_ = Place::untitled;
     QString path_, rom_, saved_text_, saved_name_;
     StorageFile original_;
+    std::unique_ptr<QTemporaryDir> modules_;
+    QString language_path() const {
+        if (place_ == Place::local)
+            return path_;
+        if (place_ != Place::flash || !modules_ || !modules_->isValid())
+            return {};
+        const auto name = base(path_);
+        if (!module_name(name))
+            return modules_->filePath("untitled.py");
+        return modules_->filePath(name);
+    }
+    static bool module_name(const QString& name) {
+        static const QRegularExpression valid(R"(^[A-Za-z_][A-Za-z0-9_]*\.[Pp][Yy]$)");
+        static const QRegularExpression reserved(R"(^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])\.)",
+                                                 QRegularExpression::CaseInsensitiveOption);
+        return valid.match(name).hasMatch() && !reserved.match(name).hasMatch();
+    }
     std::size_t record_ = 0;
     QList<int> points_;
     QMap<QString, QString> values_;
@@ -424,6 +445,18 @@ class ProgramEditor final : public QMainWindow {
     void configure_language() {
         CodeLanguage lang;
         lang.id = python_ ? "casio-python" : "casio-basic";
+        if (python_) {
+            lang.path = language_path();
+            lang.open_definition = [this](const QString& file, int line) {
+                guard([&] {
+                    if (place_ == Place::flash && modules_ &&
+                        QFileInfo(file).absolutePath() == modules_->path())
+                        load("@flash/" + QFileInfo(file).fileName(), {}, line);
+                    else if (place_ == Place::local)
+                        load(file, {}, line);
+                });
+            };
+        }
         if (!python_ && owner_.observation().loaded)
             lang.glyphs = owner_.runtime_.call(
                 [](Session& session) { return ProgramFont(session.machine().flash_image()); });
@@ -666,7 +699,55 @@ class ProgramEditor final : public QMainWindow {
             file = read_local(path);
         else if (place == Place::flash && !text.isEmpty() && is_script(path))
             file = {base(path).toStdString(), as_bytes(text, {})};
-        else {
+        else if (place == Place::flash && is_script(path)) {
+            // Take one read-only catalog and batched exports. Neither the language
+            // server nor a definition jump has access to writable guest media.
+            auto bundle = guest([path](Session& s) {
+                auto primary = read_guest(s, Place::flash, path);
+                if (!primary)
+                    throw Fault("Storage copy source changed; refresh storage");
+                auto listing = s.storage_catalog();
+                std::vector<StorageFile> siblings;
+                std::vector<std::string> names;
+                const auto flush = [&] {
+                    if (names.empty())
+                        return;
+                    auto files = s.export_storage_batch(names);
+                    for (auto& f : files)
+                        siblings.push_back(std::move(f));
+                    names.clear();
+                };
+                std::size_t total = 0;
+                for (const auto& entry : listing.entries) {
+                    const auto name = QString::fromStdString(entry.name);
+                    if (!entry.directory.empty() || entry.size > max_source || !module_name(name) ||
+                        name.compare(path, Qt::CaseInsensitive) == 0)
+                        continue;
+                    if (names.size() == Session::export_file_limit ||
+                        total + entry.size > Session::export_byte_limit) {
+                        flush();
+                        total = 0;
+                    }
+                    names.push_back(entry.name);
+                    total += entry.size;
+                }
+                flush();
+                return std::pair{std::move(*primary), std::move(siblings)};
+            });
+            file = std::move(bundle.first);
+            auto folder = std::make_unique<QTemporaryDir>();
+            if (folder->isValid())
+                for (const auto& entry : bundle.second) {
+                    const auto name = QString::fromStdString(entry.name);
+                    if (!module_name(name))
+                        continue;
+                    QFile module(folder->filePath(name));
+                    if (module.open(QIODevice::NewOnly | QIODevice::WriteOnly))
+                        module.write(reinterpret_cast<const char*>(entry.data.data()),
+                                     qint64(entry.data.size()));
+                }
+            modules_ = std::move(folder);
+        } else {
             auto got = guest([=](Session& s) { return read_guest(s, place, path); });
             if (!got)
                 throw Fault("Storage copy source changed; refresh storage");
@@ -781,8 +862,10 @@ class ProgramEditor final : public QMainWindow {
         path_ = path;
         place_ = target;
         original_ = std::move(file);
-        if (python_ && as)
+        if (python_ && as) {
             name_->setText(base(path));
+            editor_->set_source_path(language_path());
+        }
         saved_name_ = name_->text();
         saved_text_ = editor_->toPlainText();
         name_->setReadOnly(place_ != Place::local || !is_text(path_));
@@ -978,7 +1061,7 @@ class ProgramEditor final : public QMainWindow {
                     result.line = int(p.line);
                     result.completed = p.completed;
                     for (const auto& v : p.variables)
-                        if (v.local || !result.variables.contains(QString::fromStdString(v.name)))
+                        if (v.local() || !result.variables.contains(QString::fromStdString(v.name)))
                             result.variables.insert(QString::fromStdString(v.name),
                                                     QString::fromStdString(v.value));
                     result.error = QString::fromStdString(p.exception);

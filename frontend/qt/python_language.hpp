@@ -1,0 +1,29 @@
+#pragma once
+#include <QHash>
+#include <QJsonObject>
+#include <QProcess>
+#include <QTemporaryDir>
+namespace emu98::desktop {
+// One persistent Astral ty workspace for the open Python documents.
+class PythonLanguage {
+  public:
+    explicit PythonLanguage(const QString& uri);
+    ~PythonLanguage();
+    void sync(const QString& uri, const QString& text, int version);
+    void close(const QString& uri);
+    QJsonValue request(const QString& method, const QString& uri, const QJsonObject& pos);
+
+  private:
+    QTemporaryDir scratch_;
+    QProcess server_;
+    QByteArray input_;
+    int sequence_ = 0;
+    bool ready_ = false;
+    QHash<QString, QString> paths_, sources_;
+    QHash<QString, qint64> timestamps_;
+    QStringList legend_;
+    void write(const QJsonObject& envelope);
+    QJsonValue rpc(const QString& method, const QJsonObject& params, bool notification = false);
+    void refresh_files(const QString& uri);
+};
+} // namespace emu98::desktop

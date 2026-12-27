@@ -1,24 +1,38 @@
-NAME Self-test mode
-IF IsOn() THEN
-    TAP SHIFT
-    WAIT 600ms
-    TAP AC/ON
-    WAIT 2.45s
+' Self-test mode
+' WARNING: May erase calculator data.
+
+IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN
+    STOP
 END IF
-HOLD OPTN EXP AC/ON FOR 1.3s
+
+CALL PowerOff
+
+HOLD OPTN, EXP, AC/ON FOR 1.3s
 WAIT 900ms
-IF RomSeries() = "GIII" THEN
-    TAP F1
-ELSE
-    TAP 5
-END IF
+
+SELECT CASE Calc.Rom.Series
+    CASE "GIII"
+        TAP F1
+    CASE "GII"
+        TAP 5
+END SELECT
+
 WAIT 800ms
 TAP 9
 WAIT 800ms
-IF RomSeries() = "GIII" THEN
-    TAP 3
-ELSE
+
+IF Calc.Rom.Series <> "GIII" THEN
     TAP 6
     WAIT 800ms
-    TAP 3
 END IF
+
+TAP 3
+
+SUB PowerOff
+    IF Calc.IsOn THEN
+        TAP SHIFT
+        WAIT 600ms
+        TAP AC/ON
+        WAIT 2.45s
+    END IF
+END SUB

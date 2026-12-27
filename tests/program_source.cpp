@@ -67,6 +67,15 @@ void tokens() {
     expect_bytes("If A<=2=>3->B", {0xf7, 0, 'A', 0x10, '2', 0x13, '3', 0x0e, 'B'});
     expect_bytes("A!=B:A≥B:A≤B:A≠B",
                  {'A', 0x11, 'B', ':', 'A', 0x12, 'B', ':', 'A', 0x10, 'B', ':', 'A', 0x11, 'B'});
+    // A literal program-name minus uses the subtraction key even in a
+    // quoted name. Neither ASCII '-' nor unary 0x87 may replace it.
+    const std::array<u8, 9> subroutine{0xed, '"', 0x99, 0x99, 'I', 'T', 'O', 'S', '"'};
+    check(basic_source(subroutine) == "Prog \"−−ITOS\"", "Subroutine name uses native minus");
+    expect_bytes("Prog \"−−ITOS\"", {0xed, '"', 0x99, 0x99, 'I', 'T', 'O', 'S', '"'});
+    expect_bytes("\"-−﹣!！+＋\"", {'"', '-', 0x99, 0x87, '!', 0xab, '+', 0x89, '"'});
+    expect_bytes("List 25[J]", {0x7f, 0x51, '2', '5', '[', 'J', ']'});
+    expect_bytes("5[J]", {'5', 0xe7, 0xf2});
+    expect_bytes("\\Min(Min(", {0x7f, 0x2d, 0x7f, 0x99});
     expect_bytes("A<>B", {'A', 0x11, 'B'});
     expect_bytes("A^2+3*4/2!", {'A', 0xa8, '2', 0x89, '3', 0xa9, '4', 0xb9, '2', 0xab});
     expect_bytes("\"If 1+2->A\"\n'1+2->A\n\t1+2",

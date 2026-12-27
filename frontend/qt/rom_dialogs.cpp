@@ -441,6 +441,7 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         value->setObjectName(QString::fromLatin1(name));
         value->setTextInteractionFlags(Qt::TextSelectableByMouse);
         form->addRow(field_title, value);
+        return value;
     };
     field(ui("Machine profile"),
           giii                                           ? QStringLiteral("GIII (SH4A)")
@@ -449,10 +450,6 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
           "rom-processor");
-    field(ui("Serial number"),
-          identity.serial_number.empty() ? ui("Unknown")
-                                         : QString::fromStdString(identity.serial_number),
-          "rom-serial-number");
     const auto slot = identity.sd_slot();
     field(ui("SD card slot"), slot ? (*slot ? ui("Yes") : ui("No")) : ui("Unknown"), "rom-sd-slot");
     if (giii && running_profile)
@@ -484,6 +481,17 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("Firmware"),
           identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");
+    // ID bytes can be mixed-case ASCII. Hex preserves all eight bytes
+    // without implying that a case serial can be recovered from this ROM.
+    const auto device = QByteArray::fromStdString(identity.serial_number);
+    auto* device_id =
+        field(ui("Device ID"),
+              device.isEmpty() ? ui("Unknown") : QString::fromLatin1(device.toHex().toUpper()),
+              "rom-device-id");
+    if (!device.isEmpty())
+        device_id->setToolTip(
+            ui("Boot sector ID (ASCII): %1. The serial number on the case may differ.")
+                .arg(QString::fromLatin1(device)));
     field(ui("Bootcode date"),
           identity.boot_date.empty() ? ui("Unknown") : from_view(identity.boot_date),
           "rom-boot-date");
@@ -514,7 +522,7 @@ void show_about(QWidget* parent) {
     font.setBold(true);
     title->setFont(font);
     auto* row = new QHBoxLayout;
-    row->addWidget(title, 0, Qt::AlignBaseline);
+    row->addWidget(title, 0, Qt::AlignBottom);
     auto* version =
         label(&dialog, QStringLiteral("%1 “%2”").arg(QCoreApplication::applicationVersion(),
                                                      QStringLiteral(EMU98_CODENAME)));
@@ -522,7 +530,7 @@ void show_about(QWidget* parent) {
     font.setPointSize(13);
     font.setWeight(QFont::Medium);
     version->setFont(font);
-    row->addWidget(version, 0, Qt::AlignBaseline);
+    row->addWidget(version, 0, Qt::AlignBottom);
     row->addStretch();
     identity->addLayout(row);
     identity->addWidget(label(&dialog, QStringLiteral("Copyright © 2026 zyf722")));

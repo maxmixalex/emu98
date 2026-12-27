@@ -35,8 +35,21 @@ def check_icon(path: Path) -> None:
 
 def check_manual(assets: Path, installed: Path) -> None:
     toc = ET.parse(assets / "manual.qhp").findall(".//toc/section")
-    assert len(toc) == 4
-    for section, language in zip(toc, ("en", "zh_CN", "macro.en", "macro.zh_CN"), strict=True):
+    assert len(toc) == 8
+    for section, language in zip(
+        toc,
+        (
+            "en",
+            "zh_CN",
+            "macro.en",
+            "macro.zh_CN",
+            "basic.en",
+            "basic.zh_CN",
+            "python.en",
+            "python.zh_CN",
+        ),
+        strict=True,
+    ):
         md = Path(__file__).resolve().parents[1] / "docs" / "manual" / f"{language}.md"
         title = md.read_text(encoding="utf-8").splitlines()[0].removeprefix("# ")
         html = (assets / f"{language}.html").read_text(encoding="utf-8")
@@ -45,8 +58,8 @@ def check_manual(assets: Path, installed: Path) -> None:
         assert section.get("ref") == f"{language}.html"
         assert "font-family" not in html
         if language.startswith("macro."):
-            assert "RomSeries" in html
-        else:
+            assert "Calc.Rom.Series" in html and "SELECT CASE" in html and "END SUB" in html
+        elif "." not in language:
             assert html.count("<code>EXE</code>") == 2
         headings = [
             line[3:]
@@ -62,7 +75,16 @@ def check_manual(assets: Path, installed: Path) -> None:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         stored = db.execute("SELECT Name, Data FROM FileNameTable JOIN FileDataTable ON FileId=Id")
         pages = {name: zlib.decompress(data[4:]) for name, data in stored if name.endswith(".html")}
-        for language in ("en", "zh_CN", "macro.en", "macro.zh_CN"):
+        for language in (
+            "en",
+            "zh_CN",
+            "macro.en",
+            "macro.zh_CN",
+            "basic.en",
+            "basic.zh_CN",
+            "python.en",
+            "python.zh_CN",
+        ):
             name = f"{language}.html"
             assert pages[name] == (assets / name).read_bytes()
 

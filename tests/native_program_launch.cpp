@@ -27,6 +27,10 @@ Session boot(const std::vector<u8>& image) {
               font.columns(0x7f53).size() == 6 && font.columns(0xe741).size() == 6 &&
               font.columns(0xf701).empty() && font.columns(' ') == std::vector<u8>(6, 0),
           "Standard and multibyte native character pages");
+    check(!font.columns(0x99).empty() && font.columns(0x99) == font.columns('-') &&
+              font.columns(0x87) != font.columns(0x99) && font.columns(0x89) == font.columns('+') &&
+              font.columns(0xab) == font.columns('!') && font.columns(0xa8) == font.columns('^'),
+          "ROM operator glyph aliases and distinct unary minus");
     check(!ProgramFont(s.machine().flash_image().first(0x10000)).available(),
           "Missing pages must not expose arbitrary bytes as a font");
     return s;

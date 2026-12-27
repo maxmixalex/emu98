@@ -123,6 +123,13 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     skin.shared_keymap = true;
     skin.name = str("name", 64);
     skin.profile = str("profile", 128);
+    skin.keyboard_layout = str("keyboard-layout", 32);
+    // Custom artwork may use either 50-key arrangement. The 41-key layout
+    // has its own key names and cannot share a shortcut set with them.
+    check(skin.profile == "fx-fd10-pro"
+              ? skin.keyboard_layout == "fx-fd10"
+              : (skin.keyboard_layout == "fx-9860" || skin.keyboard_layout == "fx-9860-slim"),
+          "The keyboard layout does not match the skin keys.");
     skin.model = str("model", 48);
     const auto generation = attr("generation");
     check(generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A") ||

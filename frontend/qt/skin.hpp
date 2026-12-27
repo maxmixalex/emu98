@@ -66,6 +66,7 @@ QString skin_match_reason(SkinMatchEvidence evidence);
 struct SkinDefinition {
     QByteArray svg; // Validated static faceplate, in logical canvas coordinates.
     QString name, profile;
+    QString keyboard_layout = QStringLiteral("fx-9860");
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
     std::vector<SkinGroup> groups;

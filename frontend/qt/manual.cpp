@@ -48,7 +48,9 @@ QStringList pages(const QString& language) {
     const auto name =
         language == QStringLiteral("zh_CN") ? QStringLiteral("zh_CN") : QStringLiteral("en");
     QStringList result;
-    for (const auto& fileName : {name, QStringLiteral("macro.") + name}) {
+    for (const auto& fileName :
+         {name, QStringLiteral("macro.") + name, QStringLiteral("basic.") + name,
+          QStringLiteral("python.") + name}) {
         auto html = QString::fromUtf8(help.fileData(
             QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1.html").arg(fileName))));
         if (!html.isEmpty())
@@ -256,8 +258,20 @@ class Manual final : public QDialog {
         reader->setFocus();
     }
 
+    void go_to_language(const QString& id) {
+        if (id.isEmpty())
+            return;
+        const int n = id == "e98macro" ? 1 : id == "casio-basic" ? 2 : 3;
+        if (auto* item = contents->topLevelItem(n)) {
+            tabs->setCurrentIndex(0);
+            visit(item->data(0, Qt::UserRole).toInt());
+        }
+    }
     void refresh_skin() {
-        keys = illustrate(parentWidget(), html.value(0));
+        auto* host = parentWidget();
+        while (host && host->parentWidget())
+            host = host->parentWidget();
+        keys = illustrate(host, html.value(0));
         render_page();
     }
 
@@ -603,10 +617,12 @@ void update_manual_skin(QWidget* parent) {
         manual->refresh_skin();
 }
 
-void show_manual(QWidget* parent) {
+void show_manual(QWidget* parent, const QString& topic) {
     auto* dialog = parent->findChild<QDialog*>(QStringLiteral("user-manual-dialog"));
     if (!dialog)
         dialog = new Manual(parent);
+    if (auto* manual = dynamic_cast<Manual*>(dialog))
+        manual->go_to_language(topic);
     dialog->showNormal();
     dialog->raise();
     dialog->activateWindow();

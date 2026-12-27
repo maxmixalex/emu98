@@ -1,8 +1,8 @@
-NAME Examination mode
-IF IsOn() THEN
+' Examination mode
+IF Calc.IsOn THEN
     TAP SHIFT
     WAIT 600ms
     TAP AC/ON
     WAIT 2.45s
 END IF
-HOLD COS 7 AC/ON FOR 1.3s
+HOLD COS, 7, AC/ON FOR 1.3s

@@ -96,6 +96,7 @@ def run(cli: Path, rom: Path, folder: Path) -> None:
             host_edit(vhd)
             stdout, _ = proc.communicate("commit\n", timeout=90)
             assert proc.returncode == 0, log.read_text(errors="replace")
+            assert not vhd.exists()
             status = json.loads(stdout)
             assert status["exceptions"] == status["illegal"] == 0
             assert not status["usb"]["attached"] and not status["nor"]["busy"]

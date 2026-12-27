@@ -56,6 +56,7 @@ def verify_windows(windows: Path) -> None:
         "emu98-qt.exe",
         "emu98-cli.exe",
         "runtime/emu98-ui.dll",
+        "runtime/ty.exe",
         "runtime/libusb-1.0.dll",
         "runtime/platforms/qwindows.dll",
         "runtime/platforms/qoffscreen.dll",
@@ -71,6 +72,12 @@ def verify_windows(windows: Path) -> None:
         "resources/rom-dumper/E98DUMP-NATIVE.G1A",
         "resources/rom-dumper/E98DUMP.G1A",
         "data/layouts/01-calculator.e98layout",
+        "data/editor/01-light.e98editor",
+        "data/editor/02-dark.e98editor",
+        "data/editor/03-paper.e98editor",
+        "data/hotkey/fx-9860.e98hotkey",
+        "data/hotkey/fx-9860-slim.e98hotkey",
+        "data/hotkey/fx-fd10.e98hotkey",
         "data/lcds/01-classic-green.e98lcd",
         "data/skins/fx9860gii.e98skin",
         "data/macro/01-examination.e98macro",
@@ -78,7 +85,8 @@ def verify_windows(windows: Path) -> None:
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")
     require(
-        {p.name for p in (windows / "data").iterdir()} == {"layouts", "lcds", "skins", "macro"},
+        {p.name for p in (windows / "data").iterdir()}
+        == {"layouts", "lcds", "skins", "macro", "editor", "hotkey"},
         "Unexpected data directory entry",
     )
     require(
@@ -97,6 +105,7 @@ def verify_windows(windows: Path) -> None:
             "qtsvg/LGPL-3.0-only.txt",
             "qttools/LGPL-3.0-only.txt",
             "libusb/COPYING",
+            "ty/LICENSE",
             "libusb/libusb-1.0.30.tar.bz2",
             "SOURCE.txt",
         ):

@@ -65,6 +65,7 @@ class CalculatorWindow final : public QMainWindow {
     CalculatorWindow(Session session, const QString& source, bool test_mode = false);
     ~CalculatorWindow() override;
     // Shared by dialogs and the offscreen integration test; requires paused execution.
+    void show_manual(const QString& topic = {});
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
     RuntimeObservation observation() const;
@@ -165,6 +166,10 @@ class CalculatorWindow final : public QMainWindow {
     QListWidget* recent_list_ = nullptr;
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
+    QString keyboard_layout_;
+    QString hotkey_profile_;
+    void select_hotkeys(const QString& reference, bool remember);
+    void rebuild_hotkey_menu(QMenu* menu);
     void preferences(bool editor_page = false);
     void manage_layouts();
     void import_dropped_resources(const QStringList& paths);
@@ -329,10 +334,11 @@ class CalculatorWindow final : public QMainWindow {
     QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
     struct MacroBatch {
         Macro events;
-        bool restart = false, factory = false;
+        bool factory = false;
     };
     struct MacroRecipe {
         QString title;
+        QStringList operations;
         std::function<MacroBatch()> advance;
         bool confirmed = false;
     } playback_recipe_;

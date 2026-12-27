@@ -20,7 +20,8 @@ void save(const QString& path, const QByteArray& data) {
 
 void manual(const QDir& source, const QDir& out) {
     QString sections, files;
-    for (const auto* language : {"en", "zh_CN", "macro.en", "macro.zh_CN"}) {
+    for (const auto* language : {"en", "zh_CN", "macro.en", "macro.zh_CN", "basic.en",
+                                 "basic.zh_CN", "python.en", "python.zh_CN"}) {
         const QString name = QString::fromLatin1(language);
         QFile md(source.filePath(name + ".md"));
         if (!md.open(QIODevice::ReadOnly))
@@ -47,7 +48,13 @@ void manual(const QDir& source, const QDir& out) {
                 continue;
             }
             if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
-                html += QStringLiteral("<pre>%1</pre>\n").arg(block.text().toHtmlEscaped());
+                html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
+                while (block.next().isValid() &&
+                       block.next().blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
+                    block = block.next();
+                    html += QLatin1Char('\n') + block.text().toHtmlEscaped();
+                }
+                html += QStringLiteral("</pre>\n");
                 continue;
             }
             html += QStringLiteral("<p>");

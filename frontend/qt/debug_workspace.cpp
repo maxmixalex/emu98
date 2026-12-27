@@ -1143,7 +1143,7 @@ void DebugWorkspace::edit_python_variable() {
     if (ok && cycle == python_stop_cycle_)
         python_action([var, value, cycle](Machine& m) {
             if (m.cpu.cycles == cycle)
-                m.debug_python_assign(var.local, var.name, value);
+                m.debug_python_assign(var.local(), var.name, value);
         });
 }
 void DebugWorkspace::refresh_python() {
@@ -1222,15 +1222,34 @@ void DebugWorkspace::refresh_python() {
     for (std::size_t i = 0; i < py_.variables.size(); ++i) {
         const auto& var = py_.variables[i];
         const auto value = QString::fromStdString(var.value);
+        const auto scope = [&] {
+            switch (var.scope) {
+            case PythonScope::global:
+                return ui("Global");
+            case PythonScope::parameter:
+                return ui("Parameter");
+            case PythonScope::cell:
+                return ui("Captured local");
+            case PythonScope::closure:
+                return var.owner.empty()
+                           ? ui("Closure")
+                           : ui("Closure (%1)").arg(QString::fromStdString(var.owner));
+            default:
+                return ui("Local");
+            }
+        }();
         set_row(python_vars_, int(i),
-                {var.local ? ui("Local") : ui("Global"), QString::fromStdString(var.name),
-                 QString::fromStdString(var.type), value});
+                {scope, QString::fromStdString(var.name), QString::fromStdString(var.type), value});
+        python_vars_->item(int(i), 0)->setToolTip(
+            var.owner.empty() || var.scope == PythonScope::closure
+                ? scope
+                : scope + " (" + QString::fromStdString(var.owner) + ")");
         auto* item = python_vars_->item(int(i), 3);
         item->setToolTip(value);
         if (new_stop || changed_source) {
             const auto it =
                 std::ranges::find_if(previous.variables, [&](const PythonVariable& old) {
-                    return old.name == var.name && old.local == var.local;
+                    return old.name == var.name && old.scope == var.scope && old.owner == var.owner;
                 });
             mark_value(item,
                        !changed_source && it != previous.variables.end() && var.value != it->value);

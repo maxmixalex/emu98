@@ -22,7 +22,8 @@ struct CodeHint {
     QString example;
 };
 struct CodeLanguage {
-    QString id;
+    QString id, path;
+    std::function<void(const QString&, int)> open_definition;
     ProgramFont glyphs;
     QString comment;
     std::function<bool(const QString&)> opens_block;
@@ -41,6 +42,18 @@ class CodeEditor : public QPlainTextEdit {
     explicit CodeEditor(QWidget* parent = nullptr);
     void configure(CodeLanguage language);
     void refresh_colors();
+    QColor color(Ink role) const {
+        return ink(role, language_.id);
+    }
+    struct Semantic {
+        int start, length;
+        Ink role;
+        bool operator==(const Semantic&) const = default;
+    };
+    QList<Semantic> semantic(int block) const {
+        return semantic_.value(block);
+    }
+    void set_source_path(const QString& path);
     const ProgramFont& glyphs() const {
         return language_.glyphs;
     }
@@ -78,6 +91,12 @@ class CodeEditor : public QPlainTextEdit {
     CodeLanguage language_;
     mutable LanguageClient lsp_;
     QJsonArray issues_;
+    QHash<int, QList<Semantic>> semantic_;
+    bool highlighting_ = false;
+    int link_start_ = -1, link_end_ = -1;
+    void analyze_tokens();
+    void follow(const QTextCursor& cursor);
+    QJsonObject target(const QTextCursor& cursor) const;
     int definition_at(const QTextCursor& cursor) const;
     bool edit_token(QKeyEvent* event);
     void paint_tokens(QPainter& painter, const QTextBlock& block, const QPointF& origin);

@@ -7,8 +7,8 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
+#include <QLineEdit>
 #include <QPushButton>
-#include <QSettings>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -85,32 +85,6 @@ bool valid_host_bindings(const HostBindings& bindings) {
     return true;
 }
 
-HostBindings load_host_bindings(bool surveying) {
-    const QSettings settings;
-    auto result = default_host_bindings(surveying);
-    const auto stored =
-        settings.value(surveying ? QStringLiteral("input/fd10") : QStringLiteral("input/bindings"))
-            .toMap();
-    for (auto& [key, values] : result) {
-        const auto it = stored.constFind(QString::fromStdString(key));
-        if (it != stored.cend())
-            values = it.value().toStringList();
-    }
-    return valid_host_bindings(result) ? result : default_host_bindings(surveying);
-}
-
-void save_host_bindings(const HostBindings& bindings) {
-    if (!valid_host_bindings(bindings))
-        return;
-    QVariantMap stored;
-    for (const auto& [key, values] : bindings)
-        stored.insert(QString::fromStdString(key), values);
-    QSettings settings;
-    settings.setValue(bindings.contains("SIDE_EXE") ? QStringLiteral("input/fd10")
-                                                    : QStringLiteral("input/bindings"),
-                      stored);
-}
-
 std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
     const auto modifiers = event.modifiers() & ~Qt::KeypadModifier;
     if (modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
@@ -133,7 +107,7 @@ std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
     return {};
 }
 
-QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
+QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, bool readonly) {
     auto* page = new QWidget(parent);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -145,10 +119,25 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
     table->setAlternatingRowColors(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     int row = 0;
-    for (const auto& [key, values] : bindings) {
-        table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(key)));
+    auto key_font = table->font();
+    key_font.setStyleStrategy(QFont::PreferNoShaping); // Keep AC/ON as five literal characters.
+    for (const auto& key :
+         key_bindings(bindings.contains("SIDE_EXE") ? "fx-fd10-pro" : gii_sh4a.id)) {
+        const auto& values = bindings.at(std::string(key.name));
+        auto* label =
+            new QTableWidgetItem(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
+        label->setFont(key_font);
+        table->setItem(row, 0, label);
         for (int col = 1; col <= 2; ++col) {
-            auto* editor = new QKeySequenceEdit(sequence(values.value(col - 1)), table);
+            const auto binding = sequence(values.value(col - 1));
+            if (readonly) {
+                table->setItem(row, col,
+                               new QTableWidgetItem(binding.toString(QKeySequence::NativeText)));
+                continue;
+            }
+            auto* editor = new QKeySequenceEdit(binding, table);
+            if (auto* text = editor->findChild<QLineEdit*>())
+                text->setPlaceholderText(ui("Press shortcut"));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
             editor->setMaximumSequenceLength(1);
 #endif
@@ -157,6 +146,8 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
         ++row;
     }
     layout->addWidget(table, 1);
+    if (readonly)
+        return page;
     auto* actions = new QHBoxLayout;
     auto* clear = new QPushButton(ui("Clear selected"), page);
     auto* defaults_button = new QPushButton(ui("Restore defaults"), page);

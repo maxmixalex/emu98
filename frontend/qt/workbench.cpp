@@ -15,6 +15,7 @@
 #include "rom_dialogs.hpp"
 #include "manual.hpp"
 #include "resource_library.hpp"
+#include "resource_profiles.hpp"
 #include <QDesktopServices>
 
 #include <QAction>
@@ -178,7 +179,8 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
              suffix == QStringLiteral("e98rom")))
             next = DropKind::flash;
         else if (suffix == QStringLiteral("e98skin") || suffix == QStringLiteral("e98layout") ||
-                 suffix == QStringLiteral("e98macro") || suffix == QStringLiteral("e98lcd"))
+                 suffix == QStringLiteral("e98macro") || suffix == QStringLiteral("e98lcd") ||
+                 suffix == QStringLiteral("e98hotkey") || suffix == QStringLiteral("e98editor"))
             next = DropKind::resource;
         else if (loaded && suffix == QStringLiteral("e98state") && urls.size() == 1)
             next = DropKind::state;
@@ -281,6 +283,14 @@ class Screen final : public QWidget {
         setAccessibleName(ui("Calculator LCD"));
     }
 
+    void present(const RuntimeObservation& state) {
+        const bool pause = state.loaded && !state.running;
+        if (pause != paused_) {
+            paused_ = pause;
+            update();
+        }
+        present(state.lcd, state.lcd_contrast_offset);
+    }
     void present(std::span<const u8, 1024> frame, int contrast) {
         if (contrast_ == contrast && std::equal(frame.begin(), frame.end(), previous_.begin()))
             return;
@@ -337,13 +347,37 @@ class Screen final : public QWidget {
         painter.rotate(rotation_);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
         painter.drawImage(target, image_);
+        // This is a host indicator. Leave the guest framebuffer, exports and recording alone.
+        if (paused_) {
+            painter.resetTransform();
+            auto font = QApplication::font();
+            const auto message = ui("Paused");
+            int px = std::clamp(qRound(target.height() / 10), 11, 18);
+            do {
+                font.setPixelSize(px--);
+            } while (px > 7 && QFontMetrics(font).horizontalAdvance(message) + 34 > width());
+            painter.setFont(font);
+            const auto fm = painter.fontMetrics();
+            const int w = fm.horizontalAdvance(message) + 34;
+            const int h = fm.height() + 10;
+            QRect tag((width() - w) / 2, (height() - h) / 2, w, h);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QColor(40, 48, 52, 126));
+            painter.setBrush(QColor(216, 220, 223, 230));
+            painter.drawRoundedRect(tag, 4, 4);
+            const QColor color(32, 39, 44);
+            painter.setPen(color);
+            for (int i : {9, 14})
+                painter.fillRect(tag.left() + i, tag.top() + h / 2 - 5, 3, 10, color);
+            painter.drawText(tag.adjusted(24, 0, -8, 0), Qt::AlignCenter, message);
+        }
     }
 
   private:
     QImage image_;
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
-    bool physical_ = false;
+    bool physical_ = false, paused_ = false;
     QRectF active_area_; // Normalized to the visible glass; joined faceplate only.
     int rotation_ = 0;
 
@@ -583,11 +617,15 @@ void CalculatorWindow::install_skin(const QString& path) {
     display_.skin_foreground = QColor(skin.lcd_on);
     display_.skin_background = QColor(skin.lcd_off);
     screen->set_palette(display_.current());
-    screen->present(observed.lcd, observed.lcd_contrast_offset);
+    screen->present(observed);
     calculator_ = replacement;
     screen_ = screen;
     calculator_scroll_->setWidget(replacement);
     skin_path_ = path;
+    if (keyboard_layout_ != skin.keyboard_layout) {
+        keyboard_layout_ = skin.keyboard_layout;
+        select_hotkeys({}, false);
+    }
     if (lcd_dock_) {
         auto* previous = dock_screen_;
         dock_screen_ = new Screen(skin, lcd_dock_, false);
@@ -596,7 +634,7 @@ void CalculatorWindow::install_skin(const QString& path) {
         if (previous)
             previous->deleteLater();
         dock_screen_->set_palette(display_.current());
-        dock_screen_->present(observed.lcd, observed.lcd_contrast_offset);
+        dock_screen_->present(observed);
         set_split_display(split_display_);
     }
     apply_rotations();
@@ -690,7 +728,7 @@ void CalculatorWindow::set_split_display(bool enabled, bool preserve_placement) 
         const QSignalBlocker block(split_action_);
         split_action_->setChecked(enabled);
     }
-    dock_screen_->present(observation().lcd, observation().lcd_contrast_offset);
+    dock_screen_->present(observation());
 }
 
 void CalculatorWindow::restore_joined_dock_widths() {
@@ -1176,6 +1214,11 @@ void CalculatorWindow::build_actions() {
     action(skins, "Manage skins…", [this] {
         manage_skins();
     })->setObjectName(QStringLiteral("manage-skins"));
+    auto* shortcuts = submenu(view, "Keyboard shortcuts");
+    shortcuts->setObjectName(QStringLiteral("hotkey-menu"));
+    connect(shortcuts, &QMenu::aboutToShow, this,
+            [this, shortcuts] { rebuild_hotkey_menu(shortcuts); });
+    rebuild_hotkey_menu(shortcuts);
     view->addSeparator();
     layout_menu_ = submenu(view, "Layouts");
     layout_menu_->setObjectName(QStringLiteral("layout-menu"));
@@ -1258,7 +1301,7 @@ void CalculatorWindow::build_actions() {
 
     auto* help = menu("&Help");
     help->setObjectName(QStringLiteral("help-menu"));
-    icon(action(help, "User manual", [this] { show_manual(this); }), QStyle::SP_DialogHelpButton)
+    icon(action(help, "User manual", [this] { show_manual(); }), QStyle::SP_DialogHelpButton)
         ->setObjectName(QStringLiteral("user-manual"));
     help->addSeparator();
     icon(action(help, "About Emu98", [this] { show_about(this); }),
@@ -1572,7 +1615,7 @@ void CalculatorWindow::build_docks() {
     dock_screen_ = new Screen(load_skin(skin_path_), lcd_dock_, false);
     dock_screen_->setMinimumSize(256, 128);
     dock_screen_->set_palette(display_.current());
-    dock_screen_->present(observation().lcd, observation().lcd_contrast_offset);
+    dock_screen_->present(observation());
     lcd_dock_->setWidget(dock_screen_);
     addDockWidget(Qt::LeftDockWidgetArea, lcd_dock_);
     keypad_dock_ = caption(new QDockWidget(this), "Keypad");
@@ -2017,13 +2060,13 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         run_action_->setIcon(
             style()->standardIcon(observed.running ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
     }
-    screen_->present(observed.lcd, observed.lcd_contrast_offset);
+    screen_->present(observed);
     refresh_backlight(observed);
     if (auto* face = dynamic_cast<Faceplate*>(
             calculator_->findChild<QWidget*>(QStringLiteral("calculator-body"))))
         face->set_exam_led(observed.exam_led_level);
     if (dock_screen_ && split_display_)
-        dock_screen_->present(observed.lcd, observed.lcd_contrast_offset);
+        dock_screen_->present(observed);
     // Keep LCD/input updates at 60 Hz, but do not recreate toolbar icons,
     // reformat status labels, or inspect debug state at the display frame rate.
     if (force || state_changed || !observed.running || !inspector_clock_.isValid() ||
@@ -2654,9 +2697,6 @@ void CalculatorWindow::update_identity() {
     rom_identity_ = {};
     if (observation().loaded)
         rom_identity_ = runtime_.call([](Session& session) { return session.baseline_identity(); });
-    const bool surveying = rom_identity_.board == BoardVariant::fd10_pro;
-    if (bindings_.contains("SIDE_EXE") != surveying)
-        bindings_ = load_host_bindings(surveying);
     if (backlight_action_)
         hint(backlight_action_, rom_identity_.board == BoardVariant::fd10_pro
                                     ? "Toggle backlight (SHIFT, then ALPHA)"
@@ -2665,7 +2705,7 @@ void CalculatorWindow::update_identity() {
 
 void CalculatorWindow::preferences(bool editor_page) {
     release_inputs();
-    auto draft = editor_colors();
+    auto draft = editor_selections();
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
@@ -2728,10 +2768,6 @@ void CalculatorWindow::preferences(bool editor_page) {
     auto_skin->setChecked(automatic_skin_);
     general->addRow(auto_skin);
 
-    navigation_item(ui("Keyboard shortcuts"), QStyle::SP_ComputerIcon);
-    auto* keyboard = host_bindings_editor(stack, bindings_);
-    stack->addWidget(keyboard);
-
     auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
     const std::array fields{std::pair{model_status_, ui("Processor")},
                             std::pair{profile_status_, ui("Machine profile")},
@@ -2741,13 +2777,12 @@ void CalculatorWindow::preferences(bool editor_page) {
                             std::pair{cycles_status_, ui("Cycles")},
                             std::pair{speed_status_, ui("Speed")},
                             std::pair{battery_status_, ui("Battery")}};
-    const auto original_order = status_order_;
-    std::map<QString, bool> original_visibility;
+
     auto* status_list = new QListWidget(&dialog);
     status_list->setObjectName(QStringLiteral("status-order"));
     status_list->setDragDropMode(QAbstractItemView::InternalMove);
     status_list->setDefaultDropAction(Qt::MoveAction);
-    for (const auto& name : original_order) {
+    for (const auto& name : status_order_) {
         auto found = std::ranges::find_if(
             fields, [&](const auto& field) { return field.first->objectName() == name; });
         if (found == fields.end())
@@ -2755,8 +2790,7 @@ void CalculatorWindow::preferences(bool editor_page) {
         auto* item = new QListWidgetItem(found->second, status_list);
         item->setData(Qt::UserRole, name);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled);
-        original_visibility[name] = !found->first->isHidden();
-        item->setCheckState(original_visibility[name] ? Qt::Checked : Qt::Unchecked);
+        item->setCheckState(!found->first->isHidden() ? Qt::Checked : Qt::Unchecked);
     }
     status->addRow(status_list);
     status_list->setToolTip(ui("Drag to reorder. Check items to show them in the status bar."));
@@ -2772,7 +2806,7 @@ void CalculatorWindow::preferences(bool editor_page) {
     status->addRow(new QLabel(ui("Preview"), &dialog));
     status->addRow(preview_scroll);
     QList<QLabel*> preview_fields;
-    const auto preview_status = [&] {
+    const auto preview_status = [&](bool apply = false) {
         for (auto* field : preview_fields)
             delete field;
         preview_fields.clear();
@@ -2781,8 +2815,10 @@ void CalculatorWindow::preferences(bool editor_page) {
             const auto* item = status_list->item(i);
             const auto name = item->data(Qt::UserRole).toString();
             order.push_back(name);
-            if (auto* field = findChild<QLabel*>(name))
-                field->setVisible(item->checkState() == Qt::Checked);
+            if (apply) {
+                if (auto* field = findChild<QLabel*>(name))
+                    field->setVisible(item->checkState() == Qt::Checked);
+            }
             if (item->checkState() == Qt::Checked) {
                 const auto* actual = findChild<QLabel*>(name);
                 auto* sample =
@@ -2793,7 +2829,8 @@ void CalculatorWindow::preferences(bool editor_page) {
                 preview_fields.append(sample);
             }
         }
-        apply_status_order(order);
+        if (apply)
+            apply_status_order(order);
         preview_bar->setMinimumWidth(0);
         preview_bar->setMinimumWidth(preview_bar->minimumSizeHint().width());
         preview_bar->setFixedHeight(preview_bar->sizeHint().height());
@@ -2802,7 +2839,8 @@ void CalculatorWindow::preferences(bool editor_page) {
     };
     connect(status_list, &QListWidget::itemChanged, &dialog,
             [&](QListWidgetItem*) { preview_status(); });
-    connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog, preview_status);
+    connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog,
+            [&] { preview_status(); });
     preview_status();
     auto* connection = page(ui("&Storage and connectivity")
                                 .remove(QRegularExpression(QStringLiteral("\\(&[A-Za-z]\\)")))
@@ -2951,7 +2989,6 @@ void CalculatorWindow::preferences(bool editor_page) {
     tip(general, language, ui("Change the language of menus, dialogs and help."));
     reopen->setToolTip(ui("Load the last ROM when Emu98 starts without a file."));
     auto_skin->setToolTip(ui("Select a skin using the ROM model and SD slot."));
-    keyboard->setToolTip(ui("Click a shortcut cell, then press the desired keys."));
     auto_acceleration->setToolTip(ui("Temporarily speed up emulation during link transfers."));
     tip(storage, sizes, ui("Choose how file sizes and free space are displayed."));
     tip(storage, encoding, ui("Decode calculator filenames without renaming files."));
@@ -2965,9 +3002,7 @@ void CalculatorWindow::preferences(bool editor_page) {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
-            auto next = read_host_bindings_editor(keyboard);
-            set_host_bindings(std::move(next));
-            preview_status();
+            preview_status(true);
             auto_accelerate_link_ = auto_acceleration->isChecked();
             runtime_.set_host_acceleration(auto_accelerate_link_);
             if (serial_link_)
@@ -2987,7 +3022,6 @@ void CalculatorWindow::preferences(bool editor_page) {
                 use_automatic_skin();
             update_skin_checks();
             if (!test_mode_) {
-                save_host_bindings(bindings_);
                 settings.setValue(QStringLiteral("startup/reopen"), reopen->isChecked());
                 settings.setValue(QStringLiteral("storage/size-style"), storage_size_style_);
                 settings.setValue(QStringLiteral("storage/filename-encoding"), filename_encoding_);
@@ -3001,18 +3035,16 @@ void CalculatorWindow::preferences(bool editor_page) {
             (void)set_ui_language(language->currentData().toString(), !test_mode_);
             dialog.accept();
         } catch (const std::exception& error) {
-            nav->setCurrentRow(1);
             QMessageBox::warning(&dialog, ui("Preferences…"), localized_error(error.what()));
         }
     });
-    if (dialog.exec() != QDialog::Accepted) {
-        apply_status_order(original_order);
-        for (const auto& [name, visible] : original_visibility)
-            if (auto* label = findChild<QLabel*>(name))
-                label->setVisible(visible);
-    }
+    dialog.exec();
     if (calculator_)
         calculator_->setFocus(Qt::OtherFocusReason);
+}
+
+void CalculatorWindow::show_manual(const QString& topic) {
+    desktop::show_manual(this, topic);
 }
 
 void CalculatorWindow::rom_wizard() {
@@ -3647,13 +3679,6 @@ void CalculatorWindow::mount_storage() {
         storage_dialog_active_ || !observation().loaded || storage_panel_->busy() ||
         !observation().usb_mass_storage)
         return;
-    auto filename = QFileDialog::getSaveFileName(
-        this, ui("Mount storage to system…"), file_dialog_directory(), ui("Virtual disk (*.vhd)"));
-    if (filename.isEmpty())
-        return;
-    if (!filename.endsWith(QStringLiteral(".vhd"), Qt::CaseInsensitive))
-        filename += QStringLiteral(".vhd");
-    const auto path = std::filesystem::path(filename.toStdU16String());
     storage_busy(true, ui("Preparing storage mount…"));
     storage_panel_->set_available(false);
     const auto wait = [this](auto& task, const QString& message) {
@@ -3678,7 +3703,7 @@ void CalculatorWindow::mount_storage() {
             QStringLiteral("%1 (%2)").arg(rom_name.isEmpty() ? ui("Virtual calculator") : rom_name,
                                           QString::number(*storage_mount_id_));
         const auto edited = edit_host_msc_disk(
-            path, original, manual,
+            {}, original, manual,
             [this, manual_mode = manual, volume](const auto& location) {
                 const auto shown = QString::fromStdU16String(location.u16string());
                 if (!manual_mode)
@@ -3694,6 +3719,8 @@ void CalculatorWindow::mount_storage() {
                         QStringLiteral("\n\n") +
                         ui("Do not format the disk or modify @MainMem. The calculator is paused."),
                     QMessageBox::NoButton, this);
+                if (manual_mode)
+                    dialog.setProperty("staging-location", shown);
                 auto* apply = dialog.addButton(ui("Apply and unmount"), QMessageBox::AcceptRole);
                 dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
                 dialog.exec();
@@ -4312,7 +4339,6 @@ void CalculatorWindow::restore_preferences() {
     display.skin_background = display_.skin_background;
     display_ = std::move(display);
     apply_lcd_palette();
-    bindings_ = load_host_bindings(rom_identity_.board == BoardVariant::fd10_pro);
     auto_accelerate_link_ =
         settings.value(QStringLiteral("serial/auto-accelerate"), false).toBool();
     storage_size_style_ =

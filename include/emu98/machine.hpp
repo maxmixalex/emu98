@@ -394,14 +394,20 @@ class Machine final {
     bool suppress_instruction_breakpoints_ = false;
     bool conditional_breakpoint_hit() const;
     struct PythonBinding {
+        struct Name {
+            std::string text, owner;
+            PythonScope scope;
+        };
         struct Invocation {
             u32 sp, context, function, code, start, fast, pool, globals, last_ip;
             std::vector<std::pair<u32, u32>> lines;
-            std::map<u32, std::string> locals;
+            std::map<u32, Name> locals;
+            u32 stores = 0;
         };
         u32 dispatch = 0, stop_pc = 0, return_pc = 0, caller_sp = 0;
         std::size_t step_depth = 0;
         std::vector<Invocation> calls;
+        std::map<u32, Name> cells;
         PythonDebugInspection state;
         bool attach = false;
     };

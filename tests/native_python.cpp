@@ -39,7 +39,7 @@ PythonDebugInspection inspect(Session& s, u32 line) {
 void variable(const PythonDebugInspection& state, std::string_view name, std::string_view expected,
               bool local = false) {
     for (const auto& var : state.variables) {
-        if (var.name == name && var.local == local && var.value == expected)
+        if (var.name == name && var.local() == local && var.value == expected)
             return;
     }
     std::cerr << "Expected " << name << " = " << expected << '\n';
@@ -127,6 +127,71 @@ void prepare(Session& s, std::string_view source) {
     s.machine().key("H");
     s.run(42'000'000);
 }
+void closures(Session& s) {
+    constexpr std::string_view code = R"(def outer(a):
+    x,y=3,4
+    def middle(w):
+        def inner(b):
+            nonlocal a
+            a+=1
+            val=x+b+a+y+w
+            return val
+        return inner
+    return middle(10)
+f=outer(4)
+g=outer(14)
+z=f(6)
+t=g(2)
+u=f(0)
+print(z,t,u)
+)";
+    prepare(s, code);
+    auto& m = s.machine();
+    m.debug_python_enable("DEMO.py", code);
+    m.debug_python_break(3);
+    m.debug_python_break(6);
+    m.debug_python_break(16);
+    m.key("F1");
+    auto state = inspect(s, 3);
+    const auto expect = [&](std::string_view name, PythonScope scope, std::string_view owner,
+                            std::string_view value) {
+        const auto it = std::ranges::find(state.variables, name, &PythonVariable::name);
+        check(it != state.variables.end() && it->scope == scope && it->owner == owner &&
+                  it->type == "int" && it->value == value && it->editable,
+              "Closure binding, declaring function and current value");
+    };
+    expect("a", PythonScope::cell, "outer", "4");
+    expect("x", PythonScope::cell, "outer", "3");
+    expect("y", PythonScope::cell, "outer", "4");
+    m.debug_python_remove(3);
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 6);
+    check(state.frames.size() == 2 && state.frames.back().function == "inner",
+          "Captured names survive return from both defining frames");
+    expect("a", PythonScope::closure, "outer", "4");
+    expect("x", PythonScope::closure, "outer", "3");
+    expect("y", PythonScope::closure, "outer", "4");
+    expect("w", PythonScope::closure, "middle", "10");
+    expect("b", PythonScope::parameter, "inner", "6");
+    m.debug_python_assign(true, "a", 20);
+    m.debug_python_step(BasicStep::into);
+    state = inspect(s, 7);
+    expect("a", PythonScope::closure, "outer", "21");
+    m.debug_python_step(BasicStep::into);
+    state = inspect(s, 8);
+    expect("val", PythonScope::local, "inner", "44");
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 6);
+    expect("a", PythonScope::closure, "outer", "14");
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 6);
+    expect("a", PythonScope::closure, "outer", "21");
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 16);
+    variable(state, "z", "44");
+    variable(state, "t", "34");
+    variable(state, "u", "39");
+}
 void same_instruction_loop(Session& s) {
     // A real back edge may re-enter the same IP, unlike an interrupt return.
     constexpr std::string_view code = "while True: pass\n";
@@ -157,11 +222,13 @@ int main(int argc, char** argv) try {
     s.machine().key("EXIT");
     s.run(120'000'000);
     auto loop = s.fork();
+    auto nested = s.fork();
     prepare(s, script);
     auto second = s.fork();
     debug(s);
     error(second);
     same_instruction_loop(loop);
+    closures(nested);
     std::cout << "Native Python debugger passed\n";
     return 0;
 } catch (const std::exception& e) {

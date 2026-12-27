@@ -1,11 +1,3 @@
-NAME OS ERROR mode
-RESTART
-IF CpuArch() = "SH3" THEN
-    HOLD F2 4 AC/ON FOR 3.5s
-    WAIT 400ms
-    TAP 9
-    WAIT 800ms
-    TAP *
-ELSE
-    HOLD OPTN EXP AC/ON FOR 2.2s
-END IF
+' OS ERROR mode (SH4A)
+' Start at cold reset.
+HOLD OPTN, EXP, AC/ON FOR 2.2s

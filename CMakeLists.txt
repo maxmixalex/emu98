@@ -106,16 +106,16 @@ if(EMU98_QT)
     add_executable(emu98-desktop-assets tools/desktop_assets.cpp)
     target_link_libraries(emu98-desktop-assets PRIVATE Qt6::Gui)
     add_custom_command(OUTPUT "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico"
-      BYPRODUCTS "${EMU98_ASSETS}/en.html" "${EMU98_ASSETS}/zh_CN.html" "${EMU98_ASSETS}/macro.en.html" "${EMU98_ASSETS}/macro.zh_CN.html" "${EMU98_ASSETS}/manual.qhp"
+      BYPRODUCTS "${EMU98_ASSETS}/en.html" "${EMU98_ASSETS}/zh_CN.html" "${EMU98_ASSETS}/macro.en.html" "${EMU98_ASSETS}/macro.zh_CN.html" "${EMU98_ASSETS}/basic.en.html" "${EMU98_ASSETS}/basic.zh_CN.html" "${EMU98_ASSETS}/python.en.html" "${EMU98_ASSETS}/python.zh_CN.html" "${EMU98_ASSETS}/manual.qhp"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "$<TARGET_FILE:emu98-desktop-assets>"
               "${PROJECT_SOURCE_DIR}/docs/manual" "${EMU98_ICON_DIR}" "${EMU98_ASSETS}"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"
               manual.qhp -o manual.qch
       WORKING_DIRECTORY "${EMU98_ASSETS}"
-      DEPENDS emu98-desktop-assets docs/manual/en.md docs/manual/zh_CN.md docs/manual/macro.en.md docs/manual/macro.zh_CN.md
+      DEPENDS emu98-desktop-assets docs/manual/en.md docs/manual/zh_CN.md docs/manual/macro.en.md docs/manual/macro.zh_CN.md docs/manual/basic.en.md docs/manual/basic.zh_CN.md docs/manual/python.en.md docs/manual/python.zh_CN.md
         "${EMU98_ICON_DIR}/emu98-16.png" "${EMU98_ICON_DIR}/emu98-32.png"
         "${EMU98_ICON_DIR}/emu98-64.png" "${EMU98_ICON_DIR}/emu98-128.png" VERBATIM)
-    set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/editor_tools.cpp frontend/qt/character_picker.cpp frontend/qt/token_editor.cpp frontend/qt/language_server.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)
+    set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/editor_tools.cpp frontend/qt/character_picker.cpp frontend/qt/token_editor.cpp frontend/qt/language_server.cpp frontend/qt/python_language.cpp frontend/qt/types.qrc frontend/qt/basic_language.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/resource_profiles.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)
     if(WIN32)
       enable_language(RC)
       set(EMU98_UI emu98-ui)

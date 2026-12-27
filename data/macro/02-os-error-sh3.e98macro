@@ -1,0 +1,7 @@
+' OS ERROR mode (SH3)
+' Start at cold reset.
+HOLD F2, 4, AC/ON FOR 3.5s
+WAIT 400ms
+TAP 9
+WAIT 800ms
+TAP *

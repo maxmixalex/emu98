@@ -1,14 +1,6 @@
 #include "editor_tools.hpp"
-#include "code_editor.hpp"
-#include "localization.hpp"
-#include <QApplication>
-#include <QColorDialog>
-#include <QFormLayout>
-#include <QHeaderView>
 #include <QPainter>
-#include <QPushButton>
-#include <QSettings>
-#include <QTableWidget>
+#include <QPainterPath>
 namespace emu98::desktop {
 QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
     QPixmap image(40, 40);
@@ -29,6 +21,17 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
         p.drawPolyline(QPolygonF{{11, 3}, {17, 3}, {17, 9}});
         p.drawLine(9, 11, 17, 3);
         break;
+    case ToolIcon::help: {
+        p.drawEllipse(QPointF(10, 10), 8, 8);
+        color();
+        QPainterPath mark;
+        mark.moveTo(7.5, 7.5);
+        mark.cubicTo(7.5, 4.6, 12.5, 4.6, 12.5, 7.5);
+        mark.cubicTo(12.5, 9.7, 10, 9.2, 10, 11.5);
+        p.drawPath(mark);
+        p.drawPoint(10, 14);
+        break;
+    }
     case ToolIcon::settings:
         p.translate(10, 10);
         p.drawEllipse(QPointF(), 6, 6);
@@ -133,119 +136,5 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
         break;
     }
     return QIcon(image);
-}
-
-namespace {
-constexpr std::array names = {"background", "text",       "keyword",   "number",  "string",
-                              "comment",    "operator",   "selection", "current", "execution",
-                              "error",      "breakpoint", "gutter"};
-EditorColors defaults() {
-    const auto pal = QApplication::palette();
-    const bool dark = pal.base().color().lightness() < 128;
-    return {pal.base().color(),
-            pal.text().color(),
-            QColor(dark ? 0x95ccff : 0x11519d),
-            QColor(dark ? 0xb8dda3 : 0x147653),
-            QColor(dark ? 0xffbd8e : 0xa34415),
-            QColor(dark ? 0x9fcf96 : 0x327046),
-            QColor(dark ? 0xdcb1ff : 0x773b92),
-            pal.highlight().color(),
-            pal.highlight().color(),
-            QColor(0xf6b21d),
-            QColor(dark ? 0xff9393 : 0xba2828),
-            QColor(0xc83232),
-            pal.alternateBase().color()};
-}
-QString key(int i) {
-    return QStringLiteral("editor/colors/") + QString::fromLatin1(names.at(i));
-}
-EditorColors& active() {
-    static EditorColors colors = [] {
-        auto values = defaults();
-        const QSettings settings;
-        for (int i = 0; i < int(Ink::count); ++i) {
-            const QColor custom(settings.value(key(i)).toString());
-            if (custom.isValid())
-                values[i] = custom;
-        }
-        return values;
-    }();
-    return colors;
-}
-} // namespace
-QColor ink(Ink role) {
-    return active().at(int(role));
-}
-EditorColors editor_colors() {
-    return active();
-}
-void save_colors(const EditorColors& draft) {
-    if (active() == draft)
-        return;
-    QSettings settings;
-    const auto base = defaults();
-    for (int i = 0; i < int(Ink::count); ++i) {
-        if (draft[i] == base[i])
-            settings.remove(key(i));
-        else
-            settings.setValue(key(i), draft[i].name());
-    }
-    active() = draft;
-    for (auto* w : QApplication::allWidgets())
-        if (auto* editor = dynamic_cast<CodeEditor*>(w))
-            editor->refresh_colors();
-}
-void edit_colors(QFormLayout* form, EditorColors& draft) {
-    const QStringList labels = {ui("Background"),      ui("Text"),      ui("Keywords"),
-                                ui("Numbers"),         ui("Strings"),   ui("Comments"),
-                                ui("Operators"),       ui("Selection"), ui("Current line"),
-                                ui("Execution line"),  ui("Error"),     ui("Breakpoint"),
-                                ui("Line number area")};
-    auto* table = new QTableWidget(int(Ink::count), 2);
-    table->setObjectName(QStringLiteral("editor-colors"));
-    table->horizontalHeader()->hide();
-    table->verticalHeader()->hide();
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    table->verticalHeader()->setDefaultSectionSize(27);
-    table->setMinimumHeight(13 * 27 + 4);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionMode(QAbstractItemView::NoSelection);
-    const auto refresh = [table, &draft] {
-        for (int i = 0; i < table->rowCount(); ++i) {
-            auto* button = qobject_cast<QPushButton*>(table->cellWidget(i, 1));
-            button->setText(draft[i].name().toUpper());
-            QPixmap block(56, 16);
-            block.fill(draft[i]);
-            button->setIcon(QIcon(block));
-            button->setIconSize(block.size());
-            auto* item = table->item(i, 0);
-            item->setForeground(draft[int(Ink::text)]);
-            item->setBackground(draft[0]);
-            if (i >= int(Ink::keyword) && i <= int(Ink::op))
-                item->setForeground(draft[i]);
-        }
-    };
-    for (int i = 0; i < table->rowCount(); ++i) {
-        table->setItem(i, 0, new QTableWidgetItem(labels.at(i)));
-        auto* button = new QPushButton(table);
-        button->setAccessibleName(labels.at(i));
-        button->setToolTip(ui("Choose a color for %1").arg(labels.at(i)));
-        table->setCellWidget(i, 1, button);
-        QObject::connect(button, &QPushButton::clicked, table, [i, table, &draft, refresh] {
-            const auto color = QColorDialog::getColor(draft[i], table, table->item(i, 0)->text());
-            if (color.isValid()) {
-                draft[i] = color;
-                refresh();
-            }
-        });
-    }
-    refresh();
-    form->addRow(table);
-    auto* reset = new QPushButton(ui("Restore defaults"));
-    QObject::connect(reset, &QPushButton::clicked, table, [&draft, refresh] {
-        draft = defaults();
-        refresh();
-    });
-    form->addRow(reset);
 }
 } // namespace emu98::desktop

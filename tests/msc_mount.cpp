@@ -192,8 +192,10 @@ void mount_cycle(const std::filesystem::path& directory, bool manual) {
             },
             u"fx-9860GIII", 1);
         check(called && result.has_value() == apply, "Apply/discard decision");
-        const auto detached = read_msc_mount_image(path, original.size());
-        check(!result || *result == detached, "Exclusive detached disk readback");
+        check(!std::filesystem::exists(path), "Staging VHD survived detachment");
+        if (!apply)
+            return;
+        const auto& detached = *result;
         const std::string label = "9860GIII(1)";
         check(std::ranges::equal(std::span(detached).subspan(29 * 512 + 43, 11), label),
               "Boot record label preserves instance ID");
@@ -255,7 +257,21 @@ void mount_cycle(const std::filesystem::path& directory, bool manual) {
         check(free_slot < 72 * 512 && dbcs[free_slot] == 5 && dbcs[free_slot + 1] == 0x61 &&
                   dbcs[29 * 512 + 43] == 0xe5,
               "An OEM lead byte must not mark the volume label as deleted");
-        const auto first = read_msc_mount_image(directory / "commit.vhd", original.size());
+        std::filesystem::path scratch;
+        try {
+            (void)edit_host_msc_disk(
+                {}, original, true,
+                [&](const auto& path) -> bool {
+                    scratch = path;
+                    check(std::filesystem::exists(path), "Missing staging image");
+                    throw Fault("Cancelled");
+                },
+                u"failure", 42);
+        } catch (const Fault&) {
+        }
+        check(!scratch.empty() && !std::filesystem::exists(scratch),
+              "Temporary image survived an exception");
+        const auto& first = original;
         const auto unchanged = edit_host_msc_disk(
             directory / "renamed.vhd", first, true,
             [&](const auto& vhd) {

@@ -1291,7 +1291,7 @@ int main(int argc, char** argv) {
                    "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
                    "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--msc-export GUEST "
                    "HOST|"
-                   "--msc-mount FILE.vhd|--msc-mount-manual FILE.vhd|--replay FILE|-]...\n"
+                   "--msc-mount [FILE.vhd]|--msc-mount-manual [FILE.vhd]|--replay FILE|-]...\n"
                    "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
                    "GIII also supports --agent-session as the sole operation. "
                    "Explicit board options: --research-graph35e2, --research-fx9750giii or "
@@ -1363,6 +1363,15 @@ int main(int argc, char** argv) {
                     session.restart();
                     continue;
                 }
+                if (op == "--msc-mount" || op == "--msc-mount-manual") {
+                    const auto staging =
+                        i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")
+                            ? std::filesystem::path(argv[++i])
+                            : std::filesystem::path{};
+                    mount_msc_storage(session, staging, op == "--msc-mount-manual",
+                                      argv[explicit_giii ? 2 : 1]);
+                    continue;
+                }
                 if (++i == argc)
                     throw Fault("Missing GIII research argument");
                 if (op == "--cycles") {
@@ -1394,9 +1403,7 @@ int main(int argc, char** argv) {
                     const SdEditRequest request{
                         SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
-                } else if (op == "--msc-mount" || op == "--msc-mount-manual") {
-                    mount_msc_storage(session, argv[i], op == "--msc-mount-manual",
-                                      argv[explicit_giii ? 2 : 1]);
+
                 } else if (op == "--replay") {
                     std::ifstream file;
                     std::istream* input = &std::cin;

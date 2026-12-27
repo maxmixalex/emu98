@@ -21,7 +21,8 @@
                 "registers-dock",
                 "memory-dock",
                 "breakpoints-dock",
-                "watchpoints-dock"
+                "watchpoints-dock",
+                "log-dock"
               ],
               "size": 0
             }
@@ -53,7 +54,8 @@
             {
               "docks": [
                 "registers-dock",
-                "memory-dock"
+                "memory-dock",
+                "log-dock"
               ],
               "size": 300
             }
@@ -92,7 +94,8 @@
                 "registers-dock",
                 "memory-dock",
                 "breakpoints-dock",
-                "watchpoints-dock"
+                "watchpoints-dock",
+                "log-dock"
               ],
               "size": 0
             }
@@ -135,7 +138,8 @@
             {
               "docks": [
                 "registers-dock",
-                "memory-dock"
+                "memory-dock",
+                "log-dock"
               ],
               "size": 300
             }

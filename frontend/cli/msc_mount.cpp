@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
+#include <random>
 #include <string>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -274,10 +275,22 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
 #endif
     if (!confirm)
         throw Fault("MSC staging confirmation callback missing");
-    const auto absolute = std::filesystem::absolute(path);
+    const auto absolute = path.empty() ? std::filesystem::temp_directory_path() /
+                                             ("emu98-" + std::to_string(instance) + "-" +
+                                              std::to_string(std::random_device{}()) + ".vhd")
+                                       : std::filesystem::absolute(path);
     std::vector<u8> staged(disk.begin(), disk.end());
     label_fat_image(staged, mount_label(rom_name, instance));
     write_msc_mount_image(absolute, staged);
+    // The exclusive create above must succeed before arming cleanup. All Windows
+    // volume and VHD handles below are destroyed before this guard runs.
+    struct Staging {
+        const std::filesystem::path& file;
+        ~Staging() {
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+        }
+    } cleanup{absolute};
     bool commit = false;
 #ifdef _WIN32
     if (!manual) {
@@ -327,12 +340,12 @@ void mount_msc_storage(Session& session, const std::filesystem::path& path, bool
             },
             rom.stem().u16string(), *instance);
         if (!edited) {
-            std::cerr << "Discarded changes; staging VHD retained.\n";
+            std::cerr << "Discarded changes.\n";
             return std::vector<u8>(disk.begin(), disk.end());
         }
         std::cerr << "Verifying detached staging disk and native storage transaction...\n";
         return *edited;
     });
-    std::cerr << "MSC mount session finished; staging VHD retained.\n";
+    std::cerr << "MSC mount session finished.\n";
 }
 } // namespace emu98
