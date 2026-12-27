@@ -427,31 +427,43 @@ std::vector<u8> Protocol7Host::receive_payload(u8 command, std::size_t size,
     expect(3);
     return out;
 }
-void UsbHost::delete_program(std::string_view name) {
-    require_active();
-    if (name.empty() || name.size() > 8)
+namespace {
+std::string main_header(std::string_view folder, std::string_view name, u32 size = 0) {
+    if (name.empty() || name.size() > 8 || folder.size() > 8 ||
+        (folder != "system" && !folder.starts_with('@')))
         throw Fault("Invalid main memory program");
-    const auto fields = "06" + hexnum(u32(name.size()), 2) + "00000000system" + std::string(name);
+    return (folder == "system" ? "0001" : "00FE") + hexnum(size, 8) +
+           hexnum(u32(folder.size()), 2) + hexnum(u32(name.size()), 2) + "00000000" +
+           std::string(folder) + std::string(name);
+}
+} // namespace
+void UsbHost::delete_main_record(std::string_view folder, std::string_view name) {
+    require_active();
+    const auto header = main_header(folder, name);
     try {
-        send(p7(1, 0x26, view("000100000000" + fields)));
+        send(p7(1, 0x26, view(header)));
         expect(6);
     } catch (...) {
         set_active(false);
         throw;
     }
 }
-void UsbHost::put_program(std::string_view name, std::span<const u8> data) {
+void UsbHost::put_main_record(std::string_view folder, std::string_view name,
+                              std::span<const u8> data) {
     require_active();
-    if (name.empty() || name.size() > 8 || data.empty() || data.size() > 65535)
+    if (data.empty() || data.size() > 65535)
         throw Fault("Invalid main memory program");
-    const auto fields = "06" + hexnum(u32(name.size()), 2) + "00000000system" + std::string(name);
-    const auto header = "0001" + hexnum(u32(data.size()), 8) + fields;
+    const auto header = main_header(folder, name, u32(data.size()));
     try {
         // OW=00 requests confirmation for duplicates. Never ACK an overwrite request.
         send(p7(1, 0x25, view(header)));
         expect(6);
         send_payload(0x25, data, {});
-        send(p7(1, 0x24, view("000100000000" + fields)));
+        // LINK uses some application records as scratch during the connection.
+        // Session checks their exact bytes in live RAM after native EXIT.
+        if (folder != "system")
+            return;
+        send(p7(1, 0x24, view(main_header(folder, name))));
         expect(6);
         send(p7(3, 0));
         const auto response = frame();
@@ -663,5 +675,72 @@ void Protocol7Host::end() {
     send(p7(0x18, 0), 0);
     if (frame(100) != p7(6, 0))
         throw Fault("invalid Protocol 7 termination acknowledgement");
+}
+namespace {
+// An isolated LINK cable endpoint for the emulator. Only the guest OS
+// handles the exam data. Reuse the normal Protocol 7 packet and checksum
+// validation without booting another copy of the firmware.
+class LinkHost final : public Protocol7Host {
+  public:
+    explicit LinkHost(Machine& guest) : guest_(guest) {}
+    void restore() {
+        // Native 3-pin LINK starts at 9600 baud with a discovery byte.
+        constexpr std::array<u8, 1> discovery{0x10};
+        send(discovery, 0);
+        if (packet(0) != Bytes{discovery.front()})
+            throw Fault("Could not exit examination mode.");
+        guest_.run(6'000'000);
+        start();
+        const std::string rate = "115200", parity = "EVEN", stops = "1";
+        const std::string params = "000000000000" + hexnum(u32(rate.size()), 2) +
+                                   hexnum(u32(parity.size()), 2) + hexnum(u32(stops.size()), 2) +
+                                   "000000" + rate + parity + stops;
+        send(p7(1, 2, view(params)), 0);
+        expect(6);
+        guest_.run(6'000'000);
+        if (guest_.serial()->format().baud != 115200)
+            throw Fault("Could not exit examination mode.");
+        send(p7(5, 1), 0);
+        expect(6);
+        send(p7(1, 9), 0);
+        expect(6);
+        send(p7(1, 1), 0);
+        const auto info = frame();
+        if (info[0] != 6 || info[1] != '0' || info[2] != '2' || decode(info).empty())
+            throw Fault("Could not exit examination mode.");
+        end();
+    }
+
+  private:
+    Machine& guest_;
+    bool started_ = false;
+    bool active() const override {
+        return started_;
+    }
+    void set_active(bool value) override {
+        started_ = value;
+    }
+    void send(std::span<const u8> data, unsigned) override {
+        guest_.run(100'000);
+        const auto format = guest_.serial()->format();
+        std::vector<SerialFrame> frames;
+        for (auto byte : data)
+            frames.push_back({byte, format});
+        guest_.serial_inject_frames(frames);
+    }
+    Bytes packet(unsigned) override {
+        for (unsigned i = 0; i < 500; ++i) {
+            guest_.run(100'000);
+            if (guest_.serial()->outgoing()) {
+                auto data = guest_.serial_drain();
+                return data;
+            }
+        }
+        throw Fault("Could not exit examination mode.");
+    }
+};
+} // namespace
+void detail::exit_serial_exam(Machine& guest) {
+    LinkHost(guest).restore();
 }
 } // namespace emu98

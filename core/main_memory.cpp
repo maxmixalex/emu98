@@ -1,4 +1,5 @@
-#include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
+#include <set>
 #include "native_storage.hpp"
 #include "usb_msc.hpp"
 
@@ -26,7 +27,8 @@ std::string program_name(Bytes record) {
 }
 void parse_archive(Bytes data, Programs& programs,
                    ProgramConflict conflict = ProgramConflict::reject,
-                   std::vector<G1mProgram>* preview = nullptr) {
+                   std::vector<G1mProgram>* preview = nullptr,
+                   std::vector<Bytes>* records = nullptr) {
     constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
                                            'r', 0x31, 0,   16,  0,   16,  0};
     if (data.size() < 32 || data.size() > 128 * 1024 ||
@@ -52,6 +54,7 @@ void parse_archive(Bytes data, Programs& programs,
                 throw Fault("Invalid G1M program record");
             const auto name = program_name(data);
             const auto size = number(data.subspan(17, 4));
+            const auto record = data;
             data = data.subspan(24);
             if (size < 12 || size > 65535 || size % 4 || size > data.size() || name.empty() ||
                 !std::ranges::all_of(
@@ -74,6 +77,8 @@ void parse_archive(Bytes data, Programs& programs,
             }
             if (pos >= payload.size() || payload.size() - pos > 4)
                 throw Fault("Invalid G1M program record");
+            if (records)
+                records->push_back(record.first(24u + size));
             if (preview) {
                 std::string display;
                 for (const char c : name) {
@@ -115,10 +120,85 @@ MainMemoryPath main_memory_path(const StorageFile& file) {
     return {"", file.name};
 }
 
+bool editable_main_record(const StorageFile& file) {
+    const Bytes data(file.data);
+    if (!file.name.ends_with(".g2m") || data.size() <= 76 || data.size() > 65535 + 76 ||
+        data[68] != 0xfe)
+        return false;
+    constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
+                                           'r', 0x62, 0,   16,  0,   16,  0};
+    if (!std::ranges::equal(data.first(14), signature, [](u8 a, u8 b) { return a == u8(~b); }) ||
+        data[14] != u8(~(data.size() + 0x41u)) || data[15] != 0xfe ||
+        ~number(data.subspan(16, 4)) != data.size() || data[20] != u8(~(data.size() + 0xb8u)) ||
+        data[21] != 1 || number(data.subspan(30, 2)) != 0xfffe ||
+        number(data.subspan(48, 4)) != 1 || number(data.subspan(69, 4)) != data.size() - 76)
+        return false;
+    const auto safe = [](unsigned char c) { return c >= 32 && c < 127 && c != '/' && c != '\\'; };
+    try {
+        const auto folder = field(data.subspan(52, 8));
+        const auto name = field(data.subspan(60, 8));
+        return folder.starts_with('@') && !name.empty() && std::ranges::all_of(folder, safe) &&
+               std::ranges::all_of(name, safe) &&
+               field(data.subspan(32, 16)) == (folder == "@RUNMAT" ? "SYSTEM" : folder) &&
+               file.name == name + ".g2m";
+    } catch (const Fault&) {
+        return false;
+    }
+}
+
 std::vector<G1mProgram> inspect_g1m_programs(std::span<const u8> data) {
     Programs programs;
     std::vector<G1mProgram> result;
     parse_archive(data, programs, ProgramConflict::skip, &result);
+    return result;
+}
+
+StorageFile select_program_archive(std::span<const StorageFile> files,
+                                   std::span<const ProgramSelection> selection) {
+    if (files.empty() || files.size() > Session::export_file_limit || selection.empty() ||
+        selection.size() > 512)
+        throw Fault("Invalid G1M program count");
+    // Validate each input, including the records the user did not select.
+    // Preserve every byte of the native payload (including alignment).
+    std::vector<std::vector<Bytes>> sources(files.size());
+    std::size_t bytes = 0;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (files[i].data.size() > 128 * 1024 - bytes)
+            throw Fault("Main memory archive batch is too large");
+        bytes += files[i].data.size();
+        Programs parsed;
+        parse_archive(files[i].data, parsed, ProgramConflict::skip, nullptr, &sources[i]);
+    }
+    StorageFile result{files.front().name, {}};
+    auto& data = result.data;
+    const auto& header = files.front().data;
+    data.assign(header.begin(), header.begin() + 52);
+    std::set<std::string> names;
+    for (const auto& choice : selection) {
+        if (choice.source >= sources.size() || choice.record >= sources[choice.source].size())
+            throw Fault("Invalid G1M program record");
+        const auto record = sources[choice.source][choice.record];
+        const auto name = detail::native_program_name(choice.name);
+        if (name.empty() || !names.insert(name).second)
+            throw Fault("Invalid main memory program");
+        if (record.size() > 128 * 1024 - data.size())
+            throw Fault("Main memory archive batch is too large");
+        const auto offset = data.size();
+        data.insert(data.end(), record.begin(), record.end());
+        std::fill_n(data.data() + offset + 8, 8, u8{0});
+        std::ranges::copy(name, data.data() + offset + 8);
+    }
+    const auto put = [&](unsigned pos, u32 value) {
+        for (int i = 3; i >= 0; --i)
+            data[pos++] = u8(value >> (8 * i));
+    };
+    const auto count = u32(selection.size());
+    data[14] = u8(~(data.size() + 0x41u));
+    put(16, ~u32(data.size()));
+    data[20] = u8(~(data.size() + 0xb8u));
+    data[30] = u8(~count >> 8);
+    data[31] = u8(~count);
+    put(48, count);
     return result;
 }
 
@@ -135,10 +215,22 @@ void Session::delete_main_programs(std::span<const StorageFile> confirmed,
     edit_main_programs(confirmed, true, ProgramConflict::reject, {}, cancelled);
 }
 
+void Session::restore_main_records(std::span<const StorageFile> files, ProgramConflict conflict,
+                                   const std::function<bool()>& cancelled) {
+    if (machine().uses_usb_mass_storage() && !files.empty() &&
+        fixed_msc_record(files.front().name, files.front().data.size())) {
+        if (conflict != ProgramConflict::replace)
+            throw Fault("Invalid or duplicate storage copy path");
+        restore_msc_records(files, cancelled);
+        return;
+    }
+    edit_main_programs(files, false, conflict, {}, cancelled, true);
+}
+
 void Session::edit_main_programs(std::span<const StorageFile> files, bool deleting,
                                  ProgramConflict conflict,
                                  const std::function<void(std::size_t)>& progress,
-                                 const std::function<bool()>& cancelled) {
+                                 const std::function<bool()>& cancelled, bool restoring_records) {
     if (machine().profile.architecture != CpuArchitecture::sh4a ||
         machine().board == BoardVariant::fd10_pro)
         throw Fault("Main memory import is unavailable on this calculator");
@@ -155,6 +247,9 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
     const auto initial = index_programs(before);
     auto expected = initial;
     Programs incoming;
+    // Application files have an independent namespace per native folder.
+    std::map<MainMemoryPath, const StorageFile*> applications;
+    std::set<MainMemoryPath> remove_apps;
     std::size_t bytes = 0;
     for (const auto& file : files) {
         if (file.data.size() > 128 * 1024 - bytes)
@@ -164,7 +259,25 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
                 return current.name == file.name && current.data == file.data;
             }))
             throw Fault("Storage copy source changed; refresh storage");
-        parse_archive(file.data, incoming, conflict);
+        if ((restoring_records || deleting) && !machine().uses_usb_mass_storage() &&
+            editable_main_record(file)) {
+            const auto path = main_memory_path(file);
+            const auto found = std::ranges::find_if(
+                before, [&](const auto& entry) { return main_memory_path(entry) == path; });
+            if (found != before.end()) {
+                if (!deleting) {
+                    if (conflict == ProgramConflict::reject)
+                        throw Fault("A program with this name already exists");
+                    if (conflict == ProgramConflict::skip || found->data == file.data)
+                        continue;
+                }
+                remove_apps.insert(path);
+            }
+            if (!applications.emplace(path, &file).second)
+                throw Fault("Invalid or duplicate storage copy path");
+        } else {
+            parse_archive(file.data, incoming, conflict);
+        }
     }
     // Only remove entries found in the live, normal BASIC directory.
     // A protected or unrecognised record must never be overwritten.
@@ -189,7 +302,7 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         expected.insert_or_assign(name, payload);
         writes.emplace(name, payload);
     }
-    if (removals.empty() && writes.empty()) {
+    if (removals.empty() && writes.empty() && applications.empty()) {
         if (progress)
             progress(files.size());
         return;
@@ -213,12 +326,22 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         host.set_cancel_check(cancelled);
         for (const auto& name : removals) {
             check_cancelled();
-            host.delete_program(name);
+            host.delete_main_record("system", name);
+        }
+        for (const auto& [path, file] : applications) {
+            check_cancelled();
+            const Bytes data(file->data);
+            const auto folder = field(data.subspan(52, 8));
+            const auto name = field(data.subspan(60, 8));
+            if (remove_apps.contains(path))
+                host.delete_main_record(folder, name);
+            if (!deleting)
+                host.put_main_record(folder, name, data.subspan(76));
         }
         std::size_t done = 0;
         for (const auto& [name, payload] : writes) {
             check_cancelled();
-            host.put_program(name, payload);
+            host.put_main_record("system", name, payload);
             ++done;
             if (progress)
                 progress(done * files.size() / writes.size());
@@ -235,6 +358,12 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         next = std::move(writer.copy);
     }
     const auto after = next->main_memory_files();
+    for (const auto& app : applications) {
+        const auto found = std::ranges::find(after, app.first, main_memory_path);
+        if (deleting ? found != after.end()
+                     : (found == after.end() || found->data != app.second->data))
+            throw Fault("Main memory program readback mismatch");
+    }
     const auto actual = index_programs(after);
     if (actual.size() != expected.size())
         throw Fault("Main memory program readback mismatch");

@@ -179,25 +179,15 @@ jobs:
           Version: 0.3.0
           Qt: 6.8.3
           Target: Windows x64 MSVC 2022
-
-          Extract the whole ZIP. Open emu98-qt.exe and see Help > User manual.
-          Use emu98-cli.exe --help for command-line options.
-          Supply your own complete flash backup. No firmware is included.
-          If needed, install https://aka.ms/vs/17/release/vc_redist.x64.exe
-          This portable build is unsigned.
-
-          See LICENSE and NOTICES.zip for licenses and third-party notices.
-          libusb 1.0.30 (LGPL-2.1-or-later) source is included in that archive.
-          Qt 6.8.3 (LGPL-3.0) and libusb are dynamically linked. You may replace
-          the DLLs under runtime/ with compatible builds. Reverse engineering
-          to debug these modifications is permitted. Matching qtbase, qtsvg
-          and qttools source archives accompany the Windows ZIP in the release
-          and are available in this build's GitHub Actions artifacts.
           "@ | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $app = (Get-Item dist/emu98-qt.exe).VersionInfo
+          if ($app.FileDescription -ne "Emu98" -or $app.ProductName -ne "Emu98") {
+            throw "The Shell must be able to identify the desktop executable as Emu98"
+          }
           Push-Location dist
           try {
             foreach ($platform in @("offscreen", "windows")) {
@@ -246,6 +236,11 @@ jobs:
             }
           }
           @'
+          This package dynamically links Qt 6.8.3 (LGPL-3.0) and libusb 1.0.30
+          (LGPL-2.1-or-later). You may replace runtime DLLs with compatible builds.
+          Reverse engineering to debug those modifications is permitted.
+          The libusb source archive is in the libusb directory of NOTICES.zip.
+
           QtBase, QtSvg and QtTools 6.8.3 were obtained from the Qt online installer.
           Matching sources are qtbase-source-6.8.3, qtsvg-source-6.8.3 and
           qttools-source-6.8.3 artifacts in the same run and corresponding .tar.gz

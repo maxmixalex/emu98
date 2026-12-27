@@ -1,4 +1,4 @@
-#include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
 
 #include <algorithm>
 #include <array>
@@ -175,6 +175,35 @@ void main_transfer(const char* path) {
                 [](const auto& file) { return file.name == "P.g1m" || file.name == "Q.g1m"; }) &&
                 program(s.machine(), "D").digest == program(s.machine(), "X").digest,
             "Main memory batch deletion changed unrelated programs");
+    require(!editable_main_record(*setup), "SETUP is a fixed object");
+    std::vector<StorageFile> records;
+    for (const auto& file : remaining) {
+        if (file.name == "ALPHAMEM.g1m")
+            require(!editable_main_record(file), "ALPHAMEM is a fixed object");
+        if (editable_main_record(file))
+            records.push_back(file);
+    }
+    if (records.empty())
+        return;
+    const auto before_records = s.save_snapshot();
+    bool interrupted_records = false;
+    try {
+        s.restore_main_records(records, ProgramConflict::reject);
+    } catch (const Fault&) {
+        interrupted_records = true;
+    }
+    require(interrupted_records && s.save_snapshot() == before_records,
+            "Application restore without replacement approval");
+    s.delete_main_programs(records);
+    s.restore_main_records(records, ProgramConflict::reject);
+    const auto restored = s.main_memory_files();
+    for (const auto& file : records) {
+        const auto item = std::ranges::find(restored, main_memory_path(file), main_memory_path);
+        require(item != restored.end() && item->data == file.data,
+                "Restored application record differs from the original");
+    }
+    require(program(s.machine(), "X").digest == program(s.machine(), "D").digest,
+            "Restoring application files altered a program");
 }
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);

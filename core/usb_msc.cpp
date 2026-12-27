@@ -1,9 +1,9 @@
 #include "usb_msc.hpp"
 #include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
 #include "emu98/storage_path.hpp"
 #include "emu98/msc_mount.hpp"
 #include <algorithm>
-#include <ranges>
 #include <map>
 
 namespace emu98 {
@@ -261,7 +261,7 @@ void UsbMassStorageHost::eject() {
         }
         // A device-initiated disconnect specifically during eject is not treated
         // as a successful CSW. The enclosing transaction must still read back
-        // the committed files after a cold restart.
+        // the committed files from the underlying storage.
         if (!acknowledged && u_.ready())
             throw Fault("USB mass-storage eject timeout");
     }
@@ -401,8 +401,7 @@ void commit_changes(UsbMassStorageHost& host, const FatReader& source,
     }
     if (observe)
         observe(StorageEditStage::verifying);
-    // Check again on a fresh reader after the final sector write. The
-    // independent reboot below also compares every directory and file.
+    // Verify every changed sector after the last write with an empty cache.
     const auto after = msc_reader(host, cancelled);
     for (const auto& [lba, bytes] : changes) {
         SdSector actual{};
@@ -494,6 +493,50 @@ void verify_guest(const Machine& guest, std::span<const u8> firmware, u64 except
         throw Fault("native USB transaction changed firmware or encountered a guest fault");
 }
 } // namespace
+// The OS log writes 15 data pages per erase block, followed by one page
+// of 64-byte descriptors. Superseded pages can survive garbage collection.
+// Rebuild the disk in logical order without ever writing the guest flash.
+// Unknown layouts and ambiguous generations need independent native readback.
+std::vector<u8> detail::msc_flash_volume(std::span<const u8> flash, std::size_t bytes) {
+    constexpr std::size_t erase = 65536, page = 4096, slots = 15;
+    if (!bytes || bytes > flash.size() || flash.size() % erase || bytes % block_bytes)
+        return {};
+    std::vector<u8> disk(bytes, 0xff);
+    std::vector<std::optional<u32>> generations((bytes + page - 1) / page);
+    for (std::size_t pos = 0; pos < flash.size(); pos += erase) {
+        const auto block = flash.subspan(pos, erase);
+        const auto meta = block.last(page);
+        if (meta[0x5c0] != 0x22 || meta[0x5c1] != 0x0f)
+            continue;
+        const auto header = meta.subspan(slots * 64, 24);
+        if (big32(header) != ~big32(header.subspan(4)) ||
+            !std::ranges::equal(header.first(16), header.last(16)))
+            return {};
+        for (std::size_t i = 0; i < slots; ++i) {
+            const auto tag = meta.subspan(i * 64, 8);
+            if (tag[0] != 0x11 || tag[1] != 0x0f)
+                continue;
+            const auto number = std::size_t(tag[6]) * 256 + tag[7];
+            if (number >= generations.size())
+                continue; // The OS also maps private pages beyond the disk.
+            const u32 generation = ~big32(tag.subspan(2));
+            auto& current = generations[number];
+            if (current && generation < *current)
+                continue;
+            const auto offset = number * page;
+            const auto source = block.subspan(i * page, std::min(page, bytes - offset));
+            auto target = std::span(disk).subspan(offset, source.size());
+            if (current == generation && !std::ranges::equal(source, target))
+                return {};
+            current = generation;
+            std::ranges::copy(source, target.begin());
+        }
+    }
+    if (!generations.front() || disk[510] != 0x55 || disk[511] != 0xaa)
+        return {};
+    return disk;
+}
+
 // This is a narrow, program-only transaction. Raw mounts and ordinary file
 // edits must still reject changes to @MainMem. Writing to its root would also
 // make the OS create SAVE-F copies. Use the native PROGRAM directory.
@@ -561,6 +604,60 @@ void detail::write_msc_programs(const Machine& source, Machine& guest,
     host.eject();
     verify_guest(guest, source.flash_image().first(giii_firmware_bytes), source.cpu.exceptions);
 }
+// The two fixed objects live at the root of the OS projection. Removing
+// their FAT entries alone never deletes them. Restore only matching native
+// records and verify a fresh projection from the guest after ejection.
+void Session::restore_msc_records(std::span<const StorageFile> files,
+                                  const std::function<bool()>& cancelled) {
+    check_msc_source(machine());
+    if (files.empty() || files.size() > 2 || machine().board == BoardVariant::fd10_pro)
+        throw Fault("Invalid main memory program");
+    auto staged = storage_fork();
+    auto& guest = staged.machine();
+    auto host = open_msc(guest);
+    const auto media = msc_reader(host, cancelled);
+    std::vector<SdEditRequest> edits;
+    std::vector<std::string> paths;
+    for (const auto& file : files) {
+        if (!fixed_msc_record(file.name, file.data.size()) ||
+            std::ranges::find(paths, file.name) != paths.end())
+            throw Fault("Invalid or duplicate storage copy path");
+        const auto path = fat_storage_path(file.name);
+        if (!path)
+            throw Fault("Invalid FAT storage path");
+        const auto current = read_fat_media_file(media, *path);
+        if (current.size() != file.data.size() ||
+            !std::equal(current.begin(), current.begin() + 76, file.data.begin()))
+            throw Fault("Storage copy source changed; refresh storage");
+        paths.push_back(file.name);
+        if (current == file.data)
+            continue;
+        edits.push_back({SdEdit::remove, *path, {}, {}, u32(current.size()), false});
+        edits.push_back({SdEdit::import_file, *path, {}, file.data, {}});
+    }
+    if (edits.empty())
+        return;
+    const auto changes = stage_fat_media(media, edits, cancelled);
+    commit_changes(host, media, changes, cancelled);
+    host.eject();
+    verify_guest(guest, machine().flash_image().first(giii_firmware_bytes),
+                 machine().cpu.exceptions);
+    if (cancelled && cancelled())
+        throw Fault("Storage operation cancelled");
+    // Dismiss the native disconnect notice on a verifier only. Do not press
+    // keys in the session which the user resumes, or reuse the edited disk.
+    auto verifier = staged.storage_fork();
+    verifier.machine().key("EXIT");
+    verifier.run(120'000'000);
+    const auto readback = verifier.export_msc_files(paths, cancelled);
+    for (std::size_t i = 0; i < files.size(); ++i)
+        if (readback.at(i).name != files[i].name || readback[i].data != files[i].data)
+            throw Fault("Main memory program readback mismatch");
+    if (cancelled && cancelled())
+        throw Fault("Storage operation cancelled");
+    adopt_machine(std::move(staged.machine_));
+}
+
 std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<const u8> edited,
                                       const std::function<bool()>& cancelled) {
     check_mount_geometry(original, edited);
@@ -652,7 +749,8 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
 }
 // The OS builds @MainMem from live RAM. Reuse this private USB connection
 // only when the source snapshot, including RAM and time, is byte-identical.
-// A write or cold verification always starts a separate connection.
+// A normal write can take ownership of the connection, but never shares
+// its read cache. The private guest must be discarded on failure.
 struct Session::MscProjection {
     std::vector<u8> state;
     std::unique_ptr<Machine> guest;
@@ -739,11 +837,17 @@ StorageCatalog Session::transact_giii_usb_storage(
     };
     const auto progress = [&](std::size_t, std::size_t) { check_cancelled(); };
     check_cancelled();
-    auto copy = storage_fork();
-    auto& guest = copy.machine();
+    auto projection = std::move(projection_);
+    if (projection &&
+        (editor || projection.use_count() != 1 || projection->state != save_snapshot()))
+        projection.reset();
+    auto transaction = storage_fork();
+    if (projection)
+        transaction.machine_ = std::move(projection->guest);
+    auto& guest = transaction.machine();
     const auto firmware = machine().flash_image().first(
         machine().board == BoardVariant::fd10_pro ? fd10_firmware_bytes : giii_firmware_bytes);
-    auto host = open_msc(guest);
+    auto host = projection ? projection->host : open_msc(guest);
     // Only a raw disk editor needs unallocated sectors.
     const auto before = editor ? host.read_volume(progress) : std::vector<u8>{};
     const auto source = msc_reader(host, cancelled);
@@ -768,13 +872,18 @@ StorageCatalog Session::transact_giii_usb_storage(
         }
         requests = std::span<const SdEditRequest>(staged);
     }
-    Files files;
+    const auto flash_disk = [&] {
+        return detail::msc_flash_volume(guest.flash_image().subspan(firmware.size()), source.size);
+    };
+    Files expected_files;
+    StorageCatalog catalog;
     if (editor) {
         const auto expected = merge_msc_mount_image(before, editor(before), cancelled);
         check_cancelled();
         if (expected == before)
             return detail::msc_storage_catalog(before);
-        files = storage_contents(expected);
+        catalog = detail::msc_storage_catalog(expected);
+        expected_files = storage_contents(expected);
         for (u32 lba = 0; lba < host.blocks(); ++lba) {
             check_cancelled();
             const auto offset = std::size_t(lba) * block_bytes;
@@ -789,110 +898,54 @@ StorageCatalog Session::transact_giii_usb_storage(
             throw Fault("USB mass-storage volume write readback mismatch");
     } else {
         const auto changes = stage_fat_media(source, requests, cancelled);
-        const FatReader expected{source.size, [&](std::size_t offset, std::span<u8> bytes) {
-                                     while (!bytes.empty()) {
-                                         check_cancelled();
-                                         const auto pos = offset % block_bytes;
-                                         const auto n = std::min(bytes.size(), block_bytes - pos);
-                                         if (auto it = changes.find(offset / block_bytes);
-                                             it != changes.end())
-                                             std::copy_n(it->second.data() + pos, n, bytes.begin());
-                                         else
-                                             source.read(offset, bytes.first(n));
-                                         offset += n;
-                                         bytes = bytes.subspan(n);
-                                     }
-                                 }};
-        collect_files(
-            files, [&](const auto& path) { return read_fat_media_file(expected, path); },
-            inspect_fat_media(expected).entries);
+        // Overlay the staged USB sectors on the original on-flash volume.
+        // This preserves the expected bytes of unchanged files without
+        // downloading every file in the user's library over simulated USB.
+        auto intended = flash_disk();
+        if (intended.empty())
+            intended = host.read_volume(progress);
+        for (const auto& [lba, sector] : changes) {
+            if (lba >= host.blocks())
+                throw Fault("FAT edit outside captured volume");
+            std::ranges::copy(sector, intended.data() + std::size_t(lba) * block_bytes);
+        }
+        expected_files = storage_contents(intended);
         commit_changes(host, source, changes, cancelled, observe);
+        // Do not reuse the pre-write FAT cache. Enumerate the calculator's
+        // final, verified volume before ejecting the device.
+        catalog = catalog_from_volume(inspect_fat_media(msc_reader(host, cancelled)));
     }
     check_cancelled();
     host.eject();
     verify_guest(guest, firmware, machine().cpu.exceptions);
     check_cancelled();
-    // Cold validation is isolated. The live fork retains its original OS
-    // execution context, after the original firmware handled safe removal.
-    auto boot = copy.storage_fork();
-    boot.restart();
-    boot.run(200'000'000);
-    if (guest.board == BoardVariant::fd10_pro) {
-        // A hardware reset starts FD10 at Power Properties. Accept
-        // defaults only on the isolated verification machine.
-        for (const auto* key : {"F6", "F1", "F1", "F6"}) {
-            boot.machine().key(key);
-            boot.run(65'000'000);
-            check_cancelled();
-        }
-    }
-    // The native factory menu can be preceded and followed by Add-in
-    // registration notices. Retry only when the device never becomes ready,
-    // always from the same clean cold boot; no guest PC or OS-version tests.
-    // Never retry past an invalid descriptor, transport failure, or mismatch.
-    // The original live eject/registration notice is left for the user.
-    constexpr std::array<std::string_view, 3> addin_ack{"EXE", "EXIT", "EXE"};
-    const std::array attempts{std::span(addin_ack).subspan(1, 1), std::span(addin_ack).first(2),
-                              std::span<const std::string_view>(addin_ack)};
-    for (const auto keys :
-         std::span(attempts).first(guest.board == BoardVariant::fd10_pro ? 1 : attempts.size())) {
+    // The OS may detach without sending its final CSW. Check the actual
+    // persistent file tree after detach, independently of the USB cache.
+    // @MainMem is rebuilt from RAM on connection and is not a disk file.
+    auto disk = flash_disk();
+    if (disk.empty()) {
+        auto reader = transaction.storage_fork();
+        reader.machine().key("EXIT");
+        reader.run(120'000'000);
         check_cancelled();
-        auto verification = boot.storage_fork();
-        for (const auto key : keys) {
-            verification.machine().key(key);
-            verification.run(120'000'000);
-            check_cancelled();
-        }
-        auto verifier = try_open_msc(verification.machine());
-        if (!verifier)
-            continue;
-        // Read every file and directory through the independently booted
-        // OS. Free sectors cannot contribute to file identity or contents.
-        const auto persisted = msc_reader(*verifier, cancelled);
-        const auto volume = inspect_fat_media(persisted);
-        Files checked;
-        collect_files(
-            checked, [&](const auto& path) { return read_fat_media_file(persisted, path); },
-            volume.entries);
-        verify_guest(verification.machine(), firmware, 0);
-        auto catalog = catalog_from_volume(volume);
-        if (checked != files) {
-            // A power cycle can discard RAM. Compare all persistent files
-            // against the cold OS, then verify the *entire* original view,
-            // including @MainMem, on a new connection to the live fork.
-            const auto projected = [](const auto& file) {
-                return mainmem_name(file.first.front());
-            };
-            std::erase_if(checked, projected);
-            if (!std::ranges::equal(checked, files | std::views::filter(std::not_fn(projected))))
-                throw Fault("USB files failed independent cold readback");
-            check_cancelled();
-            auto live = copy.storage_fork();
-            live.machine().key("EXIT");
-            live.run(120'000'000);
-            auto connection = open_msc(live.machine());
-            const auto media = msc_reader(connection, cancelled);
-            const auto current = inspect_fat_media(media);
-            checked.clear();
-            collect_files(
-                checked, [&](const auto& path) { return read_fat_media_file(media, path); },
-                current.entries);
-            if (checked != files)
-                throw Fault("USB files failed independent cold readback");
-            verify_guest(live.machine(), firmware, machine().cpu.exceptions);
-            catalog = catalog_from_volume(current);
-        }
-        check_cancelled();
-        if (guest.sd_ && guest.sd_->present()) {
-            if (guest.sd_->busy() || !machine().sd() ||
-                guest.sd_->media_digest() != machine().sd()->media_digest())
-                throw Fault("SD card changed during USB storage transaction");
-            guest.sd_->file_write_blocked_ = false;
-        }
-        adopt_machine(std::move(copy.machine_));
-        return catalog;
+        disk = open_msc(reader.machine()).read_volume(progress);
+        verify_guest(reader.machine(), firmware, machine().cpu.exceptions);
     }
-    throw Fault("Cold verification could not enter native USB storage");
+    auto persisted = storage_contents(disk);
+    const auto projected = [](const auto& entry) { return mainmem_name(entry.first.front()); };
+    std::erase_if(expected_files, projected);
+    std::erase_if(persisted, projected);
+    if (expected_files != persisted)
+        throw Fault("USB mass-storage volume write readback mismatch");
+    check_cancelled();
+    if (guest.sd_ && guest.sd_->present()) {
+        if (guest.sd_->busy() || !machine().sd() ||
+            guest.sd_->media_digest() != machine().sd()->media_digest())
+            throw Fault("SD card changed during USB storage transaction");
+        guest.sd_->file_write_blocked_ = false;
+    }
+    adopt_machine(std::move(transaction.machine_));
+    return catalog;
 }
 StorageCatalog detail::msc_storage_catalog(std::span<const u8> disk) {
     return catalog_from_volume(inspect_fat_image(disk));

@@ -1,6 +1,6 @@
 #include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
 #include "native_storage.hpp"
-#include "emu98/serial_pair.hpp"
 #include "emu98/storage_path.hpp"
 #include "sh3_storage.hpp"
 #include "storage_usage.hpp"
@@ -299,32 +299,36 @@ void verify_sh3_write(Machine& writer, const Machine& source, const FileContents
           before->sectors_written() != after->sectors_written() ||
           before->media_digest() != after->media_digest())))
         throw Fault("Native SH3 internal storage transaction changed SD media");
-    auto reader = open_sh3_storage_reader(writer, cancelled);
-    const auto booted = sha256(reader->flash_image());
-    Sh3Storage check(*reader);
+    const auto flash = sha256(writer.flash_image());
+    Sh3Storage check(writer);
     check.set_cancel_check(cancelled);
     if (storage_index(check.list()) != storage_index(expected_entries) ||
         sh3_file_contents(check) != expected)
-        throw Fault("SH3 write did not survive independent cold boot");
+        throw Fault("Native import readback mismatch");
     check.close();
-    if (sha256(reader->flash_image()) != booted)
+    if (sha256(writer.flash_image()) != flash)
         throw Fault("SH3 readback modified native flash");
 }
 } // namespace
 void Session::import_storage(std::span<const StorageFile> files, std::string_view directory,
-                             const std::function<void(std::size_t)>& progress) {
+                             const std::function<void(std::size_t)>& progress,
+                             std::span<const std::string> replace_existing) {
     if (!machine().uses_usb_mass_storage())
         detail::validate_storage_import(files, directory, 128 * 1024);
-    import_storage_files(files, directory, progress);
+    import_storage_files(files, directory, progress, {}, replace_existing);
 }
 void Session::import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                                    const std::function<void(std::size_t)>& progress,
-                                   const std::function<bool()>& cancelled) {
+                                   const std::function<bool()>& cancelled,
+                                   std::span<const std::string> replace_existing) {
     const auto check_cancelled = [&] {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
     };
     check_cancelled();
+    if (replace_existing.size() > files.size())
+        throw Fault("Invalid storage edit count");
+    std::set<std::string> approved(replace_existing.begin(), replace_existing.end());
     if (machine().uses_usb_mass_storage()) {
         if (files.empty() || files.size() > 16)
             throw Fault("USB import requires 1..16 files");
@@ -336,9 +340,22 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
                 throw Fault("Invalid USB import filename or aggregate size");
             total += file.data.size();
             auto path = directory.empty() ? std::vector<std::u16string>{} : msc_path(directory);
+            const auto replaced = std::ranges::find_if(approved, [&](const auto& previous) {
+                auto part = msc_path(previous);
+                return part.size() == 1 && same_fat_name(part.front(), name.front());
+            });
+            if (replaced != approved.end()) {
+                name = msc_path(*replaced);
+                auto old = path;
+                old.push_back(name.front());
+                requests.push_back({SdEdit::remove, std::move(old), {}, {}, {}, false});
+                approved.erase(replaced);
+            }
             path.push_back(std::move(name.front()));
             requests.push_back({SdEdit::import_file, std::move(path), {}, file.data, {}});
         }
+        if (!approved.empty())
+            throw Fault("Storage copy source changed; refresh storage");
         (void)edit_giii_usb_storage(requests, cancelled);
         if (progress)
             progress(files.size());
@@ -355,7 +372,21 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             throw Fault("SH3 import destination not found");
         std::size_t written = 0;
         for (const auto& file : files) {
-            const auto name = detail::uppercase_storage_name(file.name);
+            auto name = detail::uppercase_storage_name(file.name);
+            for (const auto& entry : entries) {
+                if (entry.directory != dir || detail::uppercase_storage_name(entry.name) != name)
+                    continue;
+                if (!approved.erase(entry.name))
+                    throw Fault("SH3 destination exists or not enough free space");
+                name = entry.name;
+                const auto prior = guest_path(entry);
+                host.remove_file(prior);
+                expected.erase(prior);
+                break;
+            }
+            std::erase_if(entries, [&](const auto& entry) {
+                return entry.directory == dir && entry.name == name;
+            });
             auto path = dir;
             if (!path.empty())
                 path += '/';
@@ -367,6 +398,8 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
             if (progress)
                 progress(++written);
         }
+        if (!approved.empty())
+            throw Fault("Storage copy source changed; refresh storage");
         host.close();
         verify_sh3_write(*writer, machine(), expected, entries, cancelled);
         check_cancelled();
@@ -376,7 +409,8 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
         return;
     }
     auto writer = detail::open_live_storage(storage_write_fork(), cancelled);
-    detail::import_native_storage(writer, files, directory, {}, progress, cancelled);
+    detail::import_native_storage(writer, files, directory, {}, progress, cancelled,
+                                  replace_existing);
     check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
@@ -652,8 +686,9 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     stage(StorageEditStage::editing);
     // Avoid transferring the entire storage twice over simulated USB when the
     // validated Bfile allocation table can identify every native catalog path.
-    // Native optimization, cold boot/catalog verification and boot/OS/SD guards
+    // Native optimization, catalog verification and boot/OS/SD guards
     // remain unchanged. Unrecognized layouts retain the original USB path.
+    const auto previous = detail::inspect_bfile(writer.post_boot);
     std::optional<detail::StorageContents> before_contents;
     if (edit == StorageEdit::optimize) {
         const StorageCatalog before{host.list(), host.free_bytes(), {}};
@@ -664,15 +699,21 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     stage(StorageEditStage::verifying);
     const auto staged = writer.copy->flash_image();
     StorageCatalog catalog;
-    if (auto view = detail::cold_bfile(staged, {}, cancelled)) {
+    if (auto view = detail::inspect_bfile(staged)) {
         catalog = std::move(view->catalog);
         if (storage_index(catalog.entries) != expected)
-            throw Fault("Native storage edit catalog did not survive cold boot");
+            throw Fault("Native storage edit changed unexpected catalog entries");
         if (before_contents && view->files != *before_contents)
-            throw Fault("Native storage edit cold readback mismatch");
+            throw Fault("Native import readback mismatch");
+        if (previous)
+            for (const auto& [path, data] : view->files) {
+                const auto old = previous->files.find(path);
+                if (old != previous->files.end() && old->second != data)
+                    throw Fault("Native import readback mismatch");
+            }
         for (const auto& file : renamed)
             if (view->files.at(file.name) != file.data)
-                throw Fault("Native storage edit cold readback mismatch");
+                throw Fault("Native import readback mismatch");
     } else {
         auto reader = detail::open_native_storage(staged, {}, cancelled);
         auto verifier = reader.copy->usb_host();
@@ -765,35 +806,14 @@ void Session::exit_examination_mode() {
     }
     auto& guest = *next;
     if (giii) {
-        // Use the native 3-pin LINK exchange. A USB test file would survive
-        // the reset. The peer boots the same firmware with no user storage.
-        auto peer = Machine::open_giii_research(guest.flash_image().first(giii_firmware_bytes));
-        peer->run(250'000'000);
-        for (const auto* key : {"E", "F4", "F2"}) {
-            peer->key(key);
-            peer->run(17'000'000);
-        }
-        peer->enable_serial();
-        SerialPairClock clock(guest.profile.model_ips, peer->profile.model_ips, guest.cpu.cycles,
-                              peer->cpu.cycles);
-        u64 sent = 0, received = 0;
-        const auto advance = [&](u64 cycles) {
-            const auto counts = run_serial_pair(guest, *peer, cycles, clock);
-            if (counts.left_dropped || counts.right_dropped)
-                throw Fault("Could not exit examination mode.");
-            sent += counts.left_to_right;
-            received += counts.right_to_left;
-        };
-        for (const auto* key : {"F3", "F1", "F1"}) {
-            peer->key(key);
-            advance(17'000'000);
-        }
-        for (int i = 0; i < 7; ++i)
-            advance(40'000'000);
+        detail::exit_serial_exam(guest);
         guest.serial_disconnect();
-        peer->serial_disconnect();
-        if (!sent || !received)
-            throw Fault("Return to the main menu and try again.");
+        // Wait for the OS confirmation screen without a fixed 280M-cycle pause.
+        for (unsigned i = 0; i < 70; ++i) {
+            guest.run(4'000'000);
+            if (guest.storage_transfer_idle())
+                break;
+        }
     } else {
         // In exam mode a successful Protocol 7 handshake and disconnect
         // requests restoration. Asking for a directory here loses the pipe.
@@ -815,9 +835,11 @@ void Session::exit_examination_mode() {
         guest.run(90'000'000);
     }
     guest.key("EXIT");
-    guest.run(240'000'000);
-    for (unsigned i = 0; i < 60 && !guest.storage_transfer_idle(); ++i)
-        guest.run(1'000'000);
+    for (unsigned i = 0; i < 100; ++i) {
+        guest.run(3'000'000);
+        if (!guest.examination_mode() && guest.storage_transfer_idle())
+            break;
+    }
     if (guest.examination_mode() || !guest.storage_transfer_idle() ||
         !guest.lcd_display_enabled() || guest.serial_attached() || guest.usb()->attached() ||
         guest.cpu.illegal != original.cpu.illegal ||
@@ -965,8 +987,7 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     return result;
 }
 
-namespace {
-std::string native_program_name(std::string_view text) {
+std::string detail::native_program_name(std::string_view text) {
     constexpr std::string_view minus = "\xe2\x88\x92";
     std::string name;
     while (!text.empty()) {
@@ -984,10 +1005,9 @@ std::string native_program_name(std::string_view text) {
     }
     return name;
 }
-} // namespace
 
 std::string projected_program_filename(std::string_view utf8_name) {
-    const auto name = native_program_name(utf8_name);
+    const auto name = detail::native_program_name(utf8_name);
     std::string filename;
     for (std::size_t i = 0; i < name.size(); ++i) {
         // PRGM's subtraction token and an ASCII hyphen have different
@@ -1083,7 +1103,7 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             const auto& dest = std::get<MainMemoryPath>(request.destination);
             if (dest.category != "PROGRAM")
                 throw Fault("Invalid main memory program");
-            native_names.push_back(native_program_name(dest.name));
+            native_names.push_back(detail::native_program_name(dest.name));
         } else if (to_sd) {
             const auto& path = std::get<std::vector<std::u16string>>(request.destination);
             if (path.empty())

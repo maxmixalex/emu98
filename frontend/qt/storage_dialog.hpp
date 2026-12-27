@@ -45,6 +45,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
     void reload(bool automatic = false);
+    std::optional<std::vector<UsbEntry>> cached_storage_entries() const;
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
@@ -126,12 +127,16 @@ class StoragePanel final : public QWidget {
         QString name;
     };
     std::vector<CopiedFile> copied_;
+    std::vector<StorageFile> copied_main_;
+    bool preparing_paste_ = false;
     std::vector<CopiedFile> copy_selection() const;
-    std::vector<std::size_t> main_selection(bool programs_only) const;
-    bool can_paste_programs() const;
-    void paste_programs();
+    std::vector<std::size_t> main_selection(bool editable_only) const;
+    bool main_paste_target(const QTreeWidgetItem* target) const;
+    std::vector<StorageFile> read_clipboard(std::vector<CopiedFile> clipboard);
+    void paste_main();
     void start_transfer(const QString& message, bool main_only,
-                        std::function<void(Session&, const std::function<bool()>&)> transfer);
+                        std::function<void(Session&, const std::function<bool()>&)> transfer,
+                        bool paused = false);
     void copy_selected();
     void paste_selected();
     static Inspection inspect_storage(Session& session, std::optional<StorageCatalog> cached = {},

@@ -17,6 +17,4 @@ struct StorageView {
     StorageContents files;
 };
 std::optional<StorageView> inspect_bfile(std::span<const u8> flash);
-std::optional<StorageView> cold_bfile(std::span<const u8> flash, const NorProfile& nor,
-                                      const std::function<bool()>& cancelled);
 } // namespace emu98::detail

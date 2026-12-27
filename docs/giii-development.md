@@ -506,16 +506,23 @@ The explicit research CLI now supports importing an ordinary storage file:
 
     emu98-cli --research-giii owned-rom.bin --cycles 200000000 --key EXIT --cycles 120000000 --msc-import E98TEST.PY E98TEST.PY --save-state imported.e98state
 
-The session stages edits on a disposable native USB connection, sends
-single-sector WRITE(10) commands, checks each changed sector and the
-complete logical volume, then requests native START STOP UNIT eject.
-Stock firmware can remove its USB pull-up before sending the final CSW;
-a device-initiated disconnect during eject is not a successful CSW
-and requires the independent cold verification. The original firmware
-prefix must remain unchanged, and all file paths, directories and payloads
-must match on a separate cold-restarted copy before the live fork is
-adopted. The reserved @MainMem projection is not an edit target; it
-is included in the readback comparison. Failed edits never adopt a fork.
+The session stages edits on a private native USB connection. It sends
+single-sector WRITE(10) commands and checks each changed sector again with
+a fresh read cache after the last write. It reads the resulting FAT catalog
+and requests native START STOP UNIT eject. The firmware can remove the USB
+pull-up before sending the final CSW. Emu98 checks persistence again after
+detach by rebuilding the file tree directly from the NOR page map. Each
+64 KiB block has 15 data pages of 4 KiB. The last page holds their 64-byte
+descriptors. For each logical page Emu98 selects the largest generation
+after undoing its bitwise inversion. It checks the three copies of the
+block sequence and compares all persistent paths and payloads, including
+empty folders. Unknown maps require a separate native readback. Only an
+eject may end without the final CSW. An
+attached device that never completes the command times out. The guest must
+disconnect cleanly with NOR idle, unchanged firmware and no new CPU faults.
+Ordinary edits cannot target the reserved @MainMem projection. Failure
+discards the private copy. The separate persistence tests reboot from the
+saved flash to verify paths, directories and payloads.
 
 The initial fx-9750GIII and Graph 35+E II runs imported a 12-byte Python
 file containing print(2+3) followed by CRLF. After safe removal and
@@ -646,8 +653,8 @@ the drive, then type `commit` in the terminal to apply changes. Emu98 locks
 and flushes the staging volume, dismounts it, detaches the VHD, and reopens
 the file exclusively. It reconstructs ordinary FAT file and directory
 changes on the original captured logical disk, writes changed sectors via
-the guest's native USB device, ejects, and checks the file tree on an
-independent cold restart. No live guest flash is shared with the host.
+the guest's native USB device, compares a full USB readback with the staged
+volume and requests native eject. No live guest flash is shared with the host.
 Existing files may be replaced if explicitly modified during the mount.
 Partition/geometry changes, protected @MainMem content changes, malformed
 FAT allocation, and more than 64 file edits are refused. Newly generated

@@ -129,6 +129,13 @@ class ReleaseAssemblyTest(unittest.TestCase):
             assemble(self.source, self.output, "2" * 40, VERSION)
         self.assertFalse(self.output.exists())
 
+    def test_build_info_only(self) -> None:
+        (self.windows / "BUILD.txt").write_text(
+            BUILD_INFO + "Target: Windows x64 MSVC 2022\n\nOpen emu98-qt.exe.\n", encoding="ascii"
+        )
+        with self.assertRaisesRegex(ValueError, "build metadata only"):
+            assemble(self.source, self.output, COMMIT, VERSION)
+
     def test_wrong_version(self) -> None:
         (self.windows / "BUILD.txt").write_text(
             f"Commit: {COMMIT}\nVersion: 0.1.0\n", encoding="ascii"

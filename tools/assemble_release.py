@@ -18,6 +18,11 @@ def verify_build(raw: str, commit: str, version: str) -> None:
     lines = raw.splitlines()
     require(f"Commit: {commit}" in lines, "Artifact commit does not match release commit")
     require(f"Version: {version}" in lines, "Artifact version does not match release version")
+    fields = {"Commit", "Version", "Target", "Qt", "glibc ABI", "libstdc++ ABI"}
+    require(
+        all(k in fields and v for k, _, v in (line.partition(": ") for line in lines)),
+        "BUILD.txt must contain build metadata only",
+    )
 
 
 def verify_cli(archive: Path, commit: str, version: str) -> None:

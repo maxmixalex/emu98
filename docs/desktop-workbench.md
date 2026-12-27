@@ -21,13 +21,16 @@ Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
 can execute its slot), Ctrl+R cold-restarts. Speed targets range from x0.25 to x4.0.
 The status bar shows the achieved multiple of the model clock.
 
-**Emulation → Battery** uses the active board's analog input. The firmware
+**Emulation → Battery** defaults to **Off (always full)**. This fixes the active
+board’s analog input at its full-charge value. The firmware
 chooses when to sample the voltage, how to display the level and when to
 switch off. **Manual ADC input** keeps a constant ten-bit reading. On a
 Graph 35+E II cold start, try 453, 490 and 567 for one, two and three bars.
 
 **Alkaline** and **Nickel-metal hydride (NiMH)** use remaining charge,
-rated capacity in mAh and average current in mA. Charge falls with elapsed
+rated capacity in mAh and average current in mA. The graph plots estimated
+cell voltage against hours at that current and marks the present charge.
+Charge falls with elapsed
 calculator time, including simulated sleep. Pausing freezes discharge.
 A 1,000 mAh pack at 10 mA uses one percentage point per emulated hour.
 Restart preserves charge and snapshots include battery settings and elapsed
@@ -73,8 +76,8 @@ files. On GII SH4A, selecting storage memory transfers files over the
 guest's USB Protocol 7 connection. The guest must be idle, with no active
 debugger stops or attached cable. Save unfinished editor work before
 importing. LINK can take over the screen. Press MENU to return.
-Storage memory writes use compatibility NOR and are verified on a
-separate cold-boot copy. A failed transfer leaves the session unchanged.
+Storage writes are checked on a private copy before commit. A failed
+transfer leaves the session unchanged.
 For G1M programs see [Main memory](#main-memory).
 
 Export virtual flash writes a new file only, never overwrites. Closing or
@@ -96,20 +99,30 @@ macro**, use the calculator, then **Stop and save macro**. **Play keyboard
 macro** opens a picker. Stop playback or pause execution to release the keys.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
-preview has one row per source line, including comments, conditional blocks
-and skipped instructions. Repeated operations show the time of their first
+preview tree keeps the source line numbers, comments, internal blank lines
+and skipped instructions. Use the arrow beside a condition, loop or function
+to expand or collapse it. Repeated operations show the time of their first
 execution in guest milliseconds and an execution count. The totals include
-all iterations of the active branches. Double-click a row to jump to that
-line. Switching back to the preview selects the line under the cursor.
+all calls and iterations of the active branches. Double-click a row to jump to that line.
+Switching back to the preview reveals the line under the cursor.
 
 Use **Save as** on the editor toolbar to copy a read-only built-in before
-editing. The editor shows line numbers and highlights instructions, keys and
-comments. Press **Ctrl+G** to go to a line. Suggestions appear as you type
-a command, condition or key. Press **Ctrl+Space** to open the list manually,
-**Tab** or **Enter** to accept a suggestion, and **Esc** to dismiss it.
-Key suggestions use the current calculator's keyboard.
-The editor checks the script before playback. Keys missing on the current
-calculator disable playback.
+editing. The bottom bar shows the line and column and, while typing a call,
+the function signature. Suggestions include commands valid in the current
+block, function and parameter names, and keys on this calculator. Press
+**Ctrl+Space** to open the list, **Tab** or **Enter** to accept a suggestion,
+and **Esc** to dismiss it. The editor underlines errors such as an unknown
+function, wrong argument count or a key left held. Playback requires all
+keys on the active path to exist on the current calculator.
+
+| Shortcut | Action |
+| --- | --- |
+| **Ctrl+G** | Go to a line, opening enclosing blocks as needed. |
+| **F8** | Jump to the reported error. |
+| **F12** | Go from a call to its function definition. |
+| **Ctrl+/** | Comment or uncomment the selected lines. |
+| **Ctrl+Shift+[** and **Ctrl+Shift+]** | Collapse or expand a block. You can also click the arrow beside the line number. |
+| **Ctrl+K** then **Ctrl+0** or **Ctrl+J** | Collapse or expand all blocks. |
 
 Start built-ins from the main menu or standby. Examination mode and RESET
 ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
@@ -123,16 +136,21 @@ you trust.
 
 Each library has a `macro` directory. Scripts are UTF-8 text, with one
 instruction per line. Keywords and physical key names are case-insensitive.
-An apostrophe starts a comment. Old JSON recordings (versions 1 and 2) open
-as scripts. Their original files remain unchanged until you save.
+An apostrophe starts a comment anywhere on a line. A line beginning with
+`REM` is also a comment. Old JSON recordings (versions 1 and 2) open as
+scripts. Their original files remain unchanged until you save.
 
 ```basic
-' From the RUN-MAT entry line, type 77 and evaluate it.
-REPEAT 2
-    TAP 7
-    WAIT 300
-NEXT
+REM From the RUN-MAT entry line, type 77 and evaluate it.
+CALL TypeDigits(7, 2)
 TAP EXE
+
+FUNCTION TypeDigits(k, count)
+    REPEAT count
+        TAP k
+        WAIT 300  ' pause between taps
+    NEXT
+END FUNCTION
 ```
 
 | Instruction | Behavior |
@@ -143,20 +161,29 @@ TAP EXE
 | `RELEASE COS 7 AC/ON` | Release a chord. Each press needs a matching release. |
 | `IF AWAKE THEN`, `ELSE`, `END IF` | Choose a branch at playback start. Conditions are `AWAKE`, `SH3` or `GIII`. The alternative branch is optional. |
 | `REPEAT 3`, `NEXT` | Run a block a fixed number of times. |
+| `FUNCTION Strike(k, delay)`, `END FUNCTION` | Define a named sequence at the top level. Use its parameters as keys, delays, repeat counts or arguments to another call. |
+| `CALL Strike(EXE, 300)` | Run a sequence. The space-separated form `CALL Strike EXE 300` also accepts punctuation keys such as `,`. |
 | `RESTART` | Ask to cold-restart with existing flash before sending keys. |
 | `CONFIRM FACTORY` | Require confirmation of a destructive factory test before sending keys. |
 | `NAME Examination mode` | First-line translation key for built-ins. Personal macros use the filename. |
 
-Nesting is limited to eight levels. The expanded script allows 4,096 key
-events and 8,192 total steps. The language has no file, network or shell
-commands.
+Functions may appear before or after their calls. Names are case-insensitive
+and may contain letters, digits and underscores. Start with a letter or
+underscore and use up to 64 characters. Each function takes up to 16
+parameters. Use `FUNCTION ResetKeys()` and `CALL ResetKeys()` for a sequence
+with no parameters. Recursion is rejected.
+
+A loop runs 1 to 4,096 times. Blocks can nest eight levels deep and calls
+can nest 16 levels deep. The expansion budget is 131,072 statement visits
+and loop iterations combined, with at most 4,096 key events and 8,192 total
+steps. The language has no file, network or shell commands.
 
 ## Leaving examination mode
 
 On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
 examination mode**. Disconnect any active serial session first. GII uses the
-native USB Protocol 7 connection and disconnect. GIII receives a three-pin
-LINK exchange from a temporary calculator booted with the same firmware.
+native USB Protocol 7 connection and disconnect. GIII opens its native LINK receiver. Emu98 acts as the sending peer,
+negotiates the serial speed, requests device information and ends the session.
 The OS decides which pre-exam data to restore and discards exam changes.
 Emu98 stages the exchange on a copy of the current exam session. It keeps
 the original if communication fails or the OS remains in exam mode.
@@ -179,14 +206,29 @@ preview lists each program and its size. **Main memory** is selected by
 default. Select **Storage memory** to keep the archives as files instead,
 including archives with mixed object types. A main memory import accepts
 up to 16 archives (128 KiB total) of unprotected normal BASIC programs.
-If names conflict, **Skip existing programs** keeps the original or the
-first copy in the batch. **Replace existing programs** uses the last copy.
+After you confirm the preview, Emu98 checks for conflicts with the destination
+and within the batch. It compares individual program names in main memory,
+including programs in the same archive. In storage memory, it compares file
+names in the selected folder. **Skip** keeps the existing item or the first
+incoming copy. **Replace** uses the last incoming copy. Choose **Let me decide
+for each item** to select particular versions. Checking more than one version
+gives the extra copies unique names. Cancel leaves the whole batch unchanged.
 
-In the storage manager, select **Main memory → PROGRAM** on GII SH4A or
-**@MainMem → PROGRAM** on GIII. Use the context menu to copy programs,
-paste a G1M archive or delete selected programs. Pasting a program back
-into the same directory asks for a new name. The system records in
-**@MainMem** remain read-only. Save a snapshot to preserve changes to RAM.
+In the storage manager, select **Main memory** on GII SH4A or **@MainMem** on
+GIII to paste a G1M archive. You can also select **PROGRAM** and use the
+context menu to copy, paste or delete programs. Copy saves the selected
+programs so you can restore them even after deletion.
+
+- On GII SH4A you can copy, delete and restore native application files such as
+  **SYSTEM → REPLAY** and **@RDSTAR → RD.CFG**. Paste into the same category or
+  the main memory root. The calculator's fixed SETUP and ALPHAMEM objects are
+  available for export. LINK cannot restore these as ordinary directory files.
+- On GIII you can copy **SETUP.g2m** or **ALPHAMEM.g1m** and paste the captured
+  version back into **@MainMem**. Confirm each replacement. Emu98 checks the
+  result on a fresh USB connection after ejection. The OS recreates these
+  entries if deleted, so Delete is disabled.
+- Unrecognized binary records are available for export. Save a snapshot to
+  preserve your RAM between sessions.
 
 The CLI command `main-import "A.g1m" "B.g1m"` rejects duplicate names.
 GII SH4A uses USB Protocol 7. GIII transfers individual program archives
@@ -427,8 +469,10 @@ before reading a file directly. Other layouts use native transfer. Writes still
 run through LINK. A fresh boot verifies the complete directory and file bytes.
 GIII opens the calculator's USB disk on a private copy. A refresh or export
 can reuse that connection only while the complete source snapshot is identical.
-Edits transfer changed sectors and a separate cold boot reads every directory
-and file. A mounted raw volume still gets the complete disk image.
+Edits transfer changed sectors, read them back over USB and check the FAT
+catalog before safe removal. After eject, Emu98 compares the persistent
+files in NOR against the intended tree. A mounted raw volume still gets
+the complete disk image.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a
@@ -448,13 +492,14 @@ Directory names are 1–8 uppercase ASCII letters, digits or underscores; file
 deletion currently shares the conservative exportable-path restrictions.
 The confirmation dialog lists targets and notes the native LINK application
 may take over without restarting. Changes run on a complete running-state
-fork; the entire expected catalog is checked again in an independent cold-boot
-verifier before committing the running fork. Failure preserves the live state.
+fork. After LINK closes, Emu98 checks the catalog and file contents against
+the resulting flash. An unrecognized allocation format falls back to a
+separate boot and native readback. Failure preserves the live state.
 These operations work on the verified 2.02 and 2.05 images without direct FAT
 access. Rename uses native copy, byte verification and deletion in an isolated
 transaction rather than a guessed rename ABI. It needs temporary free space for
 each copied file, supports up to 64 files / 4 MiB total, and checks the new names
-and bytes again after cold boot. Nested folders, unsupported names and zero-length
+and bytes again after disconnect. Nested folders, unsupported names and zero-length
 files are refused. File contents are preserved, not unverified filesystem metadata.
 
 Import in the storage toolbar targets a selected folder or selected file's parent;

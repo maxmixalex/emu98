@@ -32,6 +32,7 @@ struct FatImageCatalog {
     std::vector<SdDirectoryEntry> entries;
     SdVolumeUsage usage;
 };
+bool same_fat_name(std::u16string_view a, std::u16string_view b);
 FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
 // Read-only source for a bounded USB disk. Reads must fill the requested
 // span or throw. It is never used by the raw disk exporter or the FAT editor.

@@ -92,7 +92,7 @@ class Session {
     std::vector<u8>
     read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress = {}) const;
     // Stage ordinary FAT storage edits, write via native USB, and publish only
-    // after safe removal and an independent cold readback of every file.
+    // after verifying the changed sectors and ejecting through the OS.
     StorageCatalog edit_giii_usb_storage(std::span<const SdEditRequest> requests,
                                          const std::function<bool()>& cancelled = {});
 
@@ -104,10 +104,12 @@ class Session {
                          const std::function<bool()>& cancelled = {});
 
     // Native Protocol 7 (SH4A) or stock Bfile calls (SH3) on a running-state fork; validate on
-    // an independent cold boot, then adopt the still-running fork. No guest reset.
+    // the staged medium, then adopt the running fork. Only explicitly selected names
+    // in the destination directory may be replaced.
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
-                        const std::function<void(std::size_t)>& progress = {});
+                        const std::function<void(std::size_t)>& progress = {},
+                        std::span<const std::string> replace_existing = {});
     // Read the live RAM directory. On GII also ask the OS on an isolated
     // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
@@ -117,8 +119,11 @@ class Session {
                               ProgramConflict conflict = ProgramConflict::reject);
     void delete_main_programs(std::span<const StorageFile> confirmed,
                               const std::function<bool()>& cancelled = {});
+    // Paste validated program archives or type FE records copied from this machine.
+    void restore_main_records(std::span<const StorageFile> files, ProgramConflict conflict,
+                              const std::function<bool()>& cancelled = {});
     // Native, isolated storage edit. All requested paths must succeed and the
-    // expected catalog must survive independent cold boot before committing the fork.
+    // expected catalog must match the staged medium before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
@@ -150,6 +155,8 @@ class Session {
     StorageCatalog read_msc_catalog() const;
     std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
                                               const std::function<bool()>& cancelled) const;
+    void restore_msc_records(std::span<const StorageFile> files,
+                             const std::function<bool()>& cancelled);
     struct GiiiCopySource {
         std::vector<std::u16string> path;
         u32 size;
@@ -162,10 +169,11 @@ class Session {
     void edit_main_programs(std::span<const StorageFile> files, bool deleting,
                             ProgramConflict conflict,
                             const std::function<void(std::size_t)>& progress,
-                            const std::function<bool()>& cancelled);
+                            const std::function<bool()>& cancelled, bool restoring_records = false);
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
-                              const std::function<bool()>& cancelled = {});
+                              const std::function<bool()>& cancelled = {},
+                              std::span<const std::string> replace_existing = {});
     std::unique_ptr<Machine> storage_write_fork(bool main_only = false) const;
     void adopt_machine(std::unique_ptr<Machine> next);
     std::unique_ptr<Machine> machine_;

@@ -927,6 +927,9 @@ class Editor : public Browser {
     }
 
   public:
+    static bool matches(std::u16string_view a, std::u16string_view b) {
+        return equal_name(a, b);
+    }
     Editor(const SdController& card, const std::function<bool()>& cancelled)
         : Browser(card, cancelled) {}
     Editor(const FatReader& source, const std::function<bool()>& cancelled) : Browser(source) {
@@ -975,6 +978,9 @@ class Editor : public Browser {
     }
 };
 } // namespace
+bool same_fat_name(std::u16string_view a, std::u16string_view b) {
+    return Editor::matches(a, b);
+}
 FatImageCatalog inspect_fat_image(std::span<const u8> image) {
     Browser browser(image);
     return {browser.run(), browser.usage()};

@@ -376,27 +376,30 @@ QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
     return QIcon(image);
 }
 
-void preview_line(QTreeWidget* table, int line, const QString& source,
+void preview_line(QTreeWidgetItem* row, int line, const QString& source,
                   const macros::PreviewLine& info) {
-    auto* row = new QTreeWidgetItem(table);
+    auto* table = row->treeWidget();
     row->setText(0, QString::number(line));
     row->setTextAlignment(0, Qt::AlignCenter);
     row->setTextAlignment(1, Qt::AlignCenter);
-    const auto indent = QString(info.depth * 4, QLatin1Char(' '));
-    const auto comment = source.indexOf(QLatin1Char('\''));
+    const auto comment =
+        macros::is_comment(source.simplified()) ? 0 : source.indexOf(QLatin1Char('\''));
     const auto suffix = comment < 0 ? QString{} : source.mid(comment).trimmed();
     const auto annotate = [&](const QString& text) {
-        row->setText(2,
-                     indent + text +
-                         (text.isEmpty() || suffix.isEmpty() ? QString{} : QStringLiteral("    ")) +
-                         suffix);
+        row->setText(
+            2, text + (text.isEmpty() || suffix.isEmpty() ? QString{} : QStringLiteral("    ")) +
+                   suffix);
         row->setToolTip(2, source.toHtmlEscaped());
     };
     const auto muted = table->palette().color(QPalette::PlaceholderText);
     if (!info.active)
         row->setText(1, ui("Skipped"));
+    if (info.executions > 0)
+        row->setText(1, QString::number(qulonglong(info.first_ms)));
+    const auto times =
+        info.executions > 1 ? QStringLiteral("  × %1").arg(info.executions) : QString{};
     if (!info.step) {
-        annotate(info.heading);
+        annotate(info.heading + times);
         if (info.heading.isEmpty() || !info.active)
             row->setForeground(2, muted);
         else {
@@ -406,8 +409,6 @@ void preview_line(QTreeWidget* table, int line, const QString& source,
         }
         return;
     }
-    if (info.executions > 0)
-        row->setText(1, QString::number(qulonglong(info.first_ms)));
     const auto& step = *info.step;
     using macros::Op;
     QString description;
@@ -418,7 +419,8 @@ void preview_line(QTreeWidget* table, int line, const QString& source,
     QColor color = dark ? QColor(0xffc287) : QColor(0x994412);
     switch (step.op) {
     case Op::wait:
-        description = ui("Wait %1 ms").arg(step.milliseconds);
+        description =
+            info.heading.isEmpty() ? ui("Wait %1 ms").arg(step.milliseconds) : info.heading;
         symbol = QStyle::SP_MediaPause;
         break;
     case Op::tap:
@@ -443,9 +445,7 @@ void preview_line(QTreeWidget* table, int line, const QString& source,
         description = ui("Restart and discard volatile RAM");
         break;
     }
-    if (info.executions > 1)
-        description += QStringLiteral("  × %1").arg(info.executions);
-    annotate(description);
+    annotate(description + times);
     row->setIcon(2, table->style()->standardIcon(symbol));
     row->setForeground(2, info.active ? color : muted);
 }
@@ -492,7 +492,10 @@ void CalculatorWindow::manage_macros(bool play) {
     operation_font.setStyleStrategy(QFont::PreferNoShaping);
     preview->setFont(operation_font);
     preview->setHeaderLabels({ui("Line"), ui("Time (ms)"), ui("Operation")});
-    preview->setRootIsDecorated(false);
+    preview->setRootIsDecorated(true);
+    preview->setTreePosition(2);
+    preview->setIndentation(18);
+    preview->setExpandsOnDoubleClick(false);
     preview->setAlternatingRowColors(true);
     preview->setUniformRowHeights(true);
     preview->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -529,17 +532,21 @@ void CalculatorWindow::manage_macros(bool play) {
     tools->addSeparator();
     auto* jump = action(QStringLiteral("macro-go-to"), ToolIcon::go_to, ui("Go to line…"),
                         QKeySequence(QStringLiteral("Ctrl+G")));
-    auto* space = new QWidget(tools);
-    space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    tools->addWidget(space);
-    auto* position = new QLabel(tools);
-    position->setMargin(6);
-    tools->addWidget(position);
     const auto bindings = key_bindings(
         rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
     auto* editor = new macros::Editor(page, bindings);
     editor->setObjectName(QStringLiteral("macro-editor"));
     layout->addWidget(editor, 1);
+    auto* footer = new QHBoxLayout;
+    footer->setContentsMargins(6, 2, 8, 2);
+    auto* signature = new QLabel(page);
+    signature->setTextFormat(Qt::PlainText);
+    signature->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    footer->addWidget(signature, 1);
+    auto* position = new QLabel(page);
+    position->setObjectName(QStringLiteral("macro-position"));
+    footer->addWidget(position);
+    layout->addLayout(footer);
     connect(undo, &QAction::triggered, editor, &QPlainTextEdit::undo);
     connect(redo, &QAction::triggered, editor, &QPlainTextEdit::redo);
     connect(editor, &QPlainTextEdit::undoAvailable, undo, &QAction::setEnabled);
@@ -558,12 +565,43 @@ void CalculatorWindow::manage_macros(bool play) {
     QString path, chosen;
     QTimer timer(&dialog);
     timer.setSingleShot(true);
+    std::vector<QTreeWidgetItem*> rows;
+    const auto render_rows = [&](const std::vector<macros::PreviewLine>* lines) {
+        const auto& structure = editor->structure();
+        if (structure.empty())
+            return;
+        // Retain a line index even for collapsed branches. The nth *visible*
+        // row does not identify the nth source line.
+        rows.reserve(structure.size());
+        auto block = editor->document()->firstBlock();
+        for (std::size_t i = 0; i < structure.size(); ++i, block = block.next()) {
+            // Qt creates an extra empty block for the final newline. Leave
+            // interior blank lines and comments in their source positions.
+            if (i + 1 == structure.size() && block.length() == 1)
+                break;
+            const auto parent = structure[i].parent;
+            auto* row = parent < 0 ? new QTreeWidgetItem(preview)
+                                   : new QTreeWidgetItem(rows.at(std::size_t(parent)));
+            rows.push_back(row);
+            if (lines) {
+                preview_line(row, int(i) + 1, block.text(), lines->at(i));
+            } else {
+                row->setText(0, QString::number(int(i) + 1));
+                row->setTextAlignment(0, Qt::AlignCenter);
+                row->setText(2, block.text());
+            }
+        }
+        preview->expandAll();
+    };
     const auto refresh_preview = [&](bool render = true) {
         timer.stop();
         run->setEnabled(false);
         save->setEnabled(false);
+        rows.clear();
         preview->clear();
         status->clear();
+        editor->structure();
+        editor->set_diagnostic(0, {});
         try {
             const auto guest = observation();
             const auto script = editor->toPlainText();
@@ -571,57 +609,58 @@ void CalculatorWindow::manage_macros(bool play) {
             const auto program = macros::compile(script, context(guest), render ? &lines : nullptr);
             u64 elapsed = 0;
             QString missing;
+            int error_line = 0;
             for (const auto& step : program.steps) {
-                if (render) {
-                    auto& row = lines[std::size_t(step.line - 1)];
-                    if (!row.executions++)
-                        row.first_ms = elapsed;
-                }
                 elapsed += u64(step.milliseconds);
                 for (const auto& key : step.keys)
-                    if (std::ranges::find(bindings, key.toStdString(), &KeyBinding::name) ==
-                        bindings.end())
+                    if (missing.isEmpty() &&
+                        std::ranges::find(bindings, key.toStdString(), &KeyBinding::name) ==
+                            bindings.end()) {
                         missing = key;
+                        error_line = step.line;
+                    }
             }
-            if (render && editor->isReadOnly() && !program.name.isEmpty())
-                lines.front().heading =
-                    ui("Name") + QStringLiteral("  ") + ui(program.name.toUtf8().constData());
-            auto block = editor->document()->firstBlock();
-            for (const auto& line : lines) {
-                preview_line(preview, block.blockNumber() + 1, block.text(), line);
-                block = block.next();
+            if (render) {
+                if (editor->isReadOnly() && !program.name.isEmpty())
+                    lines.front().heading =
+                        ui("Name") + QStringLiteral("  ") + ui(program.name.toUtf8().constData());
+                render_rows(&lines);
             }
-            status->setText(
-                missing.isEmpty()
-                    ? ui("%1 operations, %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed))
-                    : ui("Unknown key %1").arg(missing));
+            if (!missing.isEmpty()) {
+                const auto message =
+                    ui("Line %1 — %2").arg(error_line).arg(ui("Unknown key %1").arg(missing));
+                status->setText(message);
+                editor->set_diagnostic(error_line, message);
+            } else
+                status->setText(
+                    ui("%1 operations, %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed)));
             save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
             run->setEnabled(guest.loaded && missing.isEmpty() && !recording_keys_ &&
                             playing_.empty() && !serial_connected() && !storage_dialog_active_ &&
                             !import_future_);
         } catch (const std::exception& e) {
-            status->setText(localized_error(e.what()));
-            // Keep navigation available while fixing an incomplete script.
+            const auto message = localized_error(e.what());
+            status->setText(message);
+            if (const auto* error = dynamic_cast<const macros::Diagnostic*>(&e))
+                editor->set_diagnostic(error->line, message);
             // Never present a partial execution timeline after a compile error.
-            if (render && editor->blockCount() <= macros::max_lines &&
-                editor->document()->characterCount() <= macros::max_bytes + 1) {
-                for (auto block = editor->document()->firstBlock(); block.isValid();
-                     block = block.next()) {
-                    auto* row =
-                        new QTreeWidgetItem(preview, {QString::number(block.blockNumber() + 1),
-                                                      QString{}, block.text()});
-                    row->setTextAlignment(0, Qt::AlignCenter);
-                }
-            }
+            if (render)
+                render_rows(nullptr);
         }
     };
     const auto update_line = [&] {
+        const auto cursor = editor->textCursor();
         position->setText(
             (editor->isReadOnly() ? ui("Read-only") + QStringLiteral("    ") : QString{}) +
             ui("Line") +
-            QStringLiteral(" %1 / %2")
-                .arg(editor->textCursor().blockNumber() + 1)
-                .arg(editor->blockCount()));
+            QStringLiteral(" %1 / %2    ").arg(cursor.blockNumber() + 1).arg(editor->blockCount()) +
+            ui("Column") + QStringLiteral(" %1").arg(cursor.positionInBlock() + 1));
+        const auto help =
+            cursor.block().text().trimmed().startsWith(QStringLiteral("CALL "), Qt::CaseInsensitive)
+                ? editor->signature()
+                : QString{};
+        signature->setText(help);
+        signature->setToolTip(help.toHtmlEscaped());
     };
     const auto load = [&] {
         const bool user = path.startsWith(QStringLiteral("data:user/"));
@@ -696,7 +735,10 @@ void CalculatorWindow::manage_macros(bool play) {
         return choice == QMessageBox::Discard || (choice == QMessageBox::Save && commit());
     };
     // Validate edits after typing stops, defer creating hidden table items.
-    connect(&timer, &QTimer::timeout, &dialog, [&] { refresh_preview(tabs->currentIndex() == 0); });
+    connect(&timer, &QTimer::timeout, &dialog, [&] {
+        refresh_preview(tabs->currentIndex() == 0);
+        update_line();
+    });
     connect(editor, &QPlainTextEdit::cursorPositionChanged, &dialog, update_line);
     connect(editor, &QPlainTextEdit::textChanged, &dialog, [&] {
         run->setEnabled(false);
@@ -716,7 +758,15 @@ void CalculatorWindow::manage_macros(bool play) {
         if (index == 0) {
             if (timer.isActive() || !preview->topLevelItemCount())
                 refresh_preview();
-            preview->setCurrentItem(preview->topLevelItem(editor->textCursor().blockNumber()));
+            const auto index_in_source = std::size_t(editor->textCursor().blockNumber());
+            if (index_in_source < rows.size()) {
+                auto* target = rows[index_in_source];
+                for (auto* parent = target->parent(); parent; parent = parent->parent())
+                    parent->setExpanded(true);
+                preview->setCurrentItem(target);
+                preview->scrollToItem(target);
+            } else
+                preview->setCurrentItem(nullptr);
         } else if (const auto* row = preview->currentItem()) {
             const int line = row->text(0).toInt();
             if (line != editor->textCursor().blockNumber() + 1)
@@ -724,6 +774,8 @@ void CalculatorWindow::manage_macros(bool play) {
             else
                 editor->setFocus();
         }
+        if (index == 1)
+            update_line();
     });
     connect(preview, &QTreeWidget::itemDoubleClicked, &dialog, [&](QTreeWidgetItem* item) {
         preview->setCurrentItem(item);

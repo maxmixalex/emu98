@@ -109,6 +109,24 @@ void exercise(const char* path, std::string_view stage_name) {
                                   [&](const auto& f) { return f.data == it->data; }),
               "Paste into main memory failed");
         std::cout << "PASS native GIII main program copy, paste, skip, replace and delete\n";
+        acknowledge();
+        const std::array<std::string, 2> fixed_paths{"@MainMem/SETUP.g2m", "@MainMem/ALPHAMEM.g1m"};
+        const auto original = session.export_storage_batch(fixed_paths);
+        auto changed = original;
+        changed[0].data.at(76) ^= 1;
+        changed[1].data.at(88) ^= 1;
+        refused(session, [&] { session.restore_main_records(changed, ProgramConflict::reject); });
+        refused(session, [&] { session.delete_main_programs(original); });
+        session.restore_main_records(changed, ProgramConflict::replace);
+        acknowledge();
+        const auto projected = session.export_storage_batch(fixed_paths);
+        check(projected[0].data == changed[0].data && projected[1].data == changed[1].data,
+              "Restored fixed records differ on the next real USB connection");
+        session.restore_main_records(original, ProgramConflict::replace);
+        check(std::ranges::any_of(session.main_memory_files(),
+                                  [&](const auto& f) { return f.data == it->data; }),
+              "Restoring SETUP or ALPHAMEM changed an unrelated program");
+        std::cout << "PASS native GIII SETUP and ALPHAMEM restore and remount\n";
     } else if (stage_name == "prepare") {
         session.run(200'000'000);
         acknowledge();
@@ -117,7 +135,13 @@ void exercise(const char* path, std::string_view stage_name) {
               "Unexpected factory FAT capacity");
         edit(create_directory, {"Projects"});
         std::cout << "PASS create directory" << '\n';
-        session.import_storage(files, "Projects");
+        auto initial = files;
+        initial.front().data = {0xff, 0x00};
+        session.import_storage(initial, "Projects");
+        acknowledge();
+        const std::array<std::string, 1> approved{files.front().name};
+        refused(session, [&] { session.import_storage(files, "Projects", {}, approved); });
+        session.import_storage(std::span(files).first(1), "Projects", {}, approved);
         acknowledge();
         std::cout << "PASS nested batch import across clusters" << '\n';
         refused(session, [&] { session.import_storage(files, "Projects"); });

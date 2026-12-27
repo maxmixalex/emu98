@@ -2,11 +2,15 @@
 #include "emu98/keymap.hpp"
 #include "emu98/profile.hpp"
 #include "localization.hpp"
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QMap>
 #include <QSet>
 #include <QStringList>
+#include <algorithm>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // A finite keyboard language. Conditions use a snapshot taken at the start
@@ -48,10 +52,15 @@ inline const QStringList& key_names() {
     return names;
 }
 
+struct Diagnostic final : Fault {
+    int line;
+    Diagnostic(int n, const QString& message)
+        : Fault((n ? ui("Line %1 — %2").arg(n).arg(message) : message).toStdString()), line(n) {}
+};
 inline void check(bool ok, int line = 0, const QString& problem = {}) {
     if (!ok) {
         const auto text = problem.isEmpty() ? ui("Invalid keyboard macro") : problem;
-        throw Fault((line ? ui("Line %1 — %2").arg(line).arg(text) : text).toStdString());
+        throw Diagnostic(line, text);
     }
 }
 
@@ -128,160 +137,361 @@ struct Context {
     bool giii;
 };
 
-// Bounded expansion avoids arbitrary execution, blocking the UI, or sending
-// half a chord when a later line has a syntax error.
+// The same block map powers execution, the preview tree and editor folding.
+// Keep it usable in partially typed source, including an unclosed block.
+struct Statement {
+    QString op, name;
+    QStringList args;
+    int parent = -1, last = -1, alternative = -1;
+    bool balanced = true;
+    Op action = Op::tap;
+};
+inline bool identifier(const QString& word) {
+    if (word.isEmpty() || word.size() > 64 || word.front().isDigit())
+        return false;
+    return std::ranges::all_of(
+        word, [](QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); });
+}
+inline bool is_comment(const QString& code) {
+    return code.compare(QStringLiteral("REM"), Qt::CaseInsensitive) == 0 ||
+           code.startsWith(QStringLiteral("REM "), Qt::CaseInsensitive);
+}
+inline QString code_part(const QString& raw) {
+    auto code = raw.section(QLatin1Char('\''), 0, 0).simplified();
+    return is_comment(code) ? QString{} : code;
+}
+inline void parse_call(Statement& s, QString tail) {
+    // Accept both CALL Digit(EXE, 100) and CALL Digit EXE 100. The
+    // space-separated form also handles the physical comma and bracket keys.
+    const auto open = tail.indexOf(QLatin1Char('('));
+    if (open >= 0 && !tail.left(open).trimmed().contains(QLatin1Char(' ')) &&
+        (tail.endsWith(QLatin1Char(')')) || (open > 0 && !tail[open - 1].isSpace()))) {
+        s.name = tail.left(open).trimmed();
+        // Keep signature help available before the closing parenthesis.
+        s.balanced = tail.endsWith(QLatin1Char(')'));
+        tail = tail.mid(open + 1, tail.size() - open - (s.balanced ? 2 : 1)).trimmed();
+        if (!tail.isEmpty()) {
+            s.args = tail.split(QLatin1Char(','));
+            for (auto& arg : s.args)
+                arg = arg.trimmed();
+        } else
+            s.args.clear();
+    } else if (!s.args.isEmpty())
+        s.name = s.args.takeFirst();
+}
+inline std::vector<Statement> outline(const QStringList& lines) {
+    std::vector<Statement> statements(std::size_t(lines.size()));
+    std::vector<int> stack;
+    for (int i = 0; i < lines.size(); ++i) {
+        auto& s = statements[std::size_t(i)];
+        const auto code = code_part(lines[i]).toUpper();
+        if (!code.isEmpty()) {
+            s.args = code.split(QLatin1Char(' '));
+            s.op = s.args.takeFirst();
+        }
+        if (s.op == QStringLiteral("FUNCTION") || s.op == QStringLiteral("CALL"))
+            parse_call(s, code.mid(s.op.size() + 1));
+        const int header = stack.empty() ? -1 : stack.back();
+        s.parent = header;
+        if (s.op == QStringLiteral("END") || s.op == QStringLiteral("NEXT") ||
+            s.op == QStringLiteral("ELSE")) {
+            s.balanced = false;
+            if (header < 0)
+                continue;
+            auto& opener = statements[std::size_t(header)];
+            if (s.op == QStringLiteral("ELSE")) {
+                if (opener.op == QStringLiteral("IF") && opener.alternative < 0) {
+                    opener.alternative = i;
+                    s.balanced = true;
+                }
+            } else if (s.op == QStringLiteral("NEXT") ? opener.op == QStringLiteral("REPEAT")
+                                                      : opener.op != QStringLiteral("REPEAT") &&
+                                                            s.args.value(0) == opener.op) {
+                opener.last = i;
+                if (opener.alternative >= 0)
+                    statements[std::size_t(opener.alternative)].last = i - 1;
+                s.balanced = true;
+                stack.pop_back();
+            }
+        } else {
+            if (header >= 0 && statements[std::size_t(header)].alternative >= 0)
+                s.parent = statements[std::size_t(header)].alternative;
+            if (s.op == QStringLiteral("IF") || s.op == QStringLiteral("FUNCTION") ||
+                s.op == QStringLiteral("REPEAT")) {
+                if (stack.size() < 8)
+                    stack.push_back(i);
+                else
+                    s.balanced = false;
+            }
+        }
+    }
+    return statements;
+}
+
+inline bool number_in_range(const QString& word, int low, int high) {
+    bool ok = false;
+    const int n = word.toInt(&ok);
+    return ok && low <= n && n <= high;
+}
+
+// Parse every branch before expansion. Resolve forward calls and bound the
+// entire call graph, including dead code, independently of the current device.
 inline Program compile(const QString& script, Context context,
                        std::vector<PreviewLine>* preview = nullptr) {
     check(script.size() <= max_bytes && script.count(QLatin1Char('\n')) < max_lines);
     const auto lines = script.split(QLatin1Char('\n'));
+    auto code = outline(lines);
+    const int count = int(code.size());
     Program result;
     if (preview) {
         preview->clear();
-        preview->resize(std::size_t(lines.size()));
+        preview->resize(code.size());
     }
-    QSet<QString> held;
-    struct Block {
-        int start, iterations;
-        bool outer, otherwise = false;
-    };
-    std::vector<Block> stack;
-    int events = 0, visits = 0;
-    bool active = true, restarted = false;
-    for (int i = 0; i < lines.size(); ++i) {
+    const auto row_at = [&](int i) { return preview ? &preview->at(std::size_t(i)) : nullptr; };
+    const auto statement = [&](int i) -> const Statement& { return code.at(std::size_t(i)); };
+    QHash<QString, int> definitions;
+    int function = -1;
+    for (int i = 0; i < count; ++i) {
+        auto& s = code[std::size_t(i)];
         const int line = i + 1;
-        check(++visits <= 131072 && lines[i].size() <= 2048, line);
-        auto code = lines[i].section(QLatin1Char('\''), 0, 0).simplified();
-        auto* row = preview ? &(*preview)[std::size_t(i)] : nullptr;
+        const auto& op = s.op;
+        const auto& args = s.args;
+        check(lines[i].size() <= 2048, line);
+        if (!s.balanced)
+            check(false, line,
+                  op == QStringLiteral("CALL") || op == QStringLiteral("FUNCTION")
+                      ? ui("Invalid function signature.")
+                      : QString{});
+        auto* row = row_at(i);
         if (row) {
-            row->depth = int(stack.size());
-            row->active = active;
+            row->active = false;
+            if (s.parent >= 0)
+                row->depth = row_at(s.parent)->depth + 1;
         }
-        if (code.isEmpty())
+        if (op.isEmpty())
             continue;
-        auto fields = code.toUpper().split(QLatin1Char(' '));
-        const auto op = fields.takeFirst();
         if (op == QStringLiteral("NAME")) {
-            check(i == 0 && !fields.isEmpty() && code.size() <= 128, line);
-            result.name = code.mid(5);
+            const auto text = code_part(lines[i]);
+            check(i == 0 && !args.isEmpty() && text.size() <= 128, line);
+            result.name = text.mid(5);
             if (row)
                 row->heading = ui("Name") + QStringLiteral("  ") + result.name;
             continue;
         }
-        if (op == QStringLiteral("IF")) {
-            check(stack.size() < 8 && fields.size() == 2 && fields[1] == QStringLiteral("THEN"),
-                  line);
-            const auto condition = fields.front();
-            bool enable = false;
-            if (condition == QStringLiteral("AWAKE"))
-                enable = context.awake;
-            else if (condition == QStringLiteral("SH3"))
-                enable = context.sh3;
-            else if (condition == QStringLiteral("GIII"))
-                enable = context.giii;
-            else
-                check(false, line);
+        const auto parameter = [&](const QString& word) {
+            return function >= 0 && statement(function).args.contains(word);
+        };
+        const auto arg = args.value(0);
+        if (op == QStringLiteral("FUNCTION") || op == QStringLiteral("CALL")) {
+            check(identifier(s.name) && args.size() <= 16, line, ui("Invalid function signature."));
+            if (op == QStringLiteral("FUNCTION")) {
+                check(s.parent < 0 && s.last > i, line, ui("Expected END FUNCTION."));
+                check(!definitions.contains(s.name), line,
+                      ui("Duplicate function %1.").arg(s.name));
+                QSet<QString> params;
+                for (const auto& word : args) {
+                    check(identifier(word) && !params.contains(word), line,
+                          ui("Invalid parameter %1.").arg(word));
+                    params.insert(word);
+                }
+                definitions.insert(s.name, i);
+                function = i;
+            } else {
+                for (const auto& word : args)
+                    check(parameter(word) || key_names().contains(word) ||
+                              number_in_range(word, 0, max_delay),
+                          line, ui("Invalid argument %1.").arg(word));
+            }
             if (row)
-                row->heading = condition == QStringLiteral("AWAKE")
-                                   ? ui("If the calculator is on")
-                                   : ui("If the model is %1").arg(condition);
-            stack.push_back({i, 0, active});
-            active = active && enable;
-            continue;
-        }
-        if (op == QStringLiteral("ELSE")) {
-            check(fields.isEmpty() && !stack.empty() && !stack.back().iterations &&
-                      !stack.back().otherwise,
-                  line);
-            if (row) {
-                --row->depth;
-                row->active = stack.back().outer;
-                row->heading = ui("Otherwise");
-            }
-            stack.back().otherwise = true;
-            active = stack.back().outer && !active;
-            continue;
-        }
-        if (op == QStringLiteral("END")) {
-            check(fields == QStringList{QStringLiteral("IF")} && !stack.empty() &&
-                      !stack.back().iterations,
-                  line);
-            if (row) {
-                --row->depth;
-                row->active = stack.back().outer;
-                row->heading = ui("End condition");
-            }
-            active = stack.back().outer;
-            stack.pop_back();
-            continue;
-        }
-        if (op == QStringLiteral("REPEAT")) {
-            const auto count = fields.value(0).toInt();
-            check(fields.size() == 1 && count > 0 && count <= max_events && stack.size() < 8, line);
+                row->heading = code_part(lines[i]);
+        } else if (op == QStringLiteral("IF")) {
+            check(s.last > i && args.size() == 2 && args[1] == QStringLiteral("THEN") &&
+                      (arg == QStringLiteral("AWAKE") || arg == QStringLiteral("SH3") ||
+                       arg == QStringLiteral("GIII")),
+                  line, ui("Expected IF condition THEN and END IF."));
             if (row)
-                row->heading = ui("Repeat %1 times").arg(count);
-            stack.push_back({i, count, active});
-            continue;
-        }
-        if (op == QStringLiteral("NEXT")) {
-            check(fields.isEmpty() && !stack.empty() && stack.back().iterations, line);
-            if (row) {
-                --row->depth;
-                row->heading = ui("End repeat");
-            }
-            if (active && --stack.back().iterations)
-                i = stack.back().start;
-            else
-                stack.pop_back();
-            continue;
-        }
-        Step step{Op::tap, line, {}};
-        if (op == QStringLiteral("RESTART")) {
-            check(fields.isEmpty() && (!active || (!events && !restarted)), line);
-            step.op = Op::restart;
-            restarted |= active;
-        } else if (op == QStringLiteral("CONFIRM")) {
-            check(fields == QStringList{QStringLiteral("FACTORY")}, line);
-            step.op = Op::factory;
-        } else if (op == QStringLiteral("WAIT")) {
-            bool ok = false;
-            step.milliseconds = fields.value(0).toInt(&ok);
-            check(fields.size() == 1 && ok && step.milliseconds >= 0 &&
-                      step.milliseconds <= max_delay,
-                  line);
-            step.op = Op::wait;
+                row->heading = arg == QStringLiteral("AWAKE") ? ui("If the calculator is on")
+                                                              : ui("If the model is %1").arg(arg);
+        } else if (op == QStringLiteral("ELSE") || op == QStringLiteral("NEXT")) {
+            check(args.isEmpty(), line);
+            if (row)
+                row->heading = op == QStringLiteral("ELSE") ? ui("Otherwise") : ui("End repeat");
+        } else if (op == QStringLiteral("END")) {
+            check(args.size() == 1, line);
+            if (arg == QStringLiteral("FUNCTION"))
+                function = -1;
+            if (row)
+                row->heading =
+                    arg == QStringLiteral("IF") ? ui("End condition") : ui("End function");
+        } else if (op == QStringLiteral("REPEAT")) {
+            check(s.last > i, line, ui("Expected NEXT."));
+            check(args.size() == 1 && (parameter(arg) || number_in_range(arg, 1, max_events)), line,
+                  ui("Repeat count must be between 1 and 4096."));
+            if (row)
+                row->heading = ui("Repeat %1 times").arg(arg);
         } else {
-            check((op == QStringLiteral("PRESS") || op == QStringLiteral("RELEASE") ||
-                   op == QStringLiteral("TAP")) &&
-                      !fields.isEmpty(),
-                  line);
-            step.op = op == QStringLiteral("PRESS")     ? Op::press
-                      : op == QStringLiteral("RELEASE") ? Op::release
-                                                        : Op::tap;
-            for (const auto& key : fields) {
-                check(key_names().contains(key), line, ui("Unknown key %1").arg(key));
-                if (!active)
-                    continue;
-                check(++events <= max_events, line, ui("Macro recording limit reached."));
-                check(held.contains(key) == (step.op == Op::release), line,
-                      ui("Check press and release for %1.").arg(key));
-                if (step.op == Op::press)
-                    held.insert(key);
-                else if (step.op == Op::release)
-                    held.remove(key);
+            Step step{Op::tap, line, {}};
+            if (op == QStringLiteral("RESTART")) {
+                check(args.isEmpty(), line);
+                step.op = Op::restart;
+            } else if (op == QStringLiteral("CONFIRM")) {
+                check(args == QStringList{QStringLiteral("FACTORY")}, line);
+                step.op = Op::factory;
+            } else if (op == QStringLiteral("WAIT")) {
+                check(args.size() == 1 && (parameter(arg) || number_in_range(arg, 0, max_delay)),
+                      line, ui("Wait time must be between 0 and 600000 ms."));
+                step.op = Op::wait;
+                step.milliseconds = arg.toInt();
+                if (row && parameter(arg))
+                    row->heading = ui("Wait %1 ms").arg(arg);
+            } else {
+                check(op == QStringLiteral("PRESS") || op == QStringLiteral("RELEASE") ||
+                          op == QStringLiteral("TAP"),
+                      line, ui("Unknown instruction %1.").arg(op));
+                check(!args.isEmpty(), line);
+                step.op = op == QStringLiteral("PRESS")     ? Op::press
+                          : op == QStringLiteral("RELEASE") ? Op::release
+                                                            : Op::tap;
+                for (const auto& key : args)
+                    check(parameter(key) || key_names().contains(key), line,
+                          ui("Unknown key %1").arg(key));
+                step.keys = args;
             }
-            step.keys = std::move(fields);
-        }
-        if (row)
-            row->step = step;
-        if (active) {
-            check(result.steps.size() < max_events * 2, line);
-            result.steps.push_back(std::move(step));
+            s.action = step.op;
+            if (row)
+                row->step = step;
         }
     }
-    if (!stack.empty())
-        check(false, stack.back().start + 1);
+    std::vector<int> heights(code.size());
+    const auto link = [&](auto&& self, int begin, int end, int depth) -> int {
+        int height = 0;
+        for (int i = begin; i < end; ++i) {
+            const auto& s = statement(i);
+            if (s.op == QStringLiteral("FUNCTION")) {
+                i = s.last;
+                continue;
+            }
+            if (s.op != QStringLiteral("CALL"))
+                continue;
+            const int target = definitions.value(s.name, -1);
+            check(target >= 0, i + 1, ui("Unknown function %1.").arg(s.name));
+            const auto& def = statement(target);
+            check(s.args.size() == def.args.size(), i + 1,
+                  ui("%1 expects %2 arguments.").arg(s.name).arg(def.args.size()));
+            int& h = heights[std::size_t(target)];
+            check(h >= 0 && depth < 16, i + 1,
+                  ui("Recursive or excessively nested call to %1.").arg(s.name));
+            if (!h) {
+                h = -1;
+                h = 1 + self(self, target + 1, def.last, depth + 1);
+            }
+            check(h + depth <= 16, i + 1,
+                  ui("Recursive or excessively nested call to %1.").arg(s.name));
+            height = std::max(height, h);
+        }
+        return height;
+    };
+    link(link, 0, count, 0);
+    for (int target : std::as_const(definitions))
+        if (!heights[std::size_t(target)])
+            link(link, target + 1, statement(target).last, 0);
+
+    int events = 0, visits = 0;
+    bool restarted = false;
+    QMap<QString, int> held;
+    u64 elapsed = 0;
+    const auto used = [&](int i) {
+        if (auto* row = row_at(i))
+            row->active = true;
+    };
+    using Scope = QHash<QString, QString>;
+    const auto expand = [&](auto&& self, int begin, int end, const Scope& scope) -> void {
+        const auto resolve = [&](const QString& word) { return scope.value(word, word); };
+        for (int i = begin; i < end; ++i) {
+            const auto& s = statement(i);
+            const int line = i + 1;
+            check(++visits <= 131072, line, ui("Macro recording limit reached."));
+            if (s.op == QStringLiteral("FUNCTION")) {
+                i = s.last;
+                continue;
+            }
+            used(i);
+            if (s.op.isEmpty() || s.op == QStringLiteral("NAME"))
+                continue;
+            if (s.op == QStringLiteral("IF")) {
+                const auto& condition = s.args.front();
+                const bool yes = condition == QStringLiteral("AWAKE")  ? context.awake
+                                 : condition == QStringLiteral("GIII") ? context.giii
+                                                                       : context.sh3;
+                const int alt = s.alternative;
+                if (yes)
+                    self(self, i + 1, alt < 0 ? s.last : alt, scope);
+                else if (alt >= 0) {
+                    used(alt);
+                    self(self, alt + 1, s.last, scope);
+                }
+                used(s.last);
+                i = s.last;
+                continue;
+            }
+            if (s.op == QStringLiteral("REPEAT")) {
+                const int times = resolve(s.args.front()).toInt();
+                check(times > 0 && times <= max_events, line,
+                      ui("Repeat count must be between 1 and 4096."));
+                for (int n = 0; n < times; ++n) {
+                    check(++visits <= 131072, line, ui("Macro recording limit reached."));
+                    self(self, i + 1, s.last, scope);
+                }
+                used(s.last);
+                i = s.last;
+                continue;
+            }
+            if (auto* row = row_at(i)) {
+                if (!row->executions++)
+                    row->first_ms = elapsed;
+            }
+            if (s.op == QStringLiteral("CALL")) {
+                const int start = definitions.value(s.name);
+                const auto& def = statement(start);
+                Scope local;
+                for (int j = 0; j < s.args.size(); ++j)
+                    local.insert(def.args[j], resolve(s.args[j]));
+                used(start);
+                used(def.last);
+                self(self, start + 1, def.last, local);
+                continue;
+            }
+            Step step{s.action, line, {}};
+            if (step.op == Op::restart) {
+                check(!events && !restarted, line);
+                restarted = true;
+            } else if (step.op == Op::wait) {
+                const auto delay = resolve(s.args.front());
+                check(number_in_range(delay, 0, max_delay), line,
+                      ui("Wait time must be between 0 and 600000 ms."));
+                step.milliseconds = delay.toInt();
+                elapsed += u64(step.milliseconds);
+            } else if (step.op != Op::factory) {
+                for (const auto& word : s.args) {
+                    const auto key = resolve(word);
+                    check(key_names().contains(key), line, ui("Unknown key %1").arg(key));
+                    check(++events <= max_events, line, ui("Macro recording limit reached."));
+                    check(held.contains(key) == (step.op == Op::release), line,
+                          ui("Check press and release for %1.").arg(key));
+                    if (step.op == Op::press)
+                        held.insert(key, line);
+                    else if (step.op == Op::release)
+                        held.remove(key);
+                    step.keys.append(key);
+                }
+            }
+            check(result.steps.size() < max_events * 2, line, ui("Macro recording limit reached."));
+            result.steps.push_back(std::move(step));
+        }
+    };
+    expand(expand, 0, count, Scope{});
     if (!held.empty())
-        check(false, int(lines.size()), ui("Check press and release for %1.").arg(*held.begin()));
+        check(false, held.first(), ui("Check press and release for %1.").arg(held.firstKey()));
     check(events > 0);
     return result;
 }

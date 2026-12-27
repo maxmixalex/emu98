@@ -53,24 +53,6 @@ static std::unique_ptr<Machine> boot_storage_copy(std::span<const u8> image, Nor
         throw Fault("Native storage changed unexpected flash during cold boot");
     return copy;
 }
-// The writer obtained its catalog through Protocol 7. Boot an independent
-// machine from the staged flash, then compare all file payloads, including
-// untouched files. Fall back to a native connection on unfamiliar layouts.
-std::optional<StorageView> cold_bfile(std::span<const u8> flash, const NorProfile& nor,
-                                      const std::function<bool()>& cancelled) {
-    auto original = inspect_bfile(flash);
-    if (!original)
-        return std::nullopt;
-    const auto boot = boot_storage_copy(flash, nor, cancelled);
-    auto persisted = inspect_bfile(boot->flash_image());
-    if (!persisted)
-        return std::nullopt;
-    if (original->files != persisted->files)
-        throw Fault("Native storage edit cold readback mismatch");
-    if (cancelled && cancelled())
-        throw Fault("Storage operation cancelled");
-    return persisted;
-}
 NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor,
                                              const std::function<bool()>& cancelled) {
     auto copy = boot_storage_copy(image, std::move(nor), cancelled);
@@ -181,7 +163,8 @@ Catalog catalog_map(const std::vector<UsbEntry>& entries) {
 void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
                            const NorProfile& nor, const std::function<void(std::size_t)>& progress,
-                           const std::function<bool()>& cancelled) {
+                           const std::function<bool()>& cancelled,
+                           std::span<const std::string> replace_existing) {
     auto host = transaction.copy->usb_host();
     host.set_cancel_check(cancelled);
     auto expected = catalog_map(host.list());
@@ -190,56 +173,72 @@ void import_native_storage(NativeStorageTransaction& transaction,
         throw Fault("Import destination directory not found");
     const auto free = host.free_bytes();
     std::size_t bytes = 0;
-    const auto guest_path = [&](const StorageFile& file) {
-        const auto name = uppercase_storage_name(file.name);
+    std::set<std::string> approved(replace_existing.begin(), replace_existing.end());
+    std::vector<std::string> targets, removals;
+    const auto full = [&](const std::string& name) {
         return dir.empty() ? name : dir + "/" + name;
     };
-    // Preflight every name and the aggregate capacity before submitting any write.
+    const auto before = inspect_bfile(transaction.post_boot);
     for (const auto& file : files) {
         const auto name = uppercase_storage_name(file.name);
+        auto dest = name;
         for (const auto& [path, size] : expected) {
             (void)size;
             if (uppercase_storage_name(path.first) == dir &&
-                uppercase_storage_name(path.second) == name)
-                throw Fault("Refusing to overwrite " + guest_path(file));
+                uppercase_storage_name(path.second) == name) {
+                if (!approved.erase(path.second) || path.first != dir)
+                    throw Fault("Refusing to overwrite " + full(name));
+                dest = path.second;
+                removals.push_back(full(dest));
+            }
         }
+        // Deleting an entry in the append-only Bfile system need not
+        // reclaim its data sectors. Never count them as available space.
         if (bytes > free || file.data.size() > free - bytes)
             throw Fault("Native import exceeds available storage");
         bytes += file.data.size();
-        expected.emplace(std::pair{dir, name}, u32(file.data.size()));
+        expected.insert_or_assign({dir, dest}, u32(file.data.size()));
+        targets.push_back(full(dest));
     }
+    if (!approved.empty())
+        throw Fault("Storage copy source changed; refresh storage");
     if (!std::equal(transaction.post_boot.begin(), transaction.post_boot.end(),
                     transaction.copy->flash_image().begin()))
         throw Fault("Native storage preflight changed disposable flash");
-    std::size_t written = 0;
-    for (const auto& file : files) {
-        host.put(guest_path(file), file.data);
+    for (const auto& path : removals)
+        host.remove_file(path);
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        host.put(targets[i], files[i].data);
         if (progress)
-            progress(++written);
+            progress(i + 1);
     }
     const auto entries = host.list();
     if (catalog_map(entries) != expected)
         throw Fault("Native import changed unexpected catalog entries");
     const auto contents =
         storage_contents(transaction.copy->flash_image(), StorageCatalog{entries, 0, {}});
-    for (const auto& file : files) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
-        const auto path = guest_path(file);
-        if (contents ? contents->at(path) != file.data : host.get(path) != file.data)
+        const auto& path = targets[i];
+        if (contents ? contents->at(path) != files[i].data : host.get(path) != files[i].data)
             throw Fault("Native import readback mismatch");
     }
     detail::close_native_storage(transaction, false, cancelled);
-    const auto flash = transaction.copy->flash_image();
-    std::vector<u8> staged(flash.begin(), flash.end());
-
-    // Verify persistence in an independent cold boot before exposing the result.
-    if (auto view = cold_bfile(staged, nor, cancelled)) {
+    const auto staged = transaction.copy->flash_image();
+    // Inspect the actual flash after LINK has flushed and disconnected.
+    // A second boot is only needed for an unrecognised allocation format.
+    if (auto view = inspect_bfile(staged)) {
         if (catalog_map(view->catalog.entries) != expected)
-            throw Fault("Native import catalog did not survive cold boot");
-        for (const auto& file : files)
-            if (view->files.at(guest_path(file)) != file.data)
-                throw Fault("Native import cold readback mismatch");
+            throw Fault("Native import changed unexpected catalog entries");
+        for (std::size_t i = 0; i < files.size(); ++i)
+            if (view->files.at(targets[i]) != files[i].data)
+                throw Fault("Native import readback mismatch");
+        if (before)
+            for (const auto& [name, data] : before->files)
+                if (std::ranges::find(targets, name) == targets.end() &&
+                    view->files.at(name) != data)
+                    throw Fault("Native import readback mismatch");
         return;
     }
     auto reader = detail::open_native_storage(staged, nor, cancelled);
@@ -247,8 +246,8 @@ void import_native_storage(NativeStorageTransaction& transaction,
     verifier.set_cancel_check(cancelled);
     if (catalog_map(verifier.list()) != expected)
         throw Fault("Native import catalog did not survive cold boot");
-    for (const auto& file : files)
-        if (verifier.get(guest_path(file)) != file.data)
+    for (std::size_t i = 0; i < files.size(); ++i)
+        if (verifier.get(targets[i]) != files[i].data)
             throw Fault("Native import cold readback mismatch");
     detail::close_native_storage(reader, true, cancelled);
 }

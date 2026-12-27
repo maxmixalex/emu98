@@ -128,7 +128,8 @@ one directory) and `path` (new local output). Both operate on a disposable
 virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
 operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
 browse/export and import. Import uses native virtual USB on a complete running-state
-fork for both OS versions, with catalog and independent cold-boot verification.
+fork for both OS versions. It verifies the catalog and bytes after disconnect.
+An unrecognized flash layout requires a separate boot for readback.
 It commits the fork without a reset; the original LINK application may take over
 the screen. Requires an idle supported guest with initialized, disconnected USB,
 compatibility NOR, no breakpoints or other attached devices. Old controllerless

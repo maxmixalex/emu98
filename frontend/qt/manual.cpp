@@ -6,22 +6,31 @@
 #include <QApplication>
 #include <QDialog>
 #include <QEvent>
+#include <QHeaderView>
 #include <QHelpEngineCore>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSet>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSplitter>
+#include <QStyle>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextBrowser>
+#include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace emu98::desktop {
 namespace {
@@ -44,32 +53,21 @@ QString page(const QString& language) {
 
 // Render a clean copy at print resolution. A live screenshot could show held keys,
 // a rotated or detached keyboard, or private information on the display.
-struct Illustrations {
-    QString title;
-    QImage preview;
-    QHash<QString, QImage> keys;
-};
-
-Illustrations illustrate(QWidget* window, const QString& html) {
-    Illustrations result;
+using KeyImages = QHash<QString, QImage>;
+KeyImages illustrate(QWidget* window, const QString& html) {
+    KeyImages result;
+    QImage artwork;
     auto* body = window->findChild<QWidget*>(QStringLiteral("calculator-body"));
     if (!body)
         return result;
     std::unique_ptr<Faceplate> print;
     if (auto* face = dynamic_cast<Faceplate*>(body)) {
         const auto& skin = face->definition();
-        result.title = skin_title(skin.name);
         print = std::make_unique<Faceplate>(skin);
-        auto* glass = new QWidget(print.get());
-        glass->setAutoFillBackground(true);
-        auto palette = glass->palette();
-        palette.setColor(QPalette::Window, QColor(skin.lcd_off));
-        glass->setPalette(palette);
-        print->attach_lcd(glass);
         print->resize(skin.canvas.scaled(QSize(820, 1560), Qt::KeepAspectRatio) + QSize(16, 16));
-        result.preview = QImage(print->size(), QImage::Format_ARGB32_Premultiplied);
-        result.preview.fill(Qt::transparent);
-        print->render(&result.preview, QPoint(), QRegion(), QWidget::DrawChildren);
+        artwork = QImage(print->size(), QImage::Format_ARGB32_Premultiplied);
+        artwork.fill(Qt::transparent);
+        print->render(&artwork, QPoint(), QRegion(), QWidget::DrawChildren);
         body = print.get();
     }
     const QRegularExpression key(QStringLiteral("<code>([^<]+)</code>"));
@@ -77,10 +75,10 @@ Illustrations illustrate(QWidget* window, const QString& html) {
     while (matches.hasNext()) {
         const auto id = matches.next().captured(1);
         auto* button = body->findChild<QPushButton*>(QStringLiteral("key-") + id);
-        if (!button || result.keys.contains(id) || button->size().isEmpty())
+        if (!button || result.contains(id) || button->size().isEmpty())
             continue;
         if (!print) {
-            result.keys.insert(id, button->grab().toImage());
+            result.insert(id, button->grab().toImage());
             continue;
         }
         QImage cap(button->size(), QImage::Format_ARGB32_Premultiplied);
@@ -92,9 +90,9 @@ Illustrations illustrate(QWidget* window, const QString& html) {
         const auto radius = cap.height() * 0.22;
         painter.drawRoundedRect(QRectF(cap.rect()), radius, radius);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.drawImage(cap.rect(), result.preview, button->geometry());
+        painter.drawImage(cap.rect(), artwork, button->geometry());
         painter.end();
-        result.keys.insert(id, cap);
+        result.insert(id, cap);
     }
     return result;
 }
@@ -104,225 +102,353 @@ class Manual final : public QDialog {
     explicit Manual(QWidget* parent) : QDialog(parent, Qt::Window) {
         setObjectName(QStringLiteral("user-manual-dialog"));
         setAttribute(Qt::WA_DeleteOnClose);
-        resize(QSize(960, 710).boundedTo(screen()->availableGeometry().size() - QSize(40, 70)));
-        auto* layout = new QHBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(0);
-        sidebar = new QFrame(this);
-        sidebar->setObjectName(QStringLiteral("manual-sidebar"));
-        sidebar->setFixedWidth(244);
-        auto* left = new QVBoxLayout(sidebar);
-        left->setContentsMargins(14, 23, 14, 21);
-        left->setSpacing(9);
-        auto* brand = new QHBoxLayout;
-        auto* icon = new QLabel(sidebar);
-        icon->setPixmap(windowIcon().pixmap(QSize(34, 34), devicePixelRatioF()));
-        heading = new QLabel(sidebar);
-        brand->addSpacing(8);
-        brand->addWidget(icon);
-        brand->addWidget(heading, 1);
-        left->addLayout(brand);
-        left->addSpacing(14);
-        label = new QLabel(sidebar);
-        label->setIndent(10);
-        left->addWidget(label);
-        contents = new QListWidget(sidebar);
-        contents->setObjectName(QStringLiteral("manual-contents"));
-        contents->setFrameShape(QFrame::NoFrame);
-        contents->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        contents->setWordWrap(true);
-        contents->setSpacing(1);
-        left->addWidget(contents, 1);
-        preview = new QLabel(sidebar);
-        preview->setAlignment(Qt::AlignCenter);
-        preview->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Ignored);
-        left->addWidget(preview, 1);
-        caption = new QLabel(sidebar);
-        caption->setAlignment(Qt::AlignCenter);
-        caption->setWordWrap(true);
-        left->addWidget(caption);
-        layout->addWidget(sidebar);
-
-        auto* right = new QVBoxLayout;
-        right->setSpacing(0);
-        auto* row = new QHBoxLayout;
-        row->setContentsMargins(23, 13, 23, 13);
-        row->setSpacing(6);
-        search = new QLineEdit(this);
-        search->setObjectName(QStringLiteral("manual-search"));
-        search->setClearButtonEnabled(true);
-        search->setMinimumHeight(30);
-        row->addWidget(search, 1);
-        const auto button = [this, row](const QString& text) {
-            auto* control = new QToolButton(this);
-            control->setText(text);
-            control->setAutoRaise(true);
-            control->setFixedSize(34, 32);
-            row->addWidget(control);
-            return control;
+        resize(QSize(930, 650).boundedTo(screen()->availableGeometry().size() - QSize(40, 70)));
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(3, 0, 3, 3);
+        layout->setSpacing(2);
+        auto* tools = new QToolBar(this);
+        tools->setObjectName(QStringLiteral("manual-toolbar"));
+        tools->setIconSize(QSize(22, 22));
+        tools->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        layout->addWidget(tools);
+        const auto tool = [this, tools](QStyle::StandardPixmap icon, const char* name) {
+            auto* entry = tools->addAction(style()->standardIcon(icon), QString{});
+            entry->setObjectName(QString::fromLatin1(name));
+            return entry;
         };
-        previous = button({});
-        next = button({});
+        toggle = tool(QStyle::SP_FileDialogListView, "manual-toggle");
+        tools->addSeparator();
+        back = tool(QStyle::SP_ArrowBack, "manual-back");
+        forward = tool(QStyle::SP_ArrowForward, "manual-forward");
+        home = tool(QStyle::SP_DirHomeIcon, "manual-home");
+        tools->addSeparator();
+        options = tool(QStyle::SP_FileDialogDetailedView, "manual-options");
+        auto* menu = new QMenu(tools);
+        options->setMenu(menu);
+        if (auto* button = qobject_cast<QToolButton*>(tools->widgetForAction(options)))
+            button->setPopupMode(QToolButton::InstantPopup);
+        find_on_page = menu->addAction(QString{});
+        copy = menu->addAction(QString{});
+        copy->setEnabled(false);
+        menu->addSeparator();
+        larger = menu->addAction(QString{});
+        smaller = menu->addAction(QString{});
+        find_on_page->setShortcut(QKeySequence::Find);
+        larger->setShortcut(QKeySequence::ZoomIn);
+        smaller->setShortcut(QKeySequence::ZoomOut);
+        addActions({find_on_page, larger, smaller});
+        back->setShortcut(QKeySequence::Back);
+        forward->setShortcut(QKeySequence::Forward);
+
+        // The navigation pane, toolbar and splitter use the current Qt platform
+        // style. Only the topic itself comes from the compiled Qt Help file.
+        auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setObjectName(QStringLiteral("manual-splitter"));
+        splitter->setChildrenCollapsible(false);
+        layout->addWidget(splitter, 1);
+        tabs = new QTabWidget(splitter);
+        tabs->setObjectName(QStringLiteral("manual-sidebar"));
+        tabs->setMinimumWidth(178);
+        tabs->setElideMode(Qt::ElideRight);
+        contents = new QTreeWidget(tabs);
+        contents->setObjectName(QStringLiteral("manual-contents"));
+        contents->setHeaderHidden(true);
+        contents->header()->setStretchLastSection(false);
+        contents->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        contents->setIndentation(16);
+        contents->setUniformRowHeights(true);
+        contents->setIconSize(QSize(16, 16));
+        tabs->addTab(contents, QString{});
+        const auto add_tab = [this](QLineEdit*& field, QListWidget*& list) {
+            auto* tab = new QWidget(tabs);
+            auto* column = new QVBoxLayout(tab);
+            column->setContentsMargins(5, 6, 5, 5);
+            field = new QLineEdit(tab);
+            field->setClearButtonEnabled(true);
+            list = new QListWidget(tab);
+            column->addWidget(field);
+            column->addWidget(list, 1);
+            tabs->addTab(tab, QString{});
+            return column;
+        };
+        add_tab(keyword, index);
+        keyword->setObjectName(QStringLiteral("manual-keyword"));
+        index->setObjectName(QStringLiteral("manual-index"));
+        auto* column = add_tab(search, hits);
+        search->setObjectName(QStringLiteral("manual-search"));
+        hits->setObjectName(QStringLiteral("manual-hits"));
+        auto* buttons = new QHBoxLayout;
+        previous = new QToolButton(tabs);
+        next = new QToolButton(tabs);
         previous->setArrowType(Qt::UpArrow);
         next->setArrowType(Qt::DownArrow);
-        row->addSpacing(12);
-        smaller = button(QStringLiteral("A−"));
-        larger = button(QStringLiteral("A+"));
-        right->addLayout(row);
-        reader = new QTextBrowser(this);
+        count = new QLabel(tabs);
+        buttons->addWidget(count, 1);
+        buttons->addWidget(previous);
+        buttons->addWidget(next);
+        column->addLayout(buttons);
+
+        reader = new QTextBrowser(splitter);
         reader->setObjectName(QStringLiteral("manual-page"));
-        reader->setFrameStyle(QFrame::NoFrame);
         reader->setOpenLinks(false);
-        reader->document()->setDocumentMargin(29);
-        right->addWidget(reader);
-        layout->addLayout(right, 1);
-        connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+        reader->document()->setDocumentMargin(14);
+        splitter->setStretchFactor(0, 0);
+        splitter->setStretchFactor(1, 1);
+        splitter->setSizes({246, 680});
+        connect(toggle, &QAction::triggered, this, [this] { show_sidebar(tabs->isHidden()); });
+        connect(home, &QAction::triggered, this, [this] { visit(0); });
+        connect(back, &QAction::triggered, this, [this] { move_history(-1); });
+        connect(forward, &QAction::triggered, this, [this] { move_history(1); });
+        connect(copy, &QAction::triggered, reader, &QTextBrowser::copy);
+        connect(reader, &QTextBrowser::copyAvailable, copy, &QAction::setEnabled);
+        connect(larger, &QAction::triggered, this, [this] { zoom(1); });
+        connect(smaller, &QAction::triggered, this, [this] { zoom(-1); });
+        connect(contents, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+            if (item)
+                visit(item->data(0, Qt::UserRole).toInt());
+        });
+        connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { follow(); });
+        connect(keyword, &QLineEdit::textChanged, this, [this] { filter_index(); });
+        const auto visit_term = [this](QListWidgetItem* item) {
+            if (!item)
+                return;
+            visit(item->data(Qt::UserRole).toInt());
+            select_text(item->data(Qt::UserRole + 1).toInt(), item->data(Qt::UserRole + 2).toInt());
+        };
+        connect(keyword, &QLineEdit::returnPressed, this,
+                [this, visit_term] { visit_term(index->currentItem()); });
+        connect(index, &QListWidget::itemClicked, this, visit_term);
+        connect(index, &QListWidget::itemActivated, this, visit_term);
+        connect(find_on_page, &QAction::triggered, this, [this] {
+            show_sidebar(true);
+            tabs->setCurrentIndex(2);
             search->setFocus();
             search->selectAll();
         });
+        connect(search, &QLineEdit::textChanged, this, [this] { search_page(); });
+        connect(hits, &QListWidget::currentRowChanged, this, [this](int row) { select_hit(row); });
         connect(search, &QLineEdit::returnPressed, this, [this] { find(false); });
         connect(next, &QToolButton::clicked, this, [this] { find(false); });
         connect(previous, &QToolButton::clicked, this, [this] { find(true); });
-        connect(smaller, &QToolButton::clicked, this, [this] { zoom(-1); });
-        connect(larger, &QToolButton::clicked, this, [this] { zoom(1); });
-        connect(new QShortcut(QKeySequence::ZoomIn, this), &QShortcut::activated, this,
-                [this] { zoom(1); });
-        connect(new QShortcut(QKeySequence::ZoomOut, this), &QShortcut::activated, this,
-                [this] { zoom(-1); });
-        connect(contents, &QListWidget::currentRowChanged, this,
-                [this](int index) { jump(index); });
-        connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { follow(); });
+        connect(new QShortcut(QKeySequence::FindNext, this), &QShortcut::activated, this,
+                [this] { find(false); });
+        connect(new QShortcut(QKeySequence::FindPrevious, this), &QShortcut::activated, this,
+                [this] { find(true); });
         reload();
         reader->setFocus();
     }
 
     void refresh_skin() {
-        art = illustrate(parentWidget(), html);
-        caption->setText(art.title);
-        update_preview();
+        keys = illustrate(parentWidget(), html);
         render_page();
     }
 
   private:
-    QFrame* sidebar;
-    QLabel *heading, *label, *preview, *caption;
-    QListWidget* contents;
-    QLineEdit* search;
-    QToolButton *previous, *next, *smaller, *larger;
+    QTabWidget* tabs;
+    QTreeWidget* contents;
+    QListWidget *index, *hits;
+    QLineEdit *keyword, *search;
+    QLabel* count;
+    QAction *toggle, *back, *forward, *home, *options, *find_on_page, *copy, *larger, *smaller;
+    QToolButton *previous, *next;
     QTextBrowser* reader;
-    int size = 12;
+    int size = 10;
     QString html;
-    Illustrations art;
+    KeyImages keys;
     QList<QTextBlock> sections;
+    QList<QTreeWidgetItem*> topics;
+    QList<int> history{0};
+    int position = 0;
 
-    void update_preview() {
-        const int room = qBound(0, height() - 390, 260);
-        const bool visible = room >= 100 && !art.preview.isNull();
-        preview->setVisible(visible);
-        caption->setVisible(visible);
-        if (!visible)
-            return;
-        const auto ratio = devicePixelRatioF();
-        auto pixmap = QPixmap::fromImage(art.preview.scaled(
-            QSize(172, room) * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        pixmap.setDevicePixelRatio(ratio);
-        preview->setMaximumHeight(room);
-        preview->setPixmap(pixmap);
+    void show_sidebar(bool visible) {
+        tabs->setVisible(visible);
+        toggle->setText(visible ? ui("Hide") : ui("Show"));
     }
-    void resizeEvent(QResizeEvent* event) override {
-        QDialog::resizeEvent(event);
-        update_preview();
-    }
-    int top(int index) const {
+    int top(int section) const {
         return qRound(reader->document()
                           ->documentLayout()
-                          ->blockBoundingRect(sections.at(index))
+                          ->blockBoundingRect(sections.at(section))
                           .top()) -
-               24;
+               14;
     }
-    void jump(int index) {
-        if (index < 0 || index >= sections.size())
+    void jump(int section) {
+        if (section < 0 || section >= sections.size())
             return;
         const QSignalBlocker blocker(contents);
-        reader->verticalScrollBar()->setValue(index == 0 ? 0 : top(index));
+        contents->setCurrentItem(topics.at(section));
+        // Keep the chosen heading identifiable when there is too little text
+        // below it for the viewer to scroll it all the way to the top.
+        const auto& heading = sections.at(section);
+        auto* scroll = reader->verticalScrollBar();
+        if (section && top(section) > scroll->maximum())
+            select_text(heading.position(), heading.position() + heading.length() - 1);
+        else
+            reader->setTextCursor(QTextCursor(heading));
+        scroll->setValue(section == 0 ? 0 : top(section));
+        back->setEnabled(position > 0);
+        forward->setEnabled(position + 1 < history.size());
+    }
+    void visit(int section) {
+        if (section < 0 || section >= sections.size())
+            return;
+        if (section != history.at(position)) {
+            history.resize(position + 1);
+            history.append(section);
+            ++position;
+        }
+        jump(section);
+    }
+    void move_history(int step) {
+        const int target = position + step;
+        if (target >= 0 && target < history.size()) {
+            position = target;
+            jump(history.at(position));
+        }
     }
     void follow() {
         if (sections.isEmpty() || contents->signalsBlocked())
             return;
         auto* bar = reader->verticalScrollBar();
-        int index = 0;
-        while (index + 1 < sections.size() &&
-               (top(index + 1) <= bar->value() ||
+        int section = 0;
+        while (section + 1 < sections.size() &&
+               (top(section + 1) <= bar->value() ||
                 (bar->value() > 0 && bar->value() == bar->maximum())))
-            ++index;
+            ++section;
         const QSignalBlocker blocker(contents);
-        contents->setCurrentRow(index);
+        contents->setCurrentItem(topics.at(section));
+    }
+    void filter_index() {
+        QListWidgetItem* first = nullptr;
+        for (int i = 0; i < index->count(); ++i) {
+            auto* item = index->item(i);
+            item->setHidden(!item->text().contains(keyword->text(), Qt::CaseInsensitive));
+            if (!first && !item->isHidden())
+                first = item;
+        }
+        index->setCurrentItem(first);
+    }
+    void build_index() {
+        index->clear();
+        QSet<QString> seen;
+        int topic = 0;
+        for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
+            const bool heading = block.blockFormat().headingLevel() > 0;
+            if (heading)
+                topic = int(sections.indexOf(block));
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                const auto format = fragment.charFormat();
+                if (!heading && format.fontWeight() < QFont::Bold && !format.isImageFormat())
+                    continue;
+                const auto text = format.isImageFormat() ? format.toImageFormat().name().mid(4)
+                                                         : fragment.text().trimmed();
+                if (text.isEmpty() || seen.contains(text))
+                    continue;
+                seen.insert(text);
+                auto* entry = new QListWidgetItem(text, index);
+                entry->setData(Qt::UserRole, topic);
+                entry->setData(Qt::UserRole + 1, fragment.position());
+                entry->setData(Qt::UserRole + 2, fragment.position() + fragment.length());
+                entry->setToolTip(text);
+            }
+        }
+        index->sortItems();
+        filter_index();
     }
 
-    // Expand image labels for search and map hits back to QTextCursor positions.
-    void find(bool reverse) {
-        const auto needle = search->text();
-        if (needle.isEmpty())
-            return;
-        const auto raw = reader->toPlainText();
-        auto cursor = reader->textCursor();
-        const int origin = reverse ? cursor.selectionStart() : cursor.selectionEnd();
-        QString text;
-        QList<int> positions;
-        qsizetype start = 0;
-        for (int i = 0; i < raw.size(); ++i) {
-            if (raw.at(i) == QChar::ObjectReplacementCharacter) {
-                cursor.setPosition(i + 1);
-                text += cursor.charFormat().toImageFormat().name().mid(4);
-            } else
-                text += raw.at(i);
-            while (positions.size() < text.size())
-                positions.append(i);
-            if (i < origin)
-                start = text.size();
+    // Image labels participate in search. Keep actual cursor positions for
+    // highlighting a key as one object, even when its name spans several letters.
+    void search_page() {
+        const QSignalBlocker block_hits(hits);
+        hits->clear();
+        const auto needle = search->text().trimmed();
+        int topic = 0;
+        for (auto block = reader->document()->begin();
+             block.isValid() && !needle.isEmpty() && !sections.isEmpty(); block = block.next()) {
+            if (block.blockFormat().headingLevel())
+                topic = int(sections.indexOf(block));
+            QString text;
+            QList<int> map;
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto part = it.fragment();
+                if (part.charFormat().isImageFormat()) {
+                    text += part.charFormat().toImageFormat().name().mid(4);
+                    while (map.size() < text.size())
+                        map.append(part.position());
+                } else {
+                    text += part.text();
+                    for (int i = 0; i < part.length(); ++i)
+                        map.append(part.position() + i);
+                }
+            }
+            qsizetype start = 0;
+            while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
+                auto* result = new QListWidgetItem(sections.at(topic).text(), hits);
+                result->setData(Qt::UserRole, map.at(start));
+                result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
+                result->setToolTip(text);
+                start += needle.size();
+            }
         }
-        auto hit = reverse ? text.left(start).lastIndexOf(needle, -1, Qt::CaseInsensitive)
-                           : text.indexOf(needle, start, Qt::CaseInsensitive);
-        if (hit < 0)
-            hit = reverse ? text.lastIndexOf(needle, -1, Qt::CaseInsensitive)
-                          : text.indexOf(needle, 0, Qt::CaseInsensitive);
-        if (hit < 0)
-            return;
-        cursor.setPosition(positions.at(hit));
-        cursor.setPosition(positions.at(hit + needle.size() - 1) + 1, QTextCursor::KeepAnchor);
+        count->setText(needle.isEmpty() ? QString{}
+                       : hits->count()  ? QString::number(hits->count())
+                                        : ui("No matches"));
+        previous->setEnabled(hits->count() > 0);
+        next->setEnabled(hits->count() > 0);
+    }
+    void select_text(int from, int to) {
+        auto cursor = reader->textCursor();
+        cursor.setPosition(from);
+        cursor.setPosition(to, QTextCursor::KeepAnchor);
         reader->setTextCursor(cursor);
         reader->ensureCursorVisible();
     }
-
+    void select_hit(int row) {
+        auto* entry = hits->item(row);
+        if (!entry)
+            return;
+        select_text(entry->data(Qt::UserRole).toInt(), entry->data(Qt::UserRole + 1).toInt());
+        count->setText(QStringLiteral("%1 / %2").arg(row + 1).arg(hits->count()));
+    }
+    void find(bool reverse) {
+        if (!hits->count()) {
+            find_on_page->trigger();
+            return;
+        }
+        const auto n = hits->count();
+        const auto row = hits->currentRow();
+        const int target = reverse ? (row <= 0 ? n - 1 : row - 1) : (row + 1) % n;
+        if (row == target)
+            select_hit(row);
+        else
+            hits->setCurrentRow(target);
+    }
     void zoom(int delta) {
-        size = qBound(9, size + delta, 21);
-        smaller->setEnabled(size > 9);
-        larger->setEnabled(size < 21);
+        size = qBound(8, size + delta, 20);
+        smaller->setEnabled(size > 8);
+        larger->setEnabled(size < 20);
         render_page();
     }
     void render_page() {
-        const int selected = qMax(0, contents->currentRow());
+        const int selected = qMax(0, int(topics.indexOf(contents->currentItem())));
         const QSignalBlocker blocker(contents);
         contents->clear();
         sections.clear();
+        topics.clear();
         auto* doc = reader->document();
-        const bool dark = palette().base().color().lightness() < 128;
-        const auto accent = dark ? QStringLiteral("#89c5ff") : QStringLiteral("#175c99");
         QFont body = font();
         body.setPointSize(size);
         doc->setDefaultFont(body);
-        doc->setDefaultStyleSheet(
-            QStringLiteral("h1 { font-size:%1pt; margin:0px 0px 14px 0px; } "
-                           "h2 { font-size:%2pt; color:%3; margin:21px 0px 8px 0px; } "
-                           "p { line-height:150%; margin:6px 0px; }")
-                .arg(size + 10)
-                .arg(size + 4)
-                .arg(accent));
+        doc->setDefaultStyleSheet(QStringLiteral("h1 { font-size:%1pt; margin:0px 0px 12px; } "
+                                                 "h2 { font-size:%2pt; margin:16px 0px 6px; } "
+                                                 "p { line-height:130%; margin:6px 0px; }")
+                                      .arg(size + 5)
+                                      .arg(size + 2));
         auto rich = html;
-        for (auto it = art.keys.cbegin(); it != art.keys.cend(); ++it) {
+        for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
             const auto url = QStringLiteral("key:") + it.key();
             const auto& image = it.value();
-            const int h = qRound(2.2 * size);
+            const int h = qRound(2.1 * size);
             const int w = qRound(h * double(image.width()) / image.height());
             auto key = image.scaled(QSize(w, h) * devicePixelRatioF(), Qt::IgnoreAspectRatio,
                                     Qt::SmoothTransformation);
@@ -337,67 +463,69 @@ class Manual final : public QDialog {
         }
         if (html.isEmpty()) {
             reader->setPlainText(ui("The user manual could not be loaded."));
+            index->clear();
+            search_page();
+            back->setEnabled(false);
+            forward->setEnabled(false);
             return;
         }
         reader->setHtml(rich);
+        QTreeWidgetItem* chapter = nullptr;
         for (auto block = doc->begin(); block.isValid(); block = block.next()) {
             const int level = block.blockFormat().headingLevel();
             if (!level)
                 continue;
+            auto* entry =
+                chapter && level > 1 ? new QTreeWidgetItem(chapter) : new QTreeWidgetItem(contents);
+            if (level == 1) {
+                chapter = entry;
+                QIcon book = style()->standardIcon(QStyle::SP_DirClosedIcon);
+                book.addPixmap(style()->standardIcon(QStyle::SP_DirOpenIcon).pixmap(16, 16),
+                               QIcon::Normal, QIcon::On);
+                entry->setIcon(0, book);
+            } else {
+                entry->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+            }
+            entry->setText(0, block.text());
+            entry->setToolTip(0, block.text());
+            entry->setData(0, Qt::UserRole, int(topics.size()));
+            topics.append(entry);
             sections.append(block);
-            auto* entry = new QListWidgetItem(block.text(), contents);
-            QFont f = font();
-            f.setBold(level == 1);
-            entry->setFont(f);
-            entry->setToolTip(block.text());
         }
-        contents->setCurrentRow(qMin(selected, contents->count() - 1));
-        jump(contents->currentRow());
+        contents->expandAll();
+        build_index();
+        search_page();
+        jump(qMin(selected, int(topics.size()) - 1));
     }
-
     void reload() {
         auto f = QApplication::font();
         if (active_language() == QStringLiteral("zh_CN"))
             f.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("PingFang SC"),
                            QStringLiteral("Noto Sans CJK SC"), QStringLiteral("Source Han Sans SC"),
                            f.family()});
-        f.setPointSize(10);
         setFont(f);
-        f.setPointSize(14);
-        f.setBold(true);
-        heading->setFont(f);
-        heading->setText(ui("User manual"));
         setWindowTitle(ui("User manual") + QStringLiteral(" - Emu98"));
-        const bool dark = palette().base().color().lightness() < 128;
-        const auto accent = dark ? QStringLiteral("#89c5ff") : QStringLiteral("#175c99");
-        sidebar->setStyleSheet(
-            QStringLiteral("QFrame#manual-sidebar { background:%1; border-right:1px solid %2; }"
-                           "QListWidget { background:transparent; outline:none; }"
-                           "QListWidget::item { padding:9px 10px; border-radius:6px; }"
-                           "QListWidget::item:hover { background:%2; }"
-                           "QListWidget::item:selected { background:%3; color:%4; }")
-                .arg(dark ? QStringLiteral("#252931") : QStringLiteral("#f4f7fb"),
-                     dark ? QStringLiteral("#343a45") : QStringLiteral("#e7edf4"),
-                     dark ? QStringLiteral("#263f5c") : QStringLiteral("#daeafb"), accent));
-        label->setStyleSheet(QStringLiteral("font-weight:bold;color:%1").arg(accent));
-        search->setStyleSheet(
-            QStringLiteral("QLineEdit { border:1px solid %1; border-radius:6px; padding:1px 8px; }"
-                           "QLineEdit:focus { border-color:%2; }")
-                .arg(dark ? QStringLiteral("#505967") : QStringLiteral("#c9d3e0"), accent));
-        label->setText(ui("Contents"));
+        show_sidebar(!tabs->isHidden());
+        back->setText(ui("Go back"));
+        forward->setText(ui("Go forward"));
+        home->setText(ui("Home"));
+        options->setText(ui("Options"));
+        find_on_page->setText(ui("Find on page"));
+        copy->setText(ui("Copy"));
+        larger->setText(ui("Zoom in"));
+        smaller->setText(ui("Zoom out"));
+        tabs->setTabText(0, ui("Contents"));
+        tabs->setTabText(1, ui("Index"));
+        tabs->setTabText(2, ui("Search"));
         contents->setAccessibleName(ui("Contents"));
-        auto search_colors = palette();
-        search_colors.setColor(QPalette::PlaceholderText,
-                               dark ? QColor("#a9b6c7") : QColor("#647181"));
-        search->setPalette(search_colors);
+        keyword->setPlaceholderText(ui("Keyword"));
+        keyword->setAccessibleName(ui("Keyword"));
         search->setPlaceholderText(ui("Find on page"));
         search->setAccessibleName(ui("Find on page"));
         previous->setToolTip(ui("Previous match"));
         next->setToolTip(ui("Next match"));
-        smaller->setToolTip(ui("Zoom out"));
-        larger->setToolTip(ui("Zoom in"));
-        for (auto* control : {previous, next, smaller, larger})
-            control->setAccessibleName(control->toolTip());
+        previous->setAccessibleName(previous->toolTip());
+        next->setAccessibleName(next->toolTip());
         html = page(active_language());
         refresh_skin();
     }

@@ -85,7 +85,12 @@ void test(const char* path, bool rename_only) {
     if (rename_only) {
         // Targeted import and rename exercise both verified firmware versions.
         const std::vector<StorageFile> imports{{"E98BTCH.G1L", first}, {"E98RES.G1N", second}};
-        browser.import_storage(imports, "E98BATCH");
+        auto initial = imports;
+        initial.front().data = {0x00, 0xff, 0x42};
+        browser.import_storage(initial, "E98BATCH");
+        browser.run(40'000'000);
+        const std::array<std::string, 1> approved{imports.front().name};
+        browser.import_storage(std::span(imports).first(1), "E98BATCH", {}, approved);
         const std::array<std::string, 2> imported{"E98BATCH/E98BTCH.G1L", "E98BATCH/E98RES.G1N"};
         const auto readback = browser.export_storage_batch(imported);
         require(readback.size() == 2 && readback[0].data == first && readback[1].data == second &&

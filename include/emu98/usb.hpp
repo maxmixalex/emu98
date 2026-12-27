@@ -132,10 +132,10 @@ class UsbHost final : public Protocol7Host {
   public:
     UsbHost(Machine& machine, UsbController& controller) : m_(machine), u_(controller) {}
     void enumerate(bool start_protocol = true);
-    // GII virtual LINK. Transfer a single normal PROGRAM to system and
-    // verify it through the native main-memory request command.
-    void delete_program(std::string_view name);
-    void put_program(std::string_view name, std::span<const std::uint8_t> data);
+    // GII virtual LINK. Transfer a normal PROGRAM or a type FE application file.
+    void delete_main_record(std::string_view folder, std::string_view name);
+    void put_main_record(std::string_view folder, std::string_view name,
+                         std::span<const std::uint8_t> data);
     void set_cancel_check(std::function<bool()> check) {
         cancel_ = std::move(check);
     }
@@ -173,7 +173,7 @@ class UsbMassStorageHost {
     std::vector<std::uint8_t> read_blocks(std::uint32_t lba, unsigned count);
     void write_block(std::uint32_t lba, std::span<const std::uint8_t> bytes);
     // A native START STOP UNIT can remove the pull-up before its CSW arrives.
-    // Callers must independently verify the persisted volume before publication.
+    // Callers must verify the persisted volume or the updated RAM after detach.
     void eject();
     std::vector<std::uint8_t>
     read_volume(const std::function<void(std::size_t, std::size_t)>& progress = {});
