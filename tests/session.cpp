@@ -85,7 +85,7 @@ void allocation_usage_test() {
             "Exact native file contents mapped to its physical extent");
     const auto view = detail::inspect_bfile(image);
     require(view && view->catalog.free_bytes == 23u * 65536 - 8208 - 784 &&
-                view->files == *contents && view->catalog.obsolete_bytes == 8208,
+                view->files == *contents && view->catalog.obsolete_bytes == u32{8208},
             "Bfile read-only view includes dead allocation and rounds to 16 bytes");
     catalog.entries.front().name = "WRONG.BIN";
     require(!detail::storage_contents(image, catalog), "Reject mismatched native filename");
