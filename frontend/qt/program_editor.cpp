@@ -987,7 +987,7 @@ class ProgramEditor final : public QMainWindow {
                              {name.toStdU16String()},
                              {},
                              next.data,
-                             exists ? std::optional<u32>(old->data.size()) : std::nullopt,
+                             exists ? std::optional<u32>(u32(old->data.size())) : std::nullopt,
                              false});
         }
         if (!replace.isEmpty() &&
