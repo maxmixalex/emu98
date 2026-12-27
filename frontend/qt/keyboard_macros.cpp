@@ -1,4 +1,7 @@
 #include "workbench.hpp"
+#include "faceplate.hpp"
+#include <QToolButton>
+#include <QHBoxLayout>
 #include "localization.hpp"
 #include "resource_library.hpp"
 #include "storage_dialog.hpp"
@@ -56,6 +59,26 @@ QIcon macro_icon(const QPalette& palette, bool record = false) {
     }
     return QIcon(image);
 }
+QString operation_label(const macros::Step& step) {
+    using macros::Op;
+    const auto keys =
+        step.keys.join(step.op == Op::tap ? QStringLiteral(" → ") : QStringLiteral(" + "));
+    switch (step.op) {
+    case Op::wait:
+        return ui("Wait %1 ms").arg(step.milliseconds);
+    case Op::tap:
+        return ui("Tap %1").arg(keys);
+    case Op::press:
+        return ui("Press %1").arg(keys);
+    case Op::release:
+        return ui("Release %1").arg(keys);
+    case Op::hold:
+        return ui("Hold %1 for %2 ms").arg(keys).arg(step.milliseconds);
+    case Op::restart:
+        return ui("Restart and discard volatile RAM");
+    }
+    return {};
+}
 } // namespace
 
 CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) const {
@@ -65,29 +88,27 @@ CalculatorWindow::MacroRecipe CalculatorWindow::read_macro(const QString& path) 
     result.title = path.startsWith(QStringLiteral("data:built-in/")) && !program.name.isEmpty()
                        ? ui(program.name.toUtf8().constData())
                        : QFileInfo(path).completeBaseName();
-    u64 delay = 0;
+    result.factory = program.factory;
     for (const auto& step : program.steps) {
-        switch (step.op) {
-        case macros::Op::factory:
-            result.factory = true;
-            break;
-        case macros::Op::restart:
+        if (step.op == macros::Op::restart) {
             result.restart = true;
-            break;
-        case macros::Op::wait:
-            delay += u64(step.milliseconds);
-            break;
-        default:
-            for (const auto& key : step.keys) {
-                result.events.push_back({delay, key.toStdString(), step.op != macros::Op::release,
-                                         step.op == macros::Op::tap});
-                delay = 0;
-            }
-            break;
+            continue;
+        }
+        const int index = int(result.operations.size());
+        result.operations << ui("Line %1 — %2").arg(step.line).arg(operation_label(step));
+        if (step.op == macros::Op::wait) {
+            result.events.push_back({u64(step.milliseconds), {}, false, false, index});
+            continue;
+        }
+        for (const auto& key : step.keys)
+            result.events.push_back({0, key.toStdString(), step.op != macros::Op::release,
+                                     step.op == macros::Op::tap, index});
+        if (step.op == macros::Op::hold) {
+            result.events.push_back({u64(step.milliseconds), {}, false, false, index});
+            for (const auto& key : step.keys)
+                result.events.push_back({0, key.toStdString(), false, false, index});
         }
     }
-    if (delay)
-        result.events.push_back({delay, {}, false});
     return result;
 }
 
@@ -209,6 +230,103 @@ void CalculatorWindow::toggle_record_keys() {
     }
 }
 
+namespace {
+class KeypadShade final : public QWidget {
+  public:
+    explicit KeypadShade(QWidget* body) : QWidget(body) {
+        setObjectName(QStringLiteral("macro-keypad-shade"));
+        setAttribute(Qt::WA_NoMousePropagation);
+        body->installEventFilter(this);
+        place();
+        show();
+        raise();
+    }
+    bool eventFilter(QObject* sender, QEvent* event) override {
+        if (sender == parentWidget() &&
+            (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest))
+            place();
+        return false;
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.fillRect(rect(), QColor(0, 0, 0, 158));
+    }
+
+  private:
+    void place() {
+        if (const auto* face = dynamic_cast<Faceplate*>(parentWidget()))
+            setGeometry(face->keypad_region());
+        else {
+            QRect keys;
+            for (auto* key : parentWidget()->findChildren<QPushButton*>())
+                keys = keys.united(key->geometry());
+            setGeometry(keys.adjusted(-6, -6, 6, 6));
+        }
+    }
+};
+} // namespace
+void CalculatorWindow::show_playback(const QString& title) {
+    if (playback_locked())
+        if (auto* body = calculator_->findChild<QWidget*>(QStringLiteral("calculator-body")))
+            keypad_shade_ = new KeypadShade(body);
+    playback_ = new QWidget(this, Qt::Tool | Qt::WindowTitleHint | Qt::CustomizeWindowHint |
+                                      Qt::WindowDoesNotAcceptFocus);
+    playback_->setAttribute(Qt::WA_ShowWithoutActivating);
+    playback_->setObjectName(QStringLiteral("macro-playback"));
+    playback_->setWindowTitle(title + QStringLiteral(" - Emu98"));
+    auto* row = new QHBoxLayout(playback_);
+    row->setContentsMargins(10, 5, 5, 5);
+    playback_label_ = new QLabel(playback_);
+    playback_label_->setObjectName(QStringLiteral("macro-step"));
+    playback_label_->setTextFormat(Qt::PlainText);
+    playback_label_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    row->addWidget(playback_label_, 1);
+    auto* stop = new QToolButton(playback_);
+    stop->setObjectName(QStringLiteral("macro-stop"));
+    stop->setToolTip(ui("Stop playback"));
+    stop->setAccessibleName(ui("Stop playback"));
+    stop->setFocusPolicy(Qt::NoFocus);
+    stop->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
+    connect(stop, &QToolButton::clicked, this, [this] { release_inputs(); });
+    row->addWidget(stop);
+    const auto area = screen()->availableGeometry();
+    const int width = std::min(440, area.width());
+    const int height = playback_->sizeHint().height();
+    playback_->resize(width, height);
+    const auto location =
+        mapToGlobal(QPoint(this->width() / 2 - width / 2, this->height() - height - 28));
+    playback_->move(
+        std::clamp(location.x(), area.left(), area.right() - width + 1),
+        std::clamp(location.y(), area.top(), std::max(area.top(), area.bottom() - height - 8)));
+    playback_->show();
+    update_playback(0);
+}
+void CalculatorWindow::update_playback(int step) {
+    if (!playback_label_ || step < 0 || step >= playback_steps_.size())
+        return;
+    const auto text = QStringLiteral("%1 / %2    %3")
+                          .arg(step + 1)
+                          .arg(playback_steps_.size())
+                          .arg(playback_steps_[step]);
+    playback_label_->setText(
+        playback_label_->fontMetrics().elidedText(text, Qt::ElideRight, playback_label_->width()));
+    playback_label_->setToolTip(text.toHtmlEscaped());
+}
+void CalculatorWindow::close_playback() {
+    playing_.clear();
+    playback_steps_.clear();
+    tap_steps_.clear();
+    playback_label_ = nullptr;
+    for (auto* widget : {playback_, keypad_shade_}) {
+        if (!widget)
+            continue;
+        widget->hide();
+        widget->deleteLater();
+    }
+    playback_ = nullptr;
+    keypad_shade_ = nullptr;
+}
+
 void CalculatorWindow::start_macro(const QString& path) {
     if (!playing_.empty() || !observation().loaded || import_future_ || storage_dialog_active_ ||
         serial_connected() || recording_keys_)
@@ -251,6 +369,8 @@ void CalculatorWindow::start_macro(const QString& path) {
         storage_panel_->setProperty("macro-active", true);
         playing_ = std::move(recipe.events);
         play_index_ = 0;
+        playback_steps_ = std::move(recipe.operations);
+        show_playback(recipe.title);
         const auto state = observation();
         next_event_cycle_ =
             state.cpu.cycles + playing_.front().delay_ms * (state.profile.model_ips / 1000);
@@ -268,9 +388,36 @@ void CalculatorWindow::start_macro(const QString& path) {
 }
 
 void CalculatorWindow::play_next() {
-    if (playing_.empty() || observation().cpu.cycles < next_event_cycle_)
+    if (playing_.empty())
+        return;
+    const bool due = observation().cpu.cycles >= next_event_cycle_;
+    if (!due && tap_steps_.empty())
         return;
     try {
+        // TAP requests are queued in the calculator. Track the actual queue
+        // head without breaking a chord apart or adding a UI tick per tap.
+        int active_tap = -1;
+        if (!tap_steps_.empty()) {
+            const auto pending =
+                runtime_.call([](Session& s) { return s.machine().keypad_taps_pending(); });
+            if (pending)
+                active_tap = tap_steps_[tap_steps_.size() - std::min(pending, tap_steps_.size())];
+            else
+                tap_steps_.clear();
+        }
+        if (play_index_ == playing_.size()) {
+            if (active_tap >= 0)
+                update_playback(active_tap);
+            else {
+                close_playback();
+                storage_panel_->setProperty("macro-active", false);
+            }
+            return;
+        }
+        if (!due) {
+            update_playback(active_tap >= 0 ? active_tap : playing_[play_index_].step);
+            return;
+        }
         // Make every zero-delay chord one owner-thread transaction. A
         // sleeping CPU must not observe AC/ON before the other contacts.
         const bool startup_chord = held_.size() > 1 && held_.contains("AC/ON");
@@ -279,7 +426,11 @@ void CalculatorWindow::play_next() {
             const auto& event = playing_[play_index_++];
             if (event.key.empty())
                 continue;
-            if (!event.tap) {
+            if (event.tap) {
+                tap_steps_.push_back(event.step);
+                if (active_tap < 0)
+                    active_tap = event.step;
+            } else {
                 if (event.down) {
                     if (++held_[event.key] != 1)
                         continue;
@@ -309,10 +460,15 @@ void CalculatorWindow::play_next() {
                                                                   : "up");
             });
         if (play_index_ == playing_.size()) {
-            playing_.clear();
+            if (active_tap >= 0) {
+                update_playback(active_tap);
+                return;
+            }
+            close_playback();
             storage_panel_->setProperty("macro-active", startup_chord && held_.empty());
             return;
         }
+        update_playback(active_tap >= 0 ? active_tap : playing_[play_index_].step);
         const auto state = observation();
         next_event_cycle_ =
             state.cpu.cycles + playing_[play_index_].delay_ms * (state.profile.model_ips / 1000);
@@ -411,38 +567,35 @@ void preview_line(QTreeWidgetItem* row, int line, const QString& source,
     }
     const auto& step = *info.step;
     using macros::Op;
-    QString description;
-    const auto keys =
-        step.keys.join(step.op == Op::tap ? QStringLiteral(" → ") : QStringLiteral(" + "));
+    auto description = operation_label(step);
     auto symbol = QStyle::SP_MessageBoxWarning;
     const bool dark = table->palette().color(QPalette::Base).lightness() < 128;
     QColor color = dark ? QColor(0xffc287) : QColor(0x994412);
     switch (step.op) {
     case Op::wait:
-        description =
-            info.heading.isEmpty() ? ui("Wait %1 ms").arg(step.milliseconds) : info.heading;
+        if (!info.heading.isEmpty())
+            description = info.heading;
         symbol = QStyle::SP_MediaPause;
         break;
     case Op::tap:
-        description = ui("Tap %1").arg(keys);
         symbol = QStyle::SP_MediaPlay;
         color = dark ? QColor(0x63dcb3) : QColor(0x136948);
         break;
     case Op::press:
-        description = ui("Press %1").arg(keys);
         symbol = QStyle::SP_ArrowDown;
         color = dark ? QColor(0x88c5ff) : QColor(0x19599c);
         break;
     case Op::release:
-        description = ui("Release %1").arg(keys);
         symbol = QStyle::SP_ArrowUp;
         color = dark ? QColor(0xdeb7ff) : QColor(0x764794);
         break;
-    case Op::factory:
-        description = ui("Factory self-test erases calculator data. Continue?");
+    case Op::hold:
+        if (!info.heading.isEmpty())
+            description = info.heading;
+        symbol = QStyle::SP_MediaPause;
+        color = dark ? QColor(0x88c5ff) : QColor(0x19599c);
         break;
     case Op::restart:
-        description = ui("Restart and discard volatile RAM");
         break;
     }
     annotate(description + times);
@@ -535,6 +688,16 @@ void CalculatorWindow::manage_macros(bool play) {
     const auto bindings = key_bindings(
         rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
     auto* editor = new macros::Editor(page, bindings);
+    tools->addSeparator();
+    auto* external = tools->addAction(style()->standardIcon(QStyle::SP_ArrowForward),
+                                      ui("Open in external editor"));
+    external->setObjectName(QStringLiteral("macro-external"));
+    connect(external, &QAction::triggered, &dialog, [=] {
+        if (editor->isReadOnly())
+            copy->trigger();
+        if (!editor->isReadOnly())
+            editor->open_external(QStringLiteral(".e98macro"));
+    });
     editor->setObjectName(QStringLiteral("macro-editor"));
     layout->addWidget(editor, 1);
     auto* footer = new QHBoxLayout;
@@ -666,6 +829,7 @@ void CalculatorWindow::manage_macros(bool play) {
         const bool user = path.startsWith(QStringLiteral("data:user/"));
         rename->setEnabled(user);
         remove->setEnabled(user);
+        editor->detach_external();
         editor->setReadOnly(!user);
         undo->setEnabled(false);
         redo->setEnabled(false);

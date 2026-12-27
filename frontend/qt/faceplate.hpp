@@ -25,6 +25,12 @@ class Faceplate final : public QWidget {
         return skin_;
     }
     void set_keypad_only(bool enabled);
+    QRect keypad_region() const {
+        return drawing_transform()
+            .mapRect(QRectF(0, skin_.keypad_top, skin_.canvas.width(),
+                            skin_.canvas.height() - skin_.keypad_top))
+            .toAlignedRect();
+    }
     void set_rotation(int degrees);
     void set_exam_led(unsigned level);
     QSize sizeHint() const override;

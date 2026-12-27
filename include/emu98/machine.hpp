@@ -180,6 +180,9 @@ class Machine final {
     void run(u64 cycles);
     void step();
     void key(std::string_view name, std::string_view action = "tap");
+    std::size_t keypad_taps_pending() const noexcept {
+        return tap_queue_.size() + (tap_active_ != 0 ? 1u : 0u);
+    }
     void key_matrix(unsigned row, unsigned col, bool down);
     u32 read(u32 addr, unsigned bytes);
     void write(u32 addr, unsigned bytes, u32 value);
@@ -259,6 +262,13 @@ class Machine final {
     // is still performed by the ordinary scheduler and honors CPU watchpoints.
     void debug_basic_resume(bool next);
     void debug_basic_step(BasicStep step);
+    void debug_python_enable(std::string_view file = {}, std::string_view source = {});
+    void debug_python_disable() noexcept;
+    void debug_python_break(u32 line);
+    void debug_python_remove(u32 line);
+    void debug_python_step(BasicStep step);
+    void debug_python_assign(bool local, std::string_view name, std::int32_t value);
+    PythonDebugInspection debug_python_inspection() const;
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -287,7 +297,8 @@ class Machine final {
     }
     bool has_debug_stops() const noexcept {
         return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty() ||
-               !conditional_breakpoints_.empty() || !freezes_.empty() || basic_binding_.has_value();
+               !conditional_breakpoints_.empty() || !freezes_.empty() ||
+               basic_binding_.has_value() || python_.has_value();
     }
     bool at_breakpoint() const {
         if (wait_cycles_)
@@ -299,7 +310,8 @@ class Machine final {
                                       std::binary_search(extra_breakpoints_.begin(),
                                                          extra_breakpoints_.end(), cpu.pc))) ||
                  (!conditional_breakpoints_.empty() && conditional_breakpoint_hit()) ||
-                 (basic_binding_ && basic_breakpoint_hit())) &&
+                 (basic_binding_ && basic_breakpoint_hit()) ||
+                 (python_ && python_->state.stopped && cpu.pc == python_->stop_pc)) &&
                 !instruction_refill_pending());
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
@@ -379,6 +391,21 @@ class Machine final {
     std::vector<ConditionalBreakpoint> conditional_breakpoints_;
     bool suppress_instruction_breakpoints_ = false;
     bool conditional_breakpoint_hit() const;
+    struct PythonBinding {
+        struct Invocation {
+            u32 sp, context, function, code, start, fast, pool, globals, last_ip;
+            std::vector<std::pair<u32, u32>> lines;
+            std::map<u32, std::string> locals;
+        };
+        u32 dispatch = 0, stop_pc = 0, return_pc = 0, caller_sp = 0;
+        std::size_t step_depth = 0;
+        std::vector<Invocation> calls;
+        PythonDebugInspection state;
+        bool attach = false;
+    };
+    std::optional<PythonBinding> python_;
+    void observe_python_execution();
+    std::vector<PythonVariable> python_variables(std::vector<u32>* addresses = nullptr) const;
     struct BasicBinding {
         u32 pc, return_pc;
         std::size_t directory;

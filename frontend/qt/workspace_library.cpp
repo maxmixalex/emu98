@@ -90,6 +90,10 @@ const char* dock_description(const QString& name) {
         return "Maintain selected memory values while running.";
     if (name == QStringLiteral("debug-variables-dock"))
         return "Inspect BASIC variables, lists and matrices.";
+    if (name == QStringLiteral("debug-python-dock"))
+        return "Inspect and step through Python scripts.";
+    if (name == QStringLiteral("debug-python-values-dock"))
+        return "Inspect Python variables and call frames.";
     if (name == QStringLiteral("debug-basic-dock"))
         return "Inspect and step through BASIC programs.";
     if (name == QStringLiteral("debug-symbols-dock"))
@@ -1228,6 +1232,9 @@ void CalculatorWindow::storage_layout() {
 }
 void CalculatorWindow::basic_layout() {
     apply_builtin_layout("03-basic");
+}
+void CalculatorWindow::python_layout() {
+    apply_builtin_layout("03-python");
 }
 void CalculatorWindow::developer_layout() {
     apply_builtin_layout("04-developer");

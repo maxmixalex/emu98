@@ -1,13 +1,12 @@
 #include "import_conflicts.hpp"
 #include "localization.hpp"
 #include "emu98/sd_catalog.hpp"
-#include <QCommandLinkButton>
+#include <QPushButton>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QHeaderView>
 #include <QLabel>
-#include <QPainter>
 #include <QStyle>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -15,40 +14,22 @@
 #include <map>
 
 namespace emu98::desktop {
-QPixmap basic_program_icon(const QWidget& owner) {
-    const auto scale = owner.devicePixelRatioF();
-    QPixmap image(qRound(60 * scale), qRound(40 * scale));
-    image.setDevicePixelRatio(scale);
-    image.fill(Qt::transparent);
-    QPainter p(&image);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(102, 121, 143), 1));
-    p.setBrush(QColor(249, 252, 255));
-    p.drawPolygon(QPolygonF{{11, 1}, {40, 1}, {49, 10}, {49, 39}, {11, 39}});
-    p.drawPolyline(QPolygonF{{40, 1}, {40, 10}, {49, 10}});
-    p.setPen(QPen(QColor(22, 82, 144), 2));
-    p.drawPolyline(QPolygonF{{17, 6}, {21, 10}, {17, 14}});
-    p.drawLine(23, 14, 31, 14);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(22, 82, 144));
-    p.drawRoundedRect(QRectF(4, 18, 52, 18), 2, 2);
-    auto font = owner.font();
-    font.setBold(true);
-    font.setPixelSize(13);
-    p.setFont(font);
-    p.setPen(Qt::white);
-    p.drawText(QRect(4, 18, 52, 18), Qt::AlignCenter, QStringLiteral("BASIC"));
-    return image;
-}
-
 namespace {
-enum class Destination : u8 { program, native, fat };
+enum class Destination : u8 { program, native, fat, fixed };
 struct Candidate {
     QString name;
     QString origin;
-    std::size_t bytes, source = 0, record = 0;
+    u64 bytes;
+    std::size_t source = 0, record = 0;
     bool existing = false;
+    bool folder = false;
     QTreeWidgetItem* row = nullptr;
+};
+struct Selected {
+    std::size_t source, record;
+    QString name;
+    std::optional<std::size_t> replaced;
+    QString previous;
 };
 using Group = std::vector<Candidate>;
 
@@ -64,17 +45,32 @@ class Choices {
             groups_.emplace_back();
         groups_[it->second].push_back(std::move(candidate));
     }
-    std::optional<ImportPlan> choose(QWidget& owner, std::vector<StorageFile> files) {
-        const auto conflicts = std::ranges::count_if(
-            groups_, [](const Group& group) { return group.size() > 1 && !group.back().existing; });
-        if (!conflicts)
-            return ImportPlan{std::move(files), {}};
+    std::optional<std::vector<Selected>> select(QWidget& owner) {
+        const auto conflicts = count_conflicts();
+        std::vector<Selected> selected;
+        if (!conflicts) {
+            for (const auto& group : groups_)
+                for (const auto& item : group)
+                    if (!item.existing)
+                        selected.push_back({item.source, item.record, item.name, {}, {}});
+            return selected;
+        }
+        const bool fixed = destination_ == Destination::fixed;
+        const bool folders = std::ranges::all_of(groups_, [](const Group& group) {
+            return group.size() == 1 || group.back().existing || group.back().folder;
+        });
+        const bool mixed = std::ranges::any_of(groups_, [](const Group& group) {
+            return !group.back().existing && std::ranges::any_of(group, [&](const Candidate& c) {
+                return c.folder != group.front().folder;
+            });
+        });
         QDialog dialog(&owner);
         dialog.setObjectName(QStringLiteral("import-conflicts"));
-        dialog.setWindowTitle(ui("Replace or skip files"));
+        dialog.setWindowTitle(folders ? ui("Merge or skip folders") : ui("Replace or skip files"));
         auto* layout = new QVBoxLayout(&dialog);
-        auto* heading = new QLabel(programs() ? ui("Conflicting program names: %1").arg(conflicts)
-                                              : ui("Conflicting file names: %1").arg(conflicts),
+        auto* heading = new QLabel(folders      ? ui("Conflicting folder names: %1").arg(conflicts)
+                                   : programs() ? ui("Conflicting program names: %1").arg(conflicts)
+                                                : ui("Conflicting file names: %1").arg(conflicts),
                                    &dialog);
         heading->setTextFormat(Qt::PlainText);
         auto font = heading->font();
@@ -82,6 +78,7 @@ class Choices {
         heading->setFont(font);
         layout->addWidget(heading);
         auto* summary = new QLabel(&dialog);
+        summary->setObjectName(QStringLiteral("conflict-summary"));
         summary->setTextFormat(Qt::PlainText);
         summary->setWordWrap(true);
         QStringList names;
@@ -94,21 +91,46 @@ class Choices {
         auto* shortcuts = new QWidget(&dialog);
         auto* actions = new QVBoxLayout(shortcuts);
         actions->setContentsMargins(0, 0, 0, 0);
+        // QCommandLinkButton uses its own Windows font and animated text
+        // colours. Keep the application's font and a matched foreground and
+        // background from the same palette on hover, focus and keyboard press.
         const auto add_link = [&](const QString& id, QStyle::StandardPixmap icon,
-                                  const QString& text) {
-            auto* link = new QCommandLinkButton(text, shortcuts);
+                                  const QString& text, const QString& description = QString{}) {
+            auto* link = new QPushButton(shortcuts);
             link->setObjectName(id);
+            link->setFont(dialog.font());
+            link->setText(description.isEmpty() ? text : text + QLatin1Char('\n') + description);
             link->setIcon(owner.style()->standardIcon(icon));
+            link->setIconSize(QSize(24, 24));
             link->setAutoDefault(false);
+            link->setMinimumHeight(46);
+            link->setStyleSheet(QStringLiteral(
+                "QPushButton { text-align: left; padding: 8px; border: 1px solid transparent; "
+                "background-color: palette(base); color: palette(text); } "
+                "QPushButton:focus { border-color: palette(highlight); } "
+                "QPushButton:hover, QPushButton:pressed { "
+                "border-color: palette(highlight); background-color: palette(highlight); "
+                "color: palette(highlighted-text); }"));
             actions->addWidget(link);
             return link;
         };
         auto* replace = add_link(QStringLiteral("conflict-replace"), QStyle::SP_ArrowRight,
-                                 programs() ? ui("Replace the programs") : ui("Replace the files"));
-        replace->setDescription(ui("Use the last incoming version of each item."));
+                                 folders      ? ui("Merge the folders")
+                                 : programs() ? ui("Replace the programs")
+                                              : ui("Replace the files"),
+                                 folders ? ui("Keep existing files and review conflicts inside.")
+                                         : ui("Use the last incoming version of each item."));
+        replace->setVisible(!mixed);
         auto* skip = add_link(QStringLiteral("conflict-skip"), QStyle::SP_DialogNoButton,
-                              programs() ? ui("Skip these programs") : ui("Skip these files"));
-        skip->setDescription(ui("Keep the existing version or the first copy in this batch."));
+                              folders      ? ui("Skip these folders")
+                              : programs() ? ui("Skip these programs")
+                                           : ui("Skip these files"),
+                              ui("Keep the existing version or the first copy in this batch."));
+        auto* duplicate = add_link(
+            QStringLiteral("conflict-copy"), folders ? QStyle::SP_DirIcon : QStyle::SP_FileIcon,
+            ui("Create copies"), ui("Keep all versions and rename the extra copies."));
+        duplicate->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy"), duplicate->icon()));
+        duplicate->setVisible(!fixed);
         auto* compare =
             add_link(QStringLiteral("conflict-compare"), QStyle::SP_FileDialogDetailedView,
                      ui("Let me decide for each item"));
@@ -127,19 +149,26 @@ class Choices {
         layout->addWidget(list, 1);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
         layout->addWidget(buttons);
-        enum class Mode : u8 { Skip, Replace, Compare };
+        enum class Mode : u8 { Skip, Replace, Compare, Copy };
         Mode mode = Mode::Skip;
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(replace, &QCommandLinkButton::clicked, &dialog, [&] {
+        QObject::connect(duplicate, &QPushButton::clicked, &dialog, [&] {
+            mode = Mode::Copy;
+            dialog.accept();
+        });
+        QObject::connect(replace, &QPushButton::clicked, &dialog, [&] {
             mode = Mode::Replace;
             dialog.accept();
         });
-        QObject::connect(skip, &QCommandLinkButton::clicked, &dialog, &QDialog::accept);
-        QObject::connect(compare, &QCommandLinkButton::clicked, &dialog, [&] {
+        QObject::connect(skip, &QPushButton::clicked, &dialog, &QDialog::accept);
+        QObject::connect(compare, &QPushButton::clicked, &dialog, [&] {
             mode = Mode::Compare;
             shortcuts->hide();
-            summary->setText(ui("Select the versions to keep. Extra copies will be renamed."));
+            summary->setText(
+                fixed
+                    ? ui("Select the records to replace. Their names are fixed by the calculator.")
+                    : ui("Select the versions to keep. Extra copies will be renamed."));
             for (auto& group : groups_) {
                 if (group.size() <= 1 || group.back().existing)
                     continue;
@@ -148,7 +177,10 @@ class Choices {
                 parent->setFont(0, font);
                 for (auto& item : group) {
                     item.row = new QTreeWidgetItem(
-                        parent, {item.name, item.origin, display_size(item.bytes)});
+                        parent, {item.name, item.origin,
+                                 item.folder ? ui("Folder") : display_size(item.bytes)});
+                    if (fixed && item.existing)
+                        continue;
                     item.row->setToolTip(0, item.name);
                     item.row->setToolTip(1, item.origin);
                     item.row->setCheckState(0,
@@ -162,14 +194,15 @@ class Choices {
             dialog.resize(610, 410);
         });
         skip->setFocus();
-        dialog.resize(470, dialog.sizeHint().height());
+        dialog.resize(std::max(470, dialog.sizeHint().width()), dialog.sizeHint().height());
         if (dialog.exec() != QDialog::Accepted)
             return std::nullopt;
 
-        ImportPlan plan;
-        std::vector<ProgramSelection> records;
         for (const auto& group : groups_) {
             bool keep = false;
+            // Every source folder contributes its children when merging,
+            // even when the only collision is within the clipboard.
+            const bool merge = mode == Mode::Replace && group.front().folder;
             for (const auto& item : group) {
                 if (group.size() > 1) {
                     if (mode == Mode::Compare &&
@@ -177,21 +210,43 @@ class Choices {
                         continue;
                     if (mode == Mode::Skip && &item != &group.front())
                         continue;
-                    if (mode == Mode::Replace && &item != &group.back())
+                    if (mode == Mode::Replace && !merge && &item != &group.back())
                         continue;
                 }
                 if (!item.existing) {
-                    const auto name = (keep ? available_name(item.name) : item.name).toStdString();
-                    if (!keep && group.front().existing)
-                        plan.replace.push_back(group.front().name.toStdString());
-                    if (programs())
-                        records.push_back({item.source, item.record, name});
-                    else {
-                        files[item.source].name = name;
-                        plan.files.push_back(std::move(files[item.source]));
-                    }
+                    const auto& first = group.front();
+                    const bool collision = group.size() > 1 && first.existing;
+                    const bool copy =
+                        !merge && (keep || (collision && first.folder != item.folder));
+                    const auto name = copy    ? available_name(item.name, item.folder)
+                                      : merge ? first.name
+                                              : item.name;
+                    std::optional<std::size_t> replacement;
+                    if (!copy && collision)
+                        replacement = first.source;
+                    selected.push_back({item.source, item.record, name, replacement, first.name});
                 }
                 keep = true;
+            }
+        }
+        return selected;
+    }
+    std::optional<ImportPlan> choose(QWidget& owner, std::vector<StorageFile> files) {
+        if (!count_conflicts())
+            return ImportPlan{std::move(files), {}};
+        const auto selection = select(owner);
+        if (!selection)
+            return std::nullopt;
+        ImportPlan plan;
+        std::vector<ProgramSelection> records;
+        for (const auto& item : *selection) {
+            if (item.replaced)
+                plan.replace.push_back(item.previous.toStdString());
+            if (programs())
+                records.push_back({item.source, item.record, item.name.toStdString()});
+            else {
+                files[item.source].name = item.name.toStdString();
+                plan.files.push_back(std::move(files[item.source]));
             }
         }
         if (!records.empty())
@@ -200,13 +255,17 @@ class Choices {
     }
 
   private:
+    qsizetype count_conflicts() const {
+        return std::ranges::count_if(
+            groups_, [](const Group& group) { return group.size() > 1 && !group.back().existing; });
+    }
     bool programs() const {
         return destination_ == Destination::program;
     }
     QString key(const QString& name, bool existing = false) const {
         if (destination_ == Destination::native)
             return name.toUpper();
-        if (programs() || existing || names_.contains(name))
+        if (programs() || destination_ == Destination::fixed || existing || names_.contains(name))
             return name;
         // The FAT editor folds one UTF-16 code unit at a time. A Unicode
         // uppercase expansion could incorrectly merge e.g. ß and SS.
@@ -217,8 +276,8 @@ class Choices {
                 return entry.first;
         return name;
     }
-    QString available_name(const QString& original) {
-        const auto dot = programs() ? -1 : original.lastIndexOf(QLatin1Char('.'));
+    QString available_name(const QString& original, bool folder) {
+        const auto dot = programs() || folder ? -1 : original.lastIndexOf(QLatin1Char('.'));
         const QString extension = dot > 0 ? original.mid(dot) : QString{};
         const auto stem = original.chopped(extension.size());
         const bool fat = destination_ == Destination::fat;
@@ -241,6 +300,29 @@ class Choices {
     std::vector<Group> groups_;
 };
 } // namespace
+
+std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRules rules,
+                                                          std::span<const CopyName> incoming,
+                                                          std::span<const CopyName> existing) {
+    Choices choices(rules == NameRules::native  ? Destination::native
+                    : rules == NameRules::fixed ? Destination::fixed
+                                                : Destination::fat);
+    const auto add = [&](std::span<const CopyName> entries, bool current) {
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto& item = entries[i];
+            choices.add({item.name, item.origin, item.bytes, i, 0, current, item.folder});
+        }
+    };
+    add(existing, true);
+    add(incoming, false);
+    auto selected = choices.select(owner);
+    if (!selected)
+        return std::nullopt;
+    std::vector<CopyChoice> result;
+    for (const auto& item : *selected)
+        result.push_back({item.source, item.name, item.replaced});
+    return result;
+}
 
 std::optional<ImportPlan> prepare_main_import(QWidget& owner, std::vector<StorageFile> files,
                                               const QStringList& paths,
@@ -268,10 +350,16 @@ std::optional<ImportPlan> prepare_storage_import(QWidget& owner, std::vector<Sto
                                                  const std::string& directory,
                                                  std::span<const UsbEntry> current) {
     Choices choices(fat ? Destination::fat : Destination::native);
-    for (const auto& entry : current)
+    for (const auto& entry : current) {
         if (entry.directory == directory && !entry.name.empty())
             choices.add(
                 {QString::fromStdString(entry.name), ui("Storage memory"), entry.size, 0, 0, true});
+        if (entry.name.empty()) {
+            auto path = QString::fromStdString(entry.directory);
+            if (!path.isEmpty() && path.section('/', 0, -2) == QString::fromStdString(directory))
+                choices.add({path.section('/', -1), ui("Storage memory"), 0, 0, 0, true, true});
+        }
+    }
     for (std::size_t i = 0; i < files.size(); ++i)
         choices.add({QString::fromStdString(files[i].name),
                      QDir::toNativeSeparators(paths.at(qsizetype(i))), files[i].data.size(), i});

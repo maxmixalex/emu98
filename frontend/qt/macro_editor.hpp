@@ -1,26 +1,13 @@
 #pragma once
 #include "macro_script.hpp"
-#include <QAbstractItemView>
-#include <QCompleter>
-#include <QFontDatabase>
-#include <QKeyEvent>
-#include <QMouseEvent>
-#include <QShortcut>
-#include <QSignalBlocker>
-#include <QTextDocument>
-#include <QPlainTextEdit>
-#include <QPainter>
-#include <QPaintEvent>
-#include <QResizeEvent>
-#include <QStringListModel>
-#include <algorithm>
+#include "code_editor.hpp"
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
-
+#include <algorithm>
 namespace emu98::desktop::macros {
 inline QStringList commands() {
     return QStringLiteral("NAME TAP WAIT PRESS RELEASE IF THEN AWAKE GIII SH3 ELSE END REPEAT NEXT "
-                          "RESTART CONFIRM FACTORY FUNCTION CALL REM")
+                          "RESTART HOLD FOR ALL FUNCTION CALL REM")
         .split(QLatin1Char(' '));
 }
 class Highlighter final : public QSyntaxHighlighter {
@@ -65,60 +52,34 @@ class Highlighter final : public QSyntaxHighlighter {
         }
     }
 };
-class Editor final : public QPlainTextEdit {
+
+class Editor final : public CodeEditor {
   public:
-    Editor(QWidget* parent, std::span<const KeyBinding> bindings)
-        : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
+    Editor(QWidget* parent, std::span<const KeyBinding> bindings) : CodeEditor(parent) {
+        gutter_.setObjectName(QStringLiteral("macro-line-numbers"));
+        completer().setObjectName(QStringLiteral("macro-completion"));
+        new Highlighter(this);
         for (const auto& binding : bindings)
             keys_ << QString::fromUtf8(binding.name);
         keys_.sort();
-        auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        fixed.setStyleStrategy(QFont::PreferNoShaping);
-        setFont(fixed);
-        setLineWrapMode(QPlainTextEdit::NoWrap);
-        setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
-        new Highlighter(this);
-        gutter_.setObjectName(QStringLiteral("macro-line-numbers"));
-        gutter_.installEventFilter(this);
-        gutter_.setToolTip(ui("Click a chevron to fold or unfold a block."));
-        connect(this, &QPlainTextEdit::textChanged, this, [this] {
-            stale_ = true;
-            set_diagnostic(0, {});
-        });
-        const auto bind = [&](const QString& sequence, auto callback) {
-            auto* shortcut = new QShortcut(QKeySequence(sequence), this);
-            shortcut->setContext(Qt::WidgetShortcut);
-            connect(shortcut, &QShortcut::activated, this, callback);
+        CodeLanguage language;
+        language.comment = QStringLiteral("'");
+        language.completions = [this](const QTextCursor& cursor) { return complete_macro(cursor); };
+        language.hover = [this](const QTextCursor& cursor) { return hint(cursor); };
+        language.documentation = [this](const QString& key) { return describe(key.toUpper()); };
+        language.definition = [this](const QTextCursor& cursor) { return definition(cursor); };
+        language.token = token_char;
+        language.folds = [this](const QStringList&) {
+            QVector<int> result;
+            for (const auto& item : structure())
+                result.push_back(item.last);
+            return result;
         };
-        bind(QStringLiteral("Ctrl+Shift+["), [this] { fold_current(true); });
-        bind(QStringLiteral("Ctrl+Shift+]"), [this] { fold_current(false); });
-        bind(QStringLiteral("Ctrl+K, Ctrl+0"), [this] { fold_all(true); });
-        bind(QStringLiteral("Ctrl+K, Ctrl+J"), [this] { fold_all(false); });
-        bind(QStringLiteral("Ctrl+/"), [this] { toggle_comment(); });
-        bind(QStringLiteral("F8"), [this] { jump(error_line_); });
-        bind(QStringLiteral("F12"), [this] { go_to_definition(); });
-        connect(this, &QPlainTextEdit::blockCountChanged, this, &Editor::resize_gutter);
-        connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect& area, int dy) {
-            if (dy)
-                gutter_.scroll(0, dy);
-            else
-                gutter_.update(0, area.y(), gutter_.width(), area.height());
-        });
-        connect(this, &QPlainTextEdit::cursorPositionChanged, this, &Editor::mark_line);
-        resize_gutter();
-        mark_line();
-        completion_.setObjectName(QStringLiteral("macro-completion"));
-        completion_.setWidget(this);
-        completion_.setCaseSensitivity(Qt::CaseInsensitive);
-        // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
-        completion_.popup()->setFont(fixed);
-        connect(&completion_, qOverload<const QString&>(&QCompleter::activated), this,
-                &Editor::insert_completion);
+        configure(std::move(language));
     }
-
     const std::vector<Statement>& structure() {
-        if (stale_) {
-            stale_ = false;
+        if (revision_ != document()->revision()) {
+            revision_ = document()->revision();
             statements_.clear();
             functions_.clear();
             if (blockCount() <= max_lines && document()->characterCount() <= max_bytes + 1) {
@@ -129,84 +90,10 @@ class Editor final : public QPlainTextEdit {
                         functions_.insert(s.name, i);
                 }
             }
-            apply_folds();
         }
         return statements_;
     }
 
-    void jump(int line) {
-        if (line < 1 || line > blockCount())
-            return;
-        structure();
-        const auto block = document()->findBlockByNumber(line - 1);
-        if (!block.isVisible()) {
-            for (int n = parent_header(line - 1); n >= 0; n = parent_header(n))
-                document()->findBlockByNumber(n).setUserData(nullptr);
-            apply_folds();
-        }
-        setTextCursor(QTextCursor(block));
-        centerCursor();
-        setFocus();
-    }
-
-    void set_diagnostic(int line, const QString& message) {
-        error_line_ = line;
-        setToolTip(message.toHtmlEscaped());
-        mark_line();
-    }
-
-    void fold_all(bool collapse) {
-        structure();
-        for (auto block = document()->firstBlock(); block.isValid(); block = block.next()) {
-            if (foldable(block.blockNumber()))
-                set_folded(block, collapse);
-        }
-        apply_folds();
-    }
-
-    void toggle_comment() {
-        if (isReadOnly())
-            return;
-        completion_.popup()->hide();
-        auto cursor = textCursor();
-        const int start = cursor.selectionStart();
-        const int end = std::max(start, cursor.selectionEnd() - 1);
-        const auto first = document()->findBlock(start);
-        const auto last = document()->findBlock(end);
-        bool uncomment = true;
-        std::vector<int> starts;
-        for (auto block = first; block.isValid(); block = block.next()) {
-            const auto text = block.text();
-            int n = 0;
-            while (n < text.size() && text[n].isSpace())
-                ++n;
-            if (n < text.size()) {
-                starts.push_back(block.position() + n);
-                uncomment = uncomment && text[n] == QLatin1Char('\'');
-            }
-            if (block == last)
-                break;
-        }
-        cursor.beginEditBlock();
-        for (auto it = starts.rbegin(); it != starts.rend(); ++it) {
-            cursor.setPosition(*it);
-            if (uncomment) {
-                cursor.deleteChar();
-                if (document()->characterAt(*it) == QLatin1Char(' '))
-                    cursor.deleteChar();
-            } else
-                cursor.insertText(QStringLiteral("' "));
-        }
-        cursor.endEditBlock();
-    }
-    void toggle_fold(int header) {
-        structure();
-        if (!foldable(header))
-            return;
-        auto block = document()->findBlockByNumber(header);
-        set_folded(block, !block.userData());
-        apply_folds();
-    }
     QString signature() {
         structure();
         const int n = textCursor().blockNumber();
@@ -221,245 +108,146 @@ class Editor final : public QPlainTextEdit {
         return code_part(document()->findBlockByNumber(target).text()) + QStringLiteral("    F12");
     }
 
-  protected:
-    // Handle Tab before QWidget can move focus to another control. Arrow keys
-    // and mouse selection are handled by QCompleter's normal popup filter.
-    bool event(QEvent* event) override {
-        if (event->type() == QEvent::KeyPress && completion_.popup()->isVisible()) {
-            const auto key = static_cast<QKeyEvent*>(event)->key();
-            if (key == Qt::Key_Escape || key == Qt::Key_Tab || key == Qt::Key_Return ||
-                key == Qt::Key_Enter) {
-                const auto match = completion_.popup()->currentIndex().data().toString();
-                completion_.popup()->hide();
-                if (key != Qt::Key_Escape && !match.isEmpty())
-                    insert_completion(match);
-                event->accept();
-                return true;
-            }
-        }
-        return QPlainTextEdit::event(event);
-    }
-
-    void resizeEvent(QResizeEvent* event) override {
-        QPlainTextEdit::resizeEvent(event);
-        resize_gutter();
-    }
-
-    bool eventFilter(QObject* target, QEvent* event) override {
-        if (target != &gutter_)
-            return QPlainTextEdit::eventFilter(target, event);
-        if (event->type() == QEvent::MouseButtonPress) {
-            const auto* mouse = static_cast<QMouseEvent*>(event);
-            if (mouse->button() == Qt::LeftButton) {
-                const auto point = mouse->position().toPoint();
-                const int n = cursorForPosition({0, point.y()}).blockNumber();
-                if (point.x() >= gutter_.width() - fold_width())
-                    toggle_fold(n);
-                else
-                    jump(n + 1);
-                return true;
-            }
-        }
-        if (event->type() != QEvent::Paint)
-            return QPlainTextEdit::eventFilter(target, event);
-        QPainter painter(&gutter_);
-        const auto area = static_cast<QPaintEvent*>(event)->rect();
-        painter.fillRect(area, palette().alternateBase());
-        painter.setPen(palette().mid().color());
-        painter.drawLine(gutter_.width() - 1, area.top(), gutter_.width() - 1, area.bottom());
-        const int current = textCursor().blockNumber();
-        for (auto block = firstVisibleBlock(); block.isValid(); block = block.next()) {
-            if (!block.isVisible())
-                continue;
-            const auto top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
-            if (top > area.bottom())
-                break;
-            const auto number = block.blockNumber();
-            painter.setPen(
-                palette().color(number == current ? QPalette::Text : QPalette::PlaceholderText));
-            if (number + 1 == error_line_)
-                painter.setPen(error_color());
-            painter.drawText(0, top, gutter_.width() - fold_width() - 3, fontMetrics().height(),
-                             Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
-            if (foldable(number)) {
-                painter.save();
-                painter.setRenderHint(QPainter::Antialiasing);
-                painter.translate(gutter_.width() - fold_width() / 2,
-                                  top + fontMetrics().height() / 2);
-                if (block.userData())
-                    painter.rotate(-90);
-                painter.setPen(QPen(palette().color(QPalette::Text), 1.4, Qt::SolidLine,
-                                    Qt::RoundCap, Qt::RoundJoin));
-                painter.drawPolyline(QPolygonF{{-4, -2}, {0, 2}, {4, -2}});
-                painter.restore();
-            }
-        }
-        return true;
-    }
-
-    void paintEvent(QPaintEvent* event) override {
-        QPlainTextEdit::paintEvent(event);
-        QPainter painter(viewport());
-        for (auto block = firstVisibleBlock(); block.isValid(); block = block.next()) {
-            if (!block.isVisible())
-                continue;
-            const auto geometry = blockBoundingGeometry(block).translated(contentOffset());
-            if (geometry.top() > event->rect().bottom())
-                break;
-            if (!block.userData())
-                continue;
-            QTextCursor end(block);
-            end.movePosition(QTextCursor::EndOfBlock);
-            auto tag = cursorRect(end).translated(6, 0);
-            tag.setWidth(fontMetrics().horizontalAdvance(QStringLiteral(" … ")));
-            auto shade = palette().color(QPalette::Highlight);
-            shade.setAlpha(48);
-            painter.fillRect(tag, shade);
-            painter.setPen(palette().color(QPalette::Text));
-            painter.drawText(tag, Qt::AlignCenter, QStringLiteral("…"));
-        }
-    }
-
-    void keyPressEvent(QKeyEvent* event) override {
-        if (event->key() == Qt::Key_Space && event->modifiers() == Qt::ControlModifier) {
-            complete(true);
-            return;
-        }
-        QPlainTextEdit::keyPressEvent(event);
-        if (event->key() == Qt::Key_Backspace ||
-            (!event->text().isEmpty() && event->text().front().isPrint() &&
-             !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))))
-            complete(false);
-        else
-            completion_.popup()->hide();
-    }
-
   private:
-    QWidget gutter_;
     QStringList keys_;
-    QStringListModel options_;
-    QCompleter completion_;
     std::vector<Statement> statements_;
     QMap<QString, int> functions_;
-    int error_line_ = 0;
-    bool stale_ = true;
-
-    int fold_width() const {
-        return std::max(18, fontMetrics().height());
-    }
-    QColor error_color() const {
-        return palette().color(QPalette::Base).lightness() < 128 ? QColor(0xff9393)
-                                                                 : QColor(0xba2828);
-    }
-    bool foldable(int n) const {
-        return n >= 0 && n < int(statements_.size()) && statements_[std::size_t(n)].last > n;
-    }
+    int revision_ = -1;
     int parent_header(int n) const {
         return n >= 0 && n < int(statements_.size()) ? statements_[std::size_t(n)].parent : -1;
     }
-    void go_to_definition() {
-        structure();
-        if (!signature().isEmpty())
-            jump(functions_.value(statements_[std::size_t(textCursor().blockNumber())].name) + 1);
+    static bool token_char(QChar c) {
+        return !c.isSpace() && !QStringLiteral("'(),").contains(c);
     }
-    static void set_folded(QTextBlock block, bool collapse) {
-        // Keeping state on the header block preserves nested folds and lets
-        // them follow their source when lines are inserted or removed.
-        if (collapse != bool(block.userData()))
-            block.setUserData(collapse ? new QTextBlockUserData : nullptr);
-    }
-    void fold_current(bool collapse) {
-        structure();
-        int n = textCursor().blockNumber();
-        while (n >= 0 &&
-               (!foldable(n) || bool(document()->findBlockByNumber(n).userData()) == collapse))
-            n = parent_header(n);
-        if (n >= 0)
-            toggle_fold(n);
-    }
-    void apply_folds() {
-        int hide_until = -1;
-        int owner = -1;
-        bool changed = false;
-        const auto cursor = textCursor().blockNumber();
-        int move_to = -1;
-        for (auto block = document()->firstBlock(); block.isValid(); block = block.next()) {
-            const int n = block.blockNumber();
-            const bool visible = n > hide_until;
-            if (block.userData() && !foldable(n))
-                set_folded(block, false);
-            if (visible && block.userData()) {
-                hide_until = statements_[std::size_t(n)].last;
-                owner = n;
-            }
-            if (!visible && n == cursor)
-                move_to = owner;
-            if (block.isVisible() != visible) {
-                block.setVisible(visible);
-                block.setLineCount(visible ? 1 : 0);
-                changed = true;
-            }
-        }
-        if (changed) {
-            const QSignalBlocker blocker(this);
-            document()->markContentsDirty(0, document()->characterCount());
-            document()->documentLayout()->documentSizeChanged(
-                document()->documentLayout()->documentSize());
-        }
-        if (move_to >= 0)
-            setTextCursor(QTextCursor(document()->findBlockByNumber(move_to)));
-        gutter_.update();
-        viewport()->update();
-    }
-
-    void insert_completion(const QString& completion) {
-        if (isReadOnly())
-            return;
-        auto cursor = textCursor();
-        const auto line = cursor.block().text();
-        auto end = cursor.positionInBlock();
-        const bool call = line.trimmed().startsWith(QStringLiteral("CALL "), Qt::CaseInsensitive);
-        while (end < line.size() && !line[end].isSpace() && line[end] != QLatin1Char('\'') &&
-               !(call && QStringLiteral("(),").contains(line[end])))
+    QString word(const QTextCursor& cursor) const {
+        const auto text = cursor.block().text();
+        if (is_comment(text.simplified()))
+            return {};
+        const int pos = cursor.positionInBlock();
+        if (text.left(pos).contains(QLatin1Char('\'')))
+            return {};
+        int start = pos, end = pos;
+        while (start > 0 && token_char(text[start - 1]))
+            --start;
+        while (end < text.size() && token_char(text[end]))
             ++end;
-        // Replace the entire token, even when editing in the middle of AC/ON.
-        const auto start = cursor.position() - int(completion_.completionPrefix().size());
-        cursor.setPosition(cursor.block().position() + end);
-        cursor.setPosition(start, QTextCursor::KeepAnchor);
-        cursor.insertText(completion);
-        setTextCursor(cursor);
+        return text.mid(start, end - start).toUpper();
     }
-
-    void resize_gutter() {
-        const auto rect = contentsRect();
-        const int width =
-            fontMetrics().horizontalAdvance(QString::number(std::max(99, blockCount()))) + 12 +
-            fold_width();
-        setViewportMargins(width, 0, 0, 0);
-        gutter_.setGeometry(rect.left(), rect.top(), width, rect.height());
-    }
-
-    void mark_line() {
-        QTextEdit::ExtraSelection line;
-        auto tint = palette().color(QPalette::Highlight);
-        tint.setAlpha(26);
-        line.format.setBackground(tint);
-        line.format.setProperty(QTextFormat::FullWidthSelection, true);
-        line.cursor = textCursor();
-        line.cursor.clearSelection();
-        QList<QTextEdit::ExtraSelection> marks{line};
-        if (error_line_ > 0 && error_line_ <= blockCount()) {
-            QTextEdit::ExtraSelection error;
-            error.cursor = QTextCursor(document()->findBlockByNumber(error_line_ - 1));
-            error.cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
-            error.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-            error.format.setUnderlineColor(error_color());
-            marks.append(error);
+    int parameter(const QString& key, int n) const {
+        for (int header = n; header >= 0; header = parent_header(header)) {
+            const auto& s = statements_[std::size_t(header)];
+            if (s.op == QStringLiteral("FUNCTION") && s.args.contains(key))
+                return header;
         }
-        setExtraSelections(marks);
-        gutter_.update();
+        return -1;
     }
-
+    int definition(const QTextCursor& cursor) {
+        structure();
+        const auto n = cursor.blockNumber();
+        if (n < 0 || n >= int(statements_.size()))
+            return 0;
+        const auto& s = statements_[std::size_t(n)];
+        const auto here = word(cursor);
+        const int param = parameter(here, n);
+        if (param >= 0)
+            return param + 1;
+        return s.op == QStringLiteral("CALL") ? functions_.value(s.name, -1) + 1 : 0;
+    }
+    CodeHint hint(const QTextCursor& cursor) {
+        structure();
+        const int n = cursor.blockNumber();
+        if (n < 0 || n >= int(statements_.size()))
+            return {};
+        const auto token = word(cursor);
+        if (token.isEmpty())
+            return {};
+        const auto& s = statements_[std::size_t(n)];
+        const int param = parameter(token, n);
+        if (param >= 0 && token != s.op)
+            return {token, ui("Parameter of %1").arg(statements_[std::size_t(param)].name),
+                    code_part(document()->findBlockByNumber(param).text())};
+        if (s.op == QStringLiteral("CALL") && (token == s.name || token == s.op) &&
+            functions_.contains(s.name))
+            return function_hint(s.name);
+        if ((s.op == QStringLiteral("WAIT") || s.op == QStringLiteral("HOLD")) &&
+            token == s.args.value(s.args.size() - 1) && duration(token) >= 0)
+            return {ui("Wait %1 ms").arg(duration(token)),
+                    ui("Time follows the calculator clock."),
+                    {}};
+        return describe(token);
+    }
+    CodeHint function_hint(const QString& token) const {
+        const int n = functions_.value(token, -1);
+        if (n < 0)
+            return {};
+        auto doc = document()->findBlockByNumber(n).previous().text().trimmed();
+        if (doc.startsWith(QLatin1Char('\'')))
+            doc = doc.mid(1).trimmed();
+        else if (is_comment(doc.simplified()))
+            doc = doc.mid(3).trimmed();
+        else
+            doc.clear();
+        return {code_part(document()->findBlockByNumber(n).text()),
+                ui("Defined on line %1").arg(n + 1) +
+                    (doc.isEmpty() ? QString{} : QStringLiteral("\n") + doc),
+                QStringLiteral("CALL ") + token + QStringLiteral("(") +
+                    statements_[std::size_t(n)].args.join(QStringLiteral(", ")) +
+                    QStringLiteral(")")};
+    }
+    CodeHint describe(const QString& key) const {
+        if (key == QStringLiteral("TAP"))
+            return {QStringLiteral("TAP key [key …]"),
+                    ui("Tap keys in order. Each key is released automatically."),
+                    QStringLiteral("TAP 2 + 3 EXE")};
+        if (key == QStringLiteral("PRESS"))
+            return {QStringLiteral("PRESS key [key …]"),
+                    ui("Press keys together until a matching RELEASE."),
+                    QStringLiteral("PRESS COS 7 AC/ON\nWAIT 1300\nRELEASE ALL")};
+        if (key == QStringLiteral("HOLD") || key == QStringLiteral("FOR"))
+            return {QStringLiteral("HOLD key [key …] FOR duration"),
+                    ui("Hold a chord for the specified duration and release it."),
+                    QStringLiteral("HOLD COS 7 AC/ON FOR 1.3s")};
+        if (key == QStringLiteral("RELEASE") || key == QStringLiteral("ALL"))
+            return {QStringLiteral("RELEASE key [key …] | ALL"),
+                    ui("Release selected keys or all keys held by this macro."),
+                    QStringLiteral("RELEASE ALL")};
+        if (key == QStringLiteral("WAIT"))
+            return {QStringLiteral("WAIT duration"),
+                    ui("Wait in emulated milliseconds (0–600000) or seconds with the s suffix."),
+                    QStringLiteral("WAIT 250ms\nWAIT 1.5s")};
+        if (key == QStringLiteral("REPEAT") || key == QStringLiteral("NEXT"))
+            return {QStringLiteral("REPEAT count … END REPEAT"),
+                    ui("Repeat the block 1 to 4096 times. NEXT also closes a loop."),
+                    QStringLiteral("REPEAT 3\n    TAP 1\nEND REPEAT")};
+        if (key == QStringLiteral("CALL") || key == QStringLiteral("FUNCTION"))
+            return {
+                QStringLiteral("FUNCTION name(parameters)"),
+                ui("Call a named sequence with key or duration arguments. Recursion is disabled."),
+                QStringLiteral("FUNCTION Strike(k)\n    TAP k\nEND FUNCTION\nCALL Strike(EXE)")};
+        if (key == QStringLiteral("IF") || key == QStringLiteral("THEN") ||
+            key == QStringLiteral("ELSE") || key == QStringLiteral("AWAKE") ||
+            key == QStringLiteral("GIII") || key == QStringLiteral("SH3"))
+            return {QStringLiteral("IF condition THEN … ELSE … END IF"),
+                    ui("Test AWAKE, SH3 or GIII at the start of playback."),
+                    QStringLiteral("IF AWAKE THEN\n    TAP EXIT\nEND IF")};
+        if (key == QStringLiteral("END"))
+            return {key, ui("Close the current block."),
+                    QStringLiteral("END IF\nEND FUNCTION\nEND REPEAT")};
+        if (key == QStringLiteral("NAME"))
+            return {QStringLiteral("NAME title"), ui("Set a display title on the first line."),
+                    QStringLiteral("NAME Demo")};
+        if (key == QStringLiteral("REM"))
+            return {QStringLiteral("REM text"),
+                    ui("Comment a line or append a note with an apostrophe."),
+                    QStringLiteral("TAP EXE  ' Run")};
+        if (key == QStringLiteral("RESTART"))
+            return {key, ui("Keep virtual flash, discard volatile RAM, and restart?"), {}};
+        if (functions_.contains(key))
+            return function_hint(key);
+        if (keys_.contains(key))
+            return {key, ui("Calculator key"), QStringLiteral("TAP ") + key};
+        return {};
+    }
     QStringList candidates(const QStringList& fields) {
         structure();
         const int n = textCursor().blockNumber();
@@ -471,7 +259,7 @@ class Editor final : public QPlainTextEdit {
                 parameters = header.args;
         }
         if (fields.isEmpty()) {
-            auto list = QStringLiteral("TAP PRESS RELEASE WAIT IF REPEAT RESTART CONFIRM CALL REM")
+            auto list = QStringLiteral("TAP HOLD PRESS RELEASE WAIT IF REPEAT RESTART CALL REM")
                             .split(QLatin1Char(' '));
             if (!n)
                 list.prepend(QStringLiteral("NAME"));
@@ -482,8 +270,9 @@ class Editor final : public QPlainTextEdit {
                 if (header.op == QStringLiteral("IF") &&
                     (header.alternative < 0 || header.alternative == n))
                     list << QStringLiteral("ELSE");
-                list << (header.op == QStringLiteral("REPEAT") ? QStringLiteral("NEXT")
-                                                               : QStringLiteral("END"));
+                if (header.op == QStringLiteral("REPEAT"))
+                    list << QStringLiteral("NEXT");
+                list << QStringLiteral("END");
             }
             return list;
         }
@@ -492,9 +281,16 @@ class Editor final : public QPlainTextEdit {
             return functions_.keys();
         if (n < 0 || n >= int(statements_.size()))
             return {};
-        if (op == QStringLiteral("PRESS") || op == QStringLiteral("RELEASE") ||
-            op == QStringLiteral("TAP") || op == QStringLiteral("CALL")) {
+        if (op == QStringLiteral("HOLD") && fields.contains(QStringLiteral("FOR")))
+            return parameters;
+        if (op == QStringLiteral("HOLD") || op == QStringLiteral("PRESS") ||
+            op == QStringLiteral("RELEASE") || op == QStringLiteral("TAP") ||
+            op == QStringLiteral("CALL")) {
             auto options = parameters + keys_;
+            if (op == QStringLiteral("HOLD") && fields.size() > 1)
+                options.prepend(QStringLiteral("FOR"));
+            if (op == QStringLiteral("RELEASE") && fields.size() == 1)
+                options.prepend(QStringLiteral("ALL"));
             if (op == QStringLiteral("RELEASE")) {
                 QStringList held;
                 for (int i = n - 1; i >= 0; --i) {
@@ -517,11 +313,9 @@ class Editor final : public QPlainTextEdit {
                 return {QStringLiteral("AWAKE"), QStringLiteral("GIII"), QStringLiteral("SH3")};
             if (op == QStringLiteral("END") && parent >= 0) {
                 const auto& header = statements_[std::size_t(parent)];
-                return {header.op == QStringLiteral("FUNCTION") ? QStringLiteral("FUNCTION")
-                                                                : QStringLiteral("IF")};
+                return {header.op == QStringLiteral("ELSE") ? QStringLiteral("IF") : header.op};
             }
-            if (op == QStringLiteral("CONFIRM"))
-                return {QStringLiteral("FACTORY")};
+
             if (op == QStringLiteral("WAIT") || op == QStringLiteral("REPEAT"))
                 return parameters;
         }
@@ -530,41 +324,18 @@ class Editor final : public QPlainTextEdit {
         return {};
     }
 
-    void complete(bool manual) {
-        const auto cursor = textCursor();
+    QStringList complete_macro(const QTextCursor& cursor) {
         const auto before = cursor.block().text().left(cursor.positionInBlock());
-        auto* popup = completion_.popup();
-        if (isReadOnly() || cursor.hasSelection() || before.contains(QLatin1Char('\'')) ||
-            is_comment(before.simplified()) || (!manual && before.trimmed().isEmpty())) {
-            popup->hide();
-            return;
-        }
-        const bool call = before.trimmed().startsWith(QStringLiteral("CALL "), Qt::CaseInsensitive);
-        auto start = int(before.size());
-        while (start && !before[start - 1].isSpace() &&
-               !(call &&
-                 (before[start - 1] == QLatin1Char('(') || before[start - 1] == QLatin1Char(','))))
+        if (before.contains(QLatin1Char('\'')) || is_comment(before.simplified()))
+            return {};
+        int start = int(before.size());
+        while (start && token_char(before[start - 1]))
             --start;
-        const auto prefix = before.mid(start);
         auto fields =
             before.left(start).simplified().toUpper().split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (call && before.left(start).contains(QLatin1Char('(')) && fields.size() == 1)
+        if (before.left(start).contains(QLatin1Char('(')) && fields.size() == 1)
             fields << QString{};
-        const auto list = candidates(fields);
-        if (list != options_.stringList())
-            options_.setStringList(list);
-        completion_.setCompletionPrefix(prefix);
-        if (!completion_.completionCount() ||
-            (!manual && completion_.completionCount() == 1 &&
-             completion_.currentCompletion().compare(prefix, Qt::CaseInsensitive) == 0)) {
-            popup->hide();
-            return;
-        }
-        popup->setCurrentIndex(completion_.completionModel()->index(0, 0));
-        auto area = cursorRect();
-        area.setWidth(std::max(180, popup->sizeHintForColumn(0) + 30));
-        area.translate(viewport()->pos());
-        completion_.complete(area);
+        return candidates(fields);
     }
 };
 } // namespace emu98::desktop::macros

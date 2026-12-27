@@ -1,0 +1,719 @@
+#include "code_editor.hpp"
+#include "localization.hpp"
+#include <QApplication>
+#include <QDesktopServices>
+#include <QFile>
+#include <QLabel>
+#include <QMessageBox>
+#include <QProcess>
+#include <QSaveFile>
+#include <QScreen>
+#include <QStandardPaths>
+#include <QStyle>
+#include <QUrl>
+#include <QAbstractItemView>
+#include <QCompleter>
+#include <QFontDatabase>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QTextDocument>
+#include <QPlainTextEdit>
+#include <QPainter>
+#include <QPaintEvent>
+#include <QResizeEvent>
+#include <QStringListModel>
+#include <algorithm>
+#include <QSyntaxHighlighter>
+#include <QTextBlock>
+
+namespace emu98::desktop {
+CodeEditor::CodeEditor(QWidget* parent)
+    : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
+    auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    fixed.setStyleStrategy(QFont::PreferNoShaping);
+    setFont(fixed);
+    setLineWrapMode(QPlainTextEdit::NoWrap);
+    setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
+    gutter_.setObjectName(QStringLiteral("code-line-numbers"));
+    gutter_.installEventFilter(this);
+    gutter_.setToolTip(ui("Click a chevron to fold or unfold a block."));
+    connect(this, &QPlainTextEdit::textChanged, this, [this] {
+        stale_ = true;
+        analysis_.start(80);
+        set_diagnostic(0, {});
+    });
+    const auto bind = [&](const QString& sequence, auto callback) {
+        auto* shortcut = new QShortcut(QKeySequence(sequence), this);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, callback);
+    };
+    bind(QStringLiteral("Ctrl+Shift+["), [this] { fold_current(true); });
+    bind(QStringLiteral("Ctrl+Shift+]"), [this] { fold_current(false); });
+    bind(QStringLiteral("Ctrl+K, Ctrl+0"), [this] { fold_all(true); });
+    bind(QStringLiteral("Ctrl+K, Ctrl+J"), [this] { fold_all(false); });
+    bind(QStringLiteral("Ctrl+/"), [this] { toggle_comment(); });
+    bind(QStringLiteral("F8"), [this] { jump(error_line_); });
+    bind(QStringLiteral("F12"), [this] { go_to_definition(); });
+    connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::resize_gutter);
+    connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect& area, int dy) {
+        if (dy)
+            gutter_.scroll(0, dy);
+        else
+            gutter_.update(0, area.y(), gutter_.width(), area.height());
+    });
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::mark_line);
+    resize_gutter();
+    mark_line();
+    completion_.setObjectName(QStringLiteral("code-completion"));
+    completion_.setWidget(this);
+    completion_.setCaseSensitivity(Qt::CaseInsensitive);
+    // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
+    completion_.popup()->setFont(fixed);
+    connect(&completion_, qOverload<const QString&>(&QCompleter::activated), this,
+            &CodeEditor::insert_completion);
+    analysis_.setSingleShot(true);
+    connect(&analysis_, &QTimer::timeout, this, &CodeEditor::refresh_folds);
+    popup_ = new QLabel(this, Qt::ToolTip | Qt::FramelessWindowHint);
+    popup_->setAttribute(Qt::WA_ShowWithoutActivating);
+    popup_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    popup_->setMargin(5);
+    popup_->setWordWrap(true);
+    popup_->setObjectName(QStringLiteral("code-hover"));
+    popup_->setTextFormat(Qt::RichText);
+    popup_->setAutoFillBackground(true);
+    popup_->setBackgroundRole(QPalette::Base);
+    popup_->setForegroundRole(QPalette::Text);
+    popup_->setFrameShape(QFrame::StyledPanel);
+    popup_->setFont(QApplication::font());
+    viewport()->setMouseTracking(true);
+    hover_.setSingleShot(true);
+    connect(&hover_, &QTimer::timeout, this, [this] {
+        if (completion_.popup()->isVisible() || !isVisible())
+            return;
+        const auto cursor = cursorForPosition(hover_at_);
+        const auto rect = cursorRect(cursor);
+        if (qAbs(hover_at_.x() - rect.left()) > fontMetrics().height() ||
+            hover_at_.y() < rect.top() || hover_at_.y() > rect.bottom())
+            return;
+        show_hint(hint_at(cursor), viewport()->mapToGlobal(rect.bottomLeft() + QPoint(0, 4)),
+                  language_.definition && language_.definition(cursor) > 0);
+    });
+    connect(&completion_, qOverload<const QString&>(&QCompleter::highlighted), this,
+            &CodeEditor::show_completion_hint);
+    completion_.popup()->installEventFilter(this);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::dismiss_hint);
+    connect(&external_, &QTimer::timeout, this, &CodeEditor::read_external);
+}
+void CodeEditor::configure(CodeLanguage language) {
+    language_ = std::move(language);
+    stale_ = true;
+    completion_.setCaseSensitivity(language_.sensitivity);
+    completion_.popup()->hide();
+    resize_gutter();
+    refresh_folds();
+}
+void CodeEditor::refresh_folds() {
+    if (!stale_)
+        return;
+    stale_ = false;
+    ends_.clear();
+    parents_.clear();
+    if (language_.folds) {
+        ends_ = language_.folds(toPlainText().split(QLatin1Char('\n')));
+        QVector<int> stack;
+        parents_.reserve(blockCount());
+        for (int i = 0; i < blockCount(); ++i) {
+            while (!stack.empty() && ends_[stack.back()] < i)
+                stack.pop_back();
+            parents_.push_back(stack.isEmpty() ? -1 : stack.back());
+            if (foldable(i))
+                stack.push_back(i);
+        }
+    }
+    apply_folds();
+}
+void CodeEditor::jump(int line) {
+    if (line < 1 || line > blockCount())
+        return;
+    refresh_folds();
+    const auto block = document()->findBlockByNumber(line - 1);
+    if (!block.isVisible()) {
+        for (int n = parent_header(line - 1); n >= 0; n = parent_header(n))
+            document()->findBlockByNumber(n).setUserData(nullptr);
+        apply_folds();
+    }
+    setTextCursor(QTextCursor(block));
+    centerCursor();
+    setFocus();
+}
+
+void CodeEditor::set_diagnostic(int line, const QString& message) {
+    error_line_ = line;
+    diagnostic_ = message;
+    mark_line();
+}
+
+void CodeEditor::fold_all(bool collapse) {
+    refresh_folds();
+    for (auto block = document()->firstBlock(); block.isValid(); block = block.next()) {
+        if (foldable(block.blockNumber()))
+            set_folded(block, collapse);
+    }
+    apply_folds();
+}
+
+void CodeEditor::toggle_comment() {
+    if (isReadOnly() || language_.comment.isEmpty())
+        return;
+    completion_.popup()->hide();
+    auto cursor = textCursor();
+    const int start = cursor.selectionStart();
+    const int end = std::max(start, cursor.selectionEnd() - 1);
+    const auto first = document()->findBlock(start);
+    const auto last = document()->findBlock(end);
+    bool uncomment = true;
+    std::vector<int> starts;
+    for (auto block = first; block.isValid(); block = block.next()) {
+        const auto text = block.text();
+        int n = 0;
+        while (n < text.size() && text[n].isSpace())
+            ++n;
+        if (n < text.size()) {
+            starts.push_back(block.position() + n);
+            uncomment = uncomment && text.mid(n).startsWith(language_.comment);
+        }
+        if (block == last)
+            break;
+    }
+    cursor.beginEditBlock();
+    for (auto it = starts.rbegin(); it != starts.rend(); ++it) {
+        cursor.setPosition(*it);
+        if (uncomment) {
+            for (qsizetype n = 0; n < language_.comment.size(); ++n)
+                cursor.deleteChar();
+            if (document()->characterAt(*it) == QLatin1Char(' '))
+                cursor.deleteChar();
+        } else
+            cursor.insertText(language_.comment + QLatin1Char(' '));
+    }
+    cursor.endEditBlock();
+}
+void CodeEditor::toggle_fold(int header) {
+    refresh_folds();
+    if (!foldable(header))
+        return;
+    auto block = document()->findBlockByNumber(header);
+    set_folded(block, !block.userData());
+    apply_folds();
+}
+// Handle Tab before QWidget can move focus to another control. Arrow keys
+// and mouse selection are handled by QCompleter's normal popup filter.
+bool CodeEditor::event(QEvent* event) {
+    if (event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate)
+        dismiss_hint();
+    if (event->type() == QEvent::KeyPress && completion_.popup()->isVisible()) {
+        const auto key = static_cast<QKeyEvent*>(event)->key();
+        if (key == Qt::Key_Escape || key == Qt::Key_Tab || key == Qt::Key_Return ||
+            key == Qt::Key_Enter) {
+            const auto match = completion_.popup()->currentIndex().data().toString();
+            completion_.popup()->hide();
+            if (key != Qt::Key_Escape && !match.isEmpty())
+                insert_completion(match);
+            event->accept();
+            return true;
+        }
+    }
+    return QPlainTextEdit::event(event);
+}
+
+void CodeEditor::resizeEvent(QResizeEvent* event) {
+    QPlainTextEdit::resizeEvent(event);
+    resize_gutter();
+}
+
+bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
+    if (event->type() == QEvent::Hide && target == completion_.popup())
+        dismiss_hint();
+    if (target != &gutter_)
+        return QPlainTextEdit::eventFilter(target, event);
+    if (event->type() == QEvent::MouseButtonPress) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            const auto point = mouse->position().toPoint();
+            const int n = cursorForPosition({0, point.y()}).blockNumber();
+            if (point.x() >= gutter_.width() - fold_width())
+                toggle_fold(n);
+            else if (language_.breakpoint)
+                language_.breakpoint(n + 1);
+            else
+                jump(n + 1);
+            return true;
+        }
+    }
+    if (event->type() != QEvent::Paint)
+        return QPlainTextEdit::eventFilter(target, event);
+    QPainter painter(&gutter_);
+    const auto area = static_cast<QPaintEvent*>(event)->rect();
+    painter.fillRect(area, palette().alternateBase());
+    painter.setPen(palette().mid().color());
+    painter.drawLine(gutter_.width() - 1, area.top(), gutter_.width() - 1, area.bottom());
+    const int current = textCursor().blockNumber();
+    for (auto block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        if (!block.isVisible())
+            continue;
+        const auto top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+        if (top > area.bottom())
+            break;
+        const auto number = block.blockNumber();
+        painter.setPen(
+            palette().color(number == current ? QPalette::Text : QPalette::PlaceholderText));
+        if (number + 1 == error_line_)
+            painter.setPen(error_color());
+        painter.drawText(0, top, gutter_.width() - fold_width() - 3, fontMetrics().height(),
+                         Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
+        if (breakpoints_.contains(number + 1)) {
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0xc83232));
+            painter.drawEllipse(QPoint(8, top + fontMetrics().height() / 2), 5, 5);
+            painter.restore();
+        }
+        if (foldable(number)) {
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.translate(gutter_.width() - fold_width() / 2, top + fontMetrics().height() / 2);
+            if (block.userData())
+                painter.rotate(-90);
+            painter.setPen(QPen(palette().color(QPalette::Text), 1.4, Qt::SolidLine, Qt::RoundCap,
+                                Qt::RoundJoin));
+            painter.drawPolyline(QPolygonF{{-4, -2}, {0, 2}, {4, -2}});
+            painter.restore();
+        }
+    }
+    return true;
+}
+
+void CodeEditor::paintEvent(QPaintEvent* event) {
+    QPlainTextEdit::paintEvent(event);
+    QPainter painter(viewport());
+    for (auto block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        if (!block.isVisible())
+            continue;
+        const auto geometry = blockBoundingGeometry(block).translated(contentOffset());
+        if (geometry.top() > event->rect().bottom())
+            break;
+        if (!block.userData())
+            continue;
+        QTextCursor end(block);
+        end.movePosition(QTextCursor::EndOfBlock);
+        auto tag = cursorRect(end).translated(6, 0);
+        tag.setWidth(fontMetrics().horizontalAdvance(QStringLiteral(" … ")));
+        auto shade = palette().color(QPalette::Highlight);
+        shade.setAlpha(48);
+        painter.fillRect(tag, shade);
+        painter.setPen(palette().color(QPalette::Text));
+        painter.drawText(tag, Qt::AlignCenter, QStringLiteral("…"));
+    }
+}
+
+void CodeEditor::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Space && event->modifiers() == Qt::ControlModifier) {
+        complete(true);
+        return;
+    }
+    dismiss_hint();
+    QPlainTextEdit::keyPressEvent(event);
+    if (event->key() == Qt::Key_Backspace ||
+        (!event->text().isEmpty() && event->text().front().isPrint() &&
+         !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))))
+        complete(false);
+    else
+        completion_.popup()->hide();
+}
+
+int CodeEditor::fold_width() const {
+    return std::max(18, fontMetrics().height());
+}
+QColor CodeEditor::error_color() const {
+    return palette().color(QPalette::Base).lightness() < 128 ? QColor(0xff9393) : QColor(0xba2828);
+}
+bool CodeEditor::foldable(int n) const {
+    return n >= 0 && n < ends_.size() && ends_[n] > n && ends_[n] < blockCount();
+}
+int CodeEditor::parent_header(int n) const {
+    return n >= 0 && n < parents_.size() ? parents_[n] : -1;
+}
+
+void CodeEditor::go_to_definition() {
+    if (language_.definition)
+        jump(language_.definition(textCursor()));
+}
+void CodeEditor::set_folded(QTextBlock block, bool collapse) {
+    // Keeping state on the header block preserves nested folds and lets
+    // them follow their source when lines are inserted or removed.
+    if (collapse != bool(block.userData()))
+        block.setUserData(collapse ? new QTextBlockUserData : nullptr);
+}
+void CodeEditor::fold_current(bool collapse) {
+    refresh_folds();
+    int n = textCursor().blockNumber();
+    while (n >= 0 &&
+           (!foldable(n) || bool(document()->findBlockByNumber(n).userData()) == collapse))
+        n = parent_header(n);
+    if (n >= 0)
+        toggle_fold(n);
+}
+void CodeEditor::apply_folds() {
+    int hide_until = -1;
+    int owner = -1;
+    bool changed = false;
+    const auto cursor = textCursor().blockNumber();
+    int move_to = -1;
+    for (auto block = document()->firstBlock(); block.isValid(); block = block.next()) {
+        const int n = block.blockNumber();
+        const bool visible = n > hide_until;
+        if (block.userData() && !foldable(n))
+            set_folded(block, false);
+        if (visible && block.userData()) {
+            hide_until = ends_[n];
+            owner = n;
+        }
+        if (!visible && n == cursor)
+            move_to = owner;
+        if (block.isVisible() != visible) {
+            block.setVisible(visible);
+            block.setLineCount(visible ? 1 : 0);
+            changed = true;
+        }
+    }
+    if (changed) {
+        const QSignalBlocker blocker(this);
+        document()->markContentsDirty(0, document()->characterCount());
+        document()->documentLayout()->documentSizeChanged(
+            document()->documentLayout()->documentSize());
+    }
+    if (move_to >= 0)
+        setTextCursor(QTextCursor(document()->findBlockByNumber(move_to)));
+    gutter_.update();
+    viewport()->update();
+}
+
+void CodeEditor::insert_completion(const QString& completion) {
+    if (isReadOnly())
+        return;
+    auto cursor = textCursor();
+    const auto line = cursor.block().text();
+    auto end = cursor.positionInBlock();
+    while (end < line.size() && token(line[end]))
+        ++end;
+    // Replace the entire token, even when editing in the middle of AC/ON.
+    const auto start = cursor.position() - int(completion_.completionPrefix().size());
+    cursor.setPosition(cursor.block().position() + end);
+    cursor.setPosition(start, QTextCursor::KeepAnchor);
+    cursor.insertText(completion);
+    setTextCursor(cursor);
+}
+
+void CodeEditor::resize_gutter() {
+    const auto rect = contentsRect();
+    const int width = fontMetrics().horizontalAdvance(QString::number(std::max(99, blockCount()))) +
+                      12 + fold_width() + (language_.breakpoint ? 14 : 0);
+    setViewportMargins(width, 0, 0, 0);
+    gutter_.setGeometry(rect.left(), rect.top(), width, rect.height());
+}
+
+void CodeEditor::mark_line() {
+    QTextEdit::ExtraSelection line;
+    auto tint = palette().color(QPalette::Highlight);
+    tint.setAlpha(26);
+    line.format.setBackground(tint);
+    line.format.setProperty(QTextFormat::FullWidthSelection, true);
+    line.cursor = textCursor();
+    line.cursor.clearSelection();
+    QList<QTextEdit::ExtraSelection> marks{line};
+    if (active_line_ > 0 && active_line_ <= blockCount()) {
+        line.cursor = QTextCursor(document()->findBlockByNumber(active_line_ - 1));
+        line.format.setBackground(QColor(246, 178, 29, 75));
+        marks.append(line);
+    }
+    if (error_line_ > 0 && error_line_ <= blockCount()) {
+        QTextEdit::ExtraSelection error;
+        error.cursor = QTextCursor(document()->findBlockByNumber(error_line_ - 1));
+        error.cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        error.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        error.format.setUnderlineColor(error_color());
+        marks.append(error);
+    }
+    setExtraSelections(marks);
+    gutter_.update();
+}
+
+void CodeEditor::set_breakpoints(const QList<int>& lines, int active) {
+    breakpoints_ = lines;
+    active_line_ = active;
+    mark_line();
+}
+
+bool CodeEditor::token(QChar c) const {
+    return language_.token ? language_.token(c) : c.isLetterOrNumber() || c == QLatin1Char('_');
+}
+
+void CodeEditor::complete(bool manual) {
+    const auto cursor = textCursor();
+    const auto before = cursor.block().text().left(cursor.positionInBlock());
+    auto* popup = completion_.popup();
+    if (isReadOnly() || cursor.hasSelection() || !language_.completions) {
+        popup->hide();
+        return;
+    }
+    auto start = int(before.size());
+    while (start && token(before[start - 1]))
+        --start;
+    const auto prefix = before.mid(start);
+    if (!manual && prefix.isEmpty() && (before.trimmed().isEmpty() || !before.back().isSpace())) {
+        popup->hide();
+        return;
+    }
+    const auto list = language_.completions(cursor);
+    if (list != options_.stringList())
+        options_.setStringList(list);
+    completion_.setCompletionPrefix(prefix);
+    if (!completion_.completionCount() ||
+        (!manual && completion_.completionCount() == 1 &&
+         completion_.currentCompletion().compare(prefix, language_.sensitivity) == 0)) {
+        popup->hide();
+        return;
+    }
+    popup->setCurrentIndex(completion_.completionModel()->index(0, 0));
+    auto area = cursorRect();
+    area.setWidth(std::max(180, popup->sizeHintForColumn(0) + 30));
+    area.translate(viewport()->pos());
+    completion_.complete(area);
+    show_completion_hint(completion_.currentCompletion());
+}
+
+bool CodeEditor::viewportEvent(QEvent* event) {
+    switch (event->type()) {
+    case QEvent::MouseMove: {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->buttons() == Qt::NoButton) {
+            const auto at = mouse->position().toPoint();
+            if ((at - hover_at_).manhattanLength() > 2 ||
+                (!hover_.isActive() && !popup_->isVisible())) {
+                dismiss_hint();
+                hover_at_ = at;
+                hover_.start(320);
+            }
+        }
+        break;
+    }
+    case QEvent::MouseButtonPress: {
+        dismiss_hint();
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::ControlModifier &&
+            language_.definition) {
+            const int line = language_.definition(cursorForPosition(mouse->position().toPoint()));
+            if (line > 0) {
+                jump(line);
+                return true;
+            }
+        }
+        break;
+    }
+    case QEvent::ToolTip:
+        // Avoid the platform's separate tooltip obscuring the definition card.
+        return true;
+    case QEvent::Hide:
+    case QEvent::Wheel:
+    case QEvent::Leave:
+        dismiss_hint();
+        break;
+    default:
+        break;
+    }
+    return QPlainTextEdit::viewportEvent(event);
+}
+
+void CodeEditor::dismiss_hint() {
+    hover_.stop();
+    if (popup_)
+        popup_->hide();
+}
+
+CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
+    auto info = language_.hover ? language_.hover(cursor) : CodeHint{};
+    if (cursor.blockNumber() + 1 == error_line_ && !diagnostic_.isEmpty()) {
+        if (!info.description.isEmpty())
+            info.description.append(QLatin1Char('\n'));
+        info.description.append(diagnostic_);
+    }
+    return info;
+}
+
+void CodeEditor::show_hint(const CodeHint& info, const QPoint& anchor, bool has_definition) {
+    dismiss_hint();
+    if (info.signature.isEmpty() && info.description.isEmpty())
+        return;
+    const auto bg = palette().color(QPalette::Base);
+    const auto fg = palette().color(QPalette::Text);
+    const auto tint = [&](int percent) {
+        const auto blend = [&](int a, int b) { return (a * percent + b * (100 - percent)) / 100; };
+        return QColor(blend(fg.red(), bg.red()), blend(fg.green(), bg.green()),
+                      blend(fg.blue(), bg.blue()))
+            .name();
+    };
+    const auto code = [](const QString& text) {
+        auto rows = text.left(512).split(QLatin1Char('\n'));
+        for (auto& row : rows) {
+            row = row.toHtmlEscaped().replace(QLatin1Char('\t'), QStringLiteral("    "));
+            // HTML otherwise collapses the indentation of Python examples.
+            qsizetype indent = 0;
+            while (indent < row.size() && row[indent] == QLatin1Char(' '))
+                ++indent;
+            row = QStringLiteral("&nbsp;").repeated(indent) + row.mid(indent);
+        }
+        return rows.join(QStringLiteral("<br>"));
+    };
+    QString html = QStringLiteral("<table cellspacing='0' cellpadding='5' width='100%'>");
+    if (!info.signature.isEmpty()) {
+        const auto accent =
+            bg.lightness() < 128 ? QStringLiteral("#9cd7ff") : QStringLiteral("#004e91");
+        html += QStringLiteral("<tr><td><b><code style='color:%1'>%2</code></b></td></tr>")
+                    .arg(accent, code(info.signature));
+    }
+    if (!info.description.isEmpty())
+        html += QStringLiteral("<tr><td>%1</td></tr>").arg(code(info.description));
+    if (!info.example.isEmpty())
+        html += QStringLiteral("<tr><td bgcolor='%1'><code>%2</code></td></tr>")
+                    .arg(tint(6), code(info.example));
+    if (has_definition)
+        html += QStringLiteral("<tr><td style='color:%1'>%2</td></tr>")
+                    .arg(tint(77), ui("Go to definition (F12 or Ctrl+click)").toHtmlEscaped());
+    popup_->setText(html + QStringLiteral("</table>"));
+    const auto available = screen()->availableGeometry().adjusted(6, 6, -6, -6);
+    const int width = std::min(
+        available.width(),
+        std::clamp(fontMetrics().horizontalAdvance(info.signature.left(90)) + 32, 315, 490));
+    popup_->setFixedWidth(width);
+    popup_->setFixedHeight(std::min(available.height(), popup_->heightForWidth(width)));
+    auto point = anchor;
+    if (point.y() + popup_->height() > available.bottom())
+        point.ry() -= popup_->height() + fontMetrics().height() + 8;
+    point.setX(std::clamp(point.x(), available.left(), available.right() - width + 1));
+    point.setY(std::clamp(point.y(), available.top(), available.bottom() - popup_->height() + 1));
+    popup_->move(point);
+    popup_->show();
+}
+void CodeEditor::show_completion_hint(const QString& keyword) {
+    const auto* list = completion_.popup();
+    if (!language_.documentation || !list->isVisible())
+        return;
+    const auto right = list->mapToGlobal(QPoint(list->width() + 4, 0));
+    const auto available = screen()->availableGeometry();
+    const auto anchor =
+        right.x() + 480 < available.right() ? right : list->mapToGlobal(QPoint(-494, 0));
+    show_hint(language_.documentation(keyword), anchor, false);
+}
+
+void CodeEditor::detach_external() {
+    external_.stop();
+    directory_.reset();
+    external_path_.clear();
+    external_saved_.clear();
+}
+
+// Always edit a private text copy. Never dispatch a .py through its shell
+// association, which on some platforms runs it instead of opening an editor.
+void CodeEditor::open_external(const QString& suffix) {
+    if (isReadOnly())
+        return;
+    const auto failed = [&] {
+        QMessageBox::warning(this, ui("Open in external editor"),
+                             ui("Could not open the working copy in an external editor."));
+    };
+    if (!directory_)
+        directory_ = std::make_unique<QTemporaryDir>();
+    if (!directory_->isValid()) {
+        failed();
+        return;
+    }
+    if (!external_path_.isEmpty())
+        read_external();
+    QString file = QStringLiteral("Emu98");
+    if (suffix == QStringLiteral(".py") || suffix == QStringLiteral(".bas") ||
+        suffix == QStringLiteral(".e98macro"))
+        file += suffix;
+    QString program;
+    QStringList args;
+#if defined(Q_OS_WIN)
+    program = QStandardPaths::findExecutable(QStringLiteral("notepad.exe"));
+#elif defined(Q_OS_MACOS)
+    program = QStringLiteral("/usr/bin/open");
+    args << QStringLiteral("-t");
+#else
+    for (const auto& editor :
+         {QStringLiteral("code"), QStringLiteral("kate"), QStringLiteral("gedit"),
+          QStringLiteral("gnome-text-editor"), QStringLiteral("mousepad"), QStringLiteral("xed")}) {
+        program = QStandardPaths::findExecutable(editor);
+        if (!program.isEmpty())
+            break;
+    }
+#endif
+    if (program.isEmpty())
+        file += QStringLiteral(".txt");
+    const auto path = directory_->filePath(file);
+    QSaveFile copy(path);
+    const auto text = toPlainText();
+    const auto bytes = text.toUtf8();
+    if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit()) {
+        failed();
+        return;
+    }
+    const bool ok = program.isEmpty() ? QDesktopServices::openUrl(QUrl::fromLocalFile(path))
+                                      : QProcess::startDetached(program, args << path);
+    if (!ok) {
+        failed();
+        return;
+    }
+    external_path_ = path;
+    external_saved_ = text;
+    external_.start(700);
+}
+
+void CodeEditor::read_external() {
+    if (isReadOnly() ||
+        (QApplication::activeModalWidget() && QApplication::activeModalWidget() != window()))
+        return;
+    QFile file(external_path_);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
+        return;
+    const auto bytes = file.readAll();
+    if (bytes.contains('\0') || !bytes.isValidUtf8())
+        return;
+    const auto text =
+        QString::fromUtf8(bytes).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    if (text == external_saved_)
+        return;
+    const auto previous = toPlainText();
+    const auto base = external_saved_;
+    external_saved_ = text;
+    if (text == previous)
+        return;
+    if (previous != base && QMessageBox::question(this, ui("Open in external editor"),
+                                                  ui("Both editors changed this text. Load the "
+                                                     "external version? You can undo this change."),
+                                                  QMessageBox::Yes | QMessageBox::No,
+                                                  QMessageBox::No) != QMessageBox::Yes)
+        return;
+    auto cursor = textCursor();
+    const int pos = cursor.position();
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text);
+    cursor.setPosition(std::min(pos, document()->characterCount() - 1));
+    setTextCursor(cursor);
+}
+
+} // namespace emu98::desktop

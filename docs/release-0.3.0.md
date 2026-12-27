@@ -1,4 +1,4 @@
-# Emu98 0.3.0
+# Emu98 0.3.0 “Aperture”
 
 This version brings the GIII workbench to main. The fx-9750GIII (default,
 Sakura Pink and white), fx-9860GIII and Graph 35+E II use their native board
@@ -6,6 +6,15 @@ descriptors. See [GIII setup](giii-development.md) for the supported 3.50 and
 3.71 images, CLI image preparation, USB storage and exam-mode controls.
 
 ## Desktop
+
+- **Tools → Program editor** opens BASIC programs and Python scripts,
+  including files opened from storage. The Python workspace follows the
+  calculator interpreter through calls, line stops and exceptions.
+- Macro playback shows the active step and a stop button. Calculator input
+  is locked during playback by default. Change this in keyboard settings.
+- Copy, paste and import share conflict choices for files and folders.
+  Storage verification after a VHD edit checks the modified sectors and
+  compares files against the calculator's post-ejection storage.
 
 - The seven localized skin groups separate classic, SH3, SH4 and GIII models.
   The CG and two ClassPad groups are reserved. The direction pad uses the same

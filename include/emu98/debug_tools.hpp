@@ -179,6 +179,28 @@ struct BasicDebugInspection {
     std::optional<BasicLocation> pending_statement;
 };
 
+// Locations and values read from the calculator's own MicroPython runtime.
+// The frames are ordered from outermost to innermost, lines are one-based.
+struct PythonFrame {
+    std::string function;
+    u32 line = 0, offset = 0;
+    u8 opcode = 0;
+};
+struct PythonVariable {
+    std::string name, type, value;
+    bool local = false, editable = false;
+};
+struct PythonDebugInspection {
+    bool enabled = false, stopped = false, completed = false, error = false;
+    std::string file, source;
+    u32 line = 0;
+    BasicStep step = BasicStep::resume;
+    std::vector<u32> breakpoints;
+    std::vector<PythonFrame> frames;
+    std::vector<PythonVariable> variables;
+    std::string exception;
+};
+
 // Conditions compare a CPU register or raw mapped array value before execution.
 // A zero memory_width denotes a register. Configuration is not guest state.
 struct ConditionalBreakpoint {

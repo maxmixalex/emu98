@@ -19,7 +19,10 @@ are the soft keys, F7 is SHIFT, F8 is ALPHA, F9 is OPTN; Home is MENU, End is
 AC/ON, Enter is EXE, Escape is EXIT. Digits and basic operators map directly.
 Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
 can execute its slot), Ctrl+R cold-restarts. Speed targets range from x0.25 to x4.0.
-The status bar shows the achieved multiple of the model clock.
+The status bar shows the achieved multiple of the model clock. The battery
+indicator shows remaining charge where the board has an analog battery input.
+Hover for the ADC channel and raw reading. A manual ADC override shows the
+reading directly because a voltage alone cannot determine remaining charge.
 
 **Emulation → Battery** defaults to **Off (always full)**. This fixes the active
 board’s analog input at its full-charge value. The firmware
@@ -96,7 +99,12 @@ remains local.
 **Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
 The macro submenu lists the last five macros played. Choose **Record keyboard
 macro**, use the calculator, then **Stop and save macro**. **Play keyboard
-macro** opens a picker. Stop playback or pause execution to release the keys.
+macro** opens a picker. A floating window shows the step number, source line
+and action. Its stop button cancels queued taps and releases held keys without
+pausing emulation. Pausing the guest also stops the macro. During playback
+a dark overlay covers the keypad and Emu98 ignores manual calculator keys.
+To allow manual input, clear **Disable calculator input during macro playback**
+under **Preferences → Keyboard macros**.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
 preview tree keeps the source line numbers, comments, internal blank lines
@@ -115,6 +123,14 @@ and **Esc** to dismiss it. The editor underlines errors such as an unknown
 function, wrong argument count or a key left held. Playback requires all
 keys on the active path to exist on the current calculator.
 
+Hover over a command to see its signature and an example. Function calls show
+the declaration and the preceding comment. Ctrl+click a function or parameter
+to jump to its definition. **Open in external editor** sends a temporary UTF-8
+copy to a text editor. Keep this document open while editing the copy. Saving
+externally updates the Emu98 buffer and preserves undo history. When both
+copies have changed, choose which one to keep. Use **Save** in Emu98 to write
+the changes back to the macro library.
+
 | Shortcut | Action |
 | --- | --- |
 | **Ctrl+G** | Go to a line, opening enclosing blocks as needed. |
@@ -128,8 +144,9 @@ Start built-ins from the main menu or standby. Examination mode and RESET
 ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
 **F1**, **F2** and **EXIT** in the native screens to complete examination
 mode entry. OS ERROR cold-restarts the guest and uses the boot GPIO scanner.
-Diagnostic mode stops at the native confirmation. GIII self-test requires the
-destructive factory sequence and asks for confirmation first. Only play macros
+Diagnostic mode stops at the native confirmation. Emu98 recognizes the GIII
+factory self-test combination in the expanded key sequence and asks for
+confirmation before sending any keys. Only play macros
 you trust.
 
 ### Writing an .e98macro file
@@ -148,8 +165,8 @@ TAP EXE
 FUNCTION TypeDigits(k, count)
     REPEAT count
         TAP k
-        WAIT 300  ' pause between taps
-    NEXT
+        WAIT 300ms  ' pause between taps
+    END REPEAT
 END FUNCTION
 ```
 
@@ -157,14 +174,14 @@ END FUNCTION
 | --- | --- |
 | `TAP 1 + 2 EXE` | Queue individual taps in order. |
 | `PRESS COS 7 AC/ON` | Press three keys simultaneously. |
-| `WAIT 1300` | Wait 1,300 emulated milliseconds. The range is 0 through 600,000 per instruction. |
-| `RELEASE COS 7 AC/ON` | Release a chord. Each press needs a matching release. |
+| `HOLD COS 7 AC/ON FOR 1.3s` | Press a chord, wait and release it in one operation. |
+| `WAIT 1300`, `WAIT 1300ms`, `WAIT 1.3s` | Wait 1,300 emulated milliseconds. The range is 0 through 600,000 ms per instruction. |
+| `RELEASE COS 7 AC/ON`, `RELEASE ALL` | Release a chord or all keys pressed by the macro. Each press needs a matching release. |
 | `IF AWAKE THEN`, `ELSE`, `END IF` | Choose a branch at playback start. Conditions are `AWAKE`, `SH3` or `GIII`. The alternative branch is optional. |
-| `REPEAT 3`, `NEXT` | Run a block a fixed number of times. |
+| `REPEAT 3`, `END REPEAT` | Run a block a fixed number of times. `NEXT` also closes a loop. |
 | `FUNCTION Strike(k, delay)`, `END FUNCTION` | Define a named sequence at the top level. Use its parameters as keys, delays, repeat counts or arguments to another call. |
 | `CALL Strike(EXE, 300)` | Run a sequence. The space-separated form `CALL Strike EXE 300` also accepts punctuation keys such as `,`. |
 | `RESTART` | Ask to cold-restart with existing flash before sending keys. |
-| `CONFIRM FACTORY` | Require confirmation of a destructive factory test before sending keys. |
 | `NAME Examination mode` | First-line translation key for built-ins. Personal macros use the filename. |
 
 Functions may appear before or after their calls. Names are case-insensitive
@@ -183,13 +200,72 @@ steps. The language has no file, network or shell commands.
 On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
 examination mode**. Disconnect any active serial session first. GII uses the
 native USB Protocol 7 connection and disconnect. GIII opens its native LINK receiver. Emu98 acts as the sending peer,
-negotiates the serial speed, requests device information and ends the session.
+waits for the receiver to initialize, opens a Protocol 7 session at the
+initial baud rate and closes it without transferring a file.
 The OS decides which pre-exam data to restore and discards exam changes.
 Emu98 stages the exchange on a copy of the current exam session. It keeps
 the original if communication fails or the OS remains in exam mode.
 The storage manager suspends catalog reads while the exam is active. The
 CLI replay command is `exit-exam`. The `status` field `examination_mode`
 is independent of the French exam LED.
+
+## Program editor
+
+Open **Tools → Program editor…** or double-click a program in the storage
+manager. Select **CASIO BASIC** or **CASIO Python** for a new file.
+**Open** reads local G1M programs and UTF-8 or ASCII `.bas` and `.py` files.
+For a G1M bundle, select one program. Saving the archive keeps the other
+programs in place. **Save as…** can also export the selected BASIC program
+as text. The BASIC symbol strip inserts native operators such as `→` and
+`◢`. An escape such as `\x{F7FF}` preserves a token with no unambiguous text
+representation. The Python strip inserts Python expressions. Add
+`import math` before using `math.pi` or `math.sqrt`.
+
+**Ctrl+Space** brings up completions. Hover over a name for its signature,
+an example or its value at a debugger stop. Use **F12** to jump to a
+definition, **Ctrl+G** for a line and **Ctrl+/** to comment a selection.
+**Open in external editor** creates a temporary text copy and reads edits
+back into Emu98. Save in Emu98 to commit them to the file or calculator.
+
+**Save** writes to the location you opened. **Send to calculator**
+(**Ctrl+Enter**) copies the selected BASIC program to main memory or the
+Python script to the root of storage memory. Existing programs require
+confirmation. Keep your own backup of the virtual flash or session.
+
+Use **F9** or the gutter to toggle a breakpoint. **F5** sends the program
+and opens its debugging layout. Start the program in the calculator's
+PRGM or Python app. With no breakpoints, execution pauses at the first
+statement. Use **F10** to step over, **F11** to step into, **Shift+F11**
+to step out and **F5** to continue. **Shift+F5** releases the debugger.
+Closing the editor leaves a debug session open in its dock.
+
+## Python workspace
+
+The debugger follows the calculator’s own MicroPython interpreter. To debug an
+existing script, pause the emulation, choose **Python workspace** in Layout,
+then **Select script…**. This lists `.py` files at the root of storage memory.
+Selecting a script enables debugging. Click the left column to set a line
+breakpoint, or choose **Step into** to stop on the first executable line.
+Use **Continue** to run to a breakpoint. Run the selected file from the
+calculator’s Python app with **F1**. The interpreter skips blank lines and
+comments. A loop can revisit the same line.
+
+**Step into** follows calls, **Step over** waits for the next line at the
+same or a shallower depth, and **Step out** returns to the caller. An
+explicit breakpoint takes priority. **Open in program editor** opens the
+selected source line and shares the debug session. This also works from the
+BASIC debugger.
+
+The second panel lists local and global variables. Double-click a small
+integer at a source stop to change its value. Changes affect the calculation.
+Containers have bounded previews. Double-click a call frame to jump to its
+line. An uncaught runtime exception stops execution and shows its type.
+Disable debugging to release breakpoints before editing storage.
+
+For a quick trace without a source file, check **Enable Python debugging**
+and use **Step into**. The debugger follows the next script launched by the
+calculator and reports its file, line, stack, and values. Choose the script
+before enabling to see source lines and set breakpoints in advance.
 
 ## Main memory
 
@@ -210,9 +286,20 @@ After you confirm the preview, Emu98 checks for conflicts with the destination
 and within the batch. It compares individual program names in main memory,
 including programs in the same archive. In storage memory, it compares file
 names in the selected folder. **Skip** keeps the existing item or the first
-incoming copy. **Replace** uses the last incoming copy. Choose **Let me decide
-for each item** to select particular versions. Checking more than one version
-gives the extra copies unique names. Cancel leaves the whole batch unchanged.
+incoming copy. **Replace** uses the last incoming copy. **Create copies**
+keeps every version with unique names. Choose **Let me decide for each item**
+to select particular versions. Checking more than one version gives the extra
+copies unique names. Cancel leaves the whole batch unchanged.
+
+Copy and paste use these same choices for programs, storage files and SD files.
+The calculator fixes some main memory record names, so those records can only
+be restored in place or skipped. To copy a folder, select it, press Ctrl+C,
+select the destination and press Ctrl+V. Leave the source folder selected to
+make a sibling copy. **Merge the folders** keeps unrelated files and asks
+about duplicate names inside the folder. A folder can never replace a file
+or vice versa. Copy includes empty folders, requires the whole selection to
+be visible and accepts up to 64 entries. G/GII internal storage allows only
+one directory level. FAT storage supports nested folders.
 
 In the storage manager, select **Main memory** on GII SH4A or **@MainMem** on
 GIII to paste a G1M archive. You can also select **PROGRAM** and use the
@@ -376,7 +463,7 @@ than silently omitting data. Current bounds are 512 files, 8 MiB per file and
 
 ### Declarative workspace presets
 
-The four shipped `data/layouts/*.e98layout` files use version 2, with a `name`
+The nine shipped `data/layouts/*.e98layout` files use version 2, with a `name`
 and a `variants` array. Each variant declares minimum usable screen width and
 height (`min_width`, `min_height`), a preferred `window` size, and an `areas`
 array. The first variant must have minimum size 0×0. The last matching variant
@@ -471,8 +558,10 @@ GIII opens the calculator's USB disk on a private copy. A refresh or export
 can reuse that connection only while the complete source snapshot is identical.
 Edits transfer changed sectors, read them back over USB and check the FAT
 catalog before safe removal. After eject, Emu98 compares the persistent
-files in NOR against the intended tree. A mounted raw volume still gets
-the complete disk image.
+files in NOR against the intended tree. Mounting takes one complete disk
+image. On detach, Emu98 reuses the original image and private USB connection
+only if the suspended session is unchanged. It checks each changed sector
+and verifies the complete persistent tree after eject.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a

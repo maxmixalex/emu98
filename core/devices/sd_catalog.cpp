@@ -877,8 +877,13 @@ class Editor : public Browser {
             }
             return;
         }
+        if (request.edit == SdEdit::replace_file) {
+            if (!request.expected_size)
+                throw Fault("FAT entry changed; refresh storage");
+            edit({SdEdit::remove, request.path, {}, {}, request.expected_size, false});
+        }
         const bool folder = request.edit == SdEdit::create_directory;
-        if (!folder && request.edit != SdEdit::import_file)
+        if (!folder && request.edit != SdEdit::import_file && request.edit != SdEdit::replace_file)
             throw Fault("Unsupported SD edit");
         if (request.bytes.size() > std::numeric_limits<u32>::max() ||
             (folder && !request.bytes.empty()))

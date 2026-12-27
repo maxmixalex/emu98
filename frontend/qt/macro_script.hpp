@@ -18,7 +18,7 @@
 namespace emu98::desktop::macros {
 constexpr int max_events = 4096, max_delay = 600000, max_bytes = 1024 * 1024;
 constexpr int max_lines = 65536;
-enum class Op : u8 { tap, press, release, wait, restart, factory };
+enum class Op : u8 { tap, press, release, wait, hold, restart };
 struct Step {
     Op op;
     int line;
@@ -37,6 +37,7 @@ struct PreviewLine {
 struct Program {
     QString name;
     std::vector<Step> steps;
+    bool factory = false;
 };
 inline const QStringList& key_names() {
     static const auto names = [] {
@@ -188,6 +189,19 @@ inline std::vector<Statement> outline(const QStringList& lines) {
         if (!code.isEmpty()) {
             s.args = code.split(QLatin1Char(' '));
             s.op = s.args.takeFirst();
+            if (s.op == QStringLiteral("END") && s.args == QStringList{QStringLiteral("REPEAT")}) {
+                s.op = QStringLiteral("NEXT");
+                s.args.clear();
+            }
+            // Treat a unit as a suffix, allowing an optional space.
+            if ((s.op == QStringLiteral("WAIT") || s.op == QStringLiteral("HOLD")) &&
+                s.args.size() > 1 &&
+                (s.args.back() == QStringLiteral("MS") || s.args.back() == QStringLiteral("S")) &&
+                !s.args[s.args.size() - 2].isEmpty() &&
+                s.args[s.args.size() - 2].front().isDigit()) {
+                const auto unit = s.args.takeLast();
+                s.args.last() += unit;
+            }
         }
         if (s.op == QStringLiteral("FUNCTION") || s.op == QStringLiteral("CALL"))
             parse_call(s, code.mid(s.op.size() + 1));
@@ -232,6 +246,60 @@ inline bool number_in_range(const QString& word, int low, int high) {
     bool ok = false;
     const int n = word.toInt(&ok);
     return ok && low <= n && n <= high;
+}
+
+inline int duration(QString text) {
+    const bool ms = text.endsWith(QStringLiteral("MS"));
+    const bool seconds = !ms && text.endsWith(QLatin1Char('S'));
+    if (ms)
+        text.chop(2);
+    if (!seconds)
+        return number_in_range(text, 0, max_delay) ? text.toInt() : -1;
+    text.chop(1);
+    const auto whole = text.section(QLatin1Char('.'), 0, 0);
+    const auto fraction = text.section(QLatin1Char('.'), 1, 1);
+    if (text.startsWith(QLatin1Char('-')) || text.endsWith(QLatin1Char('.')) ||
+        !number_in_range(whole, 0, max_delay / 1000) || fraction.size() > 3 ||
+        text.count(QLatin1Char('.')) > 1 ||
+        !std::ranges::all_of(fraction, [](QChar c) { return c.isDigit(); }))
+        return -1;
+    const int n = whole.toInt() * 1000 + fraction.leftJustified(3, QLatin1Char('0')).toInt();
+    return n <= max_delay ? n : -1;
+}
+
+// Warn on the actual GIII self-test sequence, including hand-written or
+// recorded macros and calls. The script need not know which OS erases RAM.
+inline bool factory_sequence(const std::vector<Step>& steps) {
+    const QStringList suffix{QStringLiteral("F1"), QStringLiteral("9"), QStringLiteral("3")};
+    QSet<QString> down;
+    int matched = -1;
+    for (const auto& step : steps) {
+        if (step.op == Op::release) {
+            for (const auto& key : step.keys)
+                down.remove(key);
+            continue;
+        }
+        for (const auto& key : step.keys) {
+            if (step.op == Op::press || step.op == Op::hold)
+                down.insert(key);
+            const auto active = [&](const QString& name) {
+                return key == name || down.contains(name);
+            };
+            if (active(QStringLiteral("OPTN")) && active(QStringLiteral("EXP")) &&
+                active(QStringLiteral("AC/ON")))
+                matched = 0;
+            else if (matched >= 0) {
+                if (key != suffix[matched])
+                    matched = -1;
+                else if (++matched == suffix.size())
+                    return true;
+            }
+        }
+        if (step.op == Op::hold)
+            for (const auto& key : step.keys)
+                down.remove(key);
+    }
+    return false;
 }
 
 // Parse every branch before expansion. Resolve forward calls and bound the
@@ -298,8 +366,7 @@ inline Program compile(const QString& script, Context context,
                 function = i;
             } else {
                 for (const auto& word : args)
-                    check(parameter(word) || key_names().contains(word) ||
-                              number_in_range(word, 0, max_delay),
+                    check(parameter(word) || key_names().contains(word) || duration(word) >= 0,
                           line, ui("Invalid argument %1.").arg(word));
             }
             if (row)
@@ -335,25 +402,43 @@ inline Program compile(const QString& script, Context context,
                 check(args.isEmpty(), line);
                 step.op = Op::restart;
             } else if (op == QStringLiteral("CONFIRM")) {
+                // Import-only compatibility for old text and version 2 JSON.
                 check(args == QStringList{QStringLiteral("FACTORY")}, line);
-                step.op = Op::factory;
+                if (row)
+                    row->heading = ui("Legacy confirmation");
+                continue;
             } else if (op == QStringLiteral("WAIT")) {
-                check(args.size() == 1 && (parameter(arg) || number_in_range(arg, 0, max_delay)),
-                      line, ui("Wait time must be between 0 and 600000 ms."));
+                check(args.size() == 1 && (parameter(arg) || duration(arg) >= 0), line,
+                      ui("Wait time must be between 0 and 600000 ms."));
                 step.op = Op::wait;
-                step.milliseconds = arg.toInt();
+                step.milliseconds = std::max(0, duration(arg));
                 if (row && parameter(arg))
                     row->heading = ui("Wait %1 ms").arg(arg);
             } else {
                 check(op == QStringLiteral("PRESS") || op == QStringLiteral("RELEASE") ||
-                          op == QStringLiteral("TAP"),
+                          op == QStringLiteral("TAP") || op == QStringLiteral("HOLD"),
                       line, ui("Unknown instruction %1.").arg(op));
                 check(!args.isEmpty(), line);
                 step.op = op == QStringLiteral("PRESS")     ? Op::press
                           : op == QStringLiteral("RELEASE") ? Op::release
                                                             : Op::tap;
+                if (op == QStringLiteral("HOLD")) {
+                    check(args.size() >= 3 && args[args.size() - 2] == QStringLiteral("FOR"), line,
+                          ui("Expected HOLD keys FOR duration."));
+                    step.op = Op::hold;
+                    s.name = s.args.takeLast();
+                    s.args.removeLast();
+                    check(parameter(s.name) || duration(s.name) >= 0, line,
+                          ui("Wait time must be between 0 and 600000 ms."));
+                    step.milliseconds = std::max(0, duration(s.name));
+                    if (row && parameter(s.name))
+                        row->heading =
+                            ui("Hold %1 for %2 ms").arg(args.join(QStringLiteral(" + ")), s.name);
+                }
+                const bool all =
+                    step.op == Op::release && args == QStringList{QStringLiteral("ALL")};
                 for (const auto& key : args)
-                    check(parameter(key) || key_names().contains(key), line,
+                    check(all || parameter(key) || key_names().contains(key), line,
                           ui("Unknown key %1").arg(key));
                 step.keys = args;
             }
@@ -450,6 +535,10 @@ inline Program compile(const QString& script, Context context,
                 if (!row->executions++)
                     row->first_ms = elapsed;
             }
+            if (s.op == QStringLiteral("CONFIRM")) {
+                result.factory = true;
+                continue;
+            }
             if (s.op == QStringLiteral("CALL")) {
                 const int start = definitions.value(s.name);
                 const auto& def = statement(start);
@@ -463,26 +552,40 @@ inline Program compile(const QString& script, Context context,
             }
             Step step{s.action, line, {}};
             if (step.op == Op::restart) {
-                check(!events && !restarted, line);
+                check(result.steps.empty() && !restarted, line);
                 restarted = true;
             } else if (step.op == Op::wait) {
                 const auto delay = resolve(s.args.front());
-                check(number_in_range(delay, 0, max_delay), line,
-                      ui("Wait time must be between 0 and 600000 ms."));
-                step.milliseconds = delay.toInt();
+                check(duration(delay) >= 0, line, ui("Wait time must be between 0 and 600000 ms."));
+                step.milliseconds = duration(delay);
                 elapsed += u64(step.milliseconds);
-            } else if (step.op != Op::factory) {
-                for (const auto& word : s.args) {
-                    const auto key = resolve(word);
+            } else {
+                if (step.op == Op::hold) {
+                    step.milliseconds = duration(resolve(s.name));
+                    check(step.milliseconds >= 0, line,
+                          ui("Wait time must be between 0 and 600000 ms."));
+                    elapsed += u64(step.milliseconds);
+                }
+                const bool all =
+                    step.op == Op::release && s.args == QStringList{QStringLiteral("ALL")};
+                const auto args = all ? held.keys() : s.args;
+                for (const auto& word : args) {
+                    const auto key = all ? word : resolve(word);
                     check(key_names().contains(key), line, ui("Unknown key %1").arg(key));
                     check(++events <= max_events, line, ui("Macro recording limit reached."));
                     check(held.contains(key) == (step.op == Op::release), line,
                           ui("Check press and release for %1.").arg(key));
-                    if (step.op == Op::press)
+                    if (step.op == Op::press || step.op == Op::hold)
                         held.insert(key, line);
                     else if (step.op == Op::release)
                         held.remove(key);
                     step.keys.append(key);
+                }
+                if (step.op == Op::hold) {
+                    events += int(step.keys.size());
+                    check(events <= max_events, line, ui("Macro recording limit reached."));
+                    for (const auto& key : step.keys)
+                        held.remove(key);
                 }
             }
             check(result.steps.size() < max_events * 2, line, ui("Macro recording limit reached."));
@@ -493,6 +596,7 @@ inline Program compile(const QString& script, Context context,
     if (!held.empty())
         check(false, held.first(), ui("Check press and release for %1.").arg(held.firstKey()));
     check(events > 0);
+    result.factory = result.factory || (context.giii && factory_sequence(result.steps));
     return result;
 }
 } // namespace emu98::desktop::macros

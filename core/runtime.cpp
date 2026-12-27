@@ -140,6 +140,14 @@ void SessionRuntime::publish() {
     if (next.loaded) {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
+        if (m.profile.battery_adc) {
+            next.battery_input = m.adc_input(m.profile.battery_channel);
+            const auto pack = m.battery();
+            if (pack.kind != Battery::manual)
+                next.battery_percent = (pack.charge_ppm + 5000u) / 10000u;
+            else if (next.battery_input == m.profile.battery_adc)
+                next.battery_percent = 100;
+        }
         next.lcd = m.visible_lcd();
         next.lcd_contrast_offset = m.lcd_display_enabled() ? m.lcd_contrast_offset() : 0;
         next.lcd_enabled = m.lcd_display_enabled();

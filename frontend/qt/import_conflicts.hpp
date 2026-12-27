@@ -1,6 +1,5 @@
 #pragma once
 #include "emu98/program_archive.hpp"
-#include <QPixmap>
 #include <QStringList>
 #include <optional>
 #include <span>
@@ -8,7 +7,22 @@
 class QWidget;
 
 namespace emu98::desktop {
-QPixmap basic_program_icon(const QWidget& owner);
+struct CopyName {
+    QString name, origin;
+    u64 bytes;
+    bool folder = false;
+};
+struct CopyChoice {
+    std::size_t index;
+    QString name;
+    std::optional<std::size_t> replace;
+};
+enum class NameRules : u8 { native, fat, fixed };
+// Resolve one target directory. The replacement index identifies the
+// original entry, including its exact spelling and approved byte count.
+std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRules rules,
+                                                          std::span<const CopyName> incoming,
+                                                          std::span<const CopyName> existing);
 struct ImportPlan {
     std::vector<StorageFile> files;
     std::vector<std::string> replace;

@@ -225,6 +225,9 @@ void Machine::step_cpu() {
         apply_debug_freezes();
     if (basic_binding_)
         observe_basic_execution();
+    if (python_ &&
+        (cpu.pc == python_->dispatch || cpu.pc == python_->return_pc || python_->state.stopped))
+        observe_python_execution();
     finish_nor();
 }
 u64 Machine::rtc_period() const {

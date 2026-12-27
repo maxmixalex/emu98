@@ -95,6 +95,8 @@ class CalculatorWindow final : public QMainWindow {
     void calculator_layout();
     void storage_layout();
     void basic_layout();
+    void open_program_editor(const QString& path = {}, const QString& text = {}, int line = 0);
+    void python_layout();
     void select_skin(const QString& path);
     void use_automatic_skin();
     QString current_skin_path() const {
@@ -119,6 +121,8 @@ class CalculatorWindow final : public QMainWindow {
 
   private:
     friend class DebugWorkspace;
+    friend class ProgramEditor;
+    bool close_program_editor();
     SessionRuntime runtime_;
     std::unique_ptr<DebugWorkspace> debug_workspace_;
     std::shared_ptr<SerialRuntimeLink> serial_link_;
@@ -205,6 +209,7 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* pc_status_ = nullptr;
     QLabel* cycles_status_ = nullptr;
     QLabel* speed_status_ = nullptr;
+    QLabel* battery_status_ = nullptr;
     RomIdentity rom_identity_;
     void update_identity();
     int storage_size_style_ = 0, filename_encoding_ = 0;
@@ -311,6 +316,7 @@ class CalculatorWindow final : public QMainWindow {
         std::string key;
         bool down;
         bool tap = false;
+        int step = 0;
     };
     using Macro = std::vector<KeyEvent>;
     Macro recording_, playing_;
@@ -321,6 +327,7 @@ class CalculatorWindow final : public QMainWindow {
     struct MacroRecipe {
         QString title;
         Macro events;
+        QStringList operations;
         bool restart = false, factory = false;
     };
     MacroRecipe read_macro(const QString& path) const;
@@ -330,6 +337,18 @@ class CalculatorWindow final : public QMainWindow {
     void record_key(const std::string& key, bool down);
     void toggle_record_keys();
     void play_next();
+    void show_playback(const QString& title);
+    void update_playback(int step);
+    void close_playback();
+    QStringList playback_steps_;
+    QLabel* playback_label_ = nullptr;
+    QWidget* playback_ = nullptr;
+    QWidget* keypad_shade_ = nullptr;
+    bool lock_playback_keys_ = true;
+    std::vector<int> tap_steps_;
+    bool playback_locked() const {
+        return !playing_.empty() && lock_playback_keys_;
+    }
     void manage_macros(bool play);
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);

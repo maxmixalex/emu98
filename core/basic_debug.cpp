@@ -492,7 +492,9 @@ StorageFile main_archive(std::string name, std::string_view group, std::string_v
     // one 24-byte file header. The native payload includes its own padding.
     const u32 size = u32(payload.size()) + 76u;
     std::vector<u8> data(size);
-    const bool g2m = name.ends_with(".g2m");
+    // A type-1 archive receives the internal program name, which may itself
+    // happen to end in .g2m. It always uses a PROGRAM (G1M) header.
+    const bool g2m = type != 1 && name.ends_with(".g2m");
     const std::array<u8, 14> signature{
         'U', 'S', 'B', 'P', 'o', 'w', 'e', 'r', u8(g2m ? 0x62 : 0x31), 0, 16, 0, 16, 0};
     for (std::size_t i = 0; i < signature.size(); ++i)

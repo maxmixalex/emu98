@@ -594,7 +594,15 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     QObject::connect(basic_find_prev_, &QPushButton::clicked, &window_, [this] { find_basic(-1); });
     QObject::connect(basic_find_next_, &QPushButton::clicked, &window_, [this] { find_basic(1); });
     find_basic(0);
-    basic_toggle_ = button(source_layout, "Toggle breakpoint", "debug-basic-toggle");
+    auto* source_buttons = new QHBoxLayout;
+    source_layout->addLayout(source_buttons);
+    basic_toggle_ = button(source_buttons, "Toggle breakpoint", "debug-basic-toggle");
+    basic_edit_ = button(source_buttons, "Open in program editor", "debug-basic-editor");
+    QObject::connect(basic_edit_, &QPushButton::clicked, &window_, [this] {
+        const auto* item = basic_table_->item(basic_table_->currentRow(), 1);
+        window_.open_program_editor(basic_programs_->currentText() + QStringLiteral(".g1m"), {},
+                                    item ? item->text().toInt() : 0);
+    });
     split->addWidget(source_page);
     auto* frame_page = new QWidget;
     auto* frame_layout = new QVBoxLayout(frame_page);
@@ -662,6 +670,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
                      });
     QObject::connect(basic_programs_, &QComboBox::currentTextChanged, &window_,
                      [this] { refresh(); });
+    build_python();
     symbols_ = dock("Symbol watches", "debug-symbols-dock");
     auto* symbol_layout = page(symbols_);
     auto* symbol_row = new QHBoxLayout;
@@ -879,6 +888,7 @@ void DebugWorkspace::update_available() {
         if (panel)
             panel->setEnabled(ready);
     update_basic_actions();
+    update_python_actions();
     edit_timer_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     edit_port_->setEnabled(ready && !window_.observation().running && !window_.serial_connected());
     freeze_controls_->setEnabled(ready && !window_.observation().running &&
@@ -935,6 +945,10 @@ void DebugWorkspace::retranslate() {
     basic_table_->setHorizontalHeaderLabels(
         {ui("Breakpoint"), ui("Line"), ui("Offset"), ui("Source")});
     basic_frames_->setHorizontalHeaderLabels({ui("Program"), ui("Line"), ui("Offset")});
+    python_table_->setHorizontalHeaderLabels({ui("Breakpoint"), ui("Line"), ui("Source")});
+    python_frames_->setHorizontalHeaderLabels(
+        {ui("Function"), ui("Line"), ui("Offset"), ui("Opcode")});
+    python_vars_->setHorizontalHeaderLabels({ui("Scope"), ui("Name"), ui("Type"), ui("Value")});
     hardware_table_->setHorizontalHeaderLabels({ui("Name"), ui("Value")});
     irq_table_->setHorizontalHeaderLabels({ui("Event"), ui("Priority")});
     // The static source tooltips are translated, unlike the native source bytes.
@@ -945,9 +959,292 @@ void DebugWorkspace::retranslate() {
     basic_find_next_->setAccessibleName(ui("Next"));
     refresh();
 }
+void DebugWorkspace::build_python() {
+    python_ = dock("Python debugger", "debug-python-dock");
+    auto* layout = page(python_);
+    auto* toggle = new QHBoxLayout;
+    layout->addLayout(toggle);
+    python_enable_ = caption(new QCheckBox, "Enable Python debugging");
+    python_enable_->setObjectName(QStringLiteral("debug-python-enable"));
+    toggle->addWidget(python_enable_, 1);
+    python_pause_ = button(toggle, "Pause", "debug-python-pause");
+    QObject::connect(python_enable_, &QCheckBox::clicked, &window_, [this](bool enabled) {
+        python_action([enabled](Machine& m) {
+            if (enabled)
+                m.debug_python_enable();
+            else
+                m.debug_python_disable();
+        });
+    });
+    QObject::connect(python_pause_, &QPushButton::clicked, &window_, [this] {
+        window_.set_running(false);
+        refresh();
+    });
+    auto* status = form(layout);
+    python_state_ = field(status, "Status", "debug-python-status");
+    python_file_ = field(status, "File name", "debug-python-file");
+    python_line_ = field(status, "Line", "debug-python-line");
+    auto* files = new QHBoxLayout;
+    layout->addLayout(files);
+    python_select_ = button(files, "Select script…", "debug-python-select");
+    python_edit_ = button(files, "Open in program editor", "debug-python-editor");
+    QObject::connect(python_select_, &QPushButton::clicked, &window_, [this] { select_python(); });
+    QObject::connect(python_edit_, &QPushButton::clicked, &window_, [this] {
+        window_.open_program_editor(QString::fromStdString(py_.file),
+                                    QString::fromStdString(py_.source),
+                                    python_table_->currentRow() + 1);
+    });
+    python_table_ =
+        table(layout, "debug-python-source", {ui("Breakpoint"), ui("Line"), ui("Source")});
+    python_table_->setWordWrap(false);
+    python_table_->setTextElideMode(Qt::ElideNone);
+    python_table_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    python_table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    python_table_->horizontalHeader()->setStretchLastSection(false);
+    python_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    python_toggle_ = button(layout, "Toggle breakpoint", "debug-python-toggle");
+    QObject::connect(python_toggle_, &QPushButton::clicked, &window_, [this] {
+        const u32 line = u32(python_table_->currentRow() + 1);
+        const bool remove = std::ranges::binary_search(py_.breakpoints, line);
+        python_action([line, remove](Machine& m) {
+            if (remove)
+                m.debug_python_remove(line);
+            else
+                m.debug_python_break(line);
+        });
+    });
+    QObject::connect(python_table_, &QTableWidget::cellClicked, &window_, [this](int, int col) {
+        if (col == 0)
+            python_toggle_->click();
+    });
+    QObject::connect(python_table_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { update_python_actions(); });
+    auto* steps = new QGridLayout;
+    layout->addLayout(steps);
+    const auto add_step = [&](const char* key, const char* id, int row, int col, BasicStep step) {
+        auto* result = caption(new QPushButton, key);
+        result->setObjectName(QString::fromLatin1(id));
+        steps->addWidget(result, row, col);
+        QObject::connect(result, &QPushButton::clicked, &window_, [this, step] {
+            python_action([step](Machine& m) { m.debug_python_step(step); }, true);
+        });
+        return result;
+    };
+    python_continue_ = add_step("Continue", "debug-python-continue", 0, 0, BasicStep::resume);
+    python_next_ = add_step("Step into", "debug-python-next", 0, 1, BasicStep::into);
+    python_over_ = add_step("Step over", "debug-python-over", 1, 0, BasicStep::over);
+    python_out_ = add_step("Step out", "debug-python-out", 1, 1, BasicStep::out);
+    python_values_ = dock("Python variables and stack", "debug-python-values-dock");
+    auto* values = page(python_values_);
+    auto* split = new QSplitter(Qt::Vertical);
+    split->setObjectName(QStringLiteral("debug-python-splitter"));
+    values->addWidget(split, 1);
+    auto* vars = new QWidget;
+    auto* var_layout = new QVBoxLayout(vars);
+    var_layout->setContentsMargins(0, 0, 0, 0);
+    python_vars_ = table(var_layout, "debug-python-variables",
+                         {ui("Scope"), ui("Name"), ui("Type"), ui("Value")});
+    python_assign_ = button(var_layout, "Edit…", "debug-python-assign");
+    QObject::connect(python_assign_, &QPushButton::clicked, &window_,
+                     [this] { edit_python_variable(); });
+    QObject::connect(python_vars_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int, int) { python_assign_->click(); });
+    QObject::connect(python_vars_, &QTableWidget::itemSelectionChanged, &window_,
+                     [this] { update_python_actions(); });
+    split->addWidget(vars);
+    auto* frames = new QWidget;
+    auto* frame_layout = new QVBoxLayout(frames);
+    frame_layout->setContentsMargins(0, 0, 0, 0);
+    python_frames_ = table(frame_layout, "debug-python-frames",
+                           {ui("Function"), ui("Line"), ui("Offset"), ui("Opcode")});
+    split->addWidget(frames);
+    split->setStretchFactor(0, 2);
+    split->setStretchFactor(1, 1);
+    QObject::connect(python_frames_, &QTableWidget::cellDoubleClicked, &window_,
+                     [this](int row, int) {
+                         const int line = python_frames_->item(row, 1)->text().toInt();
+                         if (line > 0 && line <= python_table_->rowCount()) {
+                             python_->show();
+                             python_->raise();
+                             python_table_->selectRow(line - 1);
+                             python_table_->scrollToItem(python_table_->item(line - 1, 1));
+                         }
+                     });
+}
+void DebugWorkspace::update_python_actions() {
+    const auto observed = window_.observation();
+    const bool ready =
+        available() && !window_.serial_connected() && observed.profile.id == giii_sh4a_research.id;
+    const bool paused = ready && !observed.running;
+    python_enable_->setEnabled(paused);
+    python_pause_->setEnabled(ready && !paused);
+    python_select_->setEnabled(paused && !py_.enabled);
+    python_edit_->setEnabled(paused && !py_.source.empty());
+    python_toggle_->setEnabled(paused && py_.enabled && python_table_->currentRow() >= 0);
+    python_continue_->setEnabled(paused && py_.enabled);
+    python_next_->setEnabled(paused && py_.enabled);
+    const bool in_script = paused && py_.enabled && !py_.completed && !py_.frames.empty();
+    python_over_->setEnabled(in_script);
+    python_out_->setEnabled(in_script);
+    const auto row = std::size_t(python_vars_->currentRow());
+    python_assign_->setEnabled(in_script && row < py_.variables.size() &&
+                               py_.variables[row].editable);
+}
+void DebugWorkspace::python_action(const std::function<void(Machine&)>& action, bool run) {
+    if (!available() || window_.observation().running || window_.serial_connected())
+        return;
+    try {
+        window_.runtime_.call([action](Session& s) { action(s.machine()); });
+        if (run)
+            window_.set_running(true);
+    } catch (const std::exception& e) {
+        window_.report_error(localized_error(e.what()));
+    }
+    refresh();
+}
+void DebugWorkspace::select_python() {
+    if (!available() || window_.observation().running || window_.serial_connected())
+        return;
+    try {
+        const auto scripts = window_.runtime_.call([](Session& s) {
+            QStringList result;
+            for (const auto& file : s.storage_catalog().entries) {
+                const auto name = QString::fromStdString(file.name);
+                if (file.directory.empty() &&
+                    name.endsWith(QStringLiteral(".py"), Qt::CaseInsensitive) &&
+                    file.size <= 1024 * 1024)
+                    result.append(name);
+            }
+            return result;
+        });
+        if (scripts.empty())
+            throw Fault("No Python scripts in the root of storage memory.");
+        const auto file = QInputDialog::getItem(&window_, ui("Python debugger"), ui("File name"),
+                                                scripts, 0, false);
+        if (file.isEmpty() || !available() || window_.observation().running ||
+            window_.serial_connected())
+            return;
+        window_.runtime_.call([name = file.toStdString()](Session& s) {
+            const auto bytes = s.export_storage(name);
+            s.machine().debug_python_enable(name, std::string(bytes.begin(), bytes.end()));
+        });
+        refresh();
+    } catch (const std::exception& e) {
+        window_.report_error(localized_error(e.what()));
+    }
+}
+void DebugWorkspace::edit_python_variable() {
+    const auto row = std::size_t(python_vars_->currentRow());
+    if (row >= py_.variables.size() || !py_.variables[row].editable)
+        return;
+    const auto var = py_.variables[row];
+    const auto cycle = python_stop_cycle_;
+    bool ok = false;
+    const int value = QInputDialog::getInt(&window_, ui("Edit…"), QString::fromStdString(var.name),
+                                           QString::fromStdString(var.value).toInt(), -1073741824,
+                                           1073741823, 1, &ok);
+    if (ok && cycle == python_stop_cycle_)
+        python_action([var, value, cycle](Machine& m) {
+            if (m.cpu.cycles == cycle)
+                m.debug_python_assign(var.local, var.name, value);
+        });
+}
+void DebugWorkspace::refresh_python() {
+    const auto observed = window_.observation();
+    // The program editor can arm the debugger and start emulation in one
+    // action. Reflect that binding even before the first breakpoint.
+    auto state =
+        window_.runtime_.call([](Session& s) { return s.machine().debug_python_inspection(); });
+    const auto changed_source = py_.source != state.source || py_.file != state.file;
+    const auto new_stop = !observed.running && state.stopped &&
+                          (changed_source || python_stop_cycle_ != observed.cpu.cycles);
+    const auto line_changed =
+        changed_source || state.line != py_.line || py_.breakpoints != state.breakpoints;
+    const auto previous = std::move(py_);
+    py_ = std::move(state);
+    if (new_stop)
+        python_stop_cycle_ = observed.cpu.cycles;
+    python_enable_->setChecked(py_.enabled);
+    python_file_->setText(py_.file.empty() ? QStringLiteral("-")
+                                           : QString::fromStdString(py_.file));
+    python_line_->setText(py_.line ? dec(py_.line) : QStringLiteral("-"));
+    python_state_->setText(
+        observed.profile.id != giii_sh4a_research.id
+            ? ui("This ROM has no recognized MicroPython interpreter.")
+        : !py_.enabled ? ui("Disabled")
+        : py_.error
+            ? (py_.exception.empty() ? ui("Program error") : QString::fromStdString(py_.exception))
+        : py_.completed      ? ui("Program completed")
+        : py_.frames.empty() ? ui("Run the script in the calculator’s Python app.")
+        : observed.running   ? ui("Running")
+                             : ui("Paused"));
+    if (changed_source) {
+        auto source = QString::fromStdString(py_.source);
+        source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        source.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+        const auto lines = source.isEmpty() ? QStringList{} : source.split(QLatin1Char('\n'));
+        python_table_->setRowCount(int(lines.size()));
+        for (int i = 0; i < lines.size(); ++i)
+            set_row(python_table_, i, {QString{}, QString::number(i + 1), lines[i]});
+        python_table_->resizeColumnsToContents();
+        if (!lines.empty())
+            python_table_->selectRow(0);
+    }
+    if (line_changed) {
+        auto marker = [&](u32 line) {
+            if (!line || line > u32(python_table_->rowCount()))
+                return;
+            const int row = int(line) - 1;
+            const bool current = line == py_.line;
+            const bool stop = std::ranges::binary_search(py_.breakpoints, line);
+            auto* flag = python_table_->item(row, 0);
+            flag->setText(stop ? QStringLiteral("●") : current ? QStringLiteral("▶") : QString{});
+            flag->setTextAlignment(Qt::AlignCenter);
+            mark_value(python_table_->item(row, 1), current);
+            mark_value(python_table_->item(row, 2), current);
+        };
+        marker(previous.line);
+        marker(py_.line);
+        for (const auto line : previous.breakpoints)
+            marker(line);
+        for (const auto line : py_.breakpoints)
+            marker(line);
+    }
+    if (new_stop && py_.line && py_.line <= u32(python_table_->rowCount())) {
+        python_table_->selectRow(int(py_.line) - 1);
+        python_table_->scrollToItem(python_table_->item(int(py_.line) - 1, 1));
+    }
+    python_frames_->setRowCount(int(py_.frames.size()));
+    for (std::size_t i = 0; i < py_.frames.size(); ++i) {
+        const auto& frame = py_.frames[py_.frames.size() - i - 1];
+        set_row(python_frames_, int(i),
+                {QString::fromStdString(frame.function), dec(frame.line), hx(frame.offset, 4),
+                 hx(frame.opcode, 2)});
+    }
+    python_vars_->setRowCount(int(py_.variables.size()));
+    for (std::size_t i = 0; i < py_.variables.size(); ++i) {
+        const auto& var = py_.variables[i];
+        const auto value = QString::fromStdString(var.value);
+        set_row(python_vars_, int(i),
+                {var.local ? ui("Local") : ui("Global"), QString::fromStdString(var.name),
+                 QString::fromStdString(var.type), value});
+        auto* item = python_vars_->item(int(i), 3);
+        item->setToolTip(value);
+        if (new_stop || changed_source) {
+            const auto it =
+                std::ranges::find_if(previous.variables, [&](const PythonVariable& old) {
+                    return old.name == var.name && old.local == var.local;
+                });
+            mark_value(item,
+                       !changed_source && it != previous.variables.end() && var.value != it->value);
+        }
+    }
+    update_python_actions();
+}
 void DebugWorkspace::update_basic_actions() {
     const bool ready = available() && !window_.serial_connected();
     const bool paused = ready && !window_.observation().running;
+    basic_edit_->setEnabled(paused && !basic_programs_->currentText().isEmpty());
     basic_enable_->setEnabled(paused);
     basic_pause_->setEnabled(ready && !paused);
     basic_controls_->setEnabled(paused);
@@ -1802,6 +2099,8 @@ void DebugWorkspace::refresh() {
         }
         if (basic_->isVisible())
             refresh_basic();
+        if (python_->isVisible() || python_values_->isVisible())
+            refresh_python();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 1)
             refresh_arrays();
         if (variables_->isVisible() && variable_tabs_->currentIndex() == 2)

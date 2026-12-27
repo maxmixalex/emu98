@@ -49,9 +49,8 @@ def check_manual(assets: Path, installed: Path) -> None:
             for line in md.read_text(encoding="utf-8").splitlines()
             if line.startswith("## ")
         ]
-        assert [child.get("title") for child in section] == headings
-        for number, child in enumerate(section, start=1):
-            assert child.get("ref") == f"{language}.html#section-{number}"
+        assert len(section) == 0
+        for number in range(1, len(headings) + 1):
             assert f'id="section-{number}"' in html
     qch = assets / "manual.qch"
     assert installed.read_bytes() == qch.read_bytes()

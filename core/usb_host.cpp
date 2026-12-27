@@ -689,25 +689,10 @@ class LinkHost final : public Protocol7Host {
         send(discovery, 0);
         if (packet(0) != Bytes{discovery.front()})
             throw Fault("Could not exit examination mode.");
-        guest_.run(6'000'000);
+        // This receiver accepts a standard connection check and termination
+        // at the discovery speed. No file or device-info transfer is needed.
+        guest_.run(800'000);
         start();
-        const std::string rate = "115200", parity = "EVEN", stops = "1";
-        const std::string params = "000000000000" + hexnum(u32(rate.size()), 2) +
-                                   hexnum(u32(parity.size()), 2) + hexnum(u32(stops.size()), 2) +
-                                   "000000" + rate + parity + stops;
-        send(p7(1, 2, view(params)), 0);
-        expect(6);
-        guest_.run(6'000'000);
-        if (guest_.serial()->format().baud != 115200)
-            throw Fault("Could not exit examination mode.");
-        send(p7(5, 1), 0);
-        expect(6);
-        send(p7(1, 9), 0);
-        expect(6);
-        send(p7(1, 1), 0);
-        const auto info = frame();
-        if (info[0] != 6 || info[1] != '0' || info[2] != '2' || decode(info).empty())
-            throw Fault("Could not exit examination mode.");
         end();
     }
 

@@ -44,9 +44,6 @@ void manual(const QDir& source, const QDir& out) {
                 const auto label = block.text().toHtmlEscaped();
                 const auto id = QStringLiteral("section-%1").arg(index++);
                 html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, label);
-                if (level > 1)
-                    sections += QStringLiteral("<section title=\"%1\" ref=\"%2.html#%3\"/>")
-                                    .arg(label, name, id);
                 continue;
             }
             html += QStringLiteral("<p>");

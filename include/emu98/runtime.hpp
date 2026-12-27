@@ -20,6 +20,8 @@ namespace emu98 {
 struct RuntimeObservation {
     CpuState cpu;
     int lcd_contrast_offset = 0;
+    std::optional<unsigned> battery_percent;
+    u16 battery_input = 0;
     std::array<u8, 1024> lcd{};
     std::vector<u32> breakpoints;
     std::vector<ConditionalBreakpoint> conditional_breakpoints;

@@ -740,19 +740,15 @@ std::vector<u8> merge_msc_mount_image(std::span<const u8> original, std::span<co
     return result;
 }
 
-std::vector<u8>
-Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const {
-    check_msc_source(machine());
-    auto copy = storage_fork();
-    // Native Main Memory export changes remain on the disposable fork.
-    return open_msc(copy.machine()).read_volume(progress);
-}
 // The OS builds @MainMem from live RAM. Reuse this private USB connection
 // only when the source snapshot, including RAM and time, is byte-identical.
 // A normal write can take ownership of the connection, but never shares
 // its read cache. The private guest must be discarded on failure.
 struct Session::MscProjection {
     std::vector<u8> state;
+    // The host edits a copy. Keep the pristine disk and the paused native
+    // connection together until commit, discard or a guest state change.
+    std::vector<u8> mounted;
     std::unique_ptr<Machine> guest;
     UsbMassStorageHost host;
     FatReader reader;
@@ -771,6 +767,30 @@ const FatReader& Session::projected_storage() const {
         projection_ = std::make_shared<MscProjection>(std::move(state), std::move(copy));
     }
     return projection_->reader;
+}
+std::vector<u8>
+Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)>& progress) const
+    try {
+    (void)projected_storage();
+    const auto projection = projection_;
+    const auto& source = projection->reader;
+    const auto blocks = source.size / block_bytes;
+    std::vector<u8> disk(source.size);
+    if (progress)
+        progress(0, blocks);
+    for (std::size_t lba = 0; lba < blocks;) {
+        const auto count = std::min<std::size_t>(max_read_blocks, blocks - lba);
+        source.read(lba * block_bytes,
+                    std::span(disk).subspan(lba * block_bytes, count * block_bytes));
+        lba += count;
+        if (progress)
+            progress(lba, blocks);
+    }
+    projection->mounted = disk;
+    return disk;
+} catch (...) {
+    projection_.reset();
+    throw;
 }
 StorageCatalog Session::read_msc_catalog() const try {
     return catalog_from_volume(inspect_fat_media(projected_storage()));
@@ -838,8 +858,7 @@ StorageCatalog Session::transact_giii_usb_storage(
     const auto progress = [&](std::size_t, std::size_t) { check_cancelled(); };
     check_cancelled();
     auto projection = std::move(projection_);
-    if (projection &&
-        (editor || projection.use_count() != 1 || projection->state != save_snapshot()))
+    if (projection && (projection.use_count() != 1 || projection->state != save_snapshot()))
         projection.reset();
     auto transaction = storage_fork();
     if (projection)
@@ -849,7 +868,10 @@ StorageCatalog Session::transact_giii_usb_storage(
         machine().board == BoardVariant::fd10_pro ? fd10_firmware_bytes : giii_firmware_bytes);
     auto host = projection ? projection->host : open_msc(guest);
     // Only a raw disk editor needs unallocated sectors.
-    const auto before = editor ? host.read_volume(progress) : std::vector<u8>{};
+    std::vector<u8> before;
+    if (editor)
+        before = projection && !projection->mounted.empty() ? std::move(projection->mounted)
+                                                            : host.read_volume(progress);
     const auto source = msc_reader(host, cancelled);
     if (observe)
         observe(StorageEditStage::editing);
@@ -862,6 +884,8 @@ StorageCatalog Session::transact_giii_usb_storage(
         std::size_t total = 0;
         for (std::size_t i = 0; i < sources.size(); ++i) {
             check_cancelled();
+            if (staged[i].edit == SdEdit::create_directory)
+                continue;
             auto data = read_fat_media_file(source, sources[i].path);
             if (data.size() != sources[i].size)
                 throw Fault("Storage copy source changed; refresh storage");
@@ -884,18 +908,22 @@ StorageCatalog Session::transact_giii_usb_storage(
             return detail::msc_storage_catalog(before);
         catalog = detail::msc_storage_catalog(expected);
         expected_files = storage_contents(expected);
+        // Reconciliation rebuilt every intended file on the original
+        // capture. Verify the changed sectors with a fresh USB cache and
+        // the complete persisted tree from independent NOR pages below.
+        SdSectorChanges changes;
         for (u32 lba = 0; lba < host.blocks(); ++lba) {
             check_cancelled();
             const auto offset = std::size_t(lba) * block_bytes;
             const auto wanted = std::span(expected).subspan(offset, block_bytes);
             if (!std::ranges::equal(wanted, std::span(before).subspan(offset, block_bytes)))
-                write_sector(host, lba, wanted);
+                std::ranges::copy(wanted, changes[lba].begin());
         }
-        if (observe)
-            observe(StorageEditStage::verifying);
-        check_cancelled();
-        if (host.read_volume(progress) != expected)
-            throw Fault("USB mass-storage volume write readback mismatch");
+        const FatReader original{
+            before.size(), [&before](std::size_t offset, std::span<u8> bytes) {
+                std::ranges::copy(std::span(before).subspan(offset, bytes.size()), bytes.begin());
+            }};
+        commit_changes(host, original, changes, cancelled, observe);
     } else {
         const auto changes = stage_fat_media(source, requests, cancelled);
         // Overlay the staged USB sectors on the original on-flash volume.

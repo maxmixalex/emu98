@@ -583,6 +583,32 @@ void session_sd_edit() {
     const auto after_copy = session.save_snapshot();
     rejects([&] { session.copy_storage_files(copied); });
     check(session.save_snapshot() == after_copy, "Duplicate copy leaves media unchanged");
+    using Path = std::vector<std::u16string>;
+    const std::array<SdEditRequest, 2> prepare{{
+        {SdEdit::create_directory, {u"SOURCE"}, {}, {}, {}},
+        {SdEdit::import_file, {u"SOURCE", u"INNER.TXT"}, {}, {8, 9}, {}},
+    }};
+    session.edit_sd(prepare);
+    std::array<StorageCopyRequest, 3> tree{{
+        {Path{u"SOURCE"}, Path{u"TARGET"}, 0, true},
+        {Path{u"SOURCE", u"INNER.TXT"}, Path{u"TARGET", u"INNER.TXT"}, 2},
+        {Path{u"COPY.TXT"}, Path{u"HELLO.TXT"}, 3, false, 4},
+    }};
+    const auto before_tree = session.save_snapshot();
+    rejects([&] { session.copy_storage_files(tree); });
+    check(session.save_snapshot() == before_tree, "Stale replacement rolls back the whole tree");
+    tree.back().replace_size = 3;
+    session.copy_storage_files(tree);
+    check(extract(*m.sd(), {u"SOURCE", u"INNER.TXT"}, 2) == std::vector<u8>({8, 9}) &&
+              extract(*m.sd(), {u"TARGET", u"INNER.TXT"}, 2) == std::vector<u8>({8, 9}),
+          "A folder and all its children are copied together");
+    const std::array<StorageCopyRequest, 1> overwrite{{
+        {Path{u"HELLO.TXT"}, Path{u"TARGET", u"INNER.TXT"}, 3, false, 2},
+    }};
+    session.copy_storage_files(overwrite);
+    check(extract(*m.sd(), {u"TARGET", u"INNER.TXT"}, 3) == std::vector<u8>({1, 2, 3}) &&
+              extract(*m.sd(), {u"SOURCE", u"INNER.TXT"}, 2) == std::vector<u8>({8, 9}),
+          "Only the approved file is replaced when merging into a folder");
     check((m.read(SdController::base + 0x1c, 2) & 0x38u) == 0x38u,
           "Both card-detect events are latched and card is present");
     m.write(SdController::base + 0x1c, 2, 0);

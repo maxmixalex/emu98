@@ -503,8 +503,9 @@ void show_about(QWidget* parent) {
     logo->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
     header->addWidget(logo, 0, Qt::AlignTop);
     auto* identity = new QVBoxLayout;
-    auto* title =
-        label(&dialog, QStringLiteral("Emu98 %1").arg(QCoreApplication::applicationVersion()));
+    auto* title = label(
+        &dialog, QStringLiteral("Emu98 %1 “%2”")
+                     .arg(QCoreApplication::applicationVersion(), QStringLiteral(EMU98_CODENAME)));
     title->setObjectName(QStringLiteral("about-version"));
     auto font = title->font();
     font.setPointSize(18);

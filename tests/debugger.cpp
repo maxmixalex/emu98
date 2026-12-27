@@ -782,6 +782,12 @@ int main() {
         rejects([&] { (void)inspect_disassembly(m, 0xffffffff, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa44b0000, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa0000000, 257); });
+        rejects([&] { m.debug_python_enable("demo.py"); });
+        rejects([&] { m.debug_python_enable("demo.g1m"); });
+        rejects([&] { m.debug_python_step(BasicStep::into); });
+        rejects([&] { m.debug_python_break(1); });
+        rejects([&] { m.debug_python_assign(false, "x", 1); });
+        require(!m.debug_python_inspection().enabled, "No Python binding on unsupported ROM");
         require(session.save_snapshot() == before, "Inspector is side-effect free");
         session.run(10);
         require(m.cpu.cycles == 0, "First breakpoint stop");

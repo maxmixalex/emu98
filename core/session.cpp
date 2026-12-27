@@ -789,11 +789,21 @@ void Session::exit_examination_mode() {
         // open. Probe the native LINK receiver on a disposable copy. If it
         // does not open, retry from the original state with MENU first.
         const auto receive = [](Machine& target) {
-            for (const auto* key : {"E", "F4", "F2", "F2"}) {
+            for (const auto* key : {"E", "F4", "F2"}) {
                 target.key(key);
-                target.run(17'000'000);
+                for (unsigned i = 0; i < 17; ++i) {
+                    target.run(1'000'000);
+                    if (target.storage_transfer_idle())
+                        break;
+                }
             }
             target.enable_serial();
+            target.key("F2");
+            // The OS enables the UART before it has finished drawing the
+            // receive screen. Allow it to clear the FIFO and begin discovery.
+            for (unsigned i = 0; i < 100 && !target.serial()->external_receiver_available(); ++i)
+                target.run(200'000);
+            target.run(3'000'000);
             return target.serial()->external_receiver_available();
         };
         if (!receive(*next)) {
@@ -817,22 +827,35 @@ void Session::exit_examination_mode() {
     } else {
         // In exam mode a successful Protocol 7 handshake and disconnect
         // requests restoration. Asking for a directory here loses the pipe.
+        // The calculator enters a key wait at the cable prompt, then
+        // drops its USB pull-up after acknowledging Protocol 7 termination.
+        // Advance through each transition instead of waiting out the timeout.
+        const auto advance = [&](unsigned limit, const auto& completed) {
+            for (unsigned i = 0; i < limit; ++i) {
+                guest.run(1'000'000);
+                if (completed())
+                    break;
+            }
+        };
         guest.key("MENU");
-        guest.run(35'000'000);
+        advance(35, [&] { return guest.storage_transfer_idle(); });
+        const auto screen = guest.lcd;
         guest.usb_connect(true);
-        guest.run(20'000'000);
-        if (!guest.usb()->ready())
+        advance(20, [&] {
+            return guest.usb()->ready() || (guest.storage_transfer_idle() && guest.lcd != screen);
+        });
+        if (!guest.usb()->ready()) {
             guest.key("F1");
-        for (unsigned i = 0; i < 60 && !guest.usb()->ready(); ++i)
-            guest.run(5'000'000);
+            advance(300, [&] { return guest.usb()->ready(); });
+        }
         if (!guest.usb()->ready())
             throw Fault("Return to the main menu and try again.");
         auto host = guest.usb_host();
         host.enumerate();
         host.end();
-        guest.run(120'000'000);
+        advance(120, [&] { return !guest.usb()->ready() && guest.storage_transfer_idle(); });
         guest.usb_connect(false);
-        guest.run(90'000'000);
+        advance(90, [&] { return guest.storage_transfer_idle(); });
     }
     guest.key("EXIT");
     for (unsigned i = 0; i < 100; ++i) {
@@ -1032,12 +1055,50 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
         return std::holds_alternative<MainMemoryPath>(request.source);
     });
     const bool msc = machine().uses_usb_mass_storage();
+    std::set<StoragePath> destinations;
+    std::optional<StorageCatalog> previous;
+    std::optional<std::vector<SdDirectoryEntry>> sd_entries;
+    for (const auto& r : requests) {
+        if ((r.directory && (r.replace_size || r.size || to_main || from_main)) ||
+            (r.replace_size && to_main) || (!to_main && !destinations.insert(r.destination).second))
+            throw Fault("Invalid or duplicate storage copy path");
+        // An empty directory has no child file read to detect a stale clipboard.
+        if (!r.directory)
+            continue;
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        if (const auto* path = std::get_if<std::string>(&r.source)) {
+            if (!previous)
+                previous = storage_catalog();
+            if (path->empty() || std::ranges::none_of(previous->entries, [&](const UsbEntry& e) {
+                    return e.name.empty() && e.directory == *path;
+                }))
+                throw Fault("Storage copy source changed; refresh storage");
+        } else if (const auto* path_sd = std::get_if<std::vector<std::u16string>>(&r.source)) {
+            const auto* media = machine().sd();
+            if (!media || !media->present() || media->busy())
+                throw Fault("Storage copy requires idle SD media and a writable destination");
+            if (!sd_entries)
+                sd_entries = read_sd_catalog(*media);
+            const auto* children = &*sd_entries;
+            for (const auto& component : *path_sd) {
+                const auto it = std::ranges::find(*children, component, &SdDirectoryEntry::name);
+                if (it == children->end() || !it->directory)
+                    throw Fault("Storage copy source changed; refresh storage");
+                children = &it->children;
+            }
+        }
+    }
+    const auto fat_action = [](const StorageCopyRequest& request) {
+        return request.directory      ? SdEdit::create_directory
+               : request.replace_size ? SdEdit::replace_file
+                                      : SdEdit::import_file;
+    };
     if (msc && !from_main && !to_main) {
         std::vector<GiiiCopySource> sources;
         std::set<std::string> unique_sources;
         std::size_t total = 0;
         std::vector<SdEditRequest> edits;
-        std::optional<std::vector<std::u16string>> directory;
         for (const auto& request : requests) {
             if (cancelled && cancelled())
                 throw Fault("Storage operation cancelled");
@@ -1046,16 +1107,12 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             if (!source || !destination || *source == *destination ||
                 !unique_sources.insert(*source).second)
                 throw Fault("USB copy requires distinct native storage paths");
-            auto path = msc_path(*destination);
-            const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
-            if (directory && *directory != parent)
-                throw Fault("Copy requires one destination directory");
-            directory = parent;
             if (request.size > export_byte_limit - total)
                 throw Fault("Storage copy exceeds the transaction size limit");
             total += request.size;
             sources.push_back({msc_path(*source), request.size});
-            edits.push_back({SdEdit::import_file, std::move(path), {}, {}, {}});
+            edits.push_back(
+                {fat_action(request), msc_path(*destination), {}, {}, request.replace_size});
         }
         (void)transact_giii_usb_storage(edits, sources, cancelled);
         return;
@@ -1077,10 +1134,14 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
         throw Fault("Storage copy requires idle SD media and a writable destination");
     std::vector<std::string> native_sources;
     std::vector<std::string> native_names;
-    std::optional<std::string> native_directory;
-    std::optional<std::vector<std::u16string>> sd_directory;
     std::set<StoragePath> sources;
-    std::set<std::string> native_targets;
+    std::vector<std::string> directories;
+    struct Batch {
+        std::vector<StorageFile> files;
+        std::vector<std::string> replacements;
+    };
+    std::map<std::string, Batch> batches;
+    std::set<std::pair<std::string, std::string>> native_targets;
     std::size_t total = 0;
     for (const auto& request : requests) {
         check_cancelled();
@@ -1092,9 +1153,15 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             throw Fault("Storage copy exceeds the transaction size limit");
         total += request.size;
         if (const auto* path = std::get_if<std::string>(&request.source)) {
-            if (!msc && (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024))
-                throw Fault("Invalid native storage copy source");
-            native_sources.push_back(*path);
+            if (request.directory) {
+                if (!msc && !decode_storage_component(*path, 8))
+                    throw Fault("Invalid native storage copy source");
+            } else {
+                if (!msc &&
+                    (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024))
+                    throw Fault("Invalid native storage copy source");
+                native_sources.push_back(*path);
+            }
         } else if (const auto* sd = std::get_if<std::vector<std::u16string>>(&request.source);
                    sd && sd->empty()) {
             throw Fault("Cannot copy a volume root");
@@ -1108,29 +1175,34 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             const auto& path = std::get<std::vector<std::u16string>>(request.destination);
             if (path.empty())
                 throw Fault("Cannot copy to a volume root without a filename");
-            const std::vector<std::u16string> parent(path.begin(), path.end() - 1);
-            if (sd_directory && *sd_directory != parent)
-                throw Fault("Copy requires one destination directory");
-            sd_directory = parent;
         } else if (msc) {
             const auto& target = std::get<std::string>(request.destination);
-            const auto slash = target.rfind('/');
-            const auto dir = slash == std::string::npos ? std::string{} : target.substr(0, slash);
-            const auto name = slash == std::string::npos ? target : target.substr(slash + 1);
-            if (!fat_storage_path(target) || (native_directory && *native_directory != dir) ||
-                !native_targets.insert(name).second)
-                throw Fault("Copy requires unique names in one destination directory");
-            native_directory = dir;
+            (void)msc_path(target);
         } else {
+            const auto& target = std::get<std::string>(request.destination);
+            if (request.directory) {
+                if (!detail::valid_storage_component(target, 8))
+                    throw Fault("expected uppercase guest 8.3 path (one optional directory)");
+                directories.push_back(target);
+                continue;
+            }
             if (!request.size || request.size > 768 * 1024)
                 throw Fault("Native storage supports nonempty files up to 768 KiB");
-            const auto [dir, name] = detail::split_storage_path(
-                detail::uppercase_storage_name(std::get<std::string>(request.destination)));
-            if ((native_directory && *native_directory != dir) ||
-                !native_targets.insert(name).second)
-                throw Fault("Copy requires unique names in one destination directory");
-            native_directory = dir;
-            native_names.push_back(name);
+            const auto [dir, name] =
+                detail::split_storage_path(detail::uppercase_storage_name(target));
+            if (!native_targets.emplace(dir, name).second)
+                throw Fault("Invalid or duplicate storage copy path");
+            if (request.replace_size) {
+                if (!previous)
+                    previous = storage_catalog();
+                const auto actual = target.substr(dir.empty() ? 0 : dir.size() + 1);
+                if (std::ranges::none_of(previous->entries, [&](const UsbEntry& e) {
+                        return e.name == actual && e.directory == dir &&
+                               e.size == *request.replace_size;
+                    }))
+                    throw Fault("Storage copy source changed; refresh storage");
+                batches[dir].replacements.push_back(actual);
+            }
         }
     }
     // Read from the unchanged source filesystem. Native exports operate on a
@@ -1144,6 +1216,15 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
     for (std::size_t i = 0; i < requests.size(); ++i) {
         check_cancelled();
         const auto& request = requests[i];
+        if (request.directory) {
+            if (to_sd)
+                sd_files.push_back({SdEdit::create_directory,
+                                    std::get<std::vector<std::u16string>>(request.destination),
+                                    {},
+                                    {},
+                                    {}});
+            continue;
+        }
         std::vector<u8> data;
         if (const auto* path = std::get_if<std::string>(&request.source)) {
             auto& file = native.at(native_index++);
@@ -1181,14 +1262,17 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             }
             flash_files.push_back({name, std::move(data)});
         } else if (to_sd || msc)
-            sd_files.push_back({SdEdit::import_file,
+            sd_files.push_back({fat_action(request),
                                 to_sd ? std::get<std::vector<std::u16string>>(request.destination)
                                       : msc_path(std::get<std::string>(request.destination)),
                                 {},
                                 std::move(data),
-                                {}});
-        else
-            flash_files.push_back({native_names.at(i), std::move(data)});
+                                request.replace_size});
+        else {
+            const auto [dir, name] = detail::split_storage_path(
+                detail::uppercase_storage_name(std::get<std::string>(request.destination)));
+            batches[dir].files.push_back({name, std::move(data)});
+        }
     }
     check_cancelled();
     if (to_main)
@@ -1197,7 +1281,26 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
         edit_sd(sd_files, cancelled);
     else if (msc)
         (void)edit_giii_usb_storage(sd_files, cancelled);
-    else
-        import_storage_files(flash_files, *native_directory, {}, cancelled);
+    else {
+        // Protocol 7 writes one native directory per transfer. Keep every
+        // mkdir and each transfer private until the entire selection passes.
+        if (directories.empty() && batches.size() == 1) {
+            const auto& [directory, batch] = *batches.begin();
+            import_storage_files(batch.files, directory, {}, cancelled, batch.replacements);
+            return;
+        }
+        Session transaction;
+        transaction.machine_ = storage_write_fork();
+        transaction.baseline_ = baseline_;
+        transaction.saved_flash_digest_ = saved_flash_digest_;
+        for (const auto& directory : directories)
+            transaction.edit_storage(StorageEdit::create_directory, std::span(&directory, 1),
+                                     cancelled);
+        for (const auto& [directory, batch] : batches)
+            transaction.import_storage_files(batch.files, directory, {}, cancelled,
+                                             batch.replacements);
+        check_cancelled();
+        adopt_machine(std::move(transaction.machine_));
+    }
 }
 } // namespace emu98

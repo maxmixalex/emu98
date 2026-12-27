@@ -52,6 +52,20 @@ The BASIC debugger matches the interpreter's two stack displacements as
 a pair. Version 3.71 uses a different pair from 3.50. The same program
 tests exercise completion, errors, Stop and AC interruption on both.
 
+The Python debugger locates a unique SuperH bytecode dispatcher and checks
+the runtime stack frame, code-state pointer, instruction pointer, object types
+and qstr pool before binding a script. It follows the
+[MicroPython 1.9.4 code-state format](https://github.com/micropython/micropython/blob/v1.9.4/py/bc.h)
+and the firmware’s compressed line table. Offsets in the stack pane are
+relative to the bytecode prelude following the code information. Only
+instructions of the selected script participate in stepping. Guest imports
+continue to run. The firmware discards names of non-argument fast locals.
+Simple source assignments supply labels when the mapped STORE_FAST executes,
+and ambiguous slots use numeric labels. Reads are bounded to flash and RAM.
+Only tagged small integer bindings can be edited, at a verified interpreter
+stop. Breakpoints and the source listing belong to the debugger and do not
+enter guest snapshots.
+
 ## Reproduce the 3.50 and 3.71 acceptance tests
 
 Use fresh stock prefixes you have permission to use. Keep them outside the
@@ -79,6 +93,8 @@ well, set `-DEMU98_TEST_GIII_Q_ADDIN=/path/to/E98Q.G1A` after building
 | `native-giii-mount` | Independent host FAT12 writer, manual VHD commit, new-process cold readback, isolation of host metadata |
 | `qt-native-giii` | Actual faceplate controls, LCD split, desktop file dialogs, VHD discard and commit, byte comparison after export |
 | `native-giii-basic` | Guest editor, program discovery, semantic stops and variables |
+| `native-giii-python` | Script import, repeated line stops, calls, tagged value editing, containers, returns and uncaught exceptions |
+| `qt-native-giii-python` | Python workspace, script selector, shared program editor step, argument edit and returned value |
 | `qt-native-giii-basic` | Qt BASIC debugger on the guest program |
 | `native-giii-serial` | Two native LINK applications exchange a program and compare its contents |
 | `native-giii-tty` (POSIX) | Host sends an 8,193-byte file and receives it from LINK after a cold restart |
@@ -565,7 +581,8 @@ in 21.720 and 14.046 seconds respectively, with 747,940,000 guest cycles
 on the adopted fork rather than the earlier 2,602,560,000. These are
 indicative sandbox wall times, not physical USB throughput measurements.
 Both optimized transactions passed fresh-process extraction and original
-ROM digest checks. The full-volume validation remains enabled; additional performance work remains desirable.
+ROM digest checks. These figures predate the incremental mount verification
+described below.
 The USB image contains guest file data and is not distributed in the
 repository.
 
@@ -653,8 +670,11 @@ the drive, then type `commit` in the terminal to apply changes. Emu98 locks
 and flushes the staging volume, dismounts it, detaches the VHD, and reopens
 the file exclusively. It reconstructs ordinary FAT file and directory
 changes on the original captured logical disk, writes changed sectors via
-the guest's native USB device, compares a full USB readback with the staged
-volume and requests native eject. No live guest flash is shared with the host.
+the guest's native USB device and reads back those sectors with a fresh
+USB cache. After native eject, Emu98 compares every persistent folder and
+file with the staged tree, decoding NOR pages independently. Unknown page
+layouts fall back to a full read on a fresh guest connection. A failed check
+discards the private machine. No live guest flash is shared with the host.
 Existing files may be replaced if explicitly modified during the mount.
 Partition/geometry changes, protected @MainMem content changes, malformed
 FAT allocation, and more than 64 file edits are refused. Newly generated
@@ -668,8 +688,10 @@ The portable `--msc-mount-manual` variant creates the same VHD but leaves
 mounting and safe detachment to the host operator. Detach it before typing
 commit. On POSIX, the image lock is advisory and does not replace safe
 unmounting of an OS loop device. The Qt action uses the same
-staging backend, pauses emulation and verifies both the snapshot and the
-original USB volume before committing. On Linux and macOS, mount the VHD
+staging backend and pauses emulation. It keeps an unmodified copy of the
+original USB volume and the private connection for the duration of the
+mount. Both the snapshot and the original volume must still match before
+commit. A changed session cancels the operation. On Linux and macOS, mount the VHD
 manually, then detach it before confirming. Discarding changes keeps the
 VHD and leaves the guest state intact.
 

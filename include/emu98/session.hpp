@@ -46,6 +46,10 @@ using StoragePath = std::variant<std::string, std::vector<std::u16string>, MainM
 struct StorageCopyRequest {
     StoragePath source, destination;
     u32 size;
+    // A folder is an explicit marker, followed by individual child requests.
+    // Merging skips the existing marker; unrelated children stay untouched.
+    bool directory = false;
+    std::optional<u32> replace_size = std::nullopt;
 };
 // Frontend-neutral ownership and lifecycle. Access is serialized by the caller.
 // Machine state and virtual flash never alias a host file.
@@ -127,7 +131,7 @@ class Session {
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
-    // Stage all source bytes before writing a single directory or volume.
+    // Stage all source bytes before writing one volume, including folder trees.
     // Conflict policies apply only to programs in main memory.
     static constexpr std::size_t copy_byte_limit = 64u * 1024 * 1024;
     void copy_storage_files(std::span<const StorageCopyRequest> requests,

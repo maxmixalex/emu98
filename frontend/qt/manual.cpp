@@ -203,10 +203,12 @@ class Manual final : public QDialog {
         connect(reader, &QTextBrowser::copyAvailable, copy, &QAction::setEnabled);
         connect(larger, &QAction::triggered, this, [this] { zoom(1); });
         connect(smaller, &QAction::triggered, this, [this] { zoom(-1); });
-        connect(contents, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+        connect(contents, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
             if (item)
                 visit(item->data(0, Qt::UserRole).toInt());
         });
+        connect(contents, &QTreeWidget::itemActivated, this,
+                [this](QTreeWidgetItem*) { visit(0); });
         connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { follow(); });
         connect(keyword, &QLineEdit::textChanged, this, [this] { filter_index(); });
         const auto visit_term = [this](QListWidgetItem* item) {
@@ -256,7 +258,7 @@ class Manual final : public QDialog {
     QString html;
     KeyImages keys;
     QList<QTextBlock> sections;
-    QList<QTreeWidgetItem*> topics;
+    int current_section = 0;
     QList<int> history{0};
     int position = 0;
 
@@ -275,7 +277,7 @@ class Manual final : public QDialog {
         if (section < 0 || section >= sections.size())
             return;
         const QSignalBlocker blocker(contents);
-        contents->setCurrentItem(topics.at(section));
+        current_section = section;
         // Keep the chosen heading identifiable when there is too little text
         // below it for the viewer to scroll it all the way to the top.
         const auto& heading = sections.at(section);
@@ -315,7 +317,7 @@ class Manual final : public QDialog {
                 (bar->value() > 0 && bar->value() == bar->maximum())))
             ++section;
         const QSignalBlocker blocker(contents);
-        contents->setCurrentItem(topics.at(section));
+        current_section = section;
     }
     void filter_index() {
         QListWidgetItem* first = nullptr;
@@ -430,11 +432,11 @@ class Manual final : public QDialog {
         render_page();
     }
     void render_page() {
-        const int selected = qMax(0, int(topics.indexOf(contents->currentItem())));
+        const int selected = current_section;
         const QSignalBlocker blocker(contents);
         contents->clear();
         sections.clear();
-        topics.clear();
+        current_section = 0;
         auto* doc = reader->document();
         QFont body = font();
         body.setPointSize(size);
@@ -470,32 +472,27 @@ class Manual final : public QDialog {
             return;
         }
         reader->setHtml(rich);
-        QTreeWidgetItem* chapter = nullptr;
+
         for (auto block = doc->begin(); block.isValid(); block = block.next()) {
             const int level = block.blockFormat().headingLevel();
             if (!level)
                 continue;
-            auto* entry =
-                chapter && level > 1 ? new QTreeWidgetItem(chapter) : new QTreeWidgetItem(contents);
-            if (level == 1) {
-                chapter = entry;
-                QIcon book = style()->standardIcon(QStyle::SP_DirClosedIcon);
-                book.addPixmap(style()->standardIcon(QStyle::SP_DirOpenIcon).pixmap(16, 16),
-                               QIcon::Normal, QIcon::On);
-                entry->setIcon(0, book);
-            } else {
-                entry->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+            // The TOC describes help pages. Headings remain targets for the
+            // index, search and navigation history within the current page.
+            if (sections.isEmpty()) {
+                auto* page = new QTreeWidgetItem(contents);
+                page->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+                page->setText(0, block.text());
+                page->setToolTip(0, block.text());
+                page->setData(0, Qt::UserRole, 0);
+                contents->setCurrentItem(page);
             }
-            entry->setText(0, block.text());
-            entry->setToolTip(0, block.text());
-            entry->setData(0, Qt::UserRole, int(topics.size()));
-            topics.append(entry);
             sections.append(block);
         }
-        contents->expandAll();
+        contents->setRootIsDecorated(false);
         build_index();
         search_page();
-        jump(qMin(selected, int(topics.size()) - 1));
+        jump(qMin(selected, int(sections.size()) - 1));
     }
     void reload() {
         auto f = QApplication::font();

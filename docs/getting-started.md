@@ -23,7 +23,7 @@ For compatible hardware, the [ROM acquisition companion](https://github.com/maxm
 - Use Storage to manage supported resources, or attach a virtual SD image through the media controls.
 - Save a virtual Flash copy or a [save state](snapshot.md) into a separate file.
 
-In **Help → User manual**, choose a topic in **Contents** or look up a key in **Index**. **Ctrl+F** opens **Search**. A search for `EXE` finds the key even when the manual shows a picture of it.
+In **Help → User manual**, select a page in **Contents** or look up a key in **Index**. **Ctrl+F** opens **Search**. A search for `EXE` finds the key even when the manual shows a picture of it.
 
 Read the [desktop workbench guide](desktop-workbench.md) for key mappings, layout controls and display palettes.
 
@@ -37,4 +37,4 @@ The CLI reports the modeled state as JSON. The [complete reference](cli-referenc
 
 ## 简体中文
 
-将 Windows 便携包完整解压，保留与主程序同级的 `runtime/`、`resources/` 和 `data/` 目录。启动 `emu98-qt.exe`，选择自己的计算器闪存备份。打开“帮助 → 用户手册”即可离线阅读[入门指南](manual/zh_CN.md)。在“目录”中选择章节，或在“索引”中查找按键。按 Ctrl+F 搜索 `EXE` 也能定位到正文中的按键图片。原始 ROM 保持只读，改动可以另存为状态文件或导出闪存副本。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。
+将 Windows 便携包完整解压，保留与主程序同级的 `runtime/`、`resources/` 和 `data/` 目录。启动 `emu98-qt.exe`，选择自己的计算器闪存备份。打开“帮助 → 用户手册”即可离线阅读[入门指南](manual/zh_CN.md)。在“目录”中选择页面，或在“索引”中查找按键。按 Ctrl+F 搜索 `EXE` 也能定位到正文中的按键图片。原始 ROM 保持只读，改动可以另存为状态文件或导出闪存副本。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。

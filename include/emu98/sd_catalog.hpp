@@ -45,7 +45,9 @@ std::vector<std::uint8_t> read_fat_media_file(const FatReader& source,
                                               std::span<const std::u16string> path);
 std::vector<std::uint8_t> read_fat_image_file(std::span<const std::uint8_t> image,
                                               std::span<const std::u16string> path);
-enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };
+// Replacement requires an existing file of the approved size. A directory
+// or a changed target is always rejected, without publishing partial edits.
+enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory, replace_file };
 struct SdEditRequest {
     SdEdit edit;
     std::vector<std::u16string> path;

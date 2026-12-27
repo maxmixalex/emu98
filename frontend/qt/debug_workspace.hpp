@@ -3,6 +3,7 @@
 #include <QTimer>
 #include <QVariant>
 #include <atomic>
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
@@ -72,6 +73,16 @@ class DebugWorkspace {
     QCheckBox* basic_enable_ = nullptr;
     QPushButton *basic_continue_ = nullptr, *basic_next_ = nullptr, *basic_over_ = nullptr,
                 *basic_out_ = nullptr, *basic_pause_ = nullptr, *basic_toggle_ = nullptr;
+    QPushButton* basic_edit_ = nullptr;
+    QDockWidget *python_ = nullptr, *python_values_ = nullptr;
+    QCheckBox* python_enable_ = nullptr;
+    QPushButton *python_continue_ = nullptr, *python_next_ = nullptr, *python_over_ = nullptr,
+                *python_out_ = nullptr, *python_pause_ = nullptr, *python_toggle_ = nullptr,
+                *python_edit_ = nullptr, *python_select_ = nullptr, *python_assign_ = nullptr;
+    QLabel *python_state_ = nullptr, *python_file_ = nullptr, *python_line_ = nullptr;
+    QTableWidget *python_table_ = nullptr, *python_frames_ = nullptr, *python_vars_ = nullptr;
+    PythonDebugInspection py_;
+    u64 python_stop_cycle_ = 0;
     bool basic_can_over_ = false, basic_can_out_ = false;
     std::optional<BasicLocation> basic_last_stop_;
     u64 basic_last_stop_cycle_ = 0;
@@ -103,6 +114,12 @@ class DebugWorkspace {
     QDockWidget* dock(const char* label, const char* name);
     QDockWidget* add_memory(bool visual, u32 address = 0x88000000, unsigned id = 0);
     void refresh();
+    void build_python();
+    void refresh_python();
+    void update_python_actions();
+    void python_action(const std::function<void(Machine&)>& action, bool run = false);
+    void select_python();
+    void edit_python_variable();
     void refresh_basic();
     void mark_basic_row(std::optional<int> row);
     void find_basic(int direction);

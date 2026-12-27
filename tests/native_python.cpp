@@ -1,0 +1,128 @@
+#include "emu98/session.hpp"
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iostream>
+
+using namespace emu98;
+namespace {
+void check(bool condition, const char* message) {
+    if (!condition)
+        throw Fault(message);
+}
+constexpr std::string_view script = R"(def add(a, b):
+    temp = a * 10
+    return temp + b
+count = 5
+message = "TEST"
+for index in range(3):
+    count = add(count, index)
+    print(count)
+table = {"a": [3, 4, 5]}
+pair = (True, None)
+num = 3.141592
+big = -1999999999900000000000
+result = 100 // (count - 5012)
+print(result)
+)";
+PythonDebugInspection inspect(Session& s, u32 line) {
+    s.run(50'000'000);
+    auto state = s.machine().debug_python_inspection();
+    if (!state.stopped || !s.machine().at_breakpoint() || state.line != line) {
+        std::cerr << "Expected Python stop " << line << ", got " << state.line << " "
+                  << state.exception << '\n';
+        throw Fault("Python source location");
+    }
+    return state;
+}
+void variable(const PythonDebugInspection& state, std::string_view name, std::string_view expected,
+              bool local = false) {
+    for (const auto& var : state.variables) {
+        if (var.name == name && var.local == local && var.value == expected)
+            return;
+    }
+    std::cerr << "Expected " << name << " = " << expected << '\n';
+    throw Fault("Python value");
+}
+void debug(Session& s) {
+    auto& m = s.machine();
+    m.debug_python_enable("demo.PY", script);
+    m.debug_python_break(7);
+    m.debug_python_break(7);
+    m.debug_python_break(13);
+    m.key("F1");
+    auto state = inspect(s, 7);
+    check(state.breakpoints == std::vector<u32>({7, 13}), "Sorted unique line breakpoints");
+    variable(state, "count", "5");
+    variable(state, "index", "0");
+    variable(state, "message", "'TEST'");
+    m.debug_python_step(BasicStep::into);
+    state = inspect(s, 2);
+    check(state.frames.size() == 2 && state.frames.back().function == "add" &&
+              state.frames.front().line == 7,
+          "MicroPython function stack");
+    variable(state, "a", "5", true);
+    variable(state, "b", "0", true);
+    m.debug_python_assign(true, "a", 6);
+    m.debug_python_step(BasicStep::into);
+    variable(inspect(s, 3), "temp", "60", true);
+    m.debug_python_step(BasicStep::out);
+    variable(inspect(s, 8), "count", "60");
+    m.debug_python_step(BasicStep::resume);
+    variable(inspect(s, 7), "index", "1");
+    m.debug_python_step(BasicStep::over);
+    variable(inspect(s, 8), "count", "601");
+    m.debug_python_remove(7);
+    m.debug_python_step(BasicStep::resume);
+    state = inspect(s, 13);
+    variable(state, "count", "6012");
+    variable(state, "table", "{'a': [3, 4, 5]}");
+    variable(state, "pair", "(True, None)");
+    variable(state, "num", "3.141592");
+    variable(state, "big", "-1999999999900000000000");
+    m.debug_python_assign(false, "count", 5014);
+    m.debug_python_step(BasicStep::into);
+    variable(inspect(s, 14), "result", "50");
+    m.debug_python_step(BasicStep::out);
+    state = inspect(s, 14);
+    check(state.completed && !state.error, "Normal return to firmware");
+    m.debug_python_disable();
+    check(!m.has_debug_stops() && !m.at_breakpoint(), "Disable detaches and clears Python stops");
+}
+void error(Session& s) {
+    auto& m = s.machine();
+    m.debug_python_enable();
+    m.debug_python_step(BasicStep::into);
+    m.key("F1");
+    check(inspect(s, 1).file == "DEMO.py", "Attach to user script, skip the shell");
+    m.debug_python_step(BasicStep::resume);
+    auto state = inspect(s, 13);
+    check(state.completed && state.error && state.exception == "ZeroDivisionError",
+          "Uncaught Python exception");
+}
+} // namespace
+int main(int argc, char** argv) try {
+    check(argc == 2, "Expected an owned GIII firmware");
+    std::ifstream file(argv[1], std::ios::binary);
+    check(bool(file), "Open GIII firmware");
+    std::vector<u8> firmware(std::istreambuf_iterator<char>(file), {});
+    Session s(Machine::open_giii_research(firmware));
+    s.run(200'000'000);
+    s.machine().key("EXIT");
+    s.run(120'000'000);
+    s.import_storage(std::array{StorageFile{"DEMO.py", {script.begin(), script.end()}}});
+    s.machine().key("EXIT");
+    s.run(120'000'000);
+    s.machine().key("MENU");
+    s.run(17'000'000);
+    s.machine().key("H");
+    s.run(42'000'000);
+    auto second = s.fork();
+    debug(s);
+    error(second);
+    std::cout << "Native Python debugger passed\n";
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

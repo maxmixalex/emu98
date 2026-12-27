@@ -44,6 +44,7 @@ class StoragePanel final : public QWidget {
                           std::function<void(bool, const QString&)> on_busy,
                           std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
+    std::function<void(const QString&)> on_program_open;
     void reload(bool automatic = false);
     std::optional<std::vector<UsbEntry>> cached_storage_entries() const;
     void request_refresh();
@@ -125,6 +126,8 @@ class StoragePanel final : public QWidget {
         StoragePath source;
         u32 size;
         QString name;
+        bool directory = false;
+        std::optional<std::size_t> parent = std::nullopt;
     };
     std::vector<CopiedFile> copied_;
     std::vector<StorageFile> copied_main_;

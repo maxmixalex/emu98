@@ -1,3 +1,4 @@
+#include "guest_task.hpp"
 #include "workbench.hpp"
 #include "desktop_shell.hpp"
 #include "debug_workspace.hpp"
@@ -408,7 +409,7 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
     focus_connection_ =
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
-            if (old && old != now && isAncestorOf(old) && !held_.empty())
+            if (old && old != now && isAncestorOf(old) && !held_.empty() && !playback_locked())
                 release_inputs();
         });
     resize(420, 760);
@@ -1191,6 +1192,11 @@ void CalculatorWindow::build_actions() {
     tools->setObjectName(QStringLiteral("tools-menu"));
     tools->addSeparator();
     build_keyboard_menu(submenu(tools, "Keyboard macros"));
+    tools->addSeparator();
+    auto* program_editor = icon(action(tools, "Program editor…", [this] { open_program_editor(); }),
+                                QStyle::SP_FileDialogDetailedView);
+    program_editor->setObjectName(QStringLiteral("program-editor"));
+
     auto* storage = menu("&Storage and connectivity");
     storage->setObjectName(QStringLiteral("storage-menu"));
     import_action_ = icon(action(storage, "&Import files…", [this] { import_files(); }),
@@ -1272,6 +1278,7 @@ void CalculatorWindow::build_actions() {
     pc_status_ = status("status-pc");
     cycles_status_ = status("status-cycles");
     speed_status_ = status("status-speed");
+    battery_status_ = status("status-battery");
     serial_status_ = status("status-serial");
     serial_status_->hide();
     rom_status_->hide();
@@ -1588,6 +1595,7 @@ void CalculatorWindow::build_docks() {
             note(ui("Storage updated."));
         },
         storage_dock_);
+    storage_panel_->on_program_open = [this](const QString& file) { open_program_editor(file); };
     storage_panel_->set_mount_action(msc_mount_action_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
                                    sd_copy_action_, sd_export_action_, sd_eject_action_);
@@ -1699,6 +1707,7 @@ void CalculatorWindow::update_actions() {
         pc_status_->clear();
         cycles_status_->clear();
         speed_status_->clear();
+        battery_status_->clear();
     }
 }
 
@@ -2003,6 +2012,17 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
         cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
                                 QStringLiteral(" cyc"));
+        if (observed.profile.battery_adc) {
+            const auto adc = ui("ADC channel %1").arg(observed.profile.battery_channel) +
+                             QStringLiteral("  %1").arg(observed.battery_input);
+            battery_status_->setText(observed.battery_percent
+                                         ? ui("Battery %1%").arg(*observed.battery_percent)
+                                         : QStringLiteral("ADC %1").arg(observed.battery_input));
+            battery_status_->setToolTip(adc);
+        } else {
+            battery_status_->clear();
+            battery_status_->setToolTip({});
+        }
         speed_status_->setText(QStringLiteral("x%1").arg(observed.model_rate, 0, 'f',
                                                          observed.model_rate < 0.5 ? 2 : 1));
         update_serial_status();
@@ -2298,7 +2318,7 @@ void CalculatorWindow::debug_edit_register() {
 }
 
 void CalculatorWindow::press(const std::string& key) {
-    if (!observation().loaded || import_future_ || storage_dialog_active_)
+    if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_)
         return;
     try {
         auto& count = held_[key];
@@ -2326,7 +2346,8 @@ void CalculatorWindow::press(const std::string& key) {
 
 void CalculatorWindow::release(const std::string& key) {
     auto found = held_.find(key);
-    if (!observation().loaded || import_future_ || storage_dialog_active_ || found == held_.end())
+    if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_ ||
+        found == held_.end())
         return;
     try {
         if (--found->second == 0) {
@@ -2343,7 +2364,7 @@ void CalculatorWindow::release_inputs() {
     const bool cancelling = !playing_.empty();
     if (storage_panel_)
         storage_panel_->setProperty("macro-active", false);
-    playing_.clear();
+    close_playback();
     for (const auto& entry : held_)
         record_key(entry.first, false);
     keyboard_down_.clear();
@@ -2361,7 +2382,8 @@ void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
     }
     const auto key = host_key(bindings_, *event);
     if (!import_future_ && !storage_dialog_active_ && observation().loaded && !key.empty()) {
-        if (!event->isAutoRepeat() && !keyboard_down_.contains(event->key())) {
+        if (!playback_locked() && !event->isAutoRepeat() &&
+            !keyboard_down_.contains(event->key())) {
             keyboard_down_.emplace(event->key(), key);
             press(key);
         }
@@ -2436,7 +2458,7 @@ void CalculatorWindow::queue_fullscreen_sync() {
 bool CalculatorWindow::event(QEvent* event) {
     if (event->type() == QEvent::WindowStateChange || event->type() == QEvent::WindowActivate)
         queue_fullscreen_sync();
-    if (event->type() == QEvent::WindowDeactivate)
+    if (event->type() == QEvent::WindowDeactivate && !playback_locked())
         release_inputs();
     const auto handled = QMainWindow::event(event);
 #ifdef Q_OS_WIN
@@ -2691,7 +2713,8 @@ void CalculatorWindow::preferences() {
                             std::pair{firmware_status_, ui("Firmware")},
                             std::pair{pc_status_, QStringLiteral("PC")},
                             std::pair{cycles_status_, ui("Cycles")},
-                            std::pair{speed_status_, ui("Speed")}};
+                            std::pair{speed_status_, ui("Speed")},
+                            std::pair{battery_status_, ui("Battery")}};
     const auto original_order = status_order_;
     std::map<QString, bool> original_visibility;
     auto* status_list = new QListWidget(&dialog);
@@ -2877,6 +2900,16 @@ void CalculatorWindow::preferences() {
     scale->setValue(gif_scale_);
     scale->setSuffix(QStringLiteral("×"));
     recording->addRow(ui("GIF scale"), scale);
+    auto* macros_page = page(ui("Keyboard macros"), QStyle::SP_MediaPlay);
+    auto* lock_keys = new QCheckBox(ui("Disable calculator input during macro playback"), &dialog);
+    lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
+    lock_keys->setChecked(lock_playback_keys_);
+    macros_page->addRow(lock_keys);
+    auto* lock_note = new QLabel(ui("The keypad is shaded while a macro runs. You can still stop "
+                                    "playback from the progress window."),
+                                 &dialog);
+    lock_note->setWordWrap(true);
+    macros_page->addRow(lock_note);
     auto* logging = page(ui("Session log"), QStyle::SP_FileIcon);
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
@@ -2903,6 +2936,7 @@ void CalculatorWindow::preferences() {
             storage_panel_->set_display_options(storage_size_style_, filename_encoding_);
             gif_fps_ = fps->currentData().toInt();
             gif_scale_ = scale->value();
+            lock_playback_keys_ = lock_keys->isChecked();
             log_level_ = LogLevel(severity->currentIndex());
             rebuild_log();
             const bool changed_auto = automatic_skin_ != auto_skin->isChecked();
@@ -2917,6 +2951,7 @@ void CalculatorWindow::preferences() {
                 settings.setValue(QStringLiteral("storage/filename-encoding"), filename_encoding_);
                 settings.setValue(QStringLiteral("recording/fps"), gif_fps_);
                 settings.setValue(QStringLiteral("recording/scale"), gif_scale_);
+                settings.setValue(QStringLiteral("macro/lock-input"), lock_playback_keys_);
                 settings.setValue(QStringLiteral("log/level"), int(log_level_));
                 store_preferences();
             }
@@ -3536,29 +3571,6 @@ void CalculatorWindow::browse_storage() {
     storage_panel_->reload();
 }
 
-template <class Task>
-static auto wait_for_guest(QWidget* owner, Task& task, const QString& title,
-                           const QString& message) {
-    QProgressDialog progress(message, QString{}, 0, 0, owner);
-    progress.setWindowTitle(title);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setCancelButton(nullptr);
-    progress.setWindowFlag(Qt::WindowCloseButtonHint, false);
-    progress.setMinimumDuration(0);
-    progress.show();
-    QEventLoop ready;
-    QTimer poll;
-    QObject::connect(&poll, &QTimer::timeout, &ready, [&] {
-        if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-            ready.quit();
-    });
-    poll.start(25);
-    ready.exec();
-    poll.stop();
-    progress.hide();
-    return task.get();
-}
-
 void CalculatorWindow::exit_examination_mode() {
     if (serial_connected() || storage_dialog_active_ || import_future_ || storage_panel_->busy() ||
         !observation().examination_mode)
@@ -3807,7 +3819,6 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 try {
                     const auto programs = inspect_g1m_programs(file.data);
                     artwork->setObjectName(QStringLiteral("g1m-program-icon"));
-                    artwork->setPixmap(basic_program_icon(*artwork));
                     auto* count =
                         new QLabel(ui("BASIC programs: %1").arg(qulonglong(programs.size())), row);
                     count->setObjectName(QStringLiteral("g1m-program-count"));
@@ -4143,6 +4154,7 @@ void CalculatorWindow::edit_battery() {
                     else
                         m.set_battery(next);
                 });
+            refresh();
         }
     } catch (const std::exception& error) {
         QMessageBox::warning(this, ui("Battery"), localized_error(error.what()));
@@ -4247,6 +4259,7 @@ void CalculatorWindow::restore_preferences() {
     if (gif_fps_ != 5 && gif_fps_ != 10 && gif_fps_ != 20 && gif_fps_ != 25)
         gif_fps_ = 10;
     gif_scale_ = std::clamp(settings.value(QStringLiteral("recording/scale"), 1).toInt(), 1, 4);
+    lock_playback_keys_ = settings.value(QStringLiteral("macro/lock-input"), true).toBool();
     log_level_ = LogLevel(std::clamp(settings.value(QStringLiteral("log/level"), 1).toInt(), 0, 3));
     rebuild_log();
     for (std::size_t i = 0; i < rotations_.size(); ++i) {
@@ -4260,9 +4273,9 @@ void CalculatorWindow::restore_preferences() {
     apply_status_order(
         settings.value(QStringLiteral("status/order"), status_order_).toStringList());
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
-                        cycles_status_, speed_status_}) {
-        const bool default_visible =
-            label == model_status_ || label == profile_status_ || label == speed_status_;
+                        cycles_status_, speed_status_, battery_status_}) {
+        const bool default_visible = label == model_status_ || label == profile_status_ ||
+                                     label == speed_status_ || label == battery_status_;
         label->setVisible(
             settings.value(QStringLiteral("status/") + label->objectName(), default_visible)
                 .toBool());
@@ -4289,7 +4302,7 @@ void CalculatorWindow::store_preferences() {
         settings.setValue(QStringLiteral("startup/last-rom"),
                           QFileInfo(source_).absoluteFilePath());
     for (auto* label : {model_status_, profile_status_, rom_status_, firmware_status_, pc_status_,
-                        cycles_status_, speed_status_})
+                        cycles_status_, speed_status_, battery_status_})
         settings.setValue(QStringLiteral("status/") + label->objectName(), !label->isHidden());
 }
 
@@ -4300,6 +4313,11 @@ void CalculatorWindow::closeEvent(QCloseEvent* event) {
     }
     const bool running = observation().running;
     set_running(false);
+    if (!close_program_editor()) {
+        event->ignore();
+        set_running(running);
+        return;
+    }
     if (!test_mode_ && !confirm_discard()) {
         event->ignore();
         set_running(running);
