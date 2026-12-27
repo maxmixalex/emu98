@@ -351,6 +351,16 @@ RomIdentity identify_rom(std::span<const u8> image) {
             continue;
         RomIdentity result;
         result.profile_id = profile.id;
+        // The last boot sector carries an eight-byte device ID. Update
+        // prefixes can have an erased slot even on identified hardware.
+        if (image.size() >= 0xffd8) {
+            const auto id = image.subspan(0xffd0, 8);
+            if (std::ranges::all_of(id, [](u8 c) {
+                    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                           (c >= 'a' && c <= 'z');
+                }))
+                result.serial_number.assign(id.begin(), id.end());
+        }
         result.sha256 = sha256(image);
         result.image_bytes = u32(image.size());
         result.observed_signature_offset = profile.signature_offset;

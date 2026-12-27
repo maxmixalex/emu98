@@ -1,3 +1,5 @@
+#include "editor_tools.hpp"
+#include <QRegularExpression>
 #include "guest_task.hpp"
 #include "workbench.hpp"
 #include "desktop_shell.hpp"
@@ -1193,8 +1195,8 @@ void CalculatorWindow::build_actions() {
     tools->addSeparator();
     build_keyboard_menu(submenu(tools, "Keyboard macros"));
     tools->addSeparator();
-    auto* program_editor = icon(action(tools, "Program editor…", [this] { open_program_editor(); }),
-                                QStyle::SP_FileDialogDetailedView);
+    auto* program_editor = action(tools, "Program editor…", [this] { open_program_editor(); });
+    program_editor->setIcon(editor_icon(palette(), ToolIcon::program));
     program_editor->setObjectName(QStringLiteral("program-editor"));
 
     auto* storage = menu("&Storage and connectivity");
@@ -1596,6 +1598,28 @@ void CalculatorWindow::build_docks() {
         },
         storage_dock_);
     storage_panel_->on_program_open = [this](const QString& file) { open_program_editor(file); };
+    connect(storage_dock_, &QDockWidget::topLevelChanged, storage_panel_,
+            &StoragePanel::set_floating);
+    storage_notice_.setSingleShot(true);
+    connect(&storage_notice_, &QTimer::timeout, this, [this] {
+        statusBar()->setToolTip({});
+        if (!storage_dialog_active_ && !import_future_)
+            refresh();
+    });
+    storage_panel_->on_status = [this](const QString& message) {
+        if (message.isEmpty()) {
+            if (storage_notice_.isActive()) {
+                storage_notice_.stop();
+                statusBar()->setToolTip({});
+                if (!storage_dialog_active_ && !import_future_)
+                    refresh();
+            }
+            return;
+        }
+        storage_notice_.start(7000);
+        statusBar()->setToolTip(message.toHtmlEscaped());
+        statusBar()->showMessage(message.simplified());
+    };
     storage_panel_->set_mount_action(msc_mount_action_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
                                    sd_copy_action_, sd_export_action_, sd_eject_action_);
@@ -2008,7 +2032,8 @@ void CalculatorWindow::refresh_observation(const RuntimeObservation& observed, b
         const QString run_state = observed.breakpoint ? ui("Breakpoint")
                                   : observed.running  ? ui("Running")
                                                       : ui("Paused");
-        statusBar()->showMessage(run_state);
+        if (!storage_notice_.isActive())
+            statusBar()->showMessage(run_state);
         pc_status_->setText(QStringLiteral("PC %1").arg(hex32(observed.cpu.pc)));
         cycles_status_->setText(QString::number(qulonglong(observed.cpu.cycles)) +
                                 QStringLiteral(" cyc"));
@@ -2638,9 +2663,10 @@ void CalculatorWindow::update_identity() {
                                     : "Toggle backlight (SHIFT, then OPTN)");
 }
 
-void CalculatorWindow::preferences() {
+void CalculatorWindow::preferences(bool editor_page) {
     release_inputs();
-    QDialog dialog(this);
+    auto draft = editor_colors();
+    QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
     dialog.setObjectName(QStringLiteral("preferences-dialog"));
     dialog.setWindowTitle(ui("Preferences…"));
     dialog.resize(790, 560);
@@ -2732,11 +2758,8 @@ void CalculatorWindow::preferences() {
         original_visibility[name] = !found->first->isHidden();
         item->setCheckState(original_visibility[name] ? Qt::Checked : Qt::Unchecked);
     }
-    auto* status_help =
-        new QLabel(ui("Drag to reorder. Check items to show them in the status bar."), &dialog);
-    status_help->setWordWrap(true);
-    status->addRow(status_help);
     status->addRow(status_list);
+    status_list->setToolTip(ui("Drag to reorder. Check items to show them in the status bar."));
     auto* preview_scroll = new QScrollArea(&dialog);
     preview_scroll->setWidgetResizable(true);
     preview_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -2781,8 +2804,10 @@ void CalculatorWindow::preferences() {
             [&](QListWidgetItem*) { preview_status(); });
     connect(status_list->model(), &QAbstractItemModel::rowsMoved, &dialog, preview_status);
     preview_status();
-    auto* connection =
-        page(ui("&Storage and connectivity").remove(QLatin1Char('&')), QStyle::SP_DriveNetIcon);
+    auto* connection = page(ui("&Storage and connectivity")
+                                .remove(QRegularExpression(QStringLiteral("\\(&[A-Za-z]\\)")))
+                                .remove(QLatin1Char('&')),
+                            QStyle::SP_DriveNetIcon);
     auto* auto_acceleration = new QCheckBox(ui("Accelerate link transfers"), &dialog);
     auto_acceleration->setChecked(auto_accelerate_link_);
     connection->addRow(auto_acceleration);
@@ -2816,11 +2841,12 @@ void CalculatorWindow::preferences() {
     auto* transfer_box = new QGroupBox(ui("Personalization"), &dialog);
     auto* transfer_layout = new QVBoxLayout(transfer_box);
     transfer_layout->setSpacing(12);
-    auto* personal_help = new QLabel(ui("Includes user skins, LCD schemes, layouts, settings and "
-                                        "history, but not ROM or save-state files."),
-                                     &dialog);
-    personal_help->setWordWrap(true);
-    transfer_layout->addWidget(personal_help);
+    const auto personal_tip = ui("Includes user skins, LCD schemes, layouts, settings and history, "
+                                 "but not ROM or save-state files.");
+    transfer_box->setToolTip(personal_tip);
+    backup_personal->setToolTip(personal_tip);
+    restore_personal->setToolTip(personal_tip);
+    open_personal->setToolTip(personal_path->text());
     auto* transfer_buttons = new QHBoxLayout;
     backup_personal->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
     restore_personal->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
@@ -2905,19 +2931,35 @@ void CalculatorWindow::preferences() {
     lock_keys->setObjectName(QStringLiteral("disable-playback-keys"));
     lock_keys->setChecked(lock_playback_keys_);
     macros_page->addRow(lock_keys);
-    auto* lock_note = new QLabel(ui("The keypad is shaded while a macro runs. You can still stop "
-                                    "playback from the progress window."),
-                                 &dialog);
-    lock_note->setWordWrap(true);
-    macros_page->addRow(lock_note);
+    lock_keys->setToolTip(ui("Blocks mouse and keyboard input during playback. Use Stop in the "
+                             "toolbar to interrupt the macro."));
+    nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::macro));
     auto* logging = page(ui("Session log"), QStyle::SP_FileIcon);
     auto* severity = new QComboBox(&dialog);
     severity->addItems({ui("Debug"), ui("Information"), ui("Warning"), ui("Error")});
     severity->setCurrentIndex(int(log_level_));
     logging->addRow(ui("Minimum log level"), severity);
 
+    auto* colors = page(ui("Editor colors"), QStyle::SP_FileIcon);
+    edit_colors(colors, draft);
+    nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::settings));
+    const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
+        control->setToolTip(hint);
+        if (auto* label = group->labelForField(control))
+            label->setToolTip(hint);
+    };
+    tip(general, language, ui("Change the language of menus, dialogs and help."));
+    reopen->setToolTip(ui("Load the last ROM when Emu98 starts without a file."));
+    auto_skin->setToolTip(ui("Select a skin using the ROM model and SD slot."));
+    keyboard->setToolTip(ui("Click a shortcut cell, then press the desired keys."));
+    auto_acceleration->setToolTip(ui("Temporarily speed up emulation during link transfers."));
+    tip(storage, sizes, ui("Choose how file sizes and free space are displayed."));
+    tip(storage, encoding, ui("Decode calculator filenames without renaming files."));
+    tip(recording, fps, ui("More frames per second make motion smoother and increase file size."));
+    tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
+    tip(logging, severity, ui("Hide messages below this severity in the session log."));
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
-    nav->setCurrentRow(0);
+    nav->setCurrentRow(editor_page ? nav->count() - 1 : 0);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -2955,6 +2997,7 @@ void CalculatorWindow::preferences() {
                 settings.setValue(QStringLiteral("log/level"), int(log_level_));
                 store_preferences();
             }
+            save_colors(draft);
             (void)set_ui_language(language->currentData().toString(), !test_mode_);
             dialog.accept();
         } catch (const std::exception& error) {
@@ -3628,13 +3671,20 @@ void CalculatorWindow::mount_storage() {
 #else
         const bool manual = true;
 #endif
+        if (!storage_mount_id_)
+            storage_mount_id_ = reserve_msc_mount_id();
+        const auto rom_name = QFileInfo(source_).completeBaseName();
+        const auto volume =
+            QStringLiteral("%1 (%2)").arg(rom_name.isEmpty() ? ui("Virtual calculator") : rom_name,
+                                          QString::number(*storage_mount_id_));
         const auto edited = edit_host_msc_disk(
-            path, original, manual, [this, manual_mode = manual](const auto& location) {
+            path, original, manual,
+            [this, manual_mode = manual, volume](const auto& location) {
                 const auto shown = QString::fromStdU16String(location.u16string());
                 if (!manual_mode)
                     QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
                 QMessageBox dialog(
-                    QMessageBox::Information, ui("Mount storage to system…"),
+                    QMessageBox::Information, volume,
                     (manual_mode
                          ? ui("Mount this VHD using your operating system, edit files, and safely "
                               "unmount it before applying changes: %1")
@@ -3648,7 +3698,8 @@ void CalculatorWindow::mount_storage() {
                 dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
                 dialog.exec();
                 return dialog.clickedButton() == apply;
-            });
+            },
+            rom_name.toStdU16String(), *storage_mount_id_);
         if (edited && *edited != original) {
             auto commit = runtime_.submit([expected_state = std::move(identity),
                                            expected_disk = std::move(original),
@@ -3676,6 +3727,8 @@ void CalculatorWindow::mount_storage() {
 
 void CalculatorWindow::storage_busy(bool busy, const QString& message) {
     if (busy) {
+        storage_notice_.stop();
+        statusBar()->setToolTip({});
         resume_after_storage_ = observation().running;
         set_running(false);
         storage_dialog_active_ = true;
@@ -3891,7 +3944,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         files = std::move(plan->files);
         note(ui("Starting native USB import."), LogLevel::debug);
         resume_after_import_ = running;
-        import_total_ = int(files.size());
+        import_total_ = int(plan->items);
+        import_programs_ = main_memory;
         import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
         import_future_.emplace(runtime_.submit(
             [main_memory, replace = std::move(plan->replace), files = std::move(files),
@@ -3905,8 +3959,11 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                     session.import_storage(files, directory, progress, replace);
             }));
         set_busy(true);
-        import_progress_ =
-            new QProgressDialog(ui("Importing…"), QString{}, 0, import_total_ + 1, this);
+        // A single item and an atomic MSC write have no intermediate file
+        // boundary. Use a busy indicator instead of a stationary 1/1 counter.
+        const bool incremental = import_total_ > 1 && !observation().usb_mass_storage;
+        import_progress_ = new QProgressDialog(ui("Importing…"), QString{}, 0,
+                                               incremental ? import_total_ + 1 : 0, this);
         import_progress_->setObjectName(QStringLiteral("storage-import-progress"));
         import_progress_->setWindowTitle(ui("Importing…"));
         import_progress_->setWindowModality(Qt::WindowModal);
@@ -3949,11 +4006,19 @@ void CalculatorWindow::set_busy(bool busy) {
 void CalculatorWindow::finish_import() {
     if (import_progress_) {
         const int count = int(import_progress_count_->load());
-        import_progress_->setLabelText(
-            count < import_total_ ? ui("Importing file %1 of %2…").arg(count + 1).arg(import_total_)
-                                  : ui("Verifying imported files…"));
-        if (auto* progress_bar = import_progress_->findChild<QProgressBar*>())
-            progress_bar->setValue(count);
+        QString message = ui("Importing…");
+        if (count >= import_total_)
+            message = ui("Verifying imported files…");
+        else if (import_progress_->maximum())
+            message = (import_programs_ ? ui("Importing program %1 of %2…")
+                                        : ui("Importing file %1 of %2…"))
+                          .arg(count + 1)
+                          .arg(import_total_);
+        else if (import_total_ > 1)
+            message = ui("Importing %1 items…").arg(import_total_);
+        import_progress_->setLabelText(message);
+        if (auto* bar = import_progress_->findChild<QProgressBar*>(); bar && bar->maximum())
+            bar->setValue(count);
     }
     if (import_future_->wait_for(std::chrono::seconds(0)) != std::future_status::ready)
         return;

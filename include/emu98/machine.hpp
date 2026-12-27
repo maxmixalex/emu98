@@ -93,6 +93,7 @@ class Machine final {
     }
     void enable_usb();
     bool storage_transfer_idle() const noexcept;
+    bool can_settle_usb_capture() const noexcept;
     bool sh3_storage_idle() const;
     static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
@@ -263,6 +264,7 @@ class Machine final {
     void debug_basic_resume(bool next);
     void debug_basic_step(BasicStep step);
     void debug_python_enable(std::string_view file = {}, std::string_view source = {});
+    bool supports_python() const;
     void debug_python_disable() noexcept;
     void debug_python_break(u32 line);
     void debug_python_remove(u32 line);

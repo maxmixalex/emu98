@@ -1,0 +1,213 @@
+"""Exercise the public LSP over standard input/output, without starting the workbench."""
+
+import io
+import json
+import subprocess
+import sys
+from typing import Any
+
+PYTHON = """# def phantom(x):
+import math as m
+def scale(
+    value: float,
+    factor: int = 2
+) -> float:
+    \"\"\"Scale a measurement.
+    Returns the scaled value.\"\"\"
+    return value * factor
+numbers = [2, 4]
+numbers.append(5)
+result = scale(1.5, 3)
+print("📐", m.sqrt(9))
+count: int = "wrong"
+bad = scale("bad", 2)
+missing = scale()
+"""
+MACRO = """REM FUNCTION Phantom()
+' FUNCTION Ignored()
+FUNCTION Strike(k AS Key, delay AS Duration)
+    TAP k
+    WAIT delay
+END FUNCTION
+IF CpuArch() = "SH3" THEN
+    CALL Strike(EXE, 250ms)
+END IF
+CALL Strike(EXE, TRUE)
+"""
+BASIC = """'4→Z
+"5→Y"
+1→A
+Lbl 2
+Locate 1,2,A
+Goto 2
+"""
+
+
+def point(row: int, column: int) -> dict[str, int]:
+    return {"line": row, "character": column}
+
+
+def lsp_position(source: str, prefix: str) -> dict[str, int]:
+    """Locate an insertion point using UTF-16 offsets, including non-BMP characters."""
+    for row, line in enumerate(source.splitlines()):
+        if line.startswith(prefix):
+            return point(row, len(prefix.encode("utf-16-le")) // 2)
+    raise AssertionError(prefix)
+
+
+class Transcript:
+    def __init__(self) -> None:
+        self.data = bytearray()
+        self.requests: set[str] = set()
+
+    def send(self, name: str, method: str, **params: Any) -> None:
+        rpc: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+        if name:
+            assert name not in self.requests
+            self.requests.add(name)
+            rpc["id"] = name
+        body = json.dumps(rpc, ensure_ascii=False).encode("utf-8")
+        self.data.extend(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii"))
+        self.data.extend(body)
+
+    def run(self, exe: str) -> dict[str, Any]:
+        completed = subprocess.run(
+            [exe, "--lsp"], input=bytes(self.data), stdout=subprocess.PIPE, timeout=30, check=True
+        )
+        stream = io.BytesIO(completed.stdout)
+        results: dict[str, Any] = {}
+        while header := stream.readline():
+            assert header.startswith(b"Content-Length: "), header
+            length = int(header.split(b":")[1])
+            assert stream.readline() == b"\r\n"
+            reply = json.loads(stream.read(length))
+            assert reply["jsonrpc"] == "2.0" and reply["id"] not in results, reply
+            results[reply["id"]] = reply["result"] if "result" in reply else reply["error"]
+        assert results.keys() == self.requests, results.keys() ^ self.requests
+        return results
+
+
+def exchange(exe: str) -> dict[str, Any]:
+    t = Transcript()
+    t.send("before", "textDocument/documentSymbol")
+    t.send("init", "initialize", processId=None, capabilities={})
+    t.send("", "initialized")
+    sources = {"casio-python": PYTHON, "e98macro": MACRO, "casio-basic": BASIC}
+    for language, source in sources.items():
+        doc = {"uri": "untitled:" + language}
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={
+                **doc,
+                "languageId": language,
+                "version": 1,
+                "text": source.replace("\n", "\r\n"),
+            },
+        )
+        for feature in ("documentSymbol", "diagnostic"):
+            t.send(language + feature, "textDocument/" + feature, textDocument=doc)
+
+    def request(name: str, language: str, feature: str, prefix: str) -> None:
+        t.send(
+            name,
+            "textDocument/" + feature,
+            textDocument={"uri": "untitled:" + language},
+            position=lsp_position(sources[language], prefix),
+        )
+
+    request("alias", "casio-python", "completion", 'print("📐", m.sq')
+    request("member", "casio-python", "completion", "numbers.ap")
+    request("sqrt", "casio-python", "hover", 'print("📐", m.sq')
+    request("scale", "casio-python", "hover", "result = sc")
+    request("return", "casio-python", "hover", "res")
+    request("scale-def", "casio-python", "definition", "result = sc")
+    request("param-def", "casio-python", "definition", "    return value * fac")
+    request("py-signature", "casio-python", "signatureHelp", "result = scale(1.5, ")
+    request("query", "e98macro", "completion", "IF Cp")
+    request("arch", "e98macro", "hover", "IF Cpu")
+    request("strike", "e98macro", "hover", "    CALL Str")
+    request("macro-def", "e98macro", "definition", "    CALL Str")
+    request("macro-signature", "e98macro", "signatureHelp", "    CALL Strike(EXE, ")
+    request("locate", "casio-basic", "completion", "Loc")
+    request("locate-tip", "casio-basic", "hover", "Loc")
+    request("basic-def", "casio-basic", "definition", "Locate 1,2,A")
+    request("label", "casio-basic", "definition", "Goto 2")
+    request("basic-signature", "casio-basic", "signatureHelp", "Locate 1,2,")
+
+    # Full synchronization. A duplicate or out-of-order revision cannot replace the latest text.
+    doc = {"uri": "untitled:casio-python"}
+    for version, text in ((3, "fixed = 42"), (2, "stale = 9"), (3, "duplicate = 8")):
+        t.send(
+            "",
+            "textDocument/didChange",
+            textDocument={**doc, "version": version},
+            contentChanges=[{"text": text}],
+        )
+    t.send("changed", "textDocument/documentSymbol", textDocument=doc)
+    t.send("clean", "textDocument/diagnostic", textDocument=doc)
+    t.send("", "textDocument/didClose", textDocument=doc)
+    t.send("closed", "textDocument/documentSymbol", textDocument=doc)
+    t.send("shutdown", "shutdown")
+    t.send("", "exit")
+    return t.run(exe)
+
+
+def check(replies: dict[str, Any]) -> None:
+    def labels(name: str) -> set[str]:
+        return {item["label"].strip() for item in replies[name]}
+
+    def hover(name: str) -> str:
+        return "\n".join(
+            item if isinstance(item, str) else item["value"] for item in replies[name]["contents"]
+        )
+
+    def diagnostics(language: str) -> set[int]:
+        result = replies[language + "diagnostic"]
+        assert result["kind"] == "full"
+        return {item["range"]["start"]["line"] for item in result["items"]}
+
+    assert replies["before"]["code"] == -32002
+    assert replies["init"]["capabilities"]["textDocumentSync"] == 1
+    assert replies["closed"]["code"] == -32602
+    assert replies["shutdown"] is None
+
+    assert {i["name"] for i in replies["casio-pythondocumentSymbol"]} >= {
+        "scale",
+        "value",
+        "factor",
+        "numbers",
+        "result",
+    }
+    for language in ("casio-python", "e98macro", "casio-basic"):
+        symbols = {i["name"].lower() for i in replies[language + "documentSymbol"]}
+        assert not symbols.intersection({"phantom", "ignored", "z", "y"}), symbols
+    assert "sqrt" in labels("alias") and "append" in labels("member")
+    assert "math.sqrt" in hover("sqrt") and "float" in hover("sqrt")
+    assert "factor: int = 2" in hover("scale") and "Returns the scaled value." in hover("scale")
+    assert "float" in hover("return")
+    assert replies["scale-def"]["range"]["start"] == point(2, 4)
+    assert replies["param-def"]["range"]["start"] == point(4, 4)
+    assert diagnostics("casio-python") == {13, 14, 15}, replies["casio-pythondiagnostic"]
+
+    assert {"CpuArch", "CpuModel"} <= labels("query")
+    assert "CpuArch() AS String" in hover("arch")
+    assert "delay AS Duration" in hover("strike")
+    assert replies["macro-def"]["range"]["start"] == point(2, 9)
+    assert diagnostics("e98macro") == {9}, replies["e98macrodiagnostic"]
+
+    assert "Locate" in labels("locate") and "Locate x,y,value" in hover("locate-tip")
+    assert replies["basic-def"]["range"]["start"] == point(2, 2)
+    assert replies["label"]["range"]["start"] == point(3, 4)
+    assert not diagnostics("casio-basic")
+    for key, index in (("py", 1), ("macro", 1), ("basic", 2)):
+        signature = replies[key + "-signature"]
+        assert signature["activeParameter"] == index
+        assert len(signature["signatures"][0]["parameters"]) == index + 1
+
+    assert [item["name"] for item in replies["changed"]] == ["fixed"]
+    assert replies["clean"]["items"] == []
+
+
+if __name__ == "__main__":
+    check(exchange(sys.argv[1]))

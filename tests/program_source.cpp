@@ -164,6 +164,11 @@ void bundles() {
 }
 } // namespace
 int main(int argc, char** argv) try {
+    const auto atoms = basic_tokens_in("If A→B😀Then");
+    check(atoms.size() == 6 && atoms[0].code == 0xf700 && atoms[0].end == 3 &&
+              atoms[2].code == 0x0e && !atoms[4].code && atoms[5].start == 8 &&
+              atoms[5].code == 0xf701,
+          "Atomic keywords, recovery and UTF-16 positions");
     tokens();
     errors();
     bundles();

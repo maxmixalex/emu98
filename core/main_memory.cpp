@@ -305,7 +305,7 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
     }
     if (removals.empty() && writes.empty() && applications.empty()) {
         if (progress)
-            progress(files.size());
+            progress(incoming.size());
         return;
     }
     std::unique_ptr<Machine> next;
@@ -319,7 +319,7 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
         detail::write_msc_programs(machine(), copy.machine(), removed, added, cancelled);
         next = std::move(copy.machine_);
         if (progress)
-            progress(files.size());
+            progress(incoming.size());
     } else {
         const auto nor = machine().nor_status();
         auto writer = detail::open_live_storage(storage_write_fork(true), cancelled, true);
@@ -339,13 +339,13 @@ void Session::edit_main_programs(std::span<const StorageFile> files, bool deleti
             if (!deleting)
                 host.put_main_record(folder, name, data.subspan(76));
         }
-        std::size_t done = 0;
+        std::size_t done = incoming.size() - writes.size();
         for (const auto& [name, payload] : writes) {
             check_cancelled();
             host.put_main_record("system", name, payload);
             ++done;
             if (progress)
-                progress(done * files.size() / writes.size());
+                progress(done);
         }
         // LINK writes main RAM only. A cold reset would discard the very data
         // being verified. Check flash, SD and the live directory after EXIT.

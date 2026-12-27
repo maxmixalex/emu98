@@ -165,7 +165,7 @@ class CalculatorWindow final : public QMainWindow {
     QListWidget* recent_list_ = nullptr;
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
-    void preferences();
+    void preferences(bool editor_page = false);
     void manage_layouts();
     void import_dropped_resources(const QStringList& paths);
     bool storage_drop_at(const QPoint& global) const;
@@ -279,6 +279,8 @@ class CalculatorWindow final : public QMainWindow {
     std::string reported_fault_;
     bool shown_running_ = false, shown_breakpoint_ = false;
     bool storage_dialog_active_ = false;
+    QTimer storage_notice_;
+    std::shared_ptr<const unsigned> storage_mount_id_;
     bool resume_after_storage_ = false;
     QDockWidget* storage_dock_ = nullptr;
     StoragePanel* storage_panel_ = nullptr;
@@ -287,6 +289,7 @@ class CalculatorWindow final : public QMainWindow {
     std::shared_ptr<std::atomic<std::size_t>> import_progress_count_;
     QProgressDialog* import_progress_ = nullptr;
     int import_total_ = 0;
+    bool import_programs_ = false;
     bool resume_after_import_ = false;
     void finish_import();
     void set_busy(bool busy);
@@ -324,12 +327,16 @@ class CalculatorWindow final : public QMainWindow {
     u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
     std::size_t play_index_ = 0;
     QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
-    struct MacroRecipe {
-        QString title;
+    struct MacroBatch {
         Macro events;
-        QStringList operations;
         bool restart = false, factory = false;
     };
+    struct MacroRecipe {
+        QString title;
+        std::function<MacroBatch()> advance;
+        bool confirmed = false;
+    } playback_recipe_;
+    bool handling_macro_ = false;
     MacroRecipe read_macro(const QString& path) const;
     void start_macro(const QString& path);
     QString last_macro_;
@@ -340,7 +347,7 @@ class CalculatorWindow final : public QMainWindow {
     void show_playback(const QString& title);
     void update_playback(int step);
     void close_playback();
-    QStringList playback_steps_;
+    QAction* playback_action_ = nullptr;
     QLabel* playback_label_ = nullptr;
     QWidget* playback_ = nullptr;
     QWidget* keypad_shade_ = nullptr;

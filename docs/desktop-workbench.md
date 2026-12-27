@@ -99,10 +99,10 @@ remains local.
 **Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
 The macro submenu lists the last five macros played. Choose **Record keyboard
 macro**, use the calculator, then **Stop and save macro**. **Play keyboard
-macro** opens a picker. A floating window shows the step number, source line
-and action. Its stop button cancels queued taps and releases held keys without
+macro** opens a picker. The upper right of the toolbar shows the current
+source line. The adjacent stop button cancels queued taps and releases held keys without
 pausing emulation. Pausing the guest also stops the macro. During playback
-a dark overlay covers the keypad and Emu98 ignores manual calculator keys.
+a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
 To allow manual input, clear **Disable calculator input during macro playback**
 under **Preferences → Keyboard macros**.
 
@@ -110,8 +110,8 @@ Open **Manage keyboard macros** to browse the built-in and user lists. The
 preview tree keeps the source line numbers, comments, internal blank lines
 and skipped instructions. Use the arrow beside a condition, loop or function
 to expand or collapse it. Repeated operations show the time of their first
-execution in guest milliseconds and an execution count. The totals include
-all calls and iterations of the active branches. Double-click a row to jump to that line.
+execution in guest milliseconds and an execution count. The preview stops after 4,096
+operations or one pass through an open-ended loop. Double-click a row to jump to that line.
 Switching back to the preview reveals the line under the cursor.
 
 Use **Save as** on the editor toolbar to copy a read-only built-in before
@@ -145,24 +145,23 @@ ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
 **F1**, **F2** and **EXIT** in the native screens to complete examination
 mode entry. OS ERROR cold-restarts the guest and uses the boot GPIO scanner.
 Diagnostic mode stops at the native confirmation. Emu98 recognizes the GIII
-factory self-test combination in the expanded key sequence and asks for
-confirmation before sending any keys. Only play macros
+factory self-test combination as the macro runs and asks for confirmation
+before sending the final key. Only play macros
 you trust.
 
-### Writing an .e98macro file
+### E98MACRO BASIC scripts
 
 Each library has a `macro` directory. Scripts are UTF-8 text, with one
 instruction per line. Keywords and physical key names are case-insensitive.
 An apostrophe starts a comment anywhere on a line. A line beginning with
-`REM` is also a comment. Old JSON recordings (versions 1 and 2) open as
-scripts. Their original files remain unchanged until you save.
+`REM` is also a comment. See **Help → User manual** for worked examples.
 
 ```basic
 REM From the RUN-MAT entry line, type 77 and evaluate it.
 CALL TypeDigits(7, 2)
 TAP EXE
 
-FUNCTION TypeDigits(k, count)
+FUNCTION TypeDigits(k AS Key, count AS Integer)
     REPEAT count
         TAP k
         WAIT 300ms  ' pause between taps
@@ -177,8 +176,8 @@ END FUNCTION
 | `HOLD COS 7 AC/ON FOR 1.3s` | Press a chord, wait and release it in one operation. |
 | `WAIT 1300`, `WAIT 1300ms`, `WAIT 1.3s` | Wait 1,300 emulated milliseconds. The range is 0 through 600,000 ms per instruction. |
 | `RELEASE COS 7 AC/ON`, `RELEASE ALL` | Release a chord or all keys pressed by the macro. Each press needs a matching release. |
-| `IF AWAKE THEN`, `ELSE`, `END IF` | Choose a branch at playback start. Conditions are `AWAKE`, `SH3` or `GIII`. The alternative branch is optional. |
-| `REPEAT 3`, `END REPEAT` | Run a block a fixed number of times. `NEXT` also closes a loop. |
+| `IF IsOn() THEN`, `ELSE`, `END IF` | Evaluate a Boolean expression at this line. The alternative branch is optional. |
+| `REPEAT 3`, `END REPEAT` | Repeat a block. Omit the count to run until stopped. `NEXT` also closes a loop. |
 | `FUNCTION Strike(k, delay)`, `END FUNCTION` | Define a named sequence at the top level. Use its parameters as keys, delays, repeat counts or arguments to another call. |
 | `CALL Strike(EXE, 300)` | Run a sequence. The space-separated form `CALL Strike EXE 300` also accepts punctuation keys such as `,`. |
 | `RESTART` | Ask to cold-restart with existing flash before sending keys. |
@@ -190,10 +189,25 @@ underscore and use up to 64 characters. Each function takes up to 16
 parameters. Use `FUNCTION ResetKeys()` and `CALL ResetKeys()` for a sequence
 with no parameters. Recursion is rejected.
 
-A loop runs 1 to 4,096 times. Blocks can nest eight levels deep and calls
-can nest 16 levels deep. The expansion budget is 131,072 statement visits
-and loop iterations combined, with at most 4,096 key events and 8,192 total
-steps. The language has no file, network or shell commands.
+Type annotations after `AS` are optional. Parameters can be `Key`,
+`Duration`, `Integer`, `String` or `Boolean`. Conditions support
+`TRUE`, `FALSE`, parentheses, comparisons (`=`, `<>`, `<`, `>`, `<=`, `>=`),
+`NOT`, `AND` and `OR`. Double-quoted text compares case-insensitively.
+
+| Type | Device functions |
+| --- | --- |
+| Boolean | `IsOn()`, `HasSD()`, `ExamMode()` |
+| String | `RomSeries()`, `RomId()`, `OsVersion()`, `CpuArch()`, `CpuModel()` |
+| Integer | `RamBytes()`, `FlashBytes()` |
+
+For example, `IF CpuArch() = "SH3" AND HasSD() THEN` selects SH3
+calculators with a detected SD slot. `IF RomSeries() = "GIII" THEN`
+selects GIII calculators. An unknown SD slot returns `FALSE`.
+
+Playback reads the next group of key operations as needed. Each loop must
+press a key, release a key or wait. Blocks can nest eight levels deep and
+calls can nest 16 levels deep. The language has no file, network or shell
+commands.
 
 ## Leaving examination mode
 
@@ -213,12 +227,18 @@ is independent of the French exam LED.
 
 Open **Tools → Program editor…** or double-click a program in the storage
 manager. Select **CASIO BASIC** or **CASIO Python** for a new file.
+With a ROM open, Python requires a detected MicroPython interpreter.
+Without a ROM, you can edit either language locally.
 **Open** reads local G1M programs and UTF-8 or ASCII `.bas` and `.py` files.
 For a G1M bundle, select one program. Saving the archive keeps the other
 programs in place. **Save as…** can also export the selected BASIC program
 as text. The BASIC symbol strip inserts native operators such as `→` and
 `◢`. An escape such as `\x{F7FF}` preserves a token with no unambiguous text
-representation. The Python strip inserts Python expressions. Add
+representation. Left, Right, Backspace and Delete act on whole BASIC tokens.
+Use **Ω…** to search by character or native hexadecimal code. When Emu98
+recognizes the standard font in the active ROM, the palette and editor use
+its bitmap glyphs. Offline editing uses the text representation.
+The Python strip inserts Python expressions. Add
 `import math` before using `math.pi` or `math.sqrt`.
 
 Python and macro blocks indent automatically. In Python, type `math.`,
@@ -235,11 +255,35 @@ Python script to the root of storage memory. Existing programs require
 confirmation. Keep your own backup of the virtual flash or session.
 
 Use **F9** or the gutter to toggle a breakpoint. **F5** sends the program
-and opens its debugging layout. Start the program in the calculator's
-PRGM or Python app. With no breakpoints, execution pauses at the first
-statement. Use **F10** to step over, **F11** to step into, **Shift+F11**
-to step out and **F5** to continue. **Shift+F5** releases the debugger.
-Closing the editor leaves a debug session open in its dock.
+and opens its debugging layout. Emu98 navigates PRGM or Python using the
+emulated keyboard and checks which program the interpreter actually opened.
+If navigation fails, return to the calculator's main menu and try F5 again.
+With no breakpoints, execution pauses at the first statement. Use **F10**
+to step over, **F11** to step into, **Shift+F11** to step out and **F5**
+to continue. **Shift+F5** interrupts a running program with the calculator’s
+AC/ON key and detaches the debugger. Closing the editor leaves the debug
+session open in its dock.
+
+To launch a program directly from the BASIC debugger, select its name and
+check **Enable BASIC debugging**. **Step into** starts the program and
+pauses at its first statement. **Continue** runs to the next breakpoint or
+the end of the program. Breakpoints in subprograms remain active.
+
+### Editor preferences and language services
+
+The gear on either editor toolbar opens **Settings → Editor colors**.
+Choose a swatch, then confirm to apply it to every open editor. Cancel
+discards the draft palette. The settings dialog also checks for shortcut
+conflicts before applying changes.
+
+Both editors use the same in-process language server. External editors can
+launch `emu98-qt --lsp` over standard input and output. Set the document
+language ID to `casio-basic`, `casio-python` or `e98macro`. The server
+uses UTF-16 positions, full document synchronization and pull diagnostics.
+It provides completion, hover, definition, document symbols and signature
+help. Type information comes from local declarations, assignments and known
+calculator APIs. Analysis stays within the open document and does not execute
+Python code or import files from the host.
 
 ## Python workspace
 
@@ -247,10 +291,10 @@ The debugger follows the calculator’s own MicroPython interpreter. To debug an
 existing script, pause the emulation, choose **Python workspace** in Layout,
 then **Select script…**. This lists `.py` files at the root of storage memory.
 Selecting a script enables debugging. Click the left column to set a line
-breakpoint, or choose **Step into** to stop on the first executable line.
-Use **Continue** to run to a breakpoint. Run the selected file from the
-calculator’s Python app with **F1**. The interpreter skips blank lines and
-comments. A loop can revisit the same line.
+breakpoint. **Continue** starts the selected script in the calculator’s
+Python app and runs to a breakpoint or the end of the script. **Step into**
+starts it and pauses on the first executable line. The interpreter skips
+blank lines and comments. A loop can revisit the same line.
 
 **Step into** follows calls, **Step over** waits for the next line at the
 same or a shallower depth, and **Step out** returns to the caller. An
@@ -264,10 +308,9 @@ Containers have bounded previews. Double-click a call frame to jump to its
 line. An uncaught runtime exception stops execution and shows its type.
 Disable debugging to release breakpoints before editing storage.
 
-For a quick trace without a source file, check **Enable Python debugging**
-and use **Step into**. The debugger follows the next script launched by the
-calculator and reports its file, line, stack, and values. Choose the script
-before enabling to see source lines and set breakpoints in advance.
+To attach to the next script without selecting a file, check **Enable
+Python debugging** and use **Step into**. Start any script on the
+calculator. The debugger reports its file, line, stack and values.
 
 ## Main memory
 
@@ -506,7 +549,10 @@ from the calculator menu when prompted; it sends the backup automatically.
 The acquisition page shows separate checking, installation, verification and
 receipt stages, with byte-based progress during receipt, and allows cancellation.
 Physical transfers have not yet been hardware-validated.
-File > ROM information lists the file, family, processor and known OS version.
+File > ROM information lists the file, family, processor, OS version and
+the eight-character device ID stored in the boot sector. The serial number
+shows as unknown when that field is absent or erased. It can differ from
+the label on the physical case.
 Unknown OS versions can be opened; internal compatibility gates for native
 storage and Bfile remain separate. The CLI retains detailed ROM identification
 for research. The most recently closed valid ROM is reopened on startup by

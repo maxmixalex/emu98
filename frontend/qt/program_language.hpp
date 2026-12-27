@@ -1,5 +1,6 @@
 #pragma once
 #include "code_editor.hpp"
+#include "emu98/program_source.hpp"
 #include "localization.hpp"
 #include "../../core/basic_tokens.hpp"
 #include <QRegularExpression>
@@ -11,19 +12,6 @@ namespace emu98::desktop::programs {
 inline QString word_at(QTextCursor cursor) {
     cursor.select(QTextCursor::WordUnderCursor);
     return cursor.selectedText();
-}
-inline int definition(QTextDocument* doc, const QString& word, bool python) {
-    if (word.isEmpty())
-        return 0;
-    const auto match = QRegularExpression(
-        python ? QStringLiteral(R"(^\s*(?:(?:def|class)\s+%1\b|%1\s*=(?!=)|for\s+%1\s+in\b))")
-                     .arg(QRegularExpression::escape(word))
-               : QStringLiteral(R"((?:^\s*Lbl\s+|→|->)\s*%1\b)")
-                     .arg(QRegularExpression::escape(word)));
-    for (auto b = doc->begin(); b.isValid(); b = b.next())
-        if (match.match(b.text()).hasMatch())
-            return b.blockNumber() + 1;
-    return 0;
 }
 inline QStringList vocabulary(bool python) {
     if (python)
@@ -48,7 +36,7 @@ inline QStringList vocabulary(bool python) {
     }();
     return tokens;
 }
-inline CodeHint describe(const QString& text, bool python, QTextDocument* doc) {
+inline CodeHint describe(const QString& text, bool python) {
     const auto name = text.trimmed();
     if (name.isEmpty())
         return {};
@@ -100,21 +88,42 @@ inline CodeHint describe(const QString& text, bool python, QTextDocument* doc) {
             return {"Goto n / Lbl n", ui("Jump to a label in this program."), "Goto 1\nLbl 1"};
         if (name == "→" || name == "->")
             return {"expression→A", ui("Store the value in a variable."), "2+3→A"};
-        for (const auto& entry : basic_tokens::entries) {
-            auto label =
-                QString::fromUtf8(entry.text.data(), qsizetype(entry.text.size())).trimmed();
-            if (label == name && (name.size() > 1 || name.front().unicode() > 127))
-                return {name,
-                        QStringLiteral("CASIO BASIC   0x%1")
-                            .arg(entry.code, entry.code > 255 ? 4 : 2, 16, QLatin1Char('0')),
-                        {}};
-        }
+        if (name == "While" || name == "WhileEnd")
+            return {"While condition … WhileEnd", ui("Repeat while the condition is true."),
+                    "While A<10\nA+1→A\nWhileEnd"};
+        if (name == "Do" || name == "LpWhile")
+            return {"Do … LpWhile condition", ui("Test the condition after the loop body."),
+                    "Do\nA+1→A\nLpWhile A<10"};
+        if (name == "List" || name == "Mat" || name == "Dim" || name == "Str")
+            return {name,
+                    name == "Str"    ? "String"
+                    : name == "Mat"  ? "Matrix"
+                    : name == "List" ? "List"
+                                     : "Integer",
+                    name == "Str"    ? "\"ABC\"→Str 1"
+                    : name == "Mat"  ? "Mat A[1,2]"
+                    : name == "List" ? "{1,2,3}→List 1"
+                                     : "Dim List 1→N"};
+        if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "ln" ||
+            name == "Abs" || name == "Int")
+            return {name + " x → Real", {}, name + " 1→A"};
+        static const auto lookup = [] {
+            QHash<QString, u16> table;
+            for (const auto& e : basic_tokens::entries) {
+                const auto key =
+                    QString::fromUtf8(e.text.data(), qsizetype(e.text.size())).trimmed();
+                if (!key.isEmpty() && !table.contains(key))
+                    table.insert(key, e.code);
+            }
+            return table;
+        }();
+        if (const auto code = lookup.value(name);
+            code && (name.size() > 1 || name.front().unicode() > 127))
+            return {name,
+                    QStringLiteral("CASIO BASIC   0x%1")
+                        .arg(code, code > 255 ? 4 : 2, 16, QLatin1Char('0')),
+                    {}};
     }
-    const int line = definition(doc, name, python);
-    if (line > 0)
-        return {doc->findBlockByNumber(line - 1).text().trimmed(),
-                ui("Defined on line %1").arg(line),
-                {}};
     return {};
 }
 inline QVector<int> fold_ranges(const QStringList& rows, bool python) {
@@ -145,11 +154,17 @@ inline QVector<int> fold_ranges(const QStringList& rows, bool python) {
             if (line.startsWith('\''))
                 continue;
             const auto word = line.section(' ', 0, 0);
+            if (word == "Else" && !stack.empty() && stack.last().second == 1) {
+                const int start = stack.last().first;
+                if (n > start + 1)
+                    result[start] = n - 1;
+                stack.last() = {n, 2};
+            }
             if ((word == "Next" || word == "WhileEnd" || word == "IfEnd" || word == "LpWhile") &&
                 !stack.empty())
                 result[stack.takeLast().first] = n;
             if (word == "For" || word == "While" || word == "If" || word == "Do")
-                stack.append({n, 0});
+                stack.append({n, word == "If" ? 1 : 0});
         }
         last = n;
     }
@@ -172,7 +187,7 @@ class Highlight final : public QSyntaxHighlighter {
 
   protected:
     void highlightBlock(const QString& text) override {
-        const bool dark = edit_->palette().base().color().lightness() < 128;
+
         static const QRegularExpression py(QStringLiteral(
             R"re(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_]\w*|\b\d+(?:\.\d+)?|[-+*/=<>:])re"));
         static const QRegularExpression basic(QStringLiteral(
@@ -183,19 +198,55 @@ class Highlight final : public QSyntaxHighlighter {
             const auto word = m.captured();
             QTextCharFormat fmt;
             if (word.startsWith(python_ ? '#' : '\''))
-                fmt.setForeground(QColor(dark ? "#80bd90" : "#317040"));
+                fmt.setForeground(ink(Ink::comment));
             else if (word.startsWith('"') || word.startsWith('\''))
-                fmt.setForeground(QColor(dark ? "#ffbd8e" : "#a34415"));
+                fmt.setForeground(ink(Ink::string));
             else if (words_.contains(word)) {
-                fmt.setForeground(QColor(dark ? "#79b8ff" : "#004aaf"));
+                fmt.setForeground(ink(Ink::keyword));
                 fmt.setFontWeight(QFont::DemiBold);
             } else if (word.front().isDigit())
-                fmt.setForeground(QColor(dark ? "#b8dda3" : "#147653"));
+                fmt.setForeground(ink(Ink::number));
             else if (!word.front().isLetterOrNumber())
-                fmt.setForeground(QColor(dark ? "#df9dff" : "#8a318d"));
+                fmt.setForeground(ink(Ink::op));
             else
                 continue;
             setFormat(int(m.capturedStart()), int(m.capturedLength()), fmt);
+        }
+        if (python_ || !edit_->glyphs().available())
+            return;
+        for (const auto& t : basic_tokens_in(text.toStdString())) {
+            if (!t.code || text[t.start] == '\t')
+                continue;
+            // Keep the document searchable and accessible. Only glyphs with a
+            // verified bitmap are replaced. Preserve all syntax colors.
+            auto hide = [this](int pos, int n, u16 code) {
+                if (edit_->glyphs().columns(code).empty())
+                    return false;
+                auto fmt = format(pos);
+                fmt.setProperty(QTextFormat::UserProperty, int(code));
+                fmt.setProperty(QTextFormat::UserProperty + 1,
+                                fmt.hasProperty(QTextFormat::ForegroundBrush)
+                                    ? fmt.foreground().color()
+                                    : ink(Ink::text));
+                if (n > 1) {
+                    fmt.setProperty(QTextFormat::UserProperty + 2, n);
+                    // An escape is one visual cell even though its source
+                    // spelling contains six or eight ASCII characters.
+                    const auto advance =
+                        QFontMetricsF(edit_->font()).horizontalAdvance(QLatin1Char('0'));
+                    fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                    fmt.setFontLetterSpacing(edit_->font().letterSpacing() - advance + advance / n);
+                }
+                fmt.setForeground(Qt::transparent);
+                setFormat(pos, n, fmt);
+                return true;
+            };
+            if ((t.end == t.start + 1 || text[t.start] == '\\') &&
+                hide(t.start, t.end - t.start, t.code))
+                continue;
+            for (int i = t.start; i < t.end; ++i)
+                if (text[i].unicode() < 128)
+                    hide(i, 1, text[i].unicode());
         }
     }
 

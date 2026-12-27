@@ -1,5 +1,5 @@
 NAME Diagnostic mode
-IF AWAKE THEN
+IF IsOn() THEN
     TAP SHIFT
     WAIT 600ms
     TAP AC/ON

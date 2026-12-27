@@ -45,6 +45,8 @@ class StoragePanel final : public QWidget {
                           std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
     std::function<void(const QString&)> on_program_open;
+    std::function<void(const QString&)> on_status;
+    void set_floating(bool floating);
     void reload(bool automatic = false);
     std::optional<std::vector<UsbEntry>> cached_storage_entries() const;
     void request_refresh();
@@ -75,6 +77,7 @@ class StoragePanel final : public QWidget {
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
+    void set_status(const QString& message);
     std::optional<QString> drop_status_;
     QString drop_message_;
     QWidget* capacity_panel_ = nullptr;

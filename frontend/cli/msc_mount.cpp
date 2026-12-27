@@ -1,5 +1,9 @@
 #include "msc_mount.hpp"
 #include "emu98/msc_mount.hpp"
+#include "emu98/sd_catalog.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -15,6 +19,57 @@
 
 namespace emu98 {
 namespace {
+// FAT12 reserves 11 bytes, including the entire parenthesized instance ID.
+// Use native OEM double-byte characters only when they fit without splitting.
+std::array<u8, 11> mount_label(std::u16string_view rom, unsigned instance) {
+    std::string suffix = std::to_string(instance);
+    if (suffix.size() > 8) {
+        // Prefix base-36 with a letter to disambiguate decimal IDs.
+        suffix.clear();
+        do {
+            suffix += "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[instance % 36];
+            instance /= 36;
+        } while (instance);
+        suffix += 'X';
+        std::ranges::reverse(suffix);
+    }
+    const auto room = 9 - suffix.size();
+    if (rom.size() > room && (rom.starts_with(u"FX-") || rom.starts_with(u"fx-")))
+        rom.remove_prefix(3);
+    std::string stem;
+    for (const char16_t c : rom) {
+        if (stem.size() == room)
+            break;
+        if (c >= 'a' && c <= 'z')
+            stem += char(c - 'a' + 'A');
+        else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+                 (c == ' ' && !stem.empty()))
+            stem += char(c);
+#ifdef _WIN32
+        else if (c >= 0x80 && (c < 0xd800 || c > 0xdfff)) {
+            const auto wide = wchar_t(c);
+            char bytes[2]{};
+            BOOL fallback = FALSE;
+            if (WideCharToMultiByte(CP_OEMCP, WC_NO_BEST_FIT_CHARS, &wide, 1, bytes, 2, nullptr,
+                                    &fallback) == 2 &&
+                !fallback && IsDBCSLeadByteEx(CP_OEMCP, BYTE(bytes[0]))) {
+                if (stem.size() + 2 > room)
+                    break;
+                stem.append(bytes, 2);
+            }
+        }
+#endif
+    }
+    if (stem.empty())
+        stem = std::string("EMU98").substr(0, room);
+    stem += '(';
+    stem += suffix;
+    stem += ')';
+    std::array<u8, 11> label;
+    label.fill(' ');
+    std::ranges::copy(stem, label.begin());
+    return label;
+}
 #ifdef _WIN32
 class Handle {
   public:
@@ -181,9 +236,37 @@ class NativeMount {
 #endif
 } // namespace
 
+std::shared_ptr<const unsigned> reserve_msc_mount_id() {
+    // A second process also starts counting its windows at one. The named
+    // object only reserves a number and disappears when the window closes.
+    static std::atomic<unsigned> next{0};
+#ifdef _WIN32
+    struct Reservation {
+        unsigned id;
+        Handle handle;
+        explicit Reservation(unsigned number) : id(number) {}
+    };
+    for (;;) {
+        const auto id = ++next;
+        const auto name = L"Local\\Emu98.Storage." + std::to_wstring(id);
+        auto lease = std::make_shared<Reservation>(id);
+        SetLastError(ERROR_SUCCESS);
+        *lease->handle.out() = CreateMutexW(nullptr, FALSE, name.c_str());
+        const auto error = GetLastError();
+        if (!lease->handle.valid())
+            require_win(error, "CreateMutexW");
+        if (error != ERROR_ALREADY_EXISTS)
+            return {lease, &lease->id};
+    }
+#else
+    return std::make_shared<unsigned>(++next);
+#endif
+}
+
 std::optional<std::vector<u8>>
 edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, bool manual,
-                   const std::function<bool(const std::filesystem::path&)>& confirm) {
+                   const std::function<bool(const std::filesystem::path&)>& confirm,
+                   std::u16string_view rom_name, unsigned instance) {
 #ifndef _WIN32
     if (!manual)
         throw Fault("Automatic system mounting is currently available on Windows only; "
@@ -192,7 +275,9 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
     if (!confirm)
         throw Fault("MSC staging confirmation callback missing");
     const auto absolute = std::filesystem::absolute(path);
-    write_msc_mount_image(absolute, disk);
+    std::vector<u8> staged(disk.begin(), disk.end());
+    label_fat_image(staged, mount_label(rom_name, instance));
+    write_msc_mount_image(absolute, staged);
     bool commit = false;
 #ifdef _WIN32
     if (!manual) {
@@ -208,27 +293,39 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
     }
     if (!commit)
         return std::nullopt;
-    return read_msc_mount_image(absolute, disk.size());
+    auto edited = read_msc_mount_image(absolute, disk.size());
+    // A label alone must not trigger USB writeback or advance the guest.
+    // When files changed, merge_msc_mount_image rebuilds only those files
+    // on top of the original (unlabelled) calculator capture.
+    if (edited == staged)
+        return std::vector<u8>(disk.begin(), disk.end());
+    return edited;
 }
 
-void mount_msc_storage(Session& session, const std::filesystem::path& path, bool manual) {
+void mount_msc_storage(Session& session, const std::filesystem::path& path, bool manual,
+                       const std::filesystem::path& rom) {
+    static const auto instance = reserve_msc_mount_id();
     (void)session.edit_giii_usb_volume([&](std::span<const u8> disk) {
-        const auto edited = edit_host_msc_disk(path, disk, manual, [&](const auto& root) {
-            if (manual)
-                std::cerr << "Created staging VHD: " << root
-                          << "\n"
-                             "Mount the VHD using the host OS, edit ordinary files, then safely "
-                             "unmount it before continuing. Do not edit @MainMem.\n";
-            else
-                std::cerr << "Windows attached the disk at " << root
-                          << ". Edit it in File Explorer.\n"
-                             "Do not format or edit @MainMem.\n";
-            std::cerr << "Close all files and Explorer windows on the staging drive.\n"
-                         "Type commit to apply the changes, or anything else to discard: "
-                      << std::flush;
-            std::string answer;
-            return bool(std::getline(std::cin, answer)) && answer == "commit";
-        });
+        const auto edited = edit_host_msc_disk(
+            path, disk, manual,
+            [&](const auto& root) {
+                if (manual)
+                    std::cerr
+                        << "Created staging VHD: " << root
+                        << "\n"
+                           "Mount the VHD using the host OS, edit ordinary files, then safely "
+                           "unmount it before continuing. Do not edit @MainMem.\n";
+                else
+                    std::cerr << "Windows attached the disk at " << root
+                              << ". Edit it in File Explorer.\n"
+                                 "Do not format or edit @MainMem.\n";
+                std::cerr << "Close all files and Explorer windows on the staging drive.\n"
+                             "Type commit to apply the changes, or anything else to discard: "
+                          << std::flush;
+                std::string answer;
+                return bool(std::getline(std::cin, answer)) && answer == "commit";
+            },
+            rom.stem().u16string(), *instance);
         if (!edited) {
             std::cerr << "Discarded changes; staging VHD retained.\n";
             return std::vector<u8>(disk.begin(), disk.end());

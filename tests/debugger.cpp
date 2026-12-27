@@ -730,7 +730,11 @@ int main() {
                     metadata.os_checksum == RomChecksumStatus::valid,
                 "Independent boot and OS checksums pass");
         model_rom[0x303] ^= 1;
-        model_rom[0xffd0] ^= 1;
+        std::copy_n("TEST0123", 8, model_rom.begin() + 0xffd0);
+        require(identify_rom(model_rom).serial_number == "TEST0123",
+                "Read the device serial without trailing bytes");
+        model_rom[0xffd0] = 0xff;
+        require(identify_rom(model_rom).serial_number.empty(), "Ignore malformed IDs");
         model_rom[0x300000] ^= 1;
         metadata = identify_rom(model_rom);
         require(metadata.boot_checksum == RomChecksumStatus::valid &&

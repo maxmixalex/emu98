@@ -1,4 +1,5 @@
 #include "emu98/session.hpp"
+#include "emu98/msc_mount.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -86,8 +87,25 @@ void debug(Session& s) {
     m.debug_python_step(BasicStep::out);
     state = inspect(s, 14);
     check(state.completed && !state.error, "Normal return to firmware");
+    bool refused = false;
+    try {
+        (void)s.storage_catalog();
+    } catch (const UsbStorageNotReady&) {
+        refused = true;
+    }
+    check(refused && m.at_breakpoint(), "Active Python stop blocks USB capture");
     m.debug_python_disable();
     check(!m.has_debug_stops() && !m.at_breakpoint(), "Disable detaches and clears Python stops");
+
+    // No manual resume or RESET in between. Both catalog and first mount must
+    // finish the interpreter return on their own isolated USB connection.
+    const auto stopped = s.save_snapshot();
+    const auto catalog = s.storage_catalog();
+    check(std::ranges::any_of(catalog.entries,
+                              [](const auto& file) { return file.name == "DEMO.py"; }),
+          "Refresh after detaching Python");
+    check(!s.read_giii_usb_volume().empty() && s.save_snapshot() == stopped,
+          "First mount after Python leaves paused CPU and RAM untouched");
 }
 void error(Session& s) {
     auto& m = s.machine();

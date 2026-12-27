@@ -30,7 +30,7 @@ struct RuntimeObservation {
     std::optional<BasicCompletion> basic_completion;
     std::optional<BasicLocation> basic_pending_statement;
     bool basic_step_pending = false;
-    bool usb_mass_storage = false;
+    bool usb_mass_storage = false, python_available = false;
     MachineProfile profile = gii_sh4a;
     bool loaded = false, running = false, breakpoint = false, serial_enabled = false;
     bool sd_present = false, sd_writable = false, sd_modified = false, sd_busy = false;

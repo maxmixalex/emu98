@@ -947,6 +947,40 @@ class Editor : public Browser {
     Editor(std::span<const u8> image, const std::function<bool()>& cancelled) : Browser(image) {
         cancelled_ = cancelled;
     }
+    void label_volume(std::span<u8> image, std::span<const u8, 11> label) {
+        // Windows reads the volume ID directory entry, not just the BPB.
+        // Never overwrite a live file or LFN slot, even on a full root.
+        const auto offsets = slots(root_cluster_);
+        std::optional<std::size_t> slot;
+        for (std::size_t i = 0; i < offsets.size(); ++i) {
+            const auto raw = entry(offsets[i]);
+            if (raw[0] && raw[0] != 0xe5 && (raw[11] & 0x3f) == 8) {
+                slot = i;
+                break;
+            }
+            if (!slot && (raw[0] == 0xe5 || !raw[0]))
+                slot = i;
+            if (!raw[0])
+                break;
+        }
+        if (slot) {
+            auto target = image.subspan(std::size_t(offsets[*slot]), 32);
+            // Preserve end-of-directory semantics when appending a label.
+            if (!target.front() && *slot + 1 < offsets.size())
+                image[std::size_t(offsets[*slot + 1])] = 0;
+            std::ranges::fill(target, u8{});
+            std::ranges::copy(label, target.begin());
+            // 0xe5 may be an OEM lead byte. In a directory it is also the
+            // deletion marker, so FAT escapes it as 0x05 in the first slot.
+            if (target.front() == 0xe5)
+                target.front() = 0x05;
+            target[11] = 8;
+        }
+        auto boot = image.subspan(std::size_t(start_) * 512, 512);
+        const auto signature_pos = fat32_ ? 66u : 38u;
+        if (boot[signature_pos] == 0x29)
+            std::ranges::copy(label, boot.begin() + signature_pos + 5);
+    }
     void stage(std::span<const SdEditRequest> requests,
                const std::function<void(std::size_t)>& staged = {}) {
         claim(root_cluster_, true, 0, 0);
@@ -983,6 +1017,9 @@ class Editor : public Browser {
     }
 };
 } // namespace
+void label_fat_image(std::span<u8> image, std::span<const u8, 11> label) {
+    Editor(image, {}).label_volume(image, label);
+}
 bool same_fat_name(std::u16string_view a, std::u16string_view b) {
     return Editor::matches(a, b);
 }

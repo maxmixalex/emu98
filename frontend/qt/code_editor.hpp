@@ -1,6 +1,10 @@
 #pragma once
 
+#include "editor_tools.hpp"
+#include "emu98/program_font.hpp"
+#include "language_server.hpp"
 #include <QCompleter>
+#include <QJsonArray>
 #include <QPlainTextEdit>
 #include <QStringListModel>
 #include <QTemporaryDir>
@@ -18,6 +22,8 @@ struct CodeHint {
     QString example;
 };
 struct CodeLanguage {
+    QString id;
+    ProgramFont glyphs;
     QString comment;
     std::function<bool(const QString&)> opens_block;
     std::function<QStringList(const QTextCursor&)> completions;
@@ -34,6 +40,16 @@ class CodeEditor : public QPlainTextEdit {
   public:
     explicit CodeEditor(QWidget* parent = nullptr);
     void configure(CodeLanguage language);
+    void refresh_colors();
+    const ProgramFont& glyphs() const {
+        return language_.glyphs;
+    }
+    bool token_editor() const {
+        return language_.id == "casio-basic";
+    }
+    void snap_selection();
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void insertFromMimeData(const QMimeData* source) override;
     void jump(int line);
     void set_diagnostic(int line, const QString& message);
     void set_breakpoints(const QList<int>& lines, int active = 0);
@@ -60,6 +76,14 @@ class CodeEditor : public QPlainTextEdit {
 
   private:
     CodeLanguage language_;
+    mutable LanguageClient lsp_;
+    QJsonArray issues_;
+    int definition_at(const QTextCursor& cursor) const;
+    bool edit_token(QKeyEvent* event);
+    void paint_tokens(QPainter& painter, const QTextBlock& block, const QPointF& origin);
+    void update_pointer(const QPoint& pos, bool ctrl);
+    void keyReleaseEvent(QKeyEvent* event) override;
+    QHash<QString, CodeHint> completion_hints_;
     QStringListModel options_;
     QCompleter completion_;
     QVector<int> ends_, parents_;

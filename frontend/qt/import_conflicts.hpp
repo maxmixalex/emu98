@@ -26,6 +26,8 @@ std::optional<std::vector<CopyChoice>> resolve_copy_names(QWidget& owner, NameRu
 struct ImportPlan {
     std::vector<StorageFile> files;
     std::vector<std::string> replace;
+    // Selected logical items, independent of the number of transfer archives.
+    std::size_t items = 0;
 };
 // The caller keeps the guest paused until this plan has been submitted.
 // A rejected dialog cancels even the files which had no conflict.

@@ -23,7 +23,7 @@ else()
     add_compile_options(-Werror)
   endif()
 endif()
-add_library(emu98_core core/cpu.cpp core/machine.cpp core/cache.cpp core/timers.cpp core/rtc.cpp core/devices/nor.cpp core/devices/sd.cpp core/devices/sh3_boot.cpp core/devices/sd_media.cpp core/devices/sd_file.cpp core/devices/sd_catalog.cpp core/storage.cpp core/storage_usage.cpp core/bfile.cpp core/sh3_storage.cpp core/rom_capture.cpp core/usb_rom_capture.cpp core/digest.cpp core/devices/usb.cpp core/devices/usb_byte.cpp core/devices/scif.cpp core/host_serial.cpp core/serial_pair.cpp core/usb_host.cpp core/usb_msc.cpp core/session.cpp core/snapshot.cpp core/profile.cpp core/disassembly.cpp core/debug_tools.cpp core/basic_debug.cpp core/program_source.cpp core/python_debug.cpp core/main_memory.cpp core/runtime.cpp core/scheduler.cpp core/mmu.cpp core/keymap.cpp)
+add_library(emu98_core core/cpu.cpp core/machine.cpp core/cache.cpp core/timers.cpp core/rtc.cpp core/devices/nor.cpp core/devices/sd.cpp core/devices/sh3_boot.cpp core/devices/sd_media.cpp core/devices/sd_file.cpp core/devices/sd_catalog.cpp core/storage.cpp core/storage_usage.cpp core/bfile.cpp core/sh3_storage.cpp core/rom_capture.cpp core/usb_rom_capture.cpp core/digest.cpp core/devices/usb.cpp core/devices/usb_byte.cpp core/devices/scif.cpp core/host_serial.cpp core/serial_pair.cpp core/usb_host.cpp core/usb_msc.cpp core/session.cpp core/snapshot.cpp core/profile.cpp core/disassembly.cpp core/debug_tools.cpp core/basic_debug.cpp core/program_source.cpp core/program_launch.cpp core/program_font.cpp core/python_debug.cpp core/main_memory.cpp core/runtime.cpp core/scheduler.cpp core/mmu.cpp core/keymap.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(emu98_core PUBLIC Threads::Threads)
 target_include_directories(emu98_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -106,16 +106,16 @@ if(EMU98_QT)
     add_executable(emu98-desktop-assets tools/desktop_assets.cpp)
     target_link_libraries(emu98-desktop-assets PRIVATE Qt6::Gui)
     add_custom_command(OUTPUT "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico"
-      BYPRODUCTS "${EMU98_ASSETS}/en.html" "${EMU98_ASSETS}/zh_CN.html" "${EMU98_ASSETS}/manual.qhp"
+      BYPRODUCTS "${EMU98_ASSETS}/en.html" "${EMU98_ASSETS}/zh_CN.html" "${EMU98_ASSETS}/macro.en.html" "${EMU98_ASSETS}/macro.zh_CN.html" "${EMU98_ASSETS}/manual.qhp"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "$<TARGET_FILE:emu98-desktop-assets>"
               "${PROJECT_SOURCE_DIR}/docs/manual" "${EMU98_ICON_DIR}" "${EMU98_ASSETS}"
       COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen "${EMU98_QHELPGENERATOR}"
               manual.qhp -o manual.qch
       WORKING_DIRECTORY "${EMU98_ASSETS}"
-      DEPENDS emu98-desktop-assets docs/manual/en.md docs/manual/zh_CN.md
+      DEPENDS emu98-desktop-assets docs/manual/en.md docs/manual/zh_CN.md docs/manual/macro.en.md docs/manual/macro.zh_CN.md
         "${EMU98_ICON_DIR}/emu98-16.png" "${EMU98_ICON_DIR}/emu98-32.png"
         "${EMU98_ICON_DIR}/emu98-64.png" "${EMU98_ICON_DIR}/emu98-128.png" VERBATIM)
-    set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)
+    set(EMU98_UI_SOURCES frontend/qt/main.cpp frontend/cli/msc_mount.cpp frontend/qt/host_usb_rom.cpp frontend/qt/rom_dialogs.cpp frontend/qt/workbench.cpp frontend/qt/keyboard_macros.cpp frontend/qt/code_editor.cpp frontend/qt/editor_tools.cpp frontend/qt/character_picker.cpp frontend/qt/token_editor.cpp frontend/qt/language_server.cpp frontend/qt/program_editor.cpp frontend/qt/desktop_shell.cpp frontend/qt/workspace_library.cpp frontend/qt/resource_library.cpp frontend/qt/debug_workspace.cpp frontend/qt/storage_dialog.cpp frontend/qt/import_conflicts.cpp frontend/qt/skin.cpp frontend/qt/skin_svg.cpp frontend/qt/faceplate.cpp frontend/qt/display.cpp frontend/qt/localization.cpp frontend/qt/keybindings.cpp "${CMAKE_CURRENT_BINARY_DIR}/skins.qrc" frontend/qt/i18n.qrc frontend/qt/icons.qrc frontend/qt/manual.cpp)
     if(WIN32)
       enable_language(RC)
       set(EMU98_UI emu98-ui)
@@ -228,6 +228,9 @@ if(BUILD_TESTING)
     # The full frontend scenario includes asynchronous storage, drag/drop and
     # native dialog/layout checks; leave time for slower Windows CI hosts.
     set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME qt-language-server COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/tests/language_server.py" "$<TARGET_FILE:emu98-qt>")
+    set_tests_properties(qt-language-server PROPERTIES TIMEOUT 45)
     add_test(NAME qt-desktop-assets COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/desktop_assets.py" "${EMU98_ASSETS}" "$<TARGET_FILE_DIR:emu98-qt>/resources/manual.qch")
     add_test(NAME qt-skin-packages COMMAND "${Python3_EXECUTABLE}"
@@ -267,6 +270,8 @@ if(BUILD_TESTING)
   add_test(NAME program-source COMMAND emu98-program-source-tests)
   add_executable(emu98-native-python-tests tests/native_python.cpp)
   target_link_libraries(emu98-native-python-tests PRIVATE emu98_core)
+  add_executable(emu98-native-program-launch-tests tests/native_program_launch.cpp)
+  target_link_libraries(emu98-native-program-launch-tests PRIVATE emu98_core)
   add_executable(emu98-native-basic-tests tests/native_basic.cpp)
   target_link_libraries(emu98-native-basic-tests PRIVATE emu98_core)
   set(EMU98_TEST_BASIC_ROMS "" CACHE STRING "Semicolon-separated private native BASIC ROMs")
@@ -289,6 +294,8 @@ if(BUILD_TESTING)
   foreach(giii_rom IN LISTS EMU98_TEST_GIII_ROMS)
     math(EXPR giii_index "${giii_index} + 1")
     get_filename_component(giii_path "${giii_rom}" ABSOLUTE)
+    add_test(NAME native-giii-launch-${giii_index} COMMAND emu98-native-program-launch-tests "${giii_path}")
+    set_tests_properties(native-giii-launch-${giii_index} PROPERTIES TIMEOUT 600)
     add_test(NAME native-giii-python-${giii_index} COMMAND emu98-native-python-tests "${giii_path}")
     set_tests_properties(native-giii-python-${giii_index} PROPERTIES TIMEOUT 600)
     add_test(NAME native-giii-basic-${giii_index} COMMAND emu98-native-basic-tests "${giii_path}")
@@ -456,6 +463,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     foreach(sh4a_sd_rom IN LISTS EMU98_TEST_SH4A_SDHC_ROMS)
       math(EXPR sh4a_sd_index "${sh4a_sd_index} + 1")
+      add_test(NAME native-sh4a-launch-${sh4a_sd_index} COMMAND emu98-native-program-launch-tests "${sh4a_sd_rom}")
+      set_tests_properties(native-sh4a-launch-${sh4a_sd_index} PROPERTIES TIMEOUT 600)
       add_test(NAME native-sh4a-sdhc-${sh4a_sd_index}
         COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/native_sh4a_sdhc.py"
           "$<TARGET_FILE:emu98-cli>" "${sh4a_sd_rom}")

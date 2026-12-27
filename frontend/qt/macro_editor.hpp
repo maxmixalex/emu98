@@ -6,23 +6,101 @@
 #include <algorithm>
 namespace emu98::desktop::macros {
 inline QStringList commands() {
-    return QStringLiteral("NAME TAP WAIT PRESS RELEASE IF THEN AWAKE GIII SH3 ELSE END REPEAT NEXT "
-                          "RESTART HOLD FOR ALL FUNCTION CALL REM")
+    return QStringLiteral(
+               "NAME TAP WAIT PRESS RELEASE IF THEN TRUE FALSE AND OR NOT ELSE END REPEAT NEXT "
+               "RESTART HOLD FOR ALL FUNCTION CALL REM AS")
         .split(QLatin1Char(' '));
+}
+inline CodeHint describe(const QString& key) {
+    if (key == QStringLiteral("TAP"))
+        return {QStringLiteral("TAP key [key …]"),
+                ui("Tap keys in order. Each key is released automatically."),
+                QStringLiteral("TAP 2 + 3 EXE")};
+    if (key == QStringLiteral("PRESS"))
+        return {QStringLiteral("PRESS key [key …]"),
+                ui("Press keys together until a matching RELEASE."),
+                QStringLiteral("PRESS COS 7 AC/ON\nWAIT 1300\nRELEASE ALL")};
+    if (key == QStringLiteral("HOLD") || key == QStringLiteral("FOR"))
+        return {QStringLiteral("HOLD key [key …] FOR duration"),
+                ui("Hold a chord for the specified duration and release it."),
+                QStringLiteral("HOLD COS 7 AC/ON FOR 1.3s")};
+    if (key == QStringLiteral("RELEASE") || key == QStringLiteral("ALL"))
+        return {QStringLiteral("RELEASE key [key …] | ALL"),
+                ui("Release selected keys or all keys held by this macro."),
+                QStringLiteral("RELEASE ALL")};
+    if (key == QStringLiteral("WAIT"))
+        return {QStringLiteral("WAIT duration"),
+                ui("Wait in emulated milliseconds (0–600000) or seconds with the s suffix."),
+                QStringLiteral("WAIT 250ms\nWAIT 1.5s")};
+    if (key == QStringLiteral("REPEAT") || key == QStringLiteral("NEXT"))
+        return {QStringLiteral("REPEAT [count] … NEXT"),
+                ui("Repeat the block. Omit the count to repeat until stopped."),
+                QStringLiteral("REPEAT 3\n    TAP 1\nEND REPEAT")};
+    if (key == QStringLiteral("CALL") || key == QStringLiteral("FUNCTION") || key == "AS" ||
+        parameter_types().contains(key))
+        return {
+            QStringLiteral("FUNCTION name(parameter AS type, …)"),
+            ui("Call a named sequence with key or duration arguments. Recursion is disabled."),
+            QStringLiteral("FUNCTION Strike(k AS Key)\n    TAP k\nEND FUNCTION\nCALL Strike(EXE)")};
+    if (key == QStringLiteral("IF") || key == QStringLiteral("THEN") || key == "ELSE" ||
+        key == "AND" || key == "OR" || key == "NOT" || key == "TRUE" || key == "FALSE")
+        return {QStringLiteral("IF condition THEN … ELSE … END IF"),
+                ui("Test a Boolean expression using ROM and device functions."),
+                QStringLiteral("IF IsOn() THEN\n    TAP EXIT\nEND IF")};
+    if (key == QStringLiteral("END"))
+        return {key, ui("Close the current block."),
+                QStringLiteral("END IF\nEND FUNCTION\nEND REPEAT")};
+    if (key == QStringLiteral("NAME"))
+        return {QStringLiteral("NAME title"), ui("Set a display title on the first line."),
+                QStringLiteral("NAME Demo")};
+    if (key == QStringLiteral("REM"))
+        return {QStringLiteral("REM text"),
+                ui("Comment a line or append a note with an apostrophe."),
+                QStringLiteral("TAP EXE  ' Run")};
+    if (key == QStringLiteral("RESTART"))
+        return {key, ui("Keep virtual flash, discard volatile RAM, and restart?"), {}};
+
+    if (key == "ISON")
+        return {"IsOn() AS Boolean", ui("Returns TRUE when the calculator is on."),
+                "IF IsOn() THEN"};
+    if (key == "CPUARCH")
+        return {"CpuArch() AS String", ui("Processor architecture."),
+                "IF CpuArch() = \"SH3\" THEN"};
+    if (key == "CPUMODEL")
+        return {"CpuModel() AS String", ui("Processor model."), "IF CpuModel() = \"SH7305\" THEN"};
+    if (key == "ROMSERIES")
+        return {"RomSeries() AS String", ui("Calculator series identified from the ROM."),
+                "IF RomSeries() = \"GIII\" THEN"};
+    if (key == "ROMID")
+        return {"RomId() AS String", ui("Hardware identifier in the ROM."),
+                "IF RomId() <> \"\" THEN"};
+    if (key == "OSVERSION")
+        return {"OsVersion() AS String", ui("Operating system version."),
+                "IF OsVersion() <> \"\" THEN"};
+    if (key == "HASSD")
+        return {"HasSD() AS Boolean", ui("Returns TRUE if an SD slot was detected."),
+                "IF HasSD() THEN"};
+    if (key == "EXAMMODE")
+        return {"ExamMode() AS Boolean", ui("Returns TRUE in examination mode."),
+                "IF NOT ExamMode() THEN"};
+    if (key == "RAMBYTES")
+        return {"RamBytes() AS Integer", ui("RAM capacity in bytes."),
+                "IF RamBytes() >= 524288 THEN"};
+    if (key == "FLASHBYTES")
+        return {"FlashBytes() AS Integer", ui("Flash capacity in bytes."),
+                "IF FlashBytes() >= 8388608 THEN"};
+    return {};
 }
 class Highlighter final : public QSyntaxHighlighter {
   public:
-    explicit Highlighter(QPlainTextEdit* editor)
-        : QSyntaxHighlighter(editor->document()),
-          dark_(editor->palette().color(QPalette::Base).lightness() < 128) {}
+    explicit Highlighter(QPlainTextEdit* editor) : QSyntaxHighlighter(editor->document()) {}
 
   private:
-    bool dark_;
     void highlightBlock(const QString& text) override {
         if (text.size() > 2048)
             return;
         if (is_comment(text.simplified())) {
-            setFormat(0, int(text.size()), dark_ ? QColor(0x9fcf96) : QColor(0x327046));
+            setFormat(0, int(text.size()), ink(Ink::comment));
             return;
         }
         static const auto keywords = commands();
@@ -33,22 +111,36 @@ class Highlighter final : public QSyntaxHighlighter {
                 continue;
             }
             if (text[i] == QLatin1Char('\'')) {
-                setFormat(i, int(text.size()) - i, dark_ ? QColor(0x9fcf96) : QColor(0x327046));
+                setFormat(i, int(text.size()) - i, ink(Ink::comment));
                 return;
             }
             const auto start = i;
-            while (i < text.size() && !text[i].isSpace() && text[i] != QLatin1Char('\''))
+            if (text[i] == '"') {
                 ++i;
-            auto token = text.mid(start, i - start).toUpper();
-            if (keywords.contains(token)) {
+                while (i < text.size() && text[i] != '"')
+                    ++i;
+                if (i < text.size())
+                    ++i;
+                setFormat(start, i - start, ink(Ink::string));
+                continue;
+            }
+            if (text[i].isLetterOrNumber() || text[i] == '_') {
+                while (i < text.size() &&
+                       (text[i].isLetterOrNumber() || text[i] == '_' || text[i] == '.'))
+                    ++i;
+            } else
+                ++i;
+            const auto token = text.mid(start, i - start).toUpper();
+            if (keywords.contains(token) || queries().contains(token, Qt::CaseInsensitive) ||
+                parameter_types().contains(token)) {
                 QTextCharFormat keyword;
                 keyword.setFontWeight(QFont::Bold);
-                keyword.setForeground(dark_ ? QColor(0x95ccff) : QColor(0x11519d));
+                keyword.setForeground(ink(Ink::keyword));
                 setFormat(start, i - start, keyword);
             } else if (token.front().isDigit())
-                setFormat(start, i - start, dark_ ? QColor(0xffc883) : QColor(0xa34b03));
+                setFormat(start, i - start, ink(Ink::number));
             else if (key_names().contains(token))
-                setFormat(start, i - start, dark_ ? QColor(0xdcb1ff) : QColor(0x773b92));
+                setFormat(start, i - start, ink(Ink::string));
         }
     }
 };
@@ -63,6 +155,7 @@ class Editor final : public CodeEditor {
             keys_ << QString::fromUtf8(binding.name);
         keys_.sort();
         CodeLanguage language;
+        language.id = QStringLiteral("e98macro");
         language.comment = QStringLiteral("'");
         language.completions = [this](const QTextCursor& cursor) { return complete_macro(cursor); };
         language.hover = [this](const QTextCursor& cursor) { return hint(cursor); };
@@ -71,13 +164,13 @@ class Editor final : public CodeEditor {
         language.token = token_char;
         language.opens_block = [](const QString& prefix) {
             const auto line = prefix.section(QLatin1Char(39), 0, 0).simplified().toUpper();
-            return line == "ELSE" || line.startsWith("FUNCTION ") || line.startsWith("REPEAT ") ||
-                   (line.startsWith("IF ") && line.endsWith(" THEN"));
+            return line == "ELSE" || line.startsWith("FUNCTION ") || line == "REPEAT" ||
+                   line.startsWith("REPEAT ") || (line.startsWith("IF ") && line.endsWith(" THEN"));
         };
         language.folds = [this](const QStringList&) {
             QVector<int> result;
             for (const auto& item : structure())
-                result.push_back(item.last);
+                result.push_back(item.alternative >= 0 ? item.alternative - 1 : item.last);
             return result;
         };
         configure(std::move(language));
@@ -200,53 +293,9 @@ class Editor final : public CodeEditor {
                     QStringLiteral(")")};
     }
     CodeHint describe(const QString& key) const {
-        if (key == QStringLiteral("TAP"))
-            return {QStringLiteral("TAP key [key …]"),
-                    ui("Tap keys in order. Each key is released automatically."),
-                    QStringLiteral("TAP 2 + 3 EXE")};
-        if (key == QStringLiteral("PRESS"))
-            return {QStringLiteral("PRESS key [key …]"),
-                    ui("Press keys together until a matching RELEASE."),
-                    QStringLiteral("PRESS COS 7 AC/ON\nWAIT 1300\nRELEASE ALL")};
-        if (key == QStringLiteral("HOLD") || key == QStringLiteral("FOR"))
-            return {QStringLiteral("HOLD key [key …] FOR duration"),
-                    ui("Hold a chord for the specified duration and release it."),
-                    QStringLiteral("HOLD COS 7 AC/ON FOR 1.3s")};
-        if (key == QStringLiteral("RELEASE") || key == QStringLiteral("ALL"))
-            return {QStringLiteral("RELEASE key [key …] | ALL"),
-                    ui("Release selected keys or all keys held by this macro."),
-                    QStringLiteral("RELEASE ALL")};
-        if (key == QStringLiteral("WAIT"))
-            return {QStringLiteral("WAIT duration"),
-                    ui("Wait in emulated milliseconds (0–600000) or seconds with the s suffix."),
-                    QStringLiteral("WAIT 250ms\nWAIT 1.5s")};
-        if (key == QStringLiteral("REPEAT") || key == QStringLiteral("NEXT"))
-            return {QStringLiteral("REPEAT count … END REPEAT"),
-                    ui("Repeat the block 1 to 4096 times. NEXT also closes a loop."),
-                    QStringLiteral("REPEAT 3\n    TAP 1\nEND REPEAT")};
-        if (key == QStringLiteral("CALL") || key == QStringLiteral("FUNCTION"))
-            return {
-                QStringLiteral("FUNCTION name(parameters)"),
-                ui("Call a named sequence with key or duration arguments. Recursion is disabled."),
-                QStringLiteral("FUNCTION Strike(k)\n    TAP k\nEND FUNCTION\nCALL Strike(EXE)")};
-        if (key == QStringLiteral("IF") || key == QStringLiteral("THEN") ||
-            key == QStringLiteral("ELSE") || key == QStringLiteral("AWAKE") ||
-            key == QStringLiteral("GIII") || key == QStringLiteral("SH3"))
-            return {QStringLiteral("IF condition THEN … ELSE … END IF"),
-                    ui("Test AWAKE, SH3 or GIII at the start of playback."),
-                    QStringLiteral("IF AWAKE THEN\n    TAP EXIT\nEND IF")};
-        if (key == QStringLiteral("END"))
-            return {key, ui("Close the current block."),
-                    QStringLiteral("END IF\nEND FUNCTION\nEND REPEAT")};
-        if (key == QStringLiteral("NAME"))
-            return {QStringLiteral("NAME title"), ui("Set a display title on the first line."),
-                    QStringLiteral("NAME Demo")};
-        if (key == QStringLiteral("REM"))
-            return {QStringLiteral("REM text"),
-                    ui("Comment a line or append a note with an apostrophe."),
-                    QStringLiteral("TAP EXE  ' Run")};
-        if (key == QStringLiteral("RESTART"))
-            return {key, ui("Keep virtual flash, discard volatile RAM, and restart?"), {}};
+        auto builtin = macros::describe(key);
+        if (!builtin.signature.isEmpty())
+            return builtin;
         if (functions_.contains(key))
             return function_hint(key);
         if (keys_.contains(key))
@@ -315,7 +364,8 @@ class Editor final : public CodeEditor {
         }
         if (fields.size() == 1) {
             if (op == QStringLiteral("IF"))
-                return {QStringLiteral("AWAKE"), QStringLiteral("GIII"), QStringLiteral("SH3")};
+                return QStringList(queries()) << QStringLiteral("NOT") << QStringLiteral("TRUE")
+                                              << QStringLiteral("FALSE");
             if (op == QStringLiteral("END") && parent >= 0) {
                 const auto& header = statements_[std::size_t(parent)];
                 return {header.op == QStringLiteral("ELSE") ? QStringLiteral("IF") : header.op};
@@ -324,8 +374,16 @@ class Editor final : public CodeEditor {
             if (op == QStringLiteral("WAIT") || op == QStringLiteral("REPEAT"))
                 return parameters;
         }
-        if (op == QStringLiteral("IF") && fields.size() == 2)
-            return {QStringLiteral("THEN")};
+        if (op == "IF") {
+            if (fields.last() == "AND" || fields.last() == "OR" || fields.last() == "NOT")
+                return queries();
+            return {"AND", "OR", "THEN"};
+        }
+        if (op == "FUNCTION") {
+            if (fields.last() == "AS")
+                return parameter_types();
+            return {"AS"};
+        }
         return {};
     }
 

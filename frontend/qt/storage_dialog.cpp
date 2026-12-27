@@ -683,6 +683,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     status_->setWordWrap(true);
     status_->setTextFormat(Qt::PlainText);
     layout->addWidget(status_);
+    status_->hide();
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
     connect(mkdir_, &QAction::triggered, this, [this] { create_directory(); });
@@ -727,6 +728,20 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     update_controls();
 }
 
+void StoragePanel::set_floating(bool floating) {
+    status_->setVisible(floating);
+    if (on_status && isVisible())
+        on_status(floating ? QString{} : status_->text());
+}
+
+void StoragePanel::set_status(const QString& message) {
+    if (status_->text() == message)
+        return;
+    status_->setText(message);
+    if (on_status && status_->isHidden() && isVisible())
+        on_status(message);
+}
+
 void StoragePanel::retranslate() {
     retranslate_children(this);
     tree_->setHeaderLabels({ui("Name"), ui("Size")});
@@ -743,9 +758,9 @@ void StoragePanel::retranslate() {
                          ? ui("Storage is unavailable during examination mode.")
                      : loaded_ ? ui("Refresh to read storage")
                                : ui("No ROM");
-        status_->setText(status);
+        set_status(status);
     } else if (catalog_)
-        status_->setText(ui("Reading…"));
+        set_status(ui("Reading…"));
     update_controls();
 }
 
@@ -948,10 +963,10 @@ void StoragePanel::invalidate() {
     tree_->clear();
     refresh_media();
     filter_->clear();
-    status_->setText(runtime_.observation().examination_mode
-                         ? ui("Storage is unavailable during examination mode.")
-                     : loaded_ ? ui("Refresh to read storage")
-                               : ui("No ROM"));
+    set_status(runtime_.observation().examination_mode
+                   ? ui("Storage is unavailable during examination mode.")
+               : loaded_ ? ui("Refresh to read storage")
+                         : ui("No ROM"));
     update_controls();
 }
 
@@ -1075,13 +1090,13 @@ void StoragePanel::reload(bool automatic) {
             runtime_.submit([automatic, cached = std::move(cached)](Session& session) mutable {
                 return inspect_storage(session, std::move(cached), automatic);
             }));
-        status_->setText(ui("Reading…"));
+        set_status(ui("Reading…"));
     } catch (const std::exception& e) {
         entries_.clear();
         tree_->clear();
         refresh_media();
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1199,7 +1214,7 @@ void StoragePanel::import_sd_paths(const std::vector<std::u16string>& directory,
         }
         start_sd_edit(std::move(requests), chosen_paths);
     } catch (const std::exception& error) {
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
 }
 bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
@@ -1229,7 +1244,7 @@ void StoragePanel::clear_file_drop_target() {
     static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
     if (drop_status_) {
         if (status_->text() == drop_message_)
-            status_->setText(*drop_status_);
+            set_status(*drop_status_);
         drop_status_.reset();
         drop_message_.clear();
     }
@@ -1331,7 +1346,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
             destination += QLatin1Char('/') + QString::fromStdString(*internal);
         }
         drop_message_ = ui("Import into %1").arg(destination);
-        status_->setText(drop_message_);
+        set_status(drop_message_);
         return;
     }
     event.accept();
@@ -1368,7 +1383,7 @@ void StoragePanel::show_sd_progress(const QString& title) {
     connect(sd_progress_dialog_, &QDialog::rejected, this, [this] {
         if (cancel_flag_)
             cancel_flag_->store(true);
-        status_->setText(ui("Cancelling storage operation…"));
+        set_status(ui("Cancelling storage operation…"));
     });
     sd_progress_dialog_->setMinimumWidth(380);
     sd_progress_dialog_->show();
@@ -1459,13 +1474,13 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
             return result;
         }));
         show_sd_progress(ui("Updating storage…"));
-        status_->setText(ui("Updating storage…"));
+        set_status(ui("Updating storage…"));
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
 }
@@ -1535,14 +1550,14 @@ void StoragePanel::export_sd(SdSelection selection) {
                 return u64(selection.size);
             }));
         show_sd_progress(ui("Exporting…"));
-        status_->setText(ui("Exporting…"));
+        set_status(ui("Exporting…"));
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
         sd_export_progress_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
 }
@@ -1716,13 +1731,13 @@ void StoragePanel::copy_selected() {
         try {
             captured = read_clipboard(files);
         } catch (const std::exception& error) {
-            status_->setText(localized_error(error.what()));
+            set_status(localized_error(error.what()));
             return;
         }
     }
     copied_main_ = std::move(captured);
     copied_ = std::move(files);
-    status_->setText(ui("Copied %1 files").arg(qulonglong(copied_.size())));
+    set_status(ui("Copied %1 files").arg(qulonglong(copied_.size())));
     update_controls();
 }
 
@@ -1858,7 +1873,7 @@ void StoragePanel::paste_main() {
             },
             true);
     } catch (const std::exception& error) {
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
 }
 
@@ -1900,7 +1915,7 @@ void StoragePanel::paste_selected() {
             continue;
         for (qsizetype i = 1; i <= parent.size(); ++i)
             if (destination(parent.mid(0, i)) == file.source) {
-                status_->setText(ui("A folder cannot be copied into itself."));
+                set_status(ui("A folder cannot be copied into itself."));
                 return;
             }
     }
@@ -2004,7 +2019,7 @@ void StoragePanel::paste_selected() {
         if (!plan(plan, {std::nullopt}, parent) || requests.empty())
             return;
     } catch (const std::exception& error) {
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
         return;
     }
     if (sd && QMessageBox::question(this, ui("SD card"),
@@ -2039,12 +2054,12 @@ void StoragePanel::start_transfer(
                 return inspect_storage(session, std::move(cached));
             }));
         show_sd_progress(message);
-        status_->setText(message);
+        set_status(message);
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
 }
@@ -2069,7 +2084,7 @@ void StoragePanel::export_selected() {
         if (!path.isEmpty()) {
             try {
                 write_new_file(path, file.data);
-                status_->setText(ui("Exported %1 bytes").arg(qulonglong(file.data.size())));
+                set_status(ui("Exported %1 bytes").arg(qulonglong(file.data.size())));
             } catch (const std::exception& e) {
                 QMessageBox::warning(this, ui("Export failed"), localized_error(e.what()));
             }
@@ -2108,10 +2123,10 @@ void StoragePanel::export_selected() {
         export_task_.emplace(runtime_.submit([guests = std::move(guests)](Session& session) {
             return session.export_storage_batch(guests);
         }));
-        status_->setText(ui("Exporting…"));
+        set_status(ui("Exporting…"));
     } catch (const std::exception& e) {
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
@@ -2285,7 +2300,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
                 request.edit, request.paths, [flag] { return flag->load(); },
                 [stage](StorageEditStage value) { stage->store(value); });
         }));
-        status_->setText(message);
+        set_status(message);
         show_sd_progress(message);
         // The native optimizer has no byte counter. Keep the same busy
         // progress style as other operations without a measurable total.
@@ -2296,7 +2311,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
         edit_stage_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
@@ -2454,13 +2469,13 @@ void StoragePanel::poll() {
     if (edit_task_ && edit_stage_ && cancel_flag_ && !cancel_flag_->load()) {
         switch (edit_stage_->load()) {
         case StorageEditStage::preparing:
-            status_->setText(ui("Preparing storage operation…"));
+            set_status(ui("Preparing storage operation…"));
             break;
         case StorageEditStage::editing:
-            status_->setText(ui("Updating storage…"));
+            set_status(ui("Updating storage…"));
             break;
         case StorageEditStage::verifying:
-            status_->setText(ui("Verifying storage…"));
+            set_status(ui("Verifying storage…"));
             break;
         }
         update_sd_progress(status_->text(), 0, 0);
@@ -2476,7 +2491,7 @@ void StoragePanel::poll() {
                                        .arg(qulonglong(n - sd_edit_sources_ + 1))
                                        .arg(qulonglong(sd_edit_count_))
                                  : ui("Verifying storage…");
-        status_->setText(message);
+        set_status(message);
         update_sd_progress(message, int(n), int(maximum));
     }
     if (sd_export_task_ && sd_export_progress_ && cancel_flag_ && !cancel_flag_->load()) {
@@ -2484,7 +2499,7 @@ void StoragePanel::poll() {
         const auto message =
             ui("Exporting %1 / %2")
                 .arg(display_size(bytes, size_style_), display_size(sd_export_size_, size_style_));
-        status_->setText(message);
+        set_status(message);
         update_sd_progress(
             message,
             sd_export_size_ ? int(std::min(bytes, sd_export_size_) * 1000 / sd_export_size_) : 0,
@@ -2513,8 +2528,8 @@ void StoragePanel::poll() {
             refresh_pending_ = false;
             populate();
             on_mutated_();
-            status_->setText(sd_error_.empty() ? ui("Storage updated.")
-                                               : localized_error(sd_error_.c_str()));
+            set_status(sd_error_.empty() ? ui("Storage updated.")
+                                         : localized_error(sd_error_.c_str()));
         }
         if (sd_export_task_ && sd_export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_export_task_);
@@ -2523,7 +2538,7 @@ void StoragePanel::poll() {
             sd_export_progress_.reset();
             cancel_flag_.reset();
 
-            status_->setText(ui("Exported %1 bytes").arg(qulonglong(task.get())));
+            set_status(ui("Exported %1 bytes").arg(qulonglong(task.get())));
         }
         if (catalog_ && catalog_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*catalog_);
@@ -2549,7 +2564,7 @@ void StoragePanel::poll() {
                 refresh_pending_ = false;
                 on_mutated_();
             }
-            status_->setText(errors.isEmpty() && copied ? ui("Storage updated.") : errors);
+            set_status(errors.isEmpty() && copied ? ui("Storage updated.") : errors);
             update_capacity();
         }
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
@@ -2569,7 +2584,7 @@ void StoragePanel::poll() {
             catalog_valid_ = true;
             populate();
             on_mutated_();
-            status_->clear();
+            set_status({});
             update_capacity();
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
@@ -2578,8 +2593,7 @@ void StoragePanel::poll() {
             const auto files = task.get();
             if (files.size() == 1) {
                 write_new_file(output_, files.front().data);
-                status_->setText(
-                    ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
+                set_status(ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
             } else {
                 // The new directory is exclusively ours and automatically removed on failure.
                 QTemporaryDir folder(QDir(output_).filePath(QStringLiteral("Emu98-export-XXXXXX")));
@@ -2594,9 +2608,9 @@ void StoragePanel::poll() {
                     write_new_file(destination.filePath(relative), file.data);
                 }
                 folder.setAutoRemove(false);
-                status_->setText(ui("Exported %1 files to %2")
-                                     .arg(qulonglong(files.size()))
-                                     .arg(QDir::toNativeSeparators(folder.path())));
+                set_status(ui("Exported %1 files to %2")
+                               .arg(qulonglong(files.size()))
+                               .arg(QDir::toNativeSeparators(folder.path())));
             }
         }
     } catch (const std::exception& e) {
@@ -2605,11 +2619,16 @@ void StoragePanel::poll() {
             entries_.clear();
             populate();
         }
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     const bool is_busy = busy();
-    if (was_busy && !is_busy)
+    if (was_busy && !is_busy) {
         on_busy_(false, {});
+        // The busy barrier restores the normal run-state indicator. Publish
+        // the final outcome afterwards, even if it arrived in the same tick.
+        if (on_status && status_->isHidden() && isVisible())
+            on_status(status_->text());
+    }
     const auto observed = runtime_.observation();
     const std::array<u64, 4> media{observed.storage_revision, observed.sd_capacity,
                                    u64(observed.sd_present) | (u64(observed.sd_writable) << 1) |

@@ -1395,7 +1395,8 @@ int main(int argc, char** argv) {
                         SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
                     session.edit_giii_usb_storage(std::span(&request, 1));
                 } else if (op == "--msc-mount" || op == "--msc-mount-manual") {
-                    mount_msc_storage(session, argv[i], op == "--msc-mount-manual");
+                    mount_msc_storage(session, argv[i], op == "--msc-mount-manual",
+                                      argv[explicit_giii ? 2 : 1]);
                 } else if (op == "--replay") {
                     std::ifstream file;
                     std::istream* input = &std::cin;

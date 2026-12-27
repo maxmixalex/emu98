@@ -131,6 +131,7 @@ struct RomIdentity {
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id;
     std::string os_version;
+    std::string serial_number;
     std::string boot_hardware_id, os_hardware_id, boot_date, observed_board_code;
     std::uint32_t image_bytes = 0;
     RomRegion region = RomRegion::unknown;

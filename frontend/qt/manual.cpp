@@ -35,7 +35,7 @@
 namespace emu98::desktop {
 namespace {
 // Keep the writable Qt Help index out of the read-only installation directory.
-QString page(const QString& language) {
+QStringList pages(const QString& language) {
     QTemporaryDir scratch;
     if (!scratch.isValid())
         return {};
@@ -47,8 +47,14 @@ QString page(const QString& language) {
         return {};
     const auto name =
         language == QStringLiteral("zh_CN") ? QStringLiteral("zh_CN") : QStringLiteral("en");
-    return QString::fromUtf8(
-        help.fileData(QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1.html").arg(name))));
+    QStringList result;
+    for (const auto& fileName : {name, QStringLiteral("macro.") + name}) {
+        auto html = QString::fromUtf8(help.fileData(
+            QUrl(QStringLiteral("qthelp://org.emu98.manual/guide/%1.html").arg(fileName))));
+        if (!html.isEmpty())
+            result.append(html);
+    }
+    return result;
 }
 
 // Render a clean copy at print resolution. A live screenshot could show held keys,
@@ -191,7 +197,15 @@ class Manual final : public QDialog {
         reader = new QTextBrowser(splitter);
         reader->setObjectName(QStringLiteral("manual-page"));
         reader->setOpenLinks(false);
-        reader->document()->setDocumentMargin(14);
+        reader->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(reader, &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
+            QMenu context(reader);
+            context.addAction(copy);
+            context.addAction(ui("Select all"), reader, &QTextBrowser::selectAll);
+            context.addSeparator();
+            context.addActions({find_on_page, larger, smaller});
+            context.exec(reader->viewport()->mapToGlobal(point));
+        });
         splitter->setStretchFactor(0, 0);
         splitter->setStretchFactor(1, 1);
         splitter->setSizes({246, 680});
@@ -207,8 +221,10 @@ class Manual final : public QDialog {
             if (item)
                 visit(item->data(0, Qt::UserRole).toInt());
         });
-        connect(contents, &QTreeWidget::itemActivated, this,
-                [this](QTreeWidgetItem*) { visit(0); });
+        connect(contents, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
+            if (item)
+                visit(item->data(0, Qt::UserRole).toInt());
+        });
         connect(reader->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { follow(); });
         connect(keyword, &QLineEdit::textChanged, this, [this] { filter_index(); });
         const auto visit_term = [this](QListWidgetItem* item) {
@@ -241,7 +257,7 @@ class Manual final : public QDialog {
     }
 
     void refresh_skin() {
-        keys = illustrate(parentWidget(), html);
+        keys = illustrate(parentWidget(), html.value(0));
         render_page();
     }
 
@@ -255,7 +271,8 @@ class Manual final : public QDialog {
     QToolButton *previous, *next;
     QTextBrowser* reader;
     int size = 10;
-    QString html;
+    QStringList html;
+    QList<QTextDocument*> documents;
     KeyImages keys;
     QList<QTextBlock> sections;
     int current_section = 0;
@@ -281,6 +298,14 @@ class Manual final : public QDialog {
         // Keep the chosen heading identifiable when there is too little text
         // below it for the viewer to scroll it all the way to the top.
         const auto& heading = sections.at(section);
+        for (int i = 0; i < documents.size(); ++i) {
+            if (documents[i] != heading.document())
+                continue;
+            if (reader->document() != documents[i])
+                reader->setDocument(documents[i]);
+            contents->setCurrentItem(contents->topLevelItem(i));
+            break;
+        }
         auto* scroll = reader->verticalScrollBar();
         if (section && top(section) > scroll->maximum())
             select_text(heading.position(), heading.position() + heading.length() - 1);
@@ -312,7 +337,12 @@ class Manual final : public QDialog {
             return;
         auto* bar = reader->verticalScrollBar();
         int section = 0;
+        while (section < sections.size() && sections[section].document() != reader->document())
+            ++section;
+        if (section >= sections.size())
+            return;
         while (section + 1 < sections.size() &&
+               sections[section + 1].document() == reader->document() &&
                (top(section + 1) <= bar->value() ||
                 (bar->value() > 0 && bar->value() == bar->maximum())))
             ++section;
@@ -333,27 +363,47 @@ class Manual final : public QDialog {
         index->clear();
         QSet<QString> seen;
         int topic = 0;
-        for (auto block = reader->document()->begin(); block.isValid(); block = block.next()) {
-            const bool heading = block.blockFormat().headingLevel() > 0;
-            if (heading)
-                topic = int(sections.indexOf(block));
-            for (auto it = block.begin(); !it.atEnd(); ++it) {
-                const auto fragment = it.fragment();
-                const auto format = fragment.charFormat();
-                if (!heading && format.fontWeight() < QFont::Bold && !format.isImageFormat())
+        for (auto* doc : documents)
+            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                const bool heading = block.blockFormat().headingLevel() > 0;
+                if (heading)
+                    topic = int(sections.indexOf(block));
+                const auto add_term = [&](const QString& term, int from, int to) {
+                    const auto text = term.trimmed();
+                    if (text.isEmpty() || seen.contains(text))
+                        return;
+                    seen.insert(text);
+                    auto* entry = new QListWidgetItem(text, index);
+                    entry->setData(Qt::UserRole, topic);
+                    entry->setData(Qt::UserRole + 1, from);
+                    entry->setData(Qt::UserRole + 2, to);
+                    entry->setToolTip(text);
+                };
+                // Fragments are formatting runs, including those introduced by font
+                // fallback or anchors. None of those boundaries splits a term.
+                if (heading) {
+                    add_term(block.text(), block.position(), block.position() + block.length() - 1);
                     continue;
-                const auto text = format.isImageFormat() ? format.toImageFormat().name().mid(4)
-                                                         : fragment.text().trimmed();
-                if (text.isEmpty() || seen.contains(text))
-                    continue;
-                seen.insert(text);
-                auto* entry = new QListWidgetItem(text, index);
-                entry->setData(Qt::UserRole, topic);
-                entry->setData(Qt::UserRole + 1, fragment.position());
-                entry->setData(Qt::UserRole + 2, fragment.position() + fragment.length());
-                entry->setToolTip(text);
+                }
+                QString bold;
+                int start = 0;
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto part = it.fragment();
+                    const auto fmt = part.charFormat();
+                    if (!fmt.isImageFormat() && fmt.fontWeight() >= QFont::Bold) {
+                        if (bold.isEmpty())
+                            start = part.position();
+                        bold += part.text();
+                        continue;
+                    }
+                    add_term(bold, start, part.position());
+                    bold.clear();
+                    if (fmt.isImageFormat())
+                        add_term(fmt.toImageFormat().name().mid(4), part.position(),
+                                 part.position() + 1);
+                }
+                add_term(bold, start, block.position() + block.length() - 1);
             }
-        }
         index->sortItems();
         filter_index();
     }
@@ -365,33 +415,36 @@ class Manual final : public QDialog {
         hits->clear();
         const auto needle = search->text().trimmed();
         int topic = 0;
-        for (auto block = reader->document()->begin();
-             block.isValid() && !needle.isEmpty() && !sections.isEmpty(); block = block.next()) {
-            if (block.blockFormat().headingLevel())
-                topic = int(sections.indexOf(block));
-            QString text;
-            QList<int> map;
-            for (auto it = block.begin(); !it.atEnd(); ++it) {
-                const auto part = it.fragment();
-                if (part.charFormat().isImageFormat()) {
-                    text += part.charFormat().toImageFormat().name().mid(4);
-                    while (map.size() < text.size())
-                        map.append(part.position());
-                } else {
-                    text += part.text();
-                    for (int i = 0; i < part.length(); ++i)
-                        map.append(part.position() + i);
+        for (auto* doc : documents)
+            for (auto block = doc->begin();
+                 block.isValid() && !needle.isEmpty() && !sections.isEmpty();
+                 block = block.next()) {
+                if (block.blockFormat().headingLevel())
+                    topic = int(sections.indexOf(block));
+                QString text;
+                QList<int> map;
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto part = it.fragment();
+                    if (part.charFormat().isImageFormat()) {
+                        text += part.charFormat().toImageFormat().name().mid(4);
+                        while (map.size() < text.size())
+                            map.append(part.position());
+                    } else {
+                        text += part.text();
+                        for (int i = 0; i < part.length(); ++i)
+                            map.append(part.position() + i);
+                    }
+                }
+                qsizetype start = 0;
+                while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
+                    auto* result = new QListWidgetItem(sections.at(topic).text(), hits);
+                    result->setData(Qt::UserRole, map.at(start));
+                    result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
+                    result->setData(Qt::UserRole + 2, topic);
+                    result->setToolTip(text);
+                    start += needle.size();
                 }
             }
-            qsizetype start = 0;
-            while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
-                auto* result = new QListWidgetItem(sections.at(topic).text(), hits);
-                result->setData(Qt::UserRole, map.at(start));
-                result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
-                result->setToolTip(text);
-                start += needle.size();
-            }
-        }
         count->setText(needle.isEmpty() ? QString{}
                        : hits->count()  ? QString::number(hits->count())
                                         : ui("No matches"));
@@ -409,6 +462,7 @@ class Manual final : public QDialog {
         auto* entry = hits->item(row);
         if (!entry)
             return;
+        visit(entry->data(Qt::UserRole + 2).toInt());
         select_text(entry->data(Qt::UserRole).toInt(), entry->data(Qt::UserRole + 1).toInt());
         count->setText(QStringLiteral("%1 / %2").arg(row + 1).arg(hits->count()));
     }
@@ -437,57 +491,63 @@ class Manual final : public QDialog {
         contents->clear();
         sections.clear();
         current_section = 0;
-        auto* doc = reader->document();
-        QFont body = font();
-        body.setPointSize(size);
-        doc->setDefaultFont(body);
-        doc->setDefaultStyleSheet(QStringLiteral("h1 { font-size:%1pt; margin:0px 0px 12px; } "
-                                                 "h2 { font-size:%2pt; margin:16px 0px 6px; } "
-                                                 "p { line-height:130%; margin:6px 0px; }")
-                                      .arg(size + 5)
-                                      .arg(size + 2));
-        auto rich = html;
-        for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
-            const auto url = QStringLiteral("key:") + it.key();
-            const auto& image = it.value();
-            const int h = qRound(2.1 * size);
-            const int w = qRound(h * double(image.width()) / image.height());
-            auto key = image.scaled(QSize(w, h) * devicePixelRatioF(), Qt::IgnoreAspectRatio,
-                                    Qt::SmoothTransformation);
-            key.setDevicePixelRatio(devicePixelRatioF());
-            doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
-            rich.replace(QStringLiteral("<code>%1</code>").arg(it.key()),
-                         QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
-                                        "style=\"vertical-align:middle\" />")
-                             .arg(it.key(), url)
-                             .arg(w)
-                             .arg(h));
+        while (documents.size() < html.size())
+            documents.append(new QTextDocument(this));
+        for (int pageNumber = 0; pageNumber < html.size(); ++pageNumber) {
+            auto* doc = documents[pageNumber];
+            doc->setDocumentMargin(14);
+            QFont body = font();
+            body.setPointSize(size);
+            doc->setDefaultFont(body);
+            doc->setDefaultStyleSheet(QStringLiteral("h1 { font-size:%1pt; margin:0px 0px 12px; } "
+                                                     "h2 { font-size:%2pt; margin:16px 0px 6px; } "
+                                                     "p { line-height:130%; margin:6px 0px; }")
+                                          .arg(size + 5)
+                                          .arg(size + 2));
+            auto rich = html.at(pageNumber);
+            if (pageNumber == 0)
+                for (auto it = keys.cbegin(); it != keys.cend(); ++it) {
+                    const auto url = QStringLiteral("key:") + it.key();
+                    const auto& image = it.value();
+                    const int h = qRound(2.1 * size);
+                    const int w = qRound(h * double(image.width()) / image.height());
+                    auto key = image.scaled(QSize(w, h) * devicePixelRatioF(),
+                                            Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                    key.setDevicePixelRatio(devicePixelRatioF());
+                    doc->addResource(QTextDocument::ImageResource, QUrl(url), key);
+                    rich.replace(
+                        QStringLiteral("<code>%1</code>").arg(it.key()),
+                        QStringLiteral("<img alt=\"%1\" src=\"%2\" width=\"%3\" height=\"%4\" "
+                                       "style=\"vertical-align:middle\" />")
+                            .arg(it.key(), url)
+                            .arg(w)
+                            .arg(h));
+                }
+            doc->setHtml(rich);
+
+            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+                const int level = block.blockFormat().headingLevel();
+                if (!level)
+                    continue;
+                // The TOC describes help pages. Headings remain targets for the
+                // index, search and navigation history within the current page.
+                if (level == 1) {
+                    auto* page = new QTreeWidgetItem(contents);
+                    page->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+                    page->setText(0, block.text());
+                    page->setToolTip(0, block.text());
+                    page->setData(0, Qt::UserRole, int(sections.size()));
+                }
+                sections.append(block);
+            }
         }
-        if (html.isEmpty()) {
+        if (sections.isEmpty()) {
             reader->setPlainText(ui("The user manual could not be loaded."));
             index->clear();
             search_page();
             back->setEnabled(false);
             forward->setEnabled(false);
             return;
-        }
-        reader->setHtml(rich);
-
-        for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-            const int level = block.blockFormat().headingLevel();
-            if (!level)
-                continue;
-            // The TOC describes help pages. Headings remain targets for the
-            // index, search and navigation history within the current page.
-            if (sections.isEmpty()) {
-                auto* page = new QTreeWidgetItem(contents);
-                page->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
-                page->setText(0, block.text());
-                page->setToolTip(0, block.text());
-                page->setData(0, Qt::UserRole, 0);
-                contents->setCurrentItem(page);
-            }
-            sections.append(block);
         }
         contents->setRootIsDecorated(false);
         build_index();
@@ -523,7 +583,10 @@ class Manual final : public QDialog {
         next->setToolTip(ui("Next match"));
         previous->setAccessibleName(previous->toolTip());
         next->setAccessibleName(next->toolTip());
-        html = page(active_language());
+        html = pages(active_language());
+        history = {0};
+        position = 0;
+        current_section = 0;
         refresh_skin();
     }
     void changeEvent(QEvent* event) override {

@@ -145,6 +145,27 @@ std::string spelling(u16 code) {
     return word.empty() ? escape(code) : std::string(word);
 }
 } // namespace
+std::vector<BasicToken> basic_tokens_in(std::string_view text) {
+    std::vector<BasicToken> tokens;
+    Context state;
+    int offset = 0;
+    while (!text.empty()) {
+        auto [code, len] = lex(text, state);
+        if (!len) {
+            len = 1;
+            while (len < text.size() && (u8(text[len]) & 0xc0) == 0x80)
+                ++len;
+        } else
+            state.consume(code);
+        const int start = offset;
+        for (const auto c : text.substr(0, len))
+            if ((u8(c) & 0xc0) != 0x80)
+                offset += u8(c) >= 0xf0 ? 2 : 1;
+        tokens.push_back({start, offset, code});
+        text.remove_prefix(len);
+    }
+    return tokens;
+}
 std::vector<u8> basic_code(std::string_view text) {
     std::vector<u8> code;
     Context state;

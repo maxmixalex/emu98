@@ -72,6 +72,33 @@ void exercise(const char* path, std::string_view stage_name) {
     if (stage_name == "programs") {
         session.run(200'000'000);
         acknowledge();
+        // Cancel MANUAL TEST with the native EXIT keys and start the very
+        // first mount while the firmware is still returning to its menu.
+        auto diagnostic = session.fork();
+        auto& guest = diagnostic.machine();
+        guest.enable_gpio_keys();
+        const auto run = [&](u64 ms) { diagnostic.run(ms * (guest.profile.model_ips / 1000)); };
+        const auto tap = [&](const char* key, u64 ms) {
+            guest.key(key);
+            run(ms);
+        };
+        tap("SHIFT", 600);
+        tap("AC/ON", 2450);
+        for (const auto* key : {"OPTN", "EXP", "AC/ON"})
+            guest.key(key, "down");
+        run(1300);
+        guest.key("", "release-all");
+        run(900);
+        tap("F1", 800);
+        tap("9", 800);
+        tap("3", 1000);
+        tap("EXIT", 1400);
+        tap("EXIT", 25);
+        const auto returning = diagnostic.save_snapshot();
+        check(!diagnostic.read_giii_usb_volume().empty() &&
+                  !diagnostic.storage_catalog().entries.empty() &&
+                  diagnostic.save_snapshot() == returning,
+              "First USB mount after diagnostics must not resume the paused calculator");
         std::array<u8, 16> body{};
         body[10] = '7';
         body[11] = 0x0e;

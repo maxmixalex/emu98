@@ -1,5 +1,6 @@
 #include "resource_library.hpp"
 #include "debug_workspace.hpp"
+#include "guest_task.hpp"
 #include "workbench.hpp"
 #include "localization.hpp"
 #include "emu98/disassembly.hpp"
@@ -1025,9 +1026,8 @@ void DebugWorkspace::build_python() {
         auto* result = caption(new QPushButton, key);
         result->setObjectName(QString::fromLatin1(id));
         steps->addWidget(result, row, col);
-        QObject::connect(result, &QPushButton::clicked, &window_, [this, step] {
-            python_action([step](Machine& m) { m.debug_python_step(step); }, true);
-        });
+        QObject::connect(result, &QPushButton::clicked, &window_,
+                         [this, step] { run_selected_program(true, step); });
         return result;
     };
     python_continue_ = add_step("Continue", "debug-python-continue", 0, 0, BasicStep::resume);
@@ -1073,8 +1073,7 @@ void DebugWorkspace::build_python() {
 }
 void DebugWorkspace::update_python_actions() {
     const auto observed = window_.observation();
-    const bool ready =
-        available() && !window_.serial_connected() && observed.profile.id == giii_sh4a_research.id;
+    const bool ready = available() && !window_.serial_connected() && observed.python_available;
     const bool paused = ready && !observed.running;
     python_enable_->setEnabled(paused);
     python_pause_->setEnabled(ready && !paused);
@@ -1090,13 +1089,11 @@ void DebugWorkspace::update_python_actions() {
     python_assign_->setEnabled(in_script && row < py_.variables.size() &&
                                py_.variables[row].editable);
 }
-void DebugWorkspace::python_action(const std::function<void(Machine&)>& action, bool run) {
+void DebugWorkspace::python_action(const std::function<void(Machine&)>& action) {
     if (!available() || window_.observation().running || window_.serial_connected())
         return;
     try {
         window_.runtime_.call([action](Session& s) { action(s.machine()); });
-        if (run)
-            window_.set_running(true);
     } catch (const std::exception& e) {
         window_.report_error(localized_error(e.what()));
     }
@@ -1169,12 +1166,12 @@ void DebugWorkspace::refresh_python() {
                                            : QString::fromStdString(py_.file));
     python_line_->setText(py_.line ? dec(py_.line) : QStringLiteral("-"));
     python_state_->setText(
-        observed.profile.id != giii_sh4a_research.id
-            ? ui("This ROM has no recognized MicroPython interpreter.")
-        : !py_.enabled ? ui("Disabled")
+        !observed.python_available ? ui("This ROM has no recognized MicroPython interpreter.")
+        : !py_.enabled             ? ui("Disabled")
         : py_.error
             ? (py_.exception.empty() ? ui("Program error") : QString::fromStdString(py_.exception))
-        : py_.completed      ? ui("Program completed")
+        : py_.completed                           ? ui("Program completed")
+        : py_.frames.empty() && !py_.file.empty() ? ui("Start debugging")
         : py_.frames.empty() ? ui("Run the script in the calculator’s Python app.")
         : observed.running   ? ui("Running")
                              : ui("Paused"));
@@ -1500,7 +1497,36 @@ void DebugWorkspace::refresh_basic() {
         find_basic(0);
     update_basic_actions();
 }
+void DebugWorkspace::run_selected_program(bool python, BasicStep step) {
+    if (!available() || window_.observation().running || window_.serial_connected())
+        return;
+    try {
+        const auto name = basic_programs_->currentText().toStdString();
+        const auto title = python ? ui("Python debugger") : ui("BASIC debugger");
+        window_.storage_busy(true, title);
+        bool paused = false;
+        {
+            const auto reset = qScopeGuard([this] { window_.storage_busy(false); });
+            auto task = window_.runtime_.submit([name, python, step](Session& s) {
+                s.run_selected_program(
+                    python ? std::nullopt : std::optional<std::string_view>(name), step);
+                return s.machine().at_breakpoint();
+            });
+            paused = wait_for_guest(&window_, task, title,
+                                    ui("Starting the program on the calculator…"));
+        }
+        if (!paused)
+            window_.set_running(true);
+    } catch (const std::exception& error) {
+        window_.report_error(localized_error(error.what()));
+    }
+    refresh();
+}
 void DebugWorkspace::basic_action(int action) {
+    if (action == 2 || action == 3) {
+        run_selected_program(false, action == 2 ? BasicStep::resume : BasicStep::into);
+        return;
+    }
     if (!available() || window_.observation().running || window_.serial_connected())
         return;
     try {
@@ -1515,10 +1541,6 @@ void DebugWorkspace::basic_action(int action) {
                 break;
             case 1:
                 m.debug_basic_disable();
-                break;
-            case 2:
-            case 3:
-                m.debug_basic_resume(action == 3);
                 break;
             case 5:
                 m.debug_basic_step(BasicStep::over);
@@ -1544,7 +1566,7 @@ void DebugWorkspace::basic_action(int action) {
                 break;
             }
         });
-        if (action == 2 || action == 3 || action == 5 || action == 6)
+        if (action == 5 || action == 6)
             window_.set_running(true);
         refresh();
     } catch (const std::exception& error) {

@@ -1,4 +1,5 @@
 #include "guest_task.hpp"
+#include "character_picker.hpp"
 #include "emu98/sd_catalog.hpp"
 #include "workbench.hpp"
 #include "program_language.hpp"
@@ -35,7 +36,9 @@ constexpr std::size_t max_source = 1024 * 1024;
 QString editor_title() {
     return ui("Program editor");
 }
-QString file_types() {
+QString file_types(bool allow_python) {
+    if (!allow_python)
+        return QStringLiteral("CASIO BASIC (*.g1m *.G1M *.bas *.BAS)");
     return QStringLiteral("CASIO BASIC / Python (*.g1m *.G1M *.bas *.BAS *.py *.PY)");
 }
 QString base(const QString& name) {
@@ -165,12 +168,12 @@ class ProgramEditor final : public QMainWindow {
         resize(900, 620);
         auto* bar = addToolBar(editor_title());
         bar->setMovable(false);
-        bar->setIconSize(QSize(18, 18));
+        bar->setIconSize(QSize(20, 20));
         bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        const auto tool = [&](const char* id, const char* key, QStyle::StandardPixmap icon,
+        const auto tool = [&](const char* id, const char* key, ToolIcon icon,
                               const QKeySequence& shortcut, auto fn) {
             const auto title = ui(key);
-            auto* action = caption(bar->addAction(style()->standardIcon(icon), title), key);
+            auto* action = caption(bar->addAction(editor_icon(bar->palette(), icon), title), key);
             action->setObjectName(QString::fromLatin1(id));
             action->setShortcut(shortcut);
             if (!shortcut.isEmpty())
@@ -179,44 +182,42 @@ class ProgramEditor final : public QMainWindow {
             connect(action, &QAction::triggered, this, [this, fn] { guard(fn); });
             return action;
         };
-        auto* fresh = tool("program-new", "New…", QStyle::SP_FileIcon, QKeySequence::New,
+        auto* fresh = tool("program-new", "New…", ToolIcon::create, QKeySequence::New,
                            [this] { new_program(python_); });
         auto* menu = new QMenu(bar);
         menu->addAction("CASIO BASIC", this, [this] { new_program(false); });
-        menu->addAction("CASIO Python", this, [this] { new_program(true); });
+        new_python_ = menu->addAction("CASIO Python", this, [this] { new_program(true); });
         fresh->setMenu(menu);
         if (auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(fresh)))
             button->setPopupMode(QToolButton::MenuButtonPopup);
-        tool("program-open", "Open…", QStyle::SP_DialogOpenButton, QKeySequence::Open, [this] {
-            const auto path = QFileDialog::getOpenFileName(this, editor_title(),
-                                                           file_dialog_directory(), file_types());
+        tool("program-open", "Open…", ToolIcon::open, QKeySequence::Open, [this] {
+            const auto path = QFileDialog::getOpenFileName(
+                this, editor_title(), file_dialog_directory(), file_types(python_allowed()));
             if (!path.isEmpty())
                 load(path, {}, 0);
         });
-        tool("program-save", "Save", QStyle::SP_DialogSaveButton, QKeySequence::Save,
-             [this] { save(false); });
-        tool("program-save-as", "Save as…", QStyle::SP_FileDialogNewFolder, QKeySequence::SaveAs,
+        tool("program-save", "Save", ToolIcon::save, QKeySequence::Save, [this] { save(false); });
+        tool("program-save-as", "Save as…", ToolIcon::save_as, QKeySequence::SaveAs,
              [this] { save(true); });
-        tool("program-external", "Open in external editor", QStyle::SP_ArrowForward, {},
+        tool("program-external", "Open in external editor", ToolIcon::external, {},
              [this] { editor_->open_external(python_ ? ".py" : ".bas"); });
         bar->addSeparator();
-        tool("program-undo", "Undo", QStyle::SP_ArrowBack, QKeySequence::Undo,
+        tool("program-undo", "Undo", ToolIcon::undo, QKeySequence::Undo,
              [this] { editor_->undo(); });
-        tool("program-redo", "Redo", QStyle::SP_ArrowForward, QKeySequence::Redo,
+        tool("program-redo", "Redo", ToolIcon::redo, QKeySequence::Redo,
              [this] { editor_->redo(); });
-        tool("program-find", "Find…", QStyle::SP_FileDialogContentsView, QKeySequence::Find,
-             [this] {
-                 const auto word =
-                     QInputDialog::getText(this, ui("Find…"), ui("Find in source"),
-                                           QLineEdit::Normal, editor_->textCursor().selectedText());
-                 if (word.isEmpty())
-                     return;
-                 if (!editor_->find(word)) {
-                     editor_->moveCursor(QTextCursor::Start);
-                     editor_->find(word);
-                 }
-             });
-        tool("program-goto", "Go to line…", QStyle::SP_ArrowRight, QKeySequence("Ctrl+G"), [this] {
+        tool("program-find", "Find…", ToolIcon::find, QKeySequence::Find, [this] {
+            const auto word =
+                QInputDialog::getText(this, ui("Find…"), ui("Find in source"), QLineEdit::Normal,
+                                      editor_->textCursor().selectedText());
+            if (word.isEmpty())
+                return;
+            if (!editor_->find(word)) {
+                editor_->moveCursor(QTextCursor::Start);
+                editor_->find(word);
+            }
+        });
+        tool("program-goto", "Go to line…", ToolIcon::go_to, QKeySequence("Ctrl+G"), [this] {
             bool ok = false;
             const int row = QInputDialog::getInt(this, ui("Go to line…"), ui("Line"),
                                                  editor_->textCursor().blockNumber() + 1, 1,
@@ -225,22 +226,29 @@ class ProgramEditor final : public QMainWindow {
                 editor_->jump(row);
         });
         bar->addSeparator();
-        upload_ = tool("program-send", "Send to calculator", QStyle::SP_DriveHDIcon,
+        upload_ = tool("program-send", "Send to calculator", ToolIcon::upload,
                        QKeySequence("Ctrl+Return"), [this] { deploy(); });
-        debug_ = tool("program-debug", "Start debugging", QStyle::SP_MediaPlay, QKeySequence("F5"),
+        debug_ = tool("program-debug", "Start debugging", ToolIcon::run, QKeySequence("F5"),
                       [this] { start_debug(); });
-        tool("program-breakpoint", "Toggle breakpoint", QStyle::SP_DialogApplyButton,
-             QKeySequence("F9"), [this] { toggle(editor_->textCursor().blockNumber() + 1); });
-        const auto stepping = [&](const char* id, const char* key, QStyle::StandardPixmap icon,
-                                  const char* keys, BasicStep op) {
+        auto* toggleAction = caption(new QAction(this), "Toggle breakpoint");
+        toggleAction->setObjectName(QStringLiteral("program-breakpoint"));
+        toggleAction->setShortcut(QKeySequence("F9"));
+        addAction(toggleAction);
+        connect(toggleAction, &QAction::triggered, this,
+                [this] { guard([this] { toggle(editor_->textCursor().blockNumber() + 1); }); });
+        const auto stepping = [&](const char* id, const char* key, ToolIcon icon, const char* keys,
+                                  BasicStep op) {
             steps_ << tool(id, key, icon, QKeySequence(QString::fromLatin1(keys)),
                            [this, op] { step(op); });
         };
-        stepping("program-over", "Step over", QStyle::SP_MediaSkipForward, "F10", BasicStep::over);
-        stepping("program-into", "Step into", QStyle::SP_ArrowDown, "F11", BasicStep::into);
-        stepping("program-out", "Step out", QStyle::SP_ArrowUp, "Shift+F11", BasicStep::out);
-        stop_ = tool("program-stop", "Stop debugging", QStyle::SP_MediaStop,
-                     QKeySequence("Shift+F5"), [this] { detach(); });
+        stepping("program-over", "Step over", ToolIcon::over, "F10", BasicStep::over);
+        stepping("program-into", "Step into", ToolIcon::into, "F11", BasicStep::into);
+        stepping("program-out", "Step out", ToolIcon::out, "Shift+F11", BasicStep::out);
+        stop_ = tool("program-stop", "Stop debugging", ToolIcon::stop, QKeySequence("Shift+F5"),
+                     [this] { detach(); });
+        bar->addSeparator();
+        tool("program-preferences", "Editor colors", ToolIcon::settings, {},
+             [this] { owner_.preferences(true); });
         for (auto* action : {upload_, debug_})
             if (auto* b = qobject_cast<QToolButton*>(bar->widgetForAction(action)))
                 b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -252,7 +260,7 @@ class ProgramEditor final : public QMainWindow {
         layout->addLayout(header);
         mode_ = new QComboBox;
         mode_->setObjectName(QStringLiteral("program-language"));
-        mode_->addItems({"CASIO BASIC", "CASIO Python"});
+        mode_->addItem("CASIO BASIC");
         header->addWidget(mode_);
         name_ = new QLineEdit;
         name_->setObjectName(QStringLiteral("program-name"));
@@ -307,6 +315,7 @@ class ProgramEditor final : public QMainWindow {
         show();
         raise();
         activateWindow();
+        observe();
         if (!path.isEmpty())
             guard([&] { load(path, source, line); });
         editor_->setFocus();
@@ -347,7 +356,7 @@ class ProgramEditor final : public QMainWindow {
     QWidget* strip_;
     QHBoxLayout* strip_layout_;
     QLabel *location_, *position_, *message_;
-    QAction *upload_, *debug_, *stop_;
+    QAction *upload_, *debug_, *stop_, *new_python_;
     QList<QAction*> steps_;
     bool python_ = false, loading_ = false, busy_ = false, armed_ = false;
     int current_ = 0;
@@ -395,7 +404,16 @@ class ProgramEditor final : public QMainWindow {
         guard([&] { done = save(false); });
         return done;
     }
+    bool python_allowed() const {
+        const auto obs = owner_.observation();
+        return !obs.loaded || obs.python_available;
+    }
+    void require_language(bool python) const {
+        if (python && !python_allowed())
+            throw Fault("This ROM has no recognized MicroPython interpreter.");
+    }
     void new_program(bool python) {
+        require_language(python);
         if (discard())
             assign(python, Place::untitled, {}, {}, python ? "main.py" : "MAIN", {}, 0);
     }
@@ -405,6 +423,10 @@ class ProgramEditor final : public QMainWindow {
     }
     void configure_language() {
         CodeLanguage lang;
+        lang.id = python_ ? "casio-python" : "casio-basic";
+        if (!python_ && owner_.observation().loaded)
+            lang.glyphs = owner_.runtime_.call(
+                [](Session& session) { return ProgramFont(session.machine().flash_image()); });
         lang.comment = python_ ? "#" : "'";
         if (python_)
             lang.opens_block = [](const QString& prefix) {
@@ -412,16 +434,13 @@ class ProgramEditor final : public QMainWindow {
             };
         lang.sensitivity = python_ ? Qt::CaseSensitive : Qt::CaseInsensitive;
         lang.folds = [this](const auto& lines) { return programs::fold_ranges(lines, python_); };
-        lang.definition = [this](const auto& c) {
-            return programs::definition(c.document(), programs::word_at(c), python_);
-        };
         lang.breakpoint = [this](int line) { guard([&] { toggle(line); }); };
         lang.documentation = [this](const QString& word) {
-            return programs::describe(word, python_, editor_->document());
+            return programs::describe(word, python_);
         };
         lang.hover = [this](const QTextCursor& c) {
             const auto word = programs::word_at(c);
-            auto hint = programs::describe(word, python_, editor_->document());
+            auto hint = programs::describe(word, python_);
             if (values_.contains(word)) {
                 if (hint.signature.startsWith("def ") || hint.signature.startsWith("class "))
                     return hint;
@@ -429,38 +448,6 @@ class ProgramEditor final : public QMainWindow {
                 hint.description = ui("Current value");
             }
             return hint;
-        };
-        lang.completions = [this](const QTextCursor& c) {
-            if (python_) {
-                const auto line = c.block().text().left(c.positionInBlock());
-                static const QRegularExpression member(
-                    QStringLiteral(R"(\b(math|random|casioplot)\.\w*$)"));
-                const auto module = member.match(line).captured(1);
-                if (module == "math")
-                    return QStringLiteral("pi e sqrt exp log log10 pow sin cos tan asin acos atan "
-                                          "atan2 radians degrees floor ceil fabs")
-                        .split(' ');
-                if (module == "random")
-                    return QStringLiteral("random randint randrange seed choice").split(' ');
-                if (module == "casioplot")
-                    return QStringLiteral(
-                               "show_screen clear_screen set_pixel get_pixel draw_string")
-                        .split(' ');
-            }
-            auto words = programs::vocabulary(python_);
-            const auto source = c.document()->toPlainText();
-            const QRegularExpression defined(
-                python_
-                    ? QStringLiteral(
-                          R"(\b(?:def|class|for|import)\s+([a-zA-Z_]\w*)|\b([a-zA-Z_]\w*)\s*=(?!=))")
-                    : QStringLiteral(R"((?:→|->|Lbl\s+)([A-Z]))"));
-            auto matches = defined.globalMatch(source);
-            while (matches.hasNext()) {
-                const auto m = matches.next();
-                words << m.captured(m.lastCapturedIndex());
-            }
-            words.removeDuplicates();
-            return words;
         };
         editor_->configure(std::move(lang));
         highlight_->set_python(python_);
@@ -490,6 +477,22 @@ class ProgramEditor final : public QMainWindow {
             strip_layout_->addWidget(b);
             connect(b, &QToolButton::clicked, this, [this, s = snippets[i]] {
                 editor_->insertPlainText(s);
+                editor_->setFocus();
+            });
+        }
+        if (!python_) {
+            auto* chars = new QToolButton;
+            chars->setObjectName(QStringLiteral("program-characters"));
+            chars->setText(QStringLiteral("Ω…"));
+            chars->setToolTip(ui("Character set"));
+            chars->setFocusPolicy(Qt::NoFocus);
+            strip_layout_->addWidget(chars);
+            connect(chars, &QToolButton::clicked, this, [this] {
+                const auto word = pick_character(this, editor_->glyphs());
+                if (!word.isEmpty()) {
+                    editor_->snap_selection();
+                    editor_->insertPlainText(word);
+                }
                 editor_->setFocus();
             });
         }
@@ -618,7 +621,7 @@ class ProgramEditor final : public QMainWindow {
                owner_.storage_dialog_active_ || owner_.import_future_ ||
                owner_.storage_panel_->busy();
     }
-    template <class F> auto guest(F fn) {
+    template <class F> auto guest(F fn, const QString& message = {}) {
         const auto observed = owner_.observation();
         if (blocked() || !observed.loaded || observed.examination_mode)
             throw Fault(ui("Calculator storage is unavailable.").toStdString());
@@ -631,9 +634,11 @@ class ProgramEditor final : public QMainWindow {
             busy_ = false;
         });
         auto task = owner_.runtime_.submit(std::move(fn));
-        return wait_for_guest(&owner_, task, editor_title(), ui("Accessing calculator storage…"));
+        return wait_for_guest(&owner_, task, editor_title(),
+                              message.isEmpty() ? ui("Accessing calculator storage…") : message);
     }
     void load(const QString& requested, const QString& text, int line) {
+        require_language(is_script(requested));
         Place place = Place::local;
         QString path = requested;
         if (path.startsWith("@ram/")) {
@@ -766,7 +771,7 @@ class ProgramEditor final : public QMainWindow {
                                               ui("Stop debugging to update the program?")) !=
                         QMessageBox::Yes)
                         return false;
-                    detach();
+                    detach(false);
                 }
                 write(target, path, file, original_);
             }
@@ -786,6 +791,7 @@ class ProgramEditor final : public QMainWindow {
         return true;
     }
     void check_rom() const {
+        require_language(python_);
         if (place_ != Place::untitled && place_ != Place::local && rom_ != owner_.source_)
             throw Fault("Storage copy source changed; refresh storage");
     }
@@ -807,7 +813,7 @@ class ProgramEditor final : public QMainWindow {
                                       ui("Stop debugging to update the program?")) !=
                 QMessageBox::Yes)
                 return false;
-            detach();
+            detach(false);
         }
         if (armed_ && matches())
             return true;
@@ -874,30 +880,32 @@ class ProgramEditor final : public QMainWindow {
     void start_debug() {
         if (blocked())
             return;
-        if (armed_ && matches()) {
+        check_rom();
+        if (armed_ && matches() && current_ && !completed_) {
             step(BasicStep::resume);
             return;
         }
+        if (armed_ && completed_)
+            detach(false);
         if (!deploy())
             return;
         const auto source = editor_->toPlainText();
         const auto name = name_->text();
+        const bool py = python_;
+        std::vector<u32> lines;
+        for (auto line : points_)
+            lines.push_back(u32(line));
         owner_.set_running(false);
-        owner_.runtime_.call([&](Session& s) {
-            auto& m = s.machine();
-            if (python_) {
-                m.debug_python_enable(name.toStdString(), source.toStdString());
-                for (auto line : points_)
-                    m.debug_python_break(u32(line));
-                m.debug_python_step(points_.isEmpty() ? BasicStep::into : BasicStep::resume);
-            } else {
-                m.debug_basic_enable();
-                for (auto line : points_)
-                    basic_point(m, name.toStdString(), line, true);
-                m.debug_basic_step(points_.isEmpty() ? BasicStep::into : BasicStep::resume);
-            }
-        });
+        const bool paused = guest(
+            [=](Session& s) {
+                const auto text = source.toStdString();
+                s.launch_program(name.toStdString(),
+                                 py ? std::optional<std::string_view>(text) : std::nullopt, lines);
+                return s.machine().at_breakpoint();
+            },
+            ui("Starting the program on the calculator…"));
         armed_ = true;
+        completed_ = false;
         rom_ = owner_.source_;
         debug_text_ = source;
         debug_name_ = name;
@@ -905,10 +913,13 @@ class ProgramEditor final : public QMainWindow {
             owner_.python_layout();
         else
             owner_.basic_layout();
-        owner_.set_running(true);
-        set_message(ui("Run %1 on the calculator.").arg(name));
-        owner_.raise();
-        owner_.activateWindow();
+        set_message({});
+        if (paused) {
+            owner_.refresh();
+            sync(false);
+        } else
+            owner_.set_running(true);
+        observe();
     }
     void step(BasicStep op) {
         if (!armed_ || !matches() || blocked())
@@ -925,20 +936,20 @@ class ProgramEditor final : public QMainWindow {
         set_message({});
         owner_.set_running(true);
     }
-    void detach() {
+    void detach(bool refresh_storage = true) {
         if (armed_ && !blocked()) {
-            owner_.runtime_.call([&](Session& s) {
-                if (python_)
-                    s.machine().debug_python_disable();
-                else
-                    s.machine().debug_basic_disable();
-            });
+            owner_.set_running(false);
+            guest([py = python_](Session& s) { s.stop_program(py); },
+                  ui("Stopping the program on the calculator…"));
             armed_ = false;
+            completed_ = false;
             values_.clear();
             current_ = 0;
             editor_->set_breakpoints(points_);
             set_message({});
             owner_.refresh();
+            if (refresh_storage)
+                owner_.storage_panel_->request_refresh();
         }
     }
     void sync(bool attach) {
@@ -977,6 +988,7 @@ class ProgramEditor final : public QMainWindow {
                 if (!b.enabled)
                     return result;
                 result.active = true;
+                result.completed = b.completion.has_value();
                 if (b.location && b.location->program == program) {
                     result.line = int(b.location->line);
                     for (const auto& v : inspect_basic_scalars(m))
@@ -1012,7 +1024,17 @@ class ProgramEditor final : public QMainWindow {
     }
     void observe() {
         const auto obs = owner_.observation();
-        const bool ok = obs.loaded && !blocked() && !obs.examination_mode;
+        const bool allow_python = !obs.loaded || obs.python_available;
+        new_python_->setVisible(allow_python);
+        if (allow_python && mode_->count() == 1)
+            mode_->addItem("CASIO Python");
+        else if (!allow_python && mode_->count() == 2)
+            mode_->removeItem(1);
+        // Preserve unsaved local source across ROM switches. An incompatible
+        // machine must never silently relabel Python as BASIC or receive it.
+        mode_->setCurrentIndex(python_ ? (allow_python ? 1 : -1) : 0);
+        const bool ok =
+            obs.loaded && (!python_ || allow_python) && !blocked() && !obs.examination_mode;
         if (armed_ && (!obs.loaded || rom_ != owner_.source_)) {
             armed_ = false;
             current_ = 0;
@@ -1038,7 +1060,8 @@ class ProgramEditor final : public QMainWindow {
         stop_->setEnabled(ok && armed_);
         upload_->setEnabled(ok);
         debug_->setEnabled(ok && !(armed_ && obs.running && matches()));
-        const auto label = armed_ && matches() ? ui("Continue") : ui("Start debugging");
+        const auto label =
+            armed_ && matches() && current_ && !completed_ ? ui("Continue") : ui("Start debugging");
         if (debug_->text() != label) {
             debug_->setText(label);
             debug_->setToolTip(label + "  (F5)");

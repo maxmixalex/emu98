@@ -265,6 +265,9 @@ void Machine::debug_python_enable(std::string_view file, std::string_view source
     if (cpu.pc == dispatch)
         observe_python_execution();
 }
+bool Machine::supports_python() const {
+    return dispatch_site(*this) != 0;
+}
 void Machine::debug_python_disable() noexcept {
     python_.reset();
 }

@@ -88,6 +88,15 @@ class Session {
     std::vector<u8> save_snapshot() const;
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
+    // Start the named program through the original firmware on an isolated
+    // machine. Only adopt a run verified at the requested interpreter entry.
+    // Without a breakpoint the guest stops at its first source statement.
+    void launch_program(std::string_view name, std::optional<std::string_view> python_source,
+                        std::span<const u32> break_lines = {});
+    // Continue an existing interpreter, or start the program explicitly
+    // selected in its debugger. A null BASIC name selects the Python debugger.
+    void run_selected_program(std::optional<std::string_view> basic_name, BasicStep step);
+    void stop_program(bool python);
     void exit_examination_mode();
     std::string baseline_digest() const;
     RomIdentity baseline_identity() const;
@@ -118,6 +127,7 @@ class Session {
     // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
     // Validate and transfer normal PROGRAM archives to live main memory.
+    // Progress counts selected programs, including records packed into one archive.
     void import_main_programs(std::span<const StorageFile> files,
                               const std::function<void(std::size_t)>& progress = {},
                               ProgramConflict conflict = ProgramConflict::reject);

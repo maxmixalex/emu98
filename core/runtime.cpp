@@ -153,6 +153,12 @@ void SessionRuntime::publish() {
         next.lcd_enabled = m.lcd_display_enabled();
         next.deep_standby = m.deep_standby();
         next.usb_mass_storage = m.uses_usb_mass_storage();
+        // Matching the interpreter disassembles a firmware signature. Recheck
+        // only when opening a machine or replacing its state, never per frame.
+        next.python_available =
+            !observation_.loaded || session_.media_generation() != storage_stamp_.front()
+                ? m.supports_python()
+                : observation_.python_available;
         next.examination_mode = m.examination_mode();
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
@@ -160,11 +166,13 @@ void SessionRuntime::publish() {
         const auto nor = m.nor_status();
         stamp = {session_.media_generation(), m.flash_change_count(), nor ? nor->programs : 0,
                  nor ? nor->erases : 0, m.sd() ? m.sd()->media_change_count() : 0};
-        next.storage_io_idle = (m.cpu.sleeping || !running_) && !m.serial_attached() &&
-                               !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
-                               !(m.sd() && m.sd()->busy()) &&
-                               (!next.usb_mass_storage || (m.storage_transfer_idle() &&
-                                                           !m.has_debug_stops() && !m.cpu.illegal));
+        next.storage_io_idle =
+            (m.cpu.sleeping || !running_) && !m.serial_attached() &&
+            !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
+            !(m.sd() && m.sd()->busy()) &&
+            (!next.usb_mass_storage ||
+             (m.storage_transfer_idle() && !m.has_debug_stops() && !m.cpu.illegal) ||
+             (!running_ && m.can_settle_usb_capture()));
         if (const auto* sd = m.sd()) {
             next.sd_present = sd->present();
             next.sd_capacity = sd->capacity();

@@ -232,12 +232,16 @@ class Choices {
         return selected;
     }
     std::optional<ImportPlan> choose(QWidget& owner, std::vector<StorageFile> files) {
-        if (!count_conflicts())
-            return ImportPlan{std::move(files), {}};
+        if (!count_conflicts()) {
+            const auto count = std::ranges::count_if(
+                groups_, [](const Group& group) { return !group.back().existing; });
+            return ImportPlan{std::move(files), {}, std::size_t(count)};
+        }
         const auto selection = select(owner);
         if (!selection)
             return std::nullopt;
         ImportPlan plan;
+        plan.items = selection->size();
         std::vector<ProgramSelection> records;
         for (const auto& item : *selection) {
             if (item.replaced)

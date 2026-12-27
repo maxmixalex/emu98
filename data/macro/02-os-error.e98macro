@@ -1,6 +1,6 @@
 NAME OS ERROR mode
 RESTART
-IF SH3 THEN
+IF CpuArch() = "SH3" THEN
     HOLD F2 4 AC/ON FOR 3.5s
     WAIT 400ms
     TAP 9

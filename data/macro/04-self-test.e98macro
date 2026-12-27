@@ -1,5 +1,5 @@
 NAME Self-test mode
-IF AWAKE THEN
+IF IsOn() THEN
     TAP SHIFT
     WAIT 600ms
     TAP AC/ON
@@ -7,7 +7,7 @@ IF AWAKE THEN
 END IF
 HOLD OPTN EXP AC/ON FOR 1.3s
 WAIT 900ms
-IF GIII THEN
+IF RomSeries() = "GIII" THEN
     TAP F1
 ELSE
     TAP 5
@@ -15,7 +15,7 @@ END IF
 WAIT 800ms
 TAP 9
 WAIT 800ms
-IF GIII THEN
+IF RomSeries() = "GIII" THEN
     TAP 3
 ELSE
     TAP 6

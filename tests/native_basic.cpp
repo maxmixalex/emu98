@@ -77,6 +77,18 @@ void main_transfer(const char* path) {
     require(d != files.end(), "Native main memory source program");
     auto copy = *d;
     copy.data[60] = 'X';
+    // Compare can bundle several selected versions into a single archive.
+    // Progress must still visit each destination program.
+    auto bundle_session = s.fork();
+    const std::array<ProgramSelection, 2> selected_records{{{0, 0, "E98F1"}, {0, 0, "E98F2"}}};
+    const auto selected_bundle = select_program_archive(std::span(&copy, 1), selected_records);
+    std::vector<std::size_t> progress;
+    bundle_session.import_main_programs(std::span(&selected_bundle, 1),
+                                        [&](std::size_t done) { progress.push_back(done); });
+    require(progress == std::vector<std::size_t>{1, 2} &&
+                program(bundle_session.machine(), "E98F1").digest ==
+                    program(bundle_session.machine(), "E98F2").digest,
+            "Progress should follow selected programs in a bundle");
     const auto old = s.save_snapshot();
     bool interrupted = false;
     try {

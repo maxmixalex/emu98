@@ -158,38 +158,53 @@ void mount_cycle(const std::filesystem::path& directory, bool manual) {
     const auto original = fixture();
     const auto edit = [&](const std::filesystem::path& path, bool apply) {
         bool called = false;
-        auto result = edit_host_msc_disk(path, original, manual, [&](const auto& location) {
-            check(!called, "Unexpected repeated mount callback");
-            called = true;
-            if (manual) {
-                check(location == std::filesystem::absolute(path), "Manual staging path");
-                const SdEditRequest request{
-                    SdEdit::import_file, {u"Mount check.py"}, {}, {65, 66}, {}};
-                const auto disk = edit_fat_image(original, std::span(&request, 1));
-                std::fstream file(location, std::ios::binary | std::ios::in | std::ios::out);
-                file.write(reinterpret_cast<const char*>(disk.data()),
-                           std::streamsize(disk.size()));
-                file.close();
-                check(bool(file), "Manual staged write");
-            } else {
-                check(location == location.root_path() && location.has_root_name(),
-                      "Native mount did not return a drive root");
-                std::ifstream marker(location / "Replace.txt", std::ios::binary);
-                check(marker.get() == 6 && marker.get() == 7 && marker.peek() == EOF,
-                      "Windows did not mount our synthetic FAT12 volume");
-                marker.close();
-                const auto target = location / "Mount check.py";
-                check(!std::filesystem::exists(target), "Unexpected preexisting host file");
-                std::ofstream file(target, std::ios::binary);
-                file.write("AB", 2);
-                file.close();
-                check(bool(file), "Windows drive write failed");
-            }
-            return apply;
-        });
+        auto result = edit_host_msc_disk(
+            path, original, manual,
+            [&](const auto& location) {
+                check(!called, "Unexpected repeated mount callback");
+                called = true;
+                if (manual) {
+                    check(location == std::filesystem::absolute(path), "Manual staging path");
+                    const SdEditRequest request{
+                        SdEdit::import_file, {u"Mount check.py"}, {}, {65, 66}, {}};
+                    const auto staged = read_msc_mount_image(location, original.size());
+                    const auto disk = edit_fat_image(staged, std::span(&request, 1));
+                    std::fstream file(location, std::ios::binary | std::ios::in | std::ios::out);
+                    file.write(reinterpret_cast<const char*>(disk.data()),
+                               std::streamsize(disk.size()));
+                    file.close();
+                    check(bool(file), "Manual staged write");
+                } else {
+                    check(location == location.root_path() && location.has_root_name(),
+                          "Native mount did not return a drive root");
+                    std::ifstream marker(location / "Replace.txt", std::ios::binary);
+                    check(marker.get() == 6 && marker.get() == 7 && marker.peek() == EOF,
+                          "Windows did not mount our synthetic FAT12 volume");
+                    marker.close();
+                    const auto target = location / "Mount check.py";
+                    check(!std::filesystem::exists(target), "Unexpected preexisting host file");
+                    std::ofstream file(target, std::ios::binary);
+                    file.write("AB", 2);
+                    file.close();
+                    check(bool(file), "Windows drive write failed");
+                }
+                return apply;
+            },
+            u"fx-9860GIII", 1);
         check(called && result.has_value() == apply, "Apply/discard decision");
         const auto detached = read_msc_mount_image(path, original.size());
         check(!result || *result == detached, "Exclusive detached disk readback");
+        const std::string label = "9860GIII(1)";
+        check(std::ranges::equal(std::span(detached).subspan(29 * 512 + 43, 11), label),
+              "Boot record label preserves instance ID");
+        bool found = false;
+        for (std::size_t pos = 40 * 512; pos < 72 * 512 && detached[pos]; pos += 32)
+            if (detached[pos + 11] == 8 && detached[pos] != 0xe5) {
+                check(!found && std::ranges::equal(std::span(detached).subspan(pos, 11), label),
+                      "Unexpected duplicate FAT label");
+                found = true;
+            }
+        check(found, "Explorer reads the FAT root volume label");
         const auto merged = merge_msc_mount_image(original, detached);
         check(get(merged, {u"Mount check.py"}) == std::vector<u8>{65, 66} &&
                   get(merged, {u"@MainMem", u"A.g1m"}) == std::vector<u8>{1, 2, 3},
@@ -197,6 +212,64 @@ void mount_cycle(const std::filesystem::path& directory, bool manual) {
     };
     edit(directory / "commit.vhd", true);
     edit(directory / "discard.vhd", false);
+    if (manual) {
+        const auto one = reserve_msc_mount_id();
+        const auto two = reserve_msc_mount_id();
+        check(*one != *two, "Two calculator instances shared a mount ID");
+        for (const auto number : {*one, *two}) {
+            const auto filename =
+                std::filesystem::path(u"计算器") / (std::to_string(number) + ".vhd");
+            std::filesystem::create_directories(directory / filename.parent_path());
+            const auto edited = edit_host_msc_disk(
+                directory / filename, original, true,
+                [&](const auto& vhd) {
+                    const auto staged = read_msc_mount_image(vhd, original.size());
+                    const auto offset = 29 * 512 + 43;
+                    const std::string label(staged.begin() + offset, staged.begin() + offset + 11);
+                    const auto suffix = "(" + std::to_string(number) + ")";
+                    check(label.find(suffix) != std::string::npos && label.front() != '(',
+                          "A Unicode ROM name lost its instance suffix");
+                    return true;
+                },
+                u"图形计算器", number);
+            check(edited && *edited == original, "An untouched mount changed the calculator");
+        }
+        auto full = original;
+        // Occupied root slots must never be sacrificed for a display name.
+        constexpr std::size_t root = 40 * 512;
+        for (std::size_t pos = root; pos < 72 * 512; pos += 32) {
+            full[pos] = 'A';
+            full[pos + 11] = 0x20;
+        }
+        const auto before = full;
+        const std::array<u8, 11> tag{'T', 'E', 'S', 'T', '(', '9', ')', ' ', ' ', ' ', ' '};
+        label_fat_image(full, tag);
+        check(std::ranges::equal(std::span(full).subspan(root), std::span(before).subspan(root)),
+              "A full FAT root lost a file to the host label");
+        auto dbcs = original;
+        std::size_t free_slot = root;
+        while (free_slot < 72 * 512 && dbcs[free_slot] && dbcs[free_slot] != 0xe5)
+            free_slot += 32;
+        const std::array<u8, 11> oem{0xe5, 0x61, '(', '1', ')', ' ', ' ', ' ', ' ', ' ', ' '};
+        label_fat_image(dbcs, oem);
+        check(free_slot < 72 * 512 && dbcs[free_slot] == 5 && dbcs[free_slot + 1] == 0x61 &&
+                  dbcs[29 * 512 + 43] == 0xe5,
+              "An OEM lead byte must not mark the volume label as deleted");
+        const auto first = read_msc_mount_image(directory / "commit.vhd", original.size());
+        const auto unchanged = edit_host_msc_disk(
+            directory / "renamed.vhd", first, true,
+            [&](const auto& vhd) {
+                const auto staged = read_msc_mount_image(vhd, original.size());
+                const auto label = std::span(staged).subspan(29 * 512 + 43, 11);
+                check(std::ranges::equal(label, std::string_view("A(23)      ")),
+                      "Hostile label characters were not removed");
+                check(merge_msc_mount_image(first, staged) == first,
+                      "Host label propagated to guest");
+                return true;
+            },
+            u"a:/?*", 23);
+        check(unchanged && *unchanged == first, "A label alone must never cause a writeback");
+    }
 }
 } // namespace
 int main(int argc, char** argv) {

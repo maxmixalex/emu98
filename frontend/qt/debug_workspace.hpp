@@ -117,7 +117,8 @@ class DebugWorkspace {
     void build_python();
     void refresh_python();
     void update_python_actions();
-    void python_action(const std::function<void(Machine&)>& action, bool run = false);
+    void run_selected_program(bool python, BasicStep step);
+    void python_action(const std::function<void(Machine&)>& action);
     void select_python();
     void edit_python_variable();
     void refresh_basic();

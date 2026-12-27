@@ -306,12 +306,27 @@ void check_msc_source(const Machine& original) {
           (original.cpu.last_exception != 0x40u && original.cpu.last_exception != 0x60u &&
            original.cpu.last_exception != 0x80u))) ||
         original.cpu.illegal || original.has_debug_stops() || original.deep_standby() ||
-        (original.sd() && original.sd()->busy()) || !original.storage_transfer_idle() ||
-        !original.lcd_display_enabled() || (original.nor_status() && original.nor_status()->busy))
+        (original.sd() && original.sd()->busy()) ||
+        (!original.storage_transfer_idle() && !original.can_settle_usb_capture()) ||
+        (original.nor_status() && original.nor_status()->busy))
         throw UsbStorageNotReady("USB capture requires a booted, detached, fault-free calculator");
 }
 std::optional<UsbMassStorageHost> try_open_msc(Machine& guest) {
+    // Only advance the isolated copy. A paused interpreter can still be
+    // returning to its shell, or EXIT can be returning from diagnostics.
+    // Neither a timeout nor any new exception may bypass the real idle gate.
     const auto exceptions = guest.cpu.exceptions;
+    const auto idle = [&] { return guest.storage_transfer_idle() && guest.lcd_display_enabled(); };
+    for (unsigned i = 0; i < 120 && !idle(); ++i) {
+        if (!guest.can_settle_usb_capture())
+            break;
+        guest.run(1'000'000);
+        if (guest.cpu.exceptions != exceptions || guest.cpu.illegal)
+            throw Fault("Guest fault while opening native USB storage");
+    }
+    check_msc_source(guest);
+    if (!idle())
+        throw UsbStorageNotReady("Return to the main menu and try again.");
     auto host = guest.usb_mass_storage_host();
     const auto previous_frame = guest.visible_lcd();
     guest.usb_connect(true);

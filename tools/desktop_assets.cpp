@@ -20,7 +20,7 @@ void save(const QString& path, const QByteArray& data) {
 
 void manual(const QDir& source, const QDir& out) {
     QString sections, files;
-    for (const auto* language : {"en", "zh_CN"}) {
+    for (const auto* language : {"en", "zh_CN", "macro.en", "macro.zh_CN"}) {
         const QString name = QString::fromLatin1(language);
         QFile md(source.filePath(name + ".md"));
         if (!md.open(QIODevice::ReadOnly))
@@ -44,6 +44,10 @@ void manual(const QDir& source, const QDir& out) {
                 const auto label = block.text().toHtmlEscaped();
                 const auto id = QStringLiteral("section-%1").arg(index++);
                 html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, label);
+                continue;
+            }
+            if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
+                html += QStringLiteral("<pre>%1</pre>\n").arg(block.text().toHtmlEscaped());
                 continue;
             }
             html += QStringLiteral("<p>");

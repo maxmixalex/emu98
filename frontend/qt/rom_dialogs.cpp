@@ -449,6 +449,10 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
           "rom-profile");
     field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
           "rom-processor");
+    field(ui("Serial number"),
+          identity.serial_number.empty() ? ui("Unknown")
+                                         : QString::fromStdString(identity.serial_number),
+          "rom-serial-number");
     const auto slot = identity.sd_slot();
     field(ui("SD card slot"), slot ? (*slot ? ui("Yes") : ui("No")) : ui("Unknown"), "rom-sd-slot");
     if (giii && running_profile)
@@ -503,15 +507,24 @@ void show_about(QWidget* parent) {
     logo->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
     header->addWidget(logo, 0, Qt::AlignTop);
     auto* identity = new QVBoxLayout;
-    auto* title = label(
-        &dialog, QStringLiteral("Emu98 %1 “%2”")
-                     .arg(QCoreApplication::applicationVersion(), QStringLiteral(EMU98_CODENAME)));
-    title->setObjectName(QStringLiteral("about-version"));
+    auto* title = label(&dialog, QStringLiteral("Emu98"));
+    title->setObjectName(QStringLiteral("about-name"));
     auto font = title->font();
     font.setPointSize(18);
     font.setBold(true);
     title->setFont(font);
-    identity->addWidget(title);
+    auto* row = new QHBoxLayout;
+    row->addWidget(title, 0, Qt::AlignBaseline);
+    auto* version =
+        label(&dialog, QStringLiteral("%1 “%2”").arg(QCoreApplication::applicationVersion(),
+                                                     QStringLiteral(EMU98_CODENAME)));
+    version->setObjectName(QStringLiteral("about-version"));
+    font.setPointSize(13);
+    font.setWeight(QFont::Medium);
+    version->setFont(font);
+    row->addWidget(version, 0, Qt::AlignBaseline);
+    row->addStretch();
+    identity->addLayout(row);
     identity->addWidget(label(&dialog, QStringLiteral("Copyright © 2026 zyf722")));
     auto* fields = new QFormLayout;
     const auto link = [&](const QString& text, const QString& url) {
@@ -553,7 +566,7 @@ void show_about(QWidget* parent) {
         label(&dialog, ui("Emu98 is an independent, unofficial emulator. It is not affiliated "
                           "with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and "
                           "other product names and trademarks are the property of their respective "
-                          "owners. Original calculator firmware is not included."));
+                          "owners."));
     disclaimer->setObjectName(QStringLiteral("about-disclaimer"));
     layout->addWidget(disclaimer);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

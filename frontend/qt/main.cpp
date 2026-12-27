@@ -842,7 +842,17 @@ void auto_skin_test() {
         const auto script = read_resource(recordings.front(), 1024);
         require(script.startsWith("PRESS 7\n") && script.endsWith("RELEASE 7\n"),
                 "Balanced keyboard script recording");
-        constexpr macros::Context awake{true, false, true}, sleep{false, false, true};
+        macros::Context awake;
+        awake.awake = true;
+        awake.series = "GIII";
+        awake.arch = "SH4A";
+        awake.flash = 8388608;
+        auto sleep = awake;
+        sleep.awake = false;
+        auto older = awake;
+        older.series = "GII";
+        older.arch = "SH3";
+        older.sd = true;
         const auto modern =
             macros::compile(QStringLiteral("REPEAT 2\nHOLD COS 7 AC/ON FOR 1.3s\nEND REPEAT\n"
                                            "PRESS SHIFT\nWAIT 200 ms\nRELEASE ALL"),
@@ -853,25 +863,43 @@ void auto_skin_test() {
                 "Hold keys and time units");
         const auto self_test = macros::source(
             read_resource(resource_files(QStringLiteral("macro"), true).at(3), 4096));
-        require(!self_test.contains(QStringLiteral("CONFIRM")) &&
-                    macros::compile(self_test, awake).factory &&
-                    !macros::compile(self_test, {true, false, false}).factory &&
+        require(macros::compile(self_test, awake).factory &&
+                    !macros::compile(self_test, older).factory &&
                     macros::compile(QStringLiteral("HOLD OPTN EXP AC/ON FOR 1s\nTAP F1 9 3"), awake)
-                        .factory &&
-                    macros::compile(QStringLiteral("CONFIRM FACTORY\nTAP F1"), awake).factory,
-                "Destructive self-test detection and legacy confirmation");
-        const auto legacy = macros::source(
-            R"({"format":"e98macro","version":1,"events":[{"key":"7","delay_ms":0,"down":true},{"key":"7","delay_ms":80,"down":false}]})");
-        require(macros::compile(legacy, awake).steps[1].milliseconds == 80, "Legacy macro delay");
-        const auto variant = macros::source(
-            R"({"format":"e98macro","version":2,"events":[{"key":"3","delay_ms":0,"tap":true}],"giii":[{"key":"SHIFT","delay_ms":0,"if_awake":true,"tap":true},{"key":"7","delay_ms":0,"awake_delay_ms":50,"tap":true}]})");
-        require(macros::compile(variant, awake).steps.size() == 3 &&
-                    macros::compile(variant, sleep).steps.size() == 1,
-                "Legacy GIII and wake conditions");
+                        .factory,
+                "Destructive self-test detection");
+        const auto device_test = QStringLiteral("IF NOT IsOn() OR (HasSD() AND CpuArch() = "
+                                                "\"SH3\") THEN\nTAP F1\nELSE\nTAP F2\nEND IF");
+        require(macros::compile(device_test, awake).steps.front().keys.front() == "F2" &&
+                    macros::compile(device_test, sleep).steps.front().keys.front() == "F1" &&
+                    macros::compile(device_test, older).steps.front().keys.front() == "F1",
+                "ROM and device expressions");
+        require(macros::compile("IF IsOn() THEN\nTAP 1\nEND IF", sleep).steps.empty(),
+                "An inactive conditional macro is a no-op");
+        require(macros::compile("FUNCTION Test(s AS String)\nIF s = \"A'B,C\" THEN\nTAP 1\nEND "
+                                "IF\nEND FUNCTION\nCALL Test(\"A'B,C\")",
+                                awake)
+                        .steps.size() == 1,
+                "String arguments preserve embedded comment and argument separators");
+        const auto stream = macros::compile(QStringLiteral("REPEAT\nTAP 7\nNEXT"), awake);
+        macros::Cursor cursor;
+        require(stream.truncated && stream.steps.size() == 1,
+                "Bounded preview for open-ended loops");
+        for (int n = 0; n < 5000; ++n)
+            require(cursor.next(stream, awake)->line == 2, "Loop source position");
+        require(
+            macros::compile(
+                QStringLiteral("FUNCTION Send(k AS Key, yes AS Boolean)\nIF yes AND FlashBytes() "
+                               ">= 100 THEN\nTAP k\nEND IF\nEND FUNCTION\nCALL Send(RIGHT, TRUE)"),
+                awake)
+                    .steps.front()
+                    .keys.front() == "RIGHT",
+            "Typed parameters and boolean expressions");
         std::vector<macros::PreviewLine> source_lines;
         const auto loop = macros::compile(
-            QStringLiteral("REPEAT 3\nTAP EXE\nWAIT 20\nNEXT\nIF SH3 THEN\nTAP 1\nEND IF\n"), awake,
-            &source_lines);
+            QStringLiteral(
+                "REPEAT 3\nTAP EXE\nWAIT 20\nNEXT\nIF CpuArch() = \"SH3\" THEN\nTAP 1\nEND IF\n"),
+            awake, &source_lines);
         require(loop.steps.size() == 6 && source_lines.size() == 8 && source_lines[1].depth == 1 &&
                     source_lines[1].step && source_lines[1].step->line == 2 &&
                     !source_lines[5].active && source_lines[5].step &&
@@ -892,19 +920,34 @@ void auto_skin_test() {
                     !source_lines[0].step,
                 "Function expansion, arguments and source positions");
         for (const auto* invalid :
-             {"HOLD 1 2", "HOLD 1 FOR 0.0001s", "HOLD 7 7 FOR 1s", "WAIT 601s\nTAP EXE",
-              "CALL Missing", "CALL F\nFUNCTION F(x)\nTAP x\nEND FUNCTION",
+             {"CONFIRM FACTORY\nTAP 1",
+              "IF SH3 THEN\nTAP 1\nEND IF",
+              "IF GIII THEN\nTAP 2\nEND IF",
+              "HOLD 1 2",
+              "HOLD 1 FOR 0.0001s",
+              "HOLD 7 7 FOR 1s",
+              "WAIT 601s\nTAP EXE",
+              "CALL Missing",
+              "CALL F\nFUNCTION F(x)\nTAP x\nEND FUNCTION",
               "FUNCTION A\nCALL B\nEND FUNCTION\nFUNCTION B\nCALL A\nEND FUNCTION\nTAP 1",
               "FUNCTION F(a, A)\nTAP a\nEND FUNCTION\nTAP 2",
-              "CALL F(EXE)\nFUNCTION F(ms)\nWAIT ms\nEND FUNCTION\nTAP 1", "PRESS 7", "NEXT",
-              "REPEAT 8\nTAP 3", "WAIT -1\nTAP 7", "REPEAT 4096\nTAP 3 7\nNEXT", "TAP UNKNOWN"}) {
+              "CALL F(EXE)\nFUNCTION F(ms)\nWAIT ms\nEND FUNCTION\nTAP 1",
+              "PRESS 7",
+              "NEXT",
+              "REPEAT 8\nTAP 3",
+              "WAIT -1\nTAP 7",
+              "REPEAT\nNEXT",
+              "IF IsOn THEN\nTAP 1\nEND IF",
+              "IF CpuArch() = 1 THEN\nTAP 1\nEND IF",
+              "FUNCTION F(k AS Key)\nTAP k\nEND FUNCTION\nCALL F(TRUE)",
+              "TAP UNKNOWN"}) {
             bool refused = false;
             try {
                 (void)macros::compile(QString::fromLatin1(invalid), awake);
             } catch (const Fault&) {
                 refused = true;
             }
-            require(refused, "Reject invalid or unbounded keyboard script");
+            require(refused, "Reject invalid keyboard scripts");
         }
         const auto exam = macros::source(
             read_resource(resource_files(QStringLiteral("macro"), true).front(), 4096));
@@ -941,11 +984,12 @@ void auto_skin_test() {
         auto* stop = keys.findChild<QToolButton*>(QStringLiteral("macro-stop"));
         auto* step = keys.findChild<QLabel*>(QStringLiteral("macro-step"));
         auto* shade = keys.findChild<QWidget*>(QStringLiteral("macro-keypad-shade"));
-        require(progress && progress->isWindow() && !progress->isModal() && progress->isVisible() &&
-                    stop && !stop->icon().isNull() && step &&
-                    step->text().startsWith(QStringLiteral("2 / 3")) && shade &&
-                    !shade->isHidden() && shade->height() > 0,
-                "Non-modal macro progress, stop button and keypad overlay");
+        require(progress && !progress->isWindow() &&
+                    progress->parentWidget()->objectName() == "emulation-toolbar" &&
+                    !progress->isHidden() && stop && !stop->icon().isNull() && step &&
+                    step->text() == ui("Line %1").arg(2) && shade && !shade->isHidden() &&
+                    shade->height() > 0,
+                "Inline macro progress, stop button and keypad overlay");
         stop->click();
         require(progress->isHidden() && shade->isHidden() && keys.observation().running,
                 "Stopping a macro restores input without pausing the guest");
@@ -968,13 +1012,13 @@ void auto_skin_test() {
         });
         preferences->trigger();
         require(was_locked, "Keyboard lock should be on by default");
-        write_resource(recordings.front(), QByteArrayLiteral("REPEAT 200\nTAP 7\nEND REPEAT\n"));
+        write_resource(recordings.front(), QByteArrayLiteral("REPEAT\nTAP 7\nEND REPEAT\n"));
         menu->aboutToShow();
         menu->actions().front()->trigger();
         stop = keys.findChild<QToolButton*>(QStringLiteral("macro-stop"));
         step = keys.findChild<QLabel*>(QStringLiteral("macro-step"));
         require(!keys.findChild<QWidget*>(QStringLiteral("macro-keypad-shade")) && stop && step &&
-                    step->text().startsWith(QStringLiteral("1 / 200")),
+                    step->text() == ui("Line %1").arg(2),
                 "Optional manual input and progress at the first queued tap");
         stop->click();
         keys.set_running(false);
@@ -1108,6 +1152,18 @@ void auto_skin_test() {
                                 current->parent()->parent() &&
                                 current->text(0) == QStringLiteral("3") &&
                                 current->text(2).endsWith(QStringLiteral("× 2"));
+                    tabs->setCurrentIndex(1);
+                    code->setPlainText("IF IsOn() THEN\n    TAP 1\nELSE\n    TAP 2\nEND IF");
+                    code->toggle_fold(0);
+                    inspected = inspected && !code->document()->findBlockByNumber(1).isVisible() &&
+                                code->document()->findBlockByNumber(2).isVisible() &&
+                                code->document()->findBlockByNumber(3).isVisible();
+                    code->toggle_fold(2);
+                    inspected = inspected && !code->document()->findBlockByNumber(3).isVisible();
+                    code->toggle_fold(0);
+                    inspected = inspected && code->document()->findBlockByNumber(1).isVisible() &&
+                                !code->document()->findBlockByNumber(3).isVisible();
+                    tabs->setCurrentIndex(0);
                 }
                 editor->setPlainText(original);
                 for (int i = 1; i <= 5; ++i) {
@@ -1218,6 +1274,37 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     require(code && lang && save && toggle &&
                 form->findChild<QAction*>(QStringLiteral("program-external")),
             "Program tools");
+    auto* basic_editor = dynamic_cast<CodeEditor*>(code);
+    require(basic_editor && form->findChild<QToolButton*>(QStringLiteral("program-characters")),
+            "Native BASIC palette");
+    code->setPlainText(QStringLiteral("If A\nThen 1→B\nElse\n2→B\nIfEnd"));
+    basic_editor->toggle_fold(0);
+    require(!code->document()->findBlockByNumber(1).isVisible() &&
+                code->document()->findBlockByNumber(2).isVisible() &&
+                code->document()->findBlockByNumber(3).isVisible(),
+            "Folding If keeps Else accessible");
+    basic_editor->toggle_fold(0);
+    code->moveCursor(QTextCursor::Start);
+    QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QApplication::sendEvent(code, &right);
+    require(code->textCursor().position() == 3, "Right crosses the entire If token");
+    QKeyEvent removeToken(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+    QApplication::sendEvent(code, &removeToken);
+    require(code->toPlainText().startsWith(QStringLiteral("A\n")), "Backspace deletes one token");
+    code->clear();
+    bool editor_page = false;
+    auto* editor_prefs = form->findChild<QAction*>(QStringLiteral("program-preferences"));
+    require(editor_prefs, "Editor settings in the toolbar");
+    QTimer::singleShot(0, form, [&] {
+        auto* prefs = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* colors =
+            prefs ? prefs->findChild<QTableWidget*>(QStringLiteral("editor-colors")) : nullptr;
+        editor_page = colors && colors->isVisible() && colors->rowCount() >= 10;
+        if (prefs)
+            prefs->reject();
+    });
+    editor_prefs->trigger();
+    require(editor_page, "Open the color tab directly");
     const auto archive = make_basic_program("SUM", "0→S\nFor 1→I To 10\nS+I→S\nNext\nS");
     const auto path = folder.filePath("SUM.g1m");
     write_resource(path, QByteArray(reinterpret_cast<const char*>(archive.data.data()),
@@ -1242,13 +1329,24 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 .source.ends_with("S◢"),
             "Save a native BASIC token");
     capture("basic.png");
+    require(lang->count() == 1 && lang->currentText() == "CASIO BASIC",
+            "No Python selection without a guest interpreter");
+    require(form->close(), "Close BASIC editor");
+    CalculatorWindow offline(std::unique_ptr<Machine>{}, {}, true);
     const auto py = folder.filePath("series.py");
     const auto source =
         QByteArray("import math\r\n\r\ndef area(radius):\r\n    return math.pi * radius ** "
                    "2\r\n\r\nfor r in range(1, 6):\r\n    print(r, area(r))\r\n");
     write_resource(py, source);
-    window.open_program_editor(py, {}, 4);
-    require(lang->currentIndex() == 1 && code->textCursor().blockNumber() == 3,
+    offline.open_program_editor(py, {}, 4);
+    form = offline.findChild<QMainWindow*>(QStringLiteral("program-editor-window"));
+    require(form, "Open a local file with no ROM attached");
+    lang = form->findChild<QComboBox*>(QStringLiteral("program-language"));
+    code = form->findChild<QPlainTextEdit*>(QStringLiteral("program-source"));
+    save = form->findChild<QAction*>(QStringLiteral("program-save"));
+    toggle = form->findChild<QAction*>(QStringLiteral("program-breakpoint"));
+    require(lang && code && save && toggle && lang->currentIndex() == 1 &&
+                code->textCursor().blockNumber() == 3,
             "Select Python source");
     toggle->trigger();
     code->moveCursor(QTextCursor::End);
@@ -1259,6 +1357,20 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 saved_py.readAll() == source + "print(area(10))\r\n",
             "Preserve CRLF");
     capture("python.png");
+    auto at = code->document()->find(QStringLiteral("area(r)"));
+    require(!at.isNull(), "Find Python call");
+    at.setPosition(at.selectionStart() + 2);
+    const auto pos = code->cursorRect(at).center();
+    QMouseEvent pointAtDef(QEvent::MouseMove, QPointF(pos),
+                           QPointF(code->viewport()->mapToGlobal(pos)), Qt::NoButton, Qt::NoButton,
+                           Qt::ControlModifier);
+    QApplication::sendEvent(code->viewport(), &pointAtDef);
+    require(code->viewport()->cursor().shape() == Qt::PointingHandCursor,
+            "Ctrl hover indicates a definition");
+    QKeyEvent releaseControl(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier);
+    QApplication::sendEvent(code, &releaseControl);
+    require(code->viewport()->cursor().shape() == Qt::IBeamCursor,
+            "Release restores the text cursor");
     code->insertPlainText("if r > 1:");
     QKeyEvent newline(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
     QApplication::sendEvent(code, &newline);
@@ -1376,7 +1488,7 @@ void program_drop_test(CalculatorWindow& drop_window, const QString& g1_path) {
             "Create copies preserves all versions in a program bundle");
     decide(QStringLiteral("conflict-compare"), 2);
     const auto both = prepare_main_import(drop_window, input, {g1_path}, {});
-    require(both && both->files.size() == 1 && both->replace.empty() &&
+    require(both && both->items == 2 && both->files.size() == 1 && both->replace.empty() &&
                 inspect_g1m_programs(both->files.front().data).at(1).name == "X_2",
             "Keeping both creates a valid renamed native program");
     const std::vector<StorageFile> flash{{"APP.G1A", {1}}, {"app.g1a", {2}}};
@@ -1384,7 +1496,8 @@ void program_drop_test(CalculatorWindow& drop_window, const QString& g1_path) {
     const std::vector<UsbEntry> catalog{{"DIR", "App.G1A", 3}, {"DIR", "APP_2.G1A", 1}};
     decide(QStringLiteral("conflict-compare"), 3);
     const auto extra = prepare_storage_import(drop_window, flash, sources, false, "DIR", catalog);
-    require(extra && extra->files.size() == 1 && extra->files.front().name == "app_3.g1a" &&
+    require(extra && extra->items == 1 && extra->files.size() == 1 &&
+                extra->files.front().name == "app_3.g1a" &&
                 extra->files.front().data.front() == 2 && extra->replace.empty(),
             "Compare distinguishes copies and avoids collisions on native storage");
     decide(QStringLiteral("conflict-replace"));
@@ -2458,7 +2571,7 @@ void rom_wizard_test() {
     auto* go_back = book->findChild<QAction*>(QStringLiteral("manual-back"));
     auto* go_forward = book->findChild<QAction*>(QStringLiteral("manual-forward"));
     require(sidebar && sidebar->count() == 3 && toggle_sidebar && contents && keyword && terms &&
-                search && go_back && go_forward && contents->topLevelItemCount() == 1 &&
+                search && go_back && go_forward && contents->topLevelItemCount() == 2 &&
                 contents->topLevelItem(0)->childCount() == 0,
             "Native Qt Help contents, index and search");
     toggle_sidebar->trigger();
@@ -2486,6 +2599,14 @@ void rom_wizard_test() {
     require(reader->textCursor().selectedText() == QString(QChar::ObjectReplacementCharacter),
             "Open an index entry for a calculator key");
     keyword->clear();
+    search->setText(QStringLiteral("RomSeries"));
+    QMetaObject::invokeMethod(search, "returnPressed");
+    require(contents->currentItem() == contents->topLevelItem(1) &&
+                reader->textCursor().selectedText() == QStringLiteral("RomSeries"),
+            "Search jumps to macro syntax in a separate topic");
+    search->clear();
+    go_back->trigger();
+    require(contents->currentItem() == chapter, "Back across topics");
     reader->moveCursor(QTextCursor::Start);
     search->setText(QStringLiteral("EXE"));
     QMetaObject::invokeMethod(search, "returnPressed");
@@ -2509,11 +2630,15 @@ void rom_wizard_test() {
     require(reader->toPlainText().contains(QStringLiteral("开始使用 Emu98")) &&
                 book->windowTitle() == QStringLiteral("用户手册 - Emu98"),
             "Localize open manual");
-    require(contents->topLevelItemCount() == 1 && contents->topLevelItem(0)->childCount() == 0 &&
+    require(contents->topLevelItemCount() == 2 && contents->topLevelItem(0)->childCount() == 0 &&
                 contents->topLevelItem(0)->text(0) == QStringLiteral("开始使用 Emu98") &&
                 contents->accessibleName() == QStringLiteral("目录") &&
                 sidebar->tabText(1) == QStringLiteral("索引"),
             "Localize open contents with the page");
+    require(terms->findItems(QStringLiteral("保存和恢复进度"), Qt::MatchExactly).size() == 1 &&
+                terms->findItems(QStringLiteral("保"), Qt::MatchExactly).isEmpty() &&
+                terms->findItems(QStringLiteral("存和恢复进度"), Qt::MatchExactly).isEmpty(),
+            "An anchor or fallback font must not split a Chinese heading");
     contents->setCurrentItem(contents->topLevelItem(0));
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_CAPTURE");
     require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
@@ -2531,18 +2656,19 @@ void rom_wizard_test() {
         const auto* logo = dialog->findChild<QLabel*>(QStringLiteral("about-logo"));
         const auto* disclaimer = dialog->findChild<QLabel*>(QStringLiteral("about-disclaimer"));
         const auto hash = QString::fromLatin1(EMU98_BUILD_COMMIT);
-        about_ok = version &&
-                   version->text() == QStringLiteral("Emu98 %1 “%2”")
-                                          .arg(QCoreApplication::applicationVersion(),
-                                               QStringLiteral(EMU98_CODENAME)) &&
-                   logo && logo->pixmap().size() == QSize(128, 128) && disclaimer &&
-                   disclaimer->text().contains(QStringLiteral("CASIO COMPUTER CO., LTD.")) &&
-                   commit &&
-                   (hash == QStringLiteral("unknown") ||
-                    (commit->openExternalLinks() &&
-                     commit->text().contains(QStringLiteral("/commit/") + hash) &&
-                     commit->text().contains(QStringLiteral(">") + hash.left(7) +
-                                             QStringLiteral("</a>"))));
+        const auto* nameLabel = dialog->findChild<QLabel*>(QStringLiteral("about-name"));
+        about_ok =
+            version && nameLabel && nameLabel->text() == QStringLiteral("Emu98") &&
+            version->font().pointSize() < nameLabel->font().pointSize() &&
+            version->text() == QStringLiteral("%1 “%2”").arg(QCoreApplication::applicationVersion(),
+                                                             QStringLiteral(EMU98_CODENAME)) &&
+            logo && logo->pixmap().size() == QSize(128, 128) && disclaimer &&
+            disclaimer->text().contains(QStringLiteral("CASIO COMPUTER CO., LTD.")) && commit &&
+            (hash == QStringLiteral("unknown") ||
+             (commit->openExternalLinks() &&
+              commit->text().contains(QStringLiteral("/commit/") + hash) &&
+              commit->text().contains(QStringLiteral(">") + hash.left(7) +
+                                      QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         dialog->accept();
     });
@@ -2814,21 +2940,17 @@ int python_ui_test(QApplication& app, const QString& path) {
     source->selectRow(3);
     toggle->click();
     require(!source->item(3, 0)->text().isEmpty(), "Python source breakpoint");
-    const auto key = [&](const char* name, u64 cycles) {
-        window.test_machine([name](Machine& m) { m.key(name); });
-        window.advance(cycles);
-    };
-    key("MENU", 17'000'000);
-    key("H", 42'000'000);
-    key("F1", 50'000'000);
+    edit->click();
+    auto* editor = window.findChild<QMainWindow*>(QStringLiteral("program-editor-window"));
+    require(editor && editor->isVisible(), "Python debugger opens the program editor");
+    auto* start = editor->findChild<QAction*>(QStringLiteral("program-debug"));
+    require(start && wait_for([&] { return start->isEnabled(); }), "Python F5 action");
+    start->trigger();
     require(wait_for([&] {
                 return frames->rowCount() == 1 && frames->item(0, 1)->text() == QStringLiteral("4");
             }) &&
                 into->isEnabled(),
             "Python source stop");
-    edit->click();
-    auto* editor = window.findChild<QMainWindow*>(QStringLiteral("program-editor-window"));
-    require(editor && editor->isVisible(), "Python debugger opens the program editor");
     auto* code = editor->findChild<QPlainTextEdit*>(QStringLiteral("program-source"));
     auto* step = editor->findChild<QAction*>(QStringLiteral("program-into"));
     require(code && step && wait_for([&] { return step->isEnabled(); }) &&
@@ -2981,8 +3103,9 @@ int basic_ui_test(QApplication& app, const QString& path) {
         return guest.debug_basic_inspection().breakpoints.size() == 1;
     }),
             "Source breakpoint reaches original machine");
-    window.test_machine([](Machine& guest) { guest.key("F1"); });
-    window.advance(15'000'000);
+    auto* resume = basic->findChild<QPushButton*>(QStringLiteral("debug-basic-continue"));
+    require(resume && resume->isEnabled(), "BASIC program launch control");
+    resume->click();
     require(wait_for([&] {
                 return frames->rowCount() == 1 && current_line->text() == QStringLiteral("3");
             }) &&
@@ -3574,6 +3697,8 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
                     error = QStringLiteral("Could not select GIII staging filename");
             } else if (auto* prompt = qobject_cast<QMessageBox*>(modal)) {
                 if (prompt->icon() != QMessageBox::Information || window.observation().running ||
+                    !prompt->windowTitle().startsWith(QFileInfo(path).completeBaseName() +
+                                                      QStringLiteral(" (")) ||
                     refresh->isEnabled() || edited) {
                     error = prompt->text();
                     prompt->reject();
@@ -3842,6 +3967,13 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             tree->topLevelItem(0)->childCount() == 1 &&
             tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("VIEW.TXT");
         require(catalog_refused, "Independent SD read-only catalog after internal refusal");
+        require(catalog_status->isHidden() &&
+                    window.statusBar()->currentMessage() == catalog_status->text().simplified(),
+                "Docked storage uses the main status bar");
+        dock->setFloating(true);
+        require(catalog_status->isVisible(), "Floating storage carries its own message");
+        dock->setFloating(false);
+        require(catalog_status->isHidden(), "Docking hides duplicate storage status");
         tree->topLevelItem(0)->setExpanded(true);
         tree->topLevelItem(0)->child(0)->setSelected(true);
         app.processEvents();
@@ -4504,7 +4636,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 auto* nav =
                     dialog->findChild<QListWidget*>(QStringLiteral("preferences-navigation"));
                 auto* pages = dialog->findChild<QStackedWidget*>();
-                require(nav && pages && nav->count() == 9 && pages->count() == 9,
+                require(nav && pages && nav->count() == 10 && pages->count() == 10,
                         "All preferences pages");
                 const auto capture_directory =
                     qEnvironmentVariable("EMU98_QT_TEST_PREFERENCES_DIRECTORY");
@@ -4512,6 +4644,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     nav->setCurrentRow(i);
                     QApplication::processEvents();
                     require(pages->currentIndex() == i, "Preference navigation");
+                    auto* order = dialog->findChild<QListWidget*>(QStringLiteral("status-order"));
+                    require(order && order->isVisible() == (i == 2),
+                            "Status order belongs to its own page");
                     if (!capture_directory.isEmpty())
                         require(
                             dialog->grab().save(
@@ -5113,6 +5248,10 @@ extern "C" __declspec(dllexport) int emu98_entry(int argc, char** argv, const wc
 #else
 int main(int argc, char** argv) {
 #endif
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == QStringLiteral("--lsp")) {
+        QCoreApplication language_app(argc, argv);
+        return emu98::desktop::serve_language_requests();
+    }
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Emu98"));
     QCoreApplication::setApplicationName(QStringLiteral("Emu98"));

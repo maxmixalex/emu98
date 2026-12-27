@@ -1413,6 +1413,16 @@ bool Machine::storage_transfer_idle() const noexcept {
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
            !erase_end_;
 }
+// A software breakpoint may return before SLEEP or key debounce completes.
+// Only the private capture may finish the current instruction stream. Never
+// consume queued input, manufacture key-up events, or run through a debugger.
+bool Machine::can_settle_usb_capture() const noexcept {
+    return cpu.cycles && uses_usb_mass_storage() && !deep_standby() && !has_debug_stops() &&
+           !cpu.illegal && tap_queue_.empty() && key_down_at_.empty() && nor_ == Nor::idle &&
+           !erase_end_ &&
+           (tap_active_ || !key_release_at_.empty() ||
+            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }));
+}
 bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
         has_breakpoint_ || !conditional_breakpoints_.empty() || !freezes_.empty() ||

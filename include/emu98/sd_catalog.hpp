@@ -32,6 +32,9 @@ struct FatImageCatalog {
     std::vector<SdDirectoryEntry> entries;
     SdVolumeUsage usage;
 };
+// Only for an offline MSC staging copy. Uses the validated BPB and FAT root,
+// never an SD controller or the original guest disk.
+void label_fat_image(std::span<std::uint8_t> image, std::span<const std::uint8_t, 11> label);
 bool same_fat_name(std::u16string_view a, std::u16string_view b);
 FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
 // Read-only source for a bounded USB disk. Reads must fill the requested

@@ -19,7 +19,7 @@ PLACEHOLDER = re.compile(r"%\d+|%n")
 class UiCatalogTests(unittest.TestCase):
     def test_coverage(self) -> None:
         sources = set()
-        for source in QT_DIR.glob("*.cpp"):
+        for source in (*QT_DIR.glob("*.cpp"), *QT_DIR.glob("*.hpp")):
             text = source.read_text(encoding="utf-8")
             patterns: tuple[re.Pattern[str], ...] = (CALL, BOUND, SINGLE)
             if source.name == "debug_workspace.cpp":
