@@ -19,7 +19,8 @@ inline QStringList vocabulary(bool python) {
                    "def return if elif else for while in break continue range len str int float "
                    "bool list dict tuple set True False None print input enumerate zip map abs min "
                    "max sum round sorted reversed pow type open import from as try except raise "
-                   "finally pass lambda assert yield class with not and or is global math random "
+                   "finally pass lambda assert yield class with not and or is global nonlocal del "
+                   "math random "
                    "casioplot show_screen clear_screen draw_string set_pixel get_pixel sqrt pi sin "
                    "cos tan log exp floor ceil randint append extend split join")
             .split(' ');
@@ -62,6 +63,39 @@ inline CodeHint describe(const QString& text, bool python) {
         if (name == "def")
             return {"def name(parameters):", ui("Define a function."),
                     "def square(x):\n    return x*x"};
+        if (name == "nonlocal")
+            return {"nonlocal name", ui("Closure"),
+                    "def counter(n):\n    def step():\n        nonlocal n\n        n += 1\n        "
+                    "return n\n    return step"};
+        if (name == "global")
+            return {"global name", ui("Global"), "n = 0\ndef reset():\n    global n\n    n = 0"};
+        if (name == "return")
+            return {"return [expression]", {}, "def double(x):\n    return 2*x"};
+        if (name == "yield")
+            return {"yield [expression]",
+                    {},
+                    "def squares(n):\n    for i in range(n):\n        yield i*i"};
+        if (name == "lambda")
+            return {"lambda parameters: expression", {}, "square = lambda x: x*x"};
+        if (name == "import" || name == "from" || name == "as")
+            return {"from module import name [as alias]",
+                    {},
+                    "import math as m\nfrom math import pi\nprint(m.cos(pi))"};
+        if (name == "for" || name == "in" || name == "continue")
+            return {"for item in iterable:",
+                    {},
+                    "for x in range(10):\n    if x == 3:\n        continue\n    print(x)"};
+        if (name == "while" || name == "break")
+            return {"while condition:", {}, "while True:\n    if input() == 'q':\n        break"};
+        if (name == "if" || name == "elif" || name == "else")
+            return {"if condition:", ui("Execute a branch according to a condition."),
+                    "if x < 0:\n    print(-1)\nelif x == 0:\n    print(0)\nelse:\n    print(1)"};
+        if (name == "try" || name == "except" || name == "finally")
+            return {"try: … except Exception as error: … finally: …",
+                    {},
+                    "try:\n    n = int(input())\nexcept ValueError:\n    n = 0"};
+        if (name == "del")
+            return {"del target", {}, "a = [1, 2, 3]\ndel a[1]"};
         if (name == "set_pixel" || name == "show_screen" || name == "draw_string" ||
             name == "clear_screen" || name == "get_pixel" || name == "casioplot")
             return {name == "draw_string" ? "draw_string(x, y, text, color, size)"

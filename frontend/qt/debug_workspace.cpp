@@ -280,6 +280,27 @@ QDockWidget* DebugWorkspace::dock(const char* title, const char* name) {
     windows_menu_->addAction(result->toggleViewAction());
     return result;
 }
+QString python_scope_name(const PythonVariable& var, bool include_owner) {
+    auto scope = [&] {
+        switch (var.scope) {
+        case PythonScope::global:
+            return ui("Global");
+        case PythonScope::parameter:
+            return ui("Parameter");
+        case PythonScope::cell:
+            return ui("Captured local");
+        case PythonScope::closure:
+            return var.owner.empty() ? ui("Closure")
+                                     : ui("Closure (%1)").arg(QString::fromStdString(var.owner));
+        default:
+            return ui("Local");
+        }
+    }();
+    if (include_owner && !var.owner.empty() && var.scope != PythonScope::closure)
+        return scope + " (" + QString::fromStdString(var.owner) + ")";
+    return scope;
+}
+
 DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     menu_ = caption(new QMenu(&window_), "&Debug");
     menu_->setObjectName(QStringLiteral("debug-menu"));
@@ -1222,28 +1243,10 @@ void DebugWorkspace::refresh_python() {
     for (std::size_t i = 0; i < py_.variables.size(); ++i) {
         const auto& var = py_.variables[i];
         const auto value = QString::fromStdString(var.value);
-        const auto scope = [&] {
-            switch (var.scope) {
-            case PythonScope::global:
-                return ui("Global");
-            case PythonScope::parameter:
-                return ui("Parameter");
-            case PythonScope::cell:
-                return ui("Captured local");
-            case PythonScope::closure:
-                return var.owner.empty()
-                           ? ui("Closure")
-                           : ui("Closure (%1)").arg(QString::fromStdString(var.owner));
-            default:
-                return ui("Local");
-            }
-        }();
         set_row(python_vars_, int(i),
-                {scope, QString::fromStdString(var.name), QString::fromStdString(var.type), value});
-        python_vars_->item(int(i), 0)->setToolTip(
-            var.owner.empty() || var.scope == PythonScope::closure
-                ? scope
-                : scope + " (" + QString::fromStdString(var.owner) + ")");
+                {python_scope_name(var, false), QString::fromStdString(var.name),
+                 QString::fromStdString(var.type), value});
+        python_vars_->item(int(i), 0)->setToolTip(python_scope_name(var, true));
         auto* item = python_vars_->item(int(i), 3);
         item->setToolTip(value);
         if (new_stop || changed_source) {

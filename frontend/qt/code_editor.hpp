@@ -20,6 +20,7 @@ struct CodeHint {
     QString signature;
     QString description;
     QString example;
+    bool live = false;
 };
 struct CodeLanguage {
     QString id, path;

@@ -257,9 +257,16 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         auto target = (result.isArray() ? result.toArray().at(0) : result).toObject();
         if (target.isEmpty())
             return {};
-        for (auto it = paths_.cbegin(); it != paths_.cend(); ++it)
-            if (it.value() == target["uri"].toString())
+        // Windows may return a different drive-letter case or percent encoding.
+        const auto destination = target["uri"].toString();
+        const auto path = QUrl(destination).toLocalFile();
+        for (auto it = paths_.cbegin(); it != paths_.cend(); ++it) {
+            if (it.value() == destination ||
+                (!path.isEmpty() && QFileInfo(path) == QFileInfo(QUrl(it.value()).toLocalFile()))) {
                 target["uri"] = it.key();
+                break;
+            }
+        }
         return target;
     }
     const auto line = pos["line"].toInt(), col = pos["character"].toInt();

@@ -27,6 +27,7 @@ class QString;
 namespace emu98::desktop {
 class CalculatorWindow;
 class ArrayGridModel;
+QString python_scope_name(const PythonVariable& var, bool include_owner);
 class DebugWorkspace {
   public:
     explicit DebugWorkspace(CalculatorWindow& window);

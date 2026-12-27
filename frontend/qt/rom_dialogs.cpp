@@ -530,6 +530,12 @@ void show_about(QWidget* parent) {
     font.setPointSize(13);
     font.setWeight(QFont::Medium);
     version->setFont(font);
+    // Match the text baselines as well as the lower edges of both labels.
+    const int descent = title->fontMetrics().descent() - version->fontMetrics().descent();
+    if (descent > 0)
+        version->setContentsMargins(0, 0, 0, descent);
+    else if (descent < 0)
+        title->setContentsMargins(0, 0, 0, -descent);
     row->addWidget(version, 0, Qt::AlignBottom);
     row->addStretch();
     identity->addLayout(row);

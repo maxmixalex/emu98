@@ -1,4 +1,5 @@
 #include "guest_task.hpp"
+#include "debug_workspace.hpp"
 #include "character_picker.hpp"
 #include "emu98/sd_catalog.hpp"
 #include "workbench.hpp"
@@ -387,7 +388,7 @@ class ProgramEditor final : public QMainWindow {
     }
     std::size_t record_ = 0;
     QList<int> points_;
-    QMap<QString, QString> values_;
+    QMap<QString, CodeHint> values_;
     QTimer diagnose_, poll_;
     template <class F> void guard(F&& fn) {
         try {
@@ -477,8 +478,7 @@ class ProgramEditor final : public QMainWindow {
             if (values_.contains(word)) {
                 if (hint.signature.startsWith("def ") || hint.signature.startsWith("class "))
                     return hint;
-                hint.signature = word + " = " + values_.value(word);
-                hint.description = ui("Current value");
+                return values_.value(word);
             }
             return hint;
         };
@@ -1045,6 +1045,7 @@ class ProgramEditor final : public QMainWindow {
             int line = 0;
             QList<int> points;
             QMap<QString, QString> variables;
+            std::vector<PythonVariable> python_variables;
             QString error;
         };
         auto state = owner_.runtime_.call([&](Session& s) {
@@ -1060,10 +1061,7 @@ class ProgramEditor final : public QMainWindow {
                 if (p.stopped) {
                     result.line = int(p.line);
                     result.completed = p.completed;
-                    for (const auto& v : p.variables)
-                        if (v.local() || !result.variables.contains(QString::fromStdString(v.name)))
-                            result.variables.insert(QString::fromStdString(v.name),
-                                                    QString::fromStdString(v.value));
+                    result.python_variables = p.variables;
                     result.error = QString::fromStdString(p.exception);
                 }
             } else {
@@ -1096,7 +1094,20 @@ class ProgramEditor final : public QMainWindow {
         }
         if (armed_)
             points_ = state.points;
-        values_ = state.variables;
+        values_.clear();
+        for (auto it = state.variables.cbegin(); it != state.variables.cend(); ++it)
+            values_.insert(it.key(),
+                           CodeHint{it.key() + " = " + it.value(), ui("Current value"), {}, true});
+        for (const auto& v : state.python_variables) {
+            const auto name = QString::fromStdString(v.name);
+            if (!v.local() && values_.contains(name))
+                continue;
+            const auto type = v.type.empty() ? QString{} : ": " + QString::fromStdString(v.type);
+            values_.insert(name, CodeHint{name + type + " = " + QString::fromStdString(v.value),
+                                          ui("Current value") + "  " + python_scope_name(v, true),
+                                          {},
+                                          true});
+        }
         if (state.line && current_ != state.line) {
             editor_->jump(state.line);
             set_message(state.error.isEmpty() ? ui("Line %1").arg(state.line) : state.error);

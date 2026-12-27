@@ -1403,6 +1403,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Ctrl hover underlines the definition link");
     require(code->viewport()->cursor().shape() == Qt::PointingHandCursor,
             "Ctrl hover indicates a definition");
+    capture("link.png");
     QKeyEvent releaseControl(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier);
     QApplication::sendEvent(code, &releaseControl);
     require(code->viewport()->cursor().shape() == Qt::IBeamCursor,
@@ -1423,6 +1424,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     auto* completion = code->findChild<QCompleter*>("code-completion");
     require(code->toPlainText().endsWith("x+y") && completion && !completion->popup()->isVisible(),
             "Do not replace an exact Python parameter with yield");
+    capture("add.png");
     save->trigger();
     require(form->close(), "Close program editor");
     if (!capture_dir.isEmpty())
@@ -2712,6 +2714,8 @@ void rom_wizard_test() {
             version && nameLabel && nameLabel->text() == QStringLiteral("Emu98") &&
             version->font().pointSize() < nameLabel->font().pointSize() &&
             version->geometry().bottom() == nameLabel->geometry().bottom() &&
+            version->fontMetrics().descent() + version->contentsMargins().bottom() ==
+                nameLabel->fontMetrics().descent() + nameLabel->contentsMargins().bottom() &&
             version->text() == QStringLiteral("%1 “%2”").arg(QCoreApplication::applicationVersion(),
                                                              QStringLiteral(EMU98_CODENAME)) &&
             logo && logo->pixmap().size() == QSize(128, 128) && disclaimer &&

@@ -771,9 +771,9 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
     const auto values = lsp_.query("hover", cursor)["contents"].toArray();
     const auto declaration =
         values.isEmpty() ? QString{} : values.first().toObject().value("value").toString();
-    const bool live = info.description == ui("Current value") && !declaration.startsWith("def ") &&
-                      !declaration.startsWith("class ");
-    if (!live && info.description == ui("Current value"))
+    const bool live =
+        info.live && !declaration.startsWith("def ") && !declaration.startsWith("class ");
+    if (!live && info.live)
         info = {};
     if (!values.isEmpty()) {
         bool signature = false;
@@ -786,9 +786,7 @@ CodeHint CodeEditor::hint_at(const QTextCursor& cursor) const {
                         info.description = part.toString();
                 }
             } else if (!signature) {
-                if (live)
-                    info.description += QStringLiteral("\n") + part["value"].toString();
-                else
+                if (!live)
                     info.signature = part["value"].toString();
                 signature = true;
             } else
@@ -882,6 +880,9 @@ void CodeEditor::show_hint(const CodeHint& info, const QPoint& anchor, bool has_
     const int width = std::min(
         available.width(),
         std::clamp(fontMetrics().horizontalAdvance(info.signature.left(90)) + 32, 315, 720));
+    // The previous fixed height is also a minimum for QLabel::heightForWidth.
+    popup_->setMinimumHeight(0);
+    popup_->setMaximumHeight(QWIDGETSIZE_MAX);
     popup_->setFixedWidth(width);
     popup_->setFixedHeight(std::min(available.height(), popup_->heightForWidth(width)));
     auto point = anchor;
