@@ -1259,6 +1259,13 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                 saved_py.readAll() == source + "print(area(10))\r\n",
             "Preserve CRLF");
     capture("python.png");
+    code->insertPlainText("if r > 1:");
+    QKeyEvent newline(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+    QApplication::sendEvent(code, &newline);
+    require(code->toPlainText().endsWith("if r > 1:\n    "), "Python indentation after colon");
+    code->undo();
+    code->undo();
+    require(!form->isWindowModified(), "Undo indentation and previous block");
     require(form->close(), "Close program editor");
     if (!capture_dir.isEmpty())
         require(set_ui_language(previous, false), "Restore program language");

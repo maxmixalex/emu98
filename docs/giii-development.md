@@ -57,8 +57,13 @@ the runtime stack frame, code-state pointer, instruction pointer, object types
 and qstr pool before binding a script. It follows the
 [MicroPython 1.9.4 code-state format](https://github.com/micropython/micropython/blob/v1.9.4/py/bc.h)
 and the firmware’s compressed line table. Offsets in the stack pane are
-relative to the bytecode prelude following the code information. Only
-instructions of the selected script participate in stepping. Guest imports
+relative to the bytecode prelude following the code information. The debugger counts a
+dispatch when the interpreter stores the bytecode pointer and reaches the
+opcode fetch. An interrupt return to the fetch alone leaves the current
+line unchanged. A jump back to the same bytecode executes the store again.
+The native test covers both a single-instruction loop and line stepping on
+the 3.50 and 3.71 interpreters. Only instructions of the selected script
+participate in stepping. Guest imports
 continue to run. The firmware discards names of non-argument fast locals.
 Simple source assignments supply labels when the mapped STORE_FAST executes,
 and ambiguous slots use numeric labels. Reads are bounded to flash and RAM.

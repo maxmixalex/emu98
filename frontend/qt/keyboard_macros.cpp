@@ -249,14 +249,21 @@ class KeypadShade final : public QWidget {
     }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        p.fillRect(rect(), QColor(0, 0, 0, 158));
+        if (shade_.isNull())
+            p.fillRect(rect(), tint_);
+        else
+            p.drawPixmap(0, 0, shade_);
     }
 
   private:
+    QPixmap shade_;
+    const QColor tint_{0, 0, 0, 158};
     void place() {
-        if (const auto* face = dynamic_cast<Faceplate*>(parentWidget()))
+        if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
             setGeometry(face->keypad_region());
-        else {
+            shade_ = face->keypad_shade(tint_);
+            update();
+        } else {
             QRect keys;
             for (auto* key : parentWidget()->findChildren<QPushButton*>())
                 keys = keys.united(key->geometry());

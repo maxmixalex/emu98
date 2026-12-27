@@ -100,6 +100,34 @@ void error(Session& s) {
     check(state.completed && state.error && state.exception == "ZeroDivisionError",
           "Uncaught Python exception");
 }
+void prepare(Session& s, std::string_view source) {
+    s.import_storage(std::array{StorageFile{"DEMO.py", {source.begin(), source.end()}}});
+    s.machine().key("EXIT");
+    s.run(120'000'000);
+    s.machine().key("MENU");
+    s.run(17'000'000);
+    s.machine().key("H");
+    s.run(42'000'000);
+}
+void same_instruction_loop(Session& s) {
+    // A real back edge may re-enter the same IP, unlike an interrupt return.
+    constexpr std::string_view code = "while True: pass\n";
+    prepare(s, code);
+    auto& m = s.machine();
+    m.debug_python_enable("DEMO.py", code);
+    m.debug_python_break(1);
+    m.key("F1");
+    const auto first = inspect(s, 1);
+    check(first.frames.size() == 1, "Single-opcode loop frame");
+    for (int i = 0; i < 2; ++i) {
+        const auto before = m.cpu.cycles;
+        m.debug_python_step(BasicStep::resume);
+        const auto again = inspect(s, 1);
+        check(m.cpu.cycles > before && again.frames.size() == 1 &&
+                  again.frames.back().offset == first.frames.back().offset,
+              "Re-enter the same bytecode through a loop");
+    }
+}
 } // namespace
 int main(int argc, char** argv) try {
     check(argc == 2, "Expected an owned GIII firmware");
@@ -110,16 +138,12 @@ int main(int argc, char** argv) try {
     s.run(200'000'000);
     s.machine().key("EXIT");
     s.run(120'000'000);
-    s.import_storage(std::array{StorageFile{"DEMO.py", {script.begin(), script.end()}}});
-    s.machine().key("EXIT");
-    s.run(120'000'000);
-    s.machine().key("MENU");
-    s.run(17'000'000);
-    s.machine().key("H");
-    s.run(42'000'000);
+    auto loop = s.fork();
+    prepare(s, script);
     auto second = s.fork();
     debug(s);
     error(second);
+    same_instruction_loop(loop);
     std::cout << "Native Python debugger passed\n";
     return 0;
 } catch (const std::exception& e) {

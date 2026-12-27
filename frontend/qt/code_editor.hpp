@@ -19,6 +19,7 @@ struct CodeHint {
 };
 struct CodeLanguage {
     QString comment;
+    std::function<bool(const QString&)> opens_block;
     std::function<QStringList(const QTextCursor&)> completions;
     std::function<CodeHint(const QTextCursor&)> hover;
     std::function<int(const QTextCursor&)> definition;

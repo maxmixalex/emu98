@@ -325,6 +325,30 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         return;
     }
     dismiss_hint();
+    if (language_.opens_block && !isReadOnly() && event->modifiers() == Qt::NoModifier &&
+        !textCursor().hasSelection()) {
+        const auto position = textCursor().positionInBlock();
+        if (event->key() == Qt::Key_Tab) {
+            insertPlainText(QString(4 - position % 4, QLatin1Char(' ')));
+            return;
+        }
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            auto cursor = textCursor();
+            const auto prefix = cursor.block().text().left(position);
+            qsizetype spaces = 0;
+            while (spaces < prefix.size() && prefix.at(spaces).isSpace())
+                ++spaces;
+            auto indent = prefix.left(spaces);
+            if (language_.opens_block(prefix.trimmed()))
+                indent += QStringLiteral("    ");
+            cursor.beginEditBlock();
+            cursor.insertBlock();
+            cursor.insertText(indent);
+            cursor.endEditBlock();
+            setTextCursor(cursor);
+            return;
+        }
+    }
     QPlainTextEdit::keyPressEvent(event);
     if (event->key() == Qt::Key_Backspace ||
         (!event->text().isEmpty() && event->text().front().isPrint() &&
@@ -473,7 +497,8 @@ void CodeEditor::complete(bool manual) {
     while (start && token(before[start - 1]))
         --start;
     const auto prefix = before.mid(start);
-    if (!manual && prefix.isEmpty() && (before.trimmed().isEmpty() || !before.back().isSpace())) {
+    if (!manual && prefix.isEmpty() &&
+        (before.trimmed().isEmpty() || (!before.back().isSpace() && before.back() != '.'))) {
         popup->hide();
         return;
     }

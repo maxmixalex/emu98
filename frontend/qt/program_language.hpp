@@ -63,6 +63,14 @@ inline CodeHint describe(const QString& text, bool python, QTextDocument* doc) {
             return {"input(prompt)", ui("Read one line of text."), "n = int(input('n?'))"};
         if (name == "len")
             return {"len(sequence)", ui("Count the items in a sequence."), "len([1, 2, 3])"};
+        if (name == "sqrt" || name == "sin" || name == "cos" || name == "tan" || name == "exp" ||
+            name == "log" || name == "floor" || name == "ceil" || name == "fabs" ||
+            name == "degrees" || name == "radians")
+            return {"math." + name + "(x)", {}, "import math\nprint(math." + name + "(1))"};
+        if (name == "pi" || name == "e")
+            return {"math." + name, {}, "import math\nprint(math." + name + ")"};
+        if (name == "randint")
+            return {"random.randint(a, b)", {}, "import random\nprint(random.randint(1, 6))"};
         if (name == "def")
             return {"def name(parameters):", ui("Define a function."),
                     "def square(x):\n    return x*x"};

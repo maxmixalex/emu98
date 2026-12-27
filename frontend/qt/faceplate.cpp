@@ -1207,9 +1207,32 @@ void Faceplate::set_exam_led(unsigned level) {
 }
 void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
+    paint_body(painter);
+}
+QPixmap Faceplate::keypad_shade(const QColor& tint) {
+    const auto region = keypad_region();
+    const auto scale = devicePixelRatioF();
+    const auto size = (QSizeF(region.size()) * scale).toSize();
+    if (size.isEmpty() || size.width() > 8192 || size.height() > 8192)
+        return {};
+    QPixmap shade(size);
+    shade.setDevicePixelRatio(scale);
+    shade.fill(Qt::transparent);
+    QPainter painter(&shade);
+    painter.save();
+    painter.translate(-region.topLeft());
+    paint_body(painter);
+    painter.restore();
+    // Preserve the skin's alpha, including rounded case corners and side keys.
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(QRect(QPoint(), region.size()), tint);
+    painter.end();
+    return shade;
+}
+void Faceplate::paint_body(QPainter& painter) {
     painter.setRenderHint(QPainter::Antialiasing);
     const auto transform = drawing_transform();
-    painter.setWorldTransform(transform);
+    painter.setWorldTransform(transform, true);
     if (keypad_only_)
         painter.setClipRect(QRectF(0, skin_.keypad_top, skin_.canvas.width(),
                                    skin_.canvas.height() - skin_.keypad_top));

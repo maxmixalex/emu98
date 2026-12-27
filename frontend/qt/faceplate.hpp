@@ -31,6 +31,7 @@ class Faceplate final : public QWidget {
                             skin_.canvas.height() - skin_.keypad_top))
             .toAlignedRect();
     }
+    QPixmap keypad_shade(const QColor& tint);
     void set_rotation(int degrees);
     void set_exam_led(unsigned level);
     QSize sizeHint() const override;
@@ -53,5 +54,6 @@ class Faceplate final : public QWidget {
     QSize minimum_face_size() const;
     QTransform drawing_transform() const;
     void position_children();
+    void paint_body(QPainter& painter);
 };
 } // namespace emu98::desktop

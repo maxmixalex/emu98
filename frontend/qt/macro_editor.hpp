@@ -69,6 +69,11 @@ class Editor final : public CodeEditor {
         language.documentation = [this](const QString& key) { return describe(key.toUpper()); };
         language.definition = [this](const QTextCursor& cursor) { return definition(cursor); };
         language.token = token_char;
+        language.opens_block = [](const QString& prefix) {
+            const auto line = prefix.section(QLatin1Char(39), 0, 0).simplified().toUpper();
+            return line == "ELSE" || line.startsWith("FUNCTION ") || line.startsWith("REPEAT ") ||
+                   (line.startsWith("IF ") && line.endsWith(" THEN"));
+        };
         language.folds = [this](const QStringList&) {
             QVector<int> result;
             for (const auto& item : structure())

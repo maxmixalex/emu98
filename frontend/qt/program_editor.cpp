@@ -406,6 +406,10 @@ class ProgramEditor final : public QMainWindow {
     void configure_language() {
         CodeLanguage lang;
         lang.comment = python_ ? "#" : "'";
+        if (python_)
+            lang.opens_block = [](const QString& prefix) {
+                return prefix.section('#', 0, 0).trimmed().endsWith(':');
+            };
         lang.sensitivity = python_ ? Qt::CaseSensitive : Qt::CaseInsensitive;
         lang.folds = [this](const auto& lines) { return programs::fold_ranges(lines, python_); };
         lang.definition = [this](const auto& c) {
@@ -417,11 +421,32 @@ class ProgramEditor final : public QMainWindow {
         };
         lang.hover = [this](const QTextCursor& c) {
             const auto word = programs::word_at(c);
-            if (values_.contains(word))
-                return CodeHint{word + " = " + values_.value(word), ui("Current value"), {}};
-            return programs::describe(word, python_, editor_->document());
+            auto hint = programs::describe(word, python_, editor_->document());
+            if (values_.contains(word)) {
+                if (hint.signature.startsWith("def ") || hint.signature.startsWith("class "))
+                    return hint;
+                hint.signature = word + " = " + values_.value(word);
+                hint.description = ui("Current value");
+            }
+            return hint;
         };
         lang.completions = [this](const QTextCursor& c) {
+            if (python_) {
+                const auto line = c.block().text().left(c.positionInBlock());
+                static const QRegularExpression member(
+                    QStringLiteral(R"(\b(math|random|casioplot)\.\w*$)"));
+                const auto module = member.match(line).captured(1);
+                if (module == "math")
+                    return QStringLiteral("pi e sqrt exp log log10 pow sin cos tan asin acos atan "
+                                          "atan2 radians degrees floor ceil fabs")
+                        .split(' ');
+                if (module == "random")
+                    return QStringLiteral("random randint randrange seed choice").split(' ');
+                if (module == "casioplot")
+                    return QStringLiteral(
+                               "show_screen clear_screen set_pixel get_pixel draw_string")
+                        .split(' ');
+            }
             auto words = programs::vocabulary(python_);
             const auto source = c.document()->toPlainText();
             const QRegularExpression defined(

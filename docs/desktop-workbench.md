@@ -221,7 +221,9 @@ as text. The BASIC symbol strip inserts native operators such as `→` and
 representation. The Python strip inserts Python expressions. Add
 `import math` before using `math.pi` or `math.sqrt`.
 
-**Ctrl+Space** brings up completions. Hover over a name for its signature,
+Python and macro blocks indent automatically. In Python, type `math.`,
+`random.` or `casioplot.` for module members. **Ctrl+Space** brings up
+completions. Hover over a name for its signature,
 an example or its value at a debugger stop. Use **F12** to jump to a
 definition, **Ctrl+G** for a line and **Ctrl+/** to comment a selection.
 **Open in external editor** creates a temporary text copy and reads edits

@@ -193,11 +193,12 @@ void Machine::step_cpu() {
         }
     } guard{issuing_};
     issuing_ = true;
+    const auto at = cpu.pc;
     if (watchpoints_.empty() && !trace_instructions_ && !trace_ports_ && !trace_calls_)
         Sh4Executor(cpu, pipeline_, *this, profile.architecture).execute_next();
     else {
         WatchPort port{*this, 0, std::nullopt};
-        const auto at = cpu.pc, sp = cpu.r[15];
+        const auto sp = cpu.r[15];
         const auto exceptions = cpu.exceptions;
         try {
             Sh4Executor(cpu, pipeline_, port, profile.architecture).execute_next();
@@ -225,8 +226,12 @@ void Machine::step_cpu() {
         apply_debug_freezes();
     if (basic_binding_)
         observe_basic_execution();
-    if (python_ &&
-        (cpu.pc == python_->dispatch || cpu.pc == python_->return_pc || python_->state.stopped))
+    // The validated MicroPython dispatch sequence stores the bytecode IP
+    // immediately before fetching its opcode. Count that edge once. An
+    // interrupt can return to the fetch without a new dispatch, whereas a
+    // real single-opcode loop repeats the store even at the same IP.
+    if (python_ && ((cpu.pc == python_->dispatch && at + 2 == cpu.pc) ||
+                    cpu.pc == python_->return_pc || python_->state.stopped))
         observe_python_execution();
     finish_nor();
 }
