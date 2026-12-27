@@ -1,5 +1,6 @@
 """Public JSON Lines / SDK smoke tests on a synthetic flash image."""
 
+import argparse
 import base64
 import json
 import struct
@@ -377,7 +378,11 @@ def verify_giii(exe: Path, directory: Path) -> None:
     # Synthetic descriptor and instruction loop, not stock firmware.
     rom = directory / "giii fixture.bin"
     image = bytearray(b"\xff" * 0x3B0000)
-    image[:8] = bytes.fromhex("e0027003affe0009")
+    # Leave the guest running at the ten-cycle checkpoint, then let it
+    # idle like the OS. The USB refusal paths should not spend their whole
+    # settle budgets executing an endless branch under instrumentation.
+    # MOV #2,R0 / ADD #3,R0 / MOV #32,R1 / DT R1 / BF -3 / SLEEP / BRA -3 / NOP
+    image[:16] = bytes.fromhex("e0027003e12041108bfd001baffd0009")
     image[0x300:0x304] = b"838A"
     image[0x304:0x308] = b"\x00\x55\xff\xff"
     image[0x337] = 2
@@ -414,6 +419,7 @@ def verify_giii(exe: Path, directory: Path) -> None:
         calc.call("debug.breakpoint.clear", {})
         calc.run(10)
         before = calc.status()
+        require(before["cycles"] == 10 and not before["sleeping"], "GIII running before USB probe")
         calc.save_state(snapshot)
         require(len(calc.capture("raw")) == 1024, "GIII SDK LCD frame")
         # Storage is exposed, but an unbooted synthetic guest cannot perform
@@ -433,6 +439,11 @@ def verify_giii(exe: Path, directory: Path) -> None:
     with Calculator(rom, executable=exe, research_giii=True) as calc:
         calc.load_state(snapshot)
         require(calc.status() == before, "GIII snapshot restored across SDK processes")
+        idle = calc.run(512)
+        require(
+            idle["sleeping"] is True and not idle["illegal"] and not idle["exceptions"],
+            "GIII test program reaches SLEEP without a fault",
+        )
     calibrated = directory / "calibrated.bin"
     calibrated_image = image.copy()
     calibrated_image[0x300:0x304] = b"837A"
@@ -515,18 +526,26 @@ def verify_giii(exe: Path, directory: Path) -> None:
 
 
 def main() -> None:
-    exe = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--suite", choices=("all", "core", "sd", "cg", "giii"), default="all")
+    args = parser.parse_args()
+    exe = Path(args.executable).resolve()
     with tempfile.TemporaryDirectory(prefix="emu98-agent-test-") as directory:
         rom = Path(directory) / "fixture.bin"
         image = bytearray(b"\xff" * (4 * 1024 * 1024))
         image[:8] = bytes.fromhex("e0027003affe0009")
         image[0x10000:0x10008] = b"CASIOWIN"
         rom.write_bytes(image)
-        verify(exe, rom)
-        verify_cg(exe, rom.parent)
-        verify_sd(exe, rom)
-        verify_offline_sd(exe, rom.parent)
-        verify_giii(exe, rom.parent)
+        if args.suite in ("all", "core"):
+            verify(exe, rom)
+        if args.suite in ("all", "cg"):
+            verify_cg(exe, rom.parent)
+        if args.suite in ("all", "sd"):
+            verify_sd(exe, rom)
+            verify_offline_sd(exe, rom.parent)
+        if args.suite in ("all", "giii"):
+            verify_giii(exe, rom.parent)
         require(rom.read_bytes() == image, "Original input preserved")
     print("Agent SDK and JSON Lines requests passed")
 

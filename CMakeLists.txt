@@ -209,10 +209,18 @@ if(BUILD_TESTING)
     add_test(NAME giii-foundation COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/giii_foundation.py" "$<TARGET_FILE:emu98-cli>")
     set_tests_properties(giii-foundation PROPERTIES TIMEOUT 30)
-    add_test(NAME agent-api COMMAND ${CMAKE_COMMAND} -E env
-      "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
-      "${PROJECT_SOURCE_DIR}/tests/agent_api.py" "$<TARGET_FILE:emu98-cli>")
-    set_tests_properties(agent-api PROPERTIES TIMEOUT 90)
+    # Each SDK suite starts its own emulators and uses an independent
+    # workspace. Keep the per-suite deadline under sanitizer builds too.
+    function(emu98_agent_test name suite)
+      add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -E env
+        "PYTHONPATH=${PROJECT_SOURCE_DIR}/python" "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/agent_api.py" "$<TARGET_FILE:emu98-cli>" --suite ${suite})
+      set_tests_properties(${name} PROPERTIES TIMEOUT 90)
+    endfunction()
+    emu98_agent_test(agent-api core)
+    emu98_agent_test(agent-api-sd sd)
+    emu98_agent_test(agent-api-cg cg)
+    emu98_agent_test(agent-api-giii giii)
     add_test(NAME release-assembler COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tools/test_assemble_release.py")
     set_tests_properties(release-assembler PROPERTIES TIMEOUT 30)
