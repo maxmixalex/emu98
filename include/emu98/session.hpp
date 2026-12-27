@@ -26,8 +26,23 @@ enum class StorageEdit : u8 {
     optimize
 };
 enum class StorageEditStage : u8 { preparing, editing, verifying };
-// A native Bfile catalog path or an exact UTF-16 FAT path. Never a host path.
-using StoragePath = std::variant<std::string, std::vector<std::u16string>>;
+enum class ProgramConflict : u8 { reject, skip, replace };
+struct G1mProgram {
+    std::string name; // UTF-8, including the calculator's distinct minus glyph.
+    u32 size;
+};
+std::vector<G1mProgram> inspect_g1m_programs(std::span<const u8> data);
+// UTF-8 BASIC name without an extension to the USB PROGRAM filename.
+std::string projected_program_filename(std::string_view utf8_name);
+struct MainMemoryPath {
+    // Source: category and archive filename. Destination: PROGRAM and
+    // optional new BASIC name (empty preserves all names in an archive).
+    std::string category, name;
+    auto operator<=>(const MainMemoryPath&) const = default;
+};
+MainMemoryPath main_memory_path(const StorageFile& file);
+// A native Bfile catalog path, exact UTF-16 FAT path, or main memory entry.
+using StoragePath = std::variant<std::string, std::vector<std::u16string>, MainMemoryPath>;
 struct StorageCopyRequest {
     StoragePath source, destination;
     u32 size;
@@ -93,22 +108,26 @@ class Session {
     // Idle compatibility NOR and detached USB; validate the native protocol/ABI. Failure is atomic.
     void import_storage(std::span<const StorageFile> files, std::string_view directory = {},
                         const std::function<void(std::size_t)>& progress = {});
-    // Read the live GII RAM directory and ask the OS on an isolated copy
-    // for the SETUP descriptor of the current firmware.
+    // Read the live RAM directory. On GII also ask the OS on an isolated
+    // copy for the SETUP descriptor of the current firmware.
     std::vector<StorageFile> main_memory_files() const;
-    // Validate and transfer normal PROGRAM archives to live GII main memory.
+    // Validate and transfer normal PROGRAM archives to live main memory.
     void import_main_programs(std::span<const StorageFile> files,
-                              const std::function<void(std::size_t)>& progress = {});
+                              const std::function<void(std::size_t)>& progress = {},
+                              ProgramConflict conflict = ProgramConflict::reject);
+    void delete_main_programs(std::span<const StorageFile> confirmed,
+                              const std::function<bool()>& cancelled = {});
     // Native, isolated storage edit. All requested paths must succeed and the
     // expected catalog must survive independent cold boot before committing the fork.
     StorageCatalog edit_storage(StorageEdit edit, std::span<const std::string> paths,
                                 const std::function<bool()>& cancelled = {},
                                 const std::function<void(StorageEditStage)>& observe = {});
-    // Copy files into a single destination directory/volume. Stage all source
-    // bytes first, then use the existing native or FAT transaction; never overwrite.
+    // Stage all source bytes before writing a single directory or volume.
+    // Conflict policies apply only to programs in main memory.
     static constexpr std::size_t copy_byte_limit = 64u * 1024 * 1024;
     void copy_storage_files(std::span<const StorageCopyRequest> requests,
-                            const std::function<bool()>& cancelled = {});
+                            const std::function<bool()>& cancelled = {},
+                            ProgramConflict conflict = ProgramConflict::reject);
     // Read-only native storage access on a disposable virtual copy.
     StorageCatalog storage_catalog(bool measure_reclaimable = false) const;
     u64 media_generation() const noexcept {
@@ -125,6 +144,9 @@ class Session {
   private:
     // Isolate guest file I/O from an attached host-backed SD image.
     Session storage_fork() const;
+    struct MscProjection;
+    mutable std::shared_ptr<MscProjection> projection_;
+    const FatReader& projected_storage() const;
     StorageCatalog read_msc_catalog() const;
     std::vector<StorageFile> export_msc_files(std::span<const std::string> paths,
                                               const std::function<bool()>& cancelled) const;
@@ -137,6 +159,10 @@ class Session {
         const std::function<bool()>& cancelled,
         const std::function<void(StorageEditStage)>& observe = {},
         const std::function<std::vector<u8>(std::span<const u8>)>& editor = {});
+    void edit_main_programs(std::span<const StorageFile> files, bool deleting,
+                            ProgramConflict conflict,
+                            const std::function<void(std::size_t)>& progress,
+                            const std::function<bool()>& cancelled);
     void import_storage_files(std::span<const StorageFile> files, std::string_view directory,
                               const std::function<void(std::size_t)>& progress,
                               const std::function<bool()>& cancelled = {});

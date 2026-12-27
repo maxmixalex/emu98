@@ -147,11 +147,12 @@ if(EMU98_QT)
     add_custom_target(emu98-data
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:emu98-qt>/data"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${EMU98_VECTOR_SKIN_DIR}" "$<TARGET_FILE_DIR:emu98-qt>/data/skins"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EMU98_ASSETS}/manual.qch" "$<TARGET_FILE_DIR:emu98-qt>/data/manual.qch"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:emu98-qt>/resources"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EMU98_ASSETS}/manual.qch" "$<TARGET_FILE_DIR:emu98-qt>/resources/manual.qch"
       DEPENDS "${EMU98_ASSETS}/manual.qch" "${EMU98_ASSETS}/emu98.ico")
     add_dependencies(emu98-qt emu98-data)
     install(TARGETS emu98-qt RUNTIME DESTINATION .)
-    install(FILES "${EMU98_ASSETS}/manual.qch" DESTINATION data)
+    install(FILES "${EMU98_ASSETS}/manual.qch" DESTINATION resources)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/data" DESTINATION .)
     install(DIRECTORY "${EMU98_VECTOR_SKIN_DIR}/" DESTINATION data/skins)
     # MSVC /W4 catches shadowing; catch it in the other desktop builds too.
@@ -182,7 +183,7 @@ if(EMU98_QT)
 endif()
 install(TARGETS emu98-cli RUNTIME DESTINATION .)
 install(FILES README.md LICENSE pyproject.toml DESTINATION .)
-install(DIRECTORY tools/rom-dumper DESTINATION tools)
+install(DIRECTORY tools/rom-dumper DESTINATION resources)
 install(DIRECTORY licenses docs python DESTINATION . PATTERN "__pycache__" EXCLUDE
   PATTERN "*.egg-info" EXCLUDE)
 
@@ -227,7 +228,7 @@ if(BUILD_TESTING)
     # native dialog/layout checks; leave time for slower Windows CI hosts.
     set_tests_properties(qt-frontend PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME qt-desktop-assets COMMAND "${Python3_EXECUTABLE}"
-      "${PROJECT_SOURCE_DIR}/tests/desktop_assets.py" "${EMU98_ASSETS}" "$<TARGET_FILE_DIR:emu98-qt>/data/manual.qch")
+      "${PROJECT_SOURCE_DIR}/tests/desktop_assets.py" "${EMU98_ASSETS}" "$<TARGET_FILE_DIR:emu98-qt>/resources/manual.qch")
     add_test(NAME qt-skin-packages COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/skin_packages.py" "$<TARGET_FILE:emu98-qt>"
       "${EMU98_SKIN_PACK_DIR}/fx9860gii.e98skin" "${EMU98_VECTOR_SKIN_DIR}")

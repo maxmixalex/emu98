@@ -79,11 +79,8 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         ml_lcd_.emplace();
     // Nominal board pin voltages in 10-bit ADC codes until calibrated.
     analog_.fill(profile.architecture == CpuArchitecture::sh3 ? 576u : 453u);
-    // CH2 = 567 was measured on GII SD. It also produces three bars
-    // under the three GIII firmwares, where it is a nominal input only.
-    if ((profile.id == gii_sh4a.id && profile.port_q_inputs == 7) ||
-        profile.id == giii_sh4a_research.id)
-        analog_[2] = 567;
+    if (profile.battery_adc)
+        analog_.at(profile.battery_channel) = profile.battery_adc;
     if (nor)
         timed_nor_.emplace(std::move(*nor), profile.flash_bytes);
     serial_ =
@@ -1600,6 +1597,10 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     fresh->gpio_keys_ = gpio_keys_;
     fresh->configure_bus(bus_);
     fresh->analog_ = analog_;
+    if (battery_.kind != Battery::manual) {
+        fresh->battery_ = battery_;
+        fresh->battery_elapsed_ = battery_age();
+    }
     fresh->custom_adc_ = custom_adc_;
     return fresh;
 }

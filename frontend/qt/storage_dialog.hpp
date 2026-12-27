@@ -127,6 +127,11 @@ class StoragePanel final : public QWidget {
     };
     std::vector<CopiedFile> copied_;
     std::vector<CopiedFile> copy_selection() const;
+    std::vector<std::size_t> main_selection(bool programs_only) const;
+    bool can_paste_programs() const;
+    void paste_programs();
+    void start_transfer(const QString& message, bool main_only,
+                        std::function<void(Session&, const std::function<bool()>&)> transfer);
     void copy_selected();
     void paste_selected();
     static Inspection inspect_storage(Session& session, std::optional<StorageCatalog> cached = {},

@@ -42,6 +42,21 @@ struct WatchpointHit {
     WatchAccess access;
     bool operator==(const WatchpointHit&) const = default;
 };
+struct Battery {
+    static constexpr u8 manual = 0, alkaline = 1, nimh = 2;
+    u8 kind = manual;
+    u32 charge_ppm = 1000000;
+    u16 capacity_mah = 1200, load_ma = 10;
+    bool valid() const {
+        return kind <= nimh && charge_ppm <= 1000000 && capacity_mah && capacity_mah <= 10000 &&
+               load_ma && load_ma <= 1000;
+    }
+    bool operator==(const Battery&) const = default;
+    u16 millivolts() const;
+    u16 adc_code(u16 reference) const {
+        return u16(std::min(1023u, (u32(millivolts()) * reference + 750) / 1500));
+    }
+};
 class Machine final {
   public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio = false,
@@ -108,9 +123,9 @@ class Machine final {
         return bus_stats_;
     }
     // Both setters describe the ADC pin after the board divider.
-    u16 adc_input(unsigned channel) const {
-        return analog_.at(channel);
-    }
+    u16 adc_input(unsigned channel) const;
+    Battery battery() const;
+    void set_battery(Battery pack);
     void set_adc_input(unsigned channel, u16 code);
     void set_adc_voltage(unsigned channel, u32 millivolts, u32 reference_mv);
     static std::vector<u8> create_giii_image(std::span<const u8> prefix);
@@ -491,6 +506,9 @@ class Machine final {
     u16 adc_sample_ = 0;
     u8 adc_channel_ = 0;
     bool custom_adc_ = false;
+    Battery battery_;
+    u64 battery_start_ = 0, battery_elapsed_ = 0;
+    u64 battery_age() const;
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
     u64 adc_idle_left_ = 0, adc_sw_done_ = 0;
     void stop_idle_adc();

@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QScreen>
 #include <QTabWidget>
+#include <QToolBar>
 #include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QSettings>
@@ -331,7 +332,83 @@ class MacroDialog final : public QDialog {
             QDialog::reject();
     }
 };
-void preview_step(QTreeWidget* table, const macros::Step& step, u64 elapsed) {
+enum class ToolIcon : u8 { save, save_as, undo, redo, go_to };
+QIcon editor_icon(const QPalette& palette, ToolIcon kind) {
+    QPixmap image(40, 40);
+    image.fill(Qt::transparent);
+    image.setDevicePixelRatio(2);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto ink = palette.color(QPalette::WindowText);
+    const auto accent = palette.color(QPalette::Highlight);
+    p.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    switch (kind) {
+    case ToolIcon::save:
+    case ToolIcon::save_as:
+        p.drawPolygon(QPolygonF{{3, 3}, {14, 3}, {17, 6}, {17, 17}, {3, 17}});
+        p.drawRect(QRectF(6, 3, 6, 5));
+        p.drawRect(QRectF(6, 12, 8, 5));
+        if (kind == ToolIcon::save_as) {
+            p.setPen(QPen(palette.color(QPalette::Window), 6));
+            p.drawLine(11, 17, 17, 11);
+            p.setPen(QPen(accent, 3));
+            p.drawLine(11, 17, 17, 11);
+        }
+        break;
+    case ToolIcon::undo:
+    case ToolIcon::redo:
+        if (kind == ToolIcon::redo) {
+            p.translate(20, 0);
+            p.scale(-1, 1);
+        }
+        p.drawPolyline(QPolygonF{{7, 3}, {3, 7}, {7, 11}});
+        p.drawLine(3, 7, 12, 7);
+        p.drawArc(QRect(7, 7, 10, 10), 90 * 16, -180 * 16);
+        p.drawLine(12, 17, 8, 17);
+        break;
+    case ToolIcon::go_to:
+        for (int y : {4, 10, 16})
+            p.drawLine(10, y, 17, y);
+        p.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(QPolygonF{{3, 7}, {6, 10}, {3, 13}});
+        break;
+    }
+    return QIcon(image);
+}
+
+void preview_line(QTreeWidget* table, int line, const QString& source,
+                  const macros::PreviewLine& info) {
+    auto* row = new QTreeWidgetItem(table);
+    row->setText(0, QString::number(line));
+    row->setTextAlignment(0, Qt::AlignCenter);
+    row->setTextAlignment(1, Qt::AlignCenter);
+    const auto indent = QString(info.depth * 4, QLatin1Char(' '));
+    const auto comment = source.indexOf(QLatin1Char('\''));
+    const auto suffix = comment < 0 ? QString{} : source.mid(comment).trimmed();
+    const auto annotate = [&](const QString& text) {
+        row->setText(2,
+                     indent + text +
+                         (text.isEmpty() || suffix.isEmpty() ? QString{} : QStringLiteral("    ")) +
+                         suffix);
+        row->setToolTip(2, source.toHtmlEscaped());
+    };
+    const auto muted = table->palette().color(QPalette::PlaceholderText);
+    if (!info.active)
+        row->setText(1, ui("Skipped"));
+    if (!info.step) {
+        annotate(info.heading);
+        if (info.heading.isEmpty() || !info.active)
+            row->setForeground(2, muted);
+        else {
+            auto font = table->font();
+            font.setBold(true);
+            row->setFont(2, font);
+        }
+        return;
+    }
+    if (info.executions > 0)
+        row->setText(1, QString::number(qulonglong(info.first_ms)));
+    const auto& step = *info.step;
     using macros::Op;
     QString description;
     const auto keys =
@@ -366,13 +443,11 @@ void preview_step(QTreeWidget* table, const macros::Step& step, u64 elapsed) {
         description = ui("Restart and discard volatile RAM");
         break;
     }
-    auto* row = new QTreeWidgetItem(
-        table, {QString::number(step.line), QString::number(qulonglong(elapsed)), description});
+    if (info.executions > 1)
+        description += QStringLiteral("  × %1").arg(info.executions);
+    annotate(description);
     row->setIcon(2, table->style()->standardIcon(symbol));
-    row->setForeground(2, color);
-    row->setToolTip(2, description);
-    row->setTextAlignment(0, Qt::AlignCenter);
-    row->setTextAlignment(1, Qt::AlignCenter);
+    row->setForeground(2, info.active ? color : muted);
 }
 } // namespace
 
@@ -426,22 +501,49 @@ void CalculatorWindow::manage_macros(bool play) {
     tabs->addTab(preview, ui("Preview"));
     auto* page = new QWidget(tabs);
     auto* layout = new QVBoxLayout(page);
-    auto* tools = new QHBoxLayout;
-    layout->addLayout(tools);
-    auto* jump = button(tools, ui("Go to line…"));
-    jump->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
-    jump->setToolTip(jump->shortcut().toString(QKeySequence::NativeText));
-    auto* complete = button(tools, ui("Complete"));
-    complete->setToolTip(QStringLiteral("Ctrl+Space"));
-    tools->addStretch();
-    auto* copy = button(tools, ui("Save as…"));
-    auto* save = button(tools, ui("Save"));
-    save->setShortcut(QKeySequence::Save);
-    auto* editor = new macros::Editor(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto* tools = new QToolBar(page);
+    tools->setObjectName(QStringLiteral("macro-toolbar"));
+    tools->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    tools->setIconSize(QSize(20, 20));
+    layout->addWidget(tools);
+    const auto action = [&](const QString& name, ToolIcon icon, const QString& label,
+                            const QKeySequence& shortcut) {
+        auto* item = tools->addAction(editor_icon(tools->palette(), icon), label);
+        item->setObjectName(name);
+        item->setShortcut(shortcut);
+        item->setToolTip(label + QStringLiteral("  ") +
+                         shortcut.toString(QKeySequence::NativeText));
+        return item;
+    };
+    auto* save =
+        action(QStringLiteral("macro-save"), ToolIcon::save, ui("Save"), QKeySequence::Save);
+    auto* copy = action(QStringLiteral("macro-save-as"), ToolIcon::save_as, ui("Save as…"),
+                        QKeySequence(QStringLiteral("Ctrl+Shift+S")));
+    tools->addSeparator();
+    auto* undo =
+        action(QStringLiteral("macro-undo"), ToolIcon::undo, ui("Undo"), QKeySequence::Undo);
+    auto* redo =
+        action(QStringLiteral("macro-redo"), ToolIcon::redo, ui("Redo"), QKeySequence::Redo);
+    tools->addSeparator();
+    auto* jump = action(QStringLiteral("macro-go-to"), ToolIcon::go_to, ui("Go to line…"),
+                        QKeySequence(QStringLiteral("Ctrl+G")));
+    auto* space = new QWidget(tools);
+    space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    tools->addWidget(space);
+    auto* position = new QLabel(tools);
+    position->setMargin(6);
+    tools->addWidget(position);
+    const auto bindings = key_bindings(
+        rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : observation().profile.id);
+    auto* editor = new macros::Editor(page, bindings);
     editor->setObjectName(QStringLiteral("macro-editor"));
     layout->addWidget(editor, 1);
-    auto* position = new QLabel(page);
-    layout->addWidget(position);
+    connect(undo, &QAction::triggered, editor, &QPlainTextEdit::undo);
+    connect(redo, &QAction::triggered, editor, &QPlainTextEdit::redo);
+    connect(editor, &QPlainTextEdit::undoAvailable, undo, &QAction::setEnabled);
+    connect(editor, &QPlainTextEdit::redoAvailable, redo, &QAction::setEnabled);
     tabs->addTab(page, ui("Editor"));
     auto* bottom = new QHBoxLayout;
     right->addLayout(bottom);
@@ -456,7 +558,7 @@ void CalculatorWindow::manage_macros(bool play) {
     QString path, chosen;
     QTimer timer(&dialog);
     timer.setSingleShot(true);
-    const auto refresh_preview = [&] {
+    const auto refresh_preview = [&](bool render = true) {
         timer.stop();
         run->setEnabled(false);
         save->setEnabled(false);
@@ -464,22 +566,34 @@ void CalculatorWindow::manage_macros(bool play) {
         status->clear();
         try {
             const auto guest = observation();
-            const auto program = macros::compile(editor->toPlainText(), context(guest));
-            const auto bindings = key_bindings(
-                rom_identity_.board == BoardVariant::fd10_pro ? "fx-fd10-pro" : guest.profile.id);
+            const auto script = editor->toPlainText();
+            std::vector<macros::PreviewLine> lines;
+            const auto program = macros::compile(script, context(guest), render ? &lines : nullptr);
             u64 elapsed = 0;
             QString missing;
             for (const auto& step : program.steps) {
-                preview_step(preview, step, elapsed);
+                if (render) {
+                    auto& row = lines[std::size_t(step.line - 1)];
+                    if (!row.executions++)
+                        row.first_ms = elapsed;
+                }
                 elapsed += u64(step.milliseconds);
                 for (const auto& key : step.keys)
                     if (std::ranges::find(bindings, key.toStdString(), &KeyBinding::name) ==
                         bindings.end())
                         missing = key;
             }
+            if (render && editor->isReadOnly() && !program.name.isEmpty())
+                lines.front().heading =
+                    ui("Name") + QStringLiteral("  ") + ui(program.name.toUtf8().constData());
+            auto block = editor->document()->firstBlock();
+            for (const auto& line : lines) {
+                preview_line(preview, block.blockNumber() + 1, block.text(), line);
+                block = block.next();
+            }
             status->setText(
                 missing.isEmpty()
-                    ? ui("%1 operations · %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed))
+                    ? ui("%1 operations, %2 ms").arg(program.steps.size()).arg(qulonglong(elapsed))
                     : ui("Unknown key %1").arg(missing));
             save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
             run->setEnabled(guest.loaded && missing.isEmpty() && !recording_keys_ &&
@@ -487,19 +601,35 @@ void CalculatorWindow::manage_macros(bool play) {
                             !import_future_);
         } catch (const std::exception& e) {
             status->setText(localized_error(e.what()));
+            // Keep navigation available while fixing an incomplete script.
+            // Never present a partial execution timeline after a compile error.
+            if (render && editor->blockCount() <= macros::max_lines &&
+                editor->document()->characterCount() <= macros::max_bytes + 1) {
+                for (auto block = editor->document()->firstBlock(); block.isValid();
+                     block = block.next()) {
+                    auto* row =
+                        new QTreeWidgetItem(preview, {QString::number(block.blockNumber() + 1),
+                                                      QString{}, block.text()});
+                    row->setTextAlignment(0, Qt::AlignCenter);
+                }
+            }
         }
     };
     const auto update_line = [&] {
-        position->setText(ui("Line") + QStringLiteral(" %1 / %2")
-                                           .arg(editor->textCursor().blockNumber() + 1)
-                                           .arg(editor->blockCount()));
+        position->setText(
+            (editor->isReadOnly() ? ui("Read-only") + QStringLiteral("    ") : QString{}) +
+            ui("Line") +
+            QStringLiteral(" %1 / %2")
+                .arg(editor->textCursor().blockNumber() + 1)
+                .arg(editor->blockCount()));
     };
     const auto load = [&] {
         const bool user = path.startsWith(QStringLiteral("data:user/"));
         rename->setEnabled(user);
         remove->setEnabled(user);
         editor->setReadOnly(!user);
-        complete->setEnabled(user);
+        undo->setEnabled(false);
+        redo->setEnabled(false);
         try {
             editor->setPlainText(macros::source(read_resource(path, macros::max_bytes)));
             refresh_preview();
@@ -565,15 +695,16 @@ void CalculatorWindow::manage_macros(bool play) {
                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
         return choice == QMessageBox::Discard || (choice == QMessageBox::Save && commit());
     };
-    connect(&timer, &QTimer::timeout, &dialog, refresh_preview);
+    // Validate edits after typing stops, defer creating hidden table items.
+    connect(&timer, &QTimer::timeout, &dialog, [&] { refresh_preview(tabs->currentIndex() == 0); });
     connect(editor, &QPlainTextEdit::cursorPositionChanged, &dialog, update_line);
     connect(editor, &QPlainTextEdit::textChanged, &dialog, [&] {
         run->setEnabled(false);
         save->setEnabled(!editor->isReadOnly() && editor->document()->isModified());
         timer.start(100);
     });
-    connect(save, &QPushButton::clicked, &dialog, commit);
-    connect(jump, &QPushButton::clicked, &dialog, [&] {
+    connect(save, &QAction::triggered, &dialog, commit);
+    connect(jump, &QAction::triggered, &dialog, [&] {
         bool ok = false;
         const auto n = QInputDialog::getInt(&dialog, ui("Go to line…"), ui("Line"),
                                             editor->textCursor().blockNumber() + 1, 1,
@@ -581,13 +712,22 @@ void CalculatorWindow::manage_macros(bool play) {
         if (ok)
             editor->jump(n);
     });
-    connect(complete, &QPushButton::clicked, editor, &macros::Editor::complete);
+    connect(tabs, &QTabWidget::currentChanged, &dialog, [&](int index) {
+        if (index == 0) {
+            if (timer.isActive() || !preview->topLevelItemCount())
+                refresh_preview();
+            preview->setCurrentItem(preview->topLevelItem(editor->textCursor().blockNumber()));
+        } else if (const auto* row = preview->currentItem()) {
+            const int line = row->text(0).toInt();
+            if (line != editor->textCursor().blockNumber() + 1)
+                editor->jump(line);
+            else
+                editor->setFocus();
+        }
+    });
     connect(preview, &QTreeWidget::itemDoubleClicked, &dialog, [&](QTreeWidgetItem* item) {
-        if (!item)
-            return;
-        const int line = item->text(0).toInt();
+        preview->setCurrentItem(item);
         tabs->setCurrentIndex(1);
-        editor->jump(line);
     });
     connect(list, &QListWidget::currentItemChanged, &dialog,
             [&](QListWidgetItem* current, QListWidgetItem* previous) {
@@ -603,15 +743,18 @@ void CalculatorWindow::manage_macros(bool play) {
         if (item && item->isSelected() && item->flags().testFlag(Qt::ItemIsSelectable))
             run->click();
     });
-    const auto handle = [&](QPushButton* control, auto fn, bool needs_check = true) {
-        connect(control, &QPushButton::clicked, &dialog, [&, fn, needs_check] {
+    const auto checked_action = [&](auto fn, bool needs_check = true) {
+        return [&, fn, needs_check] {
             try {
                 if (!needs_check || dialog.may_leave())
                     fn();
             } catch (const std::exception& e) {
                 QMessageBox::warning(&dialog, ui("Keyboard macros"), localized_error(e.what()));
             }
-        });
+        };
+    };
+    const auto handle = [&](QPushButton* control, auto fn, bool needs_check = true) {
+        connect(control, &QPushButton::clicked, &dialog, checked_action(fn, needs_check));
     };
     const auto ask_name = [&](const QString& initial = QString{}) {
         return QInputDialog::getText(&dialog, ui("Keyboard macros"), ui("Name"), QLineEdit::Normal,
@@ -629,7 +772,8 @@ void CalculatorWindow::manage_macros(bool play) {
         editor->setFocus();
     };
     handle(create, [&] { create_file(QStringLiteral("TAP EXE\n")); });
-    handle(copy, [&] { create_file(editor->toPlainText()); }, false);
+    connect(copy, &QAction::triggered, &dialog,
+            checked_action([&] { create_file(editor->toPlainText()); }, false));
     const auto replace_recent = [&](const QString& target) {
         QSettings settings;
         auto recent = settings.value(recent_key).toStringList();

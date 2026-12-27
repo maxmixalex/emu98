@@ -1156,7 +1156,7 @@ void agent_session(Session& session) {
                 if (session.machine().profile.id == giii_sh4a_research.id)
                     result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
                               "\"basic_debugger\":true";
-                if (session.machine().profile.id == gii_sh4a.id &&
+                if (session.machine().profile.architecture == CpuArchitecture::sh4a &&
                     session.machine().board != BoardVariant::fd10_pro)
                     result << ",\"main_programs\":true";
                 result << '}';

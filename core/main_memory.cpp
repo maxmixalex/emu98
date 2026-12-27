@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "native_storage.hpp"
+#include "usb_msc.hpp"
 
 #include <map>
 
@@ -23,7 +24,9 @@ std::string field(Bytes bytes) {
 std::string program_name(Bytes record) {
     return field(record.subspan(8, 8));
 }
-void parse_archive(Bytes data, Programs& programs) {
+void parse_archive(Bytes data, Programs& programs,
+                   ProgramConflict conflict = ProgramConflict::reject,
+                   std::vector<G1mProgram>* preview = nullptr) {
     constexpr std::array<u8, 14> signature{'U', 'S',  'B', 'P', 'o', 'w', 'e',
                                            'r', 0x31, 0,   16,  0,   16,  0};
     if (data.size() < 32 || data.size() > 128 * 1024 ||
@@ -71,8 +74,23 @@ void parse_archive(Bytes data, Programs& programs) {
             }
             if (pos >= payload.size() || payload.size() - pos > 4)
                 throw Fault("Invalid G1M program record");
-            if (!programs.emplace(name, payload).second)
-                throw Fault("A program with this name already exists");
+            if (preview) {
+                std::string display;
+                for (const char c : name) {
+                    if (u8(c) == 0x99)
+                        display += "\342\210\222";
+                    else
+                        display += c;
+                }
+                preview->push_back({std::move(display), size});
+            }
+            const auto [entry, inserted] = programs.emplace(name, payload);
+            if (!inserted) {
+                if (conflict == ProgramConflict::reject)
+                    throw Fault("A program with this name already exists");
+                if (conflict == ProgramConflict::replace)
+                    entry->second = payload;
+            }
             data = data.subspan(size);
         }
     }
@@ -91,46 +109,132 @@ Programs index_programs(std::span<const StorageFile> files) {
 }
 } // namespace
 
+MainMemoryPath main_memory_path(const StorageFile& file) {
+    if ((file.name.ends_with(".g1m") || file.name.ends_with(".g2m")) && file.data.size() >= 76)
+        return {field(Bytes(file.data).subspan(32, 16)), file.name};
+    return {"", file.name};
+}
+
+std::vector<G1mProgram> inspect_g1m_programs(std::span<const u8> data) {
+    Programs programs;
+    std::vector<G1mProgram> result;
+    parse_archive(data, programs, ProgramConflict::skip, &result);
+    return result;
+}
+
 void Session::import_main_programs(std::span<const StorageFile> files,
-                                   const std::function<void(std::size_t)>& progress) {
-    if (machine().profile.id != gii_sh4a.id || machine().board == BoardVariant::fd10_pro)
-        throw Fault("Main memory import requires a GII SH4A system");
+                                   const std::function<void(std::size_t)>& progress,
+                                   ProgramConflict conflict) {
     if (files.empty() || files.size() > 16)
         throw Fault("Main memory import requires 1..16 archives");
+    edit_main_programs(files, false, conflict, progress, {});
+}
+
+void Session::delete_main_programs(std::span<const StorageFile> confirmed,
+                                   const std::function<bool()>& cancelled) {
+    edit_main_programs(confirmed, true, ProgramConflict::reject, {}, cancelled);
+}
+
+void Session::edit_main_programs(std::span<const StorageFile> files, bool deleting,
+                                 ProgramConflict conflict,
+                                 const std::function<void(std::size_t)>& progress,
+                                 const std::function<bool()>& cancelled) {
+    if (machine().profile.architecture != CpuArchitecture::sh4a ||
+        machine().board == BoardVariant::fd10_pro)
+        throw Fault("Main memory import is unavailable on this calculator");
+    if (files.empty() || files.size() > export_file_limit)
+        throw Fault("Storage copy requires 1..64 files");
+    if (machine().examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
+    const auto check_cancelled = [&] {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+    };
+    check_cancelled();
     const auto before = machine().main_memory_files();
-    auto expected = index_programs(before);
+    const auto initial = index_programs(before);
+    auto expected = initial;
     Programs incoming;
     std::size_t bytes = 0;
     for (const auto& file : files) {
         if (file.data.size() > 128 * 1024 - bytes)
             throw Fault("Main memory archive batch is too large");
         bytes += file.data.size();
-        parse_archive(file.data, incoming);
+        if (deleting && std::ranges::none_of(before, [&](const auto& current) {
+                return current.name == file.name && current.data == file.data;
+            }))
+            throw Fault("Storage copy source changed; refresh storage");
+        parse_archive(file.data, incoming, conflict);
     }
-    for (const auto& [name, payload] : incoming)
-        if (!expected.emplace(name, payload).second)
-            throw Fault("A program with this name already exists");
-
-    const auto nor = machine().nor_status();
-    auto writer = detail::open_live_storage(storage_write_fork(true), {}, true);
-    auto host = writer.copy->usb_host();
-    std::size_t done = 0;
+    // Only remove entries found in the live, normal BASIC directory.
+    // A protected or unrecognised record must never be overwritten.
+    std::vector<std::string> removals;
+    Programs writes;
     for (const auto& [name, payload] : incoming) {
-        host.put_program(name, payload);
-        ++done;
+        auto found = expected.find(name);
+        if (deleting) {
+            if (found == expected.end() || !std::ranges::equal(found->second, payload))
+                throw Fault("Storage copy source changed; refresh storage");
+            expected.erase(found);
+            removals.push_back(name);
+            continue;
+        }
+        if (found != expected.end()) {
+            if (conflict == ProgramConflict::reject)
+                throw Fault("A program with this name already exists");
+            if (conflict == ProgramConflict::skip || std::ranges::equal(found->second, payload))
+                continue;
+            removals.push_back(name);
+        }
+        expected.insert_or_assign(name, payload);
+        writes.emplace(name, payload);
+    }
+    if (removals.empty() && writes.empty()) {
         if (progress)
-            progress(done * files.size() / incoming.size());
+            progress(files.size());
+        return;
     }
-    // LINK writes main RAM only. A cold reset would discard the very data
-    // being verified. Check flash, SD and the live directory after EXIT.
-    detail::close_native_storage(writer, true);
-    if (nor) {
-        const auto status = writer.copy->nor_status();
-        if (!status || status->programs != nor->programs || status->erases != nor->erases ||
-            status->mode != nor->mode)
-            throw Fault("Main memory transfer modified flash");
+    std::unique_ptr<Machine> next;
+    if (machine().uses_usb_mass_storage()) {
+        auto copy = storage_fork();
+        std::vector<StorageFile> removed, added;
+        for (const auto& name : removals)
+            removed.push_back(detail::program_archive(name, initial.at(name)));
+        for (const auto& [name, payload] : writes)
+            added.push_back(detail::program_archive(name, payload));
+        detail::write_msc_programs(machine(), copy.machine(), removed, added, cancelled);
+        next = std::move(copy.machine_);
+        if (progress)
+            progress(files.size());
+    } else {
+        const auto nor = machine().nor_status();
+        auto writer = detail::open_live_storage(storage_write_fork(true), cancelled, true);
+        auto host = writer.copy->usb_host();
+        host.set_cancel_check(cancelled);
+        for (const auto& name : removals) {
+            check_cancelled();
+            host.delete_program(name);
+        }
+        std::size_t done = 0;
+        for (const auto& [name, payload] : writes) {
+            check_cancelled();
+            host.put_program(name, payload);
+            ++done;
+            if (progress)
+                progress(done * files.size() / writes.size());
+        }
+        // LINK writes main RAM only. A cold reset would discard the very data
+        // being verified. Check flash, SD and the live directory after EXIT.
+        detail::close_native_storage(writer, true, cancelled);
+        if (nor) {
+            const auto status = writer.copy->nor_status();
+            if (!status || status->programs != nor->programs || status->erases != nor->erases ||
+                status->mode != nor->mode)
+                throw Fault("Main memory transfer modified flash");
+        }
+        next = std::move(writer.copy);
     }
-    const auto after = writer.copy->main_memory_files();
+    const auto after = next->main_memory_files();
     const auto actual = index_programs(after);
     if (actual.size() != expected.size())
         throw Fault("Main memory program readback mismatch");
@@ -139,8 +243,9 @@ void Session::import_main_programs(std::span<const StorageFile> files,
         if (found == actual.end() || !std::ranges::equal(found->second, payload))
             throw Fault("Main memory program readback mismatch");
     }
-    if (writer.copy->sd_)
-        writer.copy->sd_->file_write_blocked_ = false;
-    adopt_machine(std::move(writer.copy));
+    check_cancelled();
+    if (next->sd_)
+        next->sd_->file_write_blocked_ = false;
+    adopt_machine(std::move(next));
 }
 } // namespace emu98

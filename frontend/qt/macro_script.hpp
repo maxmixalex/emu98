@@ -6,18 +6,29 @@
 #include <QJsonDocument>
 #include <QSet>
 #include <QStringList>
+#include <optional>
 #include <vector>
 
 // A finite keyboard language. Conditions use a snapshot taken at the start
 // of playback. Preview and execution expand exactly the same instructions.
 namespace emu98::desktop::macros {
 constexpr int max_events = 4096, max_delay = 600000, max_bytes = 1024 * 1024;
+constexpr int max_lines = 65536;
 enum class Op : u8 { tap, press, release, wait, restart, factory };
 struct Step {
     Op op;
     int line;
     QStringList keys;
     int milliseconds = 0;
+};
+// One entry per source block. Playback keeps its compact, expanded step list.
+struct PreviewLine {
+    int depth = 0;
+    bool active = true;
+    QString heading;
+    std::optional<Step> step;
+    u64 first_ms = 0;
+    int executions = 0;
 };
 struct Program {
     QString name;
@@ -119,10 +130,15 @@ struct Context {
 
 // Bounded expansion avoids arbitrary execution, blocking the UI, or sending
 // half a chord when a later line has a syntax error.
-inline Program compile(const QString& script, Context context) {
-    check(script.size() <= max_bytes && script.count(QLatin1Char('\n')) < 65536);
+inline Program compile(const QString& script, Context context,
+                       std::vector<PreviewLine>* preview = nullptr) {
+    check(script.size() <= max_bytes && script.count(QLatin1Char('\n')) < max_lines);
     const auto lines = script.split(QLatin1Char('\n'));
     Program result;
+    if (preview) {
+        preview->clear();
+        preview->resize(std::size_t(lines.size()));
+    }
     QSet<QString> held;
     struct Block {
         int start, iterations;
@@ -135,6 +151,11 @@ inline Program compile(const QString& script, Context context) {
         const int line = i + 1;
         check(++visits <= 131072 && lines[i].size() <= 2048, line);
         auto code = lines[i].section(QLatin1Char('\''), 0, 0).simplified();
+        auto* row = preview ? &(*preview)[std::size_t(i)] : nullptr;
+        if (row) {
+            row->depth = int(stack.size());
+            row->active = active;
+        }
         if (code.isEmpty())
             continue;
         auto fields = code.toUpper().split(QLatin1Char(' '));
@@ -142,6 +163,8 @@ inline Program compile(const QString& script, Context context) {
         if (op == QStringLiteral("NAME")) {
             check(i == 0 && !fields.isEmpty() && code.size() <= 128, line);
             result.name = code.mid(5);
+            if (row)
+                row->heading = ui("Name") + QStringLiteral("  ") + result.name;
             continue;
         }
         if (op == QStringLiteral("IF")) {
@@ -157,6 +180,10 @@ inline Program compile(const QString& script, Context context) {
                 enable = context.giii;
             else
                 check(false, line);
+            if (row)
+                row->heading = condition == QStringLiteral("AWAKE")
+                                   ? ui("If the calculator is on")
+                                   : ui("If the model is %1").arg(condition);
             stack.push_back({i, 0, active});
             active = active && enable;
             continue;
@@ -165,6 +192,11 @@ inline Program compile(const QString& script, Context context) {
             check(fields.isEmpty() && !stack.empty() && !stack.back().iterations &&
                       !stack.back().otherwise,
                   line);
+            if (row) {
+                --row->depth;
+                row->active = stack.back().outer;
+                row->heading = ui("Otherwise");
+            }
             stack.back().otherwise = true;
             active = stack.back().outer && !active;
             continue;
@@ -173,6 +205,11 @@ inline Program compile(const QString& script, Context context) {
             check(fields == QStringList{QStringLiteral("IF")} && !stack.empty() &&
                       !stack.back().iterations,
                   line);
+            if (row) {
+                --row->depth;
+                row->active = stack.back().outer;
+                row->heading = ui("End condition");
+            }
             active = stack.back().outer;
             stack.pop_back();
             continue;
@@ -180,11 +217,17 @@ inline Program compile(const QString& script, Context context) {
         if (op == QStringLiteral("REPEAT")) {
             const auto count = fields.value(0).toInt();
             check(fields.size() == 1 && count > 0 && count <= max_events && stack.size() < 8, line);
+            if (row)
+                row->heading = ui("Repeat %1 times").arg(count);
             stack.push_back({i, count, active});
             continue;
         }
         if (op == QStringLiteral("NEXT")) {
             check(fields.isEmpty() && !stack.empty() && stack.back().iterations, line);
+            if (row) {
+                --row->depth;
+                row->heading = ui("End repeat");
+            }
             if (active && --stack.back().iterations)
                 i = stack.back().start;
             else
@@ -228,6 +271,8 @@ inline Program compile(const QString& script, Context context) {
             }
             step.keys = std::move(fields);
         }
+        if (row)
+            row->step = step;
         if (active) {
             check(result.steps.size() < max_events * 2, line);
             result.steps.push_back(std::move(step));

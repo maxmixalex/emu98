@@ -88,6 +88,21 @@ void captured_fat12() {
         {SdEdit::import_file, {u"Scripts", u"hello world.py"}, {}, {1, 2, 3}, {}},
     }};
     const auto edited = edit_fat_image(disk, edits);
+    auto overlay = disk;
+    total_read = 0;
+    const FatReader editable{disk.size(), [&](std::size_t offset, std::span<u8> out) {
+                                 check(offset <= disk.size() && out.size() <= disk.size() - offset,
+                                       "On-demand edit bounds");
+                                 total_read += out.size();
+                                 std::copy_n(disk.data() + offset, out.size(), out.data());
+                             }};
+    for (const auto& [sector, contents] : stage_fat_media(editable, edits)) {
+        check(sector < disk.size() / 512, "Changed sector in bounds");
+        std::ranges::copy(contents, overlay.data() + sector * 512);
+    }
+    check(overlay == edited && total_read < disk.size() / 4,
+          "On-demand edit identical to full FAT12 edit");
+    fails([&] { (void)stage_fat_media(editable, edits, [] { return true; }); });
     check(disk == before, "FAT12 edit preserves captured source");
     const std::array<std::u16string, 1> renamed{u"RENAMED.BIN"};
     const std::array<std::u16string, 2> nested{u"Scripts", u"hello world.py"};

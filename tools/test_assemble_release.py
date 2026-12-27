@@ -57,9 +57,9 @@ class ReleaseAssemblyTest(unittest.TestCase):
             "runtime/Qt6Svg.dll",
             "runtime/Qt6Sql.dll",
             "runtime/Qt6Help.dll",
-            "data/manual.qch",
-            "data/rom-dumper/E98DUMP-NATIVE.G1A",
-            "data/rom-dumper/E98DUMP.G1A",
+            "resources/manual.qch",
+            "resources/rom-dumper/E98DUMP-NATIVE.G1A",
+            "resources/rom-dumper/E98DUMP.G1A",
             "data/layouts/01-calculator.e98layout",
             "data/lcds/01-classic-green.e98lcd",
             "data/skins/fx9860gii.e98skin",
@@ -70,7 +70,7 @@ class ReleaseAssemblyTest(unittest.TestCase):
             file = self.windows / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(BUILD_INFO if name == "BUILD.txt" else "fixture", encoding="ascii")
-        self.notices = self.windows / "data/NOTICES.zip"
+        self.notices = self.windows / "NOTICES.zip"
         with zipfile.ZipFile(self.notices, "w") as archive:
             for name in (
                 "qtbase/LGPL-3.0-only.txt",
@@ -117,7 +117,9 @@ class ReleaseAssemblyTest(unittest.TestCase):
         with zipfile.ZipFile(self.output / f"{PREFIX}-Windows-x64.zip") as archive:
             self.assertIsNone(archive.testzip())
             self.assertIn("runtime/platforms/qwindows.dll", archive.namelist())
-            self.assertIn("data/manual.qch", archive.namelist())
+            self.assertIn("resources/manual.qch", archive.namelist())
+            self.assertIn("NOTICES.zip", archive.namelist())
+            self.assertIn("resources/rom-dumper/E98DUMP.G1A", archive.namelist())
         self.assertTrue((self.output / f"emu98_agent-{VERSION}-py3-none-any.whl").is_file())
         with self.assertRaises(FileExistsError):
             assemble(self.source, self.output, COMMIT, VERSION)
@@ -142,6 +144,11 @@ class ReleaseAssemblyTest(unittest.TestCase):
             assemble(self.source, self.output, COMMIT, VERSION)
         self.assertFalse(self.output.exists())
 
+    def test_data_mirrors_the_personal_library(self) -> None:
+        (self.windows / "data/manual.qch").touch()
+        with self.assertRaisesRegex(ValueError, "Unexpected data directory entry"):
+            assemble(self.source, self.output, COMMIT, VERSION)
+
     def test_unexpected_root_dll(self) -> None:
         (self.windows / "Qt6Gui.dll").touch()
         with self.assertRaisesRegex(ValueError, "Unexpected Windows package layout"):
@@ -154,7 +161,7 @@ class ReleaseAssemblyTest(unittest.TestCase):
             assemble(self.source, self.output, COMMIT, VERSION)
 
     def test_missing_manual(self) -> None:
-        (self.windows / "data/manual.qch").unlink()
+        (self.windows / "resources/manual.qch").unlink()
         with self.assertRaisesRegex(ValueError, "Missing Windows package file"):
             assemble(self.source, self.output, COMMIT, VERSION)
         self.assertFalse(self.output.exists())

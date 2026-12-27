@@ -18,6 +18,8 @@
 #include <shellapi.h>
 #include <propkey.h>
 #include <propvarutil.h>
+#include <map>
+#include <QImage>
 #include <memory>
 #include <iterator>
 #include <string_view>
@@ -47,6 +49,45 @@ QMargins fullscreen_overlap_margins(const QRect& client, const QRect& occluder, 
 namespace {
 constexpr wchar_t app_id[] = L"Emu98.Desktop";
 bool shell_initialized = false;
+bool recent_enabled = false;
+// Resource index zero is the first icon. Its explicit resource ID is 100
+// in emu98.rc.in. Keep it distinct from the -1 icon-count query.
+constexpr int icon_resource_id = 100;
+QString icon_location(const QString& exe) {
+    return QStringLiteral("%1,-%2").arg(exe).arg(icon_resource_id);
+}
+struct DestroyNativeIcon {
+    void operator()(HICON icon) const {
+        DestroyIcon(icon);
+    }
+};
+using NativeIcon = std::unique_ptr<std::remove_pointer_t<HICON>, DestroyNativeIcon>;
+HICON native_icon(int size) {
+    // WM_SETICON retains the handle. Do not destroy the handles supplied by Qt.
+    static std::map<int, NativeIcon> icons;
+    auto& entry = icons[size];
+    if (!entry)
+        entry.reset(static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
+                                                  MAKEINTRESOURCEW(icon_resource_id), IMAGE_ICON,
+                                                  size, size, LR_DEFAULTCOLOR)));
+    return entry.get();
+}
+HICON window_icon(QWidget& window, int slot) {
+    return native_icon(qRound((slot == ICON_BIG ? 32 : 16) * window.devicePixelRatioF()));
+}
+
+// A valid HICON handle can still describe a fully transparent image.
+bool visible_icon(HICON icon) {
+    if (!icon)
+        return false;
+    const auto image = QImage::fromHICON(icon);
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            if (qAlpha(image.pixel(x, y)) >= 128)
+                return true;
+    return false;
+}
+
 struct ComRelease {
     void operator()(IUnknown* object) const {
         if (object)
@@ -86,12 +127,17 @@ QRect rect_from_native(const RECT& rect) {
 } // namespace
 #endif
 
+void initialize_desktop_identity() {
+#ifdef Q_OS_WIN
+    shell_initialized = SUCCEEDED(SetCurrentProcessExplicitAppUserModelID(app_id));
+#endif
+}
 void initialize_desktop_shell() {
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Emu98"));
     QGuiApplication::setDesktopFileName(QStringLiteral("emu98"));
 #ifdef Q_OS_WIN
-    if (QGuiApplication::platformName() == QStringLiteral("windows"))
-        shell_initialized = SUCCEEDED(SetCurrentProcessExplicitAppUserModelID(app_id));
+    recent_enabled =
+        shell_initialized && QGuiApplication::platformName() == QStringLiteral("windows");
 #endif
 }
 
@@ -100,15 +146,20 @@ void initialize_desktop_shell() {
 // that shortcut. The string resource is in emu98.rc.in.
 void configure_desktop_window(QWidget& window) {
 #ifdef Q_OS_WIN
-    window.setWindowIcon(QGuiApplication::windowIcon());
+    if (!window.internalWinId() || QGuiApplication::platformName() != QStringLiteral("windows"))
+        return;
+    const auto handle = reinterpret_cast<HWND>(window.internalWinId());
+    for (const int slot : {ICON_BIG, ICON_SMALL})
+        if (const auto icon = window_icon(window, slot))
+            SendMessageW(handle, WM_SETICON, WPARAM(slot), reinterpret_cast<LPARAM>(icon));
     if (!shell_initialized)
         return;
     const ComApartment apartment;
     if (!apartment.available())
         return;
     IPropertyStore* raw = nullptr;
-    if (FAILED(SHGetPropertyStoreForWindow(reinterpret_cast<HWND>(window.winId()),
-                                           IID_IPropertyStore, reinterpret_cast<void**>(&raw))))
+    if (FAILED(SHGetPropertyStoreForWindow(handle, IID_IPropertyStore,
+                                           reinterpret_cast<void**>(&raw))))
         return;
     const ComPtr<IPropertyStore> store(raw);
     const auto set_string = [&](REFPROPERTYKEY key, const QString& value) {
@@ -119,13 +170,12 @@ void configure_desktop_window(QWidget& window) {
         PropVariantClear(&property);
         return SUCCEEDED(result);
     };
-    // Explorer expects a negative resource ID for an executable. The
-    // first icon group in emu98.rc is ID 1, not an external .ico file.
+    // Only the indirect localized display string uses an @ prefix.
     const auto exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
     if (set_string(PKEY_AppUserModel_RelaunchCommand, quoted_path(exe)) &&
         set_string(PKEY_AppUserModel_RelaunchDisplayNameResource,
                    QStringLiteral("@%1,-101").arg(exe)) &&
-        set_string(PKEY_AppUserModel_RelaunchIconResource, QStringLiteral("%1,-1").arg(exe))) {
+        set_string(PKEY_AppUserModel_RelaunchIconResource, icon_location(exe))) {
         // Publish the window AppID after the other properties are ready.
         (void)set_string(PKEY_AppUserModel_ID, QString::fromWCharArray(app_id));
         (void)store->Commit();
@@ -138,19 +188,54 @@ void configure_desktop_window(QWidget& window) {
 bool has_desktop_icons(QWidget& window) {
 #ifdef Q_OS_WIN
     if (QGuiApplication::platformName() == QStringLiteral("windows")) {
-        // Exercise actual resource extraction, including high-DPI Explorer
-        // sizes, and both WM_SETICON slots used by the shell.
-        for (const int size : {16, 24, 32, 48, 64, 96, 256}) {
+        const ComApartment apartment;
+        if (!apartment.available() || !shell_initialized || !window.internalWinId())
+            return false;
+        PWSTR process_id = nullptr;
+        if (FAILED(GetCurrentProcessExplicitAppUserModelID(&process_id)))
+            return false;
+        const bool correct_id = process_id && std::wstring_view(process_id) == app_id;
+        CoTaskMemFree(process_id);
+        if (!correct_id)
+            return false;
+        const auto handle = reinterpret_cast<HWND>(window.internalWinId());
+        for (const int slot : {ICON_SMALL, ICON_BIG}) {
             const auto icon =
-                static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1),
-                                              IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
-            if (!icon)
+                reinterpret_cast<HICON>(SendMessageW(handle, WM_GETICON, WPARAM(slot), 0));
+            if (!visible_icon(icon))
                 return false;
-            DestroyIcon(icon);
         }
-        const auto handle = reinterpret_cast<HWND>(window.winId());
-        return SendMessageW(handle, WM_GETICON, ICON_SMALL, 0) &&
-               SendMessageW(handle, WM_GETICON, ICON_BIG, 0);
+        IPropertyStore* raw = nullptr;
+        if (FAILED(SHGetPropertyStoreForWindow(handle, IID_IPropertyStore,
+                                               reinterpret_cast<void**>(&raw))))
+            return false;
+        const ComPtr<IPropertyStore> store(raw);
+        const auto matches = [&](REFPROPERTYKEY key, const QString& expected) {
+            PROPVARIANT value{};
+            const bool ok = SUCCEEDED(store->GetValue(key, &value)) && value.vt == VT_LPWSTR &&
+                            value.pwszVal && QString::fromWCharArray(value.pwszVal) == expected;
+            PropVariantClear(&value);
+            return ok;
+        };
+        const auto exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        if (!matches(PKEY_AppUserModel_ID, QString::fromWCharArray(app_id)) ||
+            !matches(PKEY_AppUserModel_RelaunchCommand, quoted_path(exe)) ||
+            !matches(PKEY_AppUserModel_RelaunchDisplayNameResource,
+                     QStringLiteral("@%1,-101").arg(exe)) ||
+            !matches(PKEY_AppUserModel_RelaunchIconResource, icon_location(exe)))
+            return false;
+        for (const int index : {0, -icon_resource_id}) {
+            HICON large = nullptr, small = nullptr;
+            ExtractIconExW(exe.toStdWString().c_str(), index, &large, &small, 1);
+            const NativeIcon big_icon(large);
+            const NativeIcon small_icon(small);
+            if (!visible_icon(big_icon.get()) || !visible_icon(small_icon.get()))
+                return false;
+        }
+        for (const int size : {16, 24, 32, 48, 64, 96, 256})
+            if (!visible_icon(native_icon(size)))
+                return false;
+        return true;
     }
 #endif
     return !window.windowIcon().isNull();
@@ -158,7 +243,8 @@ bool has_desktop_icons(QWidget& window) {
 
 void clear_desktop_window(QWidget& window) {
 #ifdef Q_OS_WIN
-    if (!shell_initialized || !window.internalWinId())
+    if (!shell_initialized || !window.internalWinId() ||
+        QGuiApplication::platformName() != QStringLiteral("windows"))
         return;
     const ComApartment apartment;
     if (!apartment.available())
@@ -181,7 +267,7 @@ void clear_desktop_window(QWidget& window) {
 
 void publish_recent_roms(const QStringList& paths, const QString& opened) {
 #ifdef Q_OS_WIN
-    if (!shell_initialized)
+    if (!recent_enabled)
         return;
     const ComApartment apartment;
     if (!apartment.available())

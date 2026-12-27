@@ -21,6 +21,9 @@ class Faceplate final : public QWidget {
     explicit Faceplate(const SkinDefinition& skin, QWidget* parent = nullptr);
     ~Faceplate() override;
     void attach_lcd(QWidget* lcd);
+    const SkinDefinition& definition() const {
+        return skin_;
+    }
     void set_keypad_only(bool enabled);
     void set_rotation(int degrees);
     void set_exam_led(unsigned level);

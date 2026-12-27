@@ -227,6 +227,43 @@ void hardware_snapshot() {
     require(fork.save_snapshot() == session.save_snapshot(),
             "Deterministic cache and bus continuation");
 }
+void battery_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    const auto hz = m.profile.model_ips;
+    m.set_battery({Battery::alkaline, 1000000, 1, 1000});
+    const auto fresh = m.adc_input(2);
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.run(hz * 18 / 10);
+    require(m.battery().charge_ppm == 500000 && m.adc_input(2) < fresh,
+            "Discharge follows emulated time");
+    auto fork = session.fork();
+    require(fork.save_snapshot() == session.save_snapshot(), "Battery snapshot round trip");
+    const auto half = m.adc_input(2);
+    fork.restart();
+    auto& other = fork.machine();
+    require(other.battery().charge_ppm == 500000 && other.adc_input(2) == half,
+            "Reset does not recharge battery");
+    other.cpu.sleeping = true;
+    other.cpu.sr = MD | IMASK;
+    other.run(hz * 2);
+    require(!other.battery().charge_ppm && other.adc_input(2) < half && m.adc_input(2) == half,
+            "Depletion clamps and remains local");
+    other.set_battery({Battery::nimh, 500000, 800, 10});
+    require(other.adc_input(2) != half && other.battery().millivolts() == 1265,
+            "Distinct NiMH plateau");
+    const auto sample = other.adc_input(2);
+    other.write(0xa4610088, 2, 0x2042);
+    other.set_adc_input(2, 490);
+    other.run(10000);
+    require(other.read(0xa4610084, 2) == (u32(sample) << 6) && other.adc_input(2) == 490 &&
+                other.battery().kind == Battery::manual,
+            "Manual override respects sample and hold");
+    rejects([&] { other.set_battery({Battery::nimh, 1000001, 800, 10}); });
+    rejects([&] { other.set_battery({Battery::alkaline, 500000, 0, 10}); });
+    rejects([&] { other.set_battery({3, 500000, 800, 10}); });
+}
 void idle_adc_snapshot() {
     Session session(make(fixture()));
     auto& m = session.machine();
@@ -916,6 +953,7 @@ int main(int argc, char** argv) {
             dma_snapshot();
             hardware_snapshot();
             gated_peripheral_snapshot();
+            battery_snapshot();
             idle_adc_snapshot();
             timed_nor();
             peripherals();

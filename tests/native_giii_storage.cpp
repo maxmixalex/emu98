@@ -1,6 +1,7 @@
 // Optional regression with an external, uninitialized 3.50 or 3.71 firmware prefix.
 // All writes go through the native USB device on a private virtual flash.
 #include "emu98/session.hpp"
+#include "../core/usb_msc.hpp"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -68,7 +69,47 @@ void exercise(const char* path, std::string_view stage_name) {
         {"First file.py", {'a', '=', '1', 13, 10}},
         {"Second.txt", std::vector<u8>(4097, 0x52)},
     }};
-    if (stage_name == "prepare") {
+    if (stage_name == "programs") {
+        session.run(200'000'000);
+        acknowledge();
+        std::array<u8, 16> body{};
+        body[10] = '7';
+        body[11] = 0x0e;
+        body[12] = 'A';
+        const std::string name = std::string(2, char(0x99)) + "CHECK";
+        std::array input{detail::program_archive(name, body)};
+        session.import_main_programs(input);
+        acknowledge();
+        const auto state = session.save_snapshot();
+        session.import_main_programs(input, {}, ProgramConflict::skip);
+        check(state == session.save_snapshot(), "Skipping a program modified the machine");
+        body[10] = '9';
+        input.front() = detail::program_archive(name, body);
+        session.import_main_programs(input, {}, ProgramConflict::replace);
+        acknowledge();
+        const auto ram = session.main_memory_files();
+        const auto it = std::ranges::find_if(
+            ram, [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; });
+        check(it != ram.end() && it->data == input.front().data, "Replacement program mismatch");
+        const std::array copies{StorageCopyRequest{main_memory_path(*it), std::string("COPY.g1m"),
+                                                   u32(it->data.size())}};
+        session.copy_storage_files(copies);
+        acknowledge();
+        check(session.export_storage("COPY.g1m") == it->data, "Copy to storage failed");
+        session.delete_main_programs(std::span(&*it, 1));
+        acknowledge();
+        check(std::ranges::none_of(
+                  session.main_memory_files(),
+                  [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; }),
+              "Deleted program survived");
+        const std::array paste{StorageCopyRequest{
+            std::string("COPY.g1m"), MainMemoryPath{"PROGRAM", ""}, u32(it->data.size())}};
+        session.copy_storage_files(paste);
+        check(std::ranges::any_of(session.main_memory_files(),
+                                  [&](const auto& f) { return f.data == it->data; }),
+              "Paste into main memory failed");
+        std::cout << "PASS native GIII main program copy, paste, skip, replace and delete\n";
+    } else if (stage_name == "prepare") {
         session.run(200'000'000);
         acknowledge();
         const auto original = session.storage_catalog();
@@ -131,7 +172,7 @@ void exercise(const char* path, std::string_view stage_name) {
               "FAT allocation or catalog not restored");
         std::cout << "PASS native GIII storage cleanup\n";
     } else {
-        throw Fault("Expected prepare, copy or cleanup");
+        throw Fault("Expected programs, prepare, copy or cleanup");
     }
     const auto& m = session.machine();
     check(!m.cpu.illegal && !m.cpu.exceptions && m.unknown_mmio().empty() && !m.usb()->attached() &&

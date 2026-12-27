@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QTextDocument>
+#include <QTextBlock>
 
 #include <array>
 #include <cstdio>
@@ -24,18 +25,48 @@ void manual(const QDir& source, const QDir& out) {
         QFile md(source.filePath(name + ".md"));
         if (!md.open(QIODevice::ReadOnly))
             throw std::runtime_error("Missing manual source");
+        // Keep the build host's fonts out of the document. The manual uses
+        // headings, ordinary paragraphs, emphasis and inline code for keys.
         QTextDocument document;
-        auto font = document.defaultFont();
-        font.setPointSize(11);
-        document.setDefaultFont(font);
         document.setMarkdown(QString::fromUtf8(md.readAll()));
-        const auto title = document.toPlainText().section('\n', 0, 0).toHtmlEscaped();
-        if (title.isEmpty())
-            throw std::runtime_error("Empty manual page");
-        auto html = document.toHtml();
-        html.replace("</head>", "<title>" + title + "</title></head>");
+        const auto title = document.begin().text().toHtmlEscaped();
+        if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
+            throw std::runtime_error("Missing manual title");
+        QString html =
+            QStringLiteral(
+                "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>%1</title></head><body>")
+                .arg(title);
+        sections += QStringLiteral("<section title=\"%1\" ref=\"%2.html\">").arg(title, name);
+        int index = 0;
+        for (auto block = document.begin(); block.isValid(); block = block.next()) {
+            const int level = block.blockFormat().headingLevel();
+            if (level) {
+                const auto label = block.text().toHtmlEscaped();
+                const auto id = QStringLiteral("section-%1").arg(index++);
+                html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, label);
+                if (level > 1)
+                    sections += QStringLiteral("<section title=\"%1\" ref=\"%2.html#%3\"/>")
+                                    .arg(label, name, id);
+                continue;
+            }
+            html += QStringLiteral("<p>");
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                const auto format = fragment.charFormat();
+                auto content = fragment.text().toHtmlEscaped();
+                if (format.fontFixedPitch())
+                    content = QStringLiteral("<code>%1</code>").arg(content);
+                else if (format.fontWeight() >= QFont::Bold)
+                    content = QStringLiteral("<strong>%1</strong>").arg(content);
+                else if (format.fontItalic())
+                    content = QStringLiteral("<em>%1</em>").arg(content);
+                html += content;
+            }
+            html += QStringLiteral("</p>\n");
+        }
+        html += QStringLiteral("</body></html>");
+        sections += QStringLiteral("</section>");
         save(out.filePath(name + ".html"), html.toUtf8());
-        sections += QStringLiteral("<section title=\"%1\" ref=\"%2.html\"/>").arg(title, name);
         files += QStringLiteral("<file>%1.html</file>").arg(name);
     }
     const auto project =

@@ -929,6 +929,13 @@ class Editor : public Browser {
   public:
     Editor(const SdController& card, const std::function<bool()>& cancelled)
         : Browser(card, cancelled) {}
+    Editor(const FatReader& source, const std::function<bool()>& cancelled) : Browser(source) {
+        cancelled_ = cancelled;
+    }
+    SdSectorChanges edits(std::span<const SdEditRequest> requests) {
+        stage(requests);
+        return std::move(changes_);
+    }
     Editor(std::span<const u8> image, const std::function<bool()>& cancelled) : Browser(image) {
         cancelled_ = cancelled;
     }
@@ -1005,6 +1012,10 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     u32 expected_size, const std::function<void(std::span<const u8>)>& sink,
                     const std::function<bool()>& cancelled) {
     Browser(card, cancelled).stream(path, expected_size, sink);
+}
+SdSectorChanges stage_fat_media(const FatReader& source, std::span<const SdEditRequest> requests,
+                                const std::function<bool()>& cancelled) {
+    return Editor(source, cancelled).edits(requests);
 }
 std::vector<u8> edit_fat_image(std::span<const u8> image, std::span<const SdEditRequest> requests,
                                const std::function<bool()>& cancelled) {

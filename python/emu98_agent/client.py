@@ -535,7 +535,7 @@ class Calculator:
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
         if method in ("storage.import", "storage.import_main"):
             if method == "storage.import_main" and not self._main_programs:
-                raise AgentError("Main memory import requires a GII SH4A system")
+                raise AgentError("Main memory import is unavailable on this calculator")
             fields({"paths"})
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:

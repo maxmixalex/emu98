@@ -39,6 +39,7 @@ class UiCatalogTests(unittest.TestCase):
                 for key, value in catalog.items():
                     self.assertIsInstance(value, str)
                     self.assertTrue(value.strip())
+                    self.assertNotIn("\u00b7", key + value)
                     self.assertEqual(
                         sorted(PLACEHOLDER.findall(key)), sorted(PLACEHOLDER.findall(value))
                     )

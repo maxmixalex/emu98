@@ -11,7 +11,8 @@ constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
               legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13,
-              giii_lcd_version = 14, giii_q_version = 15, hardware_version = 16;
+              giii_lcd_version = 14, giii_q_version = 15, hardware_version = 16,
+              battery_version = 17;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -729,6 +730,15 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = hardware_version;
     }
+    if (m.battery_.kind != Battery::manual) {
+        const auto& b = m.battery_;
+        Writer extended;
+        extended(schema, b.kind, b.charge_ppm, b.capacity_mah, b.load_ma, m.battery_start_,
+                 m.battery_elapsed_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = battery_version;
+    }
     require(payload.data.size() <= max_bytes - header_size, "Snapshot exceeds maximum size");
     Writer header;
     header.bytes(magic);
@@ -752,11 +762,18 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require(schema >= 1 && schema <= hardware_version, "Unsupported snapshot version");
+    require(schema >= 1 && schema <= battery_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
+    Battery pack;
+    u64 start = 0, elapsed = 0;
+    if (schema == battery_version) {
+        a(schema, pack.kind, pack.charge_ppm, pack.capacity_mah, pack.load_ma, start, elapsed);
+        require(schema == hardware_version && pack.kind != Battery::manual && pack.valid(),
+                "Invalid battery snapshot");
+    }
     const bool hardware = schema == hardware_version;
     if (hardware) {
         a(schema);
@@ -843,6 +860,14 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true, selected));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (pack.kind != Battery::manual) {
+        require(selected.battery_adc && start <= m->cpu.cycles &&
+                    elapsed <= selected.model_ips * 36000000u,
+                "Invalid battery clock");
+        m->battery_ = pack;
+        m->battery_start_ = start;
+        m->battery_elapsed_ = elapsed;
+    }
     // Pre-v16 images had already applied the erase to the array.
     require(m->legacy_polls_ <= 4 && (!hardware || !m->legacy_polls_), "Invalid legacy erase");
     m->legacy_polls_ = 0;

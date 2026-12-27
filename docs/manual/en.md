@@ -1,19 +1,27 @@
 # Getting started with Emu98
 
-Emu98 runs the calculator’s original operating system. Have a complete flash backup from a supported calculator ready. Firmware is not included.
+Open a backup, try a calculation and save your progress. You’ll need a complete flash backup of a supported calculator. Firmware is not included.
 
-## 1. Open your calculator
+## Open a ROM
 
-Choose **File → Open ROM** and select the backup. To create a backup over USB, choose **File → ROM wizard** instead. Follow the instructions for your calculator. The wizard can save the dump program to your computer.
+Choose **File → Open ROM** and select the backup. The calculator starts in the main window.
 
-The calculator starts in the main window. Click its keys to operate it. To use the function keys below the calculator display, press **F1** through **F6** on your computer.
+To make a backup, open **File → ROM wizard**. Follow the steps to save the dump program to your computer and read the calculator over USB.
 
-## 2. Try a calculation
+## Use the keypad
 
-From the calculator menu, open **RUN** or **RUN-MAT**. Press **2**, **+**, **3**, then **EXE**. The result is **5**. Press **MENU** to return.
+Click the calculator’s keys or type on your computer. **F1** through **F6** select the six options along the bottom of the calculator display. **Enter** presses `EXE` and **Esc** presses `EXIT`.
 
-## 3. Keep your work
+## Calculate 2 + 3
 
-Choose **Emulation → Save state** (**Ctrl+S**) to create an **.e98state** file. To continue later, open the same original backup and choose **Emulation → Load state** (**Ctrl+L**). Keep both files. A state file can contain private programs and data.
+Press `MENU` and open **RUN** or **RUN-MAT**. Press these four keys in order.
 
-The original backup stays unchanged. To keep a separate copy of the modified calculator flash, choose **File → Export flash**.
+`2` `+` `3` `EXE`
+
+The result is **5**. Press `MENU` to return to the main menu.
+
+## Save and resume
+
+Choose **Emulation → Save state** (**Ctrl+S**) to create an **.e98state** file. To continue later, open the same original backup and choose **Emulation → Load state** (**Ctrl+L**).
+
+Keep both files. A state file can contain personal programs and data. The original backup stays unchanged. To save a separate copy of the modified flash, choose **File → Export flash**.

@@ -130,6 +130,51 @@ void main_transfer(const char* path) {
     const auto actual = s.machine().main_memory_files();
     const auto p = std::ranges::find(actual, "P.g1m", &StorageFile::name);
     require(p != actual.end() && p->data == padded, "Nonzero G1M alignment bytes lost");
+
+    // A bundle can contain more than one record in a PROGRAM group.
+    auto bundle = padded;
+    bundle.insert(bundle.end(), padded.begin() + 52, padded.end());
+    bundle[14] = u8(~(bundle.size() + 0x41u));
+    bundle[19] = u8(~bundle.size());
+    bundle[20] = u8(~(bundle.size() + 0xb8u));
+    bundle[31] = 0xfd;
+    bundle[51] = 2;
+    bundle[padded.size() + 8] = 'Q';
+    const auto preview = inspect_g1m_programs(bundle);
+    require(preview.size() == 2 && preview.front().name == "P" && preview.back().name == "Q" &&
+                preview.front().size == 16 && preview.back().size == 16,
+            "Program bundle preview lost record names, order or lengths");
+
+    auto replacement = copy;
+    replacement.data[86] = '9';
+    const auto before_skip = s.save_snapshot();
+    s.import_main_programs(std::span(&replacement, 1), {}, ProgramConflict::skip);
+    require(s.save_snapshot() == before_skip, "Skipping an existing program changed state");
+    s.import_main_programs(std::span(&replacement, 1), {}, ProgramConflict::replace);
+    const auto replaced = s.save_snapshot();
+    bool stale = false;
+    try {
+        s.delete_main_programs(std::span(&*p, 1));
+    } catch (const Fault&) {
+        stale = true;
+    }
+    require(stale && s.save_snapshot() == replaced, "Deleted a replaced program from stale data");
+    const StorageCopyRequest request{main_memory_path(*p), MainMemoryPath{"PROGRAM", "Q"},
+                                     u32(padded.size())};
+    s.copy_storage_files(std::span(&request, 1));
+    auto remove = s.main_memory_files();
+    std::erase_if(remove,
+                  [](const auto& file) { return file.name != "P.g1m" && file.name != "Q.g1m"; });
+    require(remove.size() == 2 && remove.front().data[86] == '9' &&
+                program(s.machine(), "P").digest == program(s.machine(), "Q").digest,
+            "Renamed main memory copy lost replaced program");
+    s.delete_main_programs(remove);
+    const auto remaining = s.main_memory_files();
+    require(std::ranges::none_of(
+                remaining,
+                [](const auto& file) { return file.name == "P.g1m" || file.name == "Q.g1m"; }) &&
+                program(s.machine(), "D").digest == program(s.machine(), "X").digest,
+            "Main memory batch deletion changed unrelated programs");
 }
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);

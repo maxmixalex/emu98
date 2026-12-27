@@ -1,12 +1,19 @@
 #pragma once
 #include "emu98/types.hpp"
 #include <array>
+#include <functional>
+#include "emu98/storage.hpp"
 #include <span>
 
 namespace emu98 {
 struct StorageCatalog;
-}
+class Machine;
+} // namespace emu98
 namespace emu98::detail {
+StorageFile program_archive(const std::string& name, std::span<const u8> payload);
+void write_msc_programs(const Machine& source, Machine& guest,
+                        std::span<const StorageFile> removals, std::span<const StorageFile> writes,
+                        const std::function<bool()>& cancelled);
 StorageCatalog msc_storage_catalog(std::span<const u8> disk);
 struct MscInterface {
     u8 configuration, interface_number, out_endpoint, in_endpoint;

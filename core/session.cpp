@@ -68,6 +68,7 @@ void Session::replace(std::unique_ptr<Machine> machine) {
     const auto image = machine->flash_image();
     std::vector<u8> baseline(image.begin(), image.end());
     auto digest = sha256(baseline);
+    projection_.reset();
     baseline_ = std::move(baseline);
     machine_ = std::move(machine);
     saved_flash_digest_ = std::move(digest);
@@ -75,6 +76,7 @@ void Session::replace(std::unique_ptr<Machine> machine) {
 }
 
 void Session::adopt_machine(std::unique_ptr<Machine> next) {
+    projection_.reset();
     if (machine().serial_attached())
         throw Fault("Disconnect serial transport before replacing machine state");
     next->watchpoints_ = std::move(machine().watchpoints_);
@@ -381,6 +383,14 @@ void Session::import_storage_files(std::span<const StorageFile> files, std::stri
     adopt_machine(std::move(writer.copy));
 }
 namespace {
+std::optional<detail::StorageView> bfile_view(const Machine& source) {
+    if (source.examination_mode() || source.profile.id != gii_sh4a.id)
+        return std::nullopt;
+    if (const auto nor = source.nor_status();
+        nor && (nor->busy || nor->rejected || nor->mode != "array"))
+        return std::nullopt;
+    return detail::inspect_bfile(source.flash_image());
+}
 detail::NativeStorageTransaction storage_reader(const Machine& source,
                                                 const std::function<bool()>& cancelled = {}) {
     if (source.examination_mode())
@@ -653,38 +663,51 @@ StorageCatalog Session::edit_storage(StorageEdit edit, std::span<const std::stri
     detail::close_native_storage(writer, false, cancelled);
     stage(StorageEditStage::verifying);
     const auto staged = writer.copy->flash_image();
-    auto reader = detail::open_native_storage(staged, {}, cancelled);
-    auto verifier = reader.copy->usb_host();
-    verifier.set_cancel_check(cancelled);
-    StorageCatalog catalog{verifier.list(), verifier.free_bytes(), {}};
-    if (storage_index(catalog.entries) != expected)
-        throw Fault("Native storage edit catalog did not survive cold boot");
-    if (before_contents) {
-        const auto after_contents = detail::storage_contents(reader.copy->flash_image(), catalog);
-        if (!after_contents || *after_contents != *before_contents) {
-            // The fast parser could not establish equality. Verify every byte
-            // using the native protocol against a fresh fork of the unchanged
-            // source session before permitting any commit.
-            auto source = detail::open_live_storage(storage_write_fork(), cancelled);
-            auto original = source.copy->usb_host();
-            original.set_cancel_check(cancelled);
-            if (storage_index(original.list()) != expected)
-                throw Fault("Native optimization source catalog mismatch");
-            for (const auto& entry : catalog.entries) {
-                if (entry.name.empty())
-                    continue;
-                const auto path = guest_path(entry);
-                const auto bytes = original.get(path);
-                if (bytes.size() != entry.size || verifier.get(path) != bytes)
-                    throw Fault("Native storage edit cold readback mismatch");
-            }
-            detail::close_native_storage(source, true, cancelled);
-        }
-    }
-    for (const auto& file : renamed)
-        if (verifier.get(file.name) != file.data)
+    StorageCatalog catalog;
+    if (auto view = detail::cold_bfile(staged, {}, cancelled)) {
+        catalog = std::move(view->catalog);
+        if (storage_index(catalog.entries) != expected)
+            throw Fault("Native storage edit catalog did not survive cold boot");
+        if (before_contents && view->files != *before_contents)
             throw Fault("Native storage edit cold readback mismatch");
-    detail::close_native_storage(reader, true, cancelled);
+        for (const auto& file : renamed)
+            if (view->files.at(file.name) != file.data)
+                throw Fault("Native storage edit cold readback mismatch");
+    } else {
+        auto reader = detail::open_native_storage(staged, {}, cancelled);
+        auto verifier = reader.copy->usb_host();
+        verifier.set_cancel_check(cancelled);
+        catalog = StorageCatalog{verifier.list(), verifier.free_bytes(), {}};
+        if (storage_index(catalog.entries) != expected)
+            throw Fault("Native storage edit catalog did not survive cold boot");
+        if (before_contents) {
+            const auto after_contents =
+                detail::storage_contents(reader.copy->flash_image(), catalog);
+            if (!after_contents || *after_contents != *before_contents) {
+                // The fast parser could not establish equality. Verify every byte
+                // using the native protocol against a fresh fork of the unchanged
+                // source session before permitting any commit.
+                auto source = detail::open_live_storage(storage_write_fork(), cancelled);
+                auto original = source.copy->usb_host();
+                original.set_cancel_check(cancelled);
+                if (storage_index(original.list()) != expected)
+                    throw Fault("Native optimization source catalog mismatch");
+                for (const auto& entry : catalog.entries) {
+                    if (entry.name.empty())
+                        continue;
+                    const auto path = guest_path(entry);
+                    const auto bytes = original.get(path);
+                    if (bytes.size() != entry.size || verifier.get(path) != bytes)
+                        throw Fault("Native storage edit cold readback mismatch");
+                }
+                detail::close_native_storage(source, true, cancelled);
+            }
+        }
+        for (const auto& file : renamed)
+            if (verifier.get(file.name) != file.data)
+                throw Fault("Native storage edit cold readback mismatch");
+        detail::close_native_storage(reader, true, cancelled);
+    }
     check_cancelled();
     if (writer.copy->sd_)
         writer.copy->sd_->file_write_blocked_ = false;
@@ -845,6 +868,10 @@ StorageCatalog Session::storage_catalog(bool measure_reclaimable) const {
         }
         return result;
     }
+    if (!measure_reclaimable) {
+        if (auto view = bfile_view(machine()))
+            return std::move(view->catalog);
+    }
     auto reader = storage_reader(machine());
     auto host = reader.copy->usb_host();
     StorageCatalog catalog{host.list(), host.free_bytes(), {}};
@@ -917,6 +944,19 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
             throw Fault("SH3 export unexpectedly modified flash");
         return result;
     }
+    if (auto view = bfile_view(machine())) {
+        std::vector<StorageFile> files;
+        for (const auto& path : guest_paths) {
+            if (cancelled && cancelled())
+                throw Fault("Storage operation cancelled");
+            auto it = view->files.find(path);
+            if (it == view->files.end())
+                break;
+            files.push_back({path, std::move(it->second)});
+        }
+        if (files.size() == guest_paths.size())
+            return files;
+    }
     auto reader = storage_reader(machine(), cancelled);
     auto host = reader.copy->usb_host();
     host.set_cancel_check(cancelled);
@@ -925,11 +965,54 @@ Session::export_storage_batch(std::span<const std::string> guest_paths,
     return result;
 }
 
+namespace {
+std::string native_program_name(std::string_view text) {
+    constexpr std::string_view minus = "\xe2\x88\x92";
+    std::string name;
+    while (!text.empty()) {
+        if (name.size() == 8)
+            throw Fault("Invalid main memory program");
+        if (text.starts_with(minus)) {
+            name.push_back(char(0x99));
+            text.remove_prefix(minus.size());
+        } else {
+            if (u8(text.front()) < 32 || u8(text.front()) >= 127)
+                throw Fault("Invalid main memory program");
+            name.push_back(text.front());
+            text.remove_prefix(1);
+        }
+    }
+    return name;
+}
+} // namespace
+
+std::string projected_program_filename(std::string_view utf8_name) {
+    const auto name = native_program_name(utf8_name);
+    std::string filename;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        // PRGM's subtraction token and an ASCII hyphen have different
+        // filenames in the OS-generated @MainMem/PROGRAM folder. Only
+        // the first and last spaces are escaped, even in a run of spaces.
+        if (u8(name[i]) == 0x99)
+            filename += "_-_";
+        else if (name[i] == ' ' && (i == 0 || i + 1 == name.size()))
+            filename += "_s_";
+        else
+            filename += name[i];
+    }
+    return filename + ".g1m";
+}
+
 void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
-                                 const std::function<bool()>& cancelled) {
+                                 const std::function<bool()>& cancelled, ProgramConflict conflict) {
     if (requests.empty() || requests.size() > export_file_limit)
         throw Fault("Storage copy requires 1..64 files");
-    if (machine().uses_usb_mass_storage()) {
+    const bool to_main = std::holds_alternative<MainMemoryPath>(requests.front().destination);
+    const bool from_main = std::ranges::any_of(requests, [](const auto& request) {
+        return std::holds_alternative<MainMemoryPath>(request.source);
+    });
+    const bool msc = machine().uses_usb_mass_storage();
+    if (msc && !from_main && !to_main) {
         std::vector<GiiiCopySource> sources;
         std::set<std::string> unique_sources;
         std::size_t total = 0;
@@ -961,6 +1044,8 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
         if (cancelled && cancelled())
             throw Fault("Storage operation cancelled");
     };
+    if ((to_main || from_main) && machine().examination_mode())
+        throw Fault("Storage is unavailable during examination mode.");
     const bool to_sd =
         std::holds_alternative<std::vector<std::u16string>>(requests.front().destination);
     const auto* card = machine().sd();
@@ -980,19 +1065,26 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
     for (const auto& request : requests) {
         check_cancelled();
         if (!sources.insert(request.source).second || request.source == request.destination ||
+            to_main != std::holds_alternative<MainMemoryPath>(request.destination) ||
             to_sd != std::holds_alternative<std::vector<std::u16string>>(request.destination))
             throw Fault("Invalid or duplicate storage copy path");
         if (request.size > (to_sd ? copy_byte_limit : export_byte_limit) - total)
             throw Fault("Storage copy exceeds the transaction size limit");
         total += request.size;
         if (const auto* path = std::get_if<std::string>(&request.source)) {
-            if (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024)
+            if (!msc && (!catalog_file_path(*path) || !request.size || request.size > 768 * 1024))
                 throw Fault("Invalid native storage copy source");
             native_sources.push_back(*path);
-        } else if (std::get<std::vector<std::u16string>>(request.source).empty()) {
+        } else if (const auto* sd = std::get_if<std::vector<std::u16string>>(&request.source);
+                   sd && sd->empty()) {
             throw Fault("Cannot copy a volume root");
         }
-        if (to_sd) {
+        if (to_main) {
+            const auto& dest = std::get<MainMemoryPath>(request.destination);
+            if (dest.category != "PROGRAM")
+                throw Fault("Invalid main memory program");
+            native_names.push_back(native_program_name(dest.name));
+        } else if (to_sd) {
             const auto& path = std::get<std::vector<std::u16string>>(request.destination);
             if (path.empty())
                 throw Fault("Cannot copy to a volume root without a filename");
@@ -1000,6 +1092,15 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             if (sd_directory && *sd_directory != parent)
                 throw Fault("Copy requires one destination directory");
             sd_directory = parent;
+        } else if (msc) {
+            const auto& target = std::get<std::string>(request.destination);
+            const auto slash = target.rfind('/');
+            const auto dir = slash == std::string::npos ? std::string{} : target.substr(0, slash);
+            const auto name = slash == std::string::npos ? target : target.substr(slash + 1);
+            if (!fat_storage_path(target) || (native_directory && *native_directory != dir) ||
+                !native_targets.insert(name).second)
+                throw Fault("Copy requires unique names in one destination directory");
+            native_directory = dir;
         } else {
             if (!request.size || request.size > 768 * 1024)
                 throw Fault("Native storage supports nonempty files up to 768 KiB");
@@ -1016,6 +1117,7 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
     // disposable machine, while SD streaming is read-only on the owner thread.
     auto native = native_sources.empty() ? std::vector<StorageFile>{}
                                          : export_storage_batch(native_sources, cancelled);
+    auto ram = from_main ? main_memory_files() : std::vector<StorageFile>{};
     std::vector<StorageFile> flash_files;
     std::vector<SdEditRequest> sd_files;
     std::size_t native_index = 0;
@@ -1028,6 +1130,12 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             if (file.name != *path || file.data.size() != request.size)
                 throw Fault("Storage copy source changed; refresh storage");
             data = std::move(file.data);
+        } else if (const auto* origin = std::get_if<MainMemoryPath>(&request.source)) {
+            auto file = std::ranges::find_if(
+                ram, [&](const auto& candidate) { return main_memory_path(candidate) == *origin; });
+            if (file == ram.end() || file->data.size() != request.size)
+                throw Fault("Storage copy source changed; refresh storage");
+            data = std::move(file->data);
         } else {
             const auto& sd_path = std::get<std::vector<std::u16string>>(request.source);
             data.reserve(request.size);
@@ -1040,9 +1148,22 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             if (data.size() != request.size)
                 throw Fault("SD copy source size mismatch");
         }
-        if (to_sd)
+        if (to_main) {
+            const auto& name = native_names.at(i);
+            if (!name.empty()) {
+                // A single-program archive has one fixed-width name field.
+                // Validate the original before touching it and the result again
+                // in edit_main_programs before submitting any native transfer.
+                if (inspect_g1m_programs(data).size() != 1)
+                    throw Fault("Invalid G1M program count");
+                std::fill_n(data.begin() + 60, 8, u8{0});
+                std::ranges::copy(name, data.begin() + 60);
+            }
+            flash_files.push_back({name, std::move(data)});
+        } else if (to_sd || msc)
             sd_files.push_back({SdEdit::import_file,
-                                std::get<std::vector<std::u16string>>(request.destination),
+                                to_sd ? std::get<std::vector<std::u16string>>(request.destination)
+                                      : msc_path(std::get<std::string>(request.destination)),
                                 {},
                                 std::move(data),
                                 {}});
@@ -1050,8 +1171,12 @@ void Session::copy_storage_files(std::span<const StorageCopyRequest> requests,
             flash_files.push_back({native_names.at(i), std::move(data)});
     }
     check_cancelled();
-    if (to_sd)
+    if (to_main)
+        edit_main_programs(flash_files, false, conflict, {}, cancelled);
+    else if (to_sd)
         edit_sd(sd_files, cancelled);
+    else if (msc)
+        (void)edit_giii_usb_storage(sd_files, cancelled);
     else
         import_storage_files(flash_files, *native_directory, {}, cancelled);
 }

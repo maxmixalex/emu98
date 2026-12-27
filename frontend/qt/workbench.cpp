@@ -597,6 +597,7 @@ void CalculatorWindow::install_skin(const QString& path) {
         set_split_display(split_display_);
     }
     apply_rotations();
+    update_manual_skin(this);
     calculator_->setFocus(Qt::OtherFocusReason);
 }
 
@@ -1623,7 +1624,7 @@ void CalculatorWindow::update_actions() {
     const bool sh3 = loaded && observed.profile.architecture == CpuArchitecture::sh3;
     const bool giii = loaded && observed.profile.id == giii_sh4a_research.id;
     const bool storage_available = loaded && !linked && !import_future_ && !storage_dialog_active_;
-    battery_action_->setEnabled(storage_available && !sh3);
+    battery_action_->setEnabled(storage_available && observed.profile.battery_adc != 0);
     const bool card_available = storage_available && !giii;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
@@ -1646,7 +1647,8 @@ void CalculatorWindow::update_actions() {
     serial_connect_action_->setEnabled(storage_available);
     host_serial_action_->setEnabled(serial_connect_action_->isEnabled());
     serial_disconnect_action_->setEnabled(linked);
-    storage_panel_->set_import_allowed(!linked, observed.profile.id == gii_sh4a.id &&
+    storage_panel_->set_import_allowed(!linked, (observed.profile.id == gii_sh4a.id ||
+                                                 observed.profile.id == giii_sh4a_research.id) &&
                                                     rom_identity_.board != BoardVariant::fd10_pro);
     storage_panel_->set_optimization_allowed(!observed.usb_mass_storage);
     storage_panel_->set_available(!linked && !import_future_ && !storage_dialog_active_);
@@ -2437,6 +2439,15 @@ bool CalculatorWindow::event(QEvent* event) {
     if (event->type() == QEvent::WindowDeactivate)
         release_inputs();
     const auto handled = QMainWindow::event(event);
+#ifdef Q_OS_WIN
+    // Qt can recreate the HWND and replace its icons during a DPI change.
+    if (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        || event->type() == QEvent::DevicePixelRatioChange
+#endif
+    )
+        configure_desktop_window(*this);
+#endif
     if (event->type() == QEvent::LanguageChange && model_status_)
         retranslate();
     return handled;
@@ -3553,15 +3564,18 @@ void CalculatorWindow::exit_examination_mode() {
         return;
     const auto title = ui("Exit examination mode");
     if (!test_mode_ && QMessageBox::question(this, title,
-                                             ui("Restore the calculator’s pre-exam memory? Work "
-                                                "done in examination mode will be discarded."),
+                                             ui("Ask the calculator OS to exit examination mode? "
+                                                "Work done during the exam will be discarded."),
                                              QMessageBox::Yes | QMessageBox::No,
                                              QMessageBox::No) != QMessageBox::Yes)
         return;
     storage_busy(true, title);
     try {
         auto task = runtime_.submit([](Session& session) { session.exit_examination_mode(); });
-        wait_for_guest(this, task, title, ui("Restoring pre-exam memory…"));
+        wait_for_guest(this, task, title,
+                       observation().usb_mass_storage
+                           ? ui("Exiting examination mode via the three-pin LINK cable…")
+                           : ui("Exiting examination mode via USB Protocol 7…"));
         storage_panel_->invalidate();
         memory_->clear();
         storage_busy(false);
@@ -3703,7 +3717,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         auto* layout = new QVBoxLayout(&preview);
         const auto heading_text = ui("Import into %1").arg(target);
         const bool offer_main =
-            directory.empty() && observation().profile.id == gii_sh4a.id &&
+            directory.empty() &&
+            (observation().profile.id == gii_sh4a.id ||
+             observation().profile.id == giii_sh4a_research.id) &&
             rom_identity_.board != BoardVariant::fd10_pro &&
             std::ranges::all_of(paths, [](const auto& path) {
                 return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
@@ -3726,6 +3742,16 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
         auto* list = new QListWidget(&preview);
         list->setSelectionMode(QAbstractItemView::NoSelection);
         list->setSpacing(5);
+        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        std::set<std::string> names;
+        bool duplicates = false;
+        if (offer_main) {
+            const auto current = runtime_.call(
+                [](Session& session) { return session.machine().main_memory_files(); });
+            for (const auto& file : current)
+                if (main_memory_path(file).category == "PROGRAM")
+                    names.insert(file.name.substr(0, file.name.size() - 4));
+        }
         for (const auto& file : files) {
             const auto filename = QString::fromStdString(file.name);
             auto* item = new QListWidgetItem(list);
@@ -3775,16 +3801,76 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                 field(ui("Internal name"), metadata.internal_name);
                 field(ui("Build date"), metadata.date);
                 info->addLayout(details);
+            } else if (filename.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive)) {
+                artwork->setPixmap(
+                    style()->standardIcon(QStyle::SP_FileDialogListView).pixmap(32, 32));
+                line->setAlignment(artwork, Qt::AlignTop);
+                try {
+                    const auto programs = inspect_g1m_programs(file.data);
+                    auto* count =
+                        new QLabel(ui("BASIC programs: %1").arg(qulonglong(programs.size())), row);
+                    count->setObjectName(QStringLiteral("g1m-program-count"));
+                    info->addWidget(count);
+                    auto* details = new QGridLayout;
+                    details->setColumnStretch(0, 1);
+                    details->setVerticalSpacing(2);
+                    int index = 0;
+                    for (const auto& program : programs) {
+                        auto* label = new QLabel(QString::fromStdString(program.name), row);
+                        label->setTextFormat(Qt::PlainText);
+                        details->addWidget(label, index, 0);
+                        if (offer_main && !names.insert(program.name).second) {
+                            duplicates = true;
+                            auto* warning = new QLabel(ui("Name conflict"), row);
+                            details->addWidget(warning, index, 1);
+                            connect(destination, &QComboBox::currentIndexChanged, warning,
+                                    [warning](int target_index) {
+                                        warning->setVisible(target_index == 1);
+                                    });
+                        }
+                        details->addWidget(
+                            new QLabel(QLocale().formattedDataSize(qint64(program.size)), row),
+                            index, 2, Qt::AlignRight);
+                        ++index;
+                    }
+                    info->addLayout(details);
+                } catch (const Fault& error) {
+                    // A mixed, protected or unfamiliar archive can still be
+                    // transferred intact to storage memory.
+                    auto* warning = new QLabel(localized_error(error.what()), row);
+                    warning->setTextFormat(Qt::PlainText);
+                    warning->setWordWrap(true);
+                    info->addWidget(warning);
+                }
             }
             line->addLayout(info, 1);
             item->setSizeHint(row->sizeHint());
             list->setItemWidget(item, row);
         }
         layout->addWidget(list, 1);
-        auto* explanation =
-            new QLabel(ui("Import via USB? Existing files are preserved.") + QStringLiteral("\n") +
-                           ui("The calculator may switch to LINK."),
-                       &preview);
+        QComboBox* policy = nullptr;
+        if (duplicates) {
+            policy = new QComboBox(&preview);
+            policy->setObjectName(QStringLiteral("g1m-conflict-policy"));
+            policy->addItem(ui("Skip existing programs"));
+            policy->addItem(ui("Replace existing programs"));
+            layout->addWidget(policy);
+            connect(destination, &QComboBox::currentIndexChanged, policy,
+                    [policy](int index) { policy->setVisible(index == 1); });
+        }
+        auto* explanation = new QLabel(&preview);
+        const auto describe = [=] {
+            const bool replacing = destination && destination->currentIndex() == 1 && policy &&
+                                   policy->currentIndex() == 1;
+            explanation->setText((replacing ? ui("Programs with matching names will be replaced.")
+                                            : ui("Import via USB? Existing files are preserved.")) +
+                                 QStringLiteral("\n") + ui("The calculator may switch to LINK."));
+        };
+        if (destination)
+            connect(destination, &QComboBox::currentIndexChanged, explanation, describe);
+        if (policy)
+            connect(policy, &QComboBox::currentIndexChanged, explanation, describe);
+        describe();
         explanation->setWordWrap(true);
         layout->addWidget(explanation);
         auto* buttons =
@@ -3797,16 +3883,19 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             return;
         }
         main_memory = destination && destination->currentIndex() == 1;
+        const auto conflict = !policy                       ? ProgramConflict::reject
+                              : policy->currentIndex() == 1 ? ProgramConflict::replace
+                                                            : ProgramConflict::skip;
         note(ui("Starting native USB import."), LogLevel::debug);
         resume_after_import_ = running;
         import_total_ = int(files.size());
         import_progress_count_ = std::make_shared<std::atomic<std::size_t>>(0);
-        import_future_.emplace(runtime_.submit([main_memory, files = std::move(files),
+        import_future_.emplace(runtime_.submit([main_memory, conflict, files = std::move(files),
                                                 directory = std::move(directory),
                                                 count = import_progress_count_](Session& session) {
             const auto progress = [count](std::size_t n) { count->store(n); };
             if (main_memory)
-                session.import_main_programs(files, progress);
+                session.import_main_programs(files, progress, conflict);
             else
                 session.import_storage(files, directory, progress);
         }));
@@ -3889,40 +3978,94 @@ void CalculatorWindow::edit_battery() {
     if (!battery_action_->isEnabled())
         return;
     try {
-        const auto current = runtime_.call([](Session& s) { return s.machine().adc_input(2); });
+        const auto profile = observation().profile;
+        const auto [pack, code] = runtime_.call([](Session& s) {
+            auto& m = s.machine();
+            return std::pair(m.battery(), m.adc_input(m.profile.battery_channel));
+        });
         QDialog dialog(this);
         dialog.setWindowTitle(ui("Battery") + QStringLiteral(" - Emu98"));
         auto* form = new QFormLayout(&dialog);
-        auto* input = new QSpinBox(&dialog);
-        input->setObjectName(QStringLiteral("battery-adc"));
-        input->setRange(0, 1023);
-        input->setValue(current);
-        form->addRow(ui("Battery input (ADC 2)"), input);
-        auto* presets = new QHBoxLayout;
-        for (auto level : {453, 490, 567}) {
-            auto* select = new QPushButton(QString::number(level), &dialog);
-            select->setAutoDefault(false);
-            connect(select, &QPushButton::clicked, &dialog,
-                    [input, level] { input->setValue(level); });
-            presets->addWidget(select);
-        }
-        form->addRow(ui("Sample values"), presets);
-        auto* note = new QLabel(ui("The OS reads this input on its next battery check. On GIII, "
-                                   "453, 490 and 567 give one, two and three bars at startup. "
-                                   "Very low values can turn the calculator off."),
+        auto* kind = new QComboBox(&dialog);
+        kind->setObjectName(QStringLiteral("battery-type"));
+        kind->addItems({ui("Manual ADC input"), ui("Alkaline"), ui("Nickel-metal hydride (NiMH)")});
+        kind->setCurrentIndex(pack.kind);
+        form->addRow(ui("Battery type"), kind);
+        const auto field = [&](const QString& label, const QString& name, int low, int high,
+                               int value, const QString& suffix) {
+            auto* box = new QSpinBox(&dialog);
+            box->setObjectName(name);
+            box->setRange(low, high);
+            box->setValue(value);
+            box->setSuffix(suffix);
+            form->addRow(label, box);
+            return box;
+        };
+        const int percent = int((pack.charge_ppm + 5000) / 10000);
+        auto* charge = field(ui("Remaining charge"), QStringLiteral("battery-charge"), 0, 100,
+                             percent, QStringLiteral(" %"));
+        auto* capacity = field(ui("Rated capacity"), QStringLiteral("battery-capacity"), 1, 10000,
+                               pack.capacity_mah, QStringLiteral(" mAh"));
+        auto* load = field(ui("Average current"), QStringLiteral("battery-load"), 1, 1000,
+                           pack.load_ma, QStringLiteral(" mA"));
+        auto* voltage = new QLabel(&dialog);
+        form->addRow(ui("Voltage per cell"), voltage);
+        auto* input = field(ui("ADC channel %1").arg(profile.battery_channel),
+                            QStringLiteral("battery-adc"), 0, 1023, code, {});
+        const auto settings = [&] {
+            return Battery{u8(kind->currentIndex()),
+                           charge->value() == percent ? pack.charge_ppm
+                                                      : u32(charge->value()) * 10000u,
+                           u16(capacity->value()), u16(load->value())};
+        };
+        const auto update = [&] {
+            const auto next = settings();
+            const bool automatic = next.kind != Battery::manual;
+            for (auto* f : {charge, capacity, load})
+                form->setRowVisible(f, automatic);
+            form->setRowVisible(voltage, automatic);
+            input->setReadOnly(automatic);
+            if (automatic) {
+                voltage->setText(
+                    QLocale(active_language()).toString(next.millivolts() / 1000.0, 'f', 3) +
+                    QStringLiteral(" V"));
+                input->setValue(next.adc_code(profile.battery_adc));
+            }
+            dialog.adjustSize();
+        };
+        connect(kind, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
+            if (index != Battery::manual)
+                capacity->setValue(index == pack.kind       ? int(pack.capacity_mah)
+                                   : index == Battery::nimh ? 800
+                                                            : 1200);
+            else
+                input->setValue(code);
+            update();
+        });
+        connect(charge, &QSpinBox::valueChanged, &dialog, update);
+        auto* note = new QLabel(ui("Discharge follows emulated time. Voltage is an estimate. The "
+                                   "OS checks the battery and may switch off at low voltage."),
                                 &dialog);
         note->setWordWrap(true);
-        note->setMinimumWidth(350);
+        note->setMinimumWidth(365);
         form->addRow(note);
         auto* buttons =
             new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         form->addRow(buttons);
-        if (dialog.exec() == QDialog::Accepted && current != input->value() &&
-            battery_action_->isEnabled())
-            runtime_.call(
-                [code = u16(input->value())](Session& s) { s.machine().set_adc_input(2, code); });
+        update();
+        if (dialog.exec() == QDialog::Accepted && battery_action_->isEnabled()) {
+            const auto next = settings();
+            if (next != pack || input->value() != code)
+                runtime_.call([next, raw = u16(input->value())](Session& s) {
+                    auto& m = s.machine();
+                    if (next.kind == Battery::manual)
+                        m.set_adc_input(m.profile.battery_channel, raw);
+                    else
+                        m.set_battery(next);
+                });
+        }
     } catch (const std::exception& error) {
         QMessageBox::warning(this, ui("Battery"), localized_error(error.what()));
     }

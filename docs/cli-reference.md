@@ -8,7 +8,7 @@ A portable full-system emulator for Casio SuperH graphing calculators, designed 
 
 Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.3.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your compatible flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase, QtSvg and QtTools sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
 
-On Windows, keep `runtime/` and `data/` beside both executables. The desktop loads its UI and libraries from `runtime/` in one process. `data/` contains the built-in resources, calculator dump programs, compressed manual and `NOTICES.zip`. The optional Python client ships as a separate wheel in the `Emu98-0.3.0-Python` artifact.
+On Windows, keep `runtime/`, `resources/` and `data/` beside both executables. The desktop loads its UI and libraries from `runtime/` in one process. `data/` mirrors the personal library of skins, layouts, LCD palettes and keyboard macros. The offline manual and ROM dump programs live under `resources/`. Third-party licenses are in `NOTICES.zip` beside the executables. The optional Python client ships as a separate wheel in the `Emu98-0.3.0-Python` artifact.
 
 See [0.2.1 acceptance checklist](acceptance-0.2.1.md) before testing another ROM or exchanging data.
 
@@ -97,7 +97,9 @@ See [platform validation](platform-validation.md) for the CPU port, thread owner
 
 For desktop builds on Debian or Ubuntu, install `qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite`. On Windows, install the QtBase, QtSvg and QtTools archives from the same Qt kit.
 
-The desktop build converts the English and Chinese Markdown pages in `docs/manual/` to HTML with Qt's Markdown reader. It generates a Qt Help project and compiles it with `qhelpgenerator`. The HTML and project stay in the build's `desktop-assets/` directory. Only `data/manual.qch` ships. The application reads it through `QHelpEngineCore` using a temporary collection, so the program directory may be read-only. No external Qt Assistant installation is needed.
+The desktop build converts the English and Chinese Markdown pages in `docs/manual/` to HTML with Qt's Markdown reader. It generates a Qt Help project and compiles it with `qhelpgenerator`. The HTML and project stay in the build's `desktop-assets/` directory. Only `resources/manual.qch` ships. The application reads it through `QHelpEngineCore` using a temporary collection, so the program directory may be read-only. No external Qt Assistant installation is needed.
+
+The first heading supplies the page title. Second-level headings populate the sidebar and Qt Help table of contents. Inline code matching a calculator key name, such as `EXE` or `MENU`, uses a key image rendered from the current skin. The same label remains searchable with **Ctrl+F**. Unknown names stay as text.
 
 C++20 and CMake 3.20+; the desktop is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
 The desktop icon assets are stored in Git LFS. After cloning, run `git lfs pull` before

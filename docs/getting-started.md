@@ -5,7 +5,7 @@
 Use [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for formal releases. For 0.3.0 candidate packages, open a successful [Native build run](https://github.com/maxmixalex/emu98/actions) and select the matching platform artifact. Do not confuse a CI build with a published release.
 
 === "Windows"
-    Extract the entire portable ZIP before opening `emu98-qt.exe`. Keep the `runtime/` and `data/` directories beside the two executables. Open **Help → User manual** for the offline [first steps](manual/en.md). If needed, install the [VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+    Extract the entire portable ZIP before opening `emu98-qt.exe`. Keep the `runtime/`, `resources/` and `data/` directories beside the two executables. Open **Help → User manual** for the offline [first steps](manual/en.md). If needed, install the [VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 === "Linux / macOS"
     Extract the matching headless artifact when available, or [build locally](cli-reference.md#build) with Qt 6 Widgets, SVG, Help, the SQLite driver and Qt Help Generator for the desktop.
@@ -35,4 +35,4 @@ The CLI reports the modeled state as JSON. The [complete reference](cli-referenc
 
 ## 简体中文
 
-将 Windows 便携包完整解压，保留与主程序同级的 `runtime/` 和 `data/` 目录。启动 `emu98-qt.exe`，选择自己的计算器闪存备份。打开“帮助 → 用户手册”即可离线阅读[入门指南](manual/zh_CN.md)。原始 ROM 保持只读，改动可以另存为状态文件或导出闪存副本。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。
+将 Windows 便携包完整解压，保留与主程序同级的 `runtime/`、`resources/` 和 `data/` 目录。启动 `emu98-qt.exe`，选择自己的计算器闪存备份。打开“帮助 → 用户手册”即可离线阅读[入门指南](manual/zh_CN.md)。原始 ROM 保持只读，改动可以另存为状态文件或导出闪存副本。详见 [中文 README](https://github.com/maxmixalex/emu98/blob/main/README.zh-CN.md)。

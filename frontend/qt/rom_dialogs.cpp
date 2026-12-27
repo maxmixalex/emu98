@@ -128,10 +128,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
     const auto app_dir = QCoreApplication::applicationDirPath();
-    const auto companion_dir =
-        app_dir + (QDir(app_dir + QStringLiteral("/data/rom-dumper")).exists()
-                       ? QStringLiteral("/data/rom-dumper/")
-                       : QStringLiteral("/tools/rom-dumper/"));
+    const auto companion_dir = app_dir + QStringLiteral("/resources/rom-dumper/");
     const auto native_companion = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
     const auto companion = QFileInfo(native_companion).isFile()
                                ? native_companion

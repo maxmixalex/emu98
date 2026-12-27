@@ -36,7 +36,16 @@ def verify_cli(archive: Path, commit: str, version: str) -> None:
 
 
 def verify_windows(windows: Path) -> None:
-    expected = {"emu98-qt.exe", "emu98-cli.exe", "BUILD.txt", "LICENSE", "data", "runtime"}
+    expected = {
+        "emu98-qt.exe",
+        "emu98-cli.exe",
+        "BUILD.txt",
+        "LICENSE",
+        "NOTICES.zip",
+        "data",
+        "resources",
+        "runtime",
+    }
     require({p.name for p in windows.iterdir()} == expected, "Unexpected Windows package layout")
     for name in (
         "emu98-qt.exe",
@@ -53,9 +62,9 @@ def verify_windows(windows: Path) -> None:
         "runtime/Qt6Svg.dll",
         "runtime/Qt6Sql.dll",
         "runtime/Qt6Help.dll",
-        "data/manual.qch",
-        "data/rom-dumper/E98DUMP-NATIVE.G1A",
-        "data/rom-dumper/E98DUMP.G1A",
+        "resources/manual.qch",
+        "resources/rom-dumper/E98DUMP-NATIVE.G1A",
+        "resources/rom-dumper/E98DUMP.G1A",
         "data/layouts/01-calculator.e98layout",
         "data/lcds/01-classic-green.e98lcd",
         "data/skins/fx9860gii.e98skin",
@@ -63,7 +72,20 @@ def verify_windows(windows: Path) -> None:
         "LICENSE",
     ):
         require((windows / name).is_file(), f"Missing Windows package file: {name}")
-    with zipfile.ZipFile(windows / "data/NOTICES.zip") as notices:
+    require(
+        {p.name for p in (windows / "data").iterdir()} == {"layouts", "lcds", "skins", "macro"},
+        "Unexpected data directory entry",
+    )
+    require(
+        {p.name for p in (windows / "resources").iterdir()} == {"manual.qch", "rom-dumper"},
+        "Unexpected resources directory entry",
+    )
+    require(
+        {p.name for p in (windows / "resources/rom-dumper").iterdir()}
+        == {"E98DUMP.G1A", "E98DUMP-NATIVE.G1A"},
+        "Unexpected ROM companion",
+    )
+    with zipfile.ZipFile(windows / "NOTICES.zip") as notices:
         require(notices.testzip() is None, "Damaged third-party notices")
         for name in (
             "qtbase/LGPL-3.0-only.txt",

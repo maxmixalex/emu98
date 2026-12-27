@@ -134,6 +134,7 @@ class UsbHost final : public Protocol7Host {
     void enumerate(bool start_protocol = true);
     // GII virtual LINK. Transfer a single normal PROGRAM to system and
     // verify it through the native main-memory request command.
+    void delete_program(std::string_view name);
     void put_program(std::string_view name, std::span<const std::uint8_t> data);
     void set_cancel_check(std::function<bool()> check) {
         cancel_ = std::move(check);

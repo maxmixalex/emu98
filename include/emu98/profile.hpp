@@ -21,6 +21,10 @@ struct MachineProfile {
     // SH3 board identification straps (PE7, PE3, PE2), not output latches.
     std::uint8_t port_e_inputs = 0;
     bool execution_supported = true;
+    // Channel and nominal 10-bit code at 1.50 V per cell. Zero disables
+    // the control on boards without a known battery sense circuit.
+    std::uint8_t battery_channel = 0;
+    std::uint16_t battery_adc = 0;
 };
 inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x400000,
@@ -36,7 +40,11 @@ inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x4000,
                                          0x200000,
                                          0x210000,
-                                         1};
+                                         1,
+                                         0,
+                                         true,
+                                         2,
+                                         567};
 // Explicit boot-research model; it is not a qualified desktop machine.
 inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0x400000,
@@ -53,7 +61,10 @@ inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0,
                                             0,
                                             0,
-                                            0x8c};
+                                            0x8c,
+                                            true,
+                                            2,
+                                            576};
 inline constexpr MachineProfile fx_sh3_gii_boot = [] {
     auto profile = fx_sh3_boot;
     profile.id = "fx-sh3-gii-experimental";

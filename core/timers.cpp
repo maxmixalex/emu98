@@ -85,9 +85,62 @@ bool Machine::adc_clock_enabled() const {
     // SH7305 MSTPCR2.MSTP227 (ADC); SH3 has a different power controller.
     return profile.architecture == CpuArchitecture::sh3 || !(reg(0xa4150038) & 0x08000000u);
 }
+// Per-cell loaded voltage in millivolts. Approximate room-temperature
+// discharge shapes using the Energizer EP92 and NH12-800 data sheets.
+// Load determines elapsed charge. These curves omit ageing and thermal effects.
+// https://data.energizer.com/pdfs/EP92_Max_Plus_AP.pdf
+// https://data.energizer.com/pdfs/nh12-800.pdf
+u16 Battery::millivolts() const {
+    if (kind == manual)
+        return 0;
+    struct Point {
+        u32 ppm, alkaline_mv, nimh_mv;
+    };
+    static constexpr Point curve[] = {
+        {0, 800, 1000},       {10000, 860, 1080},   {50000, 970, 1150},   {100000, 1050, 1190},
+        {200000, 1130, 1235}, {400000, 1220, 1260}, {600000, 1290, 1270}, {800000, 1380, 1275},
+        {900000, 1450, 1295}, {980000, 1530, 1340}, {1000000, 1580, 1400}};
+    const auto mv = [&](Point p) { return kind == nimh ? p.nimh_mv : p.alkaline_mv; };
+    for (std::size_t i = 1; i < std::size(curve); ++i) {
+        const auto a = curve[i - 1], b = curve[i];
+        if (charge_ppm <= b.ppm)
+            return u16(mv(a) + ((charge_ppm - a.ppm) * (mv(b) - mv(a)) + (b.ppm - a.ppm) / 2) /
+                                   (b.ppm - a.ppm));
+    }
+    throw Fault("Invalid battery charge");
+}
+u64 Machine::battery_age() const {
+    // At 1 mA and 10,000 mAh even the largest supported pack is now empty.
+    const u64 limit = profile.model_ips * 36000000u;
+    return battery_elapsed_ + std::min(cpu.cycles - battery_start_, limit - battery_elapsed_);
+}
+Battery Machine::battery() const {
+    auto result = battery_;
+    if (result.kind != Battery::manual) {
+        const auto elapsed_ms = battery_age() * 1000 / profile.model_ips;
+        const auto used = elapsed_ms * result.load_ma * 10 / (36u * result.capacity_mah);
+        result.charge_ppm -= u32(std::min<u64>(used, result.charge_ppm));
+    }
+    return result;
+}
+void Machine::set_battery(Battery pack) {
+    if (!pack.valid() || !profile.battery_adc)
+        throw Fault("Invalid battery settings");
+    battery_ = pack;
+    battery_start_ = cpu.cycles;
+    battery_elapsed_ = 0;
+    custom_adc_ = true;
+}
+u16 Machine::adc_input(unsigned channel) const {
+    if (battery_.kind != Battery::manual && channel == profile.battery_channel)
+        return battery().adc_code(profile.battery_adc);
+    return analog_.at(channel);
+}
 void Machine::set_adc_input(unsigned channel, u16 code) {
     if (channel >= analog_.size() || code > 1023)
         throw Fault("Invalid ADC channel or pin code");
+    if (channel == profile.battery_channel)
+        battery_ = {};
     analog_[channel] = code;
     custom_adc_ = true;
 }
@@ -104,7 +157,7 @@ void Machine::begin_adc(u32 control) {
     adc_sw_ = true;
     adc_mode_ = true;
     adc_channel_ = sh3 && (control & 0x20u) ? 0 : u8(control & 3u);
-    adc_sample_ = analog_[adc_channel_];
+    adc_sample_ = adc_input(adc_channel_);
     adc_sw_done_ = (adc_clock_enabled() ? cpu.cycles : 0) +
                    (sh3 ? initial[(control >> 6) & 3u] : profile.model_ips / 10000);
 }
@@ -123,7 +176,7 @@ void Machine::complete_adc() {
         return;
     }
     adc_channel_ = last ? 0 : u8(adc_channel_ + 1);
-    adc_sample_ = analog_[adc_channel_];
+    adc_sample_ = adc_input(adc_channel_);
     adc_sw_done_ = cpu.cycles + (128u << ((control >> 6) & 3u));
 }
 void Machine::stop_idle_adc() {
@@ -139,7 +192,7 @@ void Machine::advance_adc() {
         complete_adc();
     if (adc_armed_ && !adc_idle_left_) {
         const auto channel = reg(0xa4610088) & 3u;
-        regs_[0xa4610080 + channel * 2] = u32(analog_[channel]) << 6;
+        regs_[0xa4610080 + channel * 2] = u32(adc_input(channel)) << 6;
         stop_idle_adc();
         regs_[0xa4610088] |= 0x8000u;
     }

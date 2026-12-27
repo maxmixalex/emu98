@@ -1,5 +1,6 @@
 #include "emu98/session.hpp"
 #include "emu98/bfile.hpp"
+#include "usb_msc.hpp"
 #include "basic_decimal.hpp"
 #include "basic_tokens.hpp"
 
@@ -518,6 +519,12 @@ StorageFile main_archive(std::string name, std::string_view group, std::string_v
     return {std::move(name), std::move(data)};
 }
 } // namespace
+StorageFile detail::program_archive(const std::string& name, std::span<const u8> payload) {
+    if (name.empty() || name.size() > 8)
+        throw Fault("Invalid G1M program record");
+    const auto* bytes = reinterpret_cast<const u8*>(name.data());
+    return main_archive(name, "PROGRAM", "system", {bytes, name.size()}, 1, payload);
+}
 std::vector<StorageFile> Machine::main_memory_files() const {
     std::vector<StorageFile> result;
     const auto ram = std::span<const u8>(memory_.ram_);

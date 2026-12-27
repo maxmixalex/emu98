@@ -153,7 +153,7 @@ void UsbHost::run(u64 cycles) {
 }
 std::vector<u8> UsbHost::control_read(u8 req, u16 value, u16 length) {
     u_.setup(0x80, req, value, 0, length);
-    run(2'000'000);
+    run(u_.byte_controller() ? 2'000'000 : 100'000);
     std::vector<u8> b;
     if (u_.byte_controller()) {
         for (unsigned retry = 0; retry < 500 && b.size() < length; ++retry) {
@@ -168,15 +168,15 @@ std::vector<u8> UsbHost::control_read(u8 req, u16 value, u16 length) {
         }
     } else
         b = u_.take_in(0);
-    run(500'000);
+    run(u_.byte_controller() ? 500'000 : 100'000);
     u_.control_read_status();
-    run(500'000);
+    run(u_.byte_controller() ? 500'000 : 100'000);
     u_.finish_read_status();
     return b;
 }
 void UsbHost::control_write(u8 bm, u8 req, u16 value) {
     u_.setup(bm, req, value, 0, 0);
-    run(1'000'000);
+    run(u_.byte_controller() ? 1'000'000 : 100'000);
     if (bm || req != 5) {
         if (u_.byte_controller()) {
             bool complete = false;
@@ -193,14 +193,14 @@ void UsbHost::control_write(u8 bm, u8 req, u16 value) {
                 throw Fault("byte USB control status timeout");
         } else
             u_.control_write_status();
-        run(1'000'000);
+        run(u_.byte_controller() ? 1'000'000 : 100'000);
     }
 }
 void UsbHost::enumerate(bool start_protocol) {
     if (u_.active_)
         throw Fault("Protocol 7 already active");
     u_.reset_bus();
-    run(2'000'000);
+    run(u_.byte_controller() ? 2'000'000 : 100'000);
     auto dev = control_read(6, 0x100, 18);
     // Validate the protocol-facing interface, not firmware-specific descriptor bytes.
     // SH7355 advertises USB 2.0 while early SH7305 advertises USB 1.1.
@@ -426,6 +426,19 @@ std::vector<u8> Protocol7Host::receive_payload(u8 command, std::size_t size,
         throw Fault("Protocol 7 total size mismatch");
     expect(3);
     return out;
+}
+void UsbHost::delete_program(std::string_view name) {
+    require_active();
+    if (name.empty() || name.size() > 8)
+        throw Fault("Invalid main memory program");
+    const auto fields = "06" + hexnum(u32(name.size()), 2) + "00000000system" + std::string(name);
+    try {
+        send(p7(1, 0x26, view("000100000000" + fields)));
+        expect(6);
+    } catch (...) {
+        set_active(false);
+        throw;
+    }
 }
 void UsbHost::put_program(std::string_view name, std::span<const u8> data) {
     require_active();

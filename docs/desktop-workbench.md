@@ -21,11 +21,25 @@ Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
 can execute its slot), Ctrl+R cold-restarts. Speed targets range from x0.25 to x4.0.
 The status bar shows the achieved multiple of the model clock.
 
-On SH4A, **Emulation → Battery** changes the 10-bit analog input on ADC channel 2.
-The firmware chooses when to sample it and how to display the level. On a
+**Emulation → Battery** uses the active board's analog input. The firmware
+chooses when to sample the voltage, how to display the level and when to
+switch off. **Manual ADC input** keeps a constant ten-bit reading. On a
 Graph 35+E II cold start, try 453, 490 and 567 for one, two and three bars.
-A low value can power off the calculator. This setting follows the running
-machine across restarts and snapshots. It does not simulate discharge over time.
+
+**Alkaline** and **Nickel-metal hydride (NiMH)** use remaining charge,
+rated capacity in mAh and average current in mA. Charge falls with elapsed
+calculator time, including simulated sleep. Pausing freezes discharge.
+A 1,000 mAh pack at 10 mA uses one percentage point per emulated hour.
+Restart preserves charge and snapshots include battery settings and elapsed
+time. Menu settings apply to the current calculator only.
+
+The voltage curves approximate room-temperature discharge of
+[Energizer EP92](https://data.energizer.com/pdfs/EP92_Max_Plus_AP.pdf) and
+[NH12-800](https://data.energizer.com/pdfs/nh12-800.pdf) cells. The board
+profile scales cell voltage relative to a nominal 1.50 V reading. Temperature,
+ageing, load transients and variations between individual units are outside
+this model.
+
 The ROM dialog and automatic skin selection use the boot descriptor for the
 physical SD slot when the installed OS reports a different configuration.
 
@@ -61,7 +75,7 @@ debugger stops or attached cable. Save unfinished editor work before
 importing. LINK can take over the screen. Press MENU to return.
 Storage memory writes use compatibility NOR and are verified on a
 separate cold-boot copy. A failed transfer leaves the session unchanged.
-For G1M programs see [GII main memory](#gii-main-memory).
+For G1M programs see [Main memory](#main-memory).
 
 Export virtual flash writes a new file only, never overwrites. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
@@ -82,11 +96,18 @@ macro**, use the calculator, then **Stop and save macro**. **Play keyboard
 macro** opens a picker. Stop playback or pause execution to release the keys.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
-preview shows source lines, elapsed guest milliseconds and operations for the
-current machine. Double-click an operation to jump to that line in the
-editor. Use **Save as** to copy a read-only built-in before editing. The
-editor highlights instructions, key names and comments. Press **Ctrl+G**
-to jump to a line or **Ctrl+Space** to complete an instruction or key name.
+preview has one row per source line, including comments, conditional blocks
+and skipped instructions. Repeated operations show the time of their first
+execution in guest milliseconds and an execution count. The totals include
+all iterations of the active branches. Double-click a row to jump to that
+line. Switching back to the preview selects the line under the cursor.
+
+Use **Save as** on the editor toolbar to copy a read-only built-in before
+editing. The editor shows line numbers and highlights instructions, keys and
+comments. Press **Ctrl+G** to go to a line. Suggestions appear as you type
+a command, condition or key. Press **Ctrl+Space** to open the list manually,
+**Tab** or **Enter** to accept a suggestion, and **Esc** to dismiss it.
+Key suggestions use the current calculator's keyboard.
 The editor checks the script before playback. Keys missing on the current
 calculator disable playback.
 
@@ -133,15 +154,19 @@ commands.
 ## Leaving examination mode
 
 On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
-examination mode**. The calculator restores pre-exam memory and discards
-changes made during the exam. Disconnect any active serial session first.
+examination mode**. Disconnect any active serial session first. GII uses the
+native USB Protocol 7 connection and disconnect. GIII receives a three-pin
+LINK exchange from a temporary calculator booted with the same firmware.
+The OS decides which pre-exam data to restore and discards exam changes.
+Emu98 stages the exchange on a copy of the current exam session. It keeps
+the original if communication fails or the OS remains in exam mode.
 The storage manager suspends catalog reads while the exam is active. The
 CLI replay command is `exit-exam`. The `status` field `examination_mode`
 is independent of the French exam LED.
 
-## GII main memory
+## Main memory
 
-Refresh **Main memory** in the storage manager to read the RAM directory.
+On GII, refresh **Main memory** in the storage manager to read the RAM directory.
 Expand **PROGRAM** for BASIC programs and **SYSTEM** for system records such
 as REPLAY and RUN2D. Other categories appear when their data is available.
 Select a file to export it. Normal BASIC programs and ALPHAMEM use G1M.
@@ -149,20 +174,24 @@ SETUP, SYSTEM and add-in records such as @RDSTAR/RD.CFG use G2M. Other
 named records retain their native binary format (.bin). Empty categories
 have no files to export.
 
-On GII SH4A, drag a G1M onto **Main memory** or select it and click
-**Import**. Dropping a G1M onto the main window offers a choice of
-main memory (default for supported programs) or storage memory. Programs
-imported into main memory appear in PRGM immediately. Save a snapshot to keep
-these RAM changes. Exporting flash alone does not capture them.
+On GII SH4A and GIII, drop G1M archives on the calculator window. The
+preview lists each program and its size. **Main memory** is selected by
+default. Select **Storage memory** to keep the archives as files instead,
+including archives with mixed object types. A main memory import accepts
+up to 16 archives (128 KiB total) of unprotected normal BASIC programs.
+If names conflict, **Skip existing programs** keeps the original or the
+first copy in the batch. **Replace existing programs** uses the last copy.
 
-The equivalent CLI replay command is `main-import "A.g1m" "B.g1m"`.
-A batch can contain up to 16 archives, 128 KiB total. Only unprotected
-normal BASIC programs in the system folder are accepted. Mixed object
-types and duplicate names cancel the entire batch. Imports use Protocol
-7 commands 25 and 24 on a running-state copy, check every returned payload,
-disconnect LINK, and verify both the old and new programs in RAM.
-Both compatibility NOR and idle timed NOR are supported. Flash and
-attached SD contents must remain unchanged.
+In the storage manager, select **Main memory → PROGRAM** on GII SH4A or
+**@MainMem → PROGRAM** on GIII. Use the context menu to copy programs,
+paste a G1M archive or delete selected programs. Pasting a program back
+into the same directory asks for a new name. The system records in
+**@MainMem** remain read-only. Save a snapshot to preserve changes to RAM.
+
+The CLI command `main-import "A.g1m" "B.g1m"` rejects duplicate names.
+GII SH4A uses USB Protocol 7. GIII transfers individual program archives
+through its native USB disk. Both perform the operation on a copy of the
+session and verify the resulting RAM directory before applying changes.
 
 ## FD10 Pro controls
 
@@ -392,8 +421,14 @@ show media capacity without guessed usage. SD file edits report the number of
 staged requests and a verification phase in a cancellable modal dialog; streamed
 exports report bytes. Cancellation before media publication preserves the card.
 Auto refresh observes write and media-change events and reads the catalog once
-the relevant devices are idle. Disable it to refresh manually. Read/export
-remain serialized on the owner thread through the native storage path.
+the relevant devices are idle. Disable it to refresh manually. On supported
+GII SH4A flash layouts the emulator validates the sector and directory records
+before reading a file directly. Other layouts use native transfer. Writes still
+run through LINK. A fresh boot verifies the complete directory and file bytes.
+GIII opens the calculator's USB disk on a private copy. A refresh or export
+can reuse that connection only while the complete source snapshot is identical.
+Edits transfer changed sectors and a separate cold boot reads every directory
+and file. A mounted raw volume still gets the complete disk image.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a

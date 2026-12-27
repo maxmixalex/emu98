@@ -260,4 +260,114 @@ std::optional<StorageContents> storage_contents(std::span<const u8> flash,
         return std::nullopt;
     return result;
 }
+// Logical allocation advances in 16-byte units. Gaps left in closed
+// sectors (e.g. Add-in alignment) are not reusable. One sector remains
+// reserved for relocation. Do not guess a cursor on sparse or reordered maps.
+std::optional<StorageView> inspect_bfile(std::span<const u8> flash) {
+    constexpr u32 base = 0x270000, sector = 65536, sectors = 25, record = 32;
+    if (flash.size() != base + sectors * sector)
+        return std::nullopt;
+    const auto table = flash.subspan(base, sector);
+    const auto word = [](std::span<const u8> r, u32 offset) {
+        return u32(r[offset]) * 256 + r[offset + 1];
+    };
+    std::set<u32> blocks;
+    for (u32 i = 1; i < sectors; ++i) {
+        const auto header = table.subspan(i * record, record);
+        if (!word(header, 8))
+            blocks.insert(word(header, 10));
+    }
+    if (blocks.size() > sectors - 2 ||
+        (!blocks.empty() && (*blocks.begin() != 1 || *blocks.rbegin() != blocks.size())))
+        return std::nullopt;
+    const auto name_of = [&](std::span<const u8> item) {
+        constexpr std::string_view hex = "0123456789ABCDEF";
+        std::string name;
+        for (u32 pos = 8; pos < record; pos += 2) {
+            const auto c = word(item, pos);
+            if (c == 0xffff)
+                break;
+            if (c > 255)
+                return std::string{};
+            if (c >= 32 && c < 127 && c != '%')
+                name += char(c);
+            else {
+                name += '%';
+                name += hex[c >> 4];
+                name += hex[c & 15];
+            }
+        }
+        return name;
+    };
+    StorageCatalog catalog;
+    std::map<u32, std::string> dirs;
+    u32 cursor = 0, last_block = 0;
+    for (u32 pos = sectors * record; pos < sector - record; pos += record) {
+        const auto item = table.subspan(pos, record);
+        const auto type = word(item, 0);
+        if (type == 0xffff)
+            break;
+        if (type == 0x5110)
+            dirs.emplace(word(item, 2), name_of(item));
+        else if (type == 0x5130 || type == 0x0130) {
+            const auto block = word(item, 14);
+            if (!blocks.contains(block))
+                return std::nullopt;
+            const auto offset = (block - 1) * sector + word(item, 16);
+            if (offset < cursor || block > last_block + 1)
+                return std::nullopt;
+            cursor = offset + ((word(item, 18) + 16) & ~15u);
+            last_block = block;
+        }
+    }
+    if (cursor > (sectors - 2) * sector || blocks.size() > last_block + 1)
+        return std::nullopt;
+    catalog.free_bytes = (sectors - 2) * sector - cursor;
+    std::map<std::string, std::vector<UsbEntry>> groups;
+    for (const auto& [id, name] : dirs)
+        groups[name].push_back({name, {}, 0});
+    UsbEntry* current = nullptr;
+    for (u32 pos = sectors * record; pos < sector - record; pos += record) {
+        const auto item = table.subspan(pos, record);
+        const auto type = word(item, 0);
+        if (type == 0xffff)
+            break;
+        if (type == 0x5130 || type == 0x0130) {
+            if (current)
+                current->size += word(item, 18) + 1;
+            continue;
+        }
+        current = nullptr;
+        if (type != 0x5120)
+            continue;
+        std::string dir;
+        if (word(item, 4) == 0x0110) {
+            const auto found = dirs.find(word(item, 6));
+            if (found == dirs.end())
+                return std::nullopt;
+            dir = found->second;
+        }
+        auto& group = groups[dir];
+        group.push_back({dir, name_of(item), 0});
+        current = &group.back();
+    }
+    const auto append = [&](const auto& group) {
+        catalog.entries.insert(catalog.entries.end(), group.begin(), group.end());
+    };
+    for (const auto& [dir, group] : groups)
+        if (!dir.empty())
+            append(group);
+    auto& root = groups[""];
+    std::ranges::sort(root, {}, &UsbEntry::name);
+    append(root);
+    // Validate the entire table (including dead records), parent links,
+    // physical coverage and every decoded path before exposing a single file.
+    catalog.obsolete_bytes = obsolete_storage_bytes(flash, catalog);
+    if (!catalog.obsolete_bytes)
+        return std::nullopt;
+    auto contents = storage_contents(flash, catalog);
+    if (!contents)
+        return std::nullopt;
+    return StorageView{std::move(catalog), std::move(*contents)};
+}
 } // namespace emu98::detail

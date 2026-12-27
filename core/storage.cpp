@@ -1,4 +1,5 @@
 #include "native_storage.hpp"
+#include "storage_usage.hpp"
 #include "emu98/snapshot.hpp"
 #include "emu98/g1a.hpp"
 #include <algorithm>
@@ -31,8 +32,8 @@ void wait_usb_ready(Machine& machine, const std::function<bool()>& cancelled) {
 } // namespace
 
 namespace detail {
-NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor,
-                                             const std::function<bool()>& cancelled) {
+static std::unique_ptr<Machine> boot_storage_copy(std::span<const u8> image, NorProfile nor,
+                                                  const std::function<bool()>& cancelled) {
     if (!matches_profile(image, gii_sh4a))
         throw Fault("Native storage requires a structurally valid SH4A flash image");
     auto copy = std::make_unique<Machine>(image, false, std::move(nor));
@@ -50,6 +51,30 @@ NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfi
         std::equal(image.begin() + metadata_end, image.end(), booted.begin() + metadata_end);
     if (!unchanged && !metadata_only)
         throw Fault("Native storage changed unexpected flash during cold boot");
+    return copy;
+}
+// The writer obtained its catalog through Protocol 7. Boot an independent
+// machine from the staged flash, then compare all file payloads, including
+// untouched files. Fall back to a native connection on unfamiliar layouts.
+std::optional<StorageView> cold_bfile(std::span<const u8> flash, const NorProfile& nor,
+                                      const std::function<bool()>& cancelled) {
+    auto original = inspect_bfile(flash);
+    if (!original)
+        return std::nullopt;
+    const auto boot = boot_storage_copy(flash, nor, cancelled);
+    auto persisted = inspect_bfile(boot->flash_image());
+    if (!persisted)
+        return std::nullopt;
+    if (original->files != persisted->files)
+        throw Fault("Native storage edit cold readback mismatch");
+    if (cancelled && cancelled())
+        throw Fault("Storage operation cancelled");
+    return persisted;
+}
+NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor,
+                                             const std::function<bool()>& cancelled) {
+    auto copy = boot_storage_copy(image, std::move(nor), cancelled);
+    const auto booted = copy->flash_image();
     std::vector<u8> post_boot(booted.begin(), booted.end());
     copy->usb_connect(true);
     storage_run(*copy, 20'000'000, cancelled);
@@ -192,16 +217,31 @@ void import_native_storage(NativeStorageTransaction& transaction,
         if (progress)
             progress(++written);
     }
-    for (const auto& file : files)
-        if (host.get(guest_path(file)) != file.data)
-            throw Fault("Native import readback mismatch");
-    if (catalog_map(host.list()) != expected)
+    const auto entries = host.list();
+    if (catalog_map(entries) != expected)
         throw Fault("Native import changed unexpected catalog entries");
+    const auto contents =
+        storage_contents(transaction.copy->flash_image(), StorageCatalog{entries, 0, {}});
+    for (const auto& file : files) {
+        if (cancelled && cancelled())
+            throw Fault("Storage operation cancelled");
+        const auto path = guest_path(file);
+        if (contents ? contents->at(path) != file.data : host.get(path) != file.data)
+            throw Fault("Native import readback mismatch");
+    }
     detail::close_native_storage(transaction, false, cancelled);
     const auto flash = transaction.copy->flash_image();
     std::vector<u8> staged(flash.begin(), flash.end());
 
     // Verify persistence in an independent cold boot before exposing the result.
+    if (auto view = cold_bfile(staged, nor, cancelled)) {
+        if (catalog_map(view->catalog.entries) != expected)
+            throw Fault("Native import catalog did not survive cold boot");
+        for (const auto& file : files)
+            if (view->files.at(guest_path(file)) != file.data)
+                throw Fault("Native import cold readback mismatch");
+        return;
+    }
     auto reader = detail::open_native_storage(staged, nor, cancelled);
     auto verifier = reader.copy->usb_host();
     verifier.set_cancel_check(cancelled);

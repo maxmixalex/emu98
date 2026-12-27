@@ -163,14 +163,19 @@ class StorageDropTree final : public QTreeWidget {
 };
 constexpr int path_role = Qt::UserRole + 1;
 constexpr int main_index_role = Qt::UserRole + 3;
+constexpr int main_group_role = Qt::UserRole + 4;
 bool main_row(const QTreeWidgetItem* item) {
-    return item && item->data(0, path_role).toString().startsWith(QStringLiteral("@ram"));
+    return item &&
+           (item->data(0, path_role).toString().startsWith(QStringLiteral("@ram")) ||
+            item->data(0, main_index_role).isValid() || item->data(0, main_group_role).toBool());
 }
 bool main_program_target(const QTreeWidgetItem* item) {
-    if (!main_row(item))
+    if (!main_row(item) || item->isHidden())
         return false;
     const auto path = item->data(0, path_role).toString();
-    return path == QStringLiteral("@ram") || path == QStringLiteral("@ram/PROGRAM") ||
+    return path == QStringLiteral("/@MainMem/PROGRAM") ||
+           path.startsWith(QStringLiteral("/@MainMem/PROGRAM/")) ||
+           path == QStringLiteral("@ram") || path == QStringLiteral("@ram/PROGRAM") ||
            path.startsWith(QStringLiteral("@ram/PROGRAM/"));
 }
 constexpr int sd_size_role = Qt::UserRole + 2;
@@ -749,15 +754,15 @@ void StoragePanel::update_capacity() {
         formatted->setText(value && size_style_ != 2 ? display_size(*value, size_style_)
                                                      : QString{});
     };
-    const auto occupied =
-        total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
-    const auto pending = obsolete_;
-    const auto reclaimable =
-        sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
-           : (occupied && pending && *pending <= *occupied ? std::optional<u64>(*pending)
-                                                           : std::nullopt);
-    const auto used =
-        occupied ? std::optional<u64>(*occupied - reclaimable.value_or(0)) : std::nullopt;
+    std::optional<u64> used, reclaimable;
+    if (sd && sd_usage_)
+        reclaimable = 0;
+    if (total && free && *free <= *total) {
+        const auto occupied = *total - *free;
+        if (!sd && obsolete_ && *obsolete_ <= occupied)
+            reclaimable = *obsolete_;
+        used = occupied - reclaimable.value_or(0);
+    }
     for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
         widget->setVisible(true);
     const auto explanation =
@@ -976,15 +981,17 @@ void StoragePanel::update_controls() {
                           std::ranges::none_of(all_selected_items(*tree_), [](const auto* item) {
                               return sd_row(item) || main_row(item);
                           });
-    copy_->setEnabled(available && !main && !copy_selection().empty());
-    paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
-    manage_->setEnabled(editable || edit_sd || copy_->isEnabled() ||
+    copy_->setEnabled(available && !copy_selection().empty());
+    const bool edit_main = available && main_programs_ && import_allowed_;
+    paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value()) ||
+                                            (edit_main && main_target && can_paste_programs())));
+    manage_->setEnabled(editable || edit_sd || copy_->isEnabled() || paste_->isEnabled() ||
                         (available && mount_ && mount_->isEnabled()));
     mkdir_->setEnabled((editable && (!fat_storage() || target.has_value())) || edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
     delete_->setEnabled(
-        sd_entry ||
+        sd_entry || (main && edit_main && !main_selection(true).empty()) ||
         (editable && storage_delete_selection(*tree_, entries_, fat_storage()).has_value()));
     rename_->setEnabled(
         sd_entry ||
@@ -1036,7 +1043,7 @@ StoragePanel::Inspection StoragePanel::inspect_storage(Session& session,
                                                        std::optional<StorageCatalog> cached,
                                                        bool automatic) {
     Inspection result;
-    if (!session.machine().uses_usb_mass_storage() && !session.machine().examination_mode())
+    if (session.machine().board != BoardVariant::fd10_pro && !session.machine().examination_mode())
         result.main_files = session.main_memory_files();
     try {
         if (cached && !session.machine().examination_mode())
@@ -1459,11 +1466,62 @@ void StoragePanel::export_sd(SdSelection selection) {
     update_controls();
 }
 
+std::vector<std::size_t> StoragePanel::main_selection(bool programs_only) const {
+    const auto selected = all_selected_items(*tree_);
+    std::set<std::size_t> indices;
+    for (const auto* item : selected) {
+        if (item->isHidden() || !main_row(item))
+            return {};
+        const auto add = [&](const QTreeWidgetItem* row) {
+            bool ok = false;
+            const auto i = row->data(0, main_index_role).toULongLong(&ok);
+            if (!ok || i >= main_files_.size() || (programs_only && !main_program_target(row)))
+                return false;
+            indices.insert(std::size_t(i));
+            return true;
+        };
+        if (item->childCount()) {
+            // An explicitly selected category expands only to visible, supported files.
+            // Never let a mixed system/program selection silently delete a subset.
+            for (int i = 0; i < item->childCount(); ++i) {
+                const auto* child = item->child(i);
+                if (!child->isHidden() && !add(child))
+                    return {};
+            }
+        } else if (!add(item))
+            return {};
+    }
+    if (indices.size() > Session::export_file_limit)
+        return {};
+    return {indices.begin(), indices.end()};
+}
+
+bool StoragePanel::can_paste_programs() const {
+    const bool from_main =
+        !copied_.empty() && std::holds_alternative<MainMemoryPath>(copied_.front().source);
+    return !copied_.empty() && std::ranges::all_of(copied_, [&](const auto& file) {
+        if (auto* source = std::get_if<MainMemoryPath>(&file.source))
+            return from_main && source->category == "PROGRAM";
+        if (const auto* path = std::get_if<std::string>(&file.source);
+            path && fat_storage() && fat_mainmem_path(*path))
+            return false; // Other OS records are only copied as files.
+        return !from_main && file.name.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
+    });
+}
+
 std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
     const auto items = all_selected_items(*tree_);
     if (items.empty() || std::size_t(items.size()) > Session::export_file_limit)
         return {};
     std::vector<CopiedFile> result;
+    if (std::ranges::any_of(items, main_row)) {
+        for (const auto index : main_selection(false)) {
+            const auto& file = main_files_[index];
+            result.push_back(
+                {main_memory_path(file), u32(file.data.size()), QString::fromStdString(file.name)});
+        }
+        return result;
+    }
     std::size_t total = 0;
     for (const auto* item : items) {
         if (item->isHidden())
@@ -1479,14 +1537,19 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
             if (!catalog_valid_ || !ok || index >= entries_.size())
                 return {};
             const auto& entry = entries_[std::size_t(index)];
-            if (!editable_file(entry, fat_storage()) ||
-                (!fat_storage() && (!entry.size || entry.size > 768 * 1024)))
+            const auto path =
+                entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+            const bool fat = fat_storage();
+            // SETUP and other projected system files are valid copy sources.
+            // The destination still has to be outside the reserved directory.
+            const bool projected = fat && main_programs_ && !entry.name.empty() &&
+                                   fat_mainmem_path(path) && fat_storage_path(path);
+            if ((!projected && !editable_file(entry, fat)) ||
+                (!fat && (!entry.size || entry.size > 768 * 1024)))
                 return {};
-            result.push_back(
-                {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name,
-                 entry.size,
-                 fat_storage() ? QString::fromStdString(entry.name)
-                               : display_name(entry.name, filename_encoding_)});
+            result.push_back({path, entry.size,
+                              fat ? QString::fromStdString(entry.name)
+                                  : display_name(entry.name, filename_encoding_)});
         }
         if (result.back().size > Session::copy_byte_limit - total)
             return {};
@@ -1506,9 +1569,78 @@ void StoragePanel::copy_selected() {
     update_controls();
 }
 
-void StoragePanel::paste_selected() {
-    if (busy() || !available_ || !loaded_ || !import_allowed_ || copied_.empty())
+void StoragePanel::paste_programs() {
+    if (!can_paste_programs())
         return;
+    std::set<QString> used;
+    for (const auto& file : main_files_)
+        if (main_memory_path(file).category == "PROGRAM")
+            used.insert(QString::fromStdString(file.name).chopped(4));
+    std::vector<StorageCopyRequest> requests;
+    auto conflict = ProgramConflict::reject;
+    if (std::holds_alternative<MainMemoryPath>(copied_.front().source)) {
+        for (const auto& file : copied_) {
+            const auto base = file.name.chopped(4);
+            auto suggestion = base;
+            for (int n = 2; n < 1000; ++n) {
+                const auto suffix = QString::number(n);
+                const auto candidate = suggestion.left(8 - suffix.size()) + suffix;
+                if (!used.contains(candidate)) {
+                    suggestion = candidate;
+                    break;
+                }
+            }
+            bool ok = false;
+            const auto next = QInputDialog::getText(
+                this, ui("Copy"), ui("New program name for %1 (1–8 characters)").arg(base),
+                QLineEdit::Normal, suggestion, &ok);
+            if (!ok)
+                return;
+            if (next.isEmpty() || next.size() > 8 || used.contains(next) ||
+                !std::ranges::all_of(next, [](QChar c) {
+                    return (c.unicode() >= 32 && c.unicode() <= 126) || c.unicode() == 0x2212;
+                })) {
+                status_->setText(ui("Invalid or existing filename"));
+                return;
+            }
+            used.insert(next);
+            requests.push_back(
+                {file.source, MainMemoryPath{"PROGRAM", next.toStdString()}, file.size});
+        }
+    } else {
+        if (!used.empty() || copied_.size() > 1) {
+            QMessageBox prompt(QMessageBox::Question, ui("Main memory"),
+                               ui("How should programs with the same name be handled?"),
+                               QMessageBox::Cancel, this);
+            auto* skip = prompt.addButton(ui("Skip existing programs"), QMessageBox::AcceptRole);
+            auto* replace =
+                prompt.addButton(ui("Replace existing programs"), QMessageBox::DestructiveRole);
+            prompt.setDefaultButton(skip);
+            prompt.exec();
+            if (prompt.clickedButton() != skip && prompt.clickedButton() != replace)
+                return;
+            conflict =
+                prompt.clickedButton() == skip ? ProgramConflict::skip : ProgramConflict::replace;
+        }
+        for (const auto& file : copied_)
+            requests.push_back({file.source, MainMemoryPath{"PROGRAM", {}}, file.size});
+    }
+    start_transfer(
+        ui("Copying files…"), true,
+        [requests = std::move(requests), conflict](Session& session, const auto& cancelled) {
+            session.copy_storage_files(requests, cancelled, conflict);
+        });
+}
+
+void StoragePanel::paste_selected() {
+    if (busy() || !available_ || !loaded_ || !import_allowed_ || copied_.empty() ||
+        !paste_->isEnabled())
+        return;
+    const auto selection = all_selected_items(*tree_);
+    if (main_programs_ && selection.size() == 1 && main_program_target(selection.front())) {
+        paste_programs();
+        return;
+    }
     const auto sd = sd_destination();
     const auto native = import_directory();
     if (sd ? !sd_editable() : (!catalog_valid_ || !native))
@@ -1533,6 +1665,10 @@ void StoragePanel::paste_selected() {
     for (const auto& file : copied_) {
         const bool fat = sd.has_value() || fat_storage();
         auto name = fat ? file.name : file.name.toUpper();
+        if (const auto* source = std::get_if<MainMemoryPath>(&file.source);
+            !sd && fat && source && source->category == "PROGRAM")
+            name = QString::fromStdString(
+                projected_program_filename(file.name.chopped(4).toStdString()));
         const auto valid = [&](const QString& candidate) {
             if (candidate.isEmpty() || candidate == QStringLiteral(".") ||
                 candidate == QStringLiteral("..") || candidate.contains(QLatin1Char('/')) ||
@@ -1574,16 +1710,30 @@ void StoragePanel::paste_selected() {
                                     ui("Close any guest SD file operations first. Continue?")) !=
                   QMessageBox::Yes)
         return;
-    on_busy_(true, ui("Copying files…"));
+    start_transfer(ui("Copying files…"), false,
+                   [requests = std::move(requests)](Session& session, const auto& cancelled) {
+                       session.copy_storage_files(requests, cancelled);
+                   });
+}
+
+void StoragePanel::start_transfer(
+    const QString& message, bool main_only,
+    std::function<void(Session&, const std::function<bool()>&)> transfer) {
+    on_busy_(true, message);
+    std::optional<StorageCatalog> cached;
+    if (main_only && !fat_storage() && catalog_valid_ &&
+        catalog_revision_ == runtime_.observation().storage_revision)
+        cached = StorageCatalog{entries_, capacity_, {}, obsolete_, internal_capacity_};
     try {
         cancel_flag_ = std::make_shared<std::atomic_bool>(false);
-        copy_task_.emplace(runtime_.submit(
-            [requests = std::move(requests), flag = cancel_flag_](Session& session) {
-                session.copy_storage_files(requests, [flag] { return flag->load(); });
-                return inspect_storage(session);
+        copy_task_.emplace(
+            runtime_.submit([transfer = std::move(transfer), cached = std::move(cached),
+                             flag = cancel_flag_](Session& session) mutable {
+                transfer(session, [flag] { return flag->load(); });
+                return inspect_storage(session, std::move(cached));
             }));
-        show_sd_progress(ui("Copying files…"));
-        status_->setText(ui("Copying files…"));
+        show_sd_progress(message);
+        status_->setText(message);
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
@@ -1708,6 +1858,25 @@ void StoragePanel::create_directory() {
 void StoragePanel::delete_selected() {
     if (!delete_->isEnabled())
         return;
+    if (std::ranges::any_of(all_selected_items(*tree_), main_row)) {
+        std::vector<StorageFile> confirmed;
+        QStringList names;
+        for (auto i : main_selection(true)) {
+            confirmed.push_back(main_files_[i]);
+            names.append(QString::fromStdString(main_files_[i].name));
+        }
+        if (confirmed.empty() ||
+            QMessageBox::question(
+                this, ui("Delete"),
+                ui("Delete these items?") + QStringLiteral("\n") + names.join(QLatin1Char('\n')),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        start_transfer(ui("Deleting programs…"), true,
+                       [confirmed = std::move(confirmed)](Session& session, const auto& cancelled) {
+                           session.delete_main_programs(confirmed, cancelled);
+                       });
+        return;
+    }
     if (auto item = sd_item_selection(); item && !item->path.empty()) {
         start_sd_edit({{SdEdit::remove, std::move(item->path), {}, {}, item->size}});
         return;
@@ -1846,6 +2015,48 @@ void StoragePanel::populate() {
             1, internal_capacity_ ? display_size(*internal_capacity_, size_style_)
                : fat_storage()    ? QString{}
                                   : display_size(1536u * 1024u, size_style_));
+    }
+    if (fat_storage() && main_programs_ && catalog_valid_) {
+        // Keep the OS projection intact, including SETUP and other native
+        // groups. Only enable edits for a matching unprotected RAM program.
+        QTreeWidgetItem* root = nullptr;
+        QTreeWidgetItem* group = nullptr;
+        for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+            const auto path = (*it)->data(0, path_role).toString();
+            if (path == QStringLiteral("/@MainMem"))
+                root = *it;
+            if (path == QStringLiteral("/@MainMem/PROGRAM"))
+                group = *it;
+        }
+        if (root && !group) {
+            group = new QTreeWidgetItem(root, {QStringLiteral("PROGRAM")});
+            group->setData(0, path_role, QStringLiteral("/@MainMem/PROGRAM"));
+            group->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+        }
+        if (group) {
+            group->setData(0, main_group_role, true);
+            group->setToolTip(0, ui("Import BASIC programs from G1M archives"));
+            std::map<QString, std::size_t> projection;
+            for (std::size_t i = 0; i < main_files_.size(); ++i) {
+                const auto& file = main_files_[i];
+                if (main_memory_path(file).category != "PROGRAM")
+                    continue;
+                const auto base = std::string_view(file.name).substr(0, file.name.size() - 4);
+                const auto name = QString::fromStdString(projected_program_filename(base));
+                // Never choose between ambiguous aliases on a destructive operation.
+                auto [at, inserted] = projection.emplace(name, i);
+                if (!inserted)
+                    at->second = main_files_.size();
+            }
+            for (int k = 0; k < group->childCount(); ++k) {
+                auto* item = group->child(k);
+                const auto match = projection.find(item->text(0));
+                if (match == projection.end() || match->second >= main_files_.size())
+                    continue;
+                item->setData(0, main_index_role, qulonglong(match->second));
+                item->setText(0, QString::fromStdString(main_files_[match->second].name));
+            }
+        }
     }
     if (!fat_storage() && loaded_ && ((main_programs_ && catalog_valid_) || !main_files_.empty())) {
         auto* root = new QTreeWidgetItem(tree_);
