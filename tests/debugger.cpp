@@ -1,5 +1,6 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/session.hpp"
+#include "emu98/program_source.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -35,8 +36,8 @@ void cg_source_breakpoints() {
                          0x8909, 0xe4f9, 0x644c, 0x3640, 0x8913});
     instructions(call,
                  {0xbf7e, 0x0009, 0x6203, 0x6e2c, 0x60e3, 0x8802, 0x8902, 0x60e3, 0x8837, 0x8b06});
-    const auto setup = [&] {
-        auto m = Machine::open_image(rom, true, std::nullopt, cg50.id);
+    const auto setup = [&](std::string_view id = cg50.id) {
+        auto m = Machine::open_image(rom, true, std::nullopt, id);
         constexpr u32 desc = 0x8c001000, root = desc + 48, end = root + 32;
         const auto name = [&](u32 at, std::string_view text) {
             std::array<u8, 8> bytes{};
@@ -66,6 +67,25 @@ void cg_source_breakpoints() {
         m->cpu.r[14] = 1;
         return m;
     };
+    {
+        Session cg(setup());
+        const auto files = cg.main_memory_files();
+        require(files.size() == 1 && files.front().name == "A.g1m", "CG program export");
+        const auto source = open_basic_archive(files.front().data);
+        require(source.size() == 1 && source.front().name == "A" && source.front().source == "1",
+                "CG source available to the editor");
+        rejects([&] { cg.import_main_programs(files, {}, ProgramConflict::replace); });
+        rejects([&] { cg.delete_main_programs(files); });
+        require(!cg.machine().supports_python(), "CG requires a recognized Python dispatch");
+    }
+    {
+        // Even a matching BASIC directory and dispatcher on a CG100-family
+        // image must not turn on features absent from the native OS.
+        auto modern = setup(fx1au.id);
+        require(modern->main_memory_files().empty() && modern->debug_basic_programs().empty(),
+                "No BASIC program catalog on fx-1AU GRAPH");
+        rejects([&] { modern->debug_basic_enable(); });
+    }
     auto m = setup();
     m->debug_basic_break("A", 0);
     m->run(10);
@@ -82,6 +102,43 @@ void cg_source_breakpoints() {
     rom[call + 1] ^= 1;
     std::copy_n(rom.begin() + entry, 0x120, rom.begin() + entry + 0x200);
     rejects([&] { setup()->debug_basic_enable(); });
+}
+void cg_python_dispatch() {
+    std::vector<u8> rom(cg50.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, rom.begin() + cg50.signature_offset);
+    const auto open = [&](std::string_view model) {
+        return Machine::open_image(rom, true, std::nullopt, model);
+    };
+    const auto signature = [&](u32 site) {
+        const auto emit = [&](u32 pos, std::initializer_list<u16> sequence) {
+            for (const auto op : sequence) {
+                rom[pos++] = u8(op >> 8);
+                rom[pos++] = u8(op);
+            }
+        };
+        emit(site - 186, {0x4f22, 0x9366});
+        emit(site - 8, {0xe060, 0xee5a, 0x06fe, 0x16d1, 0x67d4, 0x667c, 0x76f0, 0x36e6, 0x8b01});
+        emit(site + 24, {0xff74});
+    };
+    signature(0xd00000);
+    require(!open(cg50.id)->supports_python(), "Never bind VM against CG storage");
+    signature(0x710000);
+    for (auto id : {cg50.id, fx1au.id}) {
+        Session session(open(id));
+        auto& m = session.machine();
+        require(m.supports_python(), "CG VM recognized at a relocated dispatch");
+        m.debug_python_enable();
+        const auto before = m.cpu.cycles;
+        session.run_selected_program(std::nullopt, BasicStep::into);
+        require(m.cpu.cycles == before && m.debug_python_inspection().step == BasicStep::into,
+                "CG attach does not inject launch keys");
+    }
+    require(!open(cg20.id)->supports_python(), "No Python debug binding on CG20");
+    rom[0x710000 + 24] = 0;
+    require(!open(cg50.id)->supports_python(), "Unrecognized CG frame layout");
+    signature(0x710000);
+    signature(0x800000);
+    require(!open(cg50.id)->supports_python(), "Ambiguous CG dispatch rejected");
 }
 void native_strings() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
@@ -138,6 +195,30 @@ void native_strings() {
     m.write(root + 55, 1, 0);
     name(root + 20, "STR1");
     require(m.debug_basic_strings().empty(), "Ambiguous string identities are refused");
+
+    // Replace the string directory with one ordinary PROGRAM record.
+    m.write(desc + 8, 4, root + 36);
+    m.write(desc + 24, 4, root + 36);
+    m.write(desc + 28, 2, 0);
+    m.write(desc + 40, 4, root + 36);
+    name(root, "AREA");
+    m.write(root + 8, 4, 20);
+    m.write(root + 12, 4, 16);
+    m.write(root + 16, 4, 0xc7000093);
+    constexpr std::array<u8, 16> program{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '1', 0x0e, 'A', 0, 0, 0};
+    m.debug_write_array(root + 20, program);
+    const auto before = session.save_snapshot();
+    const auto files = m.main_memory_files();
+    require(files.size() == 1 && files.front().name == "AREA.g1m", "GII program export");
+    const auto& bytes = files.front().data;
+    require(bytes.size() == 92 && bytes[0] == 0xaa && bytes[14] == 0x62 && bytes[19] == 0xa3 &&
+                bytes[20] == 0xeb && bytes[31] == 0xfe && bytes[32] == 'P' && bytes[51] == 1 &&
+                bytes[52] == 's' && bytes[60] == 'A' && bytes[68] == 1 && bytes[72] == 16 &&
+                std::ranges::equal(std::span(bytes).subspan(76), program),
+            "G1M inverted header, group, file header and payload");
+    require(session.save_snapshot() == before, "Main memory export is read only");
+    m.write(root + 20, 1, 'P');
+    require(m.main_memory_files().empty(), "Protected PROGRAM record excluded");
 }
 void data_watchpoints() {
     std::vector<u8> rom(gii_sh4a.flash_bytes, 0xff);
@@ -359,6 +440,21 @@ void native_scalar_layout() {
     constexpr auto duplicate = cg_base + 0x400;
     put_words(0x320000, {duplicate - 0xf0, duplicate - 0xdc, duplicate - 0xc8, duplicate});
     require(inspect_basic_scalars(*open()).empty(), "CG ambiguous table rejected");
+
+    // The CG100 family has a different descriptor even with the same SH4A
+    // and ILRAM window. An older CG layout alone must not authorize edits.
+    cg.reset();
+    put_words(0x340000, {cg_base - 0xc8, cg_base, cg_base + 0x4b0});
+    const auto modern = [&] { return Machine::open_image(rom, true, std::nullopt, fx1au.id); };
+    require(inspect_basic_scalars(*modern()).empty(), "fx-1AU rejects CG50 descriptor");
+    put_words(0x760000, {cg_base - 0xc8, cg_base, 0, 0, 0xffffffffu});
+    auto au = modern();
+    au->debug_write_array(cg_base, valid_real);
+    edit_basic_scalar(*au, 'A', "42");
+    require(inspect_basic_scalars(*au).front().value == "42" &&
+                debug_read_array(*au, cg_base + 9, 15) == metadata,
+            "fx-1AU ILRAM real scalar preserves metadata");
+    rejects([&] { edit_basic_complex(*au, 'A', "3", "4"); });
 }
 void frozen_values_and_ports() {
     for (const auto& profile : {gii_sh4a, fx_sh3_gii_boot}) {
@@ -699,7 +795,7 @@ int main() {
         std::copy_n("CASIOWIN", 8, rom.begin() + gii_sh4a.signature_offset);
         const std::array<u8, 8> code{0xe0, 2, 0x70, 3, 0xaf, 0xfe, 0, 9};
         std::copy(code.begin(), code.end(), rom.begin());
-        require(machine_profiles().size() == 4 && find_profile(gii_sh4a.id).soc == "SH7305" &&
+        require(machine_profiles().size() == 5 && find_profile(gii_sh4a.id).soc == "SH7305" &&
                     find_profile(fx_sh3_slim_boot.id).port_e_inputs == 0x80 &&
                     find_profile(fx_sh3_gii_boot.id).soc == "SH7355",
                 "Canonical profile registry");
@@ -716,6 +812,48 @@ int main() {
                     identity.boot_checksum == RomChecksumStatus::unknown &&
                     identity.os_checksum == RomChecksumStatus::unknown,
                 "Unrecognized ROM has no invented retail identity");
+        {
+            std::vector<u8> candidate(giii_sh4a_research.flash_bytes, 0xff);
+            const std::string_view marker = "CASIOWIN";
+            std::ranges::copy(marker, candidate.begin() + 0x20000);
+            const auto info = identify_rom(candidate);
+            require(info.profile_id == giii_sh4a_research.id &&
+                        info.observed_signature_offset == 0x20000 &&
+                        info.sha256 == sha256(candidate) && info.boot_sha256.empty() &&
+                        info.os_sha256.empty() && !info.known_firmware() &&
+                        !info.giii_firmware_valid(),
+                    "8 MiB candidate is read-only and has no invented OS metadata");
+            const auto rejected = [](auto operation) {
+                try {
+                    operation();
+                } catch (const Fault&) {
+                    return true;
+                }
+                return false;
+            };
+            require(
+                rejected([&] { (void)Machine::open_image(candidate); }) && rejected([&] {
+                    (void)Machine::open_image(candidate, false, {}, gii_sh4a.id);
+                }) &&
+                    rejected([&] { (void)Machine(candidate, false, {}, giii_sh4a_research.id); }),
+                "Marker alone cannot execute, even with a forced model");
+            candidate[0x20000] = 0;
+            require(rejected([&] { (void)identify_rom(candidate); }),
+                    "Size alone does not identify a GIII candidate");
+            // A truncated third-generation ROM must not become an executable GII
+            // just because its file size happens to be 4 MiB.
+            auto truncated = rom;
+            std::copy_n("835A", 4, truncated.begin() + 0x300);
+            truncated[0x304] = 0;
+            truncated[0x337] = 2;
+            std::copy_n("CASIOABS", 8, truncated.begin() + 0x338);
+            require(identify_rom(truncated).profile_id == giii_sh4a_research.id &&
+                        !matches_profile(truncated, gii_sh4a) &&
+                        rejected([&] { (void)Machine(truncated); }) && rejected([&] {
+                            (void)Machine::open_image(truncated, false, {}, gii_sh4a.id);
+                        }),
+                    "Truncated GIII cannot be admitted through a forced GII model");
+        }
         auto model_rom = rom;
         const auto put = [&](std::size_t offset, std::string_view bytes) {
             std::ranges::copy(bytes, model_rom.begin() + std::ptrdiff_t(offset));
@@ -751,7 +889,11 @@ int main() {
                     metadata.os_checksum == RomChecksumStatus::valid,
                 "Independent boot and OS checksums pass");
         model_rom[0x303] ^= 1;
-        model_rom[0xffd0] ^= 1;
+        std::copy_n("AbJXz123", 8, model_rom.begin() + 0xffd0);
+        require(identify_rom(model_rom).serial_number == "AbJXz123",
+                "Read the case-sensitive device ID without trailing bytes");
+        model_rom[0xffd0] = 0xff;
+        require(identify_rom(model_rom).serial_number.empty(), "Ignore malformed IDs");
         model_rom[0x300000] ^= 1;
         metadata = identify_rom(model_rom);
         require(metadata.boot_checksum == RomChecksumStatus::valid &&
@@ -803,6 +945,12 @@ int main() {
         rejects([&] { (void)inspect_disassembly(m, 0xffffffff, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa44b0000, 1); });
         rejects([&] { (void)inspect_disassembly(m, 0xa0000000, 257); });
+        rejects([&] { m.debug_python_enable("demo.py"); });
+        rejects([&] { m.debug_python_enable("demo.g1m"); });
+        rejects([&] { m.debug_python_step(BasicStep::into); });
+        rejects([&] { m.debug_python_break(1); });
+        rejects([&] { m.debug_python_assign(false, "x", 1); });
+        require(!m.debug_python_inspection().enabled, "No Python binding on unsupported ROM");
         require(session.save_snapshot() == before, "Inspector is side-effect free");
         session.run(10);
         require(m.cpu.cycles == 0, "First breakpoint stop");
@@ -820,6 +968,7 @@ int main() {
         require(session.fork().machine().profile.id == identity.profile_id,
                 "Profile survives fork");
         cg_source_breakpoints();
+        cg_python_dispatch();
         native_strings();
         data_watchpoints();
         std::cout << "Profile registry, disassembly, instruction and data breakpoints passed\n";

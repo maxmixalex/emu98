@@ -4,7 +4,7 @@
 
 namespace emu98::detail {
 // This bounded parser only recognizes the validated 25-sector Bfile allocation
-// format. It never edits flash or substitutes for the native directory reader.
+// format. It never edits flash. All writes still go through the firmware.
 std::optional<u32> obsolete_storage_bytes(std::span<const u8> flash, const StorageCatalog& catalog);
 // Read-only exact per-path contents from a recognized allocation table, admitted
 // only when its directories, filenames and lengths match the native catalog.
@@ -12,4 +12,9 @@ std::optional<u32> obsolete_storage_bytes(std::span<const u8> flash, const Stora
 using StorageContents = std::map<std::string, std::vector<u8>>;
 std::optional<StorageContents> storage_contents(std::span<const u8> flash,
                                                 const StorageCatalog& catalog);
+struct StorageView {
+    StorageCatalog catalog;
+    StorageContents files;
+};
+std::optional<StorageView> inspect_bfile(std::span<const u8> flash);
 } // namespace emu98::detail

@@ -20,45 +20,54 @@ class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace emu98::desktop {
+inline bool has_fat_storage(const RuntimeObservation& state) {
+    return state.usb_mass_storage || is_cg100_family(state.profile.id);
+}
 class CapacityChart;
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
 // Render directory records (including empty directories) as folders, not files.
 void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style = 0,
-                         int filename_encoding = 0);
+                         int filename_encoding = 0, bool fat = false);
 struct StorageSelection {
     StorageEdit edit;
     std::vector<std::string> paths;
 };
-std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries);
+std::optional<StorageSelection>
+storage_delete_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
 // A single selected file uses its parent; a selected folder uses itself.
 // No selection selects the root. Ambiguous or hidden selections are refused.
-std::optional<std::string> storage_import_directory(QTreeWidget& tree,
-                                                    std::span<const UsbEntry> entries);
-std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries);
+std::optional<std::string>
+storage_import_directory(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
+std::optional<StorageSelection>
+storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat = false);
 class StoragePanel final : public QWidget {
   public:
     explicit StoragePanel(SessionRuntime& runtime,
                           std::function<void(bool, const QString&)> on_busy,
-                          std::function<void(const QStringList&, std::string)> on_import,
+                          std::function<void(const QStringList&, std::string, bool)> on_import,
                           std::function<void()> on_mutated, QWidget* parent = nullptr);
-    void reload();
+    std::function<void(const QString&)> on_program_open;
+    std::function<void(const QString&)> on_status;
+    void set_floating(bool floating);
+    void reload(bool automatic = false);
+    std::optional<std::vector<UsbEntry>> cached_storage_entries() const;
     void request_refresh();
     void invalidate();
     void set_loaded(bool loaded);
     void set_available(bool available);
-    void set_import_allowed(bool allowed);
+    void set_import_allowed(bool allowed, bool main_programs);
     void set_optimization_allowed(bool allowed);
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
+    void set_mount_action(QAction* action);
     void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* copy,
                         QAction* export_image, QAction* eject);
     void refresh_media();
     void import_sd_root();
     void handle_file_drop(QDropEvent& event, const QPoint& global, bool commit);
     void clear_file_drop_target();
+    bool busy() const;
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -66,11 +75,12 @@ class StoragePanel final : public QWidget {
   private:
     SessionRuntime& runtime_;
     std::function<void(bool, const QString&)> on_busy_;
-    std::function<void(const QStringList&, std::string)> on_import_;
+    std::function<void(const QStringList&, std::string, bool)> on_import_;
     std::function<void()> on_mutated_;
     QTreeWidget* tree_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QLabel* status_ = nullptr;
+    void set_status(const QString& message);
     std::optional<QString> drop_status_;
     QString drop_message_;
     QWidget* capacity_panel_ = nullptr;
@@ -108,9 +118,11 @@ class StoragePanel final : public QWidget {
     QAction* delete_ = nullptr;
     QAction* rename_ = nullptr;
     QAction* optimize_ = nullptr;
+    QAction* mount_ = nullptr;
     QTimer timer_;
     struct Inspection {
         std::optional<StorageCatalog> internal;
+        std::vector<StorageFile> main_files;
         std::vector<SdDirectoryEntry> sd;
         std::optional<SdVolumeUsage> sd_usage;
         std::string internal_error, sd_error;
@@ -120,15 +132,28 @@ class StoragePanel final : public QWidget {
         StoragePath source;
         u32 size;
         QString name;
+        bool directory = false;
+        std::optional<std::size_t> parent = std::nullopt;
     };
     std::vector<CopiedFile> copied_;
+    std::vector<StorageFile> copied_main_;
+    bool preparing_paste_ = false;
     std::vector<CopiedFile> copy_selection() const;
+    std::vector<std::size_t> main_selection(bool editable_only) const;
+    bool main_paste_target(const QTreeWidgetItem* target) const;
+    std::vector<StorageFile> read_clipboard(std::vector<CopiedFile> clipboard);
+    void paste_main();
+    void start_transfer(const QString& message, bool main_only,
+                        std::function<void(Session&, const std::function<bool()>&)> transfer,
+                        bool paused = false);
     void copy_selected();
     void paste_selected();
-    static Inspection inspect_storage(Session& session);
+    static Inspection inspect_storage(Session& session, std::optional<StorageCatalog> cached = {},
+                                      bool automatic = false);
     std::optional<std::future<StorageCatalog>> edit_task_;
     std::vector<SdDirectoryEntry> sd_entries_;
-    std::string sd_error_;
+    std::string internal_error_, sd_error_;
+    QString inspection_errors() const;
     void render_sd_entries();
     std::optional<std::future<std::vector<StorageFile>>> export_task_;
     std::optional<std::future<u64>> sd_export_task_;
@@ -162,13 +187,16 @@ class StoragePanel final : public QWidget {
     void export_sd(SdSelection selection);
     QString output_;
     std::vector<UsbEntry> entries_;
+    std::vector<StorageFile> main_files_;
     u32 capacity_ = 0;
     std::optional<u32> internal_capacity_;
+    bool fat_storage() const;
+    bool long_filenames() const;
     int size_style_ = 0, filename_encoding_ = 0;
     void update_capacity();
+    bool main_programs_ = false;
     bool loaded_ = false, available_ = true, catalog_valid_ = false, import_allowed_ = true;
     bool optimization_allowed_ = true;
-    bool busy() const;
     void update_controls();
     void export_selected();
     void create_directory();

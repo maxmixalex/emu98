@@ -78,6 +78,44 @@ void test_snapshot(const std::vector<u8>& baseline) {
     require(std::ranges::equal(expected, restored.color_display()->pixels()) &&
                 restored.lcd_generation == generation,
             "CG GRAM data and cursor resume exactly");
+    require(state.at(8) == 18, "CG schema must be distinct from GIII");
+    auto legacy = state;
+    legacy[8] = 15;
+    session.load_snapshot(legacy);
+    require(session.machine().profile.id == cg50.id &&
+                session.machine().peek(0xa1fffffe, 2) == 0x1234,
+            "Pre-merge CG version 15 snapshot");
+    const Battery pack{Battery::nimh, 680000, 2100, 130};
+    session.machine().set_battery(pack);
+    const auto powered = session.save_snapshot();
+    session.machine().set_battery({});
+    session.load_snapshot(powered);
+    require(session.machine().battery() == pack &&
+                session.machine().adc_input(cg50.battery_channel) ==
+                    pack.adc_code(cg50.battery_adc),
+            "CG snapshot wraps hardware and battery extensions");
+    // The OS first tests DQ6 about 9,000 model cycles after the command.
+    // An already completed erase at that point fails initial formatting.
+    auto& erasing = session.machine();
+    const auto unlock = [&] {
+        erasing.write(0xa0000aaa, 2, 0xaa);
+        erasing.write(0xa0000554, 2, 0x55);
+    };
+    unlock();
+    erasing.write(0xa0000aaa, 2, 0x80);
+    unlock();
+    erasing.write(0xa1fe0000, 2, 0x30);
+    session.run(9100);
+    const auto busy = erasing.read(0xa1fe0000, 2);
+    require(((erasing.read(0xa1fe0000, 2) ^ busy) & 0x40) != 0,
+            "CG sector erase is still busy at first firmware check");
+    const auto in_progress = session.save_snapshot();
+    session.load_snapshot(in_progress);
+    require(session.machine().peek(0xa1fffffe, 2) == 0x1234,
+            "Saving a CG snapshot cannot commit an erase");
+    session.run(cg50.model_ips / 1000);
+    require(session.machine().read(0xa1fffffe, 2) == 0xffff,
+            "CG erase deadline survives snapshot restore");
     bool rejected = false;
     Session other(Machine::open_image(baseline, true, std::nullopt, cg20.id));
     try {
@@ -277,7 +315,9 @@ int main() {
         }
         for (const auto offset : {0x300, 0xb5fe80})
             std::copy_n("755A", 5, flash.begin() + offset);
-        require(cg_product_hint(flash).empty(), "Shared CG10/20 image does not imply a product");
+        require(cg_product_hint(flash).empty() &&
+                    identify_cg_rom(flash, cg20).observed_board_code == "755A",
+                "Shared CG10/20 image identifies a board code without implying a product");
         {
             Session au(Machine::open_image(flash, true, std::nullopt, fx1au.id));
             Session fr(Machine::open_image(flash, true, std::nullopt, graphmathplus.id));

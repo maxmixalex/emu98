@@ -36,6 +36,26 @@ QString localized_error(const char* message) {
         text.compare(QStringLiteral("SD edit cancelled"), Qt::CaseInsensitive) == 0 ||
         text.compare(QStringLiteral("SD export cancelled"), Qt::CaseInsensitive) == 0)
         return ui("Storage operation cancelled");
+    // Interpolate guest input only after translating the fixed text.
+    // A key name or address must never become part of the catalog key.
+    static constexpr std::pair<const char*, const char*> details[]{
+        {"unknown key: ", "Unknown key %1"},
+        {"unknown MMIO read: ", "Unknown MMIO read at %1"},
+        {"unknown MMIO write: ", "Unknown MMIO write at %1"},
+        {"unmapped memory read: ", "Unmapped memory read at %1"},
+        {"unmapped memory write: ", "Unmapped memory write at %1"},
+        {"Unsupported machine profile: ", "Unsupported machine profile: %1"},
+        {"Unknown test command: ", "Unknown test command: %1"},
+        {"invalid/duplicate native storage file: ", "Invalid or duplicate file: %1"},
+        {"native Bfile syscall timed out: ", "Bfile call timed out: %1"},
+        {"Register assertion failed: ", "Register assertion failed: %1"},
+        {"Memory assertion failed: ", "Memory assertion failed: %1"},
+    };
+    for (const auto& [prefix, pattern] : details) {
+        const auto head = QLatin1String(prefix);
+        if (text.startsWith(head, Qt::CaseInsensitive))
+            return ui(pattern).arg(text.mid(head.size()));
+    }
     return ui(message);
 }
 
@@ -51,6 +71,15 @@ QString preferred_language() {
     return known_language(language) ? language : QStringLiteral("en");
 }
 
+QString display_size(qulonglong bytes, int style) {
+    const QLocale locale(active_language());
+    if (style == 2)
+        return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
+    if (bytes < (style == 1 ? 1000u : 1024u))
+        return ui("%1 bytes").arg(locale.toString(qulonglong(bytes)));
+    return locale.formattedDataSize(
+        qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
+}
 QString active_language() {
     return QCoreApplication::instance()->property("emu98-language").toString();
 }
@@ -76,12 +105,14 @@ bool set_ui_language(const QString& code, bool persist) {
     next->setParent(app);
     next->setObjectName(QStringLiteral("emu98-translator"));
     app->setProperty("emu98-language", code);
+    // Removing a translator emits LanguageChange synchronously. Avoid
+    // rebuilding dynamic menus and trees in an intermediate English locale.
+    if (!next->isEmpty())
+        app->installTranslator(next);
     if (old) {
         app->removeTranslator(old);
         delete old;
     }
-    if (!next->isEmpty())
-        app->installTranslator(next);
     if (persist)
         save_language(code);
     return true;

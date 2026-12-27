@@ -10,7 +10,9 @@ constexpr std::array<u8, 8> magic{'E', '9', '8', 'S', 'T', 'A', 'T', 'E'};
 constexpr u32 legacy_version = 2, peripheral_version = 3, serial_version = 4,
               writable_sd_version = 5, sized_sd_version = 6, exam_led_version = 7,
               sparse_sd_version = 8, file_sd_version = 9, rtc_version = 10,
-              legacy_clock_version = 11, clock_version = 12, cg_version = 15;
+              legacy_clock_version = 11, clock_version = 12, nor_buffer_version = 13,
+              giii_lcd_version = 14, giii_q_version = 15, hardware_version = 16,
+              battery_version = 17, cg_version = 18;
 constexpr u32 page_size = 4096;
 constexpr std::size_t digest_size = 64;
 constexpr std::size_t header_size = magic.size() + 8 + digest_size;
@@ -317,8 +319,8 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     auto& c = m.cpu;
     array(a, c.r);
     array(a, c.bank);
-    a(c.pc, c.sr, c.pr, c.gbr, c.vbr, c.ssr, c.spc, c.sgr, c.dbr, c.mach, c.macl, c.fpul, c.fpscr,
-      c.cycles, c.idle, c.interrupts, c.exceptions, c.illegal, c.last_exception, c.sleeping,
+    a(c.pc, c.sr, c.pr, c.gbr, c.vbr, c.ssr, c.spc, c.sgr, c.dbr, c.mach, c.macl, c.legacy_fpul,
+      c.dsr, c.cycles, c.idle, c.interrupts, c.exceptions, c.illegal, c.last_exception, c.sleeping,
       c.reservation);
     a.bytes(m.memory_.ram_);
     a.bytes(m.memory_.ilram_);
@@ -346,6 +348,8 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
     for (auto& t : m.mmu_.entries_)
         a(t.vpn, t.asid, t.data, t.ptea);
     a(m.mmu_.last_, m.mmu_.enabled_);
+    if constexpr (Archive::reading)
+        m.mmu_.hits_ = {};
     array(a, m.keys_);
     a(m.key_ctrl_, m.key_mode_, m.key_ie_, m.key_flags_, m.scan_next_, m.tap_next_, m.tap_release_,
       m.scan_left_, m.was_held_, m.tap_active_);
@@ -363,8 +367,19 @@ template <class Archive, class Model> void SnapshotCodec::transfer(Archive& a, M
         timer(t);
     for (auto& t : m.tmu_)
         timer(t);
-    a(m.adc_mode_, m.adc_armed_, m.adc_sw_, m.adc_done_, m.adc_sw_done_, m.nor_, m.erase_reads_,
-      m.erase_toggle_, m.buffer_left_, m.erase_sector_);
+    // Preserve the v16 wire format: absolute CPU deadline when clocked,
+    // remaining ticks when gated. Decode after reading the extensions.
+    u64 idle_time = m.adc_idle_left_;
+    if constexpr (!Archive::reading) {
+        if (m.adc_armed_ && m.adc_clock_enabled()) {
+            require(idle_time <= std::numeric_limits<u64>::max() - c.cycles, "ADC time overflow");
+            idle_time += c.cycles;
+        }
+    }
+    a(m.adc_mode_, m.adc_armed_, m.adc_sw_, idle_time, m.adc_sw_done_, m.nor_, m.legacy_polls_,
+      m.erase_toggle_, m.buffer_left_, m.nor_sector_);
+    if constexpr (Archive::reading)
+        m.adc_idle_left_ = idle_time;
     sequence(a, m.buffer_, 65536, [](auto& ar, auto& w) { ar(w.addr, w.bytes, w.value); });
     if (m.timed_nor_)
         transfer_nor(a, *m.timed_nor_);
@@ -383,6 +398,16 @@ void SnapshotCodec::transfer_scif(Archive& a, Controller& s, u64 now) {
 
 void SnapshotCodec::validate(const Machine& m) {
     validate_devices(m);
+    if (m.ml_lcd_) {
+        const auto& display = *m.ml_lcd_;
+        require(m.profile.id == giii_sh4a_research.id && m.timed_nor_.has_value() && m.strict_,
+                "Invalid GIII research hardware state");
+        for (unsigned row = 0; row < Ml9801a::visible_rows; ++row)
+            for (unsigned col = 0; col < Ml9801a::visible_columns; ++col)
+                require(m.lcd[row * Ml9801a::visible_columns + col] ==
+                            display.ram_[row * Ml9801a::columns + Ml9801a::first_visible + col],
+                        "Inconsistent ML9801A visible window");
+    }
     const auto valid_timer = [&](const Machine::Timer& timer, bool ext) {
         if (!timer.active)
             return true;
@@ -444,8 +469,8 @@ void SnapshotCodec::validate(const Machine& m) {
         }
     }
     require(u8(m.nor_) <= u8(Machine::Nor::bypass_exit) && m.buffer_left_ <= 65536 &&
-                m.erase_reads_ <= 4 &&
-                (!m.erase_reads_ || m.erase_sector_ < m.memory_.flash_.size()) &&
+                m.legacy_polls_ <= 4 &&
+                (!m.legacy_polls_ || m.nor_sector_ < m.memory_.flash_.size()) &&
                 (m.nor_ != Machine::Nor::buffer_data || m.buffer_left_ != 0),
             "Invalid compatibility NOR state");
     for (const auto& w : m.buffer_)
@@ -466,21 +491,62 @@ void SnapshotCodec::validate(const Machine& m) {
     if (!m.timed_nor_)
         return;
     const auto& n = *m.timed_nor_;
-    require(u8(n.phase_) <= u8(TimedNor::Phase::bypass_exit) &&
+    require(u8(n.phase_) <= u8(TimedNor::Phase::buffer_confirm) &&
                 u8(n.mode_) <= u8(TimedNor::Mode::autoselect),
             "Invalid timed NOR state");
     require(n.mode_ == TimedNor::Mode::array || n.profile_.identification.has_value(),
             "NOR query state requires identification");
+    const bool buffered = n.buffer_loading() || !n.buffer_words_.empty();
+    if (buffered) {
+        const auto bytes = n.buffer_bytes();
+        require(bytes != 0 && n.mode_ == TimedNor::Mode::array &&
+                    n.buffer_sector_ < m.memory_.flash_.size() &&
+                    n.sector(n.buffer_sector_).first == n.buffer_sector_ &&
+                    !n.protected_at(n.buffer_sector_) &&
+                    u64(n.buffer_words_.size()) + n.buffer_remaining_ <= bytes / 2,
+                "Invalid pending NOR buffer");
+        require(
+            (n.phase_ == TimedNor::Phase::buffer_count && !n.op_ && n.buffer_remaining_ == 0 &&
+             n.buffer_words_.empty()) ||
+                (n.phase_ == TimedNor::Phase::buffer_load && !n.op_ && n.buffer_remaining_ > 0) ||
+                (n.phase_ == TimedNor::Phase::buffer_confirm && !n.op_ &&
+                 n.buffer_remaining_ == 0 && !n.buffer_words_.empty()) ||
+                (n.phase_ == TimedNor::Phase::idle && n.op_ && !n.op_->erase &&
+                 n.buffer_remaining_ == 0 && !n.buffer_words_.empty()),
+            "Invalid NOR buffer phase");
+        std::vector<u32> seen;
+        for (const auto& word : n.buffer_words_) {
+            require(!(word.address & 1u) && u64(word.address) + 2 <= m.memory_.flash_.size() &&
+                        n.sector(word.address).first == n.buffer_sector_ &&
+                        word.address / bytes == n.buffer_words_.front().address / bytes &&
+                        std::ranges::find(seen, word.address) == seen.end(),
+                    "Invalid NOR buffer address");
+            if (n.op_)
+                require((((u32(m.memory_.flash_[word.address]) << 8) |
+                          m.memory_.flash_[word.address + 1]) &
+                         word.value) == word.value,
+                        "Invalid pending NOR buffer value");
+            seen.push_back(word.address);
+        }
+        if (n.op_)
+            require(n.op_->address == n.buffer_words_.back().address &&
+                        n.op_->value == n.buffer_words_.back().value,
+                    "Invalid NOR buffer polling word");
+    } else {
+        require(n.buffer_sector_ == 0 && n.buffer_remaining_ == 0, "Unexpected NOR buffer fields");
+    }
     if (n.op_) {
         const auto& op = *n.op_;
-        require((n.phase_ == TimedNor::Phase::idle ||
-                 (n.phase_ == TimedNor::Phase::bypass && !op.erase)) &&
-                    n.mode_ == TimedNor::Mode::array && op.size != 0 &&
-                    u64(op.address) + op.size <= m.memory_.flash_.size() &&
-                    op.end >= m.cpu.cycles &&
-                    op.end - m.cpu.cycles <=
-                        (op.erase ? n.profile_.erase_cycles : n.profile_.program_cycles),
-                "Invalid pending NOR operation");
+        require(
+            (n.phase_ == TimedNor::Phase::idle ||
+             (n.phase_ == TimedNor::Phase::bypass && !op.erase)) &&
+                n.mode_ == TimedNor::Mode::array && op.size != 0 &&
+                u64(op.address) + op.size <= m.memory_.flash_.size() && op.end >= m.cpu.cycles &&
+                op.end - m.cpu.cycles <=
+                    (op.erase
+                         ? n.profile_.erase_time(op.size)
+                         : n.profile_.write_time(std::max<std::size_t>(1, n.buffer_words_.size()))),
+            "Invalid pending NOR operation");
         const auto [base, size] = n.sector(op.address);
         require(!n.protected_at(base), "Snapshot operation targets a protected sector");
         if (op.erase)
@@ -499,16 +565,52 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         require(m.color_lcd_ && m.usb_ && !m.usb_->attached() && !m.sd_ && !m.timed_nor_,
                 "CG snapshot requires disconnected USB and no SD or timed NOR");
     require(baseline.size() == m.profile.flash_bytes, "Wrong snapshot flash baseline size");
+    std::optional<Machine::GiiiResearchBoard> research_board;
+    const auto port_q = m.profile.port_q_inputs;
+    bool calibrated = false;
+    if (m.ml_lcd_) {
+        const auto [board, expected] = Machine::giii_research_model(baseline);
+        calibrated = port_q != expected.port_q_inputs;
+        require((!calibrated || Machine::valid_giii_q(board, port_q)) &&
+                    m.profile.model_ips == expected.model_ips && m.timed_nor_.has_value(),
+                "GIII snapshot requires its matching research board and timed NOR");
+        research_board = board;
+    }
     validate(m);
     Writer payload;
     payload.data.reserve(10 * 1024 * 1024);
     payload.text(m.profile.id, 128);
     payload.text(sha256(baseline), digest_size);
     payload(m.timed_nor_.has_value());
+    const u32 gl_hz = m.timed_nor_ ? m.timed_nor_->profile().gl064s_hz : 0;
+    const bool hardware = m.erase_end_ || !m.bus_.coherent_p1_ram || gl_hz != 0 || m.custom_adc_ ||
+                          m.adc_sw_ || m.adc_armed_ || m.icache_.sets || m.dcache_.sets ||
+                          m.bus_.bus_hz || m.wait_cycles_ || m.alarm_next_ ||
+                          m.cpu.dsp != DspState{};
+    if (hardware)
+        payload(gl_hz);
     if (m.timed_nor_)
         transfer_profile(payload, m.timed_nor_->profile());
     save_delta(payload, baseline, m.memory_.flash_);
     transfer(payload, m);
+    if (hardware) {
+        payload(m.cpu.dsp.mod, m.cpu.dsp.rs, m.cpu.dsp.re);
+        array(payload, m.cpu.dsp.reg);
+        payload(m.alarm_next_);
+        payload(m.custom_adc_, m.adc_channel_, m.adc_sample_);
+        array(payload, m.analog_);
+        payload(m.erase_end_, m.bus_.coherent_p1_ram, m.dma_next_, m.dma_channel_);
+        array(payload, m.mmu_.instruction_);
+        payload(m.bus_.bus_hz, m.bus_.ram_first, m.bus_.ram_next, m.bus_.itlb_refill,
+                m.wait_cycles_);
+        for (const auto* bank : {&m.icache_, &m.dcache_}) {
+            payload(bank->sets);
+            for (const auto& line : bank->lines) {
+                payload(line.base, line.rank, line.valid, line.dirty);
+                payload.bytes(std::span(line.bytes).first(bank->size));
+            }
+        }
+    }
     sequence(payload, m.extra_breakpoints_, 255);
     const bool serial = m.serial_->has_guest_state();
     const bool writable_sd = m.sd_ && m.sd_->writable();
@@ -613,6 +715,44 @@ std::vector<u8> SnapshotCodec::save(const Machine& m, std::span<const u8> baseli
         payload = std::move(extended);
         schema = clock_version;
     }
+    if (m.timed_nor_ && (m.timed_nor_->buffer_loading() || !m.timed_nor_->buffer_words_.empty())) {
+        Writer extended;
+        const auto& n = *m.timed_nor_;
+        extended(schema, n.buffer_sector_, n.buffer_remaining_);
+        sequence(extended, n.buffer_words_, 128,
+                 [](auto& ar, auto& word) { ar(word.address, word.value); });
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = nor_buffer_version;
+    }
+    if (research_board) {
+        Writer extended;
+        const auto& display = *m.ml_lcd_;
+        extended(schema, *research_board, display.selected_, display.row_, display.column_);
+        array(extended, display.controls_);
+        array(extended, display.ram_);
+        if (calibrated)
+            extended(port_q);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = calibrated ? giii_q_version : giii_lcd_version;
+    }
+    if (hardware) {
+        Writer extended;
+        extended(schema);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = hardware_version;
+    }
+    if (m.battery_.kind != Battery::manual) {
+        const auto& b = m.battery_;
+        Writer extended;
+        extended(schema, b.kind, b.charge_ppm, b.capacity_mah, b.load_ma, m.battery_start_,
+                 m.battery_elapsed_);
+        extended.bytes(payload.data);
+        payload = std::move(extended);
+        schema = battery_version;
+    }
     if (m.profile.color_lcd) {
         Writer extended;
         extended(schema);
@@ -643,18 +783,57 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
             "Invalid snapshot magic");
     u32 schema{}, size{};
     header(schema, size);
-    require((schema >= 1 && schema <= clock_version) || schema == cg_version,
-            "Unsupported snapshot version");
+    require(schema >= 1 && schema <= cg_version, "Unsupported snapshot version");
     const auto checksum = text64(header.take(digest_size));
     const auto payload = header.take(size);
     require(header.empty() && sha256(payload) == checksum, "Snapshot integrity check failed");
     Reader a(payload);
-    const bool color_extension = schema == cg_version;
+    // Pre-merge CG v15 and GIII v15 have different layouts and disjoint
+    // baseline sizes. New CG states wrap all optional hardware extensions.
+    const bool legacy_cg = schema == giii_q_version && baseline.size() == cg10.flash_bytes;
+    const bool color_extension = schema == cg_version || legacy_cg;
     if (color_extension) {
         a(schema);
         require(schema == peripheral_version || schema == serial_version || schema == rtc_version ||
-                    schema == clock_version,
+                    schema == clock_version ||
+                    (!legacy_cg && (schema == hardware_version || schema == battery_version)),
                 "Invalid CG snapshot base schema");
+    }
+    Battery pack;
+    u64 start = 0, elapsed = 0;
+    if (schema == battery_version) {
+        a(schema, pack.kind, pack.charge_ppm, pack.capacity_mah, pack.load_ma, start, elapsed);
+        require(schema == hardware_version && pack.kind != Battery::manual && pack.valid(),
+                "Invalid battery snapshot");
+    }
+    const bool hardware = schema == hardware_version;
+    if (hardware) {
+        a(schema);
+        require(schema >= legacy_version && schema <= giii_q_version,
+                "Invalid hardware snapshot schema");
+    }
+    const bool calibrated = schema == giii_q_version;
+    const bool giii_extension = schema == giii_lcd_version || calibrated;
+    u8 port_q{};
+    Machine::GiiiResearchBoard research_board{};
+    Ml9801a display;
+    if (giii_extension) {
+        a(schema, research_board, display.selected_, display.row_, display.column_);
+        require(schema >= legacy_version && schema <= nor_buffer_version,
+                "Invalid GIII snapshot base schema");
+        array(a, display.controls_);
+        array(a, display.ram_);
+        if (calibrated)
+            a(port_q);
+    }
+    const bool buffer_extension = schema == nor_buffer_version;
+    u32 buffer_sector = 0, buffer_remaining = 0;
+    std::vector<TimedNor::BufferWord> buffer_words;
+    if (buffer_extension) {
+        a(schema, buffer_sector, buffer_remaining);
+        require(schema >= legacy_version && schema <= clock_version,
+                "Invalid NOR buffer snapshot base schema");
+        sequence(a, buffer_words, 128, [](auto& ar, auto& word) { ar(word.address, word.value); });
     }
     const bool rational_clock = schema == clock_version;
     const bool clock_extension = rational_clock || schema == legacy_clock_version;
@@ -677,7 +856,9 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     }
     require(!color_extension || schema == peripheral_version || schema == serial_version,
             "Invalid CG snapshot peripheral schema");
-    const auto& selected = find_profile(a.text(128));
+    auto selected = find_profile(a.text(128));
+    require(giii_extension == (selected.id == giii_sh4a_research.id),
+            "GIII research snapshot requires a matching LCD extension");
     require(selected.color_lcd == color_extension, "Snapshot display type and profile mismatch");
     if (color_extension)
         require(matches_profile(baseline, selected), "Invalid CG snapshot baseline");
@@ -686,17 +867,118 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
     bool timed{};
     a(timed);
     require(!color_extension || !timed, "CG timed NOR snapshot is not supported");
+    u32 gl_hz{};
+    if (hardware) {
+        a(gl_hz);
+        require(!gl_hz || (timed && gl_hz >= 100000 && gl_hz <= 500000000), "Invalid NOR clock");
+    }
     std::optional<NorProfile> profile;
     if (timed) {
         profile.emplace();
+        profile->gl064s_hz = gl_hz;
         transfer_profile(a, *profile);
+    }
+    if (giii_extension) {
+        require(timed && profile->identification.has_value(),
+                "GIII research snapshot requires an identified timed NOR");
+        // The immutable original image, not its mutable flash delta, selects
+        // the retail board. Never reconstruct it from a user-adjustable Q value.
+        const auto [board, model] = Machine::giii_research_model(baseline);
+        require(board == research_board, "GIII snapshot board does not match the original flash");
+        selected = model;
+        if (calibrated) {
+            require(Machine::valid_giii_q(board, port_q) && port_q != model.port_q_inputs,
+                    "Invalid GIII snapshot input calibration");
+            selected.port_q_inputs = port_q;
+        }
     }
     // The caller has already admitted this baseline. The virtual flash delta may
     // legitimately contain an erased OS; do not re-run ordinary OS admission.
-    auto m = std::unique_ptr<Machine>(
-        new Machine(baseline, false, std::move(profile), true, selected.id));
+    auto m =
+        std::unique_ptr<Machine>(new Machine(baseline, false, std::move(profile), true, selected));
     load_delta(a, m->memory_.flash_);
     transfer(a, *m);
+    if (pack.kind != Battery::manual) {
+        require(selected.battery_adc && start <= m->cpu.cycles &&
+                    elapsed <= selected.model_ips * 36000000u,
+                "Invalid battery clock");
+        m->battery_ = pack;
+        m->battery_start_ = start;
+        m->battery_elapsed_ = elapsed;
+    }
+    // Pre-v16 images had already applied the erase to the array.
+    require(m->legacy_polls_ <= 4 && (!hardware || !m->legacy_polls_), "Invalid legacy erase");
+    m->legacy_polls_ = 0;
+    m->ccr_ =
+        m->reg(selected.architecture == CpuArchitecture::sh3 ? 0xffffffecu : 0xff00001cu) & ~0x808u;
+    if (hardware) {
+        a(m->cpu.dsp.mod, m->cpu.dsp.rs, m->cpu.dsp.re);
+        array(a, m->cpu.dsp.reg);
+        require(selected.architecture != CpuArchitecture::sh3 || m->cpu.dsp == DspState{},
+                "DSP state on SH3");
+        a(m->alarm_next_);
+        require(!m->alarm_next_ || (m->alarm_next_ >= m->cpu.cycles &&
+                                    m->alarm_next_ - m->cpu.cycles <= m->profile.model_ips),
+                "Invalid RTC alarm deadline");
+        a(m->custom_adc_, m->adc_channel_, m->adc_sample_);
+        array(a, m->analog_);
+        Machine::BusTiming timing;
+        a(m->erase_end_, timing.coherent_p1_ram, m->dma_next_, m->dma_channel_);
+        require(m->dma_channel_ < 6 &&
+                    (!m->dma_next_ || (selected.architecture == CpuArchitecture::sh4a &&
+                                       m->dma_next_ > m->cpu.cycles &&
+                                       m->dma_next_ - m->cpu.cycles < 0x2000000000ULL)),
+                "Invalid DMA schedule");
+        require(!m->erase_end_ ||
+                    (!m->timed_nor_ && m->nor_sector_ % selected.sector_bytes == 0 &&
+                     u64(m->nor_sector_) + selected.sector_bytes <= m->memory_.flash_.size() &&
+                     m->erase_end_ > m->cpu.cycles &&
+                     m->erase_end_ - m->cpu.cycles <= m->compatibility_erase_cycles()),
+                "Invalid NOR erase deadline");
+        array(a, m->mmu_.instruction_);
+        for (auto i : m->mmu_.instruction_)
+            require(i <= 64, "Invalid instruction TLB");
+        a(timing.bus_hz, timing.ram_first, timing.ram_next, timing.itlb_refill, m->wait_cycles_);
+        m->configure_bus(timing);
+        require(m->wait_cycles_ <= 0x1000000000ULL, "Invalid pending bus wait");
+        for (const bool instruction : {true, false}) {
+            u32 sets{};
+            a(sets);
+            if (!sets)
+                continue;
+            require(!instruction || selected.architecture != CpuArchitecture::sh3,
+                    "Separate SH3 instruction cache");
+            auto& bank = m->cache_bank(instruction);
+            require(bank.sets == sets, "Invalid cache geometry");
+            for (auto& line : bank.lines) {
+                a(line.base, line.rank, line.valid, line.dirty);
+                require(!(line.base & (bank.size - 1)) && line.base <= 0x1fffffffu &&
+                            line.rank < 4 && (!line.dirty || (line.valid && !instruction)),
+                        "Invalid cache line");
+                a.bytes(std::span(line.bytes).first(bank.size));
+            }
+        }
+        require(m->adc_channel_ < 4 && m->adc_sample_ < 1024 &&
+                    std::ranges::all_of(m->analog_, [](u16 sample) { return sample < 1024; }),
+                "Invalid ADC state");
+    } else if (m->adc_sw_) {
+        m->adc_channel_ = u8(
+            m->reg(selected.architecture == CpuArchitecture::sh3 ? 0xa4000088 : 0xa4610088) & 3u);
+        m->adc_sample_ = m->analog_[m->adc_channel_];
+    }
+    if (giii_extension)
+        m->ml_lcd_ = display;
+    if (buffer_extension) {
+        require(m->timed_nor_.has_value(), "NOR buffer snapshot requires timed NOR");
+        auto& n = *m->timed_nor_;
+        n.buffer_sector_ = buffer_sector;
+        n.buffer_remaining_ = buffer_remaining;
+        n.buffer_words_ = std::move(buffer_words);
+        require(n.buffer_loading() || !n.buffer_words_.empty(), "Empty NOR buffer extension");
+    } else if (m->timed_nor_) {
+        require(u8(m->timed_nor_->phase_) <= u8(TimedNor::Phase::bypass_exit),
+                "NOR buffer phase requires snapshot extension");
+    }
     if (clock_extension) {
         m->applied_frqcr_ = applied_frqcr;
         if (!rational_clock && m->profile.architecture == CpuArchitecture::sh4a) {
@@ -747,12 +1029,12 @@ std::unique_ptr<Machine> SnapshotCodec::load(std::span<const u8> bytes,
         m->regs_[0xa44a0060] = (m->reg(0xa44a0060) & ~0x2000u) | 0x8000u;
         m->delay_origin_ = m->cpu.cycles;
     }
-    if (!rational_clock && !m->adc_clock_enabled()) {
-        // Legacy states stored absolute deadlines even when the module was stopped.
-        if (m->adc_sw_)
-            m->adc_sw_done_ = m->adc_sw_done_ > m->cpu.cycles ? m->adc_sw_done_ - m->cpu.cycles : 0;
-        if (m->adc_armed_)
-            m->adc_done_ = m->adc_done_ > m->cpu.idle ? m->adc_done_ - m->cpu.idle : 0;
+    if (!rational_clock && !m->adc_clock_enabled() && m->adc_sw_)
+        m->adc_sw_done_ = m->adc_sw_done_ > m->cpu.cycles ? m->adc_sw_done_ - m->cpu.cycles : 0;
+    if (m->adc_armed_ && (m->adc_clock_enabled() || !rational_clock)) {
+        // Older snapshots used absolute idle ticks, even while gated.
+        const auto origin = hardware ? m->cpu.cycles : m->cpu.idle;
+        m->adc_idle_left_ -= std::min(m->adc_idle_left_, origin);
     }
     // The serial clock is derived from saved CPG registers. Restore its
     // reference time before loading serialized absolute SCIF deadlines.

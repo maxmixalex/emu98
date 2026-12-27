@@ -1,5 +1,7 @@
 """Exercise the real Qt skin loader with valid and adversarial ZIP packages."""
 
+import json
+import plistlib
 import struct
 import subprocess
 import sys
@@ -29,7 +31,7 @@ def test(executable: str, builtin: Path) -> None:
         members = {name: archive.read(name) for name in archive.namelist()}
     assert set(members) == {"skin.xml", "style.css"}
     xml = ET.fromstring(members["skin.xml"])
-    assert xml.attrib["version"] == "4"
+    assert xml.attrib["version"] == "4" and xml.attrib["keyboard-layout"] == "fx-9860"
     assert len(list(xml.iter("key"))) == 50
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -107,9 +109,40 @@ def test(executable: str, builtin: Path) -> None:
         )
 
 
+def check_profiles(data: Path) -> dict[str, set[str]]:
+    themes = list((data / "editor").glob("*.e98editor"))
+    assert len(themes) >= 3
+    for path in themes:
+        theme = plistlib.loads(path.read_bytes())
+        assert theme["name"]
+        base = theme["settings"][0]["settings"]
+        assert base["background"] != base["foreground"]
+        scopes = {rule["scope"] for rule in theme["settings"] if "scope" in rule}
+        assert {"variable", "variable.parameter", "entity.name.function"} <= scopes
+
+    layouts: dict[str, set[str]] = {}
+    for path in (data / "hotkey").glob("*.e98hotkey"):
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        assert profile["format"] == "e98hotkey" and profile["version"] == 1
+        bindings = profile["bindings"]
+        keys = [key for shortcuts in bindings.values() for key in shortcuts]
+        assert len(keys) == len(set(keys))
+        assert all(len(shortcuts) <= 2 for shortcuts in bindings.values())
+        layout = profile["keyboard-layout"]
+        if layout == "fx-cg100":
+            assert bindings["ON"] == ["F10"] and bindings["AC"] == ["End"]
+            assert bindings["HOME"] == ["Home"] and bindings["BACK"] == ["Esc"]
+            assert bindings["OK"] == ["Space"] and bindings["CATALOG"] == ["F2"]
+        assert layout not in layouts
+        layouts[layout] = set(bindings)
+    assert set(layouts) == {"fx-9860", "fx-9860-slim", "fx-fd10", "fx-cg100"}
+    return layouts
+
+
 def test_vector(executable: str, folder: Path) -> None:
+    layouts = check_profiles(Path(executable).resolve().parent / "data")
     packages = sorted(folder.glob("*.e98skin"))
-    assert len(packages) == 48
+    assert len(packages) == 56
     cg_variants = {
         "fxcg10": "cg10",
         "fxcg10-school": "cg10",
@@ -131,8 +164,20 @@ def test_vector(executable: str, folder: Path) -> None:
             assert set(archive.namelist()) == {"skin.xml", "faceplate.svg"}
             assert archive.testzip() is None
             xml = ET.fromstring(archive.read("skin.xml"))
+            assert xml.attrib["keyboard-layout"] == (
+                "fx-cg100"
+                if xml.attrib["profile"] in {"cg100", "graphmathplus", "fx1au"}
+                else "fx-fd10"
+                if xml.attrib["profile"] == "fx-fd10-pro"
+                else "fx-9860-slim"
+                if xml.attrib["housing"] == "slim"
+                else "fx-9860"
+            )
+            assert {k.attrib["id"] for k in xml.iter("key")} == layouts[
+                xml.attrib["keyboard-layout"]
+            ]
             assert xml.attrib["version"] == "5" and xml.attrib["renderer"] == "svg"
-            assert len(list(xml.iter("key"))) == 50
+            assert len(list(xml.iter("key"))) == (41 if package.stem == "fd10-pro" else 50)
             lcd = xml.find("lcd")
             assert lcd is not None
             x, y, w, h = (int(lcd.attrib[k]) for k in ("x", "y", "w", "h"))
@@ -251,7 +296,22 @@ def test_vector(executable: str, folder: Path) -> None:
             )
             assert (result.returncode == 0) == valid, (result.returncode, result.stderr)
 
+        # Legacy CG packages omitted the layout. Explicit layouts must match the matrix.
+        for model, wrong_layout in (("fxcg50", "fx-cg100"), ("fx1augraph", "fx-9860")):
+            with zipfile.ZipFile(folder / f"{model}.e98skin") as archive:
+                color = ET.fromstring(archive.read("skin.xml"))
+                art = archive.read("faceplate.svg")
+            color.set("keyboard-layout", wrong_layout)
+            validate(color, False, art)
+            color.attrib.pop("keyboard-layout")
+            validate(color, True, art)
+
         xml = ET.fromstring(original)
+        xml.set("keyboard-layout", "fx-fd10")
+        validate(xml, False)
+        xml.attrib.pop("keyboard-layout")
+        validate(xml, False)
+        xml.set("keyboard-layout", "fx-9860-slim")
         lcd = xml.find("lcd")
         assert lcd is not None
         active = {k: lcd.attrib[k] for k in ("active-x", "active-y", "active-w", "active-h")}

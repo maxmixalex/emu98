@@ -38,6 +38,17 @@ struct InstructionTrace {
     u64 cycle;
     u32 pc;
     u16 opcode;
+    bool delay_slot = false, completed = false;
+    u32 exception = 0;
+    std::optional<u16> extension{};
+};
+// Synchronous exception. pc is the faulting fetch or instruction, while
+// spc is the architectural resume address (e.g. branch PC or post-TRAPA).
+struct ExceptionTrace {
+    u64 cycle;
+    u32 pc, spc, code;
+    bool fetched, delay_slot;
+    std::optional<u32> fault_address;
 };
 struct PortTrace {
     u64 cycle;
@@ -61,6 +72,8 @@ struct DebugTrace {
     u64 instructions_dropped = 0, ports_dropped = 0;
     std::vector<InstructionTrace> instructions;
     std::vector<PortTrace> ports;
+    u64 exceptions_dropped = 0;
+    std::vector<ExceptionTrace> exceptions;
 };
 
 // Raw mapped array memory only; no translation or MMIO side effects.
@@ -166,6 +179,36 @@ struct BasicDebugInspection {
     std::optional<BasicLocation> pending_statement;
 };
 
+// Locations and values read from the calculator's own MicroPython runtime.
+// The frames are ordered from outermost to innermost, lines are one-based.
+struct PythonFrame {
+    std::string function;
+    u32 line = 0, offset = 0;
+    u8 opcode = 0;
+};
+enum class PythonScope : u8 { global, parameter, local, cell, closure };
+struct PythonVariable {
+    std::string name, type, value;
+    PythonScope scope = PythonScope::global;
+    // For a captured cell this identifies its defining function, even
+    // after control has returned and that frame is off the call stack.
+    std::string owner;
+    bool editable = false;
+    bool local() const {
+        return scope != PythonScope::global;
+    }
+};
+struct PythonDebugInspection {
+    bool enabled = false, stopped = false, completed = false, error = false;
+    std::string file, source;
+    u32 line = 0;
+    BasicStep step = BasicStep::resume;
+    std::vector<u32> breakpoints;
+    std::vector<PythonFrame> frames;
+    std::vector<PythonVariable> variables;
+    std::string exception;
+};
+
 // Conditions compare a CPU register or raw mapped array value before execution.
 // A zero memory_width denotes a register. Configuration is not guest state.
 struct ConditionalBreakpoint {
@@ -187,6 +230,8 @@ struct EditablePort {
     u32 address, value;
     unsigned width;
     std::string name;
+    // Optional pin readback, distinct from the output latch used by the editor.
+    std::optional<u32> pins{};
 };
 struct StackWord {
     u32 address, value;

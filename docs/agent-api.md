@@ -1,4 +1,4 @@
-# Agent API v1 (0.2 development)
+# Agent API v1 (0.3 development)
 
 The optional Python adapter uses only the Python 3.11+ standard library. The C++
 core owns every guest state. There is no duplicate emulator and no network listener.
@@ -17,6 +17,11 @@ Run them at idle with the virtual cable disconnected. The SDK allows 300
 seconds for storage operations unless an explicit timeout is supplied.
 Guest paths with spaces are passed as one argument. The optional
 `capacity_bytes` in `storage.list` measures the allocatable FAT area.
+
+Use `protocol.describe` for model-specific operations. CG offers register
+and memory freezes, editable ports and RGB capture. All CG profiles exclude
+SD and G1M main-memory import. On the CG100 family the scalar operations
+remain available without a BASIC interpreter.
 
 ## Launch
 
@@ -87,7 +92,10 @@ Host paths must be local and under the caller's authority; no shell is invoked.
 | `sd.eject`, `sd.flush` | no arguments; eject or synchronize attached file |
 | `sd.export` | `path`; export to a new image |
 | `storage.import` | `paths`, 1–16 G1A/G1L/G1N; known 2.02/2.05, compatibility NOR; existing format limits apply |
-| `usb.volume.export` | `path` for a new raw USB disk image, CG only. Pause at idle Run-Matrix and disable debugging. |
+| `usb.volume.export` | `path` for a new raw USB disk image, CG only. Pause at idle Run-Matrix or Calculate and disable debugging. |
+| `storage.delete` | `guest_paths`, 1–64 guest filenames in one transaction. |
+| `storage.rename` | `guest_path`, `new_path`. CG100-family paths can contain spaces. |
+| `storage.import_main` | `paths`, 1–16 G1M archives of normal BASIC programs (128 KiB total). Only when advertised. The live GII SH4A or GIII guest must be idle and disconnected. The operation refuses duplicates and verifies each program before committing the batch. Save a snapshot to retain RAM. |
 | `storage.list` | persisted virtual storage entries and free bytes |
 | `storage.export` | `guest_path`, `path`; bounded native export to a new file |
 
@@ -141,7 +149,8 @@ one directory) and `path` (new local output). Both operate on a disposable
 virtual machine and refuse unrecognized bootcode/firmware or pending timed NOR
 operations. Known 02.02.0201 and 02.05.0201 firmware regions are supported for
 browse/export and import. Import uses native virtual USB on a complete running-state
-fork for both OS versions, with catalog and independent cold-boot verification.
+fork for both OS versions. It verifies the catalog and bytes after disconnect.
+An unrecognized flash layout requires a separate boot for readback.
 It commits the fork without a reset; the original LINK application may take over
 the screen. Requires an idle supported guest with initialized, disconnected USB,
 compatibility NOR, no breakpoints or other attached devices. Old controllerless
@@ -149,3 +158,40 @@ snapshots remain readable but refuse writes. Browse/export never reset or modify
 the current session. No real USB device is contacted.
 `storage.export` never overwrites a host file. The legacy commands are
 `storage-list` and `storage-export GUEST_PATH "LOCAL PATH"`.
+
+## GIII runtime
+
+For GIII, `Calculator(rom)` and `emu98-cli ROM --agent-session`
+automatically select the validated board. The earlier `research_giii=True`
+and `--research-giii` forms remain available. `protocol.describe` retains
+`research_giii: true` and advertises the native BASIC debugger and MSC
+storage. GIII has its own timed NOR and no SD slot.
+
+Use `virtual_unit=True` or `--virtual-unit` to start a fresh 3.50 prefix
+with a virtual unit record in memory. For fx-9860GIII only,
+`port_q="010"` or `--port-q 010` selects an example calibration in
+Q2 Q1 Q0 order. Use your own reading. PQDR in `debug.port.list` reports
+both the output latch (`value`) and CPU readback (`pins`). A non-default
+calibration travels with the snapshot.
+
+On stock 3.50 and 3.71 GIII prefixes, `calc.boot()` advances up to 200 million cycles
+in four ordinary requests and stops at a breakpoint or watchpoint. It
+leaves the factory diagnostic open. Press EXIT to reach the native menu.
+The legacy boot helper retains its 25-million-cycle budget.
+
+```python
+from emu98_agent import Calculator
+
+with Calculator("owned-350.bin") as calc:
+    calc.boot()
+    calc.tap("EXIT")
+    for cycles in (50_000_000, 50_000_000, 20_000_000):
+        calc.run(cycles)
+    print(calc.call("storage.list", {}))
+```
+
+When advertised, `storage.list`, `storage.import` and `storage.export`
+use the native FAT volume. Names are UTF-8, including spaces. The
+`@MainMem` projection is read-only. The default SDK request timeout is
+180 seconds for GIII storage operations to accommodate cold verification,
+and 30 seconds elsewhere. An explicit `timeout=` overrides both.

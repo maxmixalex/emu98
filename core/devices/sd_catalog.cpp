@@ -85,6 +85,11 @@ class Browser {
             throw Fault("SD inspection requires an inserted, idle card");
         initialize(false);
     }
+    explicit Browser(const FatReader& source) : reader_(&source) {
+        if (!source.read || !source.size || source.size % 512 || source.size > 32 * 1024 * 1024)
+            throw Fault("Invalid captured FAT image size");
+        initialize(true);
+    }
     explicit Browser(std::span<const u8> image) : image_(image) {
         if (image.empty() || image.size() % 512 || image.size() > 32 * 1024 * 1024)
             throw Fault("Invalid captured FAT image size");
@@ -233,17 +238,20 @@ class Browser {
     }
 
   protected:
+    const FatReader* reader_ = nullptr;
     const SdController* card_ = nullptr;
     std::span<const u8> image_;
     std::function<bool()> cancelled_;
     u64 capacity() const {
-        return card_ ? card_->capacity() : image_.size();
+        return card_ ? card_->capacity() : reader_ ? reader_->size : image_.size();
     }
     void read_media(u64 offset, std::span<u8> output) const {
         if (offset > capacity() || output.size() > capacity() - offset)
             throw Fault("FAT media read out of bounds");
         if (card_)
             card_->read_media(offset, output);
+        else if (reader_)
+            reader_->read(std::size_t(offset), output);
         else
             std::ranges::copy(image_.subspan(std::size_t(offset), output.size()), output.begin());
     }
@@ -869,8 +877,13 @@ class Editor : public Browser {
             }
             return;
         }
+        if (request.edit == SdEdit::replace_file) {
+            if (!request.expected_size)
+                throw Fault("FAT entry changed; refresh storage");
+            edit({SdEdit::remove, request.path, {}, {}, request.expected_size, false});
+        }
         const bool folder = request.edit == SdEdit::create_directory;
-        if (!folder && request.edit != SdEdit::import_file)
+        if (!folder && request.edit != SdEdit::import_file && request.edit != SdEdit::replace_file)
             throw Fault("Unsupported SD edit");
         if (request.bytes.size() > std::numeric_limits<u32>::max() ||
             (folder && !request.bytes.empty()))
@@ -919,8 +932,18 @@ class Editor : public Browser {
     }
 
   public:
+    static bool matches(std::u16string_view a, std::u16string_view b) {
+        return equal_name(a, b);
+    }
     Editor(const SdController& card, const std::function<bool()>& cancelled)
         : Browser(card, cancelled) {}
+    Editor(const FatReader& source, const std::function<bool()>& cancelled) : Browser(source) {
+        cancelled_ = cancelled;
+    }
+    SdSectorChanges edits(std::span<const SdEditRequest> requests) {
+        stage(requests);
+        return std::move(changes_);
+    }
     Editor(std::span<const u8> image, const std::function<bool()>& cancelled) : Browser(image) {
         cancelled_ = cancelled;
     }
@@ -932,6 +955,40 @@ class Editor : public Browser {
                 std::fill_n(result.begin() + std::ptrdiff_t(cluster_sector(c)), std::size_t(spc_),
                             u8(1));
         return result;
+    }
+    void label_volume(std::span<u8> image, std::span<const u8, 11> label) {
+        // Windows reads the volume ID directory entry, not just the BPB.
+        // Never overwrite a live file or LFN slot, even on a full root.
+        const auto offsets = slots(root_cluster_);
+        std::optional<std::size_t> slot;
+        for (std::size_t i = 0; i < offsets.size(); ++i) {
+            const auto raw = entry(offsets[i]);
+            if (raw[0] && raw[0] != 0xe5 && (raw[11] & 0x3f) == 8) {
+                slot = i;
+                break;
+            }
+            if (!slot && (raw[0] == 0xe5 || !raw[0]))
+                slot = i;
+            if (!raw[0])
+                break;
+        }
+        if (slot) {
+            auto target = image.subspan(std::size_t(offsets[*slot]), 32);
+            // Preserve end-of-directory semantics when appending a label.
+            if (!target.front() && *slot + 1 < offsets.size())
+                image[std::size_t(offsets[*slot + 1])] = 0;
+            std::ranges::fill(target, u8{});
+            std::ranges::copy(label, target.begin());
+            // 0xe5 may be an OEM lead byte. In a directory it is also the
+            // deletion marker, so FAT escapes it as 0x05 in the first slot.
+            if (target.front() == 0xe5)
+                target.front() = 0x05;
+            target[11] = 8;
+        }
+        auto boot = image.subspan(std::size_t(start_) * 512, 512);
+        const auto signature_pos = fat32_ ? 66u : 38u;
+        if (boot[signature_pos] == 0x29)
+            std::ranges::copy(label, boot.begin() + signature_pos + 5);
     }
     void stage(std::span<const SdEditRequest> requests,
                const std::function<void(std::size_t)>& staged = {}) {
@@ -972,19 +1029,38 @@ class Editor : public Browser {
 std::vector<u8> fat_image_sectors(std::span<const u8> image) {
     return Editor(image, {}).sectors();
 }
+void label_fat_image(std::span<u8> image, std::span<const u8, 11> label) {
+    Editor(image, {}).label_volume(image, label);
+}
+bool same_fat_name(std::u16string_view a, std::u16string_view b) {
+    return Editor::matches(a, b);
+}
 FatImageCatalog inspect_fat_image(std::span<const u8> image) {
     Browser browser(image);
     return {browser.run(), browser.usage()};
 }
-std::vector<u8> read_fat_image_file(std::span<const u8> image,
-                                    std::span<const std::u16string> path) {
+FatImageCatalog inspect_fat_media(const FatReader& source) {
+    Browser browser(source);
+    return {browser.run(), browser.usage()};
+}
+namespace {
+std::vector<u8> read_file(Browser browser, std::size_t capacity,
+                          std::span<const std::u16string> path) {
     std::vector<u8> data;
-    Browser(image).stream(path, std::nullopt, [&](std::span<const u8> bytes) {
-        if (bytes.size() > image.size() - data.size())
+    browser.stream(path, std::nullopt, [&](std::span<const u8> bytes) {
+        if (bytes.size() > capacity - data.size())
             throw Fault("FAT file exceeds captured volume");
         data.insert(data.end(), bytes.begin(), bytes.end());
     });
     return data;
+}
+} // namespace
+std::vector<u8> read_fat_image_file(std::span<const u8> image,
+                                    std::span<const std::u16string> path) {
+    return read_file(Browser(image), image.size(), path);
+}
+std::vector<u8> read_fat_media_file(const FatReader& source, std::span<const std::u16string> path) {
+    return read_file(Browser(source), source.size, path);
 }
 std::vector<SdDirectoryEntry> read_sd_catalog(const SdController& card) {
     return Browser(card).run();
@@ -996,6 +1072,10 @@ void stream_sd_file(const SdController& card, std::span<const std::u16string> pa
                     u32 expected_size, const std::function<void(std::span<const u8>)>& sink,
                     const std::function<bool()>& cancelled) {
     Browser(card, cancelled).stream(path, expected_size, sink);
+}
+SdSectorChanges stage_fat_media(const FatReader& source, std::span<const SdEditRequest> requests,
+                                const std::function<bool()>& cancelled) {
+    return Editor(source, cancelled).edits(requests);
 }
 std::vector<u8> edit_fat_image(std::span<const u8> image, std::span<const SdEditRequest> requests,
                                const std::function<bool()>& cancelled) {

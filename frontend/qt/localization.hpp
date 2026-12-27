@@ -25,6 +25,7 @@ QString ui(const char* text);
 QString localized_error(const char* message);
 QString preferred_language();
 QString active_language();
+QString display_size(qulonglong bytes, int style = 0);
 void save_language(const QString& code);
 bool set_ui_language(const QString& code, bool persist = true);
 void translate_object(QObject* object);

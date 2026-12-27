@@ -292,6 +292,25 @@ def verify_cg(exe: Path, directory: Path) -> None:
     rom.write_bytes(image)
     with Calculator(rom, executable=exe, model="cg50", strict_mmio=True) as calc:
         require(calc.info()["lcd_format"] == "rgb888", "Color display metadata")
+        methods = object_record(calc.call("protocol.describe", {}))["methods"]
+        require(
+            isinstance(methods, list)
+            and "storage.import_main" not in methods
+            and "sd.insert" not in methods
+            and "usb.volume.export" in methods
+            and "debug.basic.arrays" not in methods
+            and "debug.basic.programs" in methods,
+            "CG50 advertises its own device operations",
+        )
+        calc.call("debug.freeze.set", {"target": "M16@0x8c001000", "value": 1234})
+        require(
+            calc.call("debug.freeze.list", {})
+            == {"freezes": [{"target": "M16@0x8c001000", "value": 1234}]},
+            "CG50 RAM freeze",
+        )
+        calc.call("debug.freeze.clear", {})
+        ports = object_record(calc.call("debug.port.list", {}))["ports"]
+        require(isinstance(ports, list) and len(ports) > 0, "CG50 editable port catalog")
         require(calc.capture("raw") == bytes(396 * 224 * 3), "Raw RGB frame")
         require(calc.capture("ppm").startswith(b"P6\n396 224\n255\n"), "PPM frame")
         png = calc.capture()
@@ -341,7 +360,158 @@ def verify_cg(exe: Path, directory: Path) -> None:
         calc.run(16)
         calc.load_state(state)
         require(calc.status()["cycles"] == 16 and calc.capture() == png, "CG SDK state roundtrip")
+    with Calculator(rom, executable=exe, model="fx1au", strict_mmio=True) as calc:
+        methods = object_record(calc.call("protocol.describe", {}))["methods"]
+        require(
+            isinstance(methods, list)
+            and "debug.basic.programs" not in methods
+            and "debug.basic.edit" in methods
+            and "storage.rename" in methods
+            and "storage.import_main" not in methods,
+            "fx-1AU has no BASIC interpreter",
+        )
     require(rom.read_bytes() == image, "CG input unchanged")
+
+
+def verify_giii(exe: Path, directory: Path) -> None:
+    # Synthetic descriptor and instruction loop, not stock firmware.
+    rom = directory / "giii fixture.bin"
+    image = bytearray(b"\xff" * 0x3B0000)
+    image[:8] = bytes.fromhex("e0027003affe0009")
+    image[0x300:0x304] = b"838A"
+    image[0x304:0x308] = b"\x00\x55\xff\xff"
+    image[0x337] = 2
+    image[0x338:0x340] = b"CASIOABS"
+    image[0xFFB0:0xFFBE] = b"2019.0318.1507"
+    image[0x10000:0x10008] = b"CASIOWIN"
+    image[0x10020:0x1002A] = b"03.50.0000"
+    image[0xFFFC:0x10000] = (sum(image[:0x300]) + sum(image[0x340:0xFFC0])).to_bytes(4, "big")
+    image[0x3AFFF8:0x3AFFFC] = sum(image[0x10000:0x3AFFF8]).to_bytes(4, "big")
+    rom.write_bytes(image)
+    snapshot = directory / "giii agent.e98state"
+    with Calculator(rom, executable=exe) as calc:
+        info = calc.info()
+        require(
+            info["research_only"] is True
+            and info["board_code"] == "838A"
+            and info["model_ips"] == 59_000_000
+            and info["port_q_inputs"] == 6,
+            "GIII auto-selected matching board",
+        )
+        desc = object_record(calc.call("protocol.describe", {}))
+        methods = desc["methods"]
+        require(
+            desc["research_giii"] is True
+            and isinstance(methods, list)
+            and "snapshot.save" in methods
+            and "storage.list" in methods
+            and "debug.basic.programs" in methods
+            and "sd.insert" not in methods,
+            "GIII capability discovery",
+        )
+        calc.call("debug.breakpoint.add", {"address": 0xA0000000})
+        require(calc.boot()["cycles"] == 0, "GIII boot honors the reset-vector breakpoint")
+        calc.call("debug.breakpoint.clear", {})
+        calc.run(10)
+        before = calc.status()
+        calc.save_state(snapshot)
+        require(len(calc.capture("raw")) == 1024, "GIII SDK LCD frame")
+        # Storage is exposed, but an unbooted synthetic guest cannot perform
+        # native USB. Its refusal must not change the original state.
+        require(
+            calc.call("debug.basic.programs", {}) == {"programs": []},
+            "Blank guest has no BASIC programs",
+        )
+        for method in ("storage.list", "sd.eject", "debug.basic.enable"):
+            try:
+                calc.call(method, {})
+            except AgentError as exc:
+                require(not exc.faulted, "Unsupported operation must not fault the guest")
+            else:
+                raise RuntimeError("GIII accepted an unqualified operation")
+        require(calc.status() == before, "GIII unsupported operations leave guest intact")
+    with Calculator(rom, executable=exe, research_giii=True) as calc:
+        calc.load_state(snapshot)
+        require(calc.status() == before, "GIII snapshot restored across SDK processes")
+    calibrated = directory / "calibrated.bin"
+    calibrated_image = image.copy()
+    calibrated_image[0x300:0x304] = b"837A"
+    calibrated.write_bytes(calibrated_image)
+    with Calculator(calibrated, executable=exe, virtual_unit=True, port_q="010") as calc:
+        info = calc.info()
+        require(info["board_code"] == "837A" and info["port_q_inputs"] == 2, "Q calibration")
+        calc.call("debug.port.write", {"address": 0xA405011A, "width": 2, "value": 0xFF})
+        ports = object_record(calc.call("debug.port.list", {}))["ports"]
+        require(
+            isinstance(ports, list)
+            and {"name": "PQDR", "address": 0xA405013A, "width": 1, "value": 0, "pins": 2} in ports,
+            "Q inputs and output latch",
+        )
+        calc.save_state(directory / "virtual.state")
+    with Calculator(calibrated, executable=exe, virtual_unit=True) as calc:
+        calc.load_state(directory / "virtual.state")
+        require(calc.info()["port_q_inputs"] == 2, "Restored virtual unit calibration")
+    require(calibrated.read_bytes() == calibrated_image, "Original prefix untouched")
+    native = subprocess.run(
+        [exe, "--research-giii", rom, "--agent-session"],
+        input="capabilities\nstorage-list\nbasic-debug-enable\nsd-eject\nstatus\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    replies = [object_record(json.loads(line)) for line in native.stdout.splitlines()]
+    require(
+        len(replies) == 6
+        and replies[0]["ok"] is True
+        and object_record(replies[0]["result"])["research_giii"] is True
+        and all(reply["ok"] is False and reply["faulted"] is False for reply in replies[1:4])
+        and replies[4]["ok"] is True
+        and replies[5]["ok"] is True,
+        "Native GIII agent guards cannot be bypassed through raw transport",
+    )
+    requests = [
+        {"id": "cap", "method": "protocol.describe"},
+        {"id": "info", "method": "machine.info"},
+        {"id": "run", "method": "machine.run", "params": {"cycles": 10}},
+        {"id": "storage", "method": "storage.list"},
+        {"id": "status", "method": "machine.status"},
+    ]
+    service = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "emu98_agent",
+            "--exe",
+            str(exe),
+            "--rom",
+            str(rom),
+            "--research-giii",
+        ],
+        input="\n".join(json.dumps(request) for request in requests) + "\n",
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    responses = [object_record(json.loads(line)) for line in service.stdout.splitlines()]
+    require(
+        [r["id"] for r in responses] == ["cap", "info", "run", "storage", "status"],
+        "GIII service reply IDs",
+    )
+    require(
+        object_record(responses[0]["result"])["research_giii"] is True, "GIII service capabilities"
+    )
+    require(object_record(responses[1]["result"])["board_code"] == "838A", "GIII service board")
+    require(
+        object_record(responses[3]["error"])["code"] == "request_error",
+        "GIII service capability guard",
+    )
+    require(
+        responses[2]["result"] == responses[4]["result"],
+        "GIII refused request leaves service state unchanged",
+    )
+    require(rom.read_bytes() == image, "GIII original input preserved")
 
 
 def main() -> None:
@@ -356,6 +526,7 @@ def main() -> None:
         verify_cg(exe, rom.parent)
         verify_sd(exe, rom)
         verify_offline_sd(exe, rom.parent)
+        verify_giii(exe, rom.parent)
         require(rom.read_bytes() == image, "Original input preserved")
     print("Agent SDK and JSON Lines requests passed")
 

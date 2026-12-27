@@ -11,6 +11,10 @@ struct TlbEntry {
 // The caller supplies the architecturally visible control/context registers.
 class Sh4Mmu {
   public:
+    bool instruction_miss() noexcept;
+    u32 last_page() const {
+        return entries_[last_].data;
+    }
     bool enabled() const noexcept {
         return enabled_;
     }
@@ -26,7 +30,18 @@ class Sh4Mmu {
 
   private:
     friend class SnapshotCodec;
+    // Most recently used first, 64 denotes an empty slot. Translation
+    // and permissions still come from the UTLB, including duplicate hits.
+    std::array<u8, 4> instruction_{64, 64, 64, 64};
+    void invalidate_instruction(unsigned index) noexcept;
     std::array<TlbEntry, 64> entries_{};
+    // Derived only. Each cached hit was checked against all entries for
+    // the same 1 KiB virtual subpage and ASID/supervisor context.
+    struct Hit {
+        u32 key = 0;
+        unsigned index = 0;
+    };
+    std::array<Hit, 16> hits_{};
     unsigned last_ = 0;
     bool enabled_ = false;
 };

@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <vector>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +20,11 @@ struct MachineProfile {
     std::uint8_t port_q_inputs = 0;
     // SH3 board identification straps (PE7, PE3, PE2), not output latches.
     std::uint8_t port_e_inputs = 0;
+    bool execution_supported = true;
+    // Channel and nominal 10-bit code at 1.50 V per cell. Zero disables
+    // the control on boards without a known battery sense circuit.
+    std::uint8_t battery_channel = 0;
+    std::uint16_t battery_adc = 0;
     bool color_lcd = false;
     // Zero means only the populated physical array is decoded.
     std::uint32_t ram_decode_bytes = 0, flash_decode_bytes = 0;
@@ -37,7 +44,11 @@ inline constexpr MachineProfile gii_sh4a{"gii-sh4a-experimental",
                                          0x4000,
                                          0x200000,
                                          0x210000,
-                                         1};
+                                         1,
+                                         0,
+                                         true,
+                                         2,
+                                         567};
 // Explicit boot-research model; it is not a qualified desktop machine.
 inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0x400000,
@@ -54,7 +65,10 @@ inline constexpr MachineProfile fx_sh3_boot{"fx-sh3-boot-experimental",
                                             0,
                                             0,
                                             0,
-                                            0x8c};
+                                            0x8c,
+                                            true,
+                                            2,
+                                            576};
 inline constexpr MachineProfile fx_sh3_gii_boot = [] {
     auto profile = fx_sh3_boot;
     profile.id = "fx-sh3-gii-experimental";
@@ -128,6 +142,21 @@ std::span<const MachineProfile> cg_research_profiles() noexcept;
 // hardware without confirmation or make a ROM eligible for admission.
 std::string_view cg_product_hint(std::span<const std::uint8_t> image) noexcept;
 void initialize_cg_fixture(std::span<std::uint8_t> image, std::string_view model);
+// Observed in five stock GIII firmware prefixes. These are firmware boundaries,
+// not a claim about the missing storage region or executable board geometry.
+inline constexpr std::uint32_t giii_boot_bytes = 0x10000;
+inline constexpr std::uint32_t giii_firmware_bytes = 0x3b0000;
+// Keep the serialized profile ID stable. Only a validated retail descriptor
+// selects the board, input straps and NOR identification at open time.
+inline constexpr MachineProfile giii_sh4a_research = [] {
+    auto profile = gii_sh4a;
+    profile.id = "giii-sh4a-research";
+    profile.soc = "SH7305 (GIII)";
+    profile.flash_bytes = 0x800000;
+    profile.model_ips = 59'000'000;
+    profile.port_q_inputs = 0;
+    return profile;
+}();
 bool has_sh3_boot_layout(std::span<const std::uint8_t> image) noexcept;
 std::span<const MachineProfile> machine_profiles() noexcept;
 const MachineProfile& find_profile(std::string_view id);
@@ -138,22 +167,50 @@ bool matches_reference_os(std::span<const std::uint8_t> image);
 // Model hints are descriptive only: shared or upgraded firmware may not
 // identify the physical product. They never participate in core admission.
 enum class RomRegion : std::uint8_t { unknown, international, france, australia, singapore };
-enum class BoardVariant : std::uint8_t { generic_gii, graph35e, graph75e };
+MachineProfile board_defaults(MachineProfile model, std::span<const std::uint8_t> image) noexcept;
+enum class BoardVariant : std::uint8_t { generic_gii, graph35e, graph75e, graph35e2, fd10_pro };
 BoardVariant identify_board(std::span<const std::uint8_t> image) noexcept;
 enum class RomChecksumStatus : std::uint8_t { unknown, valid, mismatch };
+inline constexpr std::size_t fd10_firmware_bytes = 0x260000;
+constexpr bool legacy_prefix_size(std::size_t size) {
+    return size == 0x250000 || size == fd10_firmware_bytes || size == 0x270000;
+}
+// Recover only the absent erased tail of a boot + checksum-valid OS archive.
+std::vector<std::uint8_t> expand_legacy_prefix(std::span<const std::uint8_t> image);
+
 struct RomIdentity {
+    // The OS may be a cross-flash. Keep its capability separate from
+    // the slot on the board described by the boot block.
+    std::optional<bool> boot_sd_slot;
+    std::optional<bool> sd_slot() const noexcept {
+        if (boot_sd_slot)
+            return boot_sd_slot;
+        if (sd_known || sd_enabled)
+            return sd_enabled;
+        return {};
+    }
+    bool sd_enabled = false;
+    bool sd_known = false;
     std::string sha256, boot_sha256, os_sha256;
     std::string_view profile_id;
     std::string os_version;
-    std::string boot_hardware_id, os_hardware_id, boot_date;
+    std::string serial_number;
+    std::string boot_hardware_id, os_hardware_id, boot_date, observed_board_code;
+    std::uint32_t image_bytes = 0;
     RomRegion region = RomRegion::unknown;
     BoardVariant board = BoardVariant::generic_gii;
-    // Observational native additive checks; never used to admit or alter a ROM.
+    // GIII requires both native checksums in addition to a retail descriptor.
     RomChecksumStatus boot_checksum = RomChecksumStatus::unknown;
     RomChecksumStatus os_checksum = RomChecksumStatus::unknown;
+    std::uint32_t observed_signature_offset = 0;
     bool exact_reference = false;
     // reference_os means the exact 2.05 reference fingerprint, not every identified OS.
     bool reference_bootcode = false, reference_os = false;
+    bool giii_firmware_valid() const noexcept {
+        return profile_id == giii_sh4a_research.id && !observed_board_code.empty() &&
+               !os_version.empty() && boot_checksum == RomChecksumStatus::valid &&
+               os_checksum == RomChecksumStatus::valid;
+    }
     bool known_firmware() const noexcept {
         return reference_bootcode && (reference_os || os_version == "02.02.0201");
     }

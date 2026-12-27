@@ -66,6 +66,25 @@ void captured_fat12() {
               std::ranges::all_of(std::span(data).first(512), [](u8 v) { return v == 0x41; }) &&
               std::ranges::all_of(std::span(data).last(188), [](u8 v) { return v == 0x42; }),
           "Packed FAT12 chain across FAT sector boundary");
+    // USB metadata reads and file exports must never need a dump of all
+    // unallocated space. Check FAT12 entries that cross a sector boundary.
+    std::size_t total_read = 0;
+    const FatReader source{disk.size(), [&](std::size_t offset, std::span<u8> out) {
+                               check(offset <= disk.size() && out.size() <= disk.size() - offset,
+                                     "Read outside disk");
+                               check(offset + out.size() <= root + 512 ||
+                                         (offset >= first && offset + out.size() <= first + 1024),
+                                     "Unexpected free cluster read");
+                               std::copy_n(disk.data() + offset, out.size(), out.data());
+                               total_read += out.size();
+                           }};
+    const auto lazy = inspect_fat_media(source);
+    check(lazy.entries.size() == 1 && lazy.entries.front().name == u"CHAIN.BIN" &&
+              lazy.usage.free_bytes == catalog.usage.free_bytes &&
+              read_fat_media_file(source, path) == data && total_read < disk.size() / 4,
+          "On-demand FAT inspection and export");
+    fails([&] { (void)inspect_fat_media({512, source.read}); });
+    fails([&] { (void)inspect_fat_media({disk.size(), {}}); });
     const auto before = disk;
     const std::array<SdEditRequest, 3> edits{{
         {SdEdit::rename, {u"CHAIN.BIN"}, u"RENAMED.BIN", {}, 700},
@@ -73,6 +92,21 @@ void captured_fat12() {
         {SdEdit::import_file, {u"Scripts", u"hello world.py"}, {}, {1, 2, 3}, {}},
     }};
     const auto edited = edit_fat_image(disk, edits);
+    auto overlay = disk;
+    total_read = 0;
+    const FatReader editable{disk.size(), [&](std::size_t offset, std::span<u8> out) {
+                                 check(offset <= disk.size() && out.size() <= disk.size() - offset,
+                                       "On-demand edit bounds");
+                                 total_read += out.size();
+                                 std::copy_n(disk.data() + offset, out.size(), out.data());
+                             }};
+    for (const auto& [sector, contents] : stage_fat_media(editable, edits)) {
+        check(sector < disk.size() / 512, "Changed sector in bounds");
+        std::ranges::copy(contents, overlay.data() + sector * 512);
+    }
+    check(overlay == edited && total_read < disk.size() / 4,
+          "On-demand edit identical to full FAT12 edit");
+    fails([&] { (void)stage_fat_media(editable, edits, [] { return true; }); });
     check(disk == before, "FAT12 edit preserves captured source");
     const std::array<std::u16string, 1> renamed{u"RENAMED.BIN"};
     const std::array<std::u16string, 2> nested{u"Scripts", u"hello world.py"};
@@ -98,6 +132,66 @@ void captured_fat12() {
     set_fat(341, 341);
     fails([&] { (void)read_fat_image_file(disk, path); });
     fails([&] { (void)inspect_fat_image(std::span(disk).first(512)); });
+}
+void cg_fat12() {
+    // Match the CG100 family's USB disk and partition extents. Only the
+    // primary FAT12 partition is populated, with synthetic test files.
+    constexpr u32 blocks = 32915, start = 29, sectors = 9309, spc = 4;
+    constexpr u32 fat_sectors = 7, metadata = 1 + 2 * fat_sectors + 32;
+    constexpr auto boot = start * 512;
+    std::vector<u8> disk(blocks * 512);
+    const auto put16 = [&](u32 offset, u16 value) {
+        disk[offset] = u8(value);
+        disk[offset + 1] = u8(value >> 8);
+    };
+    disk[450] = 1;
+    put16(454, start);
+    put16(458, sectors);
+    put16(510, 0xaa55);
+    disk[boot] = 0xeb;
+    put16(boot + 11, 512);
+    disk[boot + 13] = spc;
+    put16(boot + 14, 1);
+    disk[boot + 16] = 2;
+    put16(boot + 17, 512);
+    put16(boot + 19, sectors);
+    disk[boot + 21] = 0xf8;
+    put16(boot + 22, fat_sectors);
+    put16(boot + 510, 0xaa55);
+    for (u32 lba : {start + 1, start + 1 + fat_sectors}) {
+        disk[lba * 512] = 0xf8;
+        put16(lba * 512 + 1, 0xffff);
+    }
+    const auto capacity = (sectors - metadata) / spc * spc * 512;
+    const FatReader reader{disk.size(), [&](std::size_t offset, std::span<u8> bytes) {
+                               check(offset + bytes.size() <= (start + sectors) * 512,
+                                     "CG metadata or export crossed the FAT partition");
+                               std::copy_n(disk.data() + offset, bytes.size(), bytes.data());
+                           }};
+    check(inspect_fat_media(reader).usage.free_bytes == capacity &&
+              inspect_fat_image(disk).usage.capacity_bytes == capacity,
+          "CG USB capacity uses FAT geometry, not full NOR size");
+    const std::vector<std::u16string> path{u"My scripts", u"Long file name.py"};
+    const std::array<SdEditRequest, 2> edits{{
+        {SdEdit::create_directory, {path.front()}, {}, {}, {}},
+        {SdEdit::import_file, path, {}, {1, 2, 3}, {}},
+    }};
+    disk = edit_fat_image(disk, edits);
+    check(read_fat_media_file(reader, path) == edits[1].bytes &&
+              inspect_fat_media(reader).usage.free_bytes == capacity - 2 * spc * 512,
+          "CG FAT directory and script visible to lazy USB reader");
+    std::array<SdEditRequest, 1> replacement{{
+        {SdEdit::replace_file, path, {}, std::vector<u8>(spc * 512 + 1, 0), 4},
+    }};
+    fails([&] { (void)edit_fat_image(disk, replacement); });
+    replacement.front().expected_size = 3;
+    const auto expected = edit_fat_image(disk, replacement);
+    for (const auto& [lba, bytes] : stage_fat_media(reader, replacement))
+        std::ranges::copy(bytes, disk.data() + lba * 512);
+    const auto allocated = fat_image_sectors(disk);
+    check(disk == expected && read_fat_media_file(reader, path) == replacement.front().bytes &&
+              std::ranges::count(allocated, u8(1)) == start + metadata + 3 * spc,
+          "CG size-checked replacement and sparse capture include zero-filled clusters");
 }
 void sparse_cards() {
     constexpr u64 mib = 1024 * 1024, gib = 1024 * mib;
@@ -347,6 +441,7 @@ int main() {
         check(!rw_fresh->sd()->modified(), "Export clears dirty state");
         sparse_cards();
         captured_fat12();
+        cg_fat12();
         std::cout
             << "SDHI read-only, writable, FAT16, multiblock and interrupted write tests passed\n";
         return 0;

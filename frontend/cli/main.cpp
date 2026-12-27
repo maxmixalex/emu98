@@ -4,6 +4,7 @@
 #include "emu98/disassembly.hpp"
 #include "emu98/runtime.hpp"
 #include "emu98/host_serial.hpp"
+#include "msc_mount.hpp"
 #include <iomanip>
 #include <fstream>
 #include <iostream>
@@ -23,6 +24,19 @@ std::vector<u8> load(const std::string& path, std::size_t size = gii_sh4a.flash_
     if (!f.read(reinterpret_cast<char*>(v.data()), v.size()))
         throw Fault("ROM read failed");
     return v;
+}
+std::vector<u8> load_flash(const std::string& path, bool expand = true) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    const auto size = f.tellg();
+    if (size > 0 && legacy_prefix_size(std::size_t(size))) {
+        auto data = load(path, std::size_t(size));
+        return expand ? expand_legacy_prefix(data) : std::move(data);
+    }
+    if (size != std::streamoff(gii_sh4a.flash_bytes) && size != std::streamoff(cg10.flash_bytes) &&
+        size != std::streamoff(giii_sh4a_research.flash_bytes) &&
+        size != std::streamoff(giii_firmware_bytes) && size != std::streamoff(giii_boot_bytes))
+        throw Fault("Expected a full flash image or a recognized firmware prefix");
+    return load(path, std::size_t(size));
 }
 std::vector<u8> load_sd(const std::string& path) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -176,6 +190,28 @@ std::string json_string(std::string_view s) {
     o << '"';
     return o.str();
 }
+void print_fat_entries(std::ostream& out, std::span<const SdDirectoryEntry> entries) {
+    out << '[';
+    bool first = true;
+    for (const auto& entry : entries) {
+        if (!first)
+            out << ',';
+        first = false;
+        const auto name = std::filesystem::path(entry.name).u8string();
+        out << "{\"name\":" << json_string(std::string(name.begin(), name.end()))
+            << ",\"size\":" << entry.size
+            << ",\"directory\":" << (entry.directory ? "true" : "false") << ",\"children\":";
+        print_fat_entries(out, entry.children);
+        out << '}';
+    }
+    out << ']';
+}
+std::vector<u8> load_msc_image(const std::string& path) {
+    const auto size = std::filesystem::file_size(path);
+    if (!size || size % 512 || size > giii_sh4a_research.flash_bytes)
+        throw Fault("Invalid captured USB logical disk size");
+    return load(path, std::size_t(size));
+}
 void print_profiles(std::ostream& out) {
     out << "{\"profiles\":[";
     bool first = true;
@@ -187,7 +223,9 @@ void print_profiles(std::ostream& out) {
             << ",\"architecture\":"
             << json_string(profile.architecture == CpuArchitecture::sh3 ? "SH3" : "SH4A")
             << ",\"flash_bytes\":" << profile.flash_bytes << ",\"ram_bytes\":" << profile.ram_bytes
-            << ",\"model_ips\":" << profile.model_ips << '}';
+            << ",\"model_ips\":" << profile.model_ips
+            << ",\"execution_supported\":" << (profile.execution_supported ? "true" : "false")
+            << '}';
     }
     out << "],\"cg_research_profiles\":[";
     first = true;
@@ -214,7 +252,18 @@ void print_identity(std::ostream& out, const RomIdentity& identity) {
             return "unknown";
         }
     };
+    const bool supported = identity.profile_id == giii_sh4a_research.id
+                               ? identity.giii_firmware_valid()
+                               : find_profile(identity.profile_id).execution_supported;
     out << "{\"profile\":" << json_string(identity.profile_id)
+        << ",\"execution_supported\":" << (supported ? "true" : "false")
+        << ",\"observed_signature_offset\":" << identity.observed_signature_offset
+        << ",\"image_bytes\":" << identity.image_bytes << ",\"sd_slot\":"
+        << (identity.sd_slot() ? (*identity.sd_slot() ? "true" : "false") : "null")
+        << ",\"sd_known\":" << (identity.sd_known ? "true" : "false")
+        << ",\"sd_enabled\":" << (identity.sd_enabled ? "true" : "false")
+        << ",\"observed_board_code\":" << json_string(identity.observed_board_code)
+        << ",\"boot_date\":" << json_string(identity.boot_date)
         << ",\"sha256\":" << json_string(identity.sha256)
         << ",\"boot_sha256\":" << json_string(identity.boot_sha256)
         << ",\"os_sha256\":" << json_string(identity.os_sha256)
@@ -261,6 +310,12 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                                                   "break-if-remove",
                                                   "break-if-clear",
                                                   "break-if-list",
+                                                  "freeze-set",
+                                                  "freeze-remove",
+                                                  "freeze-clear",
+                                                  "freeze-list",
+                                                  "port-list",
+                                                  "port-write",
                                                   "call-stack-capture",
                                                   "call-stack-clear",
                                                   "call-stack-list",
@@ -287,6 +342,9 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (std::ranges::find(supported, cmd) == std::end(supported))
             throw Fault("Unsupported CG command: " + cmd);
     }
+    if (m.profile.id == giii_sh4a_research.id &&
+        (cmd.starts_with("sd-") || cmd.starts_with("usb-")))
+        throw Fault("This operation is not qualified for the GIII research runtime");
     if (cmd == "status")
         out << m.status_json() << '\n';
     else if (cmd == "profile") {
@@ -295,6 +353,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (m.profile.color_lcd)
             out << ",\"lcd_width\":" << R61524::width << ",\"lcd_height\":" << R61524::height
                 << ",\"lcd_format\":\"rgb888\"";
+        if (m.profile.id == giii_sh4a_research.id)
+            out << ",\"research_only\":true,\"board_code\":"
+                << json_string(session.baseline_identity().observed_board_code)
+                << ",\"port_q_inputs\":" << unsigned(m.profile.port_q_inputs);
         out << "}\n";
     } else if (cmd == "step-cycle")
         session.step_cycle();
@@ -306,6 +368,9 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         if (!(in >> a))
             throw Fault("key required");
         m.key(a, cmd);
+    } else if (cmd == "exit-exam") {
+        session.exit_examination_mode();
+        return;
     } else if (cmd == "release-all")
         m.key("", "release-all");
     else if (cmd == "frame" || cmd == "shot") {
@@ -468,7 +533,10 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
                 out << ',';
             first = false;
             out << "{\"name\":" << json_string(port.name) << ",\"address\":" << port.address
-                << ",\"width\":" << port.width << ",\"value\":" << port.value << '}';
+                << ",\"width\":" << port.width << ",\"value\":" << port.value;
+            if (port.pins)
+                out << ",\"pins\":" << *port.pins;
+            out << '}';
         }
         out << "]}\n";
     } else if (cmd == "port-write") {
@@ -769,20 +837,27 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         }
         out << "]}\n";
     } else if (cmd == "storage-export") {
-        if (!(in >> std::quoted(a) >> std::quoted(b)) || b.empty())
+        if (!(in >> std::quoted(a) >> std::quoted(b)) || a.empty() || b.empty())
             throw Fault("Expected guest path and quoted output path");
         std::string extra;
         if (in >> extra)
             throw Fault("Unexpected export argument");
         output(b, session.export_storage(a));
-    } else if (cmd == "storage-import") {
+    } else if (cmd == "storage-import" || cmd == "main-import") {
         std::vector<StorageFile> files;
         while (in >> std::ws && !in.eof()) {
             if (files.size() == 16 || !(in >> std::quoted(a)) || a.empty())
                 throw Fault("Expected 1..16 quoted input paths");
-            files.push_back(storage_file(a, m.profile.color_lcd ? 2u * 1024 * 1024 : 128u * 1024));
+            const auto limit = m.uses_usb_mass_storage() || is_cg100_family(m.profile.id)
+                                   ? Session::export_byte_limit
+                               : m.profile.color_lcd ? 2u * 1024 * 1024
+                                                     : 128u * 1024;
+            files.push_back(storage_file(a, limit));
         }
-        session.import_storage(files);
+        if (cmd == "main-import")
+            session.import_main_programs(files);
+        else
+            session.import_storage(files);
     } else if (cmd == "storage-delete" || cmd == "storage-rename") {
         std::vector<std::string> paths;
         while (in >> std::ws && !in.eof()) {
@@ -904,15 +979,21 @@ void command(Session& session, const std::string& line, std::ostream& out = std:
         throw Fault("unknown command: " + cmd);
 }
 // Deliberately separate from the stable single-machine replay and Agent API.
+Session serial_endpoint(const std::string& path, bool timed) {
+    const auto image = load_flash(path);
+    if (matches_profile(image, giii_sh4a_research)) {
+        if (!timed)
+            throw Fault("GIII serial endpoints require timed NOR");
+        return Session(Machine::open_giii_research(image));
+    }
+    return Session(
+        Machine::open_image(image, has_sh3_boot_layout(image),
+                            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+}
 void serial_pair_session(const std::string& left_path, const std::string& right_path,
                          const std::string& script, bool timed = true) {
-    const auto endpoint = [timed](const std::string& path) {
-        const auto image = load(path);
-        return Session(
-            Machine::open_image(image, has_sh3_boot_layout(image),
-                                timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
-    };
-    SessionRuntime left(endpoint(left_path)), right(endpoint(right_path));
+    SessionRuntime left(serial_endpoint(left_path, timed)),
+        right(serial_endpoint(right_path, timed));
     auto cable = std::make_unique<SerialRuntimeLink>(left, right);
     std::optional<SerialPairClock> unplugged_clock;
     std::ifstream file;
@@ -923,9 +1004,10 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
             throw Fault("Serial pair replay open failed");
         input = &file;
     }
-    constexpr std::array<std::string_view, 12> allowed{
-        "tap",           "down",  "up",   "release-all", "status",       "profile",
-        "serial-status", "frame", "shot", "flash-save",  "storage-list", "storage-export"};
+    constexpr std::array<std::string_view, 14> allowed{
+        "basic-scalars",  "tap",           "down",  "up",   "release-all", "status",
+        "profile",        "serial-status", "frame", "shot", "flash-save",  "storage-list",
+        "storage-export", "basic-programs"};
     std::string line;
     while (std::getline(*input, line)) {
         if (line.size() > 8192)
@@ -987,10 +1069,7 @@ void serial_pair_session(const std::string& left_path, const std::string& right_
 // Physical I/O is intentionally separate from deterministic replays and agents.
 void serial_host_session(const std::string& rom, const std::string& script, bool timed) {
     using namespace std::chrono_literals;
-    const auto image = load(rom);
-    Session session(
-        Machine::open_image(image, has_sh3_boot_layout(image),
-                            timed ? std::optional<NorProfile>(NorProfile{}) : std::nullopt));
+    auto session = serial_endpoint(rom, timed);
     std::unique_ptr<HostSerialLink> link;
     bool accelerate = false;
     std::ifstream file;
@@ -1081,74 +1160,75 @@ void serial_host_session(const std::string& rom, const std::string& script, bool
 // Private child transport for the versioned JSON Lines agent adapter. Each bounded
 // line produces exactly one JSON object. No implicit final status at EOF.
 void agent_session(Session& session) {
-    constexpr std::array<std::string_view, 68> commands{"status",
-                                                        "profile",
-                                                        "snapshot-base",
-                                                        "wait",
-                                                        "step-cycle",
-                                                        "tap",
-                                                        "down",
-                                                        "up",
-                                                        "release-all",
-                                                        "peek",
-                                                        "memory-read",
-                                                        "disassemble",
-                                                        "break",
-                                                        "break-add",
-                                                        "break-remove",
-                                                        "break-list",
-                                                        "clear-break",
-                                                        "break-if-add",
-                                                        "break-if-remove",
-                                                        "break-if-clear",
-                                                        "break-if-list",
-                                                        "frame",
-                                                        "shot",
-                                                        "flash-save",
-                                                        "snapshot-save",
-                                                        "snapshot-load",
-                                                        "sd-insert",
-                                                        "sd-insert-ro",
-                                                        "sd-eject",
-                                                        "sd-flush",
-                                                        "sd-save",
-                                                        "cold-restart",
-                                                        "msc-read",
-                                                        "storage-import",
-                                                        "storage-list",
-                                                        "storage-export",
-                                                        "storage-delete",
-                                                        "storage-rename",
-                                                        "call-stack-capture",
-                                                        "call-stack-clear",
-                                                        "call-stack-list",
-                                                        "basic-programs",
-                                                        "basic-debug-state",
-                                                        "basic-debug-enable",
-                                                        "basic-debug-disable",
-                                                        "basic-break-add",
-                                                        "basic-break-remove",
-                                                        "basic-break-clear",
-                                                        "basic-next",
-                                                        "basic-step-over",
-                                                        "basic-step-out",
-                                                        "basic-resume",
-                                                        "basic-strings",
-                                                        "basic-string-edit",
-                                                        "basic-arrays",
-                                                        "basic-array-read",
-                                                        "basic-array-edit",
-                                                        "basic-scalars",
-                                                        "basic-scalar-edit",
-                                                        "basic-complex-edit",
-                                                        "freeze-set",
-                                                        "freeze-remove",
-                                                        "freeze-clear",
-                                                        "freeze-list",
-                                                        "port-list",
-                                                        "port-write",
-                                                        "capabilities",
-                                                        "quit"};
+    constexpr std::string_view commands[]{"status",
+                                          "profile",
+                                          "snapshot-base",
+                                          "wait",
+                                          "step-cycle",
+                                          "tap",
+                                          "down",
+                                          "up",
+                                          "release-all",
+                                          "peek",
+                                          "memory-read",
+                                          "disassemble",
+                                          "break",
+                                          "break-add",
+                                          "break-remove",
+                                          "break-list",
+                                          "clear-break",
+                                          "break-if-add",
+                                          "break-if-remove",
+                                          "break-if-clear",
+                                          "break-if-list",
+                                          "frame",
+                                          "shot",
+                                          "flash-save",
+                                          "snapshot-save",
+                                          "snapshot-load",
+                                          "sd-insert",
+                                          "sd-insert-ro",
+                                          "sd-eject",
+                                          "sd-flush",
+                                          "sd-save",
+                                          "cold-restart",
+                                          "msc-read",
+                                          "storage-import",
+                                          "main-import",
+                                          "storage-list",
+                                          "storage-export",
+                                          "storage-delete",
+                                          "storage-rename",
+                                          "call-stack-capture",
+                                          "call-stack-clear",
+                                          "call-stack-list",
+                                          "basic-programs",
+                                          "basic-debug-state",
+                                          "basic-debug-enable",
+                                          "basic-debug-disable",
+                                          "basic-break-add",
+                                          "basic-break-remove",
+                                          "basic-break-clear",
+                                          "basic-next",
+                                          "basic-step-over",
+                                          "basic-step-out",
+                                          "basic-resume",
+                                          "basic-strings",
+                                          "basic-string-edit",
+                                          "basic-arrays",
+                                          "basic-array-read",
+                                          "basic-array-edit",
+                                          "basic-scalars",
+                                          "basic-scalar-edit",
+                                          "basic-complex-edit",
+                                          "freeze-set",
+                                          "freeze-remove",
+                                          "freeze-clear",
+                                          "freeze-list",
+                                          "port-list",
+                                          "port-write",
+                                          "capabilities",
+                                          "quit"};
     constexpr std::array<std::string_view, 18> observational{
         "status",           "profile",        "snapshot-base",     "peek",
         "memory-read",      "disassemble",    "break-list",        "storage-list",
@@ -1173,7 +1253,7 @@ void agent_session(Session& session) {
         bool running_guest = false;
         try {
             if (oversized || line.find('\0') != std::string::npos || cmd.empty() ||
-                std::ranges::find(commands, cmd) == commands.end())
+                std::ranges::find(commands, cmd) == std::end(commands))
                 throw Fault("Invalid or unsupported agent command");
             if (cmd == "quit") {
                 std::cout << "{\"ok\":true,\"result\":null}\n" << std::flush;
@@ -1189,9 +1269,17 @@ void agent_session(Session& session) {
                     throw Fault("Agent run budget must be 0..50000000 model cycles");
             }
             std::ostringstream result;
-            if (cmd == "capabilities")
-                result << "{\"transport\":1,\"max_cycles\":50000000}";
-            else {
+            if (cmd == "capabilities") {
+                result << "{\"transport\":1,\"max_cycles\":50000000";
+                if (session.machine().profile.id == giii_sh4a_research.id)
+                    result << ",\"research_giii\":true,\"storage\":true,\"sd\":false,"
+                              "\"basic_debugger\":true";
+                if (session.machine().profile.architecture == CpuArchitecture::sh4a &&
+                    session.machine().board != BoardVariant::fd10_pro &&
+                    !session.machine().profile.color_lcd)
+                    result << ",\"main_programs\":true";
+                result << '}';
+            } else {
                 running_guest = cmd == "wait" || cmd == "step-cycle";
                 command(session, line, result);
             }
@@ -1210,6 +1298,76 @@ void agent_session(Session& session) {
         if (!std::cin)
             return;
     }
+}
+// Both families expose a FAT disk through the guest USB controller. The
+// board-specific boot options are handled before opening this session.
+void run_usb_operations(Session& session, int first, int argc, char** argv,
+                        const std::filesystem::path& rom) {
+    for (int i = first; i < argc; ++i) {
+        const std::string_view op = argv[i];
+        if (op == "--restart") {
+            session.restart();
+            continue;
+        }
+        if (op == "--msc-mount" || op == "--msc-mount-manual") {
+            const auto staging = i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")
+                                     ? std::filesystem::path(argv[++i])
+                                     : std::filesystem::path{};
+            mount_msc_storage(session, staging, op == "--msc-mount-manual", rom);
+            continue;
+        }
+        if (++i == argc)
+            throw Fault("Missing USB storage argument");
+        if (op == "--cycles") {
+            const auto cycles = num(argv[i]);
+            if (cycles > 500'000'000)
+                throw Fault("USB storage cycle budget exceeds 500 million");
+            session.run(cycles);
+        } else if (op == "--key") {
+            session.machine().key(argv[i], "tap");
+        } else if (op == "--frame") {
+            if (session.machine().profile.color_lcd)
+                output_cg_frame(argv[i], session.machine());
+            else
+                output(argv[i], session.machine().visible_lcd(), true);
+        } else if (op == "--save-state") {
+            output(argv[i], session.save_snapshot());
+        } else if (op == "--load-state") {
+            session.load_snapshot(load_state(argv[i]));
+        } else if (op == "--msc-read") {
+            output(argv[i], session.read_usb_volume());
+        } else if (op == "--msc-export") {
+            if (i + 1 >= argc)
+                throw Fault("USB export requires GUEST HOST");
+            const auto bytes = read_fat_image_file(session.read_usb_volume(), sd_path(argv[i]));
+            output(argv[++i], bytes);
+        } else if (op == "--msc-import") {
+            const auto size = std::filesystem::file_size(argv[i]);
+            if (size > session.machine().profile.flash_bytes || i + 1 >= argc)
+                throw Fault("USB import requires HOST GUEST");
+            auto bytes = load(argv[i], std::size_t(size));
+            const SdEditRequest request{
+                SdEdit::import_file, sd_path(argv[++i]), {}, std::move(bytes), {}};
+            session.edit_usb_storage(std::span(&request, 1));
+
+        } else if (op == "--replay") {
+            std::ifstream file;
+            std::istream* input = &std::cin;
+            if (std::string_view(argv[i]) != "-") {
+                file.open(argv[i]);
+                if (!file)
+                    throw Fault("replay open failed");
+                input = &file;
+            }
+            std::string line;
+            while (std::getline(*input, line)) {
+                command(session, line);
+                std::cout.flush();
+            }
+        } else
+            throw Fault("Unknown USB storage option");
+    }
+    std::cout << session.machine().status_json() << '\n';
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -1299,6 +1457,22 @@ int main(int argc, char** argv) {
             std::cout << "Emu98 " EMU98_VERSION "\n";
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[1]) == "--msc-list") {
+            const auto image = load_msc_image(argv[2]);
+            const auto catalog = inspect_fat_image(image);
+            std::ostringstream out;
+            out << "{\"capacity_bytes\":" << catalog.usage.capacity_bytes
+                << ",\"free_bytes\":" << catalog.usage.free_bytes << ",\"entries\":";
+            print_fat_entries(out, catalog.entries);
+            out << "}\n";
+            std::cout << out.str();
+            return 0;
+        }
+        if (argc == 5 && std::string_view(argv[1]) == "--msc-get") {
+            const auto image = load_msc_image(argv[2]);
+            output(argv[4], read_fat_image_file(image, sd_path(argv[3])));
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--create-sd-image") {
             const auto mib = num(argv[2]);
             if (!mib || mib > 32768)
@@ -1361,8 +1535,18 @@ int main(int argc, char** argv) {
             print_profiles(std::cout);
             return 0;
         }
-        if (argc == 3 && std::string_view(argv[1]) == "--identify") {
-            print_identity(std::cout, identify_rom(load(argv[2])));
+        if (argc == 4 && std::string_view(argv[1]) == "--create-giii-image") {
+            const auto image = Machine::create_giii_image(load_flash(argv[2]));
+            output(argv[3], image);
+            return 0;
+        }
+        if ((argc == 3 || (argc == 5 && std::string_view(argv[3]) == "--model")) &&
+            std::string_view(argv[1]) == "--identify") {
+            const auto image = load_flash(argv[2], false);
+            if (image.size() == cg10.flash_bytes && argc != 5)
+                throw Fault("CG identification requires --identify ROM --model ID");
+            print_identity(std::cout, argc == 5 ? identify_cg_rom(image, find_profile(argv[4]))
+                                                : identify_rom(image));
             return 0;
         }
         if (argc >= 2 && std::string_view(argv[1]) == "--serial-pair") {
@@ -1389,11 +1573,26 @@ int main(int argc, char** argv) {
                    "[--import FILE ...] "
                    "[--import-bfile] [--large-addin] [--model ID] [--agent-session]\n"
                    "CG 02.20 fixture: --cg-init cg100|graphmathplus|fx1au UPDATER NEW_FLASH\n"
-                   "Also: --version | --profiles | --identify ROM | --bfile-inspect ROM\n"
+                   "Also: --version | --profiles | --identify ROM [--model CG_ID] | "
+                   "--bfile-inspect ROM\n"
                    "CG hardware research: --cg-probe ROM --model "
                    "cg10|cg20|cg20au|cg20cn|cg50|cg50au|graph90e|cg100|graphmathplus|fx1au "
                    "[--cycles N] "
                    "[--frame FILE.ppm] [--replay FILE|-]\n"
+                   "CG USB: ROM --model cg100|graphmathplus|fx1au [--strict-mmio] "
+                   "--load-state FILE [--msc-read FILE|--msc-export GUEST HOST|--msc-import HOST "
+                   "GUEST|"
+                   "--msc-mount [FILE.vhd]|--msc-mount-manual [FILE.vhd]|--save-state FILE]...\n"
+                   "Virtual GIII unit: --create-giii-image PREFIX NEW.bin\n"
+                   "GIII: [--research-giii] ROM [--virtual-unit] [--port-q BITS] "
+                   "[--cycles N|--key KEY|--frame FILE|--restart|--save-state FILE|"
+                   "--load-state FILE|--msc-read FILE|--msc-import HOST GUEST|--msc-export GUEST "
+                   "HOST|"
+                   "--msc-mount [FILE.vhd]|--msc-mount-manual [FILE.vhd]|--replay FILE|-]...\n"
+                   "Captured USB disk: --msc-list IMAGE | --msc-get IMAGE GUEST OUTPUT\n"
+                   "GIII also supports --agent-session as the sole operation. "
+                   "Explicit board options: --research-graph35e2, --research-fx9750giii or "
+                   "--research-fx9860giii.\n"
                    "ROM capture: --unpack-rom CAPTURE OUTPUT\n"
                    "SD creation: --create-sd-image MIB OUTPUT.img (portable RAW; .vhd optional)\n"
                    "Offline SD: --sd-image-info IMAGE | --convert-sd-image INPUT OUTPUT\n"
@@ -1407,7 +1606,73 @@ int main(int argc, char** argv) {
                    "serial-tx | serial-status\n";
             return argc < 2 ? 2 : 0;
         }
-        std::string rom = argv[1], script, frame, sd_path, model;
+        const std::string_view option = argv[1];
+        const bool explicit_giii = option == "--research-graph35e2" ||
+                                   option == "--research-fx9750giii" ||
+                                   option == "--research-fx9860giii" || option == "--research-giii";
+        if (explicit_giii && argc < 3)
+            throw Fault("Missing GIII firmware image");
+        const auto baseline = load_flash(argv[explicit_giii ? 2 : 1]);
+        if (!explicit_giii && argc >= 5 && std::string_view(argv[2]) == "--model" &&
+            is_cg100_family(argv[3])) {
+            int first = 4;
+            const bool strict = std::string_view(argv[first]) == "--strict-mmio";
+            if (strict)
+                ++first;
+            // Use the ordered operation loop only for a USB/state workflow.
+            // Plain replay, agent and cycle options keep their normal semantics.
+            const auto op = first < argc ? std::string_view(argv[first]) : std::string_view{};
+            if (op == "--load-state" || op == "--save-state" || op.starts_with("--msc-")) {
+                Session session(Machine::open_image(baseline, strict, std::nullopt, argv[3]));
+                run_usb_operations(session, first, argc, argv, argv[1]);
+                return 0;
+            }
+        }
+        if (explicit_giii || matches_profile(baseline, giii_sh4a_research)) {
+            using Board = Machine::GiiiResearchBoard;
+            std::optional<Board> board;
+            if (option == "--research-fx9750giii")
+                board = Board::fx9750giii;
+            else if (option == "--research-fx9860giii")
+                board = Board::fx9860giii;
+            else if (option == "--research-graph35e2")
+                board = Board::graph35e2;
+            int first = explicit_giii ? 3 : 2;
+            std::optional<u8> port_q;
+            bool virtual_unit = false;
+            while (first < argc) {
+                const std::string_view flag = argv[first];
+                if (flag == "--virtual-unit" && !virtual_unit) {
+                    virtual_unit = true;
+                    ++first;
+                    continue;
+                }
+                if (flag == "--model") {
+                    if (++first >= argc || std::string_view(argv[first++]) != giii_sh4a_research.id)
+                        throw Fault("Expected the matching GIII model");
+                    continue;
+                }
+                if (flag != "--port-q" || port_q)
+                    break;
+                if (++first >= argc)
+                    throw Fault("Missing GIII port Q reading");
+                const std::string_view bits = argv[first++];
+                if (bits.size() != 3 || bits.find_first_not_of("01") != std::string_view::npos)
+                    throw Fault("Expected three binary digits Q2 Q1 Q0");
+                port_q = u8(4 * (bits[0] - '0') + 2 * (bits[1] - '0') + (bits[2] - '0'));
+            }
+            const auto unit =
+                virtual_unit ? Machine::create_giii_image(baseline) : std::vector<u8>{};
+            Session session(
+                Machine::open_giii_research(virtual_unit ? unit : baseline, board, port_q));
+            if (argc == first + 1 && std::string_view(argv[first]) == "--agent-session") {
+                agent_session(session);
+                return 0;
+            }
+            run_usb_operations(session, first, argc, argv, argv[explicit_giii ? 2 : 1]);
+            return 0;
+        }
+        std::string script, frame, sd_path, model;
         bool sd_empty = false, sd_writable = false, sd_new = false, agent = false;
         bool sd_file = false;
         std::vector<StorageFile> imports;
@@ -1477,7 +1742,9 @@ int main(int argc, char** argv) {
             (recovery || bfile || large_addin || !imports.empty() || nor || sd_empty || sd_new ||
              sd_file || sd_create_mib || !sd_path.empty()))
             throw Fault("CG recovery, timed NOR, storage import and SD are not qualified");
-        const auto baseline = load(rom, selected.flash_bytes);
+        if (baseline.size() == giii_sh4a_research.flash_bytes || model == giii_sh4a_research.id)
+            throw Fault("GIII image: use --identify ROM to inspect it or --research-giii ROM to "
+                        "start a supported board");
         auto image = baseline;
         if (recovery && !imports.empty())
             throw Fault("recovery cannot stage OS files");

@@ -7,8 +7,8 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
+#include <QLineEdit>
 #include <QPushButton>
-#include <QSettings>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -23,9 +23,11 @@ QKeySequence sequence(const QString& text) {
     return QKeySequence::fromString(text, QKeySequence::PortableText);
 }
 } // namespace
-HostBindings default_host_bindings(bool modern) {
+HostBindings default_host_bindings(bool surveying, bool modern) {
     HostBindings result;
-    for (const auto& key : key_bindings(modern ? cg100.id : gii_sh4a.id))
+    for (const auto& key : key_bindings(modern      ? cg100.id
+                                        : surveying ? "fx-fd10-pro"
+                                                    : gii_sh4a.id))
         result.emplace(key.name, QStringList{});
     const auto assign = [&result](const std::string& key, Qt::Key host,
                                   Qt::Key alternate = Qt::Key_unknown) {
@@ -61,12 +63,23 @@ HostBindings default_host_bindings(bool modern) {
         for (int i = 0; i < 6; ++i)
             assign("F" + std::to_string(i + 1), Qt::Key(Qt::Key_F1 + i));
     for (const char c : std::string_view("0123456789.+-*/^(),"))
-        assign(std::string(1, c), Qt::Key(c));
+        if (result.contains(std::string(1, c)))
+            assign(std::string(1, c), Qt::Key(c));
+    if (surveying && !modern) {
+        assign("PROG", Qt::Key_P);
+        assign("DMS", Qt::Key_D);
+        assign("ANS", Qt::Key_A);
+        assign("SQUARE", Qt::Key_S);
+        assign("SIDE_UP", Qt::Key_PageUp);
+        assign("SIDE_DOWN", Qt::Key_PageDown);
+        assign("SIDE_EXE", Qt::Key_Insert);
+    }
     return result;
 }
 
 bool valid_host_bindings(const HostBindings& bindings) {
-    const auto defaults = default_host_bindings(bindings.contains("HOME"));
+    const auto defaults =
+        default_host_bindings(bindings.contains("SIDE_EXE"), bindings.contains("HOME"));
     if (bindings.size() != defaults.size())
         return false;
     std::set<int> used;
@@ -85,33 +98,6 @@ bool valid_host_bindings(const HostBindings& bindings) {
         }
     }
     return true;
-}
-
-HostBindings load_host_bindings(bool modern) {
-    const QSettings settings;
-    auto result = default_host_bindings(modern);
-    const auto stored = settings
-                            .value(modern ? QStringLiteral("input/cg100-bindings")
-                                          : QStringLiteral("input/bindings"))
-                            .toMap();
-    for (auto& [key, values] : result) {
-        const auto it = stored.constFind(QString::fromStdString(key));
-        if (it != stored.cend())
-            values = it.value().toStringList();
-    }
-    return valid_host_bindings(result) ? result : default_host_bindings(modern);
-}
-
-void save_host_bindings(const HostBindings& bindings) {
-    if (!valid_host_bindings(bindings))
-        return;
-    QVariantMap stored;
-    for (const auto& [key, values] : bindings)
-        stored.insert(QString::fromStdString(key), values);
-    QSettings settings;
-    settings.setValue(bindings.contains("HOME") ? QStringLiteral("input/cg100-bindings")
-                                                : QStringLiteral("input/bindings"),
-                      stored);
 }
 
 std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
@@ -136,7 +122,7 @@ std::string host_key(const HostBindings& bindings, const QKeyEvent& event) {
     return {};
 }
 
-QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
+QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, bool readonly) {
     auto* page = new QWidget(parent);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -148,10 +134,26 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
     table->setAlternatingRowColors(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     int row = 0;
-    for (const auto& [key, values] : bindings) {
-        table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(key)));
+    auto key_font = table->font();
+    key_font.setStyleStrategy(QFont::PreferNoShaping); // Keep AC/ON as five literal characters.
+    for (const auto& key : key_bindings(bindings.contains("HOME")       ? cg100.id
+                                        : bindings.contains("SIDE_EXE") ? "fx-fd10-pro"
+                                                                        : gii_sh4a.id)) {
+        const auto& values = bindings.at(std::string(key.name));
+        auto* label =
+            new QTableWidgetItem(QString::fromLatin1(key.name.data(), qsizetype(key.name.size())));
+        label->setFont(key_font);
+        table->setItem(row, 0, label);
         for (int col = 1; col <= 2; ++col) {
-            auto* editor = new QKeySequenceEdit(sequence(values.value(col - 1)), table);
+            const auto binding = sequence(values.value(col - 1));
+            if (readonly) {
+                table->setItem(row, col,
+                               new QTableWidgetItem(binding.toString(QKeySequence::NativeText)));
+                continue;
+            }
+            auto* editor = new QKeySequenceEdit(binding, table);
+            if (auto* text = editor->findChild<QLineEdit*>())
+                text->setPlaceholderText(ui("Press shortcut"));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
             editor->setMaximumSequenceLength(1);
 #endif
@@ -160,6 +162,8 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
         ++row;
     }
     layout->addWidget(table, 1);
+    if (readonly)
+        return page;
     auto* actions = new QHBoxLayout;
     auto* clear = new QPushButton(ui("Clear selected"), page);
     auto* defaults_button = new QPushButton(ui("Restore defaults"), page);
@@ -173,8 +177,9 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings) {
             editor->clear();
     });
     QObject::connect(
-        defaults_button, &QPushButton::clicked, page, [table, modern = bindings.contains("HOME")] {
-            const auto defaults = default_host_bindings(modern);
+        defaults_button, &QPushButton::clicked, page,
+        [table, surveying = bindings.contains("SIDE_EXE"), modern = bindings.contains("HOME")] {
+            const auto defaults = default_host_bindings(surveying, modern);
             for (int r = 0; r < table->rowCount(); ++r) {
                 const auto values = defaults.at(table->item(r, 0)->text().toStdString());
                 for (int col = 1; col <= 2; ++col)

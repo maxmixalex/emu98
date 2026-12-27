@@ -36,9 +36,22 @@ else()
     message(STATUS "clang-format not found; format targets unavailable")
 endif()
 if(EMU98_CLANG_TIDY AND CMAKE_EXPORT_COMPILE_COMMANDS)
-    add_custom_target(tidy
-        COMMAND "${EMU98_CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" ${EMU98_TIDY_SOURCES}
-        COMMENT "Analyzing Emu98 native code" VERBATIM)
+    # Spread expensive Qt files over independent jobs. Bound peak memory
+    # even with Ninja's default parallelism and keep the complete source list.
+    add_custom_target(tidy)
+    set(batch 0)
+    foreach(source IN LISTS EMU98_TIDY_SOURCES)
+        list(APPEND tidy_sources_${batch} "${source}")
+        math(EXPR batch "(${batch} + 1) % 3")
+    endforeach()
+    foreach(batch RANGE 0 2)
+        if(tidy_sources_${batch})
+            add_custom_target(tidy-${batch}
+                COMMAND "${EMU98_CLANG_TIDY}" -p "${CMAKE_BINARY_DIR}" ${tidy_sources_${batch}}
+                COMMENT "Analyzing Emu98 native code (batch ${batch})" VERBATIM)
+            add_dependencies(tidy tidy-${batch})
+        endif()
+    endforeach()
 else()
     message(STATUS "clang-tidy or compile database unavailable; tidy target unavailable")
 endif()

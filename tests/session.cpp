@@ -83,6 +83,10 @@ void allocation_usage_test() {
     const auto contents = detail::storage_contents(image, catalog);
     require(contents && contents->at("LIVE.BIN") == payload,
             "Exact native file contents mapped to its physical extent");
+    const auto view = detail::inspect_bfile(image);
+    require(view && view->catalog.free_bytes == 23u * 65536 - 8208 - 784 &&
+                view->files == *contents && view->catalog.obsolete_bytes == u32{8208},
+            "Bfile read-only view includes dead allocation and rounds to 16 bytes");
     catalog.entries.front().name = "WRONG.BIN";
     require(!detail::storage_contents(image, catalog), "Reject mismatched native filename");
     catalog.entries.front().name = "LIVE.BIN";
@@ -95,12 +99,22 @@ void allocation_usage_test() {
     --catalog.entries.front().size;
     put16(first + 96 + 16, 8192);
     require(!detail::obsolete_storage_bytes(image, catalog), "Reject overlapping extents");
+    require(!detail::inspect_bfile(image), "Never export overlapping Bfile extents");
 }
 } // namespace
 
 int main() {
     try {
         allocation_usage_test();
+        require(projected_program_filename("\xe2\x88\x92\xe2\x88\x92ITOS00") ==
+                        "_-__-_ITOS00.g1m" &&
+                    projected_program_filename("--ITOS00") == "--ITOS00.g1m",
+                "Projected filenames must distinguish native minus and ASCII hyphen");
+        require(projected_program_filename(" SPHERE2") == "_s_SPHERE2.g1m" &&
+                    projected_program_filename("NUM AI") == "NUM AI.g1m" &&
+                    projected_program_filename("1  ") == "1 _s_.g1m",
+                "Only the outermost spaces in projected program names are escaped");
+        rejects([] { (void)projected_program_filename("123456789"); });
         const auto image = fixture();
         Session empty;
         require(!empty.loaded() && !empty.flash_modified(), "Empty session");

@@ -18,6 +18,11 @@ struct NorIdentification {
 struct NorProfile {
     std::uint64_t program_cycles = 64, erase_cycles = 4096;
     std::optional<NorIdentification> identification;
+    // Zero selects the explicit legacy per-word and per-sector costs.
+    std::uint32_t gl064s_hz = 0;
+    void use_gl064s_timings(std::uint32_t model_hz);
+    std::uint64_t write_time(std::size_t words) const;
+    std::uint64_t erase_time(std::uint32_t bytes) const;
 };
 enum class CutOutcome : std::uint8_t { unchanged, partial, complete };
 struct NorStatus {
@@ -28,7 +33,7 @@ struct NorStatus {
 };
 class TimedNor {
   public:
-    explicit TimedNor(NorProfile profile);
+    explicit TimedNor(NorProfile profile, std::uint32_t capacity = 0x400000);
     const NorProfile& profile() const {
         return profile_;
     }
@@ -56,7 +61,10 @@ class TimedNor {
         erase3,
         bypass,
         bypass_program,
-        bypass_exit
+        bypass_exit,
+        buffer_count,
+        buffer_load,
+        buffer_confirm
     };
     enum class Mode : std::uint8_t { array, cfi, autoselect };
     struct Region {
@@ -67,15 +75,27 @@ class TimedNor {
         std::uint32_t address, size, value;
         std::uint64_t end;
     };
+    struct BufferWord {
+        std::uint32_t address;
+        std::uint16_t value;
+    };
     NorProfile profile_;
     Phase phase_ = Phase::idle;
     Mode mode_ = Mode::array;
     std::optional<Op> op_;
     std::vector<Region> regions_;
+    std::uint32_t buffer_sector_ = 0, buffer_remaining_ = 0;
+    std::vector<BufferWord> buffer_words_;
     bool toggle_ = false;
     std::uint64_t programs_ = 0, erases_ = 0, rejected_ = 0;
     std::pair<std::uint32_t, std::uint32_t> sector(std::uint32_t address) const;
     bool protected_at(std::uint32_t address) const;
+    std::uint32_t buffer_bytes() const noexcept;
+    bool buffer_loading() const noexcept {
+        return phase_ == Phase::buffer_count || phase_ == Phase::buffer_load ||
+               phase_ == Phase::buffer_confirm;
+    }
+    void clear_buffer() noexcept;
     [[noreturn]] void reject(const std::string& reason);
 };
 } // namespace emu98

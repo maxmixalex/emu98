@@ -70,3 +70,19 @@ the normal peer's variable, and unchanged boot and OS regions on both endpoints.
 All six exit cases passed locally. The Graph 75+E test still uses the synthetic
 identity fixture described above. Physical-device behavior and additional
 firmware releases are not qualified by these tests.
+
+## SH7305 idle trigger and awake code
+
+[The GII SD probe](../tools/giii-probe/README.md#sh7305-adc-readback)
+distinguishes two conversion paths. The firmware programs CSR before
+setting TR bit 15 and writing CR. Data and CSR read as zero during that
+acquisition. The model retains the channel internally, retires CR when
+the trigger is cancelled or completed, and samples the input on completion.
+These internal transitions are inferred from externally visible reads.
+
+Only ordinary SLEEP with the ADC module clock enabled consumes the nominal
+half-second budget. Executing guest code, waiting on the bus and deep
+standby do not consume it. A software start via CSR bit 13 still completes
+while the CPU runs. V16 snapshots encode the remaining idle budget as a
+projected CPU deadline when clocked and a duration when gated. Legacy
+idle-clock deadlines are converted on load.

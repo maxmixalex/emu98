@@ -7,7 +7,7 @@
 namespace emu98 {
 namespace {
 // Only explicitly identified reset control registers are retained here.
-// Cache control is a latch because this core has no modeled data cache.
+// SH3 cache and TLB controls are decoded separately from peripheral latches.
 constexpr unsigned wdt_divisors[] = {1, 4, 16, 32, 64, 256, 1024, 4096};
 // SH3 has a single extended timer, clocked from the RTC oscillator.
 std::optional<u32> timer_alias(u32 address, unsigned width) {
@@ -141,7 +141,7 @@ bool boot_latch(u32 address, unsigned width) {
     case 0xa40a0000: // STBCR3
     case 0xa40a0004: // STBCR4
         return width == 1;
-    case 0xffffffe0: // MMUCR, translation-off only
+    case 0xffffffe0: // MMUCR
     case 0xfffffff0: // PTEH
     case 0xfffffff4: // PTEL
     case 0xfffffff8: // TTB
@@ -162,17 +162,12 @@ bool boot_latch(u32 address, unsigned width) {
     default:
         break;
     }
-    // BSC configuration only: no external memory wait-state timing.
+    // BSC CS0WCR controls external flash waits in timed bus mode.
     if (width == 4 && address >= 0xa4fd0000 && address <= 0xa4fd0050 && !(address & 3u))
         return true;
     // Port direction/control and data latches; Port A inputs are resolved separately.
     return (width == 2 && address >= 0xa4000100 && address <= 0xa400011a && !(address & 1u)) ||
            (width == 1 && address >= 0xa4000120 && address <= 0xa400013a && !(address & 1u));
-}
-// Cache tags are invalidated by the reset sweep. No data cache is modeled.
-// The SH3 TLB arrays are handled independently below.
-bool reset_tag_array(u32 address, unsigned width) {
-    return width == 4 && !(address & 3u) && address >= 0xf0000000 && address < 0xf1000000;
 }
 } // namespace
 // SH7705 manual chapter 3: four ways, 32 sets, 1/4 KiB pages. The
@@ -192,6 +187,15 @@ void Machine::sh3_mmu_control(u32 value) {
     mmu_.write_control(value & 1u);
 }
 u32 Machine::sh3_translate(u32 address, bool write) {
+    auto replacement = reg(0xffffffe0);
+    try {
+        return sh3_lookup(address, write, replacement, &sh3_ptel_);
+    } catch (const MmuFault&) {
+        regs_[0xffffffe0] = replacement;
+        throw;
+    }
+}
+u32 Machine::sh3_lookup(u32 address, bool write, u32& replacement, u32* ptel) const {
     const auto control = reg(0xffffffe0), asid = reg(0xfffffff0) & 255u;
     const bool privileged = (cpu.sr & MD) != 0;
     const u32 set = ((address >> 12) ^ ((control & 2u) ? asid : 0u)) & 31u;
@@ -217,9 +221,7 @@ u32 Machine::sh3_translate(u32 address, bool write) {
         data = entry;
         mask = page_mask;
     }
-    const auto select_way = [&](unsigned way) {
-        regs_[0xffffffe0] = (control & ~0x30u) | (way << 4);
-    };
+    const auto select_way = [&](unsigned way) { replacement = (control & ~0x30u) | (way << 4); };
     if (match == 4) {
         select_way(invalid < 4 ? invalid : (((control >> 4) + 1u) & 3u));
         throw MmuFault{address, write ? 0x60u : 0x40u, 0x400};
@@ -233,6 +235,8 @@ u32 Machine::sh3_translate(u32 address, bool write) {
         select_way(match);
         throw MmuFault{address, 0x80, 0x100};
     }
+    if (ptel)
+        *ptel = data;
     return 0xa0000000u | (data & 0x1ffffc00u & ~mask) | (address & mask);
 }
 // In the reset stage the original Bootcode polls the WDT in interval mode
@@ -471,8 +475,6 @@ std::optional<u32> Machine::read_sh3_boot_mmio(u32 address, unsigned width) {
             return reg(canonical) | (reg(canonical - 0x1000000) & 0x100u);
         return reg(canonical);
     }
-    if (reset_tag_array(address, width))
-        return 0; // cache not modeled
     if (boot_latch(address, width))
         return reg(address);
     return std::nullopt;
@@ -576,17 +578,15 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
         return true;
     }
     // The SH7337/SH7355 ADC uses 16-bit, left-aligned sample registers.
-    // Model software-triggered single conversions only. Input voltage and
-    // conversion duration are nominal, pending physical measurements.
     if (width == 2 && address == 0xa4000088) {
-        if ((value & 0x3000u) == 0x3000u)
-            throw Fault("SH3 ADC scan mode is not implemented");
+        if ((value & 0x2000u) &&
+            ((value & 0x1000u) || (value & 0x30u) == 0x10u || (value & 0xc0u) == 0xc0u))
+            throw Fault("Unsupported SH3 ADC DMA request or reserved conversion setting");
         const auto previous = reg(address);
-        regs_[address] = (value & 0x7fffu) | (previous & value & 0x8000u);
-        if ((value & 0x2000u) && !adc_sw_) {
-            adc_sw_ = true;
-            adc_sw_done_ = cpu.cycles + profile.model_ips / 10000;
-        } else if (!(value & 0x2000u))
+        regs_[address] = (value & 0x70f3u) | (previous & value & 0x8000u);
+        if ((value & 0x2000u) && !adc_sw_)
+            begin_adc(value);
+        else if (!(value & 0x2000u))
             adc_sw_ = false;
         return true;
     }
@@ -622,10 +622,13 @@ bool Machine::write_sh3_boot_mmio(u32 address, unsigned width, u32 value) {
             regs_[canonical] = value & 0xfffe0dffu;
         return true;
     }
-    if (reset_tag_array(address, width)) {
-        if (value & 3u)
-            throw Fault("SH3 valid cache tags are not implemented");
+    if (address == 0xffffffec && (width == 4 || width == 2)) {
+        set_ccr(value);
         return true;
+    }
+    if (address == 0xa40000b4 && width == 4 &&
+        ((value >> 16) & 255u) != ((reg(address) >> 16) & 255u)) {
+        dcache_ = {};
     }
     if (!boot_latch(address, width))
         return false;

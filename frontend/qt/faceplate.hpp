@@ -21,7 +21,17 @@ class Faceplate final : public QWidget {
     explicit Faceplate(const SkinDefinition& skin, QWidget* parent = nullptr);
     ~Faceplate() override;
     void attach_lcd(QWidget* lcd);
+    const SkinDefinition& definition() const {
+        return skin_;
+    }
     void set_keypad_only(bool enabled);
+    QRect keypad_region() const {
+        return drawing_transform()
+            .mapRect(QRectF(0, skin_.keypad_top, skin_.canvas.width(),
+                            skin_.canvas.height() - skin_.keypad_top))
+            .toAlignedRect();
+    }
+    QPixmap keypad_shade(const QColor& tint);
     void set_rotation(int degrees);
     void set_exam_led(unsigned level);
     QSize sizeHint() const override;
@@ -44,5 +54,6 @@ class Faceplate final : public QWidget {
     QSize minimum_face_size() const;
     QTransform drawing_transform() const;
     void position_children();
+    void paint_body(QPainter& painter);
 };
 } // namespace emu98::desktop

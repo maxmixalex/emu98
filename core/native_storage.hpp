@@ -57,7 +57,8 @@ struct NativeStorageTransaction {
 NativeStorageTransaction open_native_storage(std::span<const u8> image, NorProfile nor = {},
                                              const std::function<bool()>& cancelled = {});
 NativeStorageTransaction open_live_storage(std::unique_ptr<Machine> copy,
-                                           const std::function<bool()>& cancelled = {});
+                                           const std::function<bool()>& cancelled = {},
+                                           bool main_only = false);
 void close_native_storage(NativeStorageTransaction& transaction, bool read_only,
                           const std::function<bool()>& cancelled = {});
 void validate_storage_import(std::span<const StorageFile> files, std::string_view directory,
@@ -66,5 +67,7 @@ void import_native_storage(NativeStorageTransaction& transaction,
                            std::span<const StorageFile> files, std::string_view directory,
                            const NorProfile& nor = {},
                            const std::function<void(std::size_t)>& progress = {},
-                           const std::function<bool()>& cancelled = {});
+                           const std::function<bool()>& cancelled = {},
+                           std::span<const std::string> replace_existing = {});
+void exit_serial_exam(Machine& guest);
 } // namespace emu98::detail

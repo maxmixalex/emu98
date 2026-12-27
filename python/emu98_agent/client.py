@@ -113,7 +113,10 @@ class Calculator:
         rom: str | Path,
         *,
         executable: str | Path = "emu98-cli",
-        model: str = PROFILE,
+        model: str | None = None,
+        virtual_unit: bool = False,
+        port_q: str | None = None,
+        research_giii: bool = False,
         timed_nor: bool = False,
         strict_mmio: bool = False,
         sd_image: str | Path | None = None,
@@ -122,6 +125,20 @@ class Calculator:
         sd_file_writable: bool = False,
         timeout: float | None = None,
     ) -> None:
+        giii_requested = (
+            research_giii or virtual_unit or port_q is not None or model == "giii-sh4a-research"
+        )
+        if giii_requested and (
+            model not in (None, "giii-sh4a-research")
+            or timed_nor
+            or sd_image is not None
+            or sd_empty
+            or sd_file is not None
+        ):
+            raise AgentError("GIII research selects its matching board and NOR; SD is unsupported")
+        self._research_giii = research_giii
+        self._giii_storage = False
+        self._giii_basic = False
         if sum((sd_image is not None, sd_empty, sd_file is not None)) > 1:
             raise AgentError("Choose one SD image or an empty SD slot")
         if sd_file_writable and sd_file is None:
@@ -134,6 +151,7 @@ class Calculator:
         self._messages: queue.Queue[str | None] = queue.Queue()
         self._timeout = timeout
         self._color = False
+        self._modern_cg = False
         self._width, self._height = 128, 64
         self._process: subprocess.Popen[str] | None = None
         self._reader: threading.Thread | None = None
@@ -141,7 +159,17 @@ class Calculator:
             exe = str(executable)
             if Path(exe).is_file():
                 exe = str(Path(exe).resolve())
-            command = [exe, path_arg(rom), "--model", token(model), "--agent-session"]
+            command = [exe]
+            if research_giii:
+                command.append("--research-giii")
+            command.append(path_arg(rom))
+            if model is not None:
+                command.extend(["--model", token(model)])
+            if virtual_unit:
+                command.append("--virtual-unit")
+            if port_q is not None:
+                command.extend(["--port-q", token(port_q)])
+            command.append("--agent-session")
             if timed_nor:
                 command.append("--nor-timed")
             if strict_mmio:
@@ -170,8 +198,15 @@ class Calculator:
                 target=pump, args=(self._process.stdout, self._messages), daemon=True
             )
             self._reader.start()
-            if object_record(self._request("capabilities")).get("transport") != 1:
+            capabilities = object_record(self._request("capabilities"))
+            if capabilities.get("transport") != 1:
                 raise AgentError("Unsupported native transport version")
+            self._research_giii = capabilities.get("research_giii") is True
+            if giii_requested and not self._research_giii:
+                raise AgentError("Native executable does not support GIII research transport")
+            self._main_programs = capabilities.get("main_programs") is True
+            self._giii_storage = self._research_giii and capabilities.get("storage") is True
+            self._giii_basic = self._research_giii and capabilities.get("basic_debugger") is True
             profile = object_record(self._request("profile"))
             if profile.get("lcd_format") == "rgb888":
                 self._width = uint(profile.get("lcd_width"), 4096, 1)
@@ -179,6 +214,7 @@ class Calculator:
                 if self._width * self._height > 1_000_000:
                     raise AgentError("LCD dimensions exceed capture limit")
                 self._color = True
+                self._modern_cg = profile.get("id") in ("cg100", "graphmathplus", "fx1au")
         except BaseException:
             self.close()
             raise
@@ -200,7 +236,11 @@ class Calculator:
             child.stdin.flush()
             timeout = self._timeout
             if timeout is None:
-                timeout = 300.0 if command.startswith(("msc-read ", "storage-")) else 30.0
+                timeout = 30.0
+                if self._color and command.startswith(("msc-read ", "storage-")):
+                    timeout = 300.0
+                elif self._giii_storage and command.startswith("storage-"):
+                    timeout = 180.0
             line = self._messages.get(timeout=timeout)
             if line is None:
                 raise AgentError("Emu98 closed its response stream")
@@ -249,12 +289,16 @@ class Calculator:
         return self.status()
 
     def boot(self) -> dict[str, object]:
-        # Erased-tail CG updater images take much longer to initialize than mono ROMs.
-        if self._color:
-            for _ in range(40):
-                self._request(f"wait {MAX_CYCLES}")
-            return self.status()
-        return self.run(25_000_000)
+        """Advance the startup budget without dismissing any firmware prompts."""
+        if not (self._research_giii or self._color):
+            return self.run(25_000_000)
+        # Keep each native request within the normal SDK cycle limit.
+        status = self.run(MAX_CYCLES)
+        for _ in range(39 if self._color else 3):
+            if status.get("breakpoint") or status.get("watchpoint_hit") is not None:
+                break
+            status = self.run(MAX_CYCLES)
+        return status
 
     def tap(self, key: str) -> None:
         self._request(f"tap {token(key)}")
@@ -307,9 +351,47 @@ class Calculator:
             if not required <= params.keys() or params.keys() - required - (optional or set()):
                 raise AgentError(f"Invalid parameters for {method}")
 
+        unavailable: tuple[str, ...] = ()
+        if self._research_giii:
+            unavailable = ("sd.", "storage.import_main")
+            if not self._giii_storage:
+                unavailable += ("storage.",)
+            if not self._giii_basic:
+                unavailable += ("debug.basic.",)
+        if not self._main_programs:
+            unavailable += ("storage.import_main",)
+        if not self._color:
+            unavailable += ("usb.volume.export",)
+        else:
+            unavailable += (
+                "sd.",
+                "debug.basic.array",
+                "debug.basic.string",
+                "debug.basic.complex.",
+            )
+            if self._modern_cg:
+                unavailable += (
+                    "debug.basic.programs",
+                    "debug.basic.state",
+                    "debug.basic.enable",
+                    "debug.basic.disable",
+                    "debug.basic.breakpoint.",
+                    "debug.basic.next",
+                    "debug.basic.step_",
+                    "debug.basic.resume",
+                )
+        if method.startswith(unavailable):
+            raise AgentError("Unsupported operation on this calculator model")
         if method == "protocol.describe":
             fields(set())
-            return {"version": 1, "max_cycles": MAX_CYCLES, "methods": METHODS}
+            description: dict[str, object] = {
+                "version": 1,
+                "max_cycles": MAX_CYCLES,
+                "methods": [name for name in METHODS if not name.startswith(unavailable)],
+            }
+            if self._research_giii:
+                description["research_giii"] = True
+            return description
         if method == "machine.info":
             fields(set())
             return self.info()
@@ -507,14 +589,21 @@ class Calculator:
             return self._request("storage-list")
         if method == "storage.export":
             fields({"guest_path", "path"})
-            guest = guest_path(params["guest_path"])
+            guest = (
+                guest_path(params["guest_path"])
+                if self._giii_storage or self._color
+                else token(params["guest_path"])
+            )
             return self._request(f"storage-export {guest} {quoted(path_arg(params['path']))}")
-        if method == "storage.import":
+        if method in ("storage.import", "storage.import_main"):
+            if method == "storage.import_main" and not self._main_programs:
+                raise AgentError("Main memory import is unavailable on this calculator")
             fields({"paths"})
             paths = params["paths"]
             if not isinstance(paths, list) or not 1 <= len(paths) <= 16:
                 raise AgentError("Expected 1..16 paths")
-            return self._request("storage-import " + " ".join(quoted(path_arg(p)) for p in paths))
+            command = "main-import" if method == "storage.import_main" else "storage-import"
+            return self._request(command + " " + " ".join(quoted(path_arg(p)) for p in paths))
         if method == "storage.delete":
             fields({"guest_paths"})
             paths = params["guest_paths"]
@@ -587,6 +676,7 @@ METHODS = [
     "sd.export",
     "usb.volume.export",
     "storage.import",
+    "storage.import_main",
     "storage.list",
     "storage.export",
     "storage.delete",

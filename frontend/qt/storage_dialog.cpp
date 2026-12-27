@@ -1,5 +1,9 @@
+#include "resource_library.hpp"
 #include "storage_dialog.hpp"
+#include "import_conflicts.hpp"
 #include "localization.hpp"
+#include "program_language.hpp"
+#include "emu98/msc_mount.hpp"
 #include "emu98/storage_path.hpp"
 #include <QGridLayout>
 #include <QCheckBox>
@@ -8,6 +12,8 @@
 #include <QFrame>
 #include <QDialog>
 #include <QProgressBar>
+#include <QEventLoop>
+#include <QScopeGuard>
 #include <QMainWindow>
 
 #include <QAction>
@@ -31,6 +37,7 @@
 #include <iconv.h>
 #endif
 #include <QLineEdit>
+#include <QMap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -159,6 +166,26 @@ class StorageDropTree final : public QTreeWidget {
     QTimer expand_timer_;
 };
 constexpr int path_role = Qt::UserRole + 1;
+constexpr int main_index_role = Qt::UserRole + 3;
+constexpr int main_group_role = Qt::UserRole + 4;
+bool main_row(const QTreeWidgetItem* item) {
+    return item &&
+           (item->data(0, path_role).toString().startsWith(QStringLiteral("@ram")) ||
+            item->data(0, main_index_role).isValid() || item->data(0, main_group_role).toBool());
+}
+bool main_program_target(const QTreeWidgetItem* item) {
+    if (!item || item->isHidden())
+        return false;
+    const auto path = item->data(0, path_role).toString();
+    if (path == QStringLiteral("/@MainMem"))
+        return true;
+    if (!main_row(item))
+        return false;
+    return path == QStringLiteral("/@MainMem/PROGRAM") ||
+           path.startsWith(QStringLiteral("/@MainMem/PROGRAM/")) ||
+           path == QStringLiteral("@ram") || path == QStringLiteral("@ram/PROGRAM") ||
+           path.startsWith(QStringLiteral("@ram/PROGRAM/"));
+}
 constexpr int sd_size_role = Qt::UserRole + 2;
 bool sd_row(const QTreeWidgetItem* item) {
     return item && item->data(0, path_role).toString().startsWith(QStringLiteral("@sd"));
@@ -170,6 +197,30 @@ QList<QTreeWidgetItem*> all_selected_items(QTreeWidget& tree) {
     for (QTreeWidgetItemIterator it(&tree, QTreeWidgetItemIterator::Selected); *it; ++it)
         result.push_back(*it);
     return result;
+}
+// Include filtered-out names when detecting collisions. A filter never
+// authorizes replacing an item that the user has not confirmed.
+std::vector<CopyName> directory_names(QTreeWidget& tree, const std::vector<UsbEntry>& entries,
+                                      bool sd, const QStringList& target) {
+    auto parent = sd ? QStringLiteral("@sd") : QString{};
+    if (!target.isEmpty())
+        parent += QLatin1Char('/') + target.join('/');
+    if (parent.isEmpty())
+        parent = QStringLiteral("/");
+    std::vector<CopyName> names;
+    const auto label = (sd ? ui("SD card") : ui("Storage memory")) +
+                       (target.isEmpty() ? QString{} : QLatin1Char('/') + target.join('/'));
+    for (QTreeWidgetItemIterator it(&tree); *it; ++it) {
+        const auto* row = *it;
+        if (!row->parent() || row->parent()->data(0, path_role).toString() != parent)
+            continue;
+        const auto name = row->data(0, path_role).toString().section('/', -1);
+        bool file = false;
+        const auto value = row->data(0, sd ? sd_size_role : Qt::UserRole).toULongLong(&file);
+        const auto size = file && !sd ? entries.at(std::size_t(value)).size : value;
+        names.push_back({name, label, size, !file});
+    }
+    return names;
 }
 bool filter_item(QTreeWidgetItem& item, const QString& query) {
     bool child_matches = false;
@@ -199,13 +250,6 @@ bool filename_component(std::string_view name) {
     const auto dot = name.find('.');
     return dot != std::string_view::npos && component(name.substr(0, dot), 8) &&
            component(name.substr(dot + 1), 3);
-}
-QString display_size(u64 bytes, int style) {
-    const auto locale = QLocale();
-    if (style == 2)
-        return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
-    return locale.formattedDataSize(
-        qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
 }
 QString display_name(std::string_view name, int encoding) {
     const auto escaped = QByteArray(name.data(), qsizetype(name.size()));
@@ -251,12 +295,19 @@ QString display_name(std::string_view name, int encoding) {
     return QString::fromLatin1(escaped);
 }
 // Existing catalog entries are byte identities, not new host filenames.
-bool editable_file(const UsbEntry& entry) {
+bool fat_directory(std::string_view name) {
+    return fat_storage_path(name).has_value() && !fat_mainmem_path(name);
+}
+bool editable_file(const UsbEntry& entry, bool fat) {
+    if (fat) {
+        const auto path = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+        return !entry.name.empty() && fat_directory(path);
+    }
     return catalog_file_path(entry.directory.empty() ? entry.name
                                                      : entry.directory + "/" + entry.name)
         .has_value();
 }
-bool exportable(const UsbEntry& entry) {
+bool exportable(const UsbEntry& entry, bool fat) {
     // The protocol core validates canonical raw names and the exact catalog.
     // Host paths retain safe escaped bytes for reversible batch exports.
     const auto safe = [](const std::string& component_name) {
@@ -269,6 +320,13 @@ bool exportable(const UsbEntry& entry) {
                                   .toStdString()
                                   .substr(0, component_name.find('.')));
     };
+    if (fat) {
+        const auto path = entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+        const auto components = fat_storage_path(path);
+        return !entry.name.empty() && components &&
+               std::ranges::all_of(*components,
+                                   [&](const auto& part) { return safe(fat_storage_name(part)); });
+    }
     return !entry.name.empty() && entry.size > 0 && entry.size <= 768 * 1024 &&
            safe(entry.directory) && safe(entry.name);
 }
@@ -305,7 +363,7 @@ std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t en
 }
 
 void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style,
-                         int filename_encoding) {
+                         int filename_encoding, bool fat) {
     auto* root = new QTreeWidgetItem(&tree, {ui("Storage memory")});
     root->setIcon(0, tree.style()->standardIcon(QStyle::SP_DriveHDIcon));
     root->setData(0, path_role, QStringLiteral("/"));
@@ -319,8 +377,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
             path += QLatin1Char('/') + part;
             auto& folder = folders[path];
             if (!folder) {
-                folder = new QTreeWidgetItem(parent,
-                                             {display_name(part.toStdString(), filename_encoding)});
+                folder = new QTreeWidgetItem(
+                    parent, {fat ? part : display_name(part.toStdString(), filename_encoding)});
                 folder->setToolTip(0, part);
                 folder->setIcon(0, tree.style()->standardIcon(QStyle::SP_DirIcon));
                 folder->setData(0, path_role, path);
@@ -329,7 +387,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
         }
         if (entry.name.empty())
             continue;
-        auto* item = new QTreeWidgetItem(parent, {display_name(entry.name, filename_encoding),
+        auto* item = new QTreeWidgetItem(parent, {fat ? QString::fromStdString(entry.name)
+                                                      : display_name(entry.name, filename_encoding),
                                                   display_size(entry.size, size_style)});
         item->setToolTip(0, QString::fromStdString(entry.name));
         item->setToolTip(1, QString::number(entry.size) + QStringLiteral(" B"));
@@ -340,8 +399,8 @@ void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, i
     root->setExpanded(true);
 }
 
-std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries) {
+std::optional<StorageSelection>
+storage_delete_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
     if (selected.isEmpty() || selected.size() > qsizetype(Session::export_file_limit))
         return std::nullopt;
@@ -353,13 +412,13 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
         const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
         if (ok && index < entries.size()) {
             const auto& entry = entries[std::size_t(index)];
-            if (!editable_file(entry))
+            if (!editable_file(entry, fat))
                 return std::nullopt;
             result.paths.push_back(entry.directory.empty() ? entry.name
                                                            : entry.directory + "/" + entry.name);
         } else if (selected.size() == 1 && item->parent() && !item->childCount()) {
             const auto path = item->data(0, path_role).toString().mid(1).toStdString();
-            if (!decode_storage_component(path, 8) ||
+            if (!(fat ? fat_directory(path) : bool(decode_storage_component(path, 8))) ||
                 !std::ranges::any_of(entries, [&](const UsbEntry& entry) {
                     return entry.directory == path && entry.name.empty() && entry.size == 0;
                 }))
@@ -374,9 +433,9 @@ std::optional<StorageSelection> storage_delete_selection(QTreeWidget& tree,
     return result;
 }
 
-static std::optional<std::string> storage_item_directory(const QTreeWidgetItem* item,
-                                                         std::span<const UsbEntry> entries) {
-    if (!item || item->isHidden() || sd_row(item))
+static std::optional<std::string>
+storage_item_directory(const QTreeWidgetItem* item, std::span<const UsbEntry> entries, bool fat) {
+    if (!item || item->isHidden() || sd_row(item) || main_row(item))
         return std::nullopt;
     if (!item->parent())
         return std::string{};
@@ -385,26 +444,27 @@ static std::optional<std::string> storage_item_directory(const QTreeWidgetItem* 
     auto directory = ok && index < entries.size()
                          ? entries[std::size_t(index)].directory
                          : item->data(0, path_role).toString().mid(1).toStdString();
-    if (directory.empty() ||
-        (component(directory, 8) && std::ranges::any_of(entries, [&](const UsbEntry& entry) {
-             return entry.directory == directory && entry.name.empty() && entry.size == 0;
-         })))
+    if (directory.empty() || ((fat ? fat_directory(directory) : component(directory, 8)) &&
+                              std::ranges::any_of(entries, [&](const UsbEntry& entry) {
+                                  return entry.directory == directory && entry.name.empty() &&
+                                         entry.size == 0;
+                              })))
         return directory;
     return std::nullopt;
 }
 
 std::optional<std::string> storage_import_directory(QTreeWidget& tree,
-                                                    std::span<const UsbEntry> entries) {
+                                                    std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
     if (selected.isEmpty())
         return std::string{};
     if (selected.size() != 1)
         return std::nullopt;
-    return storage_item_directory(selected.front(), entries);
+    return storage_item_directory(selected.front(), entries, fat);
 }
 
-std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
-                                                         std::span<const UsbEntry> entries) {
+std::optional<StorageSelection>
+storage_rename_selection(QTreeWidget& tree, std::span<const UsbEntry> entries, bool fat) {
     const auto selected = all_selected_items(tree);
     if (selected.size() != 1 || selected.front()->isHidden() || !selected.front()->parent())
         return std::nullopt;
@@ -413,14 +473,14 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
     const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
     if (ok && index < entries.size()) {
         const auto& entry = entries[std::size_t(index)];
-        if (!editable_file(entry) || !entry.size || entry.size > 768 * 1024)
+        if (!editable_file(entry, fat) || (!fat && (!entry.size || entry.size > 768 * 1024)))
             return std::nullopt;
         return StorageSelection{
             StorageEdit::rename_file,
             {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name}};
     }
     const auto dir = item->data(0, path_role).toString().mid(1).toStdString();
-    if (!decode_storage_component(dir, 8) ||
+    if (!(fat ? fat_directory(dir) : bool(decode_storage_component(dir, 8))) ||
         !std::ranges::any_of(entries, [&](const UsbEntry& entry) {
             return entry.directory == dir && entry.name.empty() && entry.size == 0;
         }))
@@ -430,7 +490,7 @@ std::optional<StorageSelection> storage_rename_selection(QTreeWidget& tree,
 
 StoragePanel::StoragePanel(SessionRuntime& runtime,
                            std::function<void(bool, const QString&)> on_busy,
-                           std::function<void(const QStringList&, std::string)> on_import,
+                           std::function<void(const QStringList&, std::string, bool)> on_import,
                            std::function<void()> on_mutated, QWidget* parent)
     : QWidget(parent), runtime_(runtime), on_busy_(std::move(on_busy)),
       on_import_(std::move(on_import)), on_mutated_(std::move(on_mutated)) {
@@ -512,6 +572,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     tree_->viewport()->installEventFilter(this);
     tree_->setObjectName(QStringLiteral("storage-tree"));
     tree_->setColumnCount(2);
+    tree_->setIndentation(15);
+    tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -553,6 +615,8 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
         context.addAction(delete_);
         context.addSeparator();
         context.addAction(optimize_);
+        if (mount_)
+            context.addAction(mount_);
         context.exec(tree_->viewport()->mapToGlobal(pos));
     });
     tree_->setAlternatingRowColors(true);
@@ -620,6 +684,7 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     status_->setWordWrap(true);
     status_->setTextFormat(Qt::PlainText);
     layout->addWidget(status_);
+    status_->hide();
     connect(refresh_, &QPushButton::clicked, this, [this] { reload(); });
     connect(export_, &QPushButton::clicked, this, [this] { export_selected(); });
     connect(mkdir_, &QAction::triggered, this, [this] { create_directory(); });
@@ -628,8 +693,34 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     connect(import_, &QPushButton::clicked, this, [this] {
         if (auto target = sd_destination())
             import_sd(*target);
+        else if (const auto items = all_selected_items(*tree_);
+                 main_programs_ && items.size() == 1 && main_program_target(items.front()))
+            on_import_({}, {}, true);
         else if (auto directory = import_directory())
-            on_import_({}, std::move(*directory));
+            on_import_({}, std::move(*directory), false);
+    });
+    connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item || busy() || !loaded_ || !available_ || !on_program_open ||
+            runtime_.observation().examination_mode)
+            return;
+        if (item->data(0, main_index_role).isValid()) {
+            const auto i = item->data(0, main_index_role).toULongLong();
+            if (i < main_files_.size() && main_memory_path(main_files_[i]).category == "PROGRAM")
+                on_program_open(QStringLiteral("@ram/") +
+                                QString::fromStdString(main_files_[i].name));
+            return;
+        }
+        auto path = item->data(0, path_role).toString();
+        if (!(path.endsWith(".py", Qt::CaseInsensitive) &&
+              can_edit_python(runtime_.observation())) &&
+            !path.endsWith(".g1m", Qt::CaseInsensitive))
+            return;
+        if (path.startsWith(QStringLiteral("/@MainMem/"), Qt::CaseInsensitive))
+            return;
+        if (path.startsWith('/') && item->data(0, Qt::UserRole).isValid())
+            on_program_open(QStringLiteral("@flash") + path);
+        else if (path.startsWith(QStringLiteral("@sd/")) && item->data(0, sd_size_role).isValid())
+            on_program_open(path);
     });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { update_controls(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { apply_filter(); });
@@ -639,22 +730,46 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     update_controls();
 }
 
+void StoragePanel::set_floating(bool floating) {
+    status_->setVisible(floating);
+    if (on_status && isVisible())
+        on_status(floating ? QString{} : status_->text());
+}
+
+void StoragePanel::set_status(const QString& message) {
+    if (status_->text() == message)
+        return;
+    status_->setText(message);
+    if (on_status && status_->isHidden() && isVisible())
+        on_status(message);
+}
+
 void StoragePanel::retranslate() {
     retranslate_children(this);
     tree_->setHeaderLabels({ui("Name"), ui("Size")});
-    if (tree_->topLevelItemCount() &&
-        tree_->topLevelItem(0)->data(0, path_role).toString() == QStringLiteral("/"))
-        tree_->topLevelItem(0)->setText(0, ui("Storage memory"));
-    refresh_media();
-    if (!busy() && !catalog_valid_ && entries_.empty())
-        status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+    // Rebuild derived labels, tooltips and sizes from cached records. Paths
+    // remain stable across languages, so selection and expansion survive.
+    if (catalog_valid_ || !main_files_.empty() || !sd_entries_.empty())
+        populate();
+    else
+        refresh_media();
+    if (!busy()) {
+        auto status = inspection_errors();
+        if (status.isEmpty() && !catalog_valid_)
+            status = runtime_.observation().examination_mode
+                         ? ui("Storage is unavailable during examination mode.")
+                     : loaded_ ? ui("Refresh to read storage")
+                               : ui("No ROM");
+        set_status(status);
+    } else if (catalog_)
+        set_status(ui("Reading…"));
     update_controls();
 }
 
 void StoragePanel::set_display_options(int size_style, int filename_encoding) {
     size_style_ = std::clamp(size_style, 0, 2);
     filename_encoding_ = std::clamp(filename_encoding, 0, 3);
-    if ((catalog_valid_ || !sd_entries_.empty()) && !busy()) {
+    if ((catalog_valid_ || !main_files_.empty() || !sd_entries_.empty()) && !busy()) {
         populate();
         update_capacity();
     }
@@ -665,7 +780,8 @@ void StoragePanel::update_capacity() {
     const auto selection = all_selected_items(*tree_);
     const bool sd = std::ranges::any_of(selection, sd_row);
     const bool mixed =
-        sd && std::ranges::any_of(selection, [](const auto* item) { return !sd_row(item); });
+        std::ranges::any_of(selection, main_row) ||
+        (sd && std::ranges::any_of(selection, [](const auto* item) { return !sd_row(item); }));
     const auto observed = runtime_.observation();
     if (!loaded_ || mixed || (!sd && !catalog_valid_) || (sd && !observed.sd_present)) {
         capacity_panel_->hide();
@@ -687,8 +803,9 @@ void StoragePanel::update_capacity() {
         }
     } else {
         free = capacity_;
-        total = internal_capacity_;
-        if (!observed.profile.color_lcd && *free <= nominal)
+        if (internal_capacity_)
+            total = *internal_capacity_;
+        else if (!observed.profile.color_lcd && !fat_storage() && *free <= nominal)
             total = nominal;
     }
     total_caption_->setText(ui("Capacity"));
@@ -698,22 +815,23 @@ void StoragePanel::update_capacity() {
         formatted->setText(value && size_style_ != 2 ? display_size(*value, size_style_)
                                                      : QString{});
     };
-    const auto occupied =
-        total && free && *free <= *total ? std::optional<u64>(*total - *free) : std::nullopt;
-    const auto pending = obsolete_;
-    const auto reclaimable =
-        sd ? (sd_usage_ ? std::optional<u64>(0) : std::nullopt)
-           : (occupied && pending && *pending <= *occupied ? std::optional<u64>(*pending)
-                                                           : std::nullopt);
-    const auto used =
-        occupied ? std::optional<u64>(*occupied - reclaimable.value_or(0)) : std::nullopt;
+    std::optional<u64> used, reclaimable;
+    if (sd && sd_usage_)
+        reclaimable = 0;
+    if (total && free && *free <= *total) {
+        const auto occupied = *total - *free;
+        if (!sd && obsolete_ && *obsolete_ <= occupied)
+            reclaimable = *obsolete_;
+        used = occupied - reclaimable.value_or(0);
+    }
     for (auto* widget : {reclaim_caption_, reclaim_label_, reclaim_size_, reclaim_swatch_})
         widget->setVisible(true);
     const auto explanation =
-        sd ? ui("FAT releases deleted clusters immediately. Fragmentation "
-                "does not consume reclaimable space.")
-           : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
-    reclaim_caption_->setText(ui(sd ? "Reclaimable space" : "Pending cleanup"));
+        (sd || fat_storage())
+            ? ui("FAT releases deleted clusters immediately. Fragmentation "
+                 "does not consume reclaimable space.")
+            : ui("Deleted allocation bytes; actual space recovered by optimization may differ.");
+    reclaim_caption_->setText(ui(sd || fat_storage() ? "Reclaimable space" : "Pending cleanup"));
     reclaim_caption_->setToolTip(explanation);
     reclaim_label_->setToolTip(explanation);
     set_value(reclaim_label_, reclaim_size_, reclaimable);
@@ -725,6 +843,12 @@ void StoragePanel::update_capacity() {
     capacity_note_->setText(note);
     capacity_note_->setVisible(!note.isEmpty());
     capacity_panel_->show();
+}
+void StoragePanel::set_mount_action(QAction* action) {
+    mount_ = action;
+    manage_->menu()->addSeparator();
+    manage_->menu()->addAction(action);
+    connect(action, &QAction::changed, this, [this] { update_controls(); });
 }
 void StoragePanel::set_sd_actions(QAction* create, QAction* attach, QAction* readonly,
                                   QAction* copy, QAction* export_image, QAction* eject) {
@@ -741,7 +865,7 @@ void StoragePanel::refresh_media() {
         if (item->data(0, path_role).toString() == QStringLiteral("@sd"))
             sd_item_ = item;
     }
-    if (!state.loaded) {
+    if (!state.loaded || state.profile.color_lcd || state.profile.id == giii_sh4a_research.id) {
         sd_entries_.clear();
         sd_error_.clear();
         delete sd_item_;
@@ -792,8 +916,9 @@ void StoragePanel::render_sd_entries() {
 }
 
 void StoragePanel::set_loaded(bool loaded) {
+    const bool changed = loaded_ != loaded;
     loaded_ = loaded;
-    if (!loaded_)
+    if (changed)
         invalidate();
     refresh_media();
     update_controls();
@@ -804,7 +929,8 @@ void StoragePanel::set_available(bool available) {
     update_controls();
 }
 
-void StoragePanel::set_import_allowed(bool allowed) {
+void StoragePanel::set_import_allowed(bool allowed, bool main_programs) {
+    main_programs_ = main_programs;
     import_allowed_ = allowed;
     update_controls();
 }
@@ -817,26 +943,39 @@ void StoragePanel::set_optimization_allowed(bool allowed) {
 void StoragePanel::invalidate() {
     if (busy())
         return;
+    // Clear hover and selection before destroying any indexed item. On
+    // Windows the native view can synchronously notify us during clear().
+    const QSignalBlocker block_tree(tree_);
+    const QSignalBlocker block_filter(filter_);
+    clear_file_drop_target();
+    main_files_.clear();
     copied_.clear();
+    copied_main_.clear();
     catalog_valid_ = false;
     obsolete_.reset();
+    internal_capacity_.reset();
     refresh_pending_ = loaded_;
     capacity_panel_->hide();
     sd_usage_.reset();
     entries_.clear();
     sd_entries_.clear();
+    internal_error_.clear();
     sd_error_.clear();
-    tree_->clear();
     sd_item_ = nullptr;
+    tree_->clear();
     refresh_media();
     filter_->clear();
-    status_->setText(loaded_ ? ui("Refresh to read storage") : ui("No ROM"));
+    set_status(runtime_.observation().examination_mode
+                   ? ui("Storage is unavailable during examination mode.")
+               : loaded_ ? ui("Refresh to read storage")
+                         : ui("No ROM"));
     update_controls();
 }
 
 bool StoragePanel::busy() const {
-    return catalog_.has_value() || export_task_.has_value() || edit_task_.has_value() ||
-           sd_export_task_.has_value() || sd_edit_task_.has_value() || copy_task_.has_value();
+    return preparing_paste_ || catalog_.has_value() || export_task_.has_value() ||
+           edit_task_.has_value() || sd_export_task_.has_value() || sd_edit_task_.has_value() ||
+           copy_task_.has_value();
 }
 
 std::vector<std::size_t> StoragePanel::selected() const {
@@ -844,13 +983,22 @@ std::vector<std::size_t> StoragePanel::selected() const {
                           : std::vector<std::size_t>{};
 }
 
+bool StoragePanel::fat_storage() const {
+    return has_fat_storage(runtime_.observation());
+}
+// The original CG Bfile API accepts longer names than Protocol 7, but
+// does not provide directory operations or a FAT allocation summary.
+bool StoragePanel::long_filenames() const {
+    const auto& observed = runtime_.observation();
+    return observed.usb_mass_storage || observed.profile.color_lcd;
+}
 bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
     if (rows.empty() || rows.size() > Session::export_file_limit)
         return false;
     std::size_t total = 0;
     for (const auto index : rows) {
         const auto& entry = entries_[index];
-        if (!exportable(entry) || entry.size > Session::export_byte_limit - total)
+        if (!exportable(entry, long_filenames()) || entry.size > Session::export_byte_limit - total)
             return false;
         total += entry.size;
     }
@@ -859,51 +1007,67 @@ bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
 
 std::optional<std::string> StoragePanel::import_directory() const {
     if (std::ranges::any_of(all_selected_items(*tree_),
-                            [](const auto* item) { return sd_row(item); }))
+                            [](const auto* item) { return sd_row(item) || main_row(item); }))
         return std::nullopt;
     if (!catalog_valid_)
         return std::string{};
-    auto folder = storage_import_directory(*tree_, entries_);
-    if (folder && is_cg100_family(runtime_.observation().profile.id) && fat_mainmem_path(*folder))
-        return std::nullopt;
-    return folder;
+    return storage_import_directory(*tree_, entries_, fat_storage());
 }
 
 void StoragePanel::update_controls() {
     const auto rows = selected();
-    const bool available = loaded_ && available_ && !busy();
+    const bool available =
+        loaded_ && available_ && !busy() && !runtime_.observation().examination_mode;
     refresh_->setEnabled(available);
     const auto target = import_directory();
     const auto sd_target = sd_destination();
     const auto sd_item = sd_item_selection();
     const bool edit_sd = available && sd_editable() && sd_target.has_value();
-    import_->setEnabled(edit_sd || (available && import_allowed_ && target.has_value()));
+    const auto selection = all_selected_items(*tree_);
+    const bool main_target =
+        main_programs_ && selection.size() == 1 && main_program_target(selection.front());
+    import_->setEnabled(edit_sd ||
+                        (available && import_allowed_ && (main_target || target.has_value())));
     import_->setToolTip(
-        sd_target ? ui("Import into %1").arg(ui("SD card"))
+        main_target ? ui("Import into %1").arg(ui("Main memory"))
+        : sd_target ? ui("Import into %1").arg(ui("SD card"))
         : target
             ? ui("Import into %1")
                   .arg(target->empty() ? ui("Storage memory") : QString::fromStdString(*target))
             : ui("Select one file or folder to choose the import destination"));
     tree_->setEnabled(available);
-    filter_->setEnabled(available && (catalog_valid_ || !sd_entries_.empty()));
-    export_->setEnabled(available && (sd_selection().has_value() ||
-                                      (can_export(rows) &&
-                                       std::ranges::none_of(all_selected_items(*tree_), sd_row))));
+    filter_->setEnabled(available &&
+                        (catalog_valid_ || !main_files_.empty() || !sd_entries_.empty()));
+    const bool main = std::ranges::any_of(selection, main_row);
+    const bool one_file =
+        selection.size() == 1 && selection.front()->data(0, main_index_role).isValid();
+    export_->setEnabled(available &&
+                        (main ? one_file
+                              : sd_selection().has_value() ||
+                                    (can_export(rows) &&
+                                     std::ranges::none_of(all_selected_items(*tree_), sd_row))));
     const bool editable = available && catalog_valid_ && import_allowed_ &&
-                          std::ranges::none_of(all_selected_items(*tree_),
-                                               [](const auto* item) { return sd_row(item); });
+                          std::ranges::none_of(all_selected_items(*tree_), [](const auto* item) {
+                              return sd_row(item) || main_row(item);
+                          });
     copy_->setEnabled(available && !copy_selection().empty());
-    paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value())));
-    manage_->setEnabled(editable || edit_sd || copy_->isEnabled());
-    const auto profile = runtime_.observation().profile;
-    mkdir_->setEnabled((editable && (!profile.color_lcd || is_cg100_family(profile.id))) ||
+    const bool edit_main = available && main_programs_ && import_allowed_;
+    paste_->setEnabled(!copied_.empty() && (edit_sd || (editable && target.has_value()) ||
+                                            (edit_main && selection.size() == 1 &&
+                                             main_paste_target(selection.front()))));
+    manage_->setEnabled(editable || edit_sd || copy_->isEnabled() || paste_->isEnabled() ||
+                        (available && mount_ && mount_->isEnabled()));
+    const bool directories = !runtime_.observation().profile.color_lcd || fat_storage();
+    mkdir_->setEnabled((editable && directories && (!fat_storage() || target.has_value())) ||
                        edit_sd);
     optimize_->setEnabled(editable && optimization_allowed_);
     const bool sd_entry = edit_sd && sd_item && !sd_item->path.empty();
-    delete_->setEnabled(sd_entry ||
-                        (editable && storage_delete_selection(*tree_, entries_).has_value()));
-    rename_->setEnabled(sd_entry ||
-                        (editable && storage_rename_selection(*tree_, entries_).has_value()));
+    delete_->setEnabled(
+        sd_entry || (main && edit_main && !main_selection(true).empty()) ||
+        (editable && storage_delete_selection(*tree_, entries_, long_filenames()).has_value()));
+    rename_->setEnabled(
+        sd_entry ||
+        (editable && storage_rename_selection(*tree_, entries_, long_filenames()).has_value()));
     update_capacity();
 }
 
@@ -911,36 +1075,63 @@ void StoragePanel::request_refresh() {
     refresh_pending_ = true;
 }
 
-void StoragePanel::reload() {
-    if (busy() || !loaded_ || !available_)
+void StoragePanel::reload(bool automatic) {
+    if (busy() || !loaded_ || !available_ || runtime_.observation().examination_mode)
         return;
     // Keep the old tree while reading; preserve its selection and open folders on success.
-    catalog_valid_ = false;
-    obsolete_.reset();
-    sd_usage_.reset();
     on_busy_(true, ui("Reading storage…"));
     // Pause is a barrier; consume the actual revision after pausing, not the
     // earlier one observed while a write might still have been in progress.
     refresh_pending_ = false;
-    catalog_revision_ = runtime_.observation().storage_revision;
+    const auto observed = runtime_.observation();
+    // Legacy storage is read by cold-booting the flash alone. Reuse that
+    // exact catalog until the machine or any medium changes. RAM and SD
+    // must still be reread. USB disks also project live RAM into @MainMem.
+    std::optional<StorageCatalog> cached;
+    if (catalog_valid_ && !fat_storage() && observed.storage_io_idle &&
+        catalog_revision_ == observed.storage_revision)
+        cached = StorageCatalog{entries_, capacity_, {}, obsolete_, internal_capacity_};
+    catalog_valid_ = false;
+    obsolete_.reset();
+    sd_usage_.reset();
+    catalog_revision_ = observed.storage_revision;
     try {
         catalog_.emplace(
-            runtime_.submit([](Session& session) { return inspect_storage(session); }));
-        status_->setText(ui("Reading…"));
+            runtime_.submit([automatic, cached = std::move(cached)](Session& session) mutable {
+                return inspect_storage(session, std::move(cached), automatic);
+            }));
+        set_status(ui("Reading…"));
     } catch (const std::exception& e) {
         entries_.clear();
         tree_->clear();
         refresh_media();
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
 
-StoragePanel::Inspection StoragePanel::inspect_storage(Session& session) {
+std::optional<std::vector<UsbEntry>> StoragePanel::cached_storage_entries() const {
+    const auto observed = runtime_.observation();
+    if (catalog_valid_ && observed.storage_io_idle &&
+        catalog_revision_ == observed.storage_revision)
+        return entries_;
+    return std::nullopt;
+}
+
+StoragePanel::Inspection StoragePanel::inspect_storage(Session& session,
+                                                       std::optional<StorageCatalog> cached,
+                                                       bool automatic) {
     Inspection result;
+    if (session.machine().board != BoardVariant::fd10_pro && !session.machine().examination_mode())
+        result.main_files = session.main_memory_files();
     try {
-        result.internal = session.storage_catalog();
+        if (cached && !session.machine().examination_mode())
+            result.internal = std::move(cached);
+        else
+            result.internal = session.storage_catalog();
+    } catch (const UsbStorageNotReady& error) {
+        result.internal_error = automatic ? "Refresh to read storage" : error.what();
     } catch (const std::exception& error) {
         result.internal_error = error.what();
     }
@@ -994,21 +1185,47 @@ void StoragePanel::import_sd_root() {
 void StoragePanel::import_sd(const std::vector<std::u16string>& directory) {
     if (!loaded_ || !available_ || !sd_editable() || busy())
         return;
-    const auto sources =
-        QFileDialog::getOpenFileNames(this, ui("Import into %1").arg(ui("SD card")));
+    const auto sources = QFileDialog::getOpenFileNames(
+        this, ui("Import into %1").arg(ui("SD card")), file_dialog_directory());
     import_sd_paths(directory, sources);
 }
 void StoragePanel::import_sd_paths(const std::vector<std::u16string>& directory,
                                    const QStringList& sources) {
     if (sources.empty() || !loaded_ || !available_ || !sd_editable() || busy())
         return;
-    std::vector<SdEditRequest> requests;
+    QStringList parent;
+    for (const auto& component_name : directory)
+        parent << QString::fromStdU16String(component_name);
+    const auto existing = directory_names(*tree_, entries_, true, parent);
+    std::vector<CopyName> incoming;
     for (const auto& source : sources) {
-        auto path = directory;
-        path.push_back(QFileInfo(source).fileName().toStdU16String());
-        requests.push_back({SdEdit::import_file, std::move(path), {}, {}, std::nullopt});
+        const QFileInfo host(source);
+        incoming.push_back({host.fileName(), QDir::toNativeSeparators(source), u64(host.size())});
     }
-    start_sd_edit(std::move(requests), sources);
+    try {
+        const auto chosen = resolve_copy_names(*this, NameRules::fat, incoming, existing);
+        if (!chosen)
+            return;
+        std::vector<SdEditRequest> requests;
+        QStringList chosen_paths;
+        for (const auto& pick : *chosen) {
+            auto path = directory;
+            path.push_back(
+                (pick.replace ? existing.at(*pick.replace).name : pick.name).toStdU16String());
+            std::optional<u32> expected;
+            if (pick.replace)
+                expected = u32(existing.at(*pick.replace).bytes);
+            requests.push_back({pick.replace ? SdEdit::replace_file : SdEdit::import_file,
+                                std::move(path),
+                                {},
+                                {},
+                                expected});
+            chosen_paths.append(sources.at(qsizetype(pick.index)));
+        }
+        start_sd_edit(std::move(requests), chosen_paths);
+    } catch (const std::exception& error) {
+        set_status(localized_error(error.what()));
+    }
 }
 bool StoragePanel::eventFilter(QObject* watched, QEvent* event) {
     if (watched == this || watched == tree_->viewport()) {
@@ -1037,7 +1254,7 @@ void StoragePanel::clear_file_drop_target() {
     static_cast<StorageDropTree*>(tree_)->highlight(nullptr);
     if (drop_status_) {
         if (status_->text() == drop_message_)
-            status_->setText(*drop_status_);
+            set_status(*drop_status_);
         drop_status_.reset();
         drop_message_.clear();
     }
@@ -1076,14 +1293,19 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         else if (tree_->topLevelItemCount() && !sd_row(tree_->topLevelItem(0)))
             item = tree_->topLevelItem(0);
     }
-    if (item && item->isHidden()) {
+    const bool main_target = main_programs_ && main_program_target(item);
+    if (item && (item->isHidden() || (main_row(item) && !main_target))) {
         reject();
         return;
     }
     const bool sd = sd_row(item);
     std::optional<std::vector<std::u16string>> sd_target;
     std::optional<std::string> internal;
-    if (sd) {
+    if (main_target) {
+        internal = std::string{};
+        if (item->parent())
+            item = item->parent();
+    } else if (sd) {
         if (!sd_editable()) {
             reject();
             return;
@@ -1096,7 +1318,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
             sd_target = std::move(selected->path);
         }
     } else if (catalog_valid_ || !item || !item->parent()) {
-        internal = item ? storage_item_directory(item, entries_)
+        internal = item ? storage_item_directory(item, entries_, fat_storage())
                         : std::optional<std::string>{std::string{}};
         if (item && item->parent() && item->data(0, Qt::UserRole).isValid())
             item = item->parent();
@@ -1124,7 +1346,9 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
         drop_tree->highlight(item);
         if (!drop_status_)
             drop_status_ = status_->text();
-        QString destination = sd_target ? ui("SD card") : ui("Storage memory");
+        QString destination = main_target ? ui("Main memory")
+                              : sd_target ? ui("SD card")
+                                          : ui("Storage memory");
         if (sd_target) {
             for (const auto& part : *sd_target)
                 destination += QLatin1Char('/') + QString::fromStdU16String(part);
@@ -1132,7 +1356,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
             destination += QLatin1Char('/') + QString::fromStdString(*internal);
         }
         drop_message_ = ui("Import into %1").arg(destination);
-        status_->setText(drop_message_);
+        set_status(drop_message_);
         return;
     }
     event.accept();
@@ -1140,7 +1364,7 @@ void StoragePanel::handle_file_drop(QDropEvent& event, const QPoint& global, boo
     if (sd_target)
         import_sd_paths(*sd_target, paths);
     else
-        on_import_(paths, std::move(*internal));
+        on_import_(paths, std::move(*internal), main_target);
 }
 
 void StoragePanel::show_sd_progress(const QString& title) {
@@ -1169,7 +1393,7 @@ void StoragePanel::show_sd_progress(const QString& title) {
     connect(sd_progress_dialog_, &QDialog::rejected, this, [this] {
         if (cancel_flag_)
             cancel_flag_->store(true);
-        status_->setText(ui("Cancelling storage operation…"));
+        set_status(ui("Cancelling storage operation…"));
     });
     sd_progress_dialog_->setMinimumWidth(380);
     sd_progress_dialog_->show();
@@ -1260,13 +1484,13 @@ void StoragePanel::start_sd_edit(std::vector<SdEditRequest> requests, const QStr
             return result;
         }));
         show_sd_progress(ui("Updating storage…"));
-        status_->setText(ui("Updating storage…"));
+        set_status(ui("Updating storage…"));
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
 }
@@ -1292,8 +1516,9 @@ void StoragePanel::export_sd(SdSelection selection) {
     auto suggested = QString::fromStdU16String(selection.path.back());
     suggested.replace(QLatin1Char('/'), QLatin1Char('_'));
     suggested.replace(QLatin1Char('\\'), QLatin1Char('_'));
-    const auto path = QFileDialog::getSaveFileName(this, ui("Export file"), suggested, {}, nullptr,
-                                                   QFileDialog::DontConfirmOverwrite);
+    const auto path = QFileDialog::getSaveFileName(
+        this, ui("Export file"), QDir(file_dialog_directory()).filePath(suggested), {}, nullptr,
+        QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
     on_busy_(true, ui("Exporting…"));
@@ -1335,16 +1560,84 @@ void StoragePanel::export_sd(SdSelection selection) {
                 return u64(selection.size);
             }));
         show_sd_progress(ui("Exporting…"));
-        status_->setText(ui("Exporting…"));
+        set_status(ui("Exporting…"));
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
         sd_export_progress_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
+}
+
+std::vector<std::size_t> StoragePanel::main_selection(bool editable_only) const {
+    const auto selected = all_selected_items(*tree_);
+    std::set<std::size_t> indices;
+    for (const auto* item : selected) {
+        if (item->isHidden() || !main_row(item))
+            return {};
+        const auto add = [&](const QTreeWidgetItem* row) {
+            bool ok = false;
+            const auto i = row->data(0, main_index_role).toULongLong(&ok);
+            if (!ok || i >= main_files_.size() ||
+                (editable_only && !main_program_target(row) &&
+                 (fat_storage() || !editable_main_record(main_files_[std::size_t(i)]))))
+                return false;
+            indices.insert(std::size_t(i));
+            return true;
+        };
+        if (item->childCount()) {
+            // An explicitly selected category expands only to visible, supported files.
+            // Never let a mixed system/program selection silently delete a subset.
+            for (int i = 0; i < item->childCount(); ++i) {
+                const auto* child = item->child(i);
+                if (!child->isHidden() && !add(child))
+                    return {};
+            }
+        } else if (!add(item))
+            return {};
+    }
+    if (indices.size() > Session::export_file_limit)
+        return {};
+    return {indices.begin(), indices.end()};
+}
+
+bool StoragePanel::main_paste_target(const QTreeWidgetItem* target) const {
+    if (!main_programs_ || !target || target->isHidden() || copied_.empty())
+        return false;
+    if (!copied_main_.empty()) {
+        const auto target_path = target->data(0, path_role).toString();
+        if (fat_storage() &&
+            fixed_msc_record(copied_main_.front().name, copied_main_.front().data.size()))
+            return target_path == QStringLiteral("/@MainMem") ||
+                   (copied_main_.size() == 1 &&
+                    target_path ==
+                        QLatin1Char('/') + QString::fromStdString(copied_main_.front().name));
+        if (std::ranges::all_of(copied_main_, [](const auto& item) {
+                return main_memory_path(item).category == "PROGRAM";
+            }))
+            return main_program_target(target);
+        if (fat_storage() || !main_row(target))
+            return false;
+        const auto path = target->data(0, path_role).toString();
+        return std::ranges::all_of(copied_main_, [&](const auto& file) {
+            if (!editable_main_record(file))
+                return false;
+            const auto folder =
+                QStringLiteral("@ram/") + QString::fromStdString(main_memory_path(file).category);
+            return path == QStringLiteral("@ram") || path == folder ||
+                   path.startsWith(folder + QLatin1Char('/'));
+        });
+    }
+    return main_program_target(target) && std::ranges::all_of(copied_, [&](const auto& file) {
+               if (const auto* path = std::get_if<std::string>(&file.source);
+                   path && fat_storage() && fat_mainmem_path(*path))
+                   return false;
+               return !file.directory &&
+                      file.name.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
+           });
 }
 
 std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
@@ -1352,30 +1645,74 @@ std::vector<StoragePanel::CopiedFile> StoragePanel::copy_selection() const {
     if (items.empty() || std::size_t(items.size()) > Session::export_file_limit)
         return {};
     std::vector<CopiedFile> result;
-    std::size_t total = 0;
-    for (const auto* item : items) {
-        if (item->isHidden())
+    if (std::ranges::any_of(items, main_row)) {
+        if (runtime_.observation().profile.color_lcd)
             return {};
+        for (const auto index : main_selection(false)) {
+            const auto& file = main_files_[index];
+            result.push_back(
+                {main_memory_path(file), u32(file.data.size()), QString::fromStdString(file.name)});
+        }
+        return result;
+    }
+    std::size_t total = 0;
+    const auto append = [&](auto&& self, const QTreeWidgetItem* item,
+                            std::optional<std::size_t> parent) -> bool {
+        if (item->isHidden() || !item->parent() || result.size() >= Session::export_file_limit)
+            return false;
+        const auto index = result.size();
         if (sd_row(item)) {
             const auto source = sd_item_at(item);
-            if (!source || !source->size || source->path.empty() || !sd_error_.empty())
-                return {};
-            result.push_back({source->path, *source->size, item->text(0)});
+            if (!source || source->path.empty() || !sd_error_.empty())
+                return false;
+            result.push_back(
+                {source->path, source->size.value_or(0), item->text(0), !source->size, parent});
         } else {
             bool ok = false;
-            const auto index = item->data(0, Qt::UserRole).toULongLong(&ok);
-            if (!catalog_valid_ || !ok || index >= entries_.size())
-                return {};
-            const auto& entry = entries_[std::size_t(index)];
-            if (!editable_file(entry) || !entry.size || entry.size > 768 * 1024)
-                return {};
-            result.push_back(
-                {entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name,
-                 entry.size, display_name(entry.name, filename_encoding_)});
+            const auto key = item->data(0, Qt::UserRole).toULongLong(&ok);
+            if (!catalog_valid_ || (ok && key >= entries_.size()))
+                return false;
+            const bool fat = long_filenames();
+            if (!ok) {
+                const auto directory = item->data(0, path_role).toString().mid(1).toStdString();
+                if (directory.empty() ||
+                    (fat ? !fat_directory(directory) : !decode_storage_component(directory, 8)))
+                    return false;
+                result.push_back({directory, 0, item->text(0), true, parent});
+            } else {
+                const auto& entry = entries_[std::size_t(key)];
+                const auto path =
+                    entry.directory.empty() ? entry.name : entry.directory + "/" + entry.name;
+                // Projected data may be copied out, never pasted into the reserved directory.
+                const bool projected = fat && main_programs_ && !entry.name.empty() &&
+                                       fat_mainmem_path(path) && fat_storage_path(path);
+                if ((!projected && !editable_file(entry, fat)) ||
+                    (!fat && (!entry.size || entry.size > 768 * 1024)))
+                    return false;
+                result.push_back({path, entry.size,
+                                  fat ? QString::fromStdString(entry.name)
+                                      : display_name(entry.name, filename_encoding_),
+                                  false, parent});
+            }
         }
         if (result.back().size > Session::copy_byte_limit - total)
-            return {};
+            return false;
         total += result.back().size;
+        if (result.back().directory)
+            for (int j = 0; j < item->childCount(); ++j)
+                if (!self(self, item->child(j), index))
+                    return false;
+        return true;
+    };
+    for (const auto* item : items) {
+        bool covered = false;
+        for (const auto* ancestor = item->parent(); ancestor; ancestor = ancestor->parent())
+            if (ancestor->isSelected()) {
+                covered = true;
+                break;
+            }
+        if (!covered && !append(append, item, std::nullopt))
+            return {};
     }
     return result;
 }
@@ -1386,92 +1723,389 @@ void StoragePanel::copy_selected() {
     auto files = copy_selection();
     if (files.empty())
         return;
+    std::vector<StorageFile> captured;
+    if (std::holds_alternative<MainMemoryPath>(files.front().source)) {
+        for (auto index : main_selection(false))
+            captured.push_back(main_files_[index]);
+    } else if (fat_storage() && std::ranges::all_of(files, [](const auto& entry) {
+                   const auto* path = std::get_if<std::string>(&entry.source);
+                   return path && fixed_msc_record(*path, entry.size);
+               })) {
+        preparing_paste_ = true;
+        on_busy_(true, ui("Reading storage…"));
+        const auto resume = qScopeGuard([this] {
+            close_sd_progress();
+            cancel_flag_.reset();
+            preparing_paste_ = false;
+            on_busy_(false, {});
+            update_controls();
+        });
+        try {
+            captured = read_clipboard(files);
+        } catch (const std::exception& error) {
+            set_status(localized_error(error.what()));
+            return;
+        }
+    }
+    copied_main_ = std::move(captured);
     copied_ = std::move(files);
-    status_->setText(ui("Copied %1 files").arg(qulonglong(copied_.size())));
+    set_status(ui("Copied %1 files").arg(qulonglong(copied_.size())));
     update_controls();
 }
 
+std::vector<StorageFile> StoragePanel::read_clipboard(std::vector<CopiedFile> clipboard) {
+    cancel_flag_ = std::make_shared<std::atomic_bool>(false);
+    auto task =
+        runtime_.submit([clipboard = std::move(clipboard), flag = cancel_flag_](Session& session) {
+            const auto cancelled = [flag] { return flag->load(); };
+            std::vector<std::string> paths;
+            std::size_t total = 0;
+            for (const auto& entry : clipboard) {
+                if (entry.size > 128 * 1024 - total)
+                    throw Fault("Main memory archive batch is too large");
+                total += entry.size;
+                if (const auto* path = std::get_if<std::string>(&entry.source))
+                    paths.push_back(*path);
+            }
+            auto flash = paths.empty() ? std::vector<StorageFile>{}
+                                       : session.export_storage_batch(paths, cancelled);
+            std::vector<StorageFile> staged;
+            std::size_t index = 0;
+            for (const auto& entry : clipboard) {
+                StorageFile file{entry.name.toStdString(), {}};
+                if (const auto* path = std::get_if<std::string>(&entry.source)) {
+                    const auto& original = flash.at(index);
+                    if (original.name != *path)
+                        throw Fault("Storage copy source changed; refresh storage");
+                    if (fixed_msc_record(*path, entry.size))
+                        file.name = *path;
+                    file.data = std::move(flash[index++].data);
+                } else {
+                    const auto* card = session.machine().sd();
+                    if (!card || !card->present() || card->busy())
+                        throw Fault("Storage copy source changed; refresh storage");
+                    stream_sd_file(
+                        *card, std::get<std::vector<std::u16string>>(entry.source), entry.size,
+                        [&](std::span<const u8> chunk) {
+                            file.data.insert(file.data.end(), chunk.begin(), chunk.end());
+                        },
+                        cancelled);
+                }
+                if (file.data.size() != entry.size)
+                    throw Fault("Storage copy source changed; refresh storage");
+                staged.push_back(std::move(file));
+            }
+            return staged;
+        });
+    show_sd_progress(ui("Reading storage…"));
+    QEventLoop wait;
+    QTimer poll;
+    connect(&poll, &QTimer::timeout, &wait, [&] {
+        if (task.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            wait.quit();
+    });
+    poll.start(20);
+    wait.exec();
+    poll.stop();
+    auto files = task.get();
+    close_sd_progress();
+    if (cancel_flag_->load())
+        throw Fault("Storage operation cancelled");
+    return files;
+}
+
+void StoragePanel::paste_main() {
+    const auto message = ui("Copying files…");
+    preparing_paste_ = true;
+    on_busy_(true, message);
+    auto resume = qScopeGuard([this] {
+        close_sd_progress();
+        cancel_flag_.reset();
+        preparing_paste_ = false;
+        on_busy_(false, {});
+        update_controls();
+    });
+    try {
+        // Main-memory records are captured at Copy, so a subsequent Delete
+        // does not discard the only copy of an application file or program.
+        auto files = copied_main_;
+        QStringList sources;
+        for (const auto& file : copied_)
+            sources.push_back(file.name);
+        if (files.empty()) {
+            // Read the actual archive contents once. Filename collisions tell
+            // us nothing about the program names inside an SD or flash G1M.
+            files = read_clipboard(copied_);
+        }
+        const auto current =
+            runtime_.call([](Session& session) { return session.machine().main_memory_files(); });
+        auto conflict = ProgramConflict::reject;
+        if (!files.empty() && (editable_main_record(files.front()) ||
+                               fixed_msc_record(files.front().name, files.front().data.size()))) {
+            // Applications and fixed records have OS-defined names. They
+            // can be restored in place, but cannot have numbered siblings.
+            std::vector<CopyName> incoming, existing;
+            for (const auto& file : files) {
+                const bool fixed = fixed_msc_record(file.name, file.data.size());
+                const auto path = fixed ? MainMemoryPath{"", file.name} : main_memory_path(file);
+                const auto name =
+                    QString::fromStdString(fixed ? path.name : path.category + "/" + path.name);
+                const auto target = std::ranges::find(current, path, main_memory_path);
+                if (fixed || target != current.end())
+                    existing.push_back(
+                        {name, ui("Main memory"), fixed ? file.data.size() : target->data.size()});
+                incoming.push_back({name, ui("Clipboard"), file.data.size()});
+            }
+            const auto picks = resolve_copy_names(*this, NameRules::fixed, incoming, existing);
+            if (!picks)
+                return;
+            std::vector<StorageFile> chosen;
+            for (const auto& pick : *picks) {
+                if (pick.replace)
+                    conflict = ProgramConflict::replace;
+                chosen.push_back(std::move(files.at(pick.index)));
+            }
+            files = std::move(chosen);
+        } else {
+            auto plan = prepare_main_import(*this, std::move(files), sources, current);
+            if (!plan)
+                return;
+            files = std::move(plan->files);
+            if (!plan->replace.empty())
+                conflict = ProgramConflict::replace;
+        }
+        if (files.empty())
+            return;
+        preparing_paste_ = false;
+        resume.dismiss();
+        start_transfer(
+            message, true,
+            [files = std::move(files), conflict](Session& session, const auto& cancelled) {
+                session.restore_main_records(files, conflict, cancelled);
+            },
+            true);
+    } catch (const std::exception& error) {
+        set_status(localized_error(error.what()));
+    }
+}
+
 void StoragePanel::paste_selected() {
-    if (busy() || !available_ || !loaded_ || !import_allowed_ || copied_.empty())
+    if (busy() || !available_ || !loaded_ || !import_allowed_ || copied_.empty() ||
+        !paste_->isEnabled())
         return;
-    const auto sd = sd_destination();
-    const auto native = import_directory();
+    const auto selection = all_selected_items(*tree_);
+    if (selection.size() == 1 && main_paste_target(selection.front())) {
+        paste_main();
+        return;
+    }
+    auto sd = sd_destination();
+    auto native = import_directory();
     if (sd ? !sd_editable() : (!catalog_valid_ || !native))
         return;
-    QString parent = sd ? QStringLiteral("@sd") : QStringLiteral("/");
+    const bool fat = sd.has_value() || fat_storage();
+    const bool cg = !fat && runtime_.observation().profile.color_lcd;
+    QStringList parent;
     if (sd) {
-        for (const auto& component : *sd)
-            parent += QLatin1Char('/') + QString::fromStdU16String(component);
-    } else if (!native->empty()) {
-        parent += QString::fromStdString(*native);
-    }
-    std::set<QString> used;
-    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
-        const auto* item = *it;
-        if (item->parent() && item->parent()->data(0, path_role).toString() == parent) {
-            const auto name =
-                sd ? item->text(0) : item->data(0, path_role).toString().section('/', -1);
-            used.insert(name.toCaseFolded());
-        }
-    }
-    std::vector<StorageCopyRequest> requests;
+        for (const auto& part : *sd)
+            parent << QString::fromStdU16String(part);
+    } else if (!native->empty())
+        parent = QString::fromStdString(*native).split('/');
+    // Ctrl+C, Ctrl+V with the source folder still selected means a copy
+    // alongside the original, never a recursive copy into itself.
+    const auto destination = [&](const QStringList& components) -> StoragePath {
+        if (!sd)
+            return components.join('/').toStdString();
+        std::vector<std::u16string> parts;
+        for (const auto& component_name : components)
+            parts.push_back(component_name.toStdU16String());
+        return parts;
+    };
+    if (!parent.empty() && copied_.front().directory &&
+        copied_.front().source == destination(parent))
+        parent.removeLast();
     for (const auto& file : copied_) {
-        auto name = sd ? file.name : file.name.toUpper();
-        const auto valid = [&](const QString& candidate) {
-            if (candidate.isEmpty() || candidate == QStringLiteral(".") ||
-                candidate == QStringLiteral("..") || candidate.contains(QLatin1Char('/')) ||
-                candidate.contains(QLatin1Char('\\')) || used.contains(candidate.toCaseFolded()))
-                return false;
-            return sd || filename_component(candidate.toStdString());
-        };
-        if (!valid(name)) {
-            bool accepted = false;
-            name = QInputDialog::getText(this, ui("Copy"), ui("Choose a new filename"),
-                                         QLineEdit::Normal, name, &accepted);
-            if (!accepted)
-                return;
-            if (!sd)
-                name = name.toUpper();
-            if (!valid(name)) {
-                status_->setText(ui("Invalid or existing filename"));
+        if (file.parent || !file.directory)
+            continue;
+        for (qsizetype i = 1; i <= parent.size(); ++i)
+            if (destination(parent.mid(0, i)) == file.source) {
+                set_status(ui("A folder cannot be copied into itself."));
                 return;
             }
+    }
+    const auto message = ui("Copying files…");
+    preparing_paste_ = true;
+    on_busy_(true, message);
+    auto resume = qScopeGuard([this] {
+        preparing_paste_ = false;
+        on_busy_(false, {});
+        update_controls();
+    });
+    std::vector<StorageCopyRequest> requests;
+    // Resolve folders before descendants. A merged directory contributes
+    // no destructive edit; only explicitly approved colliding files do.
+    using SourceFolders = std::set<std::optional<std::size_t>>;
+    const auto plan = [&](auto&& self, const SourceFolders& source_parents,
+                          const QStringList& target) -> bool {
+        const auto existing = directory_names(*tree_, entries_, sd.has_value(), target);
+        std::vector<CopyName> incoming;
+        std::vector<std::size_t> indices;
+        for (std::size_t i = 0; i < copied_.size(); ++i) {
+            const auto& file = copied_[i];
+            if (!source_parents.contains(file.parent))
+                continue;
+            if (file.directory && !fat && !target.empty())
+                throw Fault(
+                    ui("This calculator supports folders only at the storage root.").toStdString());
+            auto name = fat || cg ? file.name : file.name.toUpper();
+            if (const auto* source = std::get_if<MainMemoryPath>(&file.source);
+                !sd && fat && source && source->category == "PROGRAM")
+                name = QString::fromStdString(
+                    projected_program_filename(file.name.chopped(4).toStdString()));
+            const auto valid = [&](const QString& candidate) {
+                if (candidate.isEmpty() || candidate == QStringLiteral(".") ||
+                    candidate == QStringLiteral("..") || candidate.contains(QLatin1Char('/')) ||
+                    candidate.contains(QLatin1Char('\\')))
+                    return false;
+                if (cg)
+                    return !file.directory && valid_cg_filename(candidate);
+                if (!fat)
+                    return file.directory ? component(candidate.toStdString(), 8)
+                                          : filename_component(candidate.toStdString());
+                const auto path = fat_storage_path(candidate.toStdString());
+                return path && path->size() == 1;
+            };
+            if (!valid(name)) {
+                bool accepted = false;
+                name = QInputDialog::getText(this, ui("Copy"), ui("Choose a new filename"),
+                                             QLineEdit::Normal, name, &accepted);
+                if (!accepted)
+                    return false;
+                if (!fat && !cg)
+                    name = name.toUpper();
+                if (!valid(name))
+                    throw Fault(ui("Invalid or existing filename").toStdString());
+            }
+            QString origin;
+            if (const auto* path = std::get_if<std::string>(&file.source))
+                origin = ui("Storage memory") + QLatin1Char('/') + QString::fromStdString(*path);
+            else if (const auto* parts = std::get_if<std::vector<std::u16string>>(&file.source)) {
+                origin = ui("SD card");
+                for (const auto& part : *parts)
+                    origin += QLatin1Char('/') + QString::fromStdU16String(part);
+            } else
+                origin = ui("Main memory") + QLatin1Char('/') + file.name;
+            indices.push_back(i);
+            incoming.push_back({name, origin, file.size, file.directory});
         }
-        used.insert(name.toCaseFolded());
-        StoragePath target;
-        if (sd) {
-            auto path = *sd;
-            path.push_back(name.toStdU16String());
-            target = std::move(path);
-        } else {
-            target = native->empty() ? name.toStdString() : *native + "/" + name.toStdString();
+        const auto rules = cg ? NameRules::cg : fat ? NameRules::fat : NameRules::native;
+        const auto selected = resolve_copy_names(*this, rules, incoming, existing);
+        if (!selected)
+            return false;
+        std::map<QString, SourceFolders> folders;
+        for (const auto& pick : *selected) {
+            const auto index = indices.at(pick.index);
+            const auto& file = copied_[index];
+            auto child = target;
+            child.push_back(pick.replace ? existing.at(*pick.replace).name : pick.name);
+            const auto output = destination(child);
+            if (output == file.source)
+                continue;
+            if (file.directory) {
+                auto& sources = folders[child.back()];
+                if (sources.empty() && !pick.replace)
+                    requests.push_back({file.source, output, 0, true});
+                sources.insert(index);
+            } else {
+                std::optional<u32> length;
+                if (pick.replace)
+                    length = u32(existing.at(*pick.replace).bytes);
+                requests.push_back({file.source, output, file.size, false, length});
+            }
         }
-        requests.push_back({file.source, std::move(target), file.size});
+        for (const auto& [folder, sources] : folders) {
+            auto child = target;
+            child.push_back(folder);
+            if (!self(self, sources, child))
+                return false;
+        }
+        return true;
+    };
+    try {
+        if (!plan(plan, {std::nullopt}, parent) || requests.empty())
+            return;
+    } catch (const std::exception& error) {
+        set_status(localized_error(error.what()));
+        return;
     }
     if (sd && QMessageBox::question(this, ui("SD card"),
                                     ui("Close any guest SD file operations first. Continue?")) !=
                   QMessageBox::Yes)
         return;
-    on_busy_(true, ui("Copying files…"));
+    resume.dismiss();
+    preparing_paste_ = false;
+    start_transfer(
+        message, false,
+        [requests = std::move(requests)](Session& session, const auto& cancelled) {
+            session.copy_storage_files(requests, cancelled);
+        },
+        true);
+}
+
+void StoragePanel::start_transfer(
+    const QString& message, bool main_only,
+    std::function<void(Session&, const std::function<bool()>&)> transfer, bool paused) {
+    if (!paused)
+        on_busy_(true, message);
+    std::optional<StorageCatalog> cached;
+    if (main_only && !fat_storage() && catalog_valid_ &&
+        catalog_revision_ == runtime_.observation().storage_revision)
+        cached = StorageCatalog{entries_, capacity_, {}, obsolete_, internal_capacity_};
     try {
         cancel_flag_ = std::make_shared<std::atomic_bool>(false);
-        copy_task_.emplace(runtime_.submit(
-            [requests = std::move(requests), flag = cancel_flag_](Session& session) {
-                session.copy_storage_files(requests, [flag] { return flag->load(); });
-                return inspect_storage(session);
+        copy_task_.emplace(
+            runtime_.submit([transfer = std::move(transfer), cached = std::move(cached),
+                             flag = cancel_flag_](Session& session) mutable {
+                transfer(session, [flag] { return flag->load(); });
+                return inspect_storage(session, std::move(cached));
             }));
-        show_sd_progress(ui("Copying files…"));
-        status_->setText(ui("Copying files…"));
+        show_sd_progress(message);
+        set_status(message);
     } catch (const std::exception& error) {
         close_sd_progress();
         cancel_flag_.reset();
         on_busy_(false, {});
-        status_->setText(localized_error(error.what()));
+        set_status(localized_error(error.what()));
     }
     update_controls();
 }
 
 void StoragePanel::export_selected() {
+    const auto selection = all_selected_items(*tree_);
+    if (std::ranges::any_of(selection, main_row)) {
+        if (selection.size() != 1 || busy() || !loaded_ || !available_)
+            return;
+        bool ok = false;
+        const auto i = selection.front()->data(0, main_index_role).toULongLong(&ok);
+        if (!ok || i >= main_files_.size())
+            return;
+        const auto file = main_files_[std::size_t(i)];
+        auto name = QString::fromStdString(file.name);
+        for (auto& c : name)
+            if (QStringLiteral("/\\:*?\"<>|").contains(c))
+                c = QLatin1Char('_');
+        const auto path = QFileDialog::getSaveFileName(
+            this, ui("Export file"), QDir(file_dialog_directory()).filePath(name), {}, nullptr,
+            QFileDialog::DontConfirmOverwrite);
+        if (!path.isEmpty()) {
+            try {
+                write_new_file(path, file.data);
+                set_status(ui("Exported %1 bytes").arg(qulonglong(file.data.size())));
+            } catch (const std::exception& e) {
+                QMessageBox::warning(this, ui("Export failed"), localized_error(e.what()));
+            }
+        }
+        return;
+    }
     if (auto sd = sd_selection()) {
         export_sd(std::move(*sd));
         return;
@@ -1487,11 +2121,14 @@ void StoragePanel::export_selected() {
     }
     QString path;
     if (rows.size() == 1) {
-        path = QFileDialog::getSaveFileName(this, ui("Export file"),
-                                            QString::fromStdString(entries_[rows.front()].name), {},
-                                            nullptr, QFileDialog::DontConfirmOverwrite);
+        path = QFileDialog::getSaveFileName(
+            this, ui("Export file"),
+            QDir(file_dialog_directory())
+                .filePath(QString::fromStdString(entries_[rows.front()].name)),
+            {}, nullptr, QFileDialog::DontConfirmOverwrite);
     } else {
-        path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"));
+        path = QFileDialog::getExistingDirectory(this, ui("Choose parent folder for export"),
+                                                 file_dialog_directory());
     }
     if (path.isEmpty())
         return;
@@ -1501,10 +2138,10 @@ void StoragePanel::export_selected() {
         export_task_.emplace(runtime_.submit([guests = std::move(guests)](Session& session) {
             return session.export_storage_batch(guests);
         }));
-        status_->setText(ui("Exporting…"));
+        set_status(ui("Exporting…"));
     } catch (const std::exception& e) {
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1521,6 +2158,20 @@ void StoragePanel::create_directory() {
             start_sd_edit(
                 {{SdEdit::create_directory, std::move(*directory), {}, {}, std::nullopt}});
         }
+        return;
+    }
+    if (fat_storage()) {
+        const auto directory = import_directory();
+        if (!directory)
+            return;
+        bool ok = false;
+        const auto name = QInputDialog::getText(this, ui("New folder…"), ui("New name"),
+                                                QLineEdit::Normal, {}, &ok)
+                              .toStdString();
+        const auto parsed = fat_storage_path(name);
+        if (ok && parsed && parsed->size() == 1)
+            start_edit({StorageEdit::create_directory,
+                        {directory->empty() ? name : *directory + "/" + name}});
         return;
     }
     bool ok = false;
@@ -1543,11 +2194,30 @@ void StoragePanel::create_directory() {
 void StoragePanel::delete_selected() {
     if (!delete_->isEnabled())
         return;
+    if (std::ranges::any_of(all_selected_items(*tree_), main_row)) {
+        std::vector<StorageFile> confirmed;
+        QStringList names;
+        for (auto i : main_selection(true)) {
+            confirmed.push_back(main_files_[i]);
+            names.append(QString::fromStdString(main_files_[i].name));
+        }
+        if (confirmed.empty() ||
+            QMessageBox::question(
+                this, ui("Delete"),
+                ui("Delete these items?") + QStringLiteral("\n") + names.join(QLatin1Char('\n')),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        start_transfer(ui("Deleting files…"), true,
+                       [confirmed = std::move(confirmed)](Session& session, const auto& cancelled) {
+                           session.delete_main_programs(confirmed, cancelled);
+                       });
+        return;
+    }
     if (auto item = sd_item_selection(); item && !item->path.empty()) {
         start_sd_edit({{SdEdit::remove, std::move(item->path), {}, {}, item->size}});
         return;
     }
-    auto selection = storage_delete_selection(*tree_, entries_);
+    auto selection = storage_delete_selection(*tree_, entries_, long_filenames());
     if (selection)
         start_edit(std::move(*selection));
 }
@@ -1565,12 +2235,30 @@ void StoragePanel::rename_selected() {
                 {{SdEdit::rename, std::move(item->path), next.toStdU16String(), {}, item->size}});
         return;
     }
-    auto selection = storage_rename_selection(*tree_, entries_);
+    auto selection = storage_rename_selection(*tree_, entries_, long_filenames());
     if (!selection)
         return;
     const auto& source = selection->paths.front();
-    const auto slash = source.find('/');
+    const auto slash = source.rfind('/');
     const auto name = slash == std::string::npos ? source : source.substr(slash + 1);
+    if (long_filenames()) {
+        bool ok = false;
+        const auto next =
+            QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
+                                  QString::fromStdString(name), &ok)
+                .toStdString();
+        if (ok && !fat_storage() && !valid_cg_filename(QString::fromStdString(next))) {
+            QMessageBox::warning(this, ui("Rename…"), ui("Invalid name"));
+            return;
+        }
+        const auto parsed = fat_storage_path(next);
+        if (ok && next != name && parsed && parsed->size() == 1) {
+            selection->paths.push_back(
+                slash == std::string::npos ? next : source.substr(0, slash + 1) + next);
+            start_edit(std::move(*selection));
+        }
+        return;
+    }
     bool ok = false;
     const auto next = QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
                                             QString::fromStdString(name), &ok)
@@ -1631,7 +2319,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
                 request.edit, request.paths, [flag] { return flag->load(); },
                 [stage](StorageEditStage value) { stage->store(value); });
         }));
-        status_->setText(message);
+        set_status(message);
         show_sd_progress(message);
         // The native optimizer has no byte counter. Keep the same busy
         // progress style as other operations without a measurable total.
@@ -1642,7 +2330,7 @@ void StoragePanel::start_edit(StorageSelection selection) {
         edit_stage_.reset();
 
         on_busy_(false, {});
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     update_controls();
 }
@@ -1659,11 +2347,109 @@ void StoragePanel::populate() {
     for (QTreeWidgetItemIterator it(tree_); *it; ++it)
         if ((*it)->isExpanded())
             expanded.insert((*it)->data(0, path_role).toString());
-    tree_->clear();
     sd_item_ = nullptr;
+    tree_->clear();
     if (catalog_valid_) {
-        render_storage_tree(*tree_, entries_, size_style_, filename_encoding_);
-        tree_->topLevelItem(0)->setText(1, display_size(1536u * 1024u, size_style_));
+        render_storage_tree(*tree_, entries_, size_style_, filename_encoding_, long_filenames());
+        tree_->topLevelItem(0)->setText(
+            1, internal_capacity_ ? display_size(*internal_capacity_, size_style_)
+               : long_filenames() ? QString{}
+                                  : display_size(1536u * 1024u, size_style_));
+    }
+    if (fat_storage() && main_programs_ && catalog_valid_) {
+        // Keep the OS projection intact. Fixed files use their exact USB
+        // paths for restore. Only PROGRAM rows map to deletable RAM items.
+        QTreeWidgetItem* root = nullptr;
+        QTreeWidgetItem* group = nullptr;
+        for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+            const auto path = (*it)->data(0, path_role).toString();
+            if (path == QStringLiteral("/@MainMem"))
+                root = *it;
+            if (path == QStringLiteral("/@MainMem/PROGRAM"))
+                group = *it;
+        }
+        if (root && !group) {
+            group = new QTreeWidgetItem(root, {QStringLiteral("PROGRAM")});
+            group->setData(0, path_role, QStringLiteral("/@MainMem/PROGRAM"));
+            group->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+        }
+        if (group) {
+            group->setData(0, main_group_role, true);
+            group->setToolTip(0, ui("Import BASIC programs from G1M archives"));
+            std::map<QString, std::size_t> projection;
+            for (std::size_t i = 0; i < main_files_.size(); ++i) {
+                const auto& file = main_files_[i];
+                if (main_memory_path(file).category != "PROGRAM")
+                    continue;
+                const auto base = std::string_view(file.name).substr(0, file.name.size() - 4);
+                const auto name = QString::fromStdString(projected_program_filename(base));
+                // Never choose between ambiguous aliases on a destructive operation.
+                auto [at, inserted] = projection.emplace(name, i);
+                if (!inserted)
+                    at->second = main_files_.size();
+            }
+            for (int k = 0; k < group->childCount(); ++k) {
+                auto* item = group->child(k);
+                const auto match = projection.find(item->text(0));
+                if (match == projection.end() || match->second >= main_files_.size())
+                    continue;
+                item->setData(0, main_index_role, qulonglong(match->second));
+                item->setText(0, QString::fromStdString(main_files_[match->second].name));
+            }
+        }
+    }
+    if (!fat_storage() && loaded_ && ((main_programs_ && catalog_valid_) || !main_files_.empty())) {
+        auto* root = new QTreeWidgetItem(tree_);
+        root->setText(0, ui("Main memory"));
+        root->setData(0, path_role, QStringLiteral("@ram"));
+        root->setIcon(0, style()->standardIcon(QStyle::SP_DriveHDIcon));
+        root->setToolTip(0, main_programs_
+                                ? ui("Import BASIC programs from G1M archives")
+                                : ui("Read-only snapshot of main memory. Refresh to update."));
+        // Group names are the calculator's own data categories. A native
+        // program can have the same name as a system record.
+        QMap<QString, QTreeWidgetItem*> groups;
+        const auto group = [&](const QString& name) {
+            auto*& item = groups[name];
+            if (!item) {
+                item = new QTreeWidgetItem(root, {name});
+                item->setData(0, path_role, QStringLiteral("@ram/") + name);
+                item->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+            }
+            return item;
+        };
+        group(QStringLiteral("PROGRAM"));
+        group(QStringLiteral("SYSTEM"));
+        for (std::size_t i = 0; i < main_files_.size(); ++i) {
+            const auto& file = main_files_[i];
+            const auto name = QString::fromStdString(file.name);
+            QString category;
+            if ((file.name.ends_with(".g1m") || file.name.ends_with(".g2m")) &&
+                file.data.size() >= 76) {
+                const auto* header = reinterpret_cast<const char*>(file.data.data());
+                category = QString::fromLatin1(header + 32, 16).section(QChar::Null, 0, 0);
+            } else if (name.startsWith(QStringLiteral("MAT_")))
+                category = QStringLiteral("MATRIX");
+            else if (name.mid(1, 4) == QStringLiteral("LIST"))
+                category = QStringLiteral("LIST FILE");
+            else if (name.startsWith(QStringLiteral("STR")))
+                category = QStringLiteral("STRING");
+            else
+                category = QStringLiteral("MAIN");
+            auto* parent = group(category);
+            auto* item = new QTreeWidgetItem(parent);
+            item->setText(0, name);
+            item->setToolTip(0, category == QStringLiteral("PROGRAM") || editable_main_record(file)
+                                    ? name
+                                    : ui("This record is managed by the calculator. You can export "
+                                         "it or copy it to storage."));
+            item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+            item->setText(1, display_size(file.data.size(), size_style_));
+            item->setData(0, path_role,
+                          parent->data(0, path_role).toString() + QLatin1Char('/') + name);
+            item->setData(0, main_index_role, qulonglong(i));
+        }
+        root->sortChildren(0, Qt::AscendingOrder);
     }
     refresh_media();
     render_sd_entries();
@@ -1686,19 +2472,29 @@ void StoragePanel::apply_filter() {
     update_controls();
 }
 
+QString StoragePanel::inspection_errors() const {
+    QStringList errors;
+    if (!internal_error_.empty())
+        errors.append(ui("Storage memory") + QStringLiteral(": ") +
+                      localized_error(internal_error_.c_str()));
+    if (!sd_error_.empty())
+        errors.append(ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str()));
+    return errors.join(QLatin1Char('\n'));
+}
+
 void StoragePanel::poll() {
     using namespace std::chrono_literals;
     const bool was_busy = busy();
     if (edit_task_ && edit_stage_ && cancel_flag_ && !cancel_flag_->load()) {
         switch (edit_stage_->load()) {
         case StorageEditStage::preparing:
-            status_->setText(ui("Preparing storage operation…"));
+            set_status(ui("Preparing storage operation…"));
             break;
         case StorageEditStage::editing:
-            status_->setText(ui("Updating storage…"));
+            set_status(ui("Updating storage…"));
             break;
         case StorageEditStage::verifying:
-            status_->setText(ui("Verifying storage after cold boot…"));
+            set_status(ui("Verifying storage…"));
             break;
         }
         update_sd_progress(status_->text(), 0, 0);
@@ -1714,7 +2510,7 @@ void StoragePanel::poll() {
                                        .arg(qulonglong(n - sd_edit_sources_ + 1))
                                        .arg(qulonglong(sd_edit_count_))
                                  : ui("Verifying storage…");
-        status_->setText(message);
+        set_status(message);
         update_sd_progress(message, int(n), int(maximum));
     }
     if (sd_export_task_ && sd_export_progress_ && cancel_flag_ && !cancel_flag_->load()) {
@@ -1722,7 +2518,7 @@ void StoragePanel::poll() {
         const auto message =
             ui("Exporting %1 / %2")
                 .arg(display_size(bytes, size_style_), display_size(sd_export_size_, size_style_));
-        status_->setText(message);
+        set_status(message);
         update_sd_progress(
             message,
             sd_export_size_ ? int(std::min(bytes, sd_export_size_) * 1000 / sd_export_size_) : 0,
@@ -1751,8 +2547,8 @@ void StoragePanel::poll() {
             refresh_pending_ = false;
             populate();
             on_mutated_();
-            status_->setText(sd_error_.empty() ? ui("Storage updated.")
-                                               : localized_error(sd_error_.c_str()));
+            set_status(sd_error_.empty() ? ui("Storage updated.")
+                                         : localized_error(sd_error_.c_str()));
         }
         if (sd_export_task_ && sd_export_task_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*sd_export_task_);
@@ -1761,7 +2557,7 @@ void StoragePanel::poll() {
             sd_export_progress_.reset();
             cancel_flag_.reset();
 
-            status_->setText(ui("Exported %1 bytes").arg(qulonglong(task.get())));
+            set_status(ui("Exported %1 bytes").arg(qulonglong(task.get())));
         }
         if (catalog_ && catalog_->wait_for(0ms) == std::future_status::ready) {
             auto task = std::move(*catalog_);
@@ -1775,25 +2571,19 @@ void StoragePanel::poll() {
                 internal_capacity_ = inspection.internal->capacity_bytes;
                 obsolete_ = inspection.internal->obsolete_bytes;
             }
+            main_files_ = std::move(inspection.main_files);
             sd_entries_ = std::move(inspection.sd);
             sd_usage_ = inspection.sd_usage;
             sd_error_ = std::move(inspection.sd_error);
             populate();
-            QString errors;
-            if (!inspection.internal_error.empty())
-                errors = ui("Storage memory") + QStringLiteral(": ") +
-                         localized_error(inspection.internal_error.c_str());
-            if (!sd_error_.empty()) {
-                if (!errors.isEmpty())
-                    errors += QLatin1Char('\n');
-                errors += ui("SD card") + QStringLiteral(": ") + localized_error(sd_error_.c_str());
-            }
+            internal_error_ = std::move(inspection.internal_error);
+            const auto errors = inspection_errors();
             if (copied) {
                 catalog_revision_ = runtime_.observation().storage_revision;
                 refresh_pending_ = false;
                 on_mutated_();
             }
-            status_->setText(errors.isEmpty() && copied ? ui("Storage updated.") : errors);
+            set_status(errors.isEmpty() && copied ? ui("Storage updated.") : errors);
             update_capacity();
         }
         if (edit_task_ && edit_task_->wait_for(0ms) == std::future_status::ready) {
@@ -1813,7 +2603,7 @@ void StoragePanel::poll() {
             catalog_valid_ = true;
             populate();
             on_mutated_();
-            status_->clear();
+            set_status({});
             update_capacity();
         }
         if (export_task_ && export_task_->wait_for(0ms) == std::future_status::ready) {
@@ -1822,8 +2612,7 @@ void StoragePanel::poll() {
             const auto files = task.get();
             if (files.size() == 1) {
                 write_new_file(output_, files.front().data);
-                status_->setText(
-                    ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
+                set_status(ui("Exported %1 bytes").arg(qulonglong(files.front().data.size())));
             } else {
                 // The new directory is exclusively ours and automatically removed on failure.
                 QTemporaryDir folder(QDir(output_).filePath(QStringLiteral("Emu98-export-XXXXXX")));
@@ -1832,15 +2621,15 @@ void StoragePanel::poll() {
                 const QDir destination(folder.path());
                 for (const auto& file : files) {
                     const auto relative = QString::fromStdString(file.name);
-                    const auto slash = relative.indexOf(QLatin1Char('/'));
+                    const auto slash = relative.lastIndexOf(QLatin1Char('/'));
                     if (slash >= 0 && !destination.mkpath(relative.left(slash)))
                         throw Fault(ui("Could not create export folder").toStdString());
                     write_new_file(destination.filePath(relative), file.data);
                 }
                 folder.setAutoRemove(false);
-                status_->setText(ui("Exported %1 files to %2")
-                                     .arg(qulonglong(files.size()))
-                                     .arg(QDir::toNativeSeparators(folder.path())));
+                set_status(ui("Exported %1 files to %2")
+                               .arg(qulonglong(files.size()))
+                               .arg(QDir::toNativeSeparators(folder.path())));
             }
         }
     } catch (const std::exception& e) {
@@ -1849,11 +2638,16 @@ void StoragePanel::poll() {
             entries_.clear();
             populate();
         }
-        status_->setText(localized_error(e.what()));
+        set_status(localized_error(e.what()));
     }
     const bool is_busy = busy();
-    if (was_busy && !is_busy)
+    if (was_busy && !is_busy) {
         on_busy_(false, {});
+        // The busy barrier restores the normal run-state indicator. Publish
+        // the final outcome afterwards, even if it arrived in the same tick.
+        if (on_status && status_->isHidden() && isVisible())
+            on_status(status_->text());
+    }
     const auto observed = runtime_.observation();
     const std::array<u64, 4> media{observed.storage_revision, observed.sd_capacity,
                                    u64(observed.sd_present) | (u64(observed.sd_writable) << 1) |
@@ -1872,8 +2666,10 @@ void StoragePanel::poll() {
     }
     // Existing future polling only observes a cheap mutation revision. No
     // catalog read on a clock: schedule once when a changed medium is idle.
-    if (!was_busy && !busy() && available_ && loaded_ && isVisible() &&
-        auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle && !drop_status_)
-        reload();
+    if (!observed.examination_mode && !was_busy && !busy() && available_ && loaded_ &&
+        isVisible() && auto_refresh_->isChecked() && refresh_pending_ && observed.storage_io_idle &&
+        !observed.deep_standby && observed.lcd_enabled && observed.fault.empty() &&
+        !property("macro-active").toBool() && !drop_status_)
+        reload(true);
 }
 } // namespace emu98::desktop

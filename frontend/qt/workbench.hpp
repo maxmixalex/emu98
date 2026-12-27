@@ -38,6 +38,9 @@ class QWidget;
 
 namespace emu98::desktop {
 class Screen;
+struct SkinDefinition;
+QWidget* preview_lcd(const SkinDefinition& skin, const RuntimeObservation& state,
+                     const LcdPalette& palette, QWidget* parent);
 class StoragePanel;
 class DebugWorkspace;
 const char* dock_description(const QString& name);
@@ -62,6 +65,7 @@ class CalculatorWindow final : public QMainWindow {
     CalculatorWindow(Session session, const QString& source, bool test_mode = false);
     ~CalculatorWindow() override;
     // Shared by dialogs and the offscreen integration test; requires paused execution.
+    void show_manual(const QString& topic = {});
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
     RuntimeObservation observation() const;
@@ -92,6 +96,8 @@ class CalculatorWindow final : public QMainWindow {
     void calculator_layout();
     void storage_layout();
     void basic_layout();
+    void open_program_editor(const QString& path = {}, const QString& text = {}, int line = 0);
+    void python_layout();
     void select_skin(const QString& path);
     void use_automatic_skin();
     QString current_skin_path() const {
@@ -116,6 +122,8 @@ class CalculatorWindow final : public QMainWindow {
 
   private:
     friend class DebugWorkspace;
+    friend class ProgramEditor;
+    bool close_program_editor();
     SessionRuntime runtime_;
     std::unique_ptr<DebugWorkspace> debug_workspace_;
     std::shared_ptr<SerialRuntimeLink> serial_link_;
@@ -158,7 +166,11 @@ class CalculatorWindow final : public QMainWindow {
     QListWidget* recent_list_ = nullptr;
     QLabel* welcome_empty_ = nullptr;
     HostBindings bindings_ = default_host_bindings();
-    void preferences();
+    QString keyboard_layout_;
+    QString hotkey_profile_;
+    void select_hotkeys(const QString& reference, bool remember);
+    void rebuild_hotkey_menu(QMenu* menu);
+    void preferences(bool editor_page = false);
     void manage_layouts();
     void import_dropped_resources(const QStringList& paths);
     bool storage_drop_at(const QPoint& global) const;
@@ -182,7 +194,7 @@ class CalculatorWindow final : public QMainWindow {
     QAction* auto_skin_action_ = nullptr;
     void select_manual_skin(const QString& path);
     void install_skin(const QString& path);
-    void apply_rom_skin(bool remember = true);
+    void apply_rom_skin();
     DisplayPreferences display_;
     bool shift_pending_ = false, last_lcd_powered_ = false;
     QAction* backlight_action_ = nullptr;
@@ -202,6 +214,7 @@ class CalculatorWindow final : public QMainWindow {
     QLabel* pc_status_ = nullptr;
     QLabel* cycles_status_ = nullptr;
     QLabel* speed_status_ = nullptr;
+    QLabel* battery_status_ = nullptr;
     RomIdentity rom_identity_;
     void update_identity();
     int storage_size_style_ = 0, filename_encoding_ = 0;
@@ -214,11 +227,17 @@ class CalculatorWindow final : public QMainWindow {
     QAction* run_action_ = nullptr;
     QAction* step_action_ = nullptr;
     QAction* reset_action_ = nullptr;
+    QAction* battery_action_ = nullptr;
+    void edit_battery();
+    QAction* exit_exam_action_ = nullptr;
+    bool shown_exam_ = false;
+    void exit_examination_mode();
     QAction* import_action_ = nullptr;
     QAction* sd_import_action_ = nullptr;
     QAction* storage_action_ = nullptr;
     QAction* cg_usb_export_ = nullptr;
     void export_cg_usb();
+    QAction* msc_mount_action_ = nullptr;
     QAction* save_action_ = nullptr;
     QAction* screenshot_action_ = nullptr;
     QAction* gif_action_ = nullptr;
@@ -267,6 +286,8 @@ class CalculatorWindow final : public QMainWindow {
     std::string reported_fault_;
     bool shown_running_ = false, shown_breakpoint_ = false;
     bool storage_dialog_active_ = false;
+    QTimer storage_notice_;
+    std::shared_ptr<const unsigned> storage_mount_id_;
     bool resume_after_storage_ = false;
     QDockWidget* storage_dock_ = nullptr;
     StoragePanel* storage_panel_ = nullptr;
@@ -275,10 +296,12 @@ class CalculatorWindow final : public QMainWindow {
     std::shared_ptr<std::atomic<std::size_t>> import_progress_count_;
     QProgressDialog* import_progress_ = nullptr;
     int import_total_ = 0;
+    bool import_programs_ = false;
     bool resume_after_import_ = false;
     void finish_import();
     void set_busy(bool busy);
     void browse_storage();
+    void mount_storage();
     std::map<int, std::string> keyboard_down_;
     std::map<std::string, unsigned> held_;
 
@@ -298,6 +321,50 @@ class CalculatorWindow final : public QMainWindow {
     void press(const std::string& key);
     void release(const std::string& key);
     void release_inputs();
+    struct KeyEvent {
+        u64 delay_ms;
+        std::string key;
+        bool down;
+        bool tap = false;
+        int step = 0;
+    };
+    using Macro = std::vector<KeyEvent>;
+    Macro recording_, playing_;
+    bool recording_keys_ = false;
+    u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
+    std::size_t play_index_ = 0;
+    QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
+    struct MacroBatch {
+        Macro events;
+        bool factory = false;
+    };
+    struct MacroRecipe {
+        QString title;
+        QStringList operations;
+        std::function<MacroBatch()> advance;
+        bool confirmed = false;
+    } playback_recipe_;
+    bool handling_macro_ = false;
+    MacroRecipe read_macro(const QString& path) const;
+    void start_macro(const QString& path);
+    QString last_macro_;
+    void build_keyboard_menu(QMenu* menu);
+    void record_key(const std::string& key, bool down);
+    void toggle_record_keys();
+    void play_next();
+    void show_playback(const QString& title);
+    void update_playback(int step);
+    void close_playback();
+    QAction* playback_action_ = nullptr;
+    QLabel* playback_label_ = nullptr;
+    QWidget* playback_ = nullptr;
+    QWidget* keypad_shade_ = nullptr;
+    bool lock_playback_keys_ = true;
+    std::vector<int> tap_steps_;
+    bool playback_locked() const {
+        return !playing_.empty() && lock_playback_keys_;
+    }
+    void manage_macros(bool play);
     void report_error(const QString& message);
     void note(const QString& message, LogLevel level = LogLevel::info);
     void choose_open();
@@ -317,8 +384,9 @@ class CalculatorWindow final : public QMainWindow {
     QAction* sd_eject_action_ = nullptr;
     bool save_flash();
     void save_screen();
-    void import_files(std::string directory = {});
-    void import_paths(const QStringList& paths, std::string directory = {});
+    void import_files(std::string directory = {}, bool main_memory = false);
+    void import_paths(const QStringList& paths, std::string directory = {},
+                      bool main_memory = false);
     void save_state();
     void load_state(const QString& selected = {});
     void fork_window();

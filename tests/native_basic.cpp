@@ -1,4 +1,4 @@
-#include "emu98/session.hpp"
+#include "emu98/program_archive.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,6 +23,21 @@ Session start(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(bool(file), "Open native ROM or stock archive");
     const auto size = file.tellg();
+    if (size == giii_firmware_bytes || size == giii_sh4a_research.flash_bytes) {
+        static const Session editor = [&] {
+            std::vector<u8> firmware(static_cast<std::size_t>(size));
+            file.seekg(0);
+            require(bool(file.read(reinterpret_cast<char*>(firmware.data()), size)),
+                    "Read GIII ROM");
+            Session s(Machine::open_giii_research(firmware));
+            s.run(200'000'000);
+            s.machine().key("EXIT");
+            s.run(120'000'000);
+            keys(s, {"B", "F3", "SIN", "EXE"});
+            return s;
+        }();
+        return editor.fork();
+    }
     require(size == gii_sh4a.flash_bytes || size == 0x250000 || size == 0x270000,
             "Expected complete owned ROM or stock archive prefix");
     std::vector<u8> bytes(gii_sh4a.flash_bytes, 0xff);
@@ -44,6 +59,163 @@ BasicProgram program(Machine& m, std::string_view name) {
     const auto found = std::ranges::find(catalog, name, &BasicProgram::name);
     require(found != catalog.end(), "Native program missing");
     return *found;
+}
+void main_transfer(const char* path) {
+    auto s = start(path);
+    if (s.machine().profile.id != gii_sh4a.id)
+        return;
+    keys(s, {"7", "EXIT", "MENU"});
+    for (int i = 0; i < 50 && !s.machine().storage_transfer_idle(); ++i)
+        s.run(1'000'000);
+    const auto initial = s.save_snapshot();
+    const auto files = s.main_memory_files();
+    const auto setup = std::ranges::find(files, "SETUP.g2m", &StorageFile::name);
+    require(setup != files.end() && setup->data.size() == 176 && setup->data[8] == 0x9d &&
+                setup->data[68] == 0x14 && setup->data[72] == 100 && initial == s.save_snapshot(),
+            "Native setup descriptor did not produce an isolated SETUP archive");
+    const auto d = std::ranges::find(files, "D.g1m", &StorageFile::name);
+    require(d != files.end(), "Native main memory source program");
+    auto copy = *d;
+    copy.data[60] = 'X';
+    // Compare can bundle several selected versions into a single archive.
+    // Progress must still visit each destination program.
+    auto bundle_session = s.fork();
+    const std::array<ProgramSelection, 2> selected_records{{{0, 0, "E98F1"}, {0, 0, "E98F2"}}};
+    const auto selected_bundle = select_program_archive(std::span(&copy, 1), selected_records);
+    std::vector<std::size_t> progress;
+    bundle_session.import_main_programs(std::span(&selected_bundle, 1),
+                                        [&](std::size_t done) { progress.push_back(done); });
+    require(progress == std::vector<std::size_t>{1, 2} &&
+                program(bundle_session.machine(), "E98F1").digest ==
+                    program(bundle_session.machine(), "E98F2").digest,
+            "Progress should follow selected programs in a bundle");
+    const auto old = s.save_snapshot();
+    bool interrupted = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1), [&](std::size_t done) {
+            interrupted = done == 1;
+            throw Fault("Cancel before commit");
+        });
+    } catch (const Fault&) {
+        if (!interrupted)
+            throw;
+    }
+    require(interrupted && s.save_snapshot() == old,
+            "Interrupted main memory transfer changed state");
+    s.import_main_programs(std::span(&copy, 1));
+    require(program(s.machine(), "D").digest == program(s.machine(), "X").digest,
+            "Native main memory program readback");
+    const auto committed = s.save_snapshot();
+    bool duplicate = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1));
+    } catch (const Fault&) {
+        duplicate = true;
+    }
+    require(duplicate && s.save_snapshot() == committed,
+            "Duplicate main memory transfer changed state");
+
+    // Real exported programs may have arbitrary alignment bytes following
+    // their terminator. Do not confuse these with the eight-byte password.
+    auto& padded = copy.data;
+    padded.resize(92);
+    const auto inverted_size_byte = [&](unsigned offset) {
+        return u8(~(padded.size() + offset) & 0xffu);
+    };
+    padded[14] = inverted_size_byte(0x41);
+    padded[19] = inverted_size_byte(0);
+    padded[20] = inverted_size_byte(0xb8);
+    padded[60] = 'P';
+    padded[72] = 16;
+    constexpr std::array<u8, 6> code{'7', 0x0e, 'A', 0, 0x43, 0x4c};
+    std::ranges::copy(code, padded.begin() + 86);
+    padded[76] = 'X';
+    bool password = false;
+    try {
+        s.import_main_programs(std::span(&copy, 1));
+    } catch (const Fault& e) {
+        password = std::string_view(e.what()).starts_with("Password-protected");
+    }
+    require(password && s.save_snapshot() == committed, "Actual password was not rejected");
+    padded[76] = 0;
+    s.import_main_programs(std::span(&copy, 1));
+    const auto actual = s.machine().main_memory_files();
+    const auto p = std::ranges::find(actual, "P.g1m", &StorageFile::name);
+    require(p != actual.end() && p->data == padded, "Nonzero G1M alignment bytes lost");
+
+    // A bundle can contain more than one record in a PROGRAM group.
+    auto bundle = padded;
+    bundle.insert(bundle.end(), padded.begin() + 52, padded.end());
+    bundle[14] = u8(~(bundle.size() + 0x41u));
+    bundle[19] = u8(~bundle.size());
+    bundle[20] = u8(~(bundle.size() + 0xb8u));
+    bundle[31] = 0xfd;
+    bundle[51] = 2;
+    bundle[padded.size() + 8] = 'Q';
+    const auto preview = inspect_g1m_programs(bundle);
+    require(preview.size() == 2 && preview.front().name == "P" && preview.back().name == "Q" &&
+                preview.front().size == 16 && preview.back().size == 16,
+            "Program bundle preview lost record names, order or lengths");
+
+    auto replacement = copy;
+    replacement.data[86] = '9';
+    const auto before_skip = s.save_snapshot();
+    s.import_main_programs(std::span(&replacement, 1), {}, ProgramConflict::skip);
+    require(s.save_snapshot() == before_skip, "Skipping an existing program changed state");
+    s.import_main_programs(std::span(&replacement, 1), {}, ProgramConflict::replace);
+    const auto replaced = s.save_snapshot();
+    bool stale = false;
+    try {
+        s.delete_main_programs(std::span(&*p, 1));
+    } catch (const Fault&) {
+        stale = true;
+    }
+    require(stale && s.save_snapshot() == replaced, "Deleted a replaced program from stale data");
+    const StorageCopyRequest request{main_memory_path(*p), MainMemoryPath{"PROGRAM", "Q"},
+                                     u32(padded.size())};
+    s.copy_storage_files(std::span(&request, 1));
+    auto remove = s.main_memory_files();
+    std::erase_if(remove,
+                  [](const auto& file) { return file.name != "P.g1m" && file.name != "Q.g1m"; });
+    require(remove.size() == 2 && remove.front().data[86] == '9' &&
+                program(s.machine(), "P").digest == program(s.machine(), "Q").digest,
+            "Renamed main memory copy lost replaced program");
+    s.delete_main_programs(remove);
+    const auto remaining = s.main_memory_files();
+    require(std::ranges::none_of(
+                remaining,
+                [](const auto& file) { return file.name == "P.g1m" || file.name == "Q.g1m"; }) &&
+                program(s.machine(), "D").digest == program(s.machine(), "X").digest,
+            "Main memory batch deletion changed unrelated programs");
+    require(!editable_main_record(*setup), "SETUP is a fixed object");
+    std::vector<StorageFile> records;
+    for (const auto& file : remaining) {
+        if (file.name == "ALPHAMEM.g1m")
+            require(!editable_main_record(file), "ALPHAMEM is a fixed object");
+        if (editable_main_record(file))
+            records.push_back(file);
+    }
+    if (records.empty())
+        return;
+    const auto before_records = s.save_snapshot();
+    bool interrupted_records = false;
+    try {
+        s.restore_main_records(records, ProgramConflict::reject);
+    } catch (const Fault&) {
+        interrupted_records = true;
+    }
+    require(interrupted_records && s.save_snapshot() == before_records,
+            "Application restore without replacement approval");
+    s.delete_main_programs(records);
+    s.restore_main_records(records, ProgramConflict::reject);
+    const auto restored = s.main_memory_files();
+    for (const auto& file : records) {
+        const auto item = std::ranges::find(restored, main_memory_path(file), main_memory_path);
+        require(item != restored.end() && item->data == file.data,
+                "Restored application record differs from the original");
+    }
+    require(program(s.machine(), "X").digest == program(s.machine(), "D").digest,
+            "Restoring application files altered a program");
 }
 void stop(Session& s, std::string_view name, u32 offset, u32 line, bool end = false) {
     s.run(15'000'000);
@@ -520,6 +692,7 @@ void lifecycle(const char* path) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Usage: emu98-native-basic-tests OWNED_ROM");
+        main_transfer(argv[1]);
         arithmetic(argv[1]);
         token_functions(argv[1]);
         branch(argv[1], true);

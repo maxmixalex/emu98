@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <utility>
 
 using namespace emu98;
@@ -85,6 +86,9 @@ void rtc_calendar() {
     auto fork = session.fork();
     require(fork.save_snapshot() == stopped, "Stopped RTC snapshot is canonical");
     for (auto* guest : {&session.machine(), &fork.machine()}) {
+        guest->write(base + 0x10, 1, 0x80);
+        guest->write(base + 0x1c, 1, 9);
+        require(!(guest->read(base + 0x1c, 1) & 1), "RTC AF cannot be set by software");
         guest->write(base + 0x1e, 1, 9);
         guest->run(hz / 2);
         require(guest->read(base + 2, 1) == 0 && guest->read(base + 4, 1) == 0 &&
@@ -92,6 +96,9 @@ void rtc_calendar() {
                     guest->read(base + 0x0a, 1) == 0x29 && guest->read(base + 0x0c, 1) == 2 &&
                     guest->read(base + 0x0e, 2) == 0x2024,
                 "RTC midnight carries through leap day and weekday");
+        require(guest->read(base + 0x1c, 1) == 9, "Enabled RTC second alarm latches at midnight");
+        guest->write(base + 0x1c, 1, 8);
+        require(guest->read(base + 0x1c, 1) == 8, "RTC alarm acknowledges by writing zero");
         guest->write(base + 2, 1, 0x42);
         require(guest->read(base + 2, 1) == 0, "Running calendar rejects writes");
         guest->write(base + 0x1e, 1, 0);
@@ -140,6 +147,161 @@ void clock_snapshot() {
     require(fork.save_snapshot() == session.save_snapshot(),
             "Clock snapshot continuation equality");
     std::cout << "PASS clock gate, staged FRQCR snapshot\n";
+}
+void dma_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    Machine::BusTiming timing;
+    timing.bus_hz = u32(m.profile.model_ips);
+    m.configure_bus(timing);
+    m.cpu.sleeping = true;
+    constexpr u32 sar = 0xfe008020, dst = 0x88006000;
+    m.write(0x88003000, 2, 0x7386);
+    m.write(sar, 4, 0x88003000);
+    m.write(sar + 4, 4, dst);
+    m.write(sar + 8, 4, 2);
+    m.write(sar + 12, 4, 0x5401);
+    m.write(0xfe008060, 4, 1);
+    m.run(5);
+    require(m.read(dst, 2) == 0 && m.read(sar + 8, 4) == 2, "DMA waits for read and write beats");
+    m.run(1);
+    require(m.read(dst, 2) == 0x7300 && m.read(sar + 8, 4) == 1, "DMA count advances one unit");
+    auto fork = session.fork();
+    m.run(6);
+    fork.run(6);
+    require(m.read(dst, 2) == 0x7386 && (m.read(sar + 12, 4) & 2) &&
+                session.save_snapshot() == fork.save_snapshot(),
+            "DMA transfer end survives fork");
+}
+void hardware_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    constexpr auto p1 = 0x88000100u, p2 = 0xa8000100u;
+    m.write(0xff00001c, 4, 0x105);
+    m.write(p1, 4, 0x11223344);
+    (void)m.read(p1, 4);
+    m.write(p1, 4, 0x88776655);
+    require(m.read(p2, 4) == 0x88776655, "SH7305 P2 visibility after P1 stack hit");
+    Machine::BusTiming timing;
+    timing.coherent_p1_ram = false;
+    timing.bus_hz = u32(m.profile.model_ips);
+    m.configure_bus(timing);
+    m.write(p1, 4, 0x11223344);
+    require(m.read(p2, 4) == 0x88776655 && m.read(p1, 4) == 0x11223344, "Copy-back separation");
+    m.debug_write_array(p2 + 1, std::array<u8, 1>{0x22});
+    require(m.read(p2, 4) == 0x88226655 && m.read(p1, 4) == 0x11223344,
+            "Live edit preserves adjacent dirty data");
+    m.debug_write_array(p1 + 1, std::array<u8, 1>{0x77});
+    require(m.read(p1, 4) == 0x11773344, "Live edit reaches resident alias");
+    m.write(p1, 4, 0x11223344);
+    m.cpu.r[1] = p1;
+    m.cpu.pc = 0x88000400;
+    m.write(0xa8000400, 2, 9);
+    m.write(0xa8000402, 2, 0x01b3);
+    m.write(0xa8000404, 2, 0xaffe);
+    m.write(0xa8000406, 2, 9);
+    m.set_adc_voltage(2, 1650, 3300);
+    m.write(0xa4610088, 2, 0x2042);
+    m.set_adc_input(2, 1023);
+    m.cpu.dsp.reg[10] = 0x87654321;
+    m.run(1);
+    require(m.bus_stats().stalls == 18 && m.bus_stats().beats == 16,
+            "Cold x16 RAM instruction fill");
+    auto fork = session.fork();
+    require(fork.save_snapshot() == session.save_snapshot(),
+            "Dirty line and pending wait survive fork");
+    for (auto* g : {&session.machine(), &fork.machine()}) {
+        g->run(18);
+        require(g->cpu.pc == 0x88000402 && g->read(p2, 4) == 0x88776655,
+                "Wait crosses run boundary");
+        g->run(1);
+        require(g->read(p2, 4) == 0x11223344 && g->bus_stats().writebacks == 1,
+                "OCBWB writes dirty data");
+        g->run(10000);
+        require(g->read(0xa4610084, 2) == 0x8000 && g->cpu.dsp.reg[10] == 0x87654321,
+                "ADC hold and DSP state");
+        g->write(0xa4610088, 2, 0x2042);
+        g->run(10000);
+        require(g->read(0xa4610084, 2) == 0xffc0, "ADC resamples changed analog input");
+    }
+    require(fork.save_snapshot() == session.save_snapshot(),
+            "Deterministic cache and bus continuation");
+}
+void battery_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    const auto hz = m.profile.model_ips;
+    m.set_battery({Battery::alkaline, 1000000, 1, 1000});
+    const auto fresh = m.adc_input(2);
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.run(hz * 18 / 10);
+    require(m.battery().charge_ppm == 500000 && m.adc_input(2) < fresh,
+            "Discharge follows emulated time");
+    auto fork = session.fork();
+    require(fork.save_snapshot() == session.save_snapshot(), "Battery snapshot round trip");
+    const auto half = m.adc_input(2);
+    fork.restart();
+    auto& other = fork.machine();
+    require(other.battery().charge_ppm == 500000 && other.adc_input(2) == half,
+            "Reset does not recharge battery");
+    other.cpu.sleeping = true;
+    other.cpu.sr = MD | IMASK;
+    other.run(hz * 2);
+    require(!other.battery().charge_ppm && other.adc_input(2) < half && m.adc_input(2) == half,
+            "Depletion clamps and remains local");
+    other.set_battery({Battery::nimh, 500000, 800, 10});
+    require(other.adc_input(2) != half && other.battery().millivolts() == 1265,
+            "Distinct NiMH plateau");
+    const auto sample = other.adc_input(2);
+    other.write(0xa4610088, 2, 0x2042);
+    other.set_adc_input(2, 490);
+    other.run(10000);
+    require(other.read(0xa4610084, 2) == (u32(sample) << 6) && other.adc_input(2) == 490 &&
+                other.battery().kind == Battery::manual,
+            "Manual override respects sample and hold");
+    rejects([&] { other.set_battery({Battery::nimh, 1000001, 800, 10}); });
+    rejects([&] { other.set_battery({Battery::alkaline, 500000, 0, 10}); });
+    rejects([&] { other.set_battery({3, 500000, 800, 10}); });
+}
+void idle_adc_snapshot() {
+    Session session(make(fixture()));
+    auto& m = session.machine();
+    constexpr u32 gate = 0xa4150038, standby = 0xa4150020;
+    const auto period = m.profile.model_ips / 2;
+    m.run(100); // Distinguish CPU and idle time in the serialized deadline.
+    m.cpu.sleeping = true;
+    m.cpu.sr = MD | IMASK;
+    m.write(0xa4080004, 2, 0);
+    m.set_adc_input(1, 333);
+    m.write(0xa4610088, 2, 0x41);
+    m.write(0xa461008c, 2, 0x8000);
+    m.write(0xa461008a, 2, 0x1cf);
+    m.run(1000);
+    m.write(gate, 4, 0x08000000);
+    m.run(period);
+    auto gated = session.fork();
+    require(gated.save_snapshot() == session.save_snapshot(), "Gated idle trigger round trip");
+    for (auto* guest : {&m, &gated.machine()}) {
+        guest->write(gate, 4, 0);
+        guest->write(standby, 4, 0x20);
+        guest->run(period);
+        require(guest->deep_standby(), "Idle ADC does not wake deep standby");
+        guest->write(standby, 4, 0);
+        guest->run(2000);
+    }
+    auto clocked = session.fork();
+    for (auto* guest : {&m, &gated.machine(), &clocked.machine()}) {
+        guest->run(period - 3001);
+        require(guest->read(0xa461008c, 2) == 0x8000 && !guest->read(0xa4610088, 2),
+                "Only clocked light sleep advances idle conversion");
+        guest->run(1);
+        require(guest->read(0xa4610088, 2) == 0x8041 && guest->read(0xa4610082, 2) == (333u << 6),
+                "Idle ADC restores channel and remaining ticks");
+    }
+    require(gated.save_snapshot() == session.save_snapshot() &&
+                clocked.save_snapshot() == session.save_snapshot(),
+            "Idle ADC continuation equality");
 }
 void gated_peripheral_snapshot() {
     Session session(make(fixture()));
@@ -597,6 +759,133 @@ void sparse_media() {
     std::cout << "PASS sparse SD snapshot, high LBA, restart and read-only binding\n";
 }
 
+// A structured, checksum-valid synthetic GIII prefix. Never execute it.
+std::vector<u8> giii_fixture(char model) {
+    std::vector<u8> image(giii_sh4a_research.flash_bytes, u8{0xff});
+    std::copy_n("835A", 4, image.begin() + 0x300);
+    image[0x302] = u8(model);
+    image[0x304] = 0;
+    image[0x305] = 0x55;
+    image[0x337] = 2;
+    std::copy_n("CASIOABS", 8, image.begin() + 0x338);
+    std::copy_n("2019.0318.1507", 14, image.begin() + 0xffb0);
+    std::copy_n("CASIOWIN", 8, image.begin() + 0x10000);
+    std::copy_n("03.50.0000", 10, image.begin() + 0x10020);
+    auto sum = [&](unsigned begin, unsigned end) {
+        return std::accumulate(image.begin() + begin, image.begin() + end, u32{0});
+    };
+    auto store = [&](unsigned offset, u32 value) {
+        for (unsigned i = 0; i < 4; ++i)
+            image[offset + i] = u8(value >> (24 - 8 * i));
+    };
+    store(0xfffc, sum(0, 0x300) + sum(0x340, 0xffc0));
+    store(0x3afff8, sum(0x10000, 0x3afff8));
+    return image;
+}
+
+void giii_snapshot() {
+    using Board = Machine::GiiiResearchBoard;
+    const auto french = giii_fixture('5'), us = giii_fixture('8'),
+               international = giii_fixture('7');
+    for (const auto board : {Board::graph35e2, Board::fx9750giii, Board::fx9860giii}) {
+        const auto& image = board == Board::graph35e2    ? french
+                            : board == Board::fx9750giii ? us
+                                                         : international;
+        const auto& other = board == Board::graph35e2 ? us : french;
+        Session session(Machine::open_image(image));
+        auto& m = session.machine();
+        // A board strap is visible on inputs only. Output and peripheral
+        // functions must retain their latched values on all three models.
+        const auto check_port = [&] {
+            const auto ports = m.debug_editable_ports();
+            const auto q = std::ranges::find(ports, "PQDR", &EditablePort::name);
+            require(q != ports.end() && q->value == 0xf9 && q->pins == m.read(0xa405013a, 1),
+                    "PQDR debugger and CPU must see the same inputs and outputs");
+        };
+        m.write(0xa405011a, 2, 0x2a);
+        m.write(0xa405013a, 1, 0xf9);
+        require(m.read(0xa405013a, 1) == (0xf8u | m.profile.port_q_inputs), "GIII Q2:0 input mode");
+        check_port();
+        m.write(0xa405011a, 2, 0x15);
+        check_port();
+        require(m.read(0xa405013a, 1) == 0xf9u, "GIII Q output latch");
+        require(m.read(0xf4000000, 4) == 0 && m.read(0xf4007fe0, 4) == 0,
+                "GIII standby cache scan");
+        rejects([&] { (void)m.read(0xf4000004, 4); });
+        rejects([&] { (void)m.read(0xf4008000, 4); });
+        m.write(0xa44c0000, 2, 0xc003);
+        m.write(0xa44c0020, 1, 5);
+        require(m.exam_led_level() == (board == Board::graph35e2 ? 1u : 0u),
+                "Only Graph 35+E II has a physical exam lamp");
+        auto command = [](Machine& guest, u8 reg, u8 value) {
+            guest.write(0xb4000000, 1, reg);
+            guest.write(0xb4010000, 1, value);
+        };
+        command(m, 0, 0x2c);
+        command(m, 8, 0x80);
+        command(m, 8, 3);
+        command(m, 10, 0xaa);           // Hidden column.
+        m.write(0xb4010000, 1, 0x81);   // First visible byte; next cursor is column 5.
+        program(m, 0xa0400000, 0x1234); // Pending NOR program in the 8 MiB array.
+        const auto state = session.save_snapshot();
+        require(le32(state, 8) == 16 && le32(state, 80) == 14, "GIII timing wraps v14");
+        auto fork = session.fork();
+        require(fork.save_snapshot() == state, "GIII snapshot canonical round trip");
+        require(fork.machine().exam_led_level() == m.exam_led_level(),
+                "Preserve GIII exam lamp across a snapshot");
+        require(fork.machine().profile.port_q_inputs == m.profile.port_q_inputs &&
+                    fork.machine().visible_lcd()[0] == 0x81 && fork.machine().nor_status()->busy,
+                "GIII board, visible LCD, pending NOR restored");
+        for (auto* guest : {&m, &fork.machine()}) {
+            guest->write(0xb4010000, 1, 0x42);
+            require(guest->visible_lcd()[1] == 0x42, "ML9801A cursor restored");
+            command(*guest, 1, 0x33);
+            require(!guest->lcd_display_enabled() && guest->lcd[0] == 0x81,
+                    "ML9801A standby preserves RAM");
+            command(*guest, 1, 0x35);
+            require(guest->lcd_display_enabled(), "ML9801A wake restores output");
+            guest->write(0xa44c0020, 1, 4);
+            require(!guest->exam_led_level(), "GIII lamp clock gate closes");
+            command(*guest, 8, 0x80);
+            command(*guest, 8, 3);
+            guest->write(0xb4000000, 1, 10);
+            require(guest->read(0xb4010000, 1) == 0xaa, "ML9801A hidden RAM restored");
+            command(*guest, 0, 0);
+            require(!guest->lcd_display_enabled() && guest->lcd[0] == 0x81,
+                    "ML9801A display control preserves raw RAM");
+        }
+        require(session.save_snapshot() == fork.save_snapshot(), "GIII deterministic continuation");
+        rejects([&] { (void)SnapshotCodec::load(state, other); });
+        auto invalid = state;
+        invalid[88] = u8(board == Board::fx9750giii ? Board::fx9860giii : Board::fx9750giii);
+        reseal(invalid);
+        rejects([&] { session.load_snapshot(invalid); });
+        invalid[88] = 0xff; // Versioned board tag, despite valid payload digest.
+        reseal(invalid);
+        rejects([&] { session.load_snapshot(invalid); });
+        session.load_snapshot(state);
+        require(session.save_snapshot() == state, "GIII restore rewinds controller and NOR");
+    }
+    for (const auto value : {u8{0}, u8{2}, u8{6}}) {
+        Session calibrated(Machine::open_giii_research(international, Board::fx9860giii, value));
+        const auto state = calibrated.save_snapshot();
+        require(le32(state, 8) == 16 && le32(state, 80) == 15,
+                "Non-default calibration uses v15 inside v16");
+        auto fork = calibrated.fork();
+        fork.restart();
+        require(fork.machine().profile.port_q_inputs == value, "GIII calibrated restart");
+        require(fork.save_snapshot() == state, "GIII calibrated canonical snapshot");
+        auto invalid = state;
+        invalid[92 + 16 + Ml9801a::rows * Ml9801a::columns] = 7;
+        reseal(invalid);
+        rejects([&] { calibrated.load_snapshot(invalid); });
+        rejects([&] { (void)SnapshotCodec::load(state, us); });
+    }
+    rejects([&] { (void)Machine::open_giii_research(international, {}, u8{1}); });
+    rejects([&] { (void)Machine::open_giii_research(french, {}, u8{4}); });
+    std::cout << "PASS GIII snapshot board identity, hidden LCD, cursor and pending NOR\n";
+}
+
 void native(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     require(file && file.tellg() == gii_sh4a.flash_bytes, "Expected owned 4 MiB ROM");
@@ -661,12 +950,17 @@ int main(int argc, char** argv) {
             compatibility();
             rtc_calendar();
             clock_snapshot();
+            dma_snapshot();
+            hardware_snapshot();
             gated_peripheral_snapshot();
+            battery_snapshot();
+            idle_adc_snapshot();
             timed_nor();
             peripherals();
             writable_sd();
             sized_media_and_led();
             sparse_media();
+            giii_snapshot();
         } else
             throw Fault("Usage: emu98-snapshot-tests [owned-flash.bin]");
         return 0;

@@ -1,0 +1,196 @@
+#include "emu98/program_source.hpp"
+#include "emu98/program_archive.hpp"
+#include "../core/basic_tokens.hpp"
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+using namespace emu98;
+namespace {
+void check(bool valid, const char* message) {
+    if (!valid)
+        throw Fault(message);
+}
+template <class Action> void invalid(Action action) {
+    try {
+        action();
+    } catch (const Fault&) {
+        return;
+    }
+    throw Fault("Invalid BASIC data was accepted");
+}
+void expect_bytes(std::string_view text, std::initializer_list<u8> bytes) {
+    const auto code = basic_code(text);
+    if (!std::ranges::equal(code, bytes)) {
+        std::cerr << text << '\n';
+        throw Fault("Unexpected native token encoding");
+    }
+    check(basic_code(basic_source(code)) == code, "BASIC canonical source does not round-trip");
+}
+void tokens() {
+    // Check the native bytes, not the spelling. Several pairs share a glyph,
+    // and some text becomes a longer token if followed by another command.
+    std::vector<u8> joined;
+    for (const auto& entry : basic_tokens::entries) {
+        std::vector<u8> one;
+        if (entry.code > 255)
+            one.push_back(u8(entry.code >> 8));
+        one.push_back(u8(entry.code));
+        if (basic_code(basic_source(one)) != one) {
+            std::cerr << "Token " << entry.code << '\n';
+            throw Fault("BASIC token round-trip");
+        }
+        joined.insert(joined.end(), one.begin(), one.end());
+    }
+    check(basic_code(basic_source(joined)) == joined, "Adjacent BASIC tokens");
+    for (const u8 opener : {u8('"'), u8('\'')}) {
+        auto quoted = joined;
+        quoted.insert(quoted.begin(), opener);
+        check(basic_code(basic_source(quoted)) == quoted, "Tokens in strings and comments");
+    }
+    for (const auto prefix : {0x7f, 0xe5, 0xe6, 0xe7, 0xf7, 0xf9}) {
+        std::vector<u8> all_pairs;
+        for (unsigned i = 0; i < 256; ++i) {
+            all_pairs.push_back(u8(prefix));
+            all_pairs.push_back(u8(i));
+        }
+        check(basic_code(basic_source(all_pairs)) == all_pairs, "Unknown and zero-suffixed tokens");
+        invalid([&] { (void)basic_source(std::array{u8(prefix)}); });
+    }
+    const std::vector<u8> overlapping{'I', 'f', ' ',  '1', '0', '0', '-', '>',
+                                      'A', 13,  '\\', 'x', '{', '3', '1', '}'};
+    check(basic_code(basic_source(overlapping)) == overlapping, "Accidental command or escape");
+    expect_bytes("π×2→A\r\nA²◢\r√9÷3",
+                 {0xd0, 0xa9, '2', 0x0e, 'A', 13, 'A', 0x8b, 0x0c, 13, 0x86, '9', 0xb9, '3'});
+    expect_bytes("If A<=2=>3->B", {0xf7, 0, 'A', 0x10, '2', 0x13, '3', 0x0e, 'B'});
+    expect_bytes("A!=B:A≥B:A≤B:A≠B",
+                 {'A', 0x11, 'B', ':', 'A', 0x12, 'B', ':', 'A', 0x10, 'B', ':', 'A', 0x11, 'B'});
+    // A literal program-name minus uses the subtraction key even in a
+    // quoted name. Neither ASCII '-' nor unary 0x87 may replace it.
+    const std::array<u8, 9> subroutine{0xed, '"', 0x99, 0x99, 'I', 'T', 'O', 'S', '"'};
+    check(basic_source(subroutine) == "Prog \"−−ITOS\"", "Subroutine name uses native minus");
+    expect_bytes("Prog \"−−ITOS\"", {0xed, '"', 0x99, 0x99, 'I', 'T', 'O', 'S', '"'});
+    expect_bytes("\"-−﹣!！+＋\"", {'"', '-', 0x99, 0x87, '!', 0xab, '+', 0x89, '"'});
+    expect_bytes("List 25[J]", {0x7f, 0x51, '2', '5', '[', 'J', ']'});
+    expect_bytes("5[J]", {'5', 0xe7, 0xf2});
+    expect_bytes("\\Min(Min(", {0x7f, 0x2d, 0x7f, 0x99});
+    expect_bytes("A<>B", {'A', 0x11, 'B'});
+    expect_bytes("A^2+3*4/2!", {'A', 0xa8, '2', 0x89, '3', 0xa9, '4', 0xb9, '2', 0xab});
+    expect_bytes("\"If 1+2->A\"\n'1+2->A\n\t1+2",
+                 {'"',  'I', 'f', ' ', '1', '+', '2', '-', '>', 'A', '"',  13,
+                  '\'', '1', '+', '2', '-', '>', 'A', 13,  ' ', '1', 0x89, '2'});
+    expect_bytes(R"(\x{01}\x{7f00}\x{F700}\x{E5ff})", {0x01, 0x7f, 0, 0xf7, 0, 0xe5, 0xff});
+    expect_bytes("10→A:100", {'1', '0', 0x0e, 'A', ':', '1', '0', '0'});
+    expect_bytes("{-1, -2}→A:[-3]-4", {'{', 0x87, '1', ',', ' ', 0x87, '2', '}', 0x0e, 'A', ':',
+                                       '[', 0x87, '3', ']', 0x99, '4'});
+    expect_bytes("For -1→I To -3 Step -1",
+                 {0xf7, 4, 0x87, '1', 0x0e, 'I', 0xf7, 5, 0x87, '3', 0xf7, 6, 0x87, '1'});
+    expect_bytes("A>=-2:sin -3", {'A', 0x12, 0x87, '2', ':', 0x81, 0x87, '3'});
+}
+void errors() {
+    for (const auto* text : {R"(\x{00})", R"(\x{7f})", R"(\x{1234})", R"(\x{ZZ})", R"(\x{01)",
+                             R"(\x{e5000})", "\xff", "\x1b"}) {
+        invalid([&] { (void)basic_code(text); });
+    }
+    try {
+        (void)basic_code("π\r\nθ²🙂");
+        throw Fault("Unrepresentable character accepted");
+    } catch (const SourceError& e) {
+        check(e.line == 2 && e.column == 3, "Source coordinates must count Unicode characters");
+    }
+    for (const auto* name : {"", "123456789", "A\nB", "🙂"})
+        invalid([&] { (void)make_basic_program(name, "1"); });
+    const std::string limit(65532 - 11, '1');
+    const auto largest = make_basic_program("LIMIT", limit);
+    check(open_basic_archive(largest.data).front().source == limit, "Largest aligned G1M program");
+    invalid([&] { (void)make_basic_program("LIMIT", limit + "1"); });
+    const auto suffix = make_basic_program("A.g2m", "10");
+    check(open_basic_archive(suffix.data).front().name == "A.g2m",
+          "Native name is independent of archive type");
+    auto file = make_basic_program("EMPTY", "");
+    check(open_basic_archive(file.data).front().source.empty(), "Empty program");
+    invalid([&] { (void)edit_basic_archive(file, 1, "1"); });
+    file.data[76] = 1;
+    invalid([&] { (void)open_basic_archive(file.data); });
+    file.data.pop_back();
+    invalid([&] { (void)open_basic_archive(file.data); });
+}
+std::span<const u8> record(const StorageFile& file, const BasicSource& item) {
+    return std::span<const u8>(file.data).subspan(item.record, item.size);
+}
+std::size_t archive_roundtrip(const StorageFile& file) {
+    const auto before = open_basic_archive(file.data);
+    check(!before.empty(), "No programs found");
+    for (std::size_t index = 0; index < before.size(); ++index) {
+        const auto& item = before[index];
+        const auto code = basic_code(item.source);
+        const auto native = record(file, item).subspan(34);
+        check(code.size() < native.size() && std::ranges::equal(code, native.first(code.size())) &&
+                  native[code.size()] == 0,
+              "Original program bytes");
+        check(edit_basic_archive(file, index, item.source).data == file.data,
+              "Unchanged archive must stay byte-identical");
+        const auto changed = edit_basic_archive(file, index, "If A<2\nThen 9→A\nIfEnd\nA◢");
+        const auto after = open_basic_archive(changed.data);
+        check(changed.name == file.name && after.size() == before.size(),
+              "Edited archive identity and count");
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            check(after[i].name == before[i].name, "Program order and names");
+            if (i == index)
+                check(after[i].source == "If A<2\nThen 9→A\nIfEnd\nA◢",
+                      "Selected program was not saved");
+            else
+                check(std::ranges::equal(record(file, before[i]), record(changed, after[i])),
+                      "Unselected program changed");
+        }
+    }
+    return before.size();
+}
+void bundles() {
+    auto first = make_basic_program("A−1", "12");
+    first.data.back() = 0xde; // A nonzero OS alignment byte after the terminator.
+    const std::array files{first, make_basic_program("B", "1+2"),
+                           make_basic_program("C", "For 1→I To 10\nNext")};
+    const std::array choices{ProgramSelection{0, 0, "A−1"}, ProgramSelection{1, 0, "B"},
+                             ProgramSelection{2, 0, "C"}};
+    auto bundle = select_program_archive(files, choices);
+    check(archive_roundtrip(bundle) == 3, "Multi-program bundle");
+    // A group has its own count and 20-byte header. Preserve a second
+    // group even when a changed record shifts its absolute file offset.
+    bundle.data[51] = 2;
+    const auto last = open_basic_archive(files.back().data).front();
+    check(last.record == 52, "Single program group");
+    bundle.data.insert(bundle.data.end() - std::ptrdiff_t(last.size), first.data.begin() + 32,
+                       first.data.begin() + 52);
+    auto& b = bundle.data;
+    b[14] = u8(~(b.size() + 0x41u));
+    b[20] = u8(~(b.size() + 0xb8u));
+    for (unsigned i = 0; i < 4; ++i)
+        b[16 + i] = u8(~u32(b.size()) >> (24 - i * 8));
+    check(archive_roundtrip(bundle) == 3, "Multiple PROGRAM groups");
+}
+} // namespace
+int main(int argc, char** argv) try {
+    const auto atoms = basic_tokens_in("If A→B😀Then");
+    check(atoms.size() == 6 && atoms[0].code == 0xf700 && atoms[0].end == 3 &&
+              atoms[2].code == 0x0e && !atoms[4].code && atoms[5].start == 8 &&
+              atoms[5].code == 0xf701,
+          "Atomic keywords, recovery and UTF-16 positions");
+    tokens();
+    errors();
+    bundles();
+    std::size_t programs = 0;
+    for (int i = 1; i < argc; ++i) {
+        std::ifstream f(argv[i], std::ios::binary);
+        check(bool(f), "Cannot open G1M fixture");
+        const StorageFile file{argv[i], {std::istreambuf_iterator<char>(f), {}}};
+        programs += archive_roundtrip(file);
+    }
+    std::cout << "PASS " << basic_tokens::entries.size() << " BASIC tokens and " << programs
+              << " external programs\n";
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

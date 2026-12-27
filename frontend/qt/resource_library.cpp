@@ -37,6 +37,12 @@ void check(bool valid, const char* message) {
         throw Fault(message);
 }
 QString suffix(const QString& category) {
+    if (category == QStringLiteral("hotkey"))
+        return QStringLiteral(".e98hotkey");
+    if (category == QStringLiteral("editor"))
+        return QStringLiteral(".e98editor");
+    if (category == QStringLiteral("macro"))
+        return QStringLiteral(".e98macro");
     if (category == QStringLiteral("lcds"))
         return QStringLiteral(".e98lcd");
     if (category == QStringLiteral("skins"))
@@ -247,6 +253,17 @@ bool replace_settings(const QVariantMap& values) {
     return settings.status() == QSettings::NoError;
 }
 } // namespace
+QString file_dialog_directory() {
+    const auto recent = QSettings().value(QStringLiteral("recentBackups")).toStringList();
+    for (const auto& path : recent) {
+        const QFileInfo file(path);
+        if (file.isAbsolute() && file.dir().exists())
+            return file.absolutePath();
+    }
+    const auto docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    return !docs.isEmpty() && QDir(docs).exists() ? docs : QDir::homePath();
+}
+
 QString personalization_root() {
     const QSettings settings;
     if (settings.format() == QSettings::IniFormat)

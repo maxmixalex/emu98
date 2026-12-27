@@ -2,6 +2,7 @@
 #include "emu98/cpu.hpp"
 #include "emu98/debug_tools.hpp"
 #include "emu98/mmu.hpp"
+#include "emu98/ml9801a.hpp"
 #include "emu98/nor.hpp"
 #include "emu98/memory_bus.hpp"
 #include "emu98/profile.hpp"
@@ -23,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace emu98 {
@@ -41,6 +43,21 @@ struct WatchpointHit {
     WatchAccess access;
     bool operator==(const WatchpointHit&) const = default;
 };
+struct Battery {
+    static constexpr u8 manual = 0, alkaline = 1, nimh = 2;
+    u8 kind = manual;
+    u32 charge_ppm = 1000000;
+    u16 capacity_mah = 1200, load_ma = 10;
+    bool valid() const {
+        return kind <= nimh && charge_ppm <= 1000000 && capacity_mah && capacity_mah <= 10000 &&
+               load_ma && load_ma <= 1000;
+    }
+    bool operator==(const Battery&) const = default;
+    u16 millivolts() const;
+    u16 adc_code(u16 reference) const {
+        return u16(std::min(1023u, (u32(millivolts()) * reference + 750) / 1500));
+    }
+};
 class Machine final {
   public:
     explicit Machine(std::span<const u8> rom, bool strict_mmio = false,
@@ -51,6 +68,9 @@ class Machine final {
     static std::unique_ptr<Machine> open_recovery(std::span<const u8> image,
                                                   bool strict_mmio = false, NorProfile nor = {});
     std::unique_ptr<Machine> cold_restart(std::optional<CutOutcome> cut = std::nullopt);
+    const NorProfile* nor_profile() const noexcept {
+        return timed_nor_ ? &timed_nor_->profile() : nullptr;
+    }
     std::optional<NorStatus> nor_status() const;
     void attach_sd(std::span<const u8> image, bool writable = false);
     void configure_sd(std::span<const u8> image, bool writable);
@@ -74,10 +94,44 @@ class Machine final {
     }
     void enable_usb();
     bool storage_transfer_idle() const noexcept;
+    bool can_settle_usb_capture() const noexcept;
     bool sh3_storage_idle() const;
     static std::unique_ptr<Machine> open_image(std::span<const u8> image, bool strict_mmio = false,
                                                std::optional<NorProfile> nor = std::nullopt,
                                                std::string_view profile_id = {});
+    // Optional GIII board matching and calibration for validated images.
+    // Missing flash tail is erased in a private copy, never written to the input.
+    enum class GiiiResearchBoard : u8 { graph35e2 = 1, fx9750giii = 2, fx9860giii = 3 };
+    enum class NorSpeed : u8 { accelerated, datasheet };
+    static std::unique_ptr<Machine> open_giii_research(std::span<const u8> image,
+                                                       std::optional<GiiiResearchBoard> model = {},
+                                                       std::optional<u8> port_q = {},
+                                                       NorSpeed speed = NorSpeed::accelerated);
+    // Timing is optional: the legacy model clock counts dispatches.
+    // bus_hz=0 disables stalls, without disabling guest caches.
+    struct BusTiming {
+        // On the sampled SH7305 board a P1 stack write is visible in P2
+        // with CCR=105h. Disable for generic CCR.CB behavior.
+        bool coherent_p1_ram = true;
+        u32 bus_hz = 0;
+        u16 ram_first = 3, ram_next = 1, itlb_refill = 2;
+    };
+    struct BusStats {
+        u64 instruction_misses = 0, data_misses = 0, writebacks = 0, beats = 0, stalls = 0,
+            itlb_fills = 0;
+    };
+    void configure_bus(BusTiming timing);
+    const BusStats& bus_stats() const {
+        return bus_stats_;
+    }
+    // Both setters describe the ADC pin after the board divider.
+    u16 adc_input(unsigned channel) const;
+    Battery battery() const;
+    void set_battery(Battery pack);
+    void set_adc_input(unsigned channel, u16 code);
+    void set_adc_voltage(unsigned channel, u32 millivolts, u32 reference_mv);
+    static std::vector<u8> create_giii_image(std::span<const u8> prefix);
+    static std::unique_ptr<Machine> open_graph35e2_research(std::span<const u8> image);
     void enable_serial(); // Legacy name: attach the external byte transport.
     bool serial_attached() const noexcept {
         return serial_->connected();
@@ -101,6 +155,9 @@ class Machine final {
     }
     void usb_connect(bool on);
     UsbHost usb_host();
+    bool uses_usb_mass_storage() const noexcept {
+        return profile.id == giii_sh4a_research.id || board == BoardVariant::fd10_pro;
+    }
     UsbMassStorageHost usb_mass_storage_host();
     const UsbController* usb() const {
         return usb_.get();
@@ -112,6 +169,7 @@ class Machine final {
     CpuState cpu;
     // Controller RAM, including pixels retained when display output is disabled.
     std::array<u8, 1024> lcd{};
+    int lcd_contrast_offset() const noexcept;
     bool lcd_display_enabled() const noexcept;
     const R61524* color_display() const noexcept {
         return color_lcd_.get();
@@ -121,11 +179,15 @@ class Machine final {
     const std::array<u8, 1024>& visible_lcd() const noexcept;
     u64 lcd_writes = 0, lcd_generation = 0;
     // Visible envelope of the native exam LED clock pulse (0 = off).
+    bool examination_mode() const noexcept;
     u8 exam_led_level() const noexcept;
     // All state is per-instance; callers serialize access on a single machine.
     void run(u64 cycles);
     void step();
     void key(std::string_view name, std::string_view action = "tap");
+    std::size_t keypad_taps_pending() const noexcept {
+        return tap_queue_.size() + (tap_active_ != 0 ? 1u : 0u);
+    }
     void key_matrix(unsigned row, unsigned col, bool down);
     u32 read(u32 addr, unsigned bytes);
     void write(u32 addr, unsigned bytes, u32 value);
@@ -178,6 +240,9 @@ class Machine final {
     void debug_write_port(u32 address, unsigned width, u32 value);
     // Read-only native program catalog; no guessed addresses or firmware patches.
     std::vector<BasicProgram> debug_basic_programs() const;
+    // Snapshot of validated native objects. Programs and ALPHAMEM use
+    // the same single-object archive layout as the OS USB projection.
+    std::vector<StorageFile> main_memory_files() const;
     BasicDebugInspection debug_basic_inspection() const;
     const std::optional<BasicCompletion>& debug_basic_completion() const noexcept {
         return basic_completion_;
@@ -202,6 +267,14 @@ class Machine final {
     // is still performed by the ordinary scheduler and honors CPU watchpoints.
     void debug_basic_resume(bool next);
     void debug_basic_step(BasicStep step);
+    void debug_python_enable(std::string_view file = {}, std::string_view source = {});
+    bool supports_python() const;
+    void debug_python_disable() noexcept;
+    void debug_python_break(u32 line);
+    void debug_python_remove(u32 line);
+    void debug_python_step(BasicStep step);
+    void debug_python_assign(bool local, std::string_view name, std::int32_t value);
+    PythonDebugInspection debug_python_inspection() const;
     HardwareInspection inspect_hardware() const;
     // Uses normal timer register semantics, including write-zero-to-clear flags.
     void debug_edit_timer(bool extended, unsigned index, u32 reload, u32 counter, u32 control,
@@ -230,16 +303,22 @@ class Machine final {
     }
     bool has_debug_stops() const noexcept {
         return has_breakpoint_ || debug_stop_.has_value() || !watchpoints_.empty() ||
-               !conditional_breakpoints_.empty() || !freezes_.empty() || basic_binding_.has_value();
+               !conditional_breakpoints_.empty() || !freezes_.empty() ||
+               basic_binding_.has_value() || python_.has_value();
     }
     bool at_breakpoint() const {
-        return watch_hit_.has_value() || (debug_stop_ && cpu.pc == *debug_stop_) ||
+        if (wait_cycles_)
+            return false;
+        return watch_hit_.has_value() ||
+               ((debug_stop_ && cpu.pc == *debug_stop_) && !instruction_refill_pending()) ||
                (!suppress_instruction_breakpoints_ &&
                 ((has_breakpoint_ && (cpu.pc == breakpoint_ ||
                                       std::binary_search(extra_breakpoints_.begin(),
                                                          extra_breakpoints_.end(), cpu.pc))) ||
                  (!conditional_breakpoints_.empty() && conditional_breakpoint_hit()) ||
-                 (basic_binding_ && basic_breakpoint_hit())));
+                 (basic_binding_ && basic_breakpoint_hit()) ||
+                 (python_ && python_->state.stopped && cpu.pc == python_->stop_pc)) &&
+                !instruction_refill_pending());
     }
     // Tests can load synthetic code into guest RAM, never into the host ROM file.
   private:
@@ -249,8 +328,51 @@ class Machine final {
     friend class Sh3Storage;
     friend class CgStorage;
     friend class Sh4Executor<Machine>;
+    static std::pair<GiiiResearchBoard, MachineProfile>
+    giii_research_model(std::span<const u8> image);
+    static bool valid_giii_q(GiiiResearchBoard board, u8 value) noexcept {
+        return board == GiiiResearchBoard::fx9860giii && (value & ~6u) == 0;
+    }
     Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
             std::string_view profile_id);
+    Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor, bool known_model,
+            const MachineProfile& model);
+    struct CacheLine {
+        std::array<u8, 32> bytes{};
+        u32 base = 0;
+        u8 rank = 0;
+        bool valid = false, dirty = false;
+    };
+    struct CacheBank {
+        std::vector<CacheLine> lines;
+        u32 sets = 0;
+        unsigned size = 0;
+        void configure(u32 count, unsigned length);
+        CacheLine* find(u32 va, u32 pa, bool allocate);
+        void touch(u32 va, CacheLine& line);
+    };
+    CacheBank icache_, dcache_;
+    u32 ccr_ = 0;
+    BusTiming bus_{};
+    BusStats bus_stats_{};
+    bool issuing_ = false;
+    u64 wait_cycles_ = 0;
+    u64 bus_cost(u32 p, unsigned bytes) const;
+    u64 dma_next_ = 0;
+    unsigned dma_channel_ = 0;
+    void transfer_bus(u32 p, unsigned bytes);
+    bool cacheable(u32 va, u32 pa, bool instruction) const;
+    void set_ccr(u32 value);
+    CacheBank& cache_bank(bool instruction);
+    void write_back(CacheBank& bank, CacheLine& line);
+    CacheLine& fill(CacheBank& bank, u32 va, u32 p, bool allocate_only = false);
+    u32 cached_read(u32 va, u32 p, unsigned width, bool instruction);
+    bool copy_back_enabled(u32 va, u32 p) const;
+    bool cached_write(u32 va, u32 p, unsigned width, u32 value);
+    void cache_op(u8 operation, u32 va);
+    bool cache_array(u32 a, unsigned n, u32& value, bool write);
+    u32 data_read(u32 va, unsigned width, bool instruction);
+    u32 sh3_ptel_ = 0;
     MemoryBus memory_;
     std::unique_ptr<R61524> color_lcd_;
     std::optional<TimedNor> timed_nor_;
@@ -277,6 +399,27 @@ class Machine final {
     std::vector<ConditionalBreakpoint> conditional_breakpoints_;
     bool suppress_instruction_breakpoints_ = false;
     bool conditional_breakpoint_hit() const;
+    struct PythonBinding {
+        struct Name {
+            std::string text, owner;
+            PythonScope scope;
+        };
+        struct Invocation {
+            u32 sp, context, function, code, start, fast, pool, globals, last_ip;
+            std::vector<std::pair<u32, u32>> lines;
+            std::map<u32, Name> locals;
+            u32 stores = 0;
+        };
+        u32 dispatch = 0, stop_pc = 0, return_pc = 0, caller_sp = 0;
+        std::size_t step_depth = 0;
+        std::vector<Invocation> calls;
+        std::map<u32, Name> cells;
+        PythonDebugInspection state;
+        bool attach = false;
+    };
+    std::optional<PythonBinding> python_;
+    void observe_python_execution();
+    std::vector<PythonVariable> python_variables(std::vector<u32>* addresses = nullptr) const;
     struct BasicBinding {
         u32 pc, return_pc;
         std::size_t directory;
@@ -310,6 +453,9 @@ class Machine final {
     std::optional<WatchpointHit> watch_hit_;
     bool trace_instructions_ = false, trace_ports_ = false;
     u64 trace_instructions_dropped_ = 0, trace_ports_dropped_ = 0;
+    u64 trace_exceptions_dropped_ = 0;
+    std::deque<ExceptionTrace> exception_trace_;
+    void finish_instruction_trace(unsigned fetched, const std::optional<ExceptionTrace>& fault);
     std::deque<InstructionTrace> instruction_trace_;
     std::deque<PortTrace> port_trace_;
     std::optional<u32> trace_pc_;
@@ -335,6 +481,7 @@ class Machine final {
     std::array<u16, 12> ipr_{};
     std::array<u8, 13> imr_{};
     u8 lcd_reg_ = 0, lcd_row_ = 0, lcd_col_ = 0, lcd_counter_ = 1;
+    std::optional<Ml9801a> ml_lcd_; // Only the separate GIII research board.
     u32 free_counter_ = 0, rtc1_ = 0, rtc2_ = 9;
     u64 rtc_next_ = 0, timer_next_ = 0;
     // Anchor of the emulated oscillator phase and calendar. R64CNT keeps
@@ -345,6 +492,9 @@ class Machine final {
     } rtc_clock_;
     bool rtc_configured_ = false;
     RtcClock rtc_at() const;
+    u64 alarm_next_ = 0;
+    void schedule_alarm();
+    void advance_alarm();
     static void rtc_add_seconds(RtcClock&, u64 seconds);
     static bool rtc_valid_calendar(const RtcClock&);
     u32 rtc_read(u32 offset) const;
@@ -391,8 +541,18 @@ class Machine final {
     bool adc_clock_enabled() const;
     void write_adc_clock_gate(u32 value);
     void advance_adc();
+    void begin_adc(u32 control);
+    void complete_adc();
+    std::array<u16, 4> analog_{};
+    u16 adc_sample_ = 0;
+    u8 adc_channel_ = 0;
+    bool custom_adc_ = false;
+    Battery battery_;
+    u64 battery_start_ = 0, battery_elapsed_ = 0;
+    u64 battery_age() const;
     bool adc_mode_ = false, adc_armed_ = false, adc_sw_ = false;
-    u64 adc_done_ = 0, adc_sw_done_ = 0;
+    u64 adc_idle_left_ = 0, adc_sw_done_ = 0;
+    void stop_idle_adc();
     enum class Nor : std::uint8_t {
         idle,
         unlock1,
@@ -409,8 +569,16 @@ class Machine final {
         bypass_exit
     };
     Nor nor_ = Nor::idle;
-    unsigned erase_reads_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
-    u32 erase_sector_ = 0;
+    void finish_erase();
+    // CG firmware waits about 0.2 ms before its first DQ6 check. The
+    // compatibility model must still be busy at that point. Use a 1 ms
+    // interval in model cycles, independent of how often the OS polls.
+    u64 compatibility_erase_cycles() const noexcept {
+        return profile.color_lcd ? profile.model_ips / 1000 : 4096;
+    }
+    u64 erase_end_ = 0;
+    unsigned legacy_polls_ = 0, erase_toggle_ = 0, buffer_left_ = 0;
+    u32 nor_sector_ = 0;
     struct FlashWord {
         u32 addr;
         unsigned bytes;
@@ -441,6 +609,7 @@ class Machine final {
     bool standby_wake_event(u32 event) const noexcept;
     void request_irq(u32, u32);
     void step_cpu();
+    void sleep_cycles(u64 cycles);
     void tick();
     void sync_irq_source(u32 event, bool asserted);
     u64 next_event() const;
@@ -449,6 +618,8 @@ class Machine final {
     void drive_keys();
     u64 rtc_period() const;
     void load_tlb();
+    bool instruction_refill_pending() const;
+    u32 sh3_lookup(u32, bool, u32& replacement, u32* ptel = nullptr) const;
     u32 sh3_translate(u32, bool);
     u32 sh3_tlb_array_address(u32) const;
     void sh3_mmu_control(u32);
@@ -456,6 +627,7 @@ class Machine final {
                         const std::function<bool()>& cancelled = {});
     u32 translate(u32, bool);
     u16 fetch(u32);
+    u32 port_q_data() const;
     u32 reg(u32 addr, u32 fallback = 0) const;
 };
 } // namespace emu98

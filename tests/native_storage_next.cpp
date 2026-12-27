@@ -1,11 +1,14 @@
 // Local-only owned-ROM regression. No private paths or catalog names are printed.
+// Run the independent GII 2.05 case with emu98-native-storage-next-tests <ROM> --exam.
 #include "emu98/session.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <string_view>
 
 using namespace emu98;
 namespace {
@@ -18,11 +21,73 @@ std::vector<u8> read_rom(const char* path) {
         throw Fault("Expected complete owned ROM");
     return bytes;
 }
+void native_exam(const std::vector<u8>& rom) {
+    const auto id = identify_rom(rom);
+    if (id.profile_id != gii_sh4a.id || id.os_version != "02.05.0201")
+        throw Fault("Examination regression requires a GII SH4A 2.05 ROM");
+    Session session(Machine::open_image(rom));
+    const auto tap = [&](std::string_view key) {
+        session.machine().key(key);
+        session.run(11'000'000);
+    };
+    const auto marker = [&](std::string_view expected) {
+        const auto scalars = inspect_basic_scalars(session.machine());
+        if (scalars.empty() || scalars.front().value != expected)
+            throw Fault("Unexpected RUN-MAT variable A, expected " + std::string(expected));
+    };
+
+    // Use the calculator's RUN-MAT, OFF and confirmation keys throughout.
+    session.run(75'000'000);
+    if (session.machine().examination_mode())
+        throw Fault("Expected a calculator outside examination mode");
+    for (const auto* key : {"1", "7", "3", "STORE", "A", "EXE", "MENU"})
+        tap(key);
+    marker("73");
+    tap("SHIFT");
+    tap("AC/ON");
+    session.run(73'000'000);
+    if (!session.machine().deep_standby())
+        throw Fault("SHIFT + AC/ON did not enter standby");
+    for (const auto* key : {"COS", "7", "AC/ON"})
+        session.machine().key(key, "down");
+    session.run(12'000'000);
+    session.machine().key("", "release-all");
+    session.run(3'000'000);
+    tap("F1");
+    tap("F2");
+    session.run(55'000'000);
+    if (!session.machine().examination_mode())
+        throw Fault("Expected the OS examination confirmation");
+    marker("0");
+    tap("EXIT");
+    session.run(100'000'000);
+    for (const auto* key : {"1", "4", "2", "STORE", "A", "EXE", "MENU"})
+        tap(key);
+    marker("42");
+    if (!session.machine().examination_mode() || !session.machine().storage_transfer_idle())
+        throw Fault("Expected an idle examination menu");
+
+    const auto cycles = session.machine().cpu.cycles;
+    const auto start = std::chrono::steady_clock::now();
+    session.exit_examination_mode();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start);
+    const auto& restored = session.machine();
+    if (restored.examination_mode() || !restored.storage_transfer_idle() ||
+        !restored.lcd_display_enabled() || restored.deep_standby() || restored.serial_attached() ||
+        !restored.usb() || restored.usb()->attached() || restored.cpu.cycles <= cycles ||
+        !std::equal(rom.begin(), rom.begin() + 0x250000, restored.flash_image().begin()))
+        throw Fault("Native examination exit did not return to an idle, detached calculator");
+    marker("73");
+    std::cout << "GII 2.05 native examination exit restored A=73 after A=42 in " << elapsed.count()
+              << " ms (" << restored.cpu.cycles - cycles << " cycles)\n";
+}
 } // namespace
 int main(int argc, char** argv) {
     try {
-        if (argc != 2)
-            throw Fault("Pass one owned ROM");
+        const bool exam = argc == 3 && std::string_view(argv[2]) == "--exam";
+        if (argc != 2 && !exam)
+            throw Fault("Pass one owned ROM, optionally followed by --exam");
         const auto start = std::chrono::steady_clock::now();
         const auto progress = [&](const char* phase) {
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -30,6 +95,12 @@ int main(int argc, char** argv) {
             std::cout << phase << " (" << elapsed.count() << " ms)\n" << std::flush;
         };
         const auto rom = read_rom(argv[1]);
+        if (exam) {
+            native_exam(rom);
+            if (read_rom(argv[1]) != rom)
+                throw Fault("Original ROM changed");
+            return 0;
+        }
         // The reference fixture's native MEMORY menu contains a known add-in.
         // Exercise deletion inside the guest, not via the host storage API.
         if (identify_rom(rom).exact_reference) {
@@ -112,11 +183,11 @@ int main(int argc, char** argv) {
         const auto after = optimized.free_bytes;
         if (after - before != *measured.reclaimable_bytes)
             throw Fault("Measured gain differs from native optimization");
-        progress("Cold-verified optimization complete");
+        progress("Verified optimization complete");
         if (after < before || session.export_storage(survivor[0].name) != survivor[0].data)
             throw Fault("Optimization failed to preserve surviving data");
         std::cout
-            << "Cancellation at cold verification preserved snapshot; surviving file verified\n";
+            << "Cancellation at storage verification preserved snapshot; surviving file verified\n";
         std::cout << "Native optimize verified: free before " << before << ", after " << after
                   << '\n';
         if (read_rom(argv[1]) != rom)

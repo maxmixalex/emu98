@@ -23,8 +23,8 @@ These captures show the actual Qt renderer, including dynamic keycaps, legends a
 
 ## Version 5 SVG packages
 
-All 45 distributed appearances are independent XML/SVG source files under
-`resources/skins/`. The build packages them as `data/skins/*.e98skin` beside
+The distribution includes 49 XML/SVG pairs under `resources/skins/` and
+seven generated GIII skins. The build packages them as `data/skins/*.e98skin` beside
 Emu98. User and distributed packages use the same loader. Copy any XML and
 SVG pair to a new basename, edit the SVG in a vector editor (for example
 Inkscape), adjust the XML coordinates if needed, and pack it:
@@ -49,16 +49,27 @@ Install through Manage skins or copy the package into the personal
 through aliases to the distributed files. This replaces the experimental,
 unreleased `artwork.json` renderer; those intermediate development packages
 are not supported by the final v5 format. Released JSON v1–3, XML/CSS v4 and
-original template-only v5 `renderer="vector"` skins remain readable.
+original template-only v5 `renderer="vector"` skins use the same loading path.
+To update an earlier XML package, add the matching `keyboard-layout` attribute
+to the root element and repack it. JSON grid skins use the original 50-key layout.
 
 ### Geometry and live input (`skin.xml`)
 
 Use the shipped XML as a starting point. Set `version="5"`, `renderer="svg"`,
-`name`, `profile`, `model`, `generation`, `menu-model`, `finish`, `housing`,
+`name`, `profile`, `keyboard-layout`, `model`, `generation`, `menu-model`, `finish`, `housing`,
 `display-marking`, `bottom-marking`, `exam`, `exam-top`, `width`, `height`, and
 `keypad-top`. Canvas dimensions are 128–2048 logical pixels. `housing` selects
 one of the shared dynamic keycap styles (`gii`, `classic`, `compact`, `slim`)
 or `custom` for entirely authored artwork.
+
+Set `keyboard-layout="fx-9860"` for the common portrait layout, including
+GIII and the earlier function-key CG models. The horizontal fx-9860G Slim uses `keyboard-layout="fx-9860-slim"`.
+Set `keyboard-layout="fx-cg100"` for fx-CG100, GRAPH MATH+ and fx-1AU GRAPH.
+Set `keyboard-layout="fx-fd10"` for the 41-key set with side keys.
+The ID must match both the package profile and the named keys. It links the
+skin to compatible [keyboard shortcuts](desktop-workbench.md#keyboard-shortcuts).
+Moving the same key caps to different positions does not require a separate
+shortcut set. The emulator still uses the loaded ROM's physical key matrix.
 
 The children are `lcd` (rectangle and on/off/frame colors), `exam-led` (only
 if `exam="true"`, with rectangle and `edge` color), `replay`, `colors`, and
@@ -176,7 +187,8 @@ my-gii.e98skin
 
 ### XML layout
 
-The root `skin` has `version="4"`, `name`, `model`, `profile`, and `renderer`.
+The root `skin` has `version="4"`, `name`, `model`, `profile`, `keyboard-layout="fx-9860"`,
+and `renderer`.
 The supported profile is `gii-sh4a-experimental`. `gii-vector` uses the existing
 GII vector housing at 320 x 656, with LCD rectangle (32,80,256,128). Both GII variants
 use this renderer. `image` uses a custom PNG background; specify `width`, `height`,
@@ -225,7 +237,7 @@ its own label font.
 
 ## Built-in model appearances
 
-The 37 menu entries are appearances, not 37 independently implemented hardware
+The 56 menu entries are appearances, not 56 independently implemented hardware
 profiles. View > Skin groups them by SH3 and SH4A, then by physical model;
 colour/finish variants are nested under their model (e.g. SH4A > fx-9750GII >
 Pink). All previous built-in paths and per-ROM settings remain compatible. A firmware
@@ -259,8 +271,8 @@ Visual references (for review; these images are not distributed):
 The Qt self-test checks distinct housing/LCD/key geometries, selected printed
 legends, every physical identity, logical non-overlap, widget containment,
 split LCD/keypad switching and preservation of guest state. Set
-`EMU98_QT_TEST_SKIN_DIRECTORY` to an existing directory to capture all 37
-actual faceplates. `--self-test` uses a synthetic LCD; when running
+`EMU98_QT_TEST_SKIN_DIRECTORY` to an existing directory to capture the 44
+monochrome faceplates. Use `--self-test-cg-rom` for a matching CG model. `--self-test` uses a synthetic LCD; when running
 `--self-test-rom` with the documented local test ROM the same optional capture
 records the real booted menu. Public CI does not require or distribute that ROM.
 
@@ -353,7 +365,7 @@ and pressed/hover feedback; the central bridge and gaps are not keys. The propor
 references, including the oblique photograph in [MyCalcs](https://my.calcs.quest/calculators).
 These are not physically measured dimensions. HELP and LIGHT remain artwork,
 not new guest key mappings. Reference photos are not embedded in the skins.
-The existing offscreen test validates all 37 built-ins and their hit regions,
+The existing offscreen test validates all 56 built-ins and their hit regions,
 including representative model-specific legends and shared palettes.
 
 ### Exam indicator

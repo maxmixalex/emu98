@@ -21,6 +21,18 @@ std::string hex(u32 a) {
     s << std::hex << std::setw(8) << std::setfill('0') << a;
     return s.str();
 }
+void write_source(std::ostringstream& s, const std::string& source) {
+    s << '"';
+    for (char c : source) {
+        if (c == '"' || c == '\\')
+            s << '\\' << c;
+        else if (static_cast<unsigned char>(c) < 0x20)
+            s << "\\u" << hex(u32(c)).substr(4);
+        else
+            s << c;
+    }
+    s << '"';
+}
 struct IrqMap {
     u32 event;
     unsigned pri, shift, maskidx, bit;
@@ -43,13 +55,22 @@ u32 mmio_alias(u32 a) {
         return a;
     return (a & 0x1fffffff) | 0xa0000000;
 }
+const MachineProfile& runnable_profile(std::string_view id) {
+    const auto& profile = find_profile(id);
+    if (!profile.execution_supported || profile.id == giii_sh4a_research.id)
+        throw Fault("Use Machine::open_image to select the GIII board and timed NOR");
+    return profile;
+}
 } // namespace
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  std::string_view profile_id)
     : Machine(rom, strict, std::move(nor), false, profile_id) {}
 Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
                  bool known_model, std::string_view profile_id)
-    : profile(find_profile(profile_id)), board(identify_board(rom)), memory_(rom, profile),
+    : Machine(rom, strict, std::move(nor), known_model, runnable_profile(profile_id)) {}
+Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile> nor,
+                 bool known_model, const MachineProfile& model)
+    : profile(board_defaults(model, rom)), board(identify_board(rom)), memory_(rom, profile),
       strict_(strict) {
     if (rom.size() != profile.flash_bytes || (!known_model && !matches_profile(rom, profile)))
         throw Fault("Expected a full flash image matching the selected machine profile "
@@ -62,8 +83,14 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
         // The on-chip USB controller exists even without an attached cable.
         usb_ = std::make_unique<UsbController>();
     }
+    if (profile.id == giii_sh4a_research.id)
+        ml_lcd_.emplace();
+    // Nominal board pin voltages in 10-bit ADC codes until calibrated.
+    analog_.fill(profile.architecture == CpuArchitecture::sh3 ? 576u : 453u);
+    if (profile.battery_adc)
+        analog_.at(profile.battery_channel) = profile.battery_adc;
     if (nor)
-        timed_nor_.emplace(std::move(*nor));
+        timed_nor_.emplace(std::move(*nor), profile.flash_bytes);
     serial_ =
         std::make_unique<Scif>(profile.model_ips, profile.architecture == CpuArchitecture::sh3);
     cpu.pc = profile.reset_pc;
@@ -79,17 +106,76 @@ Machine::Machine(std::span<const u8> rom, bool strict, std::optional<NorProfile>
 std::unique_ptr<Machine> Machine::open_image(std::span<const u8> image, bool strict,
                                              std::optional<NorProfile> nor,
                                              std::string_view profile_id) {
-    // CG geometries share signatures: require a caller-selected board instead
-    // of guessing the physical calculator from an OS version.
-    if (profile_id.empty() || !find_profile(profile_id).color_lcd) {
-        const auto identity = identify_rom(image);
-        if (profile_id.empty())
-            profile_id = identity.profile_id;
+    // CG boards share signatures. Require explicit selection for full dumps.
+    if (!profile_id.empty() && find_profile(profile_id).color_lcd)
+        return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
+    if (legacy_prefix_size(image.size()))
+        return open_image(expand_legacy_prefix(image), strict, std::move(nor), profile_id);
+    if (matches_profile(image, giii_sh4a_research)) {
+        if (!profile_id.empty() && profile_id != giii_sh4a_research.id)
+            throw Fault("GIII image does not match the selected profile");
+        if (nor)
+            throw Fault("GIII selects its own timed NOR");
+        return open_giii_research(image);
     }
+    const auto identity = identify_rom(image);
+    (void)runnable_profile(identity.profile_id);
+    if (profile_id.empty())
+        profile_id = identity.profile_id;
     const auto& selected = find_profile(profile_id);
-    if (selected.architecture == CpuArchitecture::sh3 && !nor)
+    if ((selected.architecture == CpuArchitecture::sh3 ||
+         identity.board == BoardVariant::fd10_pro) &&
+        !nor)
         nor.emplace();
     return std::make_unique<Machine>(image, strict, std::move(nor), profile_id);
+}
+std::vector<u8> Machine::create_giii_image(std::span<const u8> prefix) {
+    if (prefix.size() != giii_firmware_bytes)
+        throw Fault("Expected an uninitialized GIII firmware prefix");
+    (void)giii_research_model(prefix);
+    const auto slot = prefix.subspan(0xffd0, 32);
+    if (!std::ranges::all_of(slot, [](u8 byte) { return byte == 0xff; }))
+        throw Fault("Refusing to replace an existing GIII unit record");
+    // Only the erased unit record is populated. Both checksum ranges are unchanged.
+    std::vector<u8> image(prefix.begin(), prefix.end());
+    std::copy_n("EMU98SIM", 8, image.begin() + 0xffd0);
+    image.resize(giii_sh4a_research.flash_bytes, 0xff);
+    return image;
+}
+std::unique_ptr<Machine> Machine::open_graph35e2_research(std::span<const u8> image) {
+    return open_giii_research(image, GiiiResearchBoard::graph35e2);
+}
+std::unique_ptr<Machine> Machine::open_giii_research(std::span<const u8> image,
+                                                     std::optional<GiiiResearchBoard> requested,
+                                                     std::optional<u8> port_q, NorSpeed speed) {
+    auto [board, model] = giii_research_model(image);
+    if (port_q && *port_q != model.port_q_inputs) {
+        if (!valid_giii_q(board, *port_q))
+            throw Fault("Invalid GIII board input calibration");
+        model.port_q_inputs = *port_q;
+    }
+    if (requested && *requested != board)
+        throw Fault("GIII firmware does not match the selected board");
+    // S29GL064S model 04, datasheet reference only, not a captured chip dump.
+    NorIdentification id;
+    id.source = "S29GL064S model 04 rev K, datasheet reference";
+    id.cfi = {0x51, 0x52, 0x59, 0x02, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x36,
+              0x00, 0x00, 0x08, 0x08, 0x09, 0x10, 0x03, 0x03, 0x01, 0x00, 0x17, 0x02, 0x00,
+              0x08, 0x00, 0x02, 0x07, 0x00, 0x20, 0x00, 0x7e, 0x00, 0x00, 0x01};
+    id.autoselect = {
+        {0u, u16{0x0001}}, {1u, u16{0x227e}}, {0x0eu, u16{0x2210}}, {0x0fu, u16{0x2200}}};
+    NorProfile nor;
+    nor.identification = std::move(id);
+    // Ordinary sessions and the SDK retain the historical single-word
+    // budget. Scale the *whole* GL-S timing curve by the same ratio.
+    const auto hz =
+        speed == NorSpeed::datasheet ? model.model_ips : nor.program_cycles * 1000000 / 150;
+    nor.use_gl064s_timings(u32(hz));
+    std::vector<u8> scratch(image.begin(), image.end());
+    scratch.resize(model.flash_bytes, 0xff);
+    auto m = std::unique_ptr<Machine>(new Machine(scratch, true, std::move(nor), true, model));
+    m->enable_usb(); // On-chip controller present, no host cable.
+    return m;
 }
 std::unique_ptr<Machine> Machine::open_recovery(std::span<const u8> image, bool strict,
                                                 NorProfile nor) {
@@ -181,6 +267,20 @@ void Machine::observe_access(u32 pc, u32 address, unsigned width, u32 value, Wat
         }
     }
 }
+u32 Machine::port_q_data() const {
+    // SH7305 PQDR: board straps are visible only in GPIO input modes.
+    // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
+    // Preserve output latches and peripheral-function bits; no OS identity check.
+    u32 input_mask = 0;
+    const auto control = reg(0xa405011a);
+    for (unsigned pin = 0; pin < 8; ++pin) {
+        if ((control >> (2 * pin)) & 2u)
+            input_mask |= 1u << pin;
+    }
+    const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
+    return ((reg(0xa405013a) & ~input_mask) | (levels & input_mask)) & 0xffu;
+}
+
 u32 Machine::reg(u32 a, u32 fallback) const {
     auto i = regs_.find(a);
     return i == regs_.end() ? fallback : i->second;
@@ -209,8 +309,24 @@ u32 Machine::peek(u32 a, unsigned n) const {
     throw Fault("peek supports mapped array memory only: " + hex(a));
 }
 u32 Machine::read(u32 a, unsigned n) {
+    return data_read(a, n, false);
+}
+u32 Machine::data_read(u32 va, unsigned n, bool instruction) {
     MemoryBus::check_width(n);
-    a = translate(a, false);
+    const auto a = translate(va, false);
+    if (instruction && issuing_ && bus_.bus_hz && profile.architecture == CpuArchitecture::sh4a &&
+        mmu_.translates(va) && mmu_.instruction_miss()) {
+        ++bus_stats_.itlb_fills;
+        bus_stats_.stalls += bus_.itlb_refill;
+        wait_cycles_ += bus_.itlb_refill;
+    }
+    if (a < 0xe0000000) {
+        const auto physical = MemoryBus::physical(a);
+        if (ccr_ && cacheable(va, physical, instruction))
+            return cached_read(va, physical, n, instruction);
+        if (bus_.bus_hz)
+            transfer_bus(physical, n);
+    }
     if (const auto value = memory_.read_ram(a, n))
         return *value;
     if ((color_lcd_ && R61524::is_port(a)) || a >= 0xe0000000 ||
@@ -228,7 +344,15 @@ u32 Machine::read(u32 a, unsigned n) {
 void Machine::write(u32 a, unsigned n, u32 v) {
     MemoryBus::check_width(n);
     v &= mask(n);
+    const auto va = a;
     a = translate(a, true);
+    if (a < 0xe0000000) {
+        const auto physical = MemoryBus::physical(a);
+        if (ccr_ && cacheable(va, physical, false) && cached_write(va, physical, n, v))
+            return;
+        if (bus_.bus_hz)
+            transfer_bus(physical, n);
+    }
     if (memory_.write_ram(a, n, v)) {
         if (!freezes_.empty())
             apply_memory_freezes();
@@ -243,21 +367,7 @@ void Machine::write(u32 a, unsigned n, u32 v) {
     }
     const auto p = MemoryBus::physical(a);
     if (p < 0x08000000) {
-        try {
-            flash_write(p, n, v);
-        } catch (const Fault& fault) {
-            // Without an operand-cache model a cacheable store goes directly to NOR.
-            // Report this limitation, but never turn a rejected write into a success.
-            const auto ccr = reg(0xff00001c);
-            const bool copy_back = (a < 0x80000000 || (a >= 0xc0000000 && a < 0xe0000000))
-                                       ? !(ccr & 2u)
-                                       : a < 0xa0000000 && (ccr & 4u);
-            if (profile.architecture == CpuArchitecture::sh4a && !mmu_.enabled() && (ccr & 1u) &&
-                copy_back)
-                throw Fault(std::string(fault.what()) + "; SH4A copy-back store at " + hex(a) +
-                            " (CCR=" + hex(ccr & ~0x808u) + "; operand cache not modeled)");
-            throw;
-        }
+        flash_write(p, n, v);
         return;
     }
     throw Fault("unmapped memory write: " + hex(a));
@@ -268,7 +378,9 @@ u16 Machine::fetch(u32 a) {
         if (!boot_outside_ && (a < 0xa0000000 || a >= 0xa0000000u + profile.boot_bytes))
             boot_outside_ = a;
     }
-    if (!mmu_.enabled() && a < 0xa4000000) {
+    if (!mmu_.enabled() && a < 0xa4000000 && !bus_.bus_hz &&
+        (a >= 0xa0000000 ||
+         !(ccr_ & (profile.architecture == CpuArchitecture::sh3 ? 1u : 0x100u)))) {
         const auto p = a & 0x1fffffff;
         if (const auto offset = memory_.flash_offset(p, 2))
             return timed_nor_
@@ -277,7 +389,14 @@ u16 Machine::fetch(u32 a) {
         if (const auto value = memory_.fetch_ram(p))
             return *value;
     }
-    return u16(read(a, 2));
+    return u16(data_read(a, 2, true));
+}
+void Machine::finish_erase() {
+    if (!erase_end_ || cpu.cycles < erase_end_)
+        return;
+    std::fill_n(memory_.flash_.begin() + nor_sector_, profile.sector_bytes, u8{0xff});
+    ++flash_change_count_;
+    erase_end_ = 0;
 }
 u32 Machine::flash_read(u32 a, unsigned n, bool) {
     const auto offset = memory_.flash_offset(a, n);
@@ -286,8 +405,7 @@ u32 Machine::flash_read(u32 a, unsigned n, bool) {
     a = *offset;
     if (timed_nor_)
         return timed_nor_->read(memory_.flash_, a, n, cpu.cycles);
-    if (erase_reads_ && (a & ~(profile.sector_bytes - 1)) == erase_sector_) {
-        --erase_reads_;
+    if (erase_end_ && (a & ~(profile.sector_bytes - 1)) == nor_sector_) {
         erase_toggle_ ^= 0x44;
         return (8 | erase_toggle_) * (0x01010101u >> ((4 - n) * 8));
     }
@@ -317,7 +435,20 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         dirty_ = true;
         return;
     }
-    const auto off = a & 0xfff, cmd = v & 255;
+    if (erase_end_)
+        return;
+    // The compatibility path is also x16. Do not interpret
+    // a byte/long store or the low byte of an unrelated word as a command.
+    const auto sector = a & ~(profile.sector_bytes - 1);
+    const bool buffering =
+        nor_ == Nor::buffer_count || nor_ == Nor::buffer_data || nor_ == Nor::buffer_confirm;
+    if (n != 2 || (a & 1u) || a >= memory_.flash_.size() || (buffering && sector != nor_sector_)) {
+        nor_ = Nor::idle;
+        buffer_.clear();
+        buffer_left_ = 0;
+        return;
+    }
+    const auto off = a & 0xfff, cmd = v & 65535;
     const bool aa = off == 0xaaa && cmd == 0xaa, bb = off == 0x554 && cmd == 0x55;
     switch (nor_) {
     case Nor::idle:
@@ -335,6 +466,7 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         else if (off == 0xaaa && n == 2 && v == 0x20)
             nor_ = Nor::bypass;
         else if (cmd == 0x25) {
+            nor_sector_ = sector;
             buffer_.clear();
             nor_ = Nor::buffer_count;
         } else
@@ -368,11 +500,12 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         break;
     case Nor::erase3:
         if (cmd == 0x30) {
-            erase_sector_ = a & ~(profile.sector_bytes - 1);
-            if (u64(erase_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
-                std::fill_n(memory_.flash_.begin() + erase_sector_, profile.sector_bytes, u8{0xff});
-                ++flash_change_count_;
-                erase_reads_ = 4;
+            nor_sector_ = a & ~(profile.sector_bytes - 1);
+            if (u64(nor_sector_) + profile.sector_bytes <= memory_.flash_.size()) {
+                if (cpu.cycles > std::numeric_limits<u64>::max() - compatibility_erase_cycles())
+                    throw Fault("NOR deadline overflow");
+                erase_end_ = cpu.cycles + compatibility_erase_cycles();
+                dirty_ = true;
             }
         } else if (off == 0xaaa && cmd == 0x10) {
             std::fill(memory_.flash_.begin(), memory_.flash_.end(), u8{0xff});
@@ -381,7 +514,12 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
         nor_ = Nor::idle;
         break;
     case Nor::buffer_count:
-        buffer_left_ = (v & 65535) + 1;
+        // No chip-specific page size is known in compatibility mode.
+        if (v >= profile.sector_bytes / 2) {
+            nor_ = Nor::idle;
+            break;
+        }
+        buffer_left_ = v + 1;
         nor_ = Nor::buffer_data;
         break;
     case Nor::buffer_data:
@@ -390,7 +528,10 @@ void Machine::flash_write(u32 a, unsigned n, u32 v) {
             nor_ = Nor::buffer_confirm;
         break;
     case Nor::buffer_confirm:
-        if (cmd == 0x29)
+        if (cmd == 0x29 && std::ranges::all_of(buffer_, [&](const FlashWord& w) {
+                return w.bytes == 2 && !(w.addr & 1u) &&
+                       (w.addr & ~(profile.sector_bytes - 1)) == sector;
+            }))
             for (auto w : buffer_)
                 flash_program(w.addr, w.bytes, w.value);
         buffer_.clear();
@@ -404,7 +545,7 @@ int Machine::irq_priority(u32 event, bool& masked) const {
         // SH7705-compatible ADC and CASIO's custom RTC-clock timer.
         if (event >= 0x400 && event <= 0x440 && !(event & 0x1fu))
             return int((reg(0xfffffee2) >> (12u - (event - 0x400) / 8u)) & 15u);
-        if (event == 0x4a0)
+        if (event == 0x480 || event == 0x4a0)
             return int(reg(0xfffffee2) & 15u);
         if (event == 0x700)
             return int((reg(0xa4000018) >> 12) & 15u);
@@ -478,6 +619,8 @@ void Machine::key(std::string_view name, std::string_view action) {
                               0x54, 0x55, 0x56, 0x41, 0x42, 0x43, 0x31, 0x32, 0x33,
                               0x34, 0x35, 0x21, 0x22, 0x23, 0x24, 0x25, 0x11};
     if (k.size() == 1 && k[0] >= 'A' && k[0] <= 'Z') {
+        if (board == BoardVariant::fd10_pro)
+            throw Fault("Select letters from the FD10 ALPHA menu");
         if (action != "tap")
             throw Fault("letters require tap");
         tap_queue_.push_back(is_cg100_family(profile.id) ? 0x72
@@ -486,7 +629,8 @@ void Machine::key(std::string_view name, std::string_view action) {
         dirty_ = true;
         return;
     }
-    const auto bindings = key_bindings(profile.id);
+    const auto bindings =
+        key_bindings(board == BoardVariant::fd10_pro ? "fx-fd10-pro" : profile.id);
     const auto it = std::ranges::find(bindings, k, &KeyBinding::name);
     if (it == bindings.end())
         throw Fault("unknown key: " + k);
@@ -554,6 +698,9 @@ void Machine::drive_keys() {
     }
 }
 u32 Machine::read_mmio(u32 raw, unsigned n) {
+    u32 data = 0;
+    if (raw >= 0xf0000000 && cache_array(raw, n, data, false))
+        return data;
     auto a = mmio_alias(raw);
     if (profile.architecture == CpuArchitecture::sh3) {
         if (a >= 0xfffffec0 && a <= 0xfffffede)
@@ -578,27 +725,34 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
     if (usb_ && a >= UsbController::base && a < UsbController::base + 0x1000)
         return usb_->read(a - UsbController::base, n);
     const u32 b = a & ~0xfffu, o = a & 0xfff;
-    if (board != BoardVariant::generic_gii &&
-        ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
-        return reg(a);
-    if (profile.color_lcd &&
-        ((a == 0xa44c0000 && n == 2) || ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+    // Other observed Cmod control registers have only latch semantics so far.
+    if (profile.architecture == CpuArchitecture::sh4a &&
+        ((a == 0xa44c0004 && n == 2) || (a == 0xa44c0006 && n == 1))) {
         ++shadow_mmio_[a][0];
         return reg(a);
     }
-    // SH7305 PQDR: board straps are visible only in GPIO input modes.
-    // The GII default is Q0-high; the verified 801A/B Graph35 board is Q0-low.
-    // Preserve output latches and peripheral-function bits; no OS identity check.
-    if (a == 0xa405013a && n == 1) {
-        u32 input_mask = 0;
-        const auto control = reg(0xa405011a);
-        for (unsigned pin = 0; pin < 8; ++pin) {
-            if ((control >> (2 * pin)) & 2u)
-                input_mask |= 1u << pin;
-        }
-        const u32 levels = board == BoardVariant::graph35e ? 0u : profile.port_q_inputs;
-        return ((reg(a) & ~input_mask) | (levels & input_mask)) & 0xffu;
-    }
+    // Cmod is part of the SH7305; the LED connected to its clock output is
+    // board-specific. Only the observed register widths are modeled here.
+    if (profile.architecture == CpuArchitecture::sh4a &&
+        ((a == 0xa44c0000 && n == 2) || (a == 0xa44c0020 && n == 1)))
+        return reg(a);
+    if (a == 0xa405011a && n == 2)
+        return reg(a);
+    if (b == 0xa4140000 &&
+        ((o == 0x10 && n == 4) || (o == 0x1c && n == 2) || ((o == 0x24 || o == 0x44) && n == 1)))
+        return reg(a);
+    if (a == 0xa4140064 && n == 1)
+        return 0;
+    if (n == 4 && (a == 0xff000010 || a == 0xff000028 || a == 0xfec10024 || a == 0xfec1002c))
+        return reg(a);
+    if (a == sh4a_dmaor && (n == 2 || n == 4))
+        return reg(a) & mask(n);
+    if (b == 0xfe008000 && n == 4 && !(a & 3u) &&
+        std::ranges::any_of(sh4a_dma_channels,
+                            [a](u32 base) { return a >= base && a < base + 12; }))
+        return reg(a);
+    if (a == 0xa405013a && n == 1)
+        return port_q_data();
     // SH7305 PINT0 is multiplexed with PTK4/SD_DET. The socket's
     // active-low detect line is also visible through PINTSRD bit 0,
     // independently of SDHI power and interrupt masking.
@@ -623,6 +777,10 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         return color_lcd_->read((reg(R61524::rs_gpio) & 0x10) != 0);
     }
     if (a >= 0xb4000000 && a < 0xb4020000) {
+        if (ml_lcd_) {
+            ++shadow_mmio_[a][0]; // ML9801A status/readback remains provisional.
+            return (a & 0x10000) ? ml_lcd_->read_data() : ml_lcd_->status();
+        }
         if (!(a & 0x10000))
             return lcd_counter_ & 3;
         return (lcd_reg_ == 7 || lcd_reg_ == 10) ? lcd[(lcd_row_ & 63) * 16 + (lcd_col_ & 15)] : 0;
@@ -661,6 +819,11 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
         if (o == 0)
             return reg(a) & 0x7fffffff;
+        if (o == 0x30 && n == 4) {
+            if (reg(a) & ~0xc080u)
+                ++shadow_mmio_[a][0];
+            return reg(a);
+        }
         if (o == 0x38 && n == 4) {
             if (reg(a) & ~0x08000000u)
                 ++shadow_mmio_[a][0];
@@ -668,16 +831,19 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         }
     }
     if (b == 0xa4610000) {
-        if (o == 0x82 || o == 0x84) {
-            ++shadow_mmio_[a][0]; // Nominal analog input, not measured voltage.
-            return 0x7140;
-        }
-        if ((o == 0x88 || o == 0x8a) && n == 2)
-            return reg(a);
+        advance_adc();
+        // SH7305 probes read the same words at +0x90..+0x9c. During
+        // idle acquisition only CR/TR are visible. Keep the programmed
+        // channel internally for conversion and interrupt delivery.
+        const auto offset = o & ~0x10u;
+        if (n == 2 && offset >= 0x80 && offset <= 0x8c && !(o & 1u))
+            return adc_armed_ && offset <= 0x88 ? 0 : reg(b + offset);
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
-        if ((a - 0xa413fec0 > 0x0e || (a & 1u)) && a != 0xa413fedc && a != 0xa413fede)
+        if (a > 0xa413fede || (a & 1u))
             ++shadow_mmio_[a][0];
+        if (a == 0xa413fedc)
+            advance_alarm();
         if (a == 0xa413fede)
             rtc_latch_periodic();
         return rtc_read(a - 0xa413fec0);
@@ -702,7 +868,7 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         if (o == 0x1c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
             return reg(a) & ~0x808u;
         if (o == 0x24)
-            return reg(a, 0x0a02);
+            return reg(a); // EXPEVT: power-on reset = 0 (SH-4A §5.6.1)
         if (o == 0x30)
             return 0x10300b00;
         if (o == 0x44)
@@ -725,9 +891,16 @@ u32 Machine::read_mmio(u32 raw, unsigned n) {
         throw Fault("unknown MMIO read: " + hex(raw));
     return 0;
 }
+// Native factory defaults observed in the contrast menus: T6K11 R6=0xa7,
+// ML9801A R2=14. Keep display drive separate from raw VRAM.
+int Machine::lcd_contrast_offset() const noexcept {
+    return ml_lcd_ ? ml_lcd_->contrast_offset() : int(reg(0xb4010006, 0xa7) & 63u) - 39;
+}
 bool Machine::lcd_display_enabled() const noexcept {
     if (color_lcd_)
         return color_lcd_->display_enabled();
+    if (ml_lcd_)
+        return ml_lcd_->preview_enabled();
     // Older states did not capture R0; retain the legacy visible default until
     // the guest writes its display-control register.
     return (reg(0xb4010000, 0x0f) & 1u) != 0;
@@ -736,8 +909,29 @@ const std::array<u8, 1024>& Machine::visible_lcd() const noexcept {
     static constexpr std::array<u8, 1024> blank{};
     return lcd_display_enabled() ? lcd : blank;
 }
+bool Machine::examination_mode() const noexcept {
+    // The stock OS marks the preserved CASIOMEM backup during an exam.
+    // The two sectors alternate. Ignore stale records, erased sectors and
+    // incomplete headers. No dependence on the optional French indicator.
+    const bool giii = profile.id == giii_sh4a_research.id;
+    if (!giii && (profile.id != gii_sh4a.id || board == BoardVariant::fd10_pro))
+        return false;
+    const auto flash = flash_image();
+    constexpr std::string_view magic = "CASIOMEMDATA***";
+    const auto first = giii ? 0x3c0000u : 0x250000u;
+    for (const auto base : {first, first + 0x10000u}) {
+        if (flash.size() >= base + 24 && flash[base + 0x16] == 0x95 && flash[base + 15] == 0 &&
+            std::ranges::equal(flash.subspan(base, magic.size()), magic))
+            return true;
+    }
+    return false;
+}
+
 u8 Machine::exam_led_level() const noexcept {
-    if (board == BoardVariant::generic_gii || cpu.cycles >= exam_led_until_ ||
+    // 835A explicitly gates each pulse off (Cmod 5 -> 4). Respect the
+    // full native interval instead of the older boards' 100 ms envelope.
+    if (board == BoardVariant::generic_gii || board == BoardVariant::fd10_pro ||
+        (board != BoardVariant::graph35e2 && cpu.cycles >= exam_led_until_) ||
         !(reg(0xa44c0020) & 1u))
         return 0;
     switch (reg(0xa44c0000)) {
@@ -750,15 +944,10 @@ u8 Machine::exam_led_level() const noexcept {
     }
 }
 void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
+    if (raw >= 0xf0000000 && cache_array(raw, n, v, true))
+        return;
     auto a = mmio_alias(raw);
     dirty_ = true;
-    // Shared interpreter writes these architectural exception registers.
-    if (profile.architecture == CpuArchitecture::sh3 && n == 4) {
-        if (a == 0xff000020)
-            a = 0xffffffd0;
-        else if (a == 0xff000024)
-            a = 0xffffffd4;
-    }
     if (profile.architecture == CpuArchitecture::sh3) {
         if (a >= 0xfffffec0 && a <= 0xfffffede)
             a = 0xa413fec0 + (a - 0xfffffec0);
@@ -769,11 +958,23 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
             throw Fault("unimplemented SH3 MMIO write: " + hex(raw));
         }
     }
+    // SH7305 area-3 SDRAM mode-set commands encode the mode on the address
+    // lines, not in the written data. Only observed x16 CL2/CL3 commands
+    // are supported; the flat array model does not yet time SDRAM transfers.
+    if (profile.architecture == CpuArchitecture::sh4a && n == 2 &&
+        (a == 0xfec15040 || a == 0xfec15060)) {
+        // Retain the last command address bits for diagnostics and snapshots.
+        // This internal state is NOT a guest-readable register.
+        if (profile.color_lcd)
+            ++shadow_mmio_[a][1];
+        regs_[0xfec15000] = a & 0xfffu;
+        return;
+    }
     const auto b = a & ~0xfffu, o = a & 0xfff;
-    // CG exposes the same clock-output registers. Preserve the latch without
-    // claiming a measured output waveform or assigning it to the exam LED.
-    if (profile.color_lcd &&
-        ((a == 0xa44c0000 && n == 2) || ((a == 0xa44c0006 || a == 0xa44c0020) && n == 1))) {
+    // DDCLKR2 and DDCS_CNTR: observed control latches; their external
+    // clock/chip-select electrical effects have not been qualified.
+    if (profile.architecture == CpuArchitecture::sh4a &&
+        ((a == 0xa44c0004 && n == 2) || (a == 0xa44c0006 && n == 1))) {
         ++shadow_mmio_[a][1];
         regs_[a] = v;
         return;
@@ -781,18 +982,18 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     // The Graph E firmware drives the Cmod external clock, not a GPIO latch.
     // Preserve its register values and trigger times. The visible 100-ms
     // envelope is an approximation pending electrical measurements.
-    if (board != BoardVariant::generic_gii && a == 0xa44c0000 && n == 2) {
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa44c0000 && n == 2) {
         regs_[a] = v;
         if (v == 0)
             exam_led_until_ = 0;
         return;
     }
-    if (board != BoardVariant::generic_gii && a == 0xa44c0020 && n == 1) {
+    if (profile.architecture == CpuArchitecture::sh4a && a == 0xa44c0020 && n == 1) {
         const bool rising = (v & 1u) && !(reg(a) & 1u);
         regs_[a] = v;
         if (!(v & 1u))
             exam_led_until_ = 0;
-        else if (rising)
+        else if (rising && (board == BoardVariant::graph35e || board == BoardVariant::graph75e))
             exam_led_until_ = cpu.cycles + profile.model_ips / 10;
         return;
     }
@@ -813,9 +1014,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         sync_usb_irq();
         return;
     }
-    if (usb_ && b == 0xa4140000 &&
-        ((n == 1 && (o == 0x24 || o == 0x44 || o == 0x64)) || (n == 2 && o == 0x1c) ||
-         (n == 4 && o == 0x10))) {
+    if ((a == 0xa405011a && n == 2) || (a == 0xa405013a && n == 1) ||
+        (n == 4 && (a == 0xff000028 || a == 0xfec10024 || a == 0xfec1002c))) {
+        regs_[a] = v;
+        return;
+    }
+    if (b == 0xa4140000 && ((n == 1 && (o == 0x24 || o == 0x44 || o == 0x64)) ||
+                            (n == 2 && o == 0x1c) || (n == 4 && o == 0x10))) {
         if (n == 1 && (o == 0x44 || o == 0x64)) {
             if (o == 0x44)
                 regs_[b + 0x44] |= v;
@@ -828,7 +1033,8 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 regs_[b + 0x24] &= ~0x40u;
             regs_[a] = v;
         }
-        sync_usb_irq();
+        if (usb_)
+            sync_usb_irq();
         return;
     }
     if (a >= SdController::base && a < SdController::base + 0x100) {
@@ -850,6 +1056,21 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     if (a >= 0xb4000000 && a < 0xb4020000) {
         for (unsigned i = n; i > 0; --i) {
             u8 ch = u8(v >> (8 * (i - 1)));
+            if (ml_lcd_) {
+                if (!(a & 0x10000)) {
+                    ml_lcd_->select(ch);
+                    continue;
+                }
+                const bool before = ml_lcd_->preview_enabled();
+                const auto effect = ml_lcd_->write(ch, lcd);
+                if (!effect.modeled)
+                    ++shadow_mmio_[a][1];
+                if (effect.data)
+                    ++lcd_writes;
+                if (effect.visible_changed || before != ml_lcd_->preview_enabled())
+                    ++lcd_generation;
+                continue;
+            }
             if (!(a & 0x10000)) {
                 lcd_reg_ = ch;
                 continue;
@@ -859,6 +1080,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
                 const bool was_enabled = lcd_display_enabled();
                 regs_[0xb4010000] = ch & 0x0fu;
                 if (was_enabled != lcd_display_enabled())
+                    ++lcd_generation;
+                break;
+            }
+            case 6: {
+                const int previous = lcd_contrast_offset();
+                regs_[0xb4010006] = ch;
+                if (previous != lcd_contrast_offset())
                     ++lcd_generation;
                 break;
             }
@@ -932,25 +1160,36 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
     }
     if (b == 0xa4610000) {
         advance_adc();
-        if (o == 0x88 && (v & 0x2000)) {
-            adc_mode_ = adc_sw_ = true;
-            adc_sw_done_ = (adc_clock_enabled() ? cpu.cycles : 0) + profile.model_ips / 10000;
-            v &= ~0x2000;
-        }
-        if ((o == 0x88 || o == 0x8a) && n == 2) {
+        if (n == 2 && o >= 0x80 && o < 0x88 && !(o & 1u))
+            return;
+        if (o == 0x88 && n == 2) {
+            // ADF is hardware set. Do not restart an in-flight conversion
+            // just because software acknowledges the previous completion.
+            v = (v & 0x7fffu) | (reg(a) & v & 0x8000u);
+            if ((v & 0x2000u) && !adc_sw_) {
+                if (adc_armed_)
+                    stop_idle_adc();
+                begin_adc(v);
+            } else if (!(v & 0x2000u))
+                adc_sw_ = false;
             regs_[a] = v;
             return;
         }
-        if (o == 0x8c) {
-            adc_armed_ = v & 0x8000;
-            if (adc_armed_) {
-                adc_mode_ = true;
-                // The RTC-clock timer must be able to finish its native
-                // quarter-second indicator pulse before this background
-                // conversion wakes software standby. 500 ms is a functional
-                // timing approximation, not a measured ADC conversion time.
-                adc_done_ = (adc_clock_enabled() ? cpu.idle : 0) + profile.model_ips / 2;
-            }
+        if (o == 0x8a && n == 2) {
+            regs_[a] = v;
+            return;
+        }
+        if (o == 0x8c && n == 2) {
+            if (v & 0x8000u) {
+                adc_mode_ = adc_armed_ = true;
+                adc_sw_ = false;
+                regs_[0xa4610088] &= ~0xa000u; // clear stale ADF and ADST
+                // Nominal interval in ordinary sleep, independent of ADST.
+                adc_idle_left_ = profile.model_ips / 2;
+            } else if (adc_armed_)
+                stop_idle_adc();
+            regs_[a] = v;
+            return;
         }
     }
     if (a >= 0xa413fec0 && a < 0xa413ff00) {
@@ -980,15 +1219,13 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         timer_write(a, v);
         return;
     }
-    if (b == 0xa4140000 && o == 0x24 && n == 1) {
-        regs_[a] &= v;
+    if (a == 0xff000010 && n == 4) {
+        regs_[a] = mmu_.write_control(v);
         return;
     }
-    if (a == 0xff000010)
-        v = mmu_.write_control(v);
     // ICI and OCI are invalidate commands, not latched cache enable bits.
     if (a == 0xff00001c && n == 4 && profile.architecture == CpuArchitecture::sh4a)
-        v &= ~0x808u;
+        return set_ccr(v);
     if (a >= 0xf6000000 && a < 0xf8000000) {
         mmu_.write_array(a, v, reg(0xff000010));
         return;
@@ -1055,12 +1292,25 @@ void Machine::write_mmio(u32 raw, unsigned n, u32 v) {
         throw Fault("unknown MMIO write: " + hex(raw));
 }
 void Machine::service_sh4a_dma() {
-    // This path models bounded, instantaneous dual-address auto-request DMA.
-    // External/peripheral requests and bus contention need separate models;
-    // do not manufacture transfers just because DE was written.
-    if ((reg(sh4a_dmaor) & 7u) != 1u)
+    // Only dual-address auto requests. In timed mode the controller
+    // grants one transfer unit at a time in channel order.
+    const bool timed = bus_.bus_hz != 0;
+    if ((reg(sh4a_dmaor) & 7u) != 1u) {
+        dma_next_ = 0;
+        sync_sh4a_dma_irq();
         return;
-    for (unsigned ch = 0; ch < sh4a_dma_channels.size(); ++ch) {
+    }
+    if (dma_next_) {
+        const auto chcr = reg(sh4a_dma_channels[dma_channel_] + 12);
+        if ((chcr & 0xf03u) != 0x401u)
+            dma_next_ = 0;
+        else if (cpu.cycles < dma_next_) {
+            sync_sh4a_dma_irq();
+            return;
+        }
+    }
+    const auto first = dma_next_ ? dma_channel_ : 0;
+    for (unsigned ch = first; ch < sh4a_dma_channels.size(); ++ch) {
         const auto base = sh4a_dma_channels[ch];
         const auto control = reg(base + 12);
         if ((control & 3u) != 1u || ((control >> 8) & 15u) != 4u)
@@ -1090,6 +1340,18 @@ void Machine::service_sh4a_dma() {
             regs_[sh4a_dmaor] |= 4u;
             throw Fault("Unsupported CG LCD DMA destination mode or width");
         }
+        if (timed && !dma_next_) {
+            auto cost = [&](u32 a) {
+                if (a >= 0xe5000000 && a < 0xe5210000)
+                    return u64{1};
+                return std::max(u64{1}, bus_cost(a & 0x1fffffffu, unit));
+            };
+            dma_channel_ = ch;
+            dma_next_ = cpu.cycles + wait_cycles_ + cost(src) + cost(dst);
+            dirty_ = true;
+            break;
+        }
+        dma_next_ = 0;
         std::array<u8, 32> data{};
         // Claim the synchronous transaction before memory accesses so an
         // emulated DMA write cannot recursively service the same channel.
@@ -1118,13 +1380,19 @@ void Machine::service_sh4a_dma() {
                 regs_[base] = src;
                 regs_[base + 4] = dst;
                 regs_[base + 8] = --count;
+                if (timed)
+                    break;
             }
         } catch (...) {
             regs_[base + 12] = control;
             regs_[sh4a_dmaor] |= 4u;
             throw;
         }
-        regs_[base + 12] = control | 2u;
+        regs_[base + 12] = count ? control : control | 2u;
+        if (timed) {
+            service_sh4a_dma();
+            return;
+        }
     }
     sync_sh4a_dma_irq();
 }
@@ -1201,7 +1469,17 @@ bool Machine::storage_transfer_idle() const noexcept {
            conditional_breakpoints_.empty() && freezes_.empty() && cpu.sleeping && !tap_active_ &&
            tap_queue_.empty() && key_down_at_.empty() && key_release_at_.empty() &&
            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }) && nor_ == Nor::idle &&
-           !erase_reads_;
+           !erase_end_;
+}
+// A software breakpoint may return before SLEEP or key debounce completes.
+// Only the private capture may finish the current instruction stream. Never
+// consume queued input, manufacture key-up events, or run through a debugger.
+bool Machine::can_settle_usb_capture() const noexcept {
+    return cpu.cycles && uses_usb_mass_storage() && !deep_standby() && !has_debug_stops() &&
+           !cpu.illegal && tap_queue_.empty() && key_down_at_.empty() && nor_ == Nor::idle &&
+           !erase_end_ &&
+           (tap_active_ || !key_release_at_.empty() ||
+            std::ranges::none_of(keys_, [](u16 key) { return key != 0; }));
 }
 bool Machine::sh3_storage_idle() const {
     if (profile.architecture != CpuArchitecture::sh3 || !timed_nor_ || deep_standby() ||
@@ -1319,6 +1597,8 @@ void Machine::configure_file_sd(std::shared_ptr<FileSdImage> image) {
     replace_sd(std::make_unique<SdController>(std::move(image)));
 }
 void Machine::replace_sd(std::unique_ptr<SdController> next) {
+    if (profile.color_lcd)
+        throw Fault("CG boards have no SD slot");
     if (sd_ && sd_->busy())
         throw Fault("Finish SD transfers before changing the card");
     if (sd_) {
@@ -1372,7 +1652,7 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
     } else if (cut)
         throw Fault("power cut requires timed NOR");
     auto fresh = std::unique_ptr<Machine>(
-        new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile.id));
+        new Machine(memory_.flash_, strict_, std::move(profile_copy), true, profile));
     if (sd_ && (profile.architecture == CpuArchitecture::sh4a || sd_->present())) {
         sd_->flush_media();
         if (sd_->file_) {
@@ -1385,6 +1665,13 @@ std::unique_ptr<Machine> Machine::cold_restart(std::optional<CutOutcome> cut) {
         fresh->sd_->modified_ = sd_->modified_;
     }
     fresh->gpio_keys_ = gpio_keys_;
+    fresh->configure_bus(bus_);
+    fresh->analog_ = analog_;
+    if (battery_.kind != Battery::manual) {
+        fresh->battery_ = battery_;
+        fresh->battery_elapsed_ = battery_age();
+    }
+    fresh->custom_adc_ = custom_adc_;
     return fresh;
 }
 std::string Machine::status_json() const {
@@ -1393,8 +1680,10 @@ std::string Machine::status_json() const {
       << hex(cpu.sr) << "\",\"cycles\":" << cpu.cycles << ",\"executed\":" << cpu.cycles - cpu.idle
       << ",\"interrupts\":" << cpu.interrupts << ",\"exceptions\":" << cpu.exceptions
       << ",\"illegal\":" << cpu.illegal << ",\"lcd_writes\":" << lcd_writes
+      << ",\"lcd_contrast_offset\":" << lcd_contrast_offset()
       << ",\"lcd_generation\":" << lcd_generation
       << ",\"lcd_display_enabled\":" << (lcd_display_enabled() ? "true" : "false")
+      << ",\"examination_mode\":" << (examination_mode() ? "true" : "false")
       << ",\"exam_led_level\":" << unsigned(exam_led_level())
       << ",\"sleeping\":" << (cpu.sleeping ? "true" : "false")
       << ",\"deep_standby\":" << (deep_standby() ? "true" : "false")
@@ -1433,8 +1722,21 @@ std::string Machine::status_json() const {
         s << ",\"nor\":{\"busy\":" << (n->busy ? "true" : "false") << ",\"mode\":\"" << n->mode
           << "\",\"operation\":\"" << n->operation << "\",\"offset\":" << n->offset
           << ",\"remaining_cycles\":" << n->remaining << ",\"program_words\":" << n->programs
-          << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected << '}';
+          << ",\"sector_erases\":" << n->erases << ",\"rejected_commands\":" << n->rejected;
+        const auto& config = *nor_profile();
+        s << ",\"program_cycles\":" << config.program_cycles
+          << ",\"erase_cycles\":" << config.erase_cycles << ",\"gl064s_hz\":" << config.gl064s_hz
+          << ",\"identification_source\":";
+        if (const auto& id = config.identification) {
+            write_source(s, id->source);
+            s << ",\"protected_sector_count\":" << id->protected_sectors.size();
+        } else
+            s << "null";
+        s << '}';
     }
+    if (ml_lcd_)
+        s << ",\"lcd_dialect\":\"ml9801a-research\",\"lcd_enable_qualified\":false"
+          << ",\"research_port_q_inputs\":" << unsigned(profile.port_q_inputs);
     if (audit_boot_)
         s << ",\"boot_fetches\":" << boot_fetches_ << ",\"boot_first_outside\":"
           << (boot_outside_ ? std::to_string(*boot_outside_) : "null");

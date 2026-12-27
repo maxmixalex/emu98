@@ -1,0 +1,142 @@
+{
+  "format": "e98hotkey",
+  "version": 1,
+  "name": "Default",
+  "keyboard-layout": "fx-cg100",
+  "bindings": {
+    "ON": [
+      "F10"
+    ],
+    "HOME": [
+      "Home"
+    ],
+    "PREVTAB": [
+      "F3"
+    ],
+    "UP": [
+      "Up"
+    ],
+    "NEXTTAB": [
+      "F4"
+    ],
+    "PAGEUP": [
+      "PgUp"
+    ],
+    "SETTINGS": [
+      "F1"
+    ],
+    "BACK": [
+      "Esc"
+    ],
+    "LEFT": [
+      "Left"
+    ],
+    "OK": [
+      "Space"
+    ],
+    "RIGHT": [
+      "Right"
+    ],
+    "PAGEDOWN": [
+      "PgDown"
+    ],
+    "SHIFT": [
+      "F7"
+    ],
+    "ALPHA": [
+      "F8"
+    ],
+    "VARIABLE": [
+      "F5"
+    ],
+    "DOWN": [
+      "Down"
+    ],
+    "CATALOG": [
+      "F2"
+    ],
+    "TOOLS": [
+      "F9"
+    ],
+    "XTT": [],
+    "FRAC": [],
+    "SQRT": [],
+    "^": [
+      "^"
+    ],
+    "SQUARE": [],
+    "EXPFUN": [],
+    ",": [
+      ","
+    ],
+    "SIN": [],
+    "COS": [],
+    "TAN": [],
+    "(": [
+      "("
+    ],
+    ")": [
+      ")"
+    ],
+    "7": [
+      "7"
+    ],
+    "8": [
+      "8"
+    ],
+    "9": [
+      "9"
+    ],
+    "DEL": [
+      "Del",
+      "Backspace"
+    ],
+    "AC": [
+      "End"
+    ],
+    "4": [
+      "4"
+    ],
+    "5": [
+      "5"
+    ],
+    "6": [
+      "6"
+    ],
+    "*": [
+      "*"
+    ],
+    "/": [
+      "/"
+    ],
+    "1": [
+      "1"
+    ],
+    "2": [
+      "2"
+    ],
+    "3": [
+      "3"
+    ],
+    "+": [
+      "+"
+    ],
+    "-": [
+      "-"
+    ],
+    "0": [
+      "0"
+    ],
+    ".": [
+      "."
+    ],
+    "EXP": [],
+    "FORMAT": [
+      "F6"
+    ],
+    "EXE": [
+      "Return",
+      "Enter"
+    ]
+  }
+}

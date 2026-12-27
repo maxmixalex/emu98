@@ -1,5 +1,6 @@
 // Private-input test. Only a disposable virtual machine receives SCSI writes.
-// A real Bfile import supplies a uniquely identifiable, sector-aligned payload.
+// The original CG models use Bfile. CG100-family devices use a FAT12 volume
+// and verify each mounted edit on an independent reset-vector boot.
 #include "emu98/session.hpp"
 #include <algorithm>
 #include <fstream>
@@ -23,12 +24,62 @@ void check(bool ok, const char* message) {
     if (!ok)
         throw Fault(message);
 }
+void test_cg100(Session& session) {
+    const auto initial = session.save_snapshot();
+    const auto catalog = session.storage_catalog();
+    check(catalog.capacity_bytes && catalog.free_bytes > 32768, "Expected writable CG100 media");
+    const auto original = session.read_usb_volume();
+    check(original.size() == 32915 * 512 && session.save_snapshot() == initial,
+          "CG100 projected reads changed the active calculator");
+    const SdEditRequest forbidden{SdEdit::import_file, {u"@MainMem", u"TEST.py"}, {}, {1}, {}};
+    bool refused = false;
+    try {
+        (void)session.edit_usb_storage(std::span(&forbidden, 1));
+    } catch (const Fault&) {
+        refused = true;
+    }
+    check(refused && session.save_snapshot() == initial, "CG100 protected edit was not atomic");
+
+    std::vector<u8> data(8193);
+    std::copy_n("print(42)", 9, data.begin());
+    const std::array<SdEditRequest, 2> changes{{
+        {SdEdit::create_directory, {u"E98 scripts"}, {}, {}, {}},
+        {SdEdit::import_file, {u"E98 scripts", u"Long script.py"}, {}, data, {}},
+    }};
+    auto mounted = edit_fat_image(original, changes);
+    mounted.back() ^= 1; // Host changes outside the partition must be discarded.
+    (void)session.edit_usb_volume([&](std::span<const u8> before) {
+        check(std::ranges::equal(before, original), "Mounted volume changed unexpectedly");
+        return mounted;
+    });
+    const std::string source = "E98 scripts/Long script.py";
+    check(session.export_storage(source) == data, "CG100 mounted script readback");
+
+    const std::string target = "E98COPY.py";
+    const StorageCopyRequest copy{source, target, u32(data.size())};
+    session.copy_storage_files(std::span(&copy, 1));
+    check(session.export_storage(target) == data, "CG100 copied script readback");
+    const StorageFile replacement{"e98copy.py", {1, 2, 3}};
+    session.import_storage(std::span(&replacement, 1), {}, {}, std::span(&target, 1));
+    check(session.export_storage(target) == replacement.data &&
+              session.export_storage(source) == data,
+          "CG100 approved replacement changed another file");
+    const auto& m = session.machine();
+    check(!m.cpu.exceptions && !m.cpu.illegal && m.unknown_mmio().empty() && !m.usb()->attached(),
+          "CG100 USB guest diagnostic");
+}
 } // namespace
 int main(int argc, char** argv) try {
     if (argc != 4)
         throw Fault("usage: emu98-native-cg-msc-tests MODEL FLASH IDLE_STATE");
     Session s(Machine::open_image(load(argv[2]), true, std::nullopt, argv[1]));
     s.load_snapshot(load(argv[3]));
+    if (is_cg100_family(s.machine().profile.id)) {
+        test_cg100(s);
+        std::cout << "PASS " << argv[1]
+                  << " native USB mount, cold readback, copy and protected replacement\n";
+        return 0;
+    }
     check(s.machine().profile.color_lcd && s.storage_catalog().entries.empty(),
           "Expected empty CG storage");
     StorageFile file{"E98USB.BIN", std::vector<u8>(1537)};

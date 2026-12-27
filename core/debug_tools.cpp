@@ -202,7 +202,9 @@ DebugTrace Machine::inspect_trace() const {
             trace_instructions_dropped_,
             trace_ports_dropped_,
             {instruction_trace_.begin(), instruction_trace_.end()},
-            {port_trace_.begin(), port_trace_.end()}};
+            {port_trace_.begin(), port_trace_.end()},
+            trace_exceptions_dropped_,
+            {exception_trace_.begin(), exception_trace_.end()}};
 }
 void Machine::configure_trace(bool instructions, bool ports) {
     trace_instructions_ = instructions;
@@ -210,6 +212,8 @@ void Machine::configure_trace(bool instructions, bool ports) {
     trace_pc_.reset();
 }
 void Machine::clear_trace() noexcept {
+    exception_trace_.clear();
+    trace_exceptions_dropped_ = 0;
     instruction_trace_.clear();
     port_trace_.clear();
     trace_instructions_dropped_ = trace_ports_dropped_ = 0;
@@ -241,6 +245,12 @@ void Machine::push_call_frame(DebugCallFrame frame) {
 void Machine::record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, u64 exceptions) {
     // A fetch or delay-slot fault must not fabricate a successful call/return.
     if (cpu.exceptions != exceptions) {
+        if (cpu.last_exception == 0x20 ||
+            (profile.architecture == CpuArchitecture::sh4a && cpu.last_exception == 0x140)) {
+            call_frames_.clear();
+            ++call_discontinuities_;
+            return;
+        }
         push_call_frame({cpu.spc, cpu.pc, cpu.spc, cpu.sgr, CallFrameKind::exception});
         return;
     }
@@ -269,6 +279,40 @@ void Machine::record_call_transition(u32 at, u32 sp, std::optional<u16> opcode, 
             else
                 call_frames_.erase(std::prev(found.base()), call_frames_.end());
         }
+    }
+}
+// Stop on a fetchable instruction, not on the attempt that enters
+// the refill handler. Never read the bus or change the replacement way.
+// Other faults remain debuggable at their original PC.
+bool Machine::instruction_refill_pending() const {
+    if (!mmu_.translates(cpu.pc) || (cpu.pc & 1) || (!(cpu.sr & MD) && cpu.pc >= 0x80000000u))
+        return false;
+    try {
+        if (profile.architecture == CpuArchitecture::sh3) {
+            u32 replacement = 0;
+            sh3_lookup(cpu.pc, false, replacement);
+        } else {
+            auto probe = mmu_;
+            probe.translate(cpu.pc, false, (cpu.sr & MD) != 0, reg(0xff000000), reg(0xff000010));
+        }
+    } catch (const MmuFault& fault) {
+        return fault.code == 0x40;
+    }
+    return false;
+}
+void Machine::finish_instruction_trace(unsigned fetched,
+                                       const std::optional<ExceptionTrace>& fault) {
+    if (fault)
+        append_trace(exception_trace_, *fault, trace_exceptions_dropped_);
+    // A delayed branch retires together with its slot. TRAPA completes
+    // before vector entry. A failed fetch never creates a fictitious opcode.
+    auto it = instruction_trace_.rbegin();
+    while (fetched) {
+        it->delay_slot = fetched == 2;
+        it->completed = !fault || fault->code == 0x160;
+        it->exception = fault ? fault->code : 0;
+        ++it;
+        --fetched;
     }
 }
 void Machine::record_instruction(u32 pc, u16 opcode) {
@@ -343,10 +387,36 @@ void Machine::debug_remove_freeze(std::size_t index) {
         throw Fault("Invalid freeze index");
     freezes_.erase(freezes_.begin() + std::ptrdiff_t(index));
 }
+namespace {
+// Debugger edits are external mutations. Patch every resident alias of
+// the edited bytes without touching LRU state or unrelated dirty words.
+void patch_cache(auto& bank, u32 address, unsigned width, u32 value) {
+    if (!bank.sets || address >= 0xe0000000)
+        return;
+    const auto p = MemoryBus::physical(address);
+    // All translations preserve at least the low ten address bits.
+    // Limit the search to possible virtual colors even for a hot freeze.
+    for (unsigned i = 0; i < width; ++i) {
+        const auto base = (p + i) & ~(bank.size - 1);
+        const auto data = u8(value >> (8 * (width - i - 1)));
+        for (auto j = 4 * ((base & 1023u) / bank.size); j < bank.lines.size();
+             j += 4096 / bank.size) {
+            for (unsigned way = 0; way < 4; ++way) {
+                auto& line = bank.lines[j + way];
+                if (line.valid && line.base == base)
+                    line.bytes[p + i - base] = data;
+            }
+        }
+    }
+}
+} // namespace
 void Machine::apply_memory_freezes() {
     for (const auto& point : freezes_)
-        if (point.memory_width)
+        if (point.memory_width) {
             (void)memory_.write_ram(point.address, point.memory_width, point.value);
+            patch_cache(dcache_, point.address, point.memory_width, point.value);
+            patch_cache(icache_, point.address, point.memory_width, point.value);
+        }
 }
 void Machine::apply_debug_freezes() {
     for (const auto& point : freezes_)
@@ -378,6 +448,8 @@ std::vector<EditablePort> Machine::debug_editable_ports() const {
     } else {
         add(0xa405011a, 2, "PQCR", reg(0xa405011a));
         add(0xa405013a, 1, "PQDR", reg(0xa405013a));
+        if (profile.id == giii_sh4a_research.id)
+            ports.back().pins = port_q_data();
         add(0xa44b000c, 2, "KEY_CONTROL", key_ctrl_);
         add(0xa44b0010, 2, "KEY_MODE", key_mode_);
         add(0xa44b0014, 2, "KEY_IRQ", key_ie_ << 8 | key_flags_);
@@ -404,8 +476,11 @@ void Machine::debug_write_array(u32 address, std::span<const u8> bytes) {
     for (std::size_t i = 0; i < bytes.size(); ++i)
         if (!memory_.read_ram(address + u32(i), 1))
             throw Fault("RAM edit refused: address is not writable mapped RAM");
-    for (std::size_t i = 0; i < bytes.size(); ++i)
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
         (void)memory_.write_ram(address + u32(i), 1, bytes[i]);
+        patch_cache(dcache_, address + u32(i), 1, bytes[i]);
+        patch_cache(icache_, address + u32(i), 1, bytes[i]);
+    }
     if (!freezes_.empty())
         apply_memory_freezes();
 }
@@ -585,7 +660,11 @@ using basic_decimal::encode_basic_decimal;
 std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto flash = machine.flash_image();
     const bool cg = machine.profile.color_lcd;
-    const auto end = std::min<std::size_t>(flash.size(), cg ? 0xb60000 : 0x250000);
+    const bool modern_cg = is_cg100_family(machine.profile.id);
+    const bool giii = machine.profile.id == giii_sh4a_research.id;
+    const auto end = std::min<std::size_t>(flash.size(), cg     ? 0xb60000
+                                                         : giii ? giii_firmware_bytes
+                                                                : 0x250000);
     const auto word = [&](std::size_t offset) {
         return (u32(flash[offset]) << 24) | (u32(flash[offset + 1]) << 16) |
                (u32(flash[offset + 2]) << 8) | u32(flash[offset + 3]);
@@ -599,7 +678,7 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     const auto descriptor_delta = cg ? 0xc8u : 0x64u;
     std::set<u32> candidates;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4) {
-        if (is_cg100_family(machine.profile.id)) {
+        if (modern_cg) {
             // The newer literal pool pairs the coordinate workspace and
             // scalars with a third ILRAM block, 0x4b0 past the first scalar.
             const auto base = word(i + 4);
@@ -615,8 +694,16 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
             if (word(i + 4) == base - prefix && word(i + 8) == base - 0xdc &&
                 word(i + 12) == base - descriptor_delta)
                 candidates.insert(base);
-        } else if (word(i) == base - prefix && word(i + 4) == base - 0xbc &&
-                   word(i + 8) == base + 0x2c8 && word(i + 12) == base - 0x64)
+            continue;
+        }
+        // Graph 35+E II 03.00/03.10 and the 03.50 family share both
+        // descriptors but place the auxiliary table at different offsets.
+        const auto auxiliary = word(i + 8);
+        const auto delta = auxiliary - base;
+        if ((giii ? delta != 0x2ccu && delta != 0x3bcu : delta != 0x2c8u) ||
+            u64(auxiliary) + 4 > high)
+            continue;
+        if (word(i) == base - 0xd0 && word(i + 4) == base - 0xbc && word(i + 12) == base - 0x64)
             candidates.insert(base);
     }
     if (candidates.size() != 1)
@@ -625,9 +712,8 @@ std::vector<BasicScalar> inspect_basic_scalars(const Machine& machine) {
     bool descriptor = false;
     for (std::size_t i = machine.profile.boot_bytes; i + 20 <= end; i += 4)
         if (word(i) == base - descriptor_delta && word(i + 4) == base && word(i + 12) == 0 &&
-            (is_cg100_family(machine.profile.id)
-                 ? word(i + 8) == 0 && word(i + 16) == 0xffffffffu
-                 : word(i + 8) == 0x01000000 && word(i + 16) == 0)) {
+            (modern_cg ? word(i + 8) == 0 && word(i + 16) == 0xffffffffu
+                       : word(i + 8) == 0x01000000 && word(i + 16) == 0)) {
             descriptor = true;
             break;
         }

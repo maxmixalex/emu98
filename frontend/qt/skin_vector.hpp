@@ -124,15 +124,36 @@ inline SkinDefinition parse_vector_skin(const QByteArray& xml, bool svg = false)
     skin.shared_keymap = true;
     skin.name = str("name", 64);
     skin.profile = str("profile", 128);
-    skin.color_lcd = find_profile(skin.profile.toStdString()).color_lcd;
+    skin.color_lcd =
+        skin.profile != "fx-fd10-pro" && find_profile(skin.profile.toStdString()).color_lcd;
     const bool modern = is_cg100_family(skin.profile.toStdString());
+    skin.keyboard_layout = str("keyboard-layout", 32, skin.color_lcd);
+    // Early CG packages predate explicit keyboard metadata.
+    if (skin.color_lcd && skin.keyboard_layout.isEmpty())
+        skin.keyboard_layout = modern ? "fx-cg100" : "fx-9860";
+    // CG100-family and surveying keyboards have their own logical key sets.
+    check(modern ? skin.keyboard_layout == "fx-cg100"
+          : skin.profile == "fx-fd10-pro"
+              ? skin.keyboard_layout == "fx-fd10"
+              : (skin.keyboard_layout == "fx-9860" || skin.keyboard_layout == "fx-9860-slim"),
+          "The keyboard layout does not match the skin keys.");
     skin.model = str("model", 48);
     const auto generation = attr("generation");
-    check(generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A"),
+    check(generation == QStringLiteral("SH3") || generation == QStringLiteral("SH4A") ||
+              generation == QStringLiteral("GIII"),
           "Invalid skin generation");
-    skin.generation =
-        generation == QStringLiteral("SH3") ? CpuArchitecture::sh3 : CpuArchitecture::sh4a;
+    skin.generation = skin.color_lcd                         ? SkinGeneration::cg
+                      : generation == QStringLiteral("SH3")  ? SkinGeneration::sh3
+                      : generation == QStringLiteral("GIII") ? SkinGeneration::giii
+                                                             : SkinGeneration::sh4a;
     skin.menu_model = str("menu-model", 64);
+    if (skin.generation == SkinGeneration::sh3 &&
+        (skin.menu_model == QStringLiteral("fx-9860G") ||
+         skin.menu_model == QStringLiteral("fx-9860G SD") ||
+         skin.menu_model == QStringLiteral("fx-9860G Slim") ||
+         skin.menu_model == QStringLiteral("fx-9860G AU") ||
+         skin.menu_model.startsWith(QStringLiteral("Graph 85"))))
+        skin.generation = SkinGeneration::classic;
     skin.menu_finish = str("finish", 48, true);
     skin.display_marking = str("display-marking", 64, true);
     skin.bottom_marking = str("bottom-marking", 64, true);

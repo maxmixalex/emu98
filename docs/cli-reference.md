@@ -2,7 +2,7 @@
 
 A portable full-system emulator for Casio SuperH graphing calculators, designed for users, developers, and automation agents.
 
-**Status: 0.2.1 release candidate.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current release scope: SH3 and SH4A machines running supported CASIOWIN 02.xx firmware, with qualification limited to the tested boot/OS and hardware combinations. No firmware or proprietary ROM assets are included. Physical communication remains experimental; no firmware flashing is performed.
+**Status: 0.3.0 development build.** A version string or CI artifact is not a formal release; use the published [GitHub Releases](https://github.com/maxmixalex/emu98/releases) for stable distribution. Current release scope: SH3 and SH4A machines running supported CASIOWIN 01.00, 02.xx and 03.xx firmware, with qualification limited to the tested boot/OS and hardware combinations. No firmware or proprietary ROM assets are included. Physical communication remains experimental; no firmware flashing is performed.
 
 ## CG branch
 
@@ -11,9 +11,27 @@ Run `emu98-cli --profiles` and pass the product ID (e.g. `--model fx1au`) for a 
 volume from an idle session on a copy. For BASIC source breakpoints, tested
 firmware combinations and limitations see [CG profiles](cg-research.md).
 
+For color ROM information, specify the selected product. Some international
+images are shared across products. A matching board code is reported only
+when both descriptors agree.
+
+```sh
+emu98-cli --identify au.bin --model fx1au
+emu98-cli au.bin --model fx1au --load-state idle.e98state --msc-read disk.img
+emu98-cli au.bin --model fx1au --load-state idle.e98state --msc-mount-manual edit.vhd --save-state edited.e98state
+```
+
+For `cg100`, `graphmathplus` and `fx1au`, start the ordered USB operations
+with `--load-state` and a snapshot at idle Calculate. The GIII
+`--msc-import`, `--msc-export` and mount options are available in that
+session. To apply edits, safely unmount the staging disk and enter
+`commit`. Save a new snapshot before exiting to keep the changes.
+
 ## Downloads
 
-Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.2.1-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your own compatible 4 MiB flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase and QtSvg sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+Open a successful [Native build workflow run](https://github.com/maxmixalex/emu98/actions) and download the `Emu98-0.3.0-Windows-x64` artifact (when present). Extract the entire ZIP, launch `emu98-qt.exe`, and select your compatible flash backup. The package includes Qt runtime DLLs, platform plugins, and `emu98-cli.exe`. The Qt executable uses the Windows GUI subsystem; the CLI remains a console application. No Qt SDK or compiler is required; if needed install the [Microsoft VC++ x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). CI builds are unsigned release candidates. No ROM is included. The matching QtBase, QtSvg and QtTools sources (from the Qt online installer) are separate artifacts in the same run. Linux and macOS headless builds are staged as architecture-labelled tar archives when their CI jobs pass. See [release procedure](release.md) for exact-commit verification and release assets. Native CI treats compiler warnings as errors on every host, including MSVC `/WX`.
+
+On Windows, keep `runtime/`, `resources/` and `data/` beside both executables. The desktop loads its UI and libraries from `runtime/` in one process. `data/` mirrors the personal library of skins, layouts, LCD palettes and keyboard macros. The offline manual and ROM dump programs live under `resources/`. Third-party licenses are in `NOTICES.zip` beside the executables. The optional Python client ships as a separate wheel in the `Emu98-0.3.0-Python` artifact.
 
 See [0.2.1 acceptance checklist](acceptance-0.2.1.md) before testing another ROM or exchanging data.
 
@@ -59,8 +77,36 @@ and independent readback. Native virtual USB round trips are verified on eight
 SH3 boot/OS pairs using the SH7337 and SH7355 controllers. BASIC source-level
 debugging is verified on SH3 2.00/2.04 and SH4A 2.02/2.05. This is not a
 claim of complete SH3 feature parity. Physical communication and additional
-board/OS combinations remain unqualified. GIII, OS 03.xx and the next
-`.e98skin` format revision are planned for 0.3, not 0.2.1.
+board/OS combinations remain unqualified. [GIII setup](giii-development.md) covers OS 03.xx.
+
+### FD10 Pro and legacy firmware archives
+
+Use `emu98-cli --identify ROM` to read the original file digest, checksums,
+`sd_known` and `sd_enabled`. A recognized GII archive must have a boot
+descriptor and valid OS checksum. Check the boot checksum separately
+when using a modified image. FD10 Pro 1.00 requires valid boot, OS and
+auxiliary checksums. Emu98 fills omitted flash with erased bytes in
+memory and leaves the input unchanged.
+
+The FD10 Pro uses the replay commands `storage-list`, `storage-import`
+and `storage-export` over USB Flash. The local acceptance test accepts
+a clean archive and the optional [surveying package](desktop-workbench.md#fd10-pro-controls).
+
+    python tests/native_fd10.py build/emu98-cli ROM PREINST.g1m
+
+### GIII
+
+Open a verified prefix directly with `emu98-cli ROM`. Add `--virtual-unit`
+immediately after a fresh 3.50 prefix to boot with an in-memory unit
+record. On fx-9860GIII, optional `--port-q BITS` takes three digits in
+Q2 Q1 Q0 order. The following commands run in the order supplied.
+
+    emu98-cli stock.bin --virtual-unit --cycles 300000000 --save-state menu.e98state
+    emu98-cli stock.bin --virtual-unit --load-state menu.e98state --msc-import host.py TEST.py --save-state changed.e98state
+    emu98-cli stock.bin --virtual-unit --load-state changed.e98state --msc-export TEST.py copy.py
+
+Host output paths must be new. The explicit `--research-giii ROM` syntax
+remains available for existing scripts.
 
 The optional Python 3.11+ SDK uses the native child transport (`--agent-session`), with a
 versioned local JSON Lines service, PNG/PBM/raw capture, bounded execution, multiple
@@ -72,7 +118,13 @@ See [platform validation](platform-validation.md) for the CPU port, thread owner
 
 ## Build
 
-C++20 and CMake 3.20+; Qt 6 Widgets and SVG are optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
+For desktop builds on Debian or Ubuntu, install `qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite`. On Windows, install the QtBase, QtSvg and QtTools archives from the same Qt kit.
+
+The desktop build converts the English and Chinese Markdown pages in `docs/manual/` to HTML with Qt's Markdown reader. It generates a Qt Help project and compiles it with `qhelpgenerator`. The HTML and project stay in the build's `desktop-assets/` directory. Only `resources/manual.qch` ships. The application reads it through `QHelpEngineCore` using a temporary collection, so the program directory may be read-only. No external Qt Assistant installation is needed.
+
+The first heading supplies the page title. Second-level headings populate the sidebar and Qt Help table of contents. Inline code matching a calculator key name, such as `EXE` or `MENU`, uses a key image rendered from the current skin. The same label remains searchable with **Ctrl+F**. Unknown names stay as text.
+
+C++20 and CMake 3.20+; the desktop is optional. The core and CLI have no Qt, Go, or operating-system-specific dependencies.
 The desktop icon assets are stored in Git LFS. After cloning, run `git lfs pull` before
 building the Qt frontend. Source checkpoint ZIPs include the actual icons.
 
@@ -82,7 +134,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets and SVG are installed; set `EMU98_REQUIRE_QT=ON` to fail rather than silently build headless only. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux and Windows Qt CI build the desktop frontend and execute a synthetic offscreen display/key smoke test; Windows additionally tests the deployed binaries with the native Windows platform plugin and without the Qt SDK on PATH; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
+Enable `EMU98_QT=ON` for the experimental desktop frontend when Qt 6 Widgets, SVG, Help, the SQLite plugin and Qt Help Generator are installed; set `EMU98_REQUIRE_QT=ON` to fail rather than silently build headless only. Run `emu98-qt /path/to/owned-flash.bin` to open it. The desktop frontend runs the same core and never saves to the input ROM; use File → Save virtual flash copy to export to a new file. The previous headless checkpoint passed Linux, Windows and macOS CI. Linux and Windows Qt CI build the desktop frontend and execute a synthetic offscreen display/key smoke test; Windows additionally tests the deployed binaries with the native Windows platform plugin and without the Qt SDK on PATH; the optional exact-ROM desktop test runs locally. Full interactive cross-platform GUI verification remains outstanding. On multi-config generators binaries are usually under `build/Release/`.
 
 ## Run
 
@@ -122,7 +174,7 @@ For research on verified firmware only, `--bfile-inspect ROM` resolves the sysca
 
 The compatibility NOR model is the default. `--nor-timed` enables the aligned x16 timed model; `--nor-program-cycles` and `--nor-erase-cycles` change the model time, not physical timings. Explicit ID/CFI captures and sector protection are available through the C++ `NorProfile` API. No real chip identity is inferred. `cold-restart` reconstructs the machine using the current virtual flash; during a busy operation `cold-restart unchanged`, `partial` or `complete` selects a deterministic power-cut outcome.
 
-For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and an independent cold-boot readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
+For the verified 2.02 and 2.05 firmware fingerprints, `--import FILE` (repeat up to 16 times, each at most 128 KiB) stages G1A/G1L/G1N files in a disposable machine. Both use the original OS via virtual USB Protocol 7, including catalog checks and file readback. After LINK disconnects, Emu98 verifies the staged flash directly when it recognizes the allocation layout. Other layouts require an independent boot for readback. Running-session imports and storage edits perform the transfer on a complete state fork and adopt it without restarting the guest; the original LINK app may take over the screen. Both require the recognized Bootcode. The input ROM remains read-only. A name collision, validation error or failed readback discards the staged copy. Explicit `--large-addin` permits G1A files up to 768 KiB; language resources retain the 128 KiB limit.
 
 ```sh
 ./build/emu98-cli /path/to/owned-flash.bin --nor-timed --import EMU98.G1A --replay -

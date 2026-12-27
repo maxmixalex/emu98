@@ -1,0 +1,8 @@
+' RESET ALL
+IF Calc.IsOn THEN
+    TAP SHIFT
+    WAIT 600ms
+    TAP AC/ON
+    WAIT 2.45s
+END IF
+HOLD 1, 3, AC/ON FOR 1.3s

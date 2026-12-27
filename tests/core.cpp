@@ -17,6 +17,91 @@ static void peripheral_loop(Machine& m) {
     for (unsigned i = 0; i < 12; ++i)
         m.write(0xa4080000 + 4 * i, 2, 0);
 }
+static void ml9801a_semantics() {
+    Ml9801a dev;
+    std::array<u8, 1024> frame{};
+    auto command = [&](u8 reg, u8 value) {
+        dev.select(reg);
+        return dev.write(value, frame);
+    };
+    const auto select_cell = [&](u8 row, u8 column) {
+        command(8, u8(0x80 | row));
+        command(8, column);
+        dev.select(10);
+    };
+    expect(!dev.preview_enabled(), "ML9801A has no observed active mode at reset");
+    expect(command(2, 13).visible_changed && dev.contrast_offset() == -1 &&
+               !command(2, 13).visible_changed && command(2, 14).visible_changed &&
+               dev.contrast_offset() == 0,
+           "ML9801A contrast changes independently of RAM");
+    command(0, 0x2c);
+    expect(dev.preview_enabled() && dev.read_data() == 0x2c, "ML9801A retains full control byte");
+    select_cell(0, 3);
+    auto effect = dev.write(0xaa, frame);
+    expect(effect.data && !effect.visible_changed && frame[0] == 0, "Hidden column isolated");
+    effect = dev.write(0x81, frame);
+    expect(effect.data && effect.visible_changed && frame[0] == 0x81, "Column 4 is first visible");
+    select_cell(0, 19);
+    dev.write(0x42, frame);
+    dev.write(0xbb, frame);
+    expect(frame[15] == 0x42 && frame[0] == 0x81 && frame[16] == 0, "Right guard column isolated");
+    select_cell(64, 4);
+    dev.write(0xcc, frame);
+    expect(frame[0] == 0x81, "Row 64 is hidden, not aliased to row 0");
+    select_cell(64, 4);
+    expect(dev.read_data() == 0xcc, "Hidden controller memory retained");
+    select_cell(0, 3);
+    expect(dev.read_data() == 0xaa, "Hidden column retained");
+    select_cell(63, 4);
+    for (unsigned i = 0; i < 16; ++i)
+        dev.write(u8(i + 1), frame);
+    expect(frame[63 * 16] == 1 && frame.back() == 16, "Complete GIII visible row burst");
+    select_cell(1, 4);
+    command(7, 0xff);
+    expect(frame[16] == 0, "Predecessor data register is not GIII pixel memory");
+    select_cell(65, 4);
+    expect(!dev.write(0xff, frame).modeled && frame[16] == 0, "Unqualified row does not wrap");
+    command(0, 0x00);
+    expect(!dev.preview_enabled() && frame[0] == 0x81, "Unqualified display mode retains pixels");
+}
+static void bsc_cmod_semantics(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    const auto mode = [&]() {
+        const auto hw = m.inspect_hardware();
+        for (const auto& p : hw.latched_ports)
+            if (p.address == 0xfec15000)
+                return p.value;
+        return u32(0xffffffffu);
+    };
+    m.write(0xfec15040, 2, 0x1234);
+    expect(mode() == 0x40, "SDMR CL2 mode encoded in address");
+    m.write(0xfec15060, 2, 0xabcd);
+    expect(mode() == 0x60, "SDMR CL3 mode encoded in address");
+    bool rejected = false;
+    try {
+        m.write(0xfec15040, 1, 0x99);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected && mode() == 0x60, "Unsupported SDMR access width");
+    rejected = false;
+    try {
+        (void)m.read(0xfec15060, 2);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    expect(rejected, "SDMR command is not a readable register");
+
+    m.write(0xa44c0000, 2, 0xc003);
+    m.write(0xa44c0020, 1, 1);
+    expect(m.read(0xa44c0000, 2) == 0xc003 && m.read(0xa44c0020, 1) == 1,
+           "Cmod exists independent of the exam LED board");
+    expect(m.exam_led_level() == 0, "Generic board has no exam LED output");
+    m.write(0xa44c0004, 2, 0xc000);
+    m.write(0xa44c0006, 1, 0x20);
+    expect(m.read(0xa44c0004, 2) == 0xc000 && m.read(0xa44c0006, 1) == 0x20,
+           "Observed Cmod control latch widths");
+}
 static void peripheral_semantics(const std::vector<u8>& rom) {
     for (unsigned mode = 0; mode < 3; ++mode) {
         Machine m(rom, true);
@@ -187,6 +272,33 @@ static void delay_semantics(const std::vector<u8>& rom) {
     m.write(base + 0x60, 2, 5);
     expect(m.read(base + 0x60, 2) == 5, "Match flag clears without a new completion");
 }
+static void bus_waits(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    Machine::BusTiming bus;
+    bus.bus_hz = u32(m.profile.model_ips);
+    m.configure_bus(bus);
+    m.write(0xfec10024, 4, 0x05c0);
+    m.write(0xfec1002c, 4, 0x24d0);
+    m.cpu.pc = 0x88002000;
+    m.write(m.cpu.pc, 2, 0x6011);
+    m.write(m.cpu.pc + 2, 2, 0x6011);
+    m.cpu.r[1] = 0xa0000000;
+    m.step();
+    expect(m.bus_stats().stalls == 6 + 19 && m.cpu.cycles == 26, "BSC RAM and flash beat delays");
+    m.write(0xfec10024, 4, 0);
+    m.step();
+    expect(m.bus_stats().stalls == 25 + 6 + 1 && m.cpu.cycles == 34,
+           "Changed CS0 wait takes effect");
+    m.write(0xa4080004, 2, 0);
+    m.write(0xa461008c, 2, 0x8000);
+    m.write(m.cpu.pc, 2, 0x001b); // SLEEP has six outstanding fetch waits.
+    m.step();
+    expect(m.cpu.sleeping && !m.cpu.idle && m.cpu.cycles == 41, "SLEEP fetch waits precede idle");
+    m.run(m.profile.model_ips / 2 - 1);
+    expect(m.read(0xa461008c, 2) == 0x8000, "SLEEP fetch waits cannot advance idle ADC");
+    m.step();
+    expect(m.read(0xa4610088, 2) == 0x8000, "Single-step finishes idle ADC");
+}
 static void adc_gate(const std::vector<u8>& rom) {
     Machine m(rom, true);
     peripheral_loop(m);
@@ -204,6 +316,64 @@ static void adc_gate(const std::vector<u8>& rom) {
     m.write(gate, 4, 0);
     m.run(length / 2 + 1);
     expect(m.read(status, 2) & 0x8000, "ADC conversion resumes with remaining time");
+}
+static void adc_idle(const std::vector<u8>& rom) {
+    Machine m(rom, true);
+    peripheral_loop(m);
+    constexpr u32 ch2 = 0xa4610084, csr = 0xa4610088, cr = 0xa461008a, tr = 0xa461008c;
+    const auto software = m.profile.model_ips / 10000;
+    const auto idle = m.profile.model_ips / 2;
+    m.set_adc_input(2, 567);
+    m.write(csr, 2, 0x6042);
+    m.run(software);
+    expect(m.read(csr, 2) == 0xc042, "Software ADC completes while CPU runs");
+    m.write(csr, 2, 0x42);
+    expect(m.read(ch2, 2) == 0x8dc0 && m.read(csr, 2) == 0x42 && !m.read(cr, 2) && !m.read(tr, 2),
+           "GII SD software sample after acknowledgment");
+    auto arm = [&] {
+        m.write(cr, 2, m.read(cr, 2) & ~0x2000u);
+        m.write(tr, 2, 0);
+        m.write(csr, 2, 0x42);
+        m.write(tr, 2, 0x8000);
+        m.write(cr, 2, 0x1cf);
+    };
+    auto pending = [&] {
+        for (u32 offset : {0u, 0x10u})
+            expect(!m.read(ch2 + offset, 2) && !m.read(csr + offset, 2) &&
+                       m.read(cr + offset, 2) == 0x1cf && m.read(tr + offset, 2) == 0x8000,
+                   "GII SD GetKey idle trigger hides stale sample and control");
+    };
+    arm();
+    pending();
+    m.cpu.sleeping = true;
+    m.run(idle - 1);
+    m.cpu.sleeping = false;
+    // One tick left. Busy execution must not finish this conversion.
+    for (unsigned i = 0; i < 4; ++i) {
+        m.run(32768);
+        pending();
+    }
+    m.set_adc_input(2, 123);
+    m.cpu.sleeping = true;
+    m.run(1);
+    expect(m.read(ch2, 2) == (123u << 6) && m.read(csr, 2) == 0x8042 && !m.read(tr, 2) &&
+               !m.read(cr, 2),
+           "Idle ADC samples selected input on last sleep tick");
+    m.cpu.sleeping = false;
+    arm();
+    pending();
+    m.write(tr, 2, 0);
+    expect(!m.read(cr, 2) && !(m.read(csr, 2) & 0x8000), "Cancel clears trigger configuration");
+    m.set_adc_input(1, 271);
+    m.write(csr, 2, 0x2041);
+    arm();
+    m.run(software + 1);
+    pending();
+    m.write(csr, 2, 0x2041);
+    m.run(software);
+    expect(m.read(ch2 - 2, 2) == (271u << 6) && m.read(csr, 2) == 0x8041 && !m.read(cr, 2) &&
+               !m.read(tr, 2),
+           "ADST takes over from idle trigger on another channel");
 }
 static void irq_lifecycle(const std::vector<u8>& rom) {
     {
@@ -309,14 +479,58 @@ static void irq_lifecycle(const std::vector<u8>& rom) {
                "ADC request follows conversion end and mask");
     }
 }
+static void surveying_keys(std::vector<u8> image) {
+    std::copy_n("01.00", 5, image.begin() + 0x10020);
+    std::copy_n("CASIOABS", 8, image.begin() + 0x22ff18);
+    u32 sum = 0;
+    for (auto i = 0x10000; i < 0x22fff8; ++i)
+        sum += image[i];
+    for (unsigned i = 0; i < 4; ++i)
+        image[0x22fff8 + i] = u8(sum >> (24 - 8 * i));
+    auto unit = Machine::open_image(image);
+    expect(unit->board == BoardVariant::fd10_pro, "FD10 descriptor");
+    // Independent KEYSC expectations, in physical faceplate order.
+    // Check all six words so a stuck or aliased contact fails too.
+    struct Contact {
+        const char* key;
+        unsigned word, mask;
+    };
+    constexpr Contact contacts[] = {
+        {"F1", 4, 0x4000},        {"F2", 4, 0x2000},      {"F3", 4, 0x0400},
+        {"F4", 4, 0x0200},        {"F5", 4, 0x1000},      {"F6", 4, 0x0800},
+        {"SHIFT", 4, 0x0040},     {"OPTN", 4, 0x0020},    {"MENU", 4, 0x0010},
+        {"AC/ON", 0, 0x0001},     {"ALPHA", 3, 0x4000},   {"PROG", 3, 0x2000},
+        {"EXIT", 4, 0x0008},      {"DEL", 3, 0x1000},     {"UP", 4, 0x0002},
+        {"DOWN", 3, 0x0400},      {"LEFT", 4, 0x0004},    {"RIGHT", 3, 0x0200},
+        {"7", 2, 0x0020},         {"8", 2, 0x0002},       {"9", 2, 0x0010},
+        {"/", 2, 0x0008},         {"DMS", 1, 0x4000},     {"4", 1, 0x2000},
+        {"5", 1, 0x0200},         {"6", 1, 0x1000},       {"*", 1, 0x0800},
+        {"SQUARE", 2, 0x0040},    {"1", 1, 0x0020},       {"2", 1, 0x0002},
+        {"3", 1, 0x0010},         {"-", 1, 0x0008},       {",", 1, 0x0040},
+        {"0", 0, 0x2000},         {".", 0, 0x0200},       {"ANS", 0, 0x4000},
+        {"+", 0, 0x0800},         {"EXE", 0, 0x0400},     {"SIDE_UP", 2, 0x0004},
+        {"SIDE_DOWN", 1, 0x0400}, {"SIDE_EXE", 1, 0x0004}};
+    for (const auto& contact : contacts) {
+        unit->key(contact.key, "down");
+        for (unsigned i = 0; i < 6; ++i)
+            expect(unit->read(0xa44b0000 + 2 * i, 2) == (i == contact.word ? contact.mask : 0u),
+                   contact.key);
+        unit->key("", "release-all");
+    }
+}
 int main() {
     try {
         std::vector<u8> rom(0x400000, 255);
         const char magic[] = "CASIOWIN";
         std::copy_n(magic, 8, rom.begin() + 0x10000);
+        surveying_keys(rom);
+        ml9801a_semantics();
+        bsc_cmod_semantics(rom);
         peripheral_semantics(rom);
         clock_semantics(rom);
+        bus_waits(rom);
         adc_gate(rom);
+        adc_idle(rom);
         delay_semantics(rom);
         irq_lifecycle(rom);
         Machine m(rom);
@@ -336,6 +550,13 @@ int main() {
         m.write(0xb4000000, 1, 7);
         m.write(0xb4010000, 1, 0xa5);
         m.write(0xb4010000, 1, 0x5a);
+        const auto pixels = m.lcd;
+        const auto gen = m.lcd_generation;
+        m.write(0xb4000000, 1, 6);
+        m.write(0xb4010000, 1, 0xa8);
+        expect(m.lcd_contrast_offset() == 1 && m.lcd == pixels && m.lcd_generation == gen + 1,
+               "T6K11 contrast");
+        m.write(0xb4010000, 1, 0xa7);
         expect(m.lcd[67] == 0xa5 && m.lcd[68] == 0x5a, "LCD addressing");
         expect(m.lcd_display_enabled() && m.visible_lcd() == m.lcd, "Legacy LCD output default");
         const auto generation = m.lcd_generation;
@@ -467,8 +688,12 @@ int main() {
         m.write(0xa0000aaa, 2, 0x80);
         unlock();
         m.write(0xa0270000, 2, 0x30);
-        for (int i = 0; i < 4; ++i)
-            (void)m.read(0xa0270000, 2);
+        for (int i = 0; i < 64; ++i)
+            expect(m.read(0xa0270000, 2) != 0xffff, "Polling cannot accelerate erase");
+        m.cpu.sleeping = true;
+        m.run(4095);
+        expect(m.peek(0xa0270000, 2) == 0x1234, "No early erase commit");
+        m.run(1);
         expect(m.read(0xa0270000, 2) == 0xffff, "NOR erase");
         m.write(0xa4cb0004, 4, 0x99999999);
         m.write(0xa4cb0008, 4, 1);

@@ -19,7 +19,7 @@ PLACEHOLDER = re.compile(r"%\d+|%n")
 class UiCatalogTests(unittest.TestCase):
     def test_coverage(self) -> None:
         sources = set()
-        for source in QT_DIR.glob("*.cpp"):
+        for source in (*QT_DIR.glob("*.cpp"), *QT_DIR.glob("*.hpp")):
             text = source.read_text(encoding="utf-8")
             patterns: tuple[re.Pattern[str], ...] = (CALL, BOUND, SINGLE)
             if source.name == "debug_workspace.cpp":
@@ -39,6 +39,7 @@ class UiCatalogTests(unittest.TestCase):
                 for key, value in catalog.items():
                     self.assertIsInstance(value, str)
                     self.assertTrue(value.strip())
+                    self.assertNotIn("\u00b7", key + value)
                     self.assertEqual(
                         sorted(PLACEHOLDER.findall(key)), sorted(PLACEHOLDER.findall(value))
                     )

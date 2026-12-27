@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<skin version="4" renderer="gii-vector" name="fx-9860GII SD" model="fx-9860GII SD" profile="gii-sh4a-experimental">
+<skin version="4" renderer="gii-vector" name="fx-9860GII SD" model="fx-9860GII SD" keyboard-layout="fx-9860" profile="gii-sh4a-experimental">
   <lcd x="32" y="80" w="256" h="128" />
   <group rows="1" columns="6">
     <key id="F1" label="F1" role="soft" row="0" column="0" x="47" y="258" w="30" h="31" shift_legend="Trace" />

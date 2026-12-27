@@ -29,6 +29,34 @@ constexpr KeyBinding cg100_bindings[] = {
     {"4", 0x31},      {"5", 0x32},        {"6", 0x33},       {"*", 0x34},      {"/", 0x35},
     {"1", 0x21},      {"2", 0x22},        {"3", 0x23},       {"+", 0x24},      {"-", 0x25},
     {"0", 0x11},      {".", 0x12},        {"EXP", 0x13},     {"FORMAT", 0x14}, {"EXE", 0x15}};
+// fx-FD10 Pro User's Guide (JA), pp. 2-1, 2-2 and 6-19. The Getkey
+// tens digit counts rows from one, the units digit is the scan column.
+// AC/ON is a dedicated contact with no Getkey value. Side keys are
+// separate contacts even though their menu actions duplicate front keys.
+constexpr u8 fd_matrix(unsigned getkey) {
+    return u8((getkey % 10u) * 16u + (8u - getkey / 10u));
+}
+constexpr KeyBinding fd10_bindings[] = {{"F1", fd_matrix(79)},      {"F2", fd_matrix(69)},
+                                        {"F3", fd_matrix(39)},      {"F4", fd_matrix(29)},
+                                        {"F5", fd_matrix(59)},      {"F6", fd_matrix(49)},
+                                        {"SHIFT", fd_matrix(78)},   {"OPTN", fd_matrix(68)},
+                                        {"MENU", fd_matrix(58)},    {"AC/ON", 7},
+                                        {"ALPHA", fd_matrix(77)},   {"PROG", fd_matrix(67)},
+                                        {"EXIT", fd_matrix(48)},    {"DEL", fd_matrix(57)},
+                                        {"UP", fd_matrix(28)},      {"DOWN", fd_matrix(37)},
+                                        {"LEFT", fd_matrix(38)},    {"RIGHT", fd_matrix(27)},
+                                        {"7", fd_matrix(64)},       {"8", fd_matrix(24)},
+                                        {"9", fd_matrix(54)},       {"/", fd_matrix(44)},
+                                        {"DMS", fd_matrix(73)},     {"4", fd_matrix(63)},
+                                        {"5", fd_matrix(23)},       {"6", fd_matrix(53)},
+                                        {"*", fd_matrix(43)},       {"SQUARE", fd_matrix(74)},
+                                        {"1", fd_matrix(62)},       {"2", fd_matrix(22)},
+                                        {"3", fd_matrix(52)},       {"-", fd_matrix(42)},
+                                        {",", fd_matrix(72)},       {"0", fd_matrix(61)},
+                                        {".", fd_matrix(21)},       {"ANS", fd_matrix(71)},
+                                        {"+", fd_matrix(41)},       {"EXE", fd_matrix(31)},
+                                        {"SIDE_UP", fd_matrix(34)}, {"SIDE_DOWN", fd_matrix(33)},
+                                        {"SIDE_EXE", fd_matrix(32)}};
 // Named-key matrix coordinates for the Slim differ from the portrait board.
 // Values are scan-row/column coordinates, checked against the public iokbd
 // wiring observations; keep the raw matrix API in physical coordinates.
@@ -64,6 +92,8 @@ u8 physical_key_code(std::string_view profile_id, u8 code) {
     return code;
 }
 std::span<const KeyBinding> key_bindings(std::string_view profile_id) {
+    if (profile_id == "fx-fd10-pro")
+        return fd10_bindings;
     if (profile_id == fx_sh3_slim_boot.id)
         return slim_bindings;
     if (is_cg100_family(profile_id))
@@ -72,7 +102,7 @@ std::span<const KeyBinding> key_bindings(std::string_view profile_id) {
     if (find_profile(profile_id).color_lcd)
         return bindings;
     if (profile_id != gii_sh4a.id && profile_id != fx_sh3_boot.id &&
-        profile_id != fx_sh3_gii_boot.id)
+        profile_id != fx_sh3_gii_boot.id && profile_id != giii_sh4a_research.id)
         throw Fault("Unsupported keyboard profile");
     return bindings;
 }

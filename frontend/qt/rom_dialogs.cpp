@@ -1,3 +1,4 @@
+#include "resource_library.hpp"
 #include "rom_dialogs.hpp"
 #include "skin.hpp"
 #include "host_usb_rom.hpp"
@@ -9,6 +10,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QInputDialog>
@@ -110,7 +112,7 @@ void cleanup_companion(QWidget* parent, UsbCaptureStatus& status) {
     } catch (const std::exception& error) {
         QMessageBox::warning(parent, ui("ROM saved"),
                              ui("The ROM is saved. Dump program removal was not confirmed: %1")
-                                 .arg(QString::fromUtf8(error.what())));
+                                 .arg(localized_error(error.what())));
     }
 }
 
@@ -126,8 +128,8 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
     auto* layout = new QVBoxLayout(&dialog);
     auto* dumper = new QPushButton(ui("Save dump program…"), &dialog);
     dumper->setObjectName(QStringLiteral("rom-dumper-save"));
-    const auto companion_dir =
-        QCoreApplication::applicationDirPath() + QStringLiteral("/tools/rom-dumper/");
+    const auto app_dir = QCoreApplication::applicationDirPath();
+    const auto companion_dir = app_dir + QStringLiteral("/resources/rom-dumper/");
     const auto native_companion = companion_dir + QStringLiteral("E98DUMP-NATIVE.G1A");
     const auto companion = QFileInfo(native_companion).isFile()
                                ? native_companion
@@ -139,15 +141,15 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         layout->addWidget(label(&dialog, ui("The dump program is not included in this build.")));
     QObject::connect(dumper, &QPushButton::clicked, &dialog, [&] {
         const auto path = QFileDialog::getSaveFileName(
-            &dialog, ui("Save dump program…"), QStringLiteral("E98DUMP.G1A"),
+            &dialog, ui("Save dump program…"),
+            QDir(file_dialog_directory()).filePath(QStringLiteral("E98DUMP.G1A")),
             QStringLiteral("Add-in (*.G1A)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (path.isEmpty())
             return;
         try {
             write_new(path, load_bytes(companion, 768 * 1024));
         } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, ui("Save dump program…"),
-                                 QString::fromUtf8(error.what()));
+            QMessageBox::warning(&dialog, ui("Save dump program…"), localized_error(error.what()));
         }
     });
     if (bundled)
@@ -225,7 +227,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             idle();
             progress->setRange(0, int(gii_sh4a.flash_bytes + capture_overhead));
             progress->setValue(0);
-            status->setText(QString::fromUtf8(error.what()));
+            status->setText(localized_error(error.what()));
         }
     });
     QObject::connect(&poll, &QTimer::timeout, &dialog, [&] {
@@ -278,14 +280,15 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
         } catch (const std::exception& error) {
             progress->setValue(0);
             status->setText(usb_status.cancelled ? ui("Capture cancelled")
-                                                 : QString::fromUtf8(error.what()));
+                                                 : localized_error(error.what()));
         }
     });
     QObject::connect(save, &QPushButton::clicked, &dialog, [&] {
         if (!captured)
             return;
         const auto path = QFileDialog::getSaveFileName(
-            &dialog, ui("Save raw ROM…"), QStringLiteral("calculator.bin"),
+            &dialog, ui("Save raw ROM…"),
+            QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
             ui("Flash (*.bin *.BIN);;All files (*)"), nullptr, QFileDialog::DontConfirmOverwrite);
         if (path.isEmpty())
             return;
@@ -304,7 +307,7 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
             }
             dialog.accept();
         } catch (const std::exception& error) {
-            status->setText(QString::fromUtf8(error.what()));
+            status->setText(localized_error(error.what()));
         }
     });
     QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
@@ -323,14 +326,16 @@ std::optional<AcquiredRom> acquire_rom(QWidget* parent, bool test_mode) {
 } // namespace
 
 std::optional<RomSelection> open_rom_file(QWidget* parent) {
-    const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), {},
+    const auto path = QFileDialog::getOpenFileName(parent, ui("Open ROM"), file_dialog_directory(),
                                                    ui("Flash (*.bin *.BIN);;All files (*)"));
-    return path.isEmpty() ? std::nullopt : open_rom_path(parent, path);
+    if (path.isEmpty())
+        return std::nullopt;
+    return open_rom_path(parent, path);
 }
 
 std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) {
     try {
-        auto bytes = load_bytes(path, cg50.flash_bytes + capture_overhead);
+        const auto bytes = load_bytes(path, cg50.flash_bytes);
         if (bytes.size() == cg50.flash_bytes) {
             if (!matches_profile(bytes, cg50))
                 throw Fault("Invalid CG full flash image");
@@ -361,7 +366,8 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
         QString selected = QFileInfo(path).absoluteFilePath();
         if (capture.checksummed) {
             const auto output = QFileDialog::getSaveFileName(
-                parent, ui("Save raw ROM…"), QStringLiteral("calculator.bin"),
+                parent, ui("Save raw ROM…"),
+                QDir(file_dialog_directory()).filePath(QStringLiteral("calculator.bin")),
                 ui("Flash (*.bin *.BIN);;All files (*)"), nullptr,
                 QFileDialog::DontConfirmOverwrite);
             if (output.isEmpty())
@@ -371,7 +377,7 @@ std::optional<RomSelection> open_rom_path(QWidget* parent, const QString& path) 
         }
         return RomSelection{std::move(selected), std::move(machine)};
     } catch (const std::exception& error) {
-        QMessageBox::warning(parent, ui("Unable to open flash"), QString::fromUtf8(error.what()));
+        QMessageBox::warning(parent, ui("Unable to open flash"), localized_error(error.what()));
         return std::nullopt;
     }
 }
@@ -427,7 +433,7 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
                 dialog.accept();
             } catch (const std::exception& error) {
                 QMessageBox::warning(&dialog, ui("Unable to open flash"),
-                                     QString::fromUtf8(error.what()));
+                                     localized_error(error.what()));
             }
         }
     });
@@ -438,14 +444,16 @@ std::optional<RomSelection> select_rom(QWidget* parent, bool test_mode) {
     return std::nullopt;
 }
 
-void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path) {
+void show_rom_information(QWidget* parent, const RomIdentity& identity, const QString& path,
+                          const MachineProfile* running_profile) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("rom-information-dialog"));
     dialog.setWindowTitle(ui("ROM information…"));
     auto* layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(8);
-    const auto& profile = find_profile(identity.profile_id);
+    const auto& profile = running_profile ? *running_profile : find_profile(identity.profile_id);
+    const bool giii = profile.id == giii_sh4a_research.id;
     auto* hardware = new QGroupBox(ui("Hardware"), &dialog);
     auto* firmware = new QGroupBox(ui("Firmware"), &dialog);
     auto* form = new QFormLayout(hardware);
@@ -459,25 +467,34 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         value->setObjectName(QString::fromLatin1(name));
         value->setTextInteractionFlags(Qt::TextSelectableByMouse);
         form->addRow(field_title, value);
+        return value;
     };
     field(ui("Machine profile"),
-          profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
-                                                       : QStringLiteral("GII (SH4A)"),
+          profile.color_lcd                              ? from_view(profile.product_name)
+          : giii                                         ? QStringLiteral("GIII (SH4A)")
+          : profile.architecture == CpuArchitecture::sh3 ? QStringLiteral("SH3")
+                                                         : QStringLiteral("GII (SH4A)"),
           "rom-profile");
-    field(ui("Processor"), from_view(find_profile(identity.profile_id).soc), "rom-processor");
-    const auto id =
-        identity.os_hardware_id.empty() ? identity.boot_hardware_id : identity.os_hardware_id;
+    field(ui("Processor"), from_view(profile.soc).section(QStringLiteral(" ("), 0, 0),
+          "rom-processor");
+    const auto slot = profile.color_lcd ? std::optional<bool>(false) : identity.sd_slot();
+    field(ui("SD card slot"), slot ? (*slot ? ui("Yes") : ui("No")) : ui("Unknown"), "rom-sd-slot");
+    if (giii && running_profile)
+        field(QStringLiteral("GPIO Q (Q2 Q1 Q0)"),
+              QStringLiteral("%1").arg(unsigned(profile.port_q_inputs), 3, 2, QLatin1Char('0')),
+              "rom-port-q");
+    const auto id = giii                              ? identity.observed_board_code
+                    : identity.os_hardware_id.empty() ? identity.boot_hardware_id
+                                                      : identity.os_hardware_id;
     field(ui("Hardware identifier"), id.empty() ? ui("Unknown") : QString::fromStdString(id),
           "rom-hardware-id");
     const auto acquired = acquired_rom_family(identity.sha256);
     if (!acquired.empty())
         field(ui("DataTrans family"), QString::fromStdString(acquired), "rom-acquired-family");
     const auto match = match_rom_skin(identity, path, acquired);
-    field(ui("Suggested skin"),
-          load_skin(match.path).name + QStringLiteral(" - ") + skin_match_reason(match.evidence),
-          "rom-suggested-skin");
-    field(ui("Flash capacity"), QLocale().formattedDataSize(profile.flash_bytes), "rom-flash-size");
-    field(ui("RAM capacity"), QLocale().formattedDataSize(profile.ram_bytes), "rom-ram-size");
+    field(ui("Suggested skin"), skin_title(load_skin(match.path).name), "rom-suggested-skin");
+    field(ui("Flash capacity"), display_size(profile.flash_bytes), "rom-flash-size");
+    field(ui("RAM capacity"), display_size(profile.ram_bytes), "rom-ram-size");
     field(ui("Model clock"),
           QStringLiteral("%1 MHz").arg(double(profile.model_ips) / 1e6, 0, 'f', 4), "rom-clock");
     layout->addWidget(hardware);
@@ -491,21 +508,20 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
     field(ui("Firmware"),
           identity.os_version.empty() ? ui("Unknown") : from_view(identity.os_version),
           "rom-firmware");
+    // ID bytes can be mixed-case ASCII. Hex preserves all eight bytes
+    // without implying that a case serial can be recovered from this ROM.
+    const auto device = QByteArray::fromStdString(identity.serial_number);
+    auto* device_id =
+        field(ui("Device ID"),
+              device.isEmpty() ? ui("Unknown") : QString::fromLatin1(device.toHex().toUpper()),
+              "rom-device-id");
+    if (!device.isEmpty())
+        device_id->setToolTip(
+            ui("Boot sector ID (ASCII): %1. The serial number on the case may differ.")
+                .arg(QString::fromLatin1(device)));
     field(ui("Bootcode date"),
           identity.boot_date.empty() ? ui("Unknown") : from_view(identity.boot_date),
           "rom-boot-date");
-    const auto checksum_text = [](RomChecksumStatus status) {
-        switch (status) {
-        case RomChecksumStatus::valid:
-            return ui("Passed");
-        case RomChecksumStatus::mismatch:
-            return ui("Failed");
-        default:
-            return ui("Unknown");
-        }
-    };
-    field(ui("Bootcode checksum"), checksum_text(identity.boot_checksum), "rom-boot-checksum");
-    field(ui("OS checksum"), checksum_text(identity.os_checksum), "rom-os-checksum");
     field(ui("Source path"), path, "rom-source-path");
     layout->addWidget(firmware);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -526,14 +542,30 @@ void show_about(QWidget* parent) {
     logo->setPixmap(QPixmap(QStringLiteral(":/icons/emu98-128.png")));
     header->addWidget(logo, 0, Qt::AlignTop);
     auto* identity = new QVBoxLayout;
-    auto* title =
-        label(&dialog, QStringLiteral("Emu98 %1").arg(QCoreApplication::applicationVersion()));
-    title->setObjectName(QStringLiteral("about-version"));
+    auto* title = label(&dialog, QStringLiteral("Emu98"));
+    title->setObjectName(QStringLiteral("about-name"));
     auto font = title->font();
     font.setPointSize(18);
     font.setBold(true);
     title->setFont(font);
-    identity->addWidget(title);
+    auto* row = new QHBoxLayout;
+    row->addWidget(title, 0, Qt::AlignBottom);
+    auto* version =
+        label(&dialog, QStringLiteral("%1 “%2”").arg(QCoreApplication::applicationVersion(),
+                                                     QStringLiteral(EMU98_CODENAME)));
+    version->setObjectName(QStringLiteral("about-version"));
+    font.setPointSize(13);
+    font.setWeight(QFont::Medium);
+    version->setFont(font);
+    // Match the text baselines as well as the lower edges of both labels.
+    const int descent = title->fontMetrics().descent() - version->fontMetrics().descent();
+    if (descent > 0)
+        version->setContentsMargins(0, 0, 0, descent);
+    else if (descent < 0)
+        title->setContentsMargins(0, 0, 0, -descent);
+    row->addWidget(version, 0, Qt::AlignBottom);
+    row->addStretch();
+    identity->addLayout(row);
     identity->addWidget(label(&dialog, QStringLiteral("Copyright © 2026 zyf722")));
     auto* fields = new QFormLayout;
     const auto link = [&](const QString& text, const QString& url) {
@@ -575,7 +607,7 @@ void show_about(QWidget* parent) {
         label(&dialog, ui("Emu98 is an independent, unofficial emulator. It is not affiliated "
                           "with, sponsored by, or endorsed by CASIO COMPUTER CO., LTD. CASIO and "
                           "other product names and trademarks are the property of their respective "
-                          "owners. Original calculator firmware is not included."));
+                          "owners."));
     disclaimer->setObjectName(QStringLiteral("about-disclaimer"));
     layout->addWidget(disclaimer);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);

@@ -1,5 +1,6 @@
 #include "emu98/machine.hpp"
 #include "emu98/sd_file.hpp"
+#include "emu98/msc_mount.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -16,7 +17,9 @@
 #endif
 #include <fcntl.h>
 #include <io.h>
+#include <cstdlib>
 #include <share.h>
+#include <thread>
 #include <windows.h>
 #include <winioctl.h>
 #else
@@ -178,11 +181,22 @@ Footer make_footer(u64 capacity) {
     put_be(footer, 64, 4, checksum(footer));
     return footer;
 }
-File open_locked(const std::filesystem::path& path, bool writable) {
+File open_locked(const std::filesystem::path& path, bool writable, bool after_detach = false) {
     std::FILE* raw = nullptr;
 #ifdef _WIN32
-    raw = _wfsopen(path.c_str(), writable ? L"r+b" : L"rb", _SH_DENYRW);
+    // The Windows virtual disk driver can still hold the backing file
+    // briefly after DetachVirtualDisk and CloseHandle return. Retry only
+    // transient sharing conflicts. Never relax the exclusive readback.
+    for (unsigned attempt = 0;; ++attempt) {
+        raw = _wfsopen(path.c_str(), writable ? L"r+b" : L"rb", _SH_DENYRW);
+        unsigned long error = 0;
+        if (raw || !after_detach || attempt >= 40 || _get_doserrno(&error) != 0 ||
+            error != ERROR_SHARING_VIOLATION)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
 #else
+    (void)after_detach;
     // Nonblocking open avoids getting stuck on a named pipe. Reject devices.
     const int fd = ::open(path.c_str(), (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NONBLOCK);
     if (fd >= 0) {
@@ -331,6 +345,42 @@ void write_image(const std::filesystem::path& path, u64 size, Reader reader, Hol
     });
 }
 } // namespace
+
+namespace {
+void check_msc_vhd(const std::filesystem::path& path, std::size_t bytes) {
+    // CG100-family devices expose 32,915 sectors, including a large unused
+    // tail beyond the FAT12 partition. Keep FileSdImage::open() independent.
+    constexpr std::size_t cg_disk_bytes = 32915 * 512;
+    const bool monochrome = bytes >= 3 * chunk_size && bytes <= 8 * chunk_size;
+    if (requested_format(path) != SdImageFormat::FixedVhd || bytes % 512 ||
+        (!monochrome && bytes != cg_disk_bytes))
+        throw Fault("Unsupported fixed VHD size for calculator USB storage");
+}
+} // namespace
+void write_msc_mount_image(const std::filesystem::path& path, std::span<const u8> disk) {
+    check_msc_vhd(path, disk.size());
+    create_image(path, disk.size(), [&](std::FILE* file, bool) { write_exact(file, 0, disk); });
+}
+std::vector<u8> read_msc_mount_image(const std::filesystem::path& path, std::size_t bytes) {
+    check_msc_vhd(path, bytes);
+    auto file = open_locked(path, false, true);
+    const auto stamp = file_stamp(file.get());
+    if (stamp.size != bytes + 512)
+        throw Fault("MSC staging disk size changed");
+    Footer footer{};
+    read_exact(file.get(), bytes, footer);
+    if (!std::equal(footer.begin(), footer.begin() + 8, "conectix") ||
+        get_be(footer, 12, 4) != 0x00010000 ||
+        get_be(footer, 16, 8) != std::numeric_limits<u64>::max() ||
+        get_be(footer, 40, 8) != bytes || get_be(footer, 48, 8) != bytes ||
+        get_be(footer, 60, 4) != 2 || get_be(footer, 64, 4) != checksum(footer) || footer[84])
+        throw Fault("Invalid fixed VHD staging disk; detach it without resizing or converting");
+    std::vector<u8> disk(bytes);
+    read_exact(file.get(), 0, disk);
+    if (file_stamp(file.get()) != stamp)
+        throw Fault("MSC staging disk changed during readback");
+    return disk;
+}
 
 struct FileSdImage::Impl {
     File file;

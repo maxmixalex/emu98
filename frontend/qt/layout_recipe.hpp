@@ -39,6 +39,7 @@ inline std::vector<LayoutRecipe> parse_layout_recipe(const QJsonArray& variants)
         QStringLiteral("watchpoints-dock"),    QStringLiteral("debug-control-dock"),
         QStringLiteral("debug-timers-dock"),   QStringLiteral("debug-ports-dock"),
         QStringLiteral("debug-freezes-dock"),  QStringLiteral("debug-variables-dock"),
+        QStringLiteral("debug-python-dock"),   QStringLiteral("debug-python-values-dock"),
         QStringLiteral("debug-basic-dock"),    QStringLiteral("debug-symbols-dock"),
         QStringLiteral("debug-stack-dock"),    QStringLiteral("debug-trace-dock"),
         QStringLiteral("debug-hardware-dock"), QStringLiteral("debug-autotester-dock")};

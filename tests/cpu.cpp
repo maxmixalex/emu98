@@ -186,6 +186,235 @@ void control_flow() {
                 f.cpu.illegal == 1,
             "Forbidden delay-slot exception");
 }
+void architecture_slots() {
+    for (bool sh3 : {false, true}) {
+        Fixture f;
+        Sh4Executor exec(f.cpu, f.pipeline, f.bus,
+                         sh3 ? CpuArchitecture::sh3 : CpuArchitecture::sh4a);
+        f.cpu.r[3] = 5;
+        f.cpu.r[8] = 1;
+        f.bus.write(0, 2, 0x483d);
+        exec.execute_next();
+        require(f.cpu.r[8] == 32 && !f.cpu.exceptions, "SHLD R3,R8 is not an SGR transfer");
+        for (u32 target : {0x200u, 0x202u}) {
+            for (u16 op : std::array<u16, 3>{0xd208, 0x9208, 0xc708}) {
+                f.reset();
+                f.cpu.r[2] = target;
+                f.cpu.r[0] = 7;
+                f.bus.write(0, 2, 0x422b);
+                f.bus.write(2, 2, op);
+                const auto rel = target + 2;
+                const auto addr = op == 0x9208 ? rel + 16 : (rel & ~3u) + 32;
+                f.bus.write(addr, 4, 0x89abcdef);
+                // Any read from the sequential literal pool must fail.
+                const u32 seq = op == 0x9208 ? 22 : 36;
+                f.bus.fault = MmuFault{seq, 0x40, 0x400};
+                exec.execute_next();
+                if (sh3) {
+                    const auto expected = op == 0xd208   ? 0x89abcdefu
+                                          : op == 0x9208 ? 0xffff89abu
+                                                         : target;
+                    require(f.cpu.pc == target && f.cpu.r[2] == expected && !f.cpu.exceptions &&
+                                f.cpu.r[0] == (op == 0xc708 ? addr : 7),
+                            "SH3 slot uses latched target plus two");
+                } else {
+                    require(f.cpu.pc == 0x500 && f.cpu.spc == 0 && f.cpu.last_exception == 0x1a0 &&
+                                f.cpu.bank[2] == target && f.cpu.bank[0] == 7 && !f.bus.reported,
+                            "SH4A slot rejected before literal access or register write");
+                }
+                f.reset();
+                f.bus.write(0, 2, op);
+                f.bus.write(op == 0x9208 ? 20 : 36, 4, 0x89abcdef);
+                exec.execute_next();
+                require(f.cpu.pc == 2 && !f.cpu.exceptions &&
+                            (op == 0xc708
+                                 ? f.cpu.r[0] == 36
+                                 : f.cpu.r[2] == (op == 0x9208 ? 0xffff89abu : 0x89abcdefu)),
+                        "Non-slot PC-relative operand");
+            }
+        }
+        for (u16 branch : std::array<u16, 2>{0x8d03, 0x8f03}) {
+            f.reset();
+            if (branch == 0x8f03)
+                f.cpu.sr |= T;
+            f.bus.write(0, 2, branch);
+            f.bus.write(2, 2, 0x7001);
+            exec.execute_next();
+            require(f.cpu.pc == (sh3 ? 2u : 4u) && f.cpu.r[0] == (sh3 ? 0u : 1u),
+                    "Untaken delayed condition");
+        }
+        f.reset();
+        f.cpu.r[3] = 0x222;
+        f.cpu.r[15] = 0x100;
+        f.bus.write(0, 4, 0x432b63f6);
+        f.bus.write(0x100, 4, 0xdeadbeef);
+        exec.execute_next();
+        require(f.cpu.pc == 0x222 && f.cpu.r[3] == 0xdeadbeef && f.cpu.r[15] == 0x104,
+                "Legal register restore in slot");
+        for (u16 op : std::array<u16, 5>{0x00ab, 0x01c3, 0x0163, 0x0173, 0x41a9}) {
+            f.reset();
+            f.cpu.r[1] = 0x200;
+            f.bus.write(0, 2, op);
+            exec.execute_next();
+            require(f.cpu.last_exception == (sh3 ? 0x180u : 0u), "SH4A-only opcode on SH3");
+        }
+    }
+    for (u16 op : std::array<u16, 4>{0x410e, 0x4107, 0x01d3, 0x01e3}) {
+        Fixture f;
+        f.bus.write(2, 2, op);
+        f.op(0xa002);
+        require(f.cpu.last_exception == 0x1a0 && !f.cpu.spc, "SH4A system instruction in slot");
+    }
+}
+void dsp_control() {
+    Fixture f;
+    for (u16 op : std::array<u16, 9>{0x015a, 0x4152, 0x4156, 0x415a, 0x016a, 0x4162, 0x4166, 0x416a,
+                                     0xf000}) {
+        f.reset();
+        f.cpu.r[1] = 0x205;
+        f.op(op);
+        require(f.cpu.last_exception == 0x180 && f.cpu.bank[1] == 0x205 && !f.bus.reported,
+                "Disabled DSP and absent FPU trap before access");
+    }
+    f.reset();
+    f.bus.write(2, 2, 0xf000);
+    f.op(0xa001);
+    require(f.cpu.last_exception == 0x1a0 && f.cpu.spc == 0, "Disabled DSP in delay slot");
+    f.reset();
+    f.cpu.sr = MD | DSP;
+    f.cpu.r[1] = 0xfedc1234;
+    f.op(0x416a);
+    f.op(0x026a);
+    require(f.cpu.r[2] == 0x1234, "DSR reserved bits read zero");
+    f.cpu.r[1] = 0x204;
+    f.op(0x4162);
+    require(f.cpu.r[1] == 0x200 && f.bus.read(0x200, 4) == 0x1234, "STS.L DSR");
+    f.bus.write(0x200, 4, 0xaaaafedc);
+    f.op(0x4166);
+    require(f.cpu.r[1] == 0x204 && f.cpu.dsr == 0xfedc, "LDS.L DSR");
+    f.cpu.sr = DSP | T;
+    f.cpu.r[1] = 0xffffffff;
+    f.op(0x410e);
+    f.op(0x0202);
+    require(f.cpu.r[2] == (DSP | T | 0x0fff0c0cu) && f.cpu.sr == f.cpu.r[2],
+            "User DSP SR write preserves privilege and flags");
+}
+void dsp_packets() {
+    Fixture f;
+    auto& c = f.cpu;
+    c.sr = MD | DSP;
+    auto packet = [&](u16 alu, u16 prefix = 0xf800) {
+        f.bus.write(c.pc + 2, 2, alu);
+        f.op(prefix);
+    };
+    c.r[1] = 0x40000000;
+    f.op(0x418a);
+    f.op(0x41aa);
+    f.op(0x028a);
+    require(c.r[2] == c.r[1], "DSP register transfer");
+    packet(0x4000);
+    require(c.dsp.reg[12] == 0x20000000, "Fractional PMULS");
+    c.r[4] = 0x200;
+    c.r[6] = 0x206;
+    f.bus.write(0x200, 2, 0x9000);
+    f.bus.write(0x206, 2, 0x1000);
+    packet(0xb107, 0xf80a);
+    require(c.dsp.reg[7] == 0x80000000 && !c.dsp.reg[15] && (c.dsr & 16) &&
+                c.dsp.reg[8] == 0x90000000 && c.dsp.reg[10] == 0x10000000 && c.r[4] == 0x202 &&
+                c.r[6] == 0x208,
+            "ALU reads pre-packet X and Y");
+    packet(0x7002);
+    require(c.dsp.reg[7] == 0xa0000000 && c.dsp.reg[15] == 255 && c.dsp.reg[12] == 0xf2000000,
+            "Parallel addition and signed fractional product");
+    c.sr |= S;
+    c.dsp.reg[8] = c.dsp.reg[10] = 0x80000000;
+    packet(0xb107);
+    require(c.dsp.reg[7] == 0x80000000 && c.dsp.reg[15] == 255, "Negative saturation");
+    c.dsp.mod = 0x02000202;
+    f.op(0x0098);
+    f.op(0xf008);
+    require(c.r[4] == 0x200 && (c.sr & 0xc00) == 0x400, "X modulo addressing");
+    c.r[4] = 0x210;
+    f.op(0xf47b);
+    require(f.bus.read(0x210, 4) == 0x80000000 && c.r[4] == 0x214, "MOVS.L postincrement store");
+    c.r[6] = 0x201;
+    const auto old = c.dsp;
+    const auto fault_pc = c.pc;
+    packet(0xb107, 0xf80a);
+    require(c.dsp == old && c.spc == fault_pc && c.last_exception == 0xe0 && c.bank[4] == 0x214,
+            "Second address fault cancels packet");
+    f.reset();
+    c.sr = MD | DSP;
+    f.op(0x8c02);
+    f.op(0x8e01);
+    f.op(0x8a03);
+    f.op(9);
+    for (int i = 0; i < 3; ++i)
+        f.op(0x7001);
+    require(c.r[0] == 3 && c.pc == 10 && !(c.sr & 0xfff0000), "Extended single-instruction repeat");
+    f.reset();
+    c.sr = MD | DSP;
+    c.dsp.rs = c.dsp.re = 12;
+    f.bus.write(8, 2, 0xf800);
+    f.op(0x8202);
+    require(c.dsp.rs == 8 && c.dsp.re == 15, "SETRC includes both halves of 32-bit packet");
+    packet(0xffff);
+    require(c.last_exception == 0x180 && c.spc == 2, "Reserved DSP arithmetic traps");
+}
+void precise_faults() {
+    Fixture f;
+    f.cpu.r[15] = 0x303;
+    f.bus.write(2, 2, 0x2f06);
+    f.op(0xb002);
+    require(f.cpu.last_exception == 0x100 && f.cpu.sgr == 0x303 && f.cpu.pr == 0 &&
+                f.cpu.spc == 0 && f.bus.reported && f.bus.reported->va == 0x2ff,
+            "Unaligned slot store preserves SP and PR");
+    f.reset();
+    f.op(0xfffd);
+    require(f.cpu.last_exception == 0x180 && f.cpu.spc == 0, "Reserved instruction exception");
+    f.reset();
+    f.bus.write(2, 2, 0xfffd);
+    f.op(0xa001);
+    require(f.cpu.last_exception == 0x1a0 && f.cpu.spc == 0, "Reserved instruction in slot");
+    f.reset();
+    f.cpu.sr |= BL;
+    f.op(0xfffd);
+    require(f.cpu.pc == 0xa0000000 && f.cpu.vbr == 0 && f.cpu.last_exception == 0x20 &&
+                f.bus.registers.at(0xff000024) == 0x20 && f.cpu.illegal == 1,
+            "Blocked exception takes manual reset");
+    f.reset();
+    f.cpu.pc = 3;
+    f.executor.execute_next();
+    require(f.cpu.last_exception == 0xe0 && f.cpu.spc == 3, "Odd instruction address");
+    for (u16 op : std::array<u16, 7>{0x001b, 0x002b, 0x0038, 0x0102, 0x4187, 0x410e, 0x41fa}) {
+        f.reset();
+        f.cpu.sr = 0;
+        f.cpu.r[1] = 0x300;
+        f.op(op);
+        require(f.cpu.last_exception == 0x180 && f.cpu.bank[1] == 0x300 && !f.bus.tlb_loads &&
+                    !f.cpu.sleeping,
+                "User privileged instruction");
+    }
+    f.reset();
+    f.cpu.sr = 0;
+    f.cpu.gbr = 7;
+    f.op(0x0112);
+    require(f.cpu.r[1] == 7, "User GBR read");
+    f.cpu.r[1] = 0x80001000;
+    f.op(0x6016);
+    require(f.cpu.last_exception == 0xe0 && f.cpu.bank[1] == 0x80001000, "User access to P1");
+    f.reset();
+    f.cpu.r[1] = 0x200;
+    f.cpu.bank[1] = 0x555;
+    f.bus.write(0x200, 4, MD | RB);
+    f.op(0x4107);
+    require(f.cpu.bank[1] == 0x204 && f.cpu.r[1] == 0x555, "LDC.L increments original bank");
+    f.reset();
+    f.cpu.r[1] = 0x3ff;
+    f.bus.write(0x3ff, 4, 0x12345678);
+    f.op(0x41e9);
+    require(f.cpu.r[0] == 0x12345678 && f.cpu.r[1] == 0x403, "Explicit unaligned load");
+}
 void translation_faults() {
     Fixture f;
     f.bus.translated = true;
@@ -218,6 +447,10 @@ int main() {
         arithmetic();
         memory();
         control_flow();
+        architecture_slots();
+        dsp_control();
+        dsp_packets();
+        precise_faults();
         translation_faults();
         std::cout << "Standalone SH4A CPU port and instruction semantics passed\n";
         return 0;

@@ -248,13 +248,48 @@ with Calculator("private-full-flash.bin", model="cg50", strict_mmio=True) as cal
     calc.save_state("screen.e98state")
 ```
 
-CG snapshots use E98STATE v15, wrapping the existing clock/peripheral schema.
-They retain panel registers, all 396x224 RGB565 GRAM pixels, the current index
-and address counter state, flash deltas and CPU/peripheral state. Loading
-requires the exact original flash and same explicitly selected CG board.
-Save with USB disconnected. SD and timed NOR are unavailable. Existing monochrome
-snapshot versions are unchanged. Version 15 is reserved here to avoid the
-parallel GIII branch's v13/v14 allocation; reconcile when integrating branches.
+CG snapshots now use E98STATE v18. They retain the panel registers, all
+396×224 RGB565 pixels, the controller cursor, flash deltas and processor
+state, including pending erase deadlines and optional battery settings.
+Restore with the same profile and original flash. USB must be disconnected
+when saving. The reader also accepts v15 files from the earlier CG branch.
+The GIII v15 format is separate and uses a different flash size.
+
+The compatibility NOR model uses a one-millisecond sector erase interval
+on CG. The OS first checks the toggle bits after a delay (about 9,000 model
+cycles on CG50). Completing the erase before this check caused initial setup
+to report a file system error. Repeated reads do not advance the deadline.
+This timing is a functional approximation.
+
+## Workbench and program editor
+
+The CG100, GRAPH MATH+ and fx-1AU GRAPH key layout has a dedicated
+`fx-cg100.e98hotkey` preset. Select it independently of the classic
+function-key layout. Keyboard macros can branch on `Calc.Rom.Series`
+using `CG100` for these three models or `CG` for the earlier models.
+Presets that rely on the monochrome system menus are hidden on CG.
+
+- On CG10, CG20 and CG50 firmware with a recognized BASIC interpreter,
+  open an existing main-memory program to inspect its source, export a
+  program archive or start it with F5. Uploading replacement BASIC
+  programs to CG main memory is unavailable.
+- On CG50-family 03.81 and CG100-family 02.20, edit and send Python
+  scripts. The debugger checks the interpreter before enabling F5.
+  Use a root-level script for automatic launch. Nested scripts on the
+  newer models can be edited and saved in their original folders.
+- CG100-family firmware uses USB Flash for ordinary files. Mounting
+  storage creates a temporary VHD. Safely detach it before applying changes.
+  The virtual `@MainMem` directory is protected. On earlier CG boards use
+  the root-file operations instead.
+
+To reproduce these checks with private inputs, start in Run-Matrix or
+Calculate and disconnect the virtual cable.
+
+```sh
+build/emu98-native-program-launch-tests cg50 cg50.bin cg50.e98state
+build/emu98-native-program-launch-tests fx1au au.bin au.e98state
+build/emu98-native-cg-msc-tests fx1au au.bin au.e98state
+```
 
 ## Native CG storage and G3A
 

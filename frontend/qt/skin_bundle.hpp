@@ -102,6 +102,8 @@ inline SkinDefinition parse_skin_bundle(const QByteArray& bytes) {
         return skin;
     }
     require(attr("version") == QStringLiteral("4"), "Unsupported skin package version");
+    require(attr("keyboard-layout") == QStringLiteral("fx-9860"),
+            "The keyboard layout does not match the skin keys.");
     const auto renderer = attr("renderer");
     const bool image = renderer == QStringLiteral("image");
     require(image || renderer == QStringLiteral("gii-vector"), "Unknown skin renderer");

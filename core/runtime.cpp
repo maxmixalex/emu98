@@ -66,14 +66,14 @@ void SessionRuntime::run_to(u32 address, unsigned percent) {
         running_ = false;
         m.debug_stop_.reset();
         m.clear_watchpoint_hit();
-        if (m.cpu.pc == address) {
+        if (m.cpu.pc == address && !m.instruction_refill_pending()) {
             rate_ = 0;
             return;
         }
         // Resume past an existing breakpoint without modifying the user's list.
         if (m.at_breakpoint())
             session.step_cycle();
-        if (m.cpu.pc == address || m.at_breakpoint()) {
+        if ((m.cpu.pc == address && !m.instruction_refill_pending()) || m.at_breakpoint()) {
             rate_ = 0;
             return;
         }
@@ -140,7 +140,16 @@ void SessionRuntime::publish() {
     if (next.loaded) {
         const auto& m = session_.machine();
         next.cpu = m.cpu;
+        if (m.profile.battery_adc) {
+            next.battery_input = m.adc_input(m.profile.battery_channel);
+            const auto pack = m.battery();
+            if (pack.kind != Battery::manual)
+                next.battery_percent = (pack.charge_ppm + 5000u) / 10000u;
+            else if (next.battery_input == m.profile.battery_adc)
+                next.battery_percent = 100;
+        }
         next.lcd = m.visible_lcd();
+        next.lcd_contrast_offset = m.lcd_display_enabled() ? m.lcd_contrast_offset() : 0;
         next.lcd_enabled = m.lcd_display_enabled();
         if (const auto* panel = m.color_display()) {
             std::shared_ptr<const ColorLcdFrame> previous;
@@ -168,15 +177,27 @@ void SessionRuntime::publish() {
             }
         }
         next.deep_standby = m.deep_standby();
+        next.usb_mass_storage = m.uses_usb_mass_storage();
+        // Matching the interpreter disassembles a firmware signature. Recheck
+        // only when opening a machine or replacing its state, never per frame.
+        next.python_available =
+            !observation_.loaded || session_.media_generation() != storage_stamp_.front()
+                ? m.supports_python()
+                : observation_.python_available;
+        next.examination_mode = m.examination_mode();
         next.exam_led_level = m.exam_led_level();
         next.profile = m.profile;
         next.serial_enabled = m.serial() != nullptr;
         const auto nor = m.nor_status();
         stamp = {session_.media_generation(), m.flash_change_count(), nor ? nor->programs : 0,
                  nor ? nor->erases : 0, m.sd() ? m.sd()->media_change_count() : 0};
-        next.storage_io_idle = (m.cpu.sleeping || !running_) && !m.serial_attached() &&
-                               !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
-                               !(m.sd() && m.sd()->busy());
+        next.storage_io_idle =
+            (m.cpu.sleeping || !running_) && !m.serial_attached() &&
+            !(m.usb() && m.usb()->attached()) && !(nor && nor->busy) &&
+            !(m.sd() && m.sd()->busy()) &&
+            (!next.usb_mass_storage ||
+             (m.storage_transfer_idle() && !m.has_debug_stops() && !m.cpu.illegal) ||
+             (!running_ && m.can_settle_usb_capture()));
         if (const auto* sd = m.sd()) {
             next.sd_present = sd->present();
             next.sd_capacity = sd->capacity();

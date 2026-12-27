@@ -163,6 +163,36 @@ void synthetic() {
         }
         require(miss && t.read(0x00304000, 4) == 0x12345678, "SH3 TLB flush and miss");
     }
+    {
+        auto probe = session.fork();
+        auto& t = probe.machine();
+        t.write(0xffffffe0, 4, 0x31);
+        sh4_set_sr(t.cpu, MD | IMASK);
+        t.cpu.pc = 0x00304000;
+        t.cpu.vbr = 0x88002000;
+        t.configure_trace(true, false);
+        t.add_breakpoint(t.cpu.pc);
+        require(!t.at_breakpoint() && t.read(0xffffffe0, 4) == 0x31,
+                "SH3 fetch probe preserves replacement way");
+        t.step();
+        require(t.cpu.pc == 0x88002400 && t.read(0xffffffd4, 4) == 0x40 &&
+                    t.read(0xfffffffc, 4) == 0x00304000 && t.read(0xffffffe0, 4) == 1 &&
+                    t.inspect_trace().instructions.empty(),
+                "SH3 actual fetch miss selects way");
+        t.write(0x88002400, 2, 0xfffd);
+        t.step();
+        require(t.cpu.pc == 0xa0000000 && !t.cpu.vbr && !t.read(0xffffffe0, 4) &&
+                    t.cpu.exceptions == 2,
+                "SH3 blocked exception enters reset");
+        rejects([&] { t.write(0xff000024, 4, 0x180); });
+        sh4_set_sr(t.cpu, MD | IMASK);
+        t.cpu.pc = 0x88002000;
+        t.write(t.cpu.pc, 2, 0xc30a);
+        t.step();
+        require(t.read(0xffffffd4, 4) == 0x160 && t.read(0xffffffd0, 4) == 40 &&
+                    t.inspect_trace().instructions.back().completed,
+                "SH3 TRAPA uses native event registers");
+    }
     m.write(0xa40a0008, 2, 0xa521);
     m.write(0xa40a0008, 2, 0x0055);
     require(m.read(0xa40a0008, 1) == 0x21, "UCLKCR accepts only keyed writes");
@@ -202,6 +232,21 @@ void synthetic() {
     m.write(0xa4000088, 2, 0);
     rejects([&] { m.write(0xa4000088, 2, 0x3000); });
     require(m.read(0xa4000088, 2) == 0, "Rejected conversion leaves control unchanged");
+    {
+        auto scan = session.fork();
+        auto& s = scan.machine();
+        s.cpu.sleeping = true;
+        s.set_adc_input(0, 42);
+        s.set_adc_input(1, 999);
+        s.write(0xa4000088, 2, 0x2021);
+        s.set_adc_input(0, 0);
+        s.run(152);
+        require(s.read(0xa4000080, 2) == (42u << 6) && (s.read(0xa4000088, 2) & 0xa000) == 0x2000,
+                "SH3 multi-channel first sample held");
+        s.run(128);
+        require(s.read(0xa4000082, 2) == (999u << 6) && (s.read(0xa4000088, 2) & 0xa000) == 0x8000,
+                "SH3 multi-channel group completion");
+    }
     // A pending ADC IRQ must honor IMASK, then enter the native SH3 vector.
     m.cpu.vbr = 0x88000000;
     m.write(m.cpu.vbr + 0x600, 2, 0x0009);

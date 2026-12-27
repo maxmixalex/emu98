@@ -1,4 +1,5 @@
 #include "emu98/machine.hpp"
+#include "emu98/session.hpp"
 #include "../core/usb_msc.hpp"
 #include <algorithm>
 #include <iostream>
@@ -104,7 +105,7 @@ void test_mass_storage_wire() {
     const auto iface = detail::parse_msc_configuration(config);
     check(iface.configuration == 1 && iface.interface_number == 0 && iface.out_endpoint == 1 &&
               iface.in_endpoint == 0x82,
-          "CG mass-storage descriptor");
+          "GIII mass-storage descriptor");
     auto malformed = config;
     malformed[16] = 0xff;
     fail([&] { detail::parse_msc_configuration(malformed); });
@@ -133,8 +134,73 @@ void test_mass_storage_wire() {
     csw[12] = 1;
     fail([&] { detail::validate_msc_csw(csw, 0x12345678, 4096, 4096); });
 }
+void test_persisted_disk() {
+    constexpr std::size_t erase = 65536, page = 4096, size = page * 2 + 512;
+    std::vector<u8> flash(erase * 2, 0xff);
+    check(detail::msc_flash_volume(flash, size).empty(), "No mapping on erased NOR");
+    auto put = [&](std::size_t where, u32 n) {
+        for (unsigned k = 0; k < 4; ++k)
+            flash[where + k] = u8(n >> (24 - 8 * k));
+    };
+    const auto record = [&](std::size_t block, std::size_t slot, u8 logical, u32 generation,
+                            u8 fill) {
+        const auto meta = block * erase + 15 * page;
+        flash[meta + 0x5c0] = 0x22;
+        flash[meta + 0x5c1] = 0x0f;
+        for (std::size_t j = 0; j < 3; ++j) {
+            put(meta + 0x3c0 + j * 8, ~u32(block + 1));
+            put(meta + 0x3c4 + j * 8, u32(block + 1));
+        }
+        const auto tag = meta + slot * 64;
+        flash[tag] = 0x11;
+        flash[tag + 1] = 0x0f;
+        put(tag + 2, ~generation);
+        flash[tag + 6] = 0;
+        flash[tag + 7] = logical;
+        auto* dest = flash.data() + block * erase + slot * page;
+        std::fill_n(dest, page, fill);
+        if (!logical) {
+            dest[510] = 0x55;
+            dest[511] = 0xaa;
+        }
+    };
+    record(0, 4, 0, 2, 0x22);
+    record(1, 1, 0, 1, 0x11);
+    record(1, 3, 2, 1, 0x23);
+    record(1, 4, 15, 5, 0x45);
+    const auto disk = detail::msc_flash_volume(flash, size);
+    check(disk.size() == size && disk.front() == 0x22 && disk[page] == 0xff && disk.back() == 0x23,
+          "Page generation wins over physical order, erased gaps and partial last page");
+    flash[0xf3c8] ^= 1;
+    check(detail::msc_flash_volume(flash, size).empty(), "Torn erase block metadata");
+    flash[0xf3c8] ^= 1;
+    record(1, 6, 0, 2, 0x33);
+    check(detail::msc_flash_volume(flash, size).empty(), "Ambiguous generation");
+    check(detail::msc_flash_volume(flash, size - 1).empty(), "Unaligned volume size");
+}
+
+void test_cg_storage_routing() {
+    std::vector<u8> flash(cg50.flash_bytes, 0xff);
+    std::copy_n("CASIOWIN", 8, flash.begin() + cg50.signature_offset);
+    for (const auto& profile : {cg50, cg100, graphmathplus, fx1au}) {
+        Session session(Machine::open_image(flash, true, std::nullopt, profile.id));
+        auto& machine = session.machine();
+        check(!machine.uses_usb_mass_storage(), "CG must not select the GIII transfer protocol");
+        auto host = machine.usb_mass_storage_host();
+        check(host.blocks() == 0, "CG has a native USB host before enumeration");
+        fail([&] { (void)session.read_giii_usb_volume(); });
+        fail([&] { session.configure_sd({}); });
+        const StorageCopyRequest copy{MainMemoryPath{"PROGRAM", "A.g1m"}, std::string("A.g1m"), 1};
+        fail([&] { session.copy_storage_files(std::span(&copy, 1)); });
+        check(!machine.sd() && !machine.usb()->attached() && machine.cpu.cycles == 0,
+              "Rejected cross-profile storage operations must not touch CG state");
+    }
+}
+
 int main() {
     try {
+        test_persisted_disk();
+        test_cg_storage_routing();
         test_byte_usb();
         test_mass_storage_wire();
         UsbController u;

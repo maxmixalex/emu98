@@ -23,9 +23,11 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          cmake --install build --config Release --prefix "$PWD/stage"
-          test "$(stage/emu98-cli --version)" = 'Emu98 0.2.1'
-          printf 'Commit: %s\nVersion: 0.2.1\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
+          mkdir stage
+          cp build/emu98-cli LICENSE docs/cli-reference.md stage/
+          cp -R licenses stage/
+          test "$(stage/emu98-cli --version)" = 'Emu98 0.3.0'
+          printf 'Commit: %s\nVersion: 0.3.0\nTarget: %s %s\n' "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" > stage/BUILD.txt
           if [[ "$RUNNER_OS" == Linux ]]; then
             # Guard the published glibc baseline independently of the runner image.
             glibc_abi=$(LC_ALL=C readelf --version-info stage/emu98-cli | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1)
@@ -34,12 +36,12 @@ jobs:
             glibcxx_abi=$(LC_ALL=C readelf --version-info stage/emu98-cli | grep -oE 'GLIBCXX_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1)
             printf 'glibc ABI: %s\nlibstdc++ ABI: %s\n' "$glibc_abi" "$glibcxx_abi" >> stage/BUILD.txt
           fi
-          tar -czf "Emu98-0.2.1-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
+          tar -czf "Emu98-0.3.0-CLI-${RUNNER_OS}-${RUNNER_ARCH}.tar.gz" -C stage .
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Windows'
         with:
-          name: Emu98-0.2.1-CLI-${{ runner.os }}-${{ runner.arch }}
-          path: Emu98-0.2.1-CLI-*.tar.gz
+          name: Emu98-0.3.0-CLI-${{ runner.os }}-${{ runner.arch }}
+          path: Emu98-0.3.0-CLI-*.tar.gz
           if-no-files-found: error
       - name: Archive tracked source for local ROM regression
         if: runner.os == 'Linux'
@@ -48,7 +50,16 @@ jobs:
           git archive --format=tar --prefix=emu98/ HEAD | tar -xf - -C source-checkpoint
           # git archive contains LFS pointers, not the hydrated assets.
           cp frontend/qt/icons/* source-checkpoint/emu98/frontend/qt/icons/
-          (cd source-checkpoint && zip -qr ../emu98-source.zip emu98)
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          root = Path("source-checkpoint")
+          with zipfile.ZipFile("emu98-source.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.comment = os.environ["GITHUB_SHA"].encode("ascii")
+              for path in sorted(root.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root))
+          PY
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -62,23 +73,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-svg-dev libusb-1.0-0-dev
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite libusb-1.0-0-dev
       - run: cmake -S . -B build-qt -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - run: cmake --build build-qt --target emu98-qt --parallel 2
+      - run: python3 tools/stage_ty.py build-qt/runtime
       - uses: actions/download-artifact@v4
         with:
           name: Emu98-ROM-dumper-experimental
           path: rom-companion
       - name: Stage the calculator companion
         run: |
-          mkdir -p build-qt/tools/rom-dumper
-          cp rom-companion/E98DUMP.G1A rom-companion/E98DUMP-NATIVE.G1A build-qt/tools/rom-dumper/
-      - run: ctest --test-dir build-qt -R "^qt-(frontend|cg-frontend|version|skin-packages)$" --output-on-failure
+          mkdir -p build-qt/resources/rom-dumper
+          cp rom-companion/E98DUMP.G1A rom-companion/E98DUMP-NATIVE.G1A build-qt/resources/rom-dumper/
+      - run: ctest --test-dir build-qt -R "^qt-(frontend|cg-frontend|version|skin-packages|desktop-assets|language-server)$" --output-on-failure
         env:
           EMU98_QT_TEST_ROM_SOURCE_CAPTURE: ${{ github.workspace }}/rom-source.png
           EMU98_QT_TEST_ROM_USB_CAPTURE: ${{ github.workspace }}/rom-usb.png
           EMU98_QT_TEST_ROM_INFO_CAPTURE: ${{ github.workspace }}/rom-information.png
           EMU98_QT_TEST_ABOUT_CAPTURE: ${{ github.workspace }}/about.png
+          EMU98_QT_TEST_MANUAL_CAPTURE: ${{ github.workspace }}/manual.png
           EMU98_QT_TEST_WELCOME_CAPTURE: ${{ github.workspace }}/welcome.png
           EMU98_QT_TEST_SPLIT_CAPTURE: ${{ github.workspace }}/split-display.png
           EMU98_QT_TEST_SERIAL_CAPTURE: ${{ github.workspace }}/serial-link.png
@@ -94,6 +107,7 @@ jobs:
             rom-usb.png
             rom-information.png
             about.png
+            manual.png
             welcome.png
             split-display.png
             serial-link.png
@@ -111,15 +125,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - name: Install Qt 6.8.3 binaries and matching QtBase and QtSvg sources (MSVC x64)
+      - name: Install Qt 6.8.3 binaries and matching QtBase, QtSvg and QtTools sources (MSVC x64)
         timeout-minutes: 12
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
-          archives: qtbase qtsvg
+          archives: qtbase qtsvg qttools
           source: true
-          src-archives: qtbase qtsvg
+          src-archives: qtbase qtsvg qttools
           cache: true
       - name: Prepare verified native USB SDK
         timeout-minutes: 5
@@ -136,64 +150,55 @@ jobs:
           path: rom-companion
       - name: Run tests
         run: |
-          New-Item -ItemType Directory -Force -Path build-qt/Release/tools/rom-dumper | Out-Null
-          Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A -Destination build-qt/Release/tools/rom-dumper
+          New-Item -ItemType Directory -Force -Path build-qt/Release/resources/rom-dumper | Out-Null
+          Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A -Destination build-qt/Release/resources/rom-dumper
           Copy-Item $env:EMU98_LIBUSB_DLL -Destination build-qt/Release
+          python tools/stage_ty.py build-qt/Release/runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path build-qt/Release/emu98-qt.exe)) { throw "Missing Qt executable" }
           ctest --test-dir build-qt -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stage portable Windows distribution
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,README.md,LICENSE,pyproject.toml -Destination dist
-          Copy-Item licenses -Destination dist/licenses -Recurse
-          Copy-Item $env:EMU98_LIBUSB_DLL -Destination dist
-          New-Item -ItemType Directory -Path dist/libusb-source,dist/tools | Out-Null
-          Copy-Item $env:EMU98_LIBUSB_SOURCE,$env:EMU98_LIBUSB_LICENSE -Destination dist/libusb-source
-          Copy-Item tools/rom-dumper -Destination dist/tools -Recurse
-          Copy-Item rom-companion/E98DUMP.G1A,rom-companion/E98DUMP-NATIVE.G1A,rom-companion/BUILD.txt -Destination dist/tools/rom-dumper
-          Copy-Item docs -Destination dist/docs -Recurse
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path dist,dist/runtime,notices,notices/libusb | Out-Null
+          New-Item -ItemType Directory -Path notices/ty | Out-Null
+          Copy-Item build-qt/Release/runtime/ty-LICENSE -Destination notices/ty/LICENSE
+          Copy-Item build-qt/Release/runtime/ty.exe -Destination dist/runtime
+          Copy-Item build-qt/Release/emu98-qt.exe,build-qt/Release/emu98-cli.exe,LICENSE -Destination dist
           Copy-Item build-qt/Release/data -Destination dist/data -Recurse
-          Copy-Item frontend/qt/skins -Destination dist/skins -Recurse
-          Copy-Item build-qt/skin-packs/*.e98skin -Destination dist/skins
-          Copy-Item tools/pack_skin.py -Destination dist/skins
-          Copy-Item python -Destination dist/python -Recurse
-          Get-ChildItem dist/python -Directory -Recurse -Filter __pycache__ | Remove-Item -Recurse -Force
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir dist dist/emu98-qt.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path dist/platforms/qwindows.dll)) { throw "Missing Windows platform plugin" }
-          if (!(Test-Path dist/Qt6Svg.dll)) { throw "Missing Qt SVG runtime" }
-          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" dist/platforms -Force
-          "[Paths]`nPlugins=." | Set-Content -Encoding ascii dist/qt.conf
-          @'
-          Emu98 0.2.1 Windows x64
-          Extract all files into one directory. Run emu98-qt.exe and choose your own
-          compatible complete flash backup. No ROM is supplied. The original is read-only.
-          Ctrl+S saves a new running state; Ctrl+L restores it with the same open backup.
-          State files contain private RAM/storage; keep them with your original backup.
-          emu98-cli.exe is the headless frontend; use --help and see README.md.
-          If the Microsoft Visual C++ runtime is missing, install the official x64
-          redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe
-          Native ROM acquisition uses libusb 1.0.30 (LGPL-2.1-or-later).
-          The matching upstream source archive and license are in libusb-source/.
-          Replace libusb-1.0.dll with a compatible modified build if desired.
-          The ROM setup dialog can save the bundled E98DUMP.G1A calculator add-in.
-          Windows may need WinUSB for the active dump add-in interface.
-          This is an unsigned build. CI artifacts are release candidates; see GitHub Releases.
-          Qt 6.8.3 is dynamically linked under LGPL-3.0. You may replace the Qt DLLs
-          with compatible modified versions; reverse engineering for debugging those
-          modifications is permitted. Qt license texts and source information are in
-          qt-licenses/. Corresponding QtBase and QtSvg sources are provided as
-          qtbase-source-6.8.3 and qtsvg-source-6.8.3 artifacts in this run,
-          or as release assets alongside the published Windows ZIP.
-          '@ | Set-Content -Encoding utf8 dist/START-HERE.txt
-          "Commit: ${{ github.sha }}`nVersion: 0.2.1`nQt: 6.8.3`nTarget: Windows x64 MSVC 2022" | Set-Content -Encoding ascii dist/BUILD.txt
+          Copy-Item build-qt/Release/resources -Destination dist/resources -Recurse
+          Copy-Item licenses -Destination notices/third-party -Recurse
+          Copy-Item $env:EMU98_LIBUSB_SOURCE,$env:EMU98_LIBUSB_LICENSE -Destination notices/libusb
+          Copy-Item $env:EMU98_LIBUSB_DLL,build-qt/Release/emu98-ui.dll -Destination dist/runtime
+          # Only deploy runtime dependencies exercised by the installed desktop.
+          foreach ($module in "Core","Gui","Widgets","Svg","Sql","Help") {
+            Copy-Item "$env:QT_ROOT_DIR/bin/Qt6$module.dll" dist/runtime
+          }
+          foreach ($plugin in "platforms/qwindows","platforms/qoffscreen","styles/qmodernwindowsstyle","sqldrivers/qsqlite") {
+            $folder = Split-Path $plugin -Parent
+            New-Item -ItemType Directory -Path "dist/runtime/$folder" -Force | Out-Null
+            Copy-Item "$env:QT_ROOT_DIR/plugins/$plugin.dll" "dist/runtime/$plugin.dll"
+          }
+          @"
+          Commit: ${{ github.sha }}
+          Version: 0.3.0
+          Qt: 6.8.3
+          Target: Windows x64 MSVC 2022
+          "@ | Set-Content -Encoding ascii dist/BUILD.txt
       - name: Test deployed executables without Qt SDK on PATH
         run: |
+          $python = (Get-Command python.exe).Source
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $app = (Get-Item dist/emu98-qt.exe).VersionInfo
+          if ($app.FileDescription -ne "Emu98" -or $app.ProductName -ne "Emu98") {
+            throw "The Shell must be able to identify the desktop executable as Emu98"
+          }
           Push-Location dist
           try {
+            & $python ../tests/language_server.py (Resolve-Path ./emu98-qt.exe).Path
+            if ($LASTEXITCODE -ne 0) { throw "Packaged language server test failed" }
             foreach ($platform in @("offscreen", "windows")) {
               $env:QT_QPA_PLATFORM = $platform
               $env:EMU98_QT_TEST_LOG = Join-Path $env:RUNNER_TEMP "emu98-$platform-self-test.log"
@@ -207,7 +212,7 @@ jobs:
               if ($p.ExitCode -ne 0) { throw "Packaged $platform Qt test failed (exit $($p.ExitCode))" }
             }
             Remove-Item Env:EMU98_QT_TEST_LOG
-            if ((& .\emu98-cli.exe --version) -ne "Emu98 0.2.1" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
+            if ((& .\emu98-cli.exe --version) -ne "Emu98 0.3.0" -or $LASTEXITCODE -ne 0) { throw "CLI version mismatch" }
             $p = Start-Process -FilePath .\emu98-qt.exe -ArgumentList '--version' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Qt version launch failed" }
             & .\emu98-cli.exe --help
@@ -215,26 +220,22 @@ jobs:
           } finally { Pop-Location }
       - name: Verify deployed PE subsystem identities
         run: python tests/windows_subsystems.py dist/emu98-qt.exe dist/emu98-cli.exe
-      - name: Collect matching QtBase and QtSvg sources and notices from the Qt installer
+      - name: Collect matching QtBase, QtSvg and QtTools sources and notices from the Qt installer
         timeout-minutes: 5
         run: |
-          foreach ($module in @("qtbase", "qtsvg")) {
+          foreach ($module in @("qtbase", "qtsvg", "qttools")) {
             $src = Join-Path (Split-Path $env:QT_ROOT_DIR -Parent) "Src/$module"
             if (!(Test-Path "$src/CMakeLists.txt") -or !(Test-Path "$src/LICENSES/LGPL-3.0-only.txt")) {
               throw "Matching $module source was not installed"
             }
-            if ($module -eq "qtbase") {
-              Copy-Item "$src/LICENSES" -Destination dist/qt-licenses -Recurse
-            } else {
-              Copy-Item "$src/LICENSES" -Destination dist/qt-licenses/qtsvg -Recurse
-            }
+            Copy-Item "$src/LICENSES" -Destination "notices/$module" -Recurse
             $root = (Resolve-Path $src).Path
             $files = Get-ChildItem $root -Recurse -File | Where-Object {
               $_.Name -eq "qt_attribution.json" -or $_.Name -match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE)([._-].*)?$'
             }
             foreach ($entry in $files) {
               $relative = $entry.FullName.Substring($root.Length + 1)
-              $target = Join-Path "dist/qt-licenses/source-notices/$module" $relative
+              $target = Join-Path "notices/source-notices/$module" $relative
               New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
               Copy-Item $entry.FullName $target
             }
@@ -244,13 +245,21 @@ jobs:
             }
           }
           @'
-          QtBase and QtSvg 6.8.3 source, obtained from the Qt online installer by aqtinstall.
-          Matching source is distributed in qtbase-source-6.8.3 and qtsvg-source-6.8.3
-          artifacts in this run or as corresponding .tar.gz files alongside the Windows ZIP.
-          Upstream release source:
-          https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz
-          https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtsvg-everywhere-src-6.8.3.tar.xz
-          '@ | Set-Content -Encoding utf8 dist/qt-licenses/SOURCE.txt
+          This package dynamically links Qt 6.8.3 (LGPL-3.0) and libusb 1.0.30
+          (LGPL-2.1-or-later). You may replace runtime DLLs with compatible builds.
+          Reverse engineering to debug those modifications is permitted.
+          The libusb source archive is in the libusb directory of NOTICES.zip.
+
+          QtBase, QtSvg and QtTools 6.8.3 were obtained from the Qt online installer.
+          Matching sources are qtbase-source-6.8.3, qtsvg-source-6.8.3 and
+          qttools-source-6.8.3 artifacts in the same run and corresponding .tar.gz
+          files in the release. Upstream sources are available at
+          https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+          '@ | Set-Content -Encoding utf8 notices/SOURCE.txt
+          python -m zipfile -c dist/NOTICES.zip notices
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; from tools.assemble_release import verify_windows; verify_windows(Path('dist'))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload corresponding QtBase source
         uses: actions/upload-artifact@v4
         with:
@@ -267,10 +276,18 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+      - name: Upload corresponding QtTools source
+        uses: actions/upload-artifact@v4
+        with:
+          name: qttools-source-6.8.3
+          path: qttools-source-6.8.3.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Upload Windows x64 portable distribution
         uses: actions/upload-artifact@v4
         with:
-          name: Emu98-0.2.1-Windows-x64
+          name: Emu98-0.3.0-Windows-x64
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -286,7 +303,7 @@ jobs:
       - name: Install LLVM and Qt development tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev qt6-svg-dev libusb-1.0-0-dev
+          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 ninja-build qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-documentation-tools libqt6sql6-sqlite libusb-1.0-0-dev
       - name: Configure strict native build
         run: cmake -S . -B build-quality -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release -DEMU98_QT=ON -DEMU98_REQUIRE_QT=ON -DEMU98_REQUIRE_HOST_USB=ON -DEMU98_WARNINGS_AS_ERRORS=ON -DEMU98_REQUIRE_PYTHON_TESTS=ON
       - name: Check formatting
@@ -311,6 +328,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cmake --build build-quality --parallel 2
+          python3 tools/stage_ty.py build-quality/runtime
           ctest --test-dir build-quality --output-on-failure
   quality-sanitizers:
     runs-on: ubuntu-24.04
@@ -368,9 +386,16 @@ jobs:
       - run: ruff check tests python tools
       - run: ruff format --diff tests python tools
       - run: mypy
+      - name: Build the standalone Python client
+        run: python -m pip wheel --no-deps --wheel-dir wheel .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Emu98-0.3.0-Python
+          path: wheel/emu98_agent-*.whl
+          if-no-files-found: error
 
   draft-release:
-    if: github.ref == 'refs/tags/v0.2.1'
+    if: github.ref == 'refs/tags/v0.3.0'
     needs: [headless, qt-linux, qt-windows, quality-native, quality-sanitizers, quality-thread, quality-python]
     runs-on: ubuntu-24.04
     permissions:
@@ -388,4 +413,4 @@ jobs:
       - name: Create draft for maintainer review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Emu98 ${GITHUB_REF_NAME#v}" --notes-file docs/release-0.2.1.md release-assets/*
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Emu98 ${GITHUB_REF_NAME#v}" --notes-file docs/release-0.3.0.md release-assets/*

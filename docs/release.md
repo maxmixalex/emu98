@@ -1,9 +1,8 @@
 # Release procedure
 
-Emu98 0.2.1 covers the existing SH3/SH4A machine platform and CASIOWIN 02.xx
-compatibility workbench. Qualification is per tested firmware/board/operation,
-not a blanket claim for every calculator or full SH3 parity. GIII and OS 03.xx
-are 0.3 work; e98skin v5 is included in 0.2.1. See [platform validation](platform-validation.md).
+Emu98 [0.3.0](release-0.3.0.md) includes the GIII board profiles alongside the
+SH3 and SH4A CASIOWIN 02.xx workbench. Record the tested firmware, board and
+operation for each result. See [platform validation](platform-validation.md).
 
 ## Gate
 
@@ -18,7 +17,7 @@ are 0.3 work; e98skin v5 is included in 0.2.1. See [platform validation](platfor
    commit, test counts and fixture identities. Strict NOR SD initialization
    and physical communication remain open; do not silently waive them.
 3. Fast-forward `main` only after its head and the candidate are checked.
-   Create the `v0.2.1` tag on the verified commit. The tag triggers the same CI
+   Create the `v0.3.0` tag on the verified commit. The tag triggers the same CI
    matrix; its release job runs only after all required jobs succeed and creates
    a **draft**, never an automatically public release.
 4. Inspect the draft assets, checksums and license notices, and publish only
@@ -28,8 +27,8 @@ are 0.3 work; e98skin v5 is included in 0.2.1. See [platform validation](platfor
 The release assembler takes artifacts from the tag's own successful CI run,
 checks their build identities and archives, and emits SHA-256 digests. The draft
 contains a portable Windows Qt+CLI ZIP, Linux and macOS CLI archives labelled
-with runner architectures (macOS 15 ARM64), tracked source ZIP, matching QtBase and QtSvg 6.8.3 sources
-archive and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
+with runner architectures (macOS 15 ARM64), a standalone Python wheel, tracked source ZIP,
+matching QtBase, QtSvg and QtTools 6.8.3 source archives and `SHA256SUMS.txt`. No Linux/macOS desktop binaries are promised by
 this release. Windows builds are unsigned and require a compatible VC++ runtime.
 Linux CLI packages are built on Ubuntu 24.04, with an enforced maximum required
 GLIBC symbol version of 2.39. BUILD.txt records the actual required GLIBC and

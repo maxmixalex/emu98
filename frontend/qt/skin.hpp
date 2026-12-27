@@ -28,13 +28,22 @@ struct SkinGroup {
     std::vector<SkinKey> keys;
 };
 enum class HousingStyle : std::uint8_t { gii, classic, compact, slim, custom };
+enum class SkinGeneration : std::uint8_t { classic, sh3, sh4a, giii, cg, classpad, classpad2 };
+inline constexpr SkinGeneration skin_generations[]{
+    SkinGeneration::classic,  SkinGeneration::sh3, SkinGeneration::sh4a,
+    SkinGeneration::giii,     SkinGeneration::cg,  SkinGeneration::classpad,
+    SkinGeneration::classpad2};
+const char* skin_generation_source(SkinGeneration generation);
+QString skin_generation_label(SkinGeneration generation);
+QString skin_title(const QString& name);
 struct BuiltinSkin {
     const char* path;
     const char* name;
-    CpuArchitecture generation;
+    SkinGeneration generation;
     const char* menu_model;
     // Empty for a model without an appearance variant. All paths are stable.
     const char* menu_finish;
+    bool modern_keyboard;
 };
 std::span<const BuiltinSkin> builtin_skins();
 enum class SkinMatchEvidence : std::uint8_t {
@@ -59,6 +68,7 @@ QString skin_match_reason(SkinMatchEvidence evidence);
 struct SkinDefinition {
     QByteArray svg; // Validated static faceplate, in logical canvas coordinates.
     QString name, profile;
+    QString keyboard_layout = QStringLiteral("fx-9860");
     QString stylesheet;
     QRgb lcd_on = 0, lcd_off = 0, lcd_frame = 0;
     std::vector<SkinGroup> groups;
@@ -70,7 +80,7 @@ struct SkinDefinition {
                (shared_keymap || profile.toStdString() == board.id);
     }
     bool color_lcd = false;
-    CpuArchitecture generation = CpuArchitecture::sh4a;
+    SkinGeneration generation = SkinGeneration::sh4a;
     QString menu_model, menu_finish;
     bool physical = false;
     bool refined = false;

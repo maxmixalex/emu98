@@ -1,4 +1,4 @@
-# Desktop Workbench (0.2 development)
+# Desktop Workbench (0.3)
 
 <figure class="emu-screenshot" markdown>
 [![Complete calculator and native BASIC workspace](assets/screenshots/basic-debugger.png)](assets/screenshots/basic-debugger.png)
@@ -18,8 +18,36 @@ Mouse and host keyboard input support press/release and combinations. F1–F6
 are the soft keys, F7 is SHIFT, F8 is ALPHA, F9 is OPTN; Home is MENU, End is
 AC/ON, Enter is EXE, Escape is EXIT. Digits and basic operators map directly.
 Ctrl+P pauses/resumes, Ctrl+T steps one model-cycle budget (a delayed branch
-can execute its slot), Ctrl+R cold-restarts. Speed targets are 25–400% of the
-experimental model clock, not measured hardware clock speed.
+can execute its slot), Ctrl+R cold-restarts. Speed targets range from x0.25 to x4.0.
+The status bar shows the achieved multiple of the model clock. The battery
+indicator shows remaining charge where the board has an analog battery input.
+Hover for the ADC channel and raw reading. A manual ADC override shows the
+reading directly because a voltage alone cannot determine remaining charge.
+
+**Emulation → Battery** defaults to **Off (always full)**. This fixes the active
+board’s analog input at its full-charge value. The firmware
+chooses when to sample the voltage, how to display the level and when to
+switch off. **Manual ADC input** keeps a constant ten-bit reading. On a
+Graph 35+E II cold start, try 453, 490 and 567 for one, two and three bars.
+
+**Alkaline** and **Nickel-metal hydride (NiMH)** use remaining charge,
+rated capacity in mAh and average current in mA. The graph plots estimated
+cell voltage against hours at that current and marks the present charge.
+Charge falls with elapsed
+calculator time, including simulated sleep. Pausing freezes discharge.
+A 1,000 mAh pack at 10 mA uses one percentage point per emulated hour.
+Restart preserves charge and snapshots include battery settings and elapsed
+time. Menu settings apply to the current calculator only.
+
+The voltage curves approximate room-temperature discharge of
+[Energizer EP92](https://data.energizer.com/pdfs/EP92_Max_Plus_AP.pdf) and
+[NH12-800](https://data.energizer.com/pdfs/nh12-800.pdf) cells. The board
+profile scales cell voltage relative to a nominal 1.50 V reading. Temperature,
+ageing, load transients and variations between individual units are outside
+this model.
+
+The ROM dialog and automatic skin selection use the boot descriptor for the
+physical SD slot when the installed OS reports a different configuration.
 
 View → Layouts → Developer workspace arranges disassembly above the register and memory tools,
 keeping the complete calculator keypad accessible at the default window size.
@@ -46,21 +74,15 @@ Headless replay supports `watch-add HEX_ADDRESS LENGTH read|write|access`,
 `watch-list`, `watch-remove INDEX`, `watch-clear` and `watch-resume`; `status`
 reports the most recent hit (or null).
 
-Tools → Import files supports 1–16 G1A/G1L/G1N files, up to 128 KiB
-each, on recognized 2.02 and 2.05 firmware. Both use virtual USB Protocol 7,
-not internal Bfile addresses. The original guest initializes its disconnected
-USB controller on boot. Writes fork the complete current machine state and
-run the original LINK application's native file operations. The verified fork
-is adopted without a guest reset; failed transfers leave the original session
-unchanged. LINK can take over the screen, as on a physical cable. Save unfinished
-editor work first; return to the desired application with MENU after transfer.
-Readback and catalog persistence are checked on a separate cold-boot verifier,
-not by restarting the live session. Writes require an idle guest, compatibility
-NOR, no breakpoints or attached devices, and recognized firmware. Old snapshots
-without an initialized USB controller remain readable, but cannot be used for
-writes until the ROM is reopened (export/save important data first). The owner
-thread performs the transfer while ordinary execution is paused. No G1M support
-is claimed.
+**Storage and connectivity → Import files** opens a preview for up to 16
+files. On GII SH4A, selecting storage memory transfers files over the
+guest's USB Protocol 7 connection. The guest must be idle, with no active
+debugger stops or attached cable. Save unfinished editor work before
+importing. LINK can take over the screen. Press MENU to return.
+Storage writes are checked on a private copy before commit. A failed
+transfer leaves the session unchanged.
+For G1M programs see [Main memory](#main-memory).
+
 Export virtual flash writes a new file only, never overwrites. Closing or
 replacing a modified virtual flash prompts for export/discard/cancel. LCD
 screenshots and clipboard copies are the actual 128×64 pixel image.
@@ -72,21 +94,323 @@ watchpoints and complete ISA disassembly remain outstanding. The legacy replay
 protocol remains compatible. Public CI uses synthetic images; owned-ROM regression
 remains local.
 
+## Tools and keyboard macros
+
+**Tools** groups screenshots, clipboard capture, LCD GIFs and **Keyboard macros**.
+The macro submenu lists the last five macros played. Choose **Record keyboard
+macro**, use the calculator, then **Stop and save macro**. **Play keyboard
+macro** opens a picker. The upper right of the toolbar shows the current
+action and source line. The adjacent stop button cancels queued taps and releases held keys without
+pausing emulation. Pausing the guest also stops the macro. During playback
+a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
+To allow manual input, clear **Disable calculator input during macro playback**
+under **Preferences → Keyboard macros**.
+
+Open **Manage keyboard macros** to browse the built-in and user lists. The
+preview tree keeps the source line numbers, comments, internal blank lines
+and skipped instructions. Use the arrow beside a condition, case or subroutine
+to expand or collapse it. Repeated operations show the time of their first
+execution in guest milliseconds and an execution count. The preview stops after 4,096
+operations. Double-click a row to jump to that line.
+Switching back to the preview reveals the line under the cursor.
+
+Use **Save as** on the editor toolbar to copy a read-only built-in before
+editing. The bottom bar shows the line and column and, while typing a call,
+the subroutine declaration. Suggestions include commands valid in the current
+block, subroutine names, and keys on this calculator. Press
+**Ctrl+Space** to open the list, **Tab** or **Enter** to accept a suggestion,
+and **Esc** to dismiss it. The editor underlines errors such as an unknown
+subroutine, duplicate case or invalid duration. Playback requires all
+keys on the active path to exist on the current calculator.
+
+Hover over a command to see its signature and an example. Subroutine calls show
+the declaration and the preceding comment. Ctrl+click a subroutine
+to jump to its definition. **Open in external editor** sends a temporary UTF-8
+copy to a text editor. Keep this document open while editing the copy. Saving
+externally updates the Emu98 buffer and preserves undo history. When both
+copies have changed, choose which one to keep. Use **Save** in Emu98 to write
+the changes back to the macro library.
+
+| Shortcut | Action |
+| --- | --- |
+| **Ctrl+G** | Go to a line, opening enclosing blocks as needed. |
+| **F8** | Jump to the reported error. |
+| **F12** | Go from a call to its subroutine declaration. |
+| **Ctrl+/** | Comment or uncomment the selected lines. |
+| **Ctrl+Shift+[** and **Ctrl+Shift+]** | Collapse or expand a block. You can also click the arrow beside the line number. |
+| **Ctrl+K** then **Ctrl+0** or **Ctrl+J** | Collapse or expand all blocks. |
+
+Start built-ins from the main menu or standby. Examination mode and RESET
+ALL stop at the guest confirmation. For instance, on Graph 35+E II, choose
+**F1**, **F2** and **EXIT** in the native screens to complete examination
+mode entry. OS ERROR cold-restarts the guest and uses the boot GPIO scanner.
+Diagnostic mode stops at the native confirmation. Emu98 recognizes the GIII
+factory self-test combination as the macro runs and asks for confirmation
+before sending the final key. Only play macros
+you trust.
+
+### E98MACRO BASIC scripts
+
+Save UTF-8 files with the `.e98macro` extension in the personal `macro`
+directory. A line holds one statement or block marker. An apostrophe starts
+a comment. **F1** or the question mark on the editor toolbar opens the
+[language reference](manual/macro.en.md), including the grammar, key labels,
+timing rules, limits and examples.
+
+```basic
+' Enter 77 in RUN-MAT on an active calculator.
+IF Calc.IsOn THEN
+    CALL TwoSevens
+    TAP EXE
+END IF
+
+SUB TwoSevens
+    TAP 7
+    WAIT 300ms
+    TAP 7
+END SUB
+```
+
+Use `TAP` for one key, `HOLD SHIFT, RIGHT FOR 250ms` for a chord, and
+`WAIT 1.3s` for an emulated delay. A guard such as
+`IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN` can end
+the entire macro with `STOP`. Use `SELECT CASE Calc.Rom.Series` for individual
+family branches. A `SUB` takes no arguments. It can call other subroutines
+but recursion is invalid.
+
+## Leaving examination mode
+
+On SH4A GII and GIII, return to the main menu and choose **Emulation → Exit
+examination mode**. Disconnect any active serial session first. GII uses the
+native USB Protocol 7 connection and disconnect. GIII opens its native LINK receiver. Emu98 acts as the sending peer,
+waits for the receiver to initialize, opens a Protocol 7 session at the
+initial baud rate and closes it without transferring a file.
+The OS decides which pre-exam data to restore and discards exam changes.
+Emu98 stages the exchange on a copy of the current exam session. It keeps
+the original if communication fails or the OS remains in exam mode.
+The storage manager suspends catalog reads while the exam is active. The
+CLI replay command is `exit-exam`. The `status` field `examination_mode`
+is independent of the French exam LED.
+
+## Program editor
+
+Open **Tools → Program editor…** or double-click a program in the storage
+manager. Select **CASIO BASIC** or **CASIO Python** for a new file.
+With a ROM open, Python requires a detected MicroPython interpreter.
+Without a ROM, you can edit either language locally.
+**Open** reads local G1M programs and UTF-8 or ASCII `.bas` and `.py` files.
+For a G1M bundle, select one program. Saving the archive keeps the other
+programs in place. **Save as…** can also export the selected BASIC program
+as text. The BASIC symbol strip inserts native operators such as `→` and
+`◢`. An escape such as `\x{F7FF}` preserves a token with no unambiguous text
+representation. Left, Right, Backspace and Delete act on whole BASIC tokens.
+Use **Ω…** to search by character or native hexadecimal code. When Emu98
+recognizes the standard font in the active ROM, the palette and editor use
+its bitmap glyphs. Offline editing uses the text representation.
+The Python strip inserts Python expressions. Add
+`import math` before using `math.pi` or `math.sqrt`.
+
+Python and macro blocks indent automatically. In Python, type `math.`,
+`random.` or `casioplot.` for module members. **Ctrl+Space** brings up
+completions. Hover over a name for its signature,
+an example or its value at a debugger stop. Use **F12** to jump to a
+definition, **Ctrl+G** for a line and **Ctrl+/** to comment a selection.
+**Open in external editor** creates a temporary text copy and reads edits
+back into Emu98. Save in Emu98 to commit them to the file or calculator.
+
+**Save** writes to the location you opened. **Send to calculator**
+(**Ctrl+Enter**) copies the selected BASIC program to main memory or the
+Python script to the root of storage memory. Existing programs require
+confirmation. Keep your own backup of the virtual flash or session.
+
+Use **F9** or the gutter to toggle a breakpoint. **F5** sends the program
+and opens its debugging layout. Emu98 navigates PRGM or Python using the
+emulated keyboard and checks which program the interpreter actually opened.
+If navigation fails, return to the calculator's main menu and try F5 again.
+With no breakpoints, execution pauses at the first statement. Use **F10**
+to step over, **F11** to step into, **Shift+F11** to step out and **F5**
+to continue. **Shift+F5** interrupts a running program with the calculator’s
+AC/ON key and detaches the debugger. Closing the editor leaves the debug
+session open in its dock.
+
+To launch a program directly from the BASIC debugger, select its name and
+check **Enable BASIC debugging**. **Step into** starts the program and
+pauses at its first statement. **Continue** runs to the next breakpoint or
+the end of the program. Breakpoints in subprograms remain active.
+
+### Editor preferences and language services
+
+The gear on either editor toolbar opens **Settings → Editor colors**.
+Select a separate theme for CASIO BASIC, E98MACRO BASIC and CASIO Python.
+**OK** applies the choices to open editors. **Cancel** leaves the selections
+unchanged.
+
+**Manage editor color schemes…** opens a two-pane library. Select a preset
+and choose **New…** to make an editable copy. Pick colors on the right and
+switch the preview language to check them. **Save** commits changes to
+the library. Return to Preferences to choose where to use your theme.
+
+An `.e98editor` file uses the TextMate XML property list format. The first
+settings dictionary supplies the foreground, background, selection, line
+highlight and gutter. Named scopes such as `variable.parameter` and
+`entity.name.function` define syntax and symbol colors. The manager also
+imports `.tmTheme` files. It uses the foreground of the most specific
+matching dotted scope from comma-separated selectors. A saved copy contains
+the 21 supported color roles. Font styles and nested scope selectors are
+outside this color format.
+
+Both editors share a protocol client and use independent language services.
+CASIO BASIC uses the calculator token table, E98MACRO BASIC uses its script
+parser and CASIO Python uses [Astral ty](https://docs.astral.sh/ty/).
+The Windows portable build includes the ty executable in runtime. For a local
+build, put ty on PATH or run `python tools/stage_ty.py build-qt/runtime`
+on Linux x86-64. On Windows use `build-qt/Release/runtime` for a Release build.
+The staging tool checks a pinned SHA-256 digest before extracting the server.
+
+Press F1 in the program editor or use the question mark on either toolbar to
+open the matching language reference. Ctrl+click an underlined symbol for its
+definition. Local Python scripts can refer to neighboring modules. For scripts
+opened from storage, Emu98 collects the Python modules at the calculator root in
+a private temporary directory. Reopen the script after changing other modules.
+Analysis does not run the program. The calculator OS supplies the interpreter,
+so a desktop library recognized by the type checker may be absent at run time.
+
+External editors can use `emu98-qt --lsp` over standard input and output with
+the language IDs `casio-basic`, `casio-python` and `e98macro`. This gateway
+supports UTF-16 positions, full document synchronization, pull diagnostics,
+completion, hover, definition, document symbols, semantic tokens and signature
+help.
+
+## Python workspace
+
+The debugger follows the calculator’s own MicroPython interpreter. To debug an
+existing script, pause the emulation, choose **Python workspace** in Layout,
+then **Select script…**. This lists `.py` files at the root of storage memory.
+Selecting a script enables debugging. Click the left column to set a line
+breakpoint. **Continue** starts the selected script in the calculator’s
+Python app and runs to a breakpoint or the end of the script. **Step into**
+starts it and pauses on the first executable line. The interpreter skips
+blank lines and comments. A loop can revisit the same line.
+
+**Step into** follows calls, **Step over** waits for the next line at the
+same or a shallower depth, and **Step out** returns to the caller. An
+explicit breakpoint takes priority. **Open in program editor** opens the
+selected source line and shares the debug session. This also works from the
+BASIC debugger.
+
+The second panel distinguishes globals, arguments, ordinary locals and
+captured locals. Inside a closure, the scope column names the function
+that originally bound each captured variable. Double-click a small integer
+at a source stop to change its value. Editing a captured value updates the
+shared cell seen by the other closures from that invocation.
+Containers have bounded previews. Double-click a call frame to jump to its
+line. An uncaught runtime exception stops execution and shows its type.
+Disable debugging to release breakpoints before editing storage.
+
+To attach to the next script without selecting a file, check **Enable
+Python debugging** and use **Step into**. Start any script on the
+calculator. The debugger reports its file, line, stack and values.
+
+## Main memory
+
+On GII, refresh **Main memory** in the storage manager to read the RAM directory.
+Expand **PROGRAM** for BASIC programs and **SYSTEM** for system records such
+as REPLAY and RUN2D. Other categories appear when their data is available.
+Select a file to export it. Normal BASIC programs and ALPHAMEM use G1M.
+SETUP, SYSTEM and add-in records such as @RDSTAR/RD.CFG use G2M. Other
+named records retain their native binary format (.bin). Empty categories
+have no files to export.
+
+On GII SH4A and GIII, drop G1M archives on the calculator window. The
+preview lists each program and its size. **Main memory** is selected by
+default. Select **Storage memory** to keep the archives as files instead,
+including archives with mixed object types. A main memory import accepts
+up to 16 archives (128 KiB total) of unprotected normal BASIC programs.
+After you confirm the preview, Emu98 checks for conflicts with the destination
+and within the batch. It compares individual program names in main memory,
+including programs in the same archive. In storage memory, it compares file
+names in the selected folder. **Skip** keeps the existing item or the first
+incoming copy. **Replace** uses the last incoming copy. **Create copies**
+keeps every version with unique names. Choose **Let me decide for each item**
+to select particular versions. Checking more than one version gives the extra
+copies unique names. Cancel leaves the whole batch unchanged.
+
+Copy and paste use these same choices for programs, storage files and SD files.
+The calculator fixes some main memory record names, so those records can only
+be restored in place or skipped. To copy a folder, select it, press Ctrl+C,
+select the destination and press Ctrl+V. Leave the source folder selected to
+make a sibling copy. **Merge the folders** keeps unrelated files and asks
+about duplicate names inside the folder. A folder can never replace a file
+or vice versa. Copy includes empty folders, requires the whole selection to
+be visible and accepts up to 64 entries. G/GII internal storage allows only
+one directory level. FAT storage supports nested folders.
+
+In the storage manager, select **Main memory** on GII SH4A or **@MainMem** on
+GIII to paste a G1M archive. You can also select **PROGRAM** and use the
+context menu to copy, paste or delete programs. Copy saves the selected
+programs so you can restore them even after deletion.
+
+- On GII SH4A you can copy, delete and restore native application files such as
+  **SYSTEM → REPLAY** and **@RDSTAR → RD.CFG**. Paste into the same category or
+  the main memory root. The calculator's fixed SETUP and ALPHAMEM objects are
+  available for export. LINK cannot restore these as ordinary directory files.
+- On GIII you can copy **SETUP.g2m** or **ALPHAMEM.g1m** and paste the captured
+  version back into **@MainMem**. Confirm each replacement. Emu98 checks the
+  result on a fresh USB connection after ejection. The OS recreates these
+  entries if deleted, so Delete is disabled.
+- Unrecognized binary records are available for export. Save a snapshot to
+  preserve your RAM between sessions.
+
+The CLI command `main-import "A.g1m" "B.g1m"` rejects duplicate names.
+GII SH4A uses USB Protocol 7. GIII transfers individual program archives
+through its native USB disk. Both perform the operation on a copy of the
+session and verify the resulting RAM directory before applying changes.
+
+## FD10 Pro controls
+
+Open a full 4 MiB dump or the 1.00 boot and OS archive (2,490,368 bytes).
+A fresh archive opens at Power Properties. Press **F6**, choose the battery
+type (**F1** for alkaline), confirm with **F1**, then press **F6**.
+The archive omits personal storage. To restore the surveying programs:
+
+1. Extract `PREINST.g1m` from [CASIO's basic programs](https://support.casio.jp/download.php?cid=004&model=fx-FD10+Pro&pid=1067).
+2. Drop the file on the calculator and import it to the storage root. Wait
+   for **Complete!** and press **EXIT**. Leave USB Flash mode before copying.
+3. From the main menu choose **5** (MEMORY), **F2** (storage), highlight
+   `PREINST.g1m`, then **F1** (select), **F2** (copy), **1** (main memory).
+4. Press **EXIT**, **MENU**, **2** and run **ANGLE**. Enter 0, 0, 0, 1,
+   pressing **EXE** after each number. The distance is 1. Press **EXE**
+   again to see the bearing of 90 degrees.
+
+Save a state or save the full flash to keep the installed programs.
+
+The [CASIO user guide](https://www.casio.com/content/dam/casio/global/support/manuals/calculators/pdf/004-ja/f/fx-FD10_Pro_JA.pdf)
+shows the front and side layouts on pages 2-1 and 2-2 and the Getkey
+chart on page 6-19. The right-side up, down and execute keys have their
+own contacts. The CLI names are `SIDE_UP`, `SIDE_DOWN` and `SIDE_EXE`.
+Their default host keys are Page Up, Page Down and Insert. The P, D,
+A and S keys send PROG, DMS, Ans and square. SHIFT then ALPHA controls
+the backlight. Use the calculator's ALPHA menu to select letters.
+Key preferences for this board are stored separately.
+
 ## Save states and drag-and-drop
 
 See [Save states](snapshot.md) for exact-baseline restore, independent running-state forks,
 keyboard release, and desktop/CLI workflow. Drop a local ROM backup (`.bin`, `.rom`, `.raw`,
 `.flash`, `.dump`, `.img`, `.e98rom`; raw or checksummed capture content must pass the normal
-ROM loader) or an `.e98state` onto the main window. Native `.g1a`, `.g1l`, `.g1n` batches import
+ROM loader) or an `.e98state` onto the main window. Native files including `.g1a`, `.g1l`, `.g1n`, `.g1m`, `.g1r` and `.g2m` import
 into internal storage. `.e98skin`, `.e98layout`, and `.e98lcd` files import into the user resource
-library and offer immediate application. Extensions are case-insensitive. Mixed personalization
+library and offer immediate application. Drop `.e98editor` and `.e98hotkey`
+files to import editor themes and keyboard shortcuts. Shortcut profiles can
+be applied immediately when the current skin uses the same keyboard layout.
+Extensions are case-insensitive. Mixed personalization
 files can be imported together; ROM and state drops must be single files. In the storage tree,
 hover over a folder to highlight and expand it, drop onto a file to use its parent, or drop on
 empty space to use the current selection. A writable SD card accepts ordinary files; internal
 storage uses the same native file validation as the import dialog. Drops always copy files and use the existing import
 confirmation and transaction paths. The original flash and host files stay read-only.
 
-## Desktop runtime and storage (0.2 development)
+## Desktop runtime and storage (0.3)
 
 Each window now owns a `SessionRuntime`. A single native thread serializes machine
 execution and commands between bounded model-cycle slices. The GUI paints copied
@@ -99,7 +423,7 @@ slices, so late host timer wakeups do not silently slow the guest. Physical seri
 pacing is unchanged; excessive catch-up debt is dropped. Ordinary CLI replay runs deterministically without this runtime;
 serial-pair replay uses the shared linked runtime with manual cycle advances.
 
-Tools → Storage lists persisted virtual Flash files and free capacity. Browse and
+The Storage panel lists persisted virtual Flash files and free capacity. Browse and
 export use native Protocol 7 on a separate, disposable machine; neither the
 original ROM nor the current session's CPU, RAM or Flash is modified. The known
 02.02.0201 and 02.05.0201 firmware regions and the bounded uppercase 8.3 path
@@ -116,6 +440,13 @@ may still wait for the current execution slice. Large snapshot serialization,
 ROM opening and host file I/O are not yet fully asynchronous.
 
 ## Skins
+
+The desktop starts with the developer workbench until you save a different
+layout. Skin previews use the same glass margins and active LCD area as the
+live faceplate. ROM information reports the SD slot capability from the OS
+descriptor, falling back to the boot descriptor when necessary. A missing
+descriptor is shown as unknown. The filename can then suggest an SD skin
+for firmware shared by two models. A card need not be inserted.
 
 View → Skin selects the standard fx-9860GII or navy fx-9860GII SD faceplate,
 or a local `.e98skin` definition through Manage skins. The skin library previews the current LCD and physical faceplate, imports validated packs into the user `data/skins/` directory. Removing a managed pack deletes that copy only; external originals are left untouched. The two built-in grid skins have been retired;
@@ -150,10 +481,10 @@ are in View rather than duplicated in Preferences.
 
 The executable's `data/` directory supplies distributed resources. The user
 configuration directory has a separate `data/` tree. The two locations use the
-same category names and formats: `lcds/*.e98lcd`, `skins/*.e98skin`, and
-`layouts/*.e98layout`. Resource references identify their origin and filename,
-not an installation-specific absolute path. All shipped LCD schemes, 35 skins and four workspace presets now load from
-files. Saved layouts and imported skins are individual user resources. The
+same categories and formats. They include `lcds/*.e98lcd`, `skins/*.e98skin`,
+`layouts/*.e98layout`, `macro/*.e98macro`, `editor/*.e98editor` and
+`hotkey/*.e98hotkey`. Each resource reference identifies its origin and
+filename. Saved layouts and imported skins are individual user resources. The
 v5 skin format uses standard SVG faceplates with live Qt input and optional
 CSS color variables; legacy template packages remain supported.
 
@@ -179,7 +510,7 @@ than silently omitting data. Current bounds are 512 files, 8 MiB per file and
 
 ### Declarative workspace presets
 
-The four shipped `data/layouts/*.e98layout` files use version 2, with a `name`
+The nine shipped `data/layouts/*.e98layout` files use version 2, with a `name`
 and a `variants` array. Each variant declares minimum usable screen width and
 height (`min_width`, `min_height`), a preferred `window` size, and an `areas`
 array. The first variant must have minimum size 0×0. The last matching variant
@@ -220,7 +551,11 @@ from the calculator menu when prompted; it sends the backup automatically.
 The acquisition page shows separate checking, installation, verification and
 receipt stages, with byte-based progress during receipt, and allows cancellation.
 Physical transfers have not yet been hardware-validated.
-File > ROM information lists the file, family, processor and known OS version.
+File > ROM information lists the file, family, processor, OS version and
+the eight-byte device ID stored at boot offset `0xffd0`. The firmware section
+shows it in hexadecimal and its tooltip preserves the original ASCII case.
+An absent or erased field appears as unknown. The ID can differ from the
+serial number on the case.
 Unknown OS versions can be opened; internal compatibility gates for native
 storage and Bfile remain separate. The CLI retains detailed ROM identification
 for research. The most recently closed valid ROM is reopened on startup by
@@ -234,9 +569,29 @@ The native About dialog follows the project/version/credits approach of
 and [CEmu](https://github.com/CE-Programming/CEmu/blob/master/gui/qt/mainwindow.cpp).
 These are design references, not imported source code.
 
-Settings > Keyboard shortcuts assigns two optional host keys per physical key,
-rejects duplicate or multi-stroke bindings, and persists mappings. Ctrl, Alt and
-Meta are reserved for menu accelerators. View > Separate LCD and keypad moves
+### Keyboard shortcuts
+
+**View → Keyboard shortcuts** lists the shortcut sets for the active skin's
+keyboard layout. Switching to another skin with the same key set preserves
+your choice. The horizontal fx-9860G Slim and the fx-FD10 Pro with three
+side keys each have their own layout.
+
+Use **Manage keyboard shortcuts…** and **New…** to copy the built-in set.
+Click a cell to assign one host key or a Shift combination. Each calculator
+key accepts up to two shortcuts. Ctrl, Alt and Meta are reserved for menus.
+**Clear selected** removes one binding. **Restore defaults** resets the
+current draft. **Apply** validates and activates the selected set. A host
+shortcut can only appear once.
+
+A `.e98hotkey` file is UTF-8 JSON. It contains `format` set to `e98hotkey`,
+`version` set to 1, a display `name`, the skin's `keyboard-layout` ID, and
+`bindings`. Each key ID maps to an array of zero to two Qt PortableText
+shortcuts, for example `"EXE": ["Return", "Enter"]`. Start from the matching
+file in `data/hotkey/` to include every required key.
+
+### Display and workspace layouts
+
+View > Separate LCD and keypad moves
 both the screen and keypad into independent movable, floatable docks, initially
 stacked in one column with the LCD above the keypad. They share the same session
 and display palette. Closing either rejoins the calculator.
@@ -266,8 +621,18 @@ show media capacity without guessed usage. SD file edits report the number of
 staged requests and a verification phase in a cancellable modal dialog; streamed
 exports report bytes. Cancellation before media publication preserves the card.
 Auto refresh observes write and media-change events and reads the catalog once
-the relevant devices are idle. Disable it to refresh manually. Read/export
-remain serialized on the owner thread through the native storage path.
+the relevant devices are idle. Disable it to refresh manually. On supported
+GII SH4A flash layouts the emulator validates the sector and directory records
+before reading a file directly. Other layouts use native transfer. Writes still
+run through LINK. A fresh boot verifies the complete directory and file bytes.
+GIII opens the calculator's USB disk on a private copy. A refresh or export
+can reuse that connection only while the complete source snapshot is identical.
+Edits transfer changed sectors, read them back over USB and check the FAT
+catalog before safe removal. After eject, Emu98 compares the persistent
+files in NOR against the intended tree. Mounting takes one complete disk
+image. On detach, Emu98 reuses the original image and private USB connection
+only if the suspended session is unchanged. It checks each changed sector
+and verifies the complete persistent tree after eject.
 The filter searches case-insensitive guest paths without running the guest.
 Refreshing the catalog retains the selected paths and expanded folders that still
 exist; failed refreshes clear stale entries. When auto refresh is enabled, a visible storage dock refreshes after successful import and other storage changes. Select multiple files with Ctrl/Shift or select a
@@ -287,13 +652,14 @@ Directory names are 1–8 uppercase ASCII letters, digits or underscores; file
 deletion currently shares the conservative exportable-path restrictions.
 The confirmation dialog lists targets and notes the native LINK application
 may take over without restarting. Changes run on a complete running-state
-fork; the entire expected catalog is checked again in an independent cold-boot
-verifier before committing the running fork. Failure preserves the live state.
+fork. After LINK closes, Emu98 checks the catalog and file contents against
+the resulting flash. An unrecognized allocation format falls back to a
+separate boot and native readback. Failure preserves the live state.
 These operations work on the verified 2.02 and 2.05 images without direct FAT
 access. Rename uses native copy, byte verification and deletion in an isolated
 transaction rather than a guessed rename ABI. It needs temporary free space for
 each copied file, supports up to 64 files / 4 MiB total, and checks the new names
-and bytes again after cold boot. Nested folders, unsupported names and zero-length
+and bytes again after disconnect. Nested folders, unsupported names and zero-length
 files are refused. File contents are preserved, not unverified filesystem metadata.
 
 Import in the storage toolbar targets a selected folder or selected file's parent;
@@ -310,7 +676,7 @@ Settings > Status bar selects processor, profile, ROM filename, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-Tools > Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
+Tools → Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
 using the currently selected foreground and background colors per frame. Stop
 recording from the same action; recordings automatically stop at five minutes
 or on closing/changing the ROM. Existing files are never overwritten. Repeated
@@ -318,14 +684,9 @@ frames are merged. GIF output is intentionally a clean LCD capture, not a video
 of the calculator housing or simulated optical illumination. The native PNG
 screenshot and clipboard remain available in Tools.
 
-Both bundled skins use the new ZIP32/XML/CSS skin package. See [skin format](skins.md).
-Direct host FAT mounting is out of scope: internal storage remains accessed through
-native Protocol 7, and the SD controller retains its existing read-only image
-support. [Experimental SCIF serial transport](serial.md) is available in CLI
-replay and via Tools > 3Pin serial link in the desktop. Two ordinary loaded
-windows in the same process can share a virtual cable without rebooting. Both
-are paused at the connection boundary, then resume together if both were running.
-Disconnect restores independent Run/Pause control and snapshot access; closing a peer pauses the survivor.
-An experimental physical SB-62 host port is available via the CLI; desktop port
-selection and physical serial validation are not implemented. Physical USB ROM
-acquisition uses the separate experimental companion.
+Bundled skins use [skin packages](skins.md). The GIII
+[system mount](giii-development.md) uses a temporary fixed VHD.
+**Storage and connectivity → 3Pin serial link** can connect two
+loaded windows without rebooting or use a physical serial port.
+See [serial transport](serial.md) for supported configurations.
+Physical USB ROM acquisition uses the separate companion.

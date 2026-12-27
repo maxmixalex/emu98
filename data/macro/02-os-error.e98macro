@@ -1,0 +1,3 @@
+' OS ERROR mode (SH4A)
+' Start at cold reset.
+HOLD OPTN, EXP, AC/ON FOR 2.2s

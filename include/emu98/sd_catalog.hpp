@@ -32,13 +32,28 @@ struct FatImageCatalog {
     std::vector<SdDirectoryEntry> entries;
     SdVolumeUsage usage;
 };
+// Only for an offline MSC staging copy. Uses the validated BPB and FAT root,
+// never an SD controller or the original guest disk.
+void label_fat_image(std::span<std::uint8_t> image, std::span<const std::uint8_t, 11> label);
+bool same_fat_name(std::u16string_view a, std::u16string_view b);
 // One byte per LBA. Read metadata first, then recompute after loading the
 // FAT to include all allocated clusters (including directory data).
 std::vector<std::uint8_t> fat_image_sectors(std::span<const std::uint8_t> image);
 FatImageCatalog inspect_fat_image(std::span<const std::uint8_t> image);
+// Read-only source for a bounded USB disk. Reads must fill the requested
+// span or throw. It is never used by the raw disk exporter or the FAT editor.
+struct FatReader {
+    std::size_t size;
+    std::function<void(std::size_t, std::span<std::uint8_t>)> read;
+};
+FatImageCatalog inspect_fat_media(const FatReader& source);
+std::vector<std::uint8_t> read_fat_media_file(const FatReader& source,
+                                              std::span<const std::u16string> path);
 std::vector<std::uint8_t> read_fat_image_file(std::span<const std::uint8_t> image,
                                               std::span<const std::u16string> path);
-enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory };
+// Replacement requires an existing file of the approved size. A directory
+// or a changed target is always rejected, without publishing partial edits.
+enum class SdEdit : std::uint8_t { import_file, remove, rename, create_directory, replace_file };
 struct SdEditRequest {
     SdEdit edit;
     std::vector<std::u16string> path;
@@ -49,6 +64,8 @@ struct SdEditRequest {
 };
 // Stage edits to a captured logical disk without changing the input. FAT12 uses
 // the same checked directory and allocation editor as FAT16/FAT32.
+SdSectorChanges stage_fat_media(const FatReader& source, std::span<const SdEditRequest> requests,
+                                const std::function<bool()>& cancelled = {});
 std::vector<std::uint8_t> edit_fat_image(std::span<const std::uint8_t> image,
                                          std::span<const SdEditRequest> requests,
                                          const std::function<bool()>& cancelled = {});
