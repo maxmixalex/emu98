@@ -76,7 +76,7 @@ void exercise(const char* path, std::string_view stage_name) {
         body[10] = '7';
         body[11] = 0x0e;
         body[12] = 'A';
-        const std::string name = std::string(2, char(0x99)) + "CHECK";
+        const std::string name = std::string(2, '\x99') + "CHECK";
         std::array input{detail::program_archive(name, body)};
         session.import_main_programs(input);
         acknowledge();

@@ -973,7 +973,7 @@ std::string native_program_name(std::string_view text) {
         if (name.size() == 8)
             throw Fault("Invalid main memory program");
         if (text.starts_with(minus)) {
-            name.push_back(char(0x99));
+            name.push_back('\x99');
             text.remove_prefix(minus.size());
         } else {
             if (u8(text.front()) < 32 || u8(text.front()) >= 127)

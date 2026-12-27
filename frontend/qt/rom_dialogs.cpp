@@ -465,8 +465,8 @@ void show_rom_information(QWidget* parent, const RomIdentity& identity, const QS
         field(ui("DataTrans family"), QString::fromStdString(acquired), "rom-acquired-family");
     const auto match = match_rom_skin(identity, path, acquired);
     field(ui("Suggested skin"), skin_title(load_skin(match.path).name), "rom-suggested-skin");
-    field(ui("Flash capacity"), QLocale().formattedDataSize(profile.flash_bytes), "rom-flash-size");
-    field(ui("RAM capacity"), QLocale().formattedDataSize(profile.ram_bytes), "rom-ram-size");
+    field(ui("Flash capacity"), display_size(profile.flash_bytes), "rom-flash-size");
+    field(ui("RAM capacity"), display_size(profile.ram_bytes), "rom-ram-size");
     field(ui("Model clock"),
           QStringLiteral("%1 MHz").arg(double(profile.model_ips) / 1e6, 0, 'f', 4), "rom-clock");
     layout->addWidget(hardware);

@@ -71,6 +71,15 @@ QString preferred_language() {
     return known_language(language) ? language : QStringLiteral("en");
 }
 
+QString display_size(qulonglong bytes, int style) {
+    const QLocale locale(active_language());
+    if (style == 2)
+        return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
+    if (bytes < (style == 1 ? 1000u : 1024u))
+        return ui("%1 bytes").arg(locale.toString(qulonglong(bytes)));
+    return locale.formattedDataSize(
+        qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
+}
 QString active_language() {
     return QCoreApplication::instance()->property("emu98-language").toString();
 }

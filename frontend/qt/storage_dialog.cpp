@@ -219,15 +219,6 @@ bool filename_component(std::string_view name) {
     return dot != std::string_view::npos && component(name.substr(0, dot), 8) &&
            component(name.substr(dot + 1), 3);
 }
-QString display_size(u64 bytes, int style) {
-    const QLocale locale(active_language());
-    if (style == 2)
-        return locale.toString(qulonglong(bytes)) + QStringLiteral(" B");
-    if (bytes < (style == 1 ? 1000u : 1024u))
-        return ui("%1 bytes").arg(locale.toString(qulonglong(bytes)));
-    return locale.formattedDataSize(
-        qint64(bytes), 2, style == 1 ? QLocale::DataSizeSIFormat : QLocale::DataSizeIecFormat);
-}
 QString display_name(std::string_view name, int encoding) {
     const auto escaped = QByteArray(name.data(), qsizetype(name.size()));
     if (encoding == 3 || !escaped.contains('%'))

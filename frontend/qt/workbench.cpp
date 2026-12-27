@@ -3226,10 +3226,11 @@ void CalculatorWindow::change_sd(int mode) {
                 session.configure_sd(image, mode == 4);
         });
         storage_panel_->invalidate();
-        note(mode == 3 ? ui("SD card ejected.")
-                       : ui("SD card inserted (%1).")
-                             .arg(QLocale().formattedDataSize(qint64(size), 0,
-                                                              QLocale::DataSizeIecFormat)));
+        note(mode == 3
+                 ? ui("SD card ejected.")
+                 : ui("SD card inserted (%1).")
+                       .arg(QLocale(active_language())
+                                .formattedDataSize(qint64(size), 0, QLocale::DataSizeIecFormat)));
         update_actions();
         refresh();
     } catch (const std::exception& error) {
@@ -3772,8 +3773,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             font.setBold(true);
             name->setFont(font);
             title_row->addWidget(name, 1);
-            title_row->addWidget(
-                new QLabel(QLocale().formattedDataSize(qint64(file.data.size())), row));
+            title_row->addWidget(new QLabel(display_size(file.data.size()), row));
             info->addLayout(title_row);
             if (filename.endsWith(QStringLiteral(".g1a"), Qt::CaseInsensitive)) {
                 const auto metadata = inspect_g1a(file.data);
@@ -3828,9 +3828,8 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                                         warning->setVisible(target_index == 1);
                                     });
                         }
-                        details->addWidget(
-                            new QLabel(QLocale().formattedDataSize(qint64(program.size)), row),
-                            index, 2, Qt::AlignRight);
+                        details->addWidget(new QLabel(display_size(program.size), row), index, 2,
+                                           Qt::AlignRight);
                         ++index;
                     }
                     info->addLayout(details);
