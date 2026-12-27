@@ -225,10 +225,10 @@ bool has_desktop_icons(QWidget& window) {
             !matches(PKEY_AppUserModel_RelaunchIconResource, icon_location(exe)))
             return false;
         for (const int index : {0, -icon_resource_id}) {
-            HICON large = nullptr, small = nullptr;
-            ExtractIconExW(exe.toStdWString().c_str(), index, &large, &small, 1);
-            const NativeIcon big_icon(large);
-            const NativeIcon small_icon(small);
+            HICON large_handle = nullptr, small_handle = nullptr;
+            ExtractIconExW(exe.toStdWString().c_str(), index, &large_handle, &small_handle, 1);
+            const NativeIcon big_icon(large_handle);
+            const NativeIcon small_icon(small_handle);
             if (!visible_icon(big_icon.get()) || !visible_icon(small_icon.get()))
                 return false;
         }
