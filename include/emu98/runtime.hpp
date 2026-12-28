@@ -107,6 +107,7 @@ class SessionRuntime {
 
   private:
     friend class SerialRuntimeLink;
+    friend struct RuntimeTestClock;
     static thread_local bool owner_thread_;
     using Clock = std::chrono::steady_clock;
     Session session_;
@@ -138,7 +139,7 @@ class SessionRuntime {
 
     void publish();
     void loop();
-    void slice();
+    void slice(Clock::time_point now);
     void check_paused_host_serial();
     void stop_on_fault(std::string message);
     void reset_clock();

@@ -217,8 +217,7 @@ void SessionRuntime::publish() {
     observation_ = std::move(next);
 }
 
-void SessionRuntime::slice() {
-    const auto now = Clock::now();
+void SessionRuntime::slice(Clock::time_point now) {
     const auto elapsed = std::clamp<std::int64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(now - last_slice_).count(), 1,
         50'000);
@@ -322,7 +321,7 @@ void SessionRuntime::loop() {
             command();
             --pending_commands_;
         } else if (running_)
-            slice();
+            slice(Clock::now());
         else if (host_link_)
             check_paused_host_serial();
     }

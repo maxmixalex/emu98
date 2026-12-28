@@ -12,6 +12,23 @@
 #include <unistd.h>
 #endif
 
+#ifndef _WIN32
+namespace emu98 {
+// A delayed wake (>= 8.34 ms at 30 MHz) can consume the whole 250k
+// quantum at nominal speed. Drive the first slice at exactly 2 ms on the
+// owner thread, then let the ordinary scheduler drain the FIFO.
+struct RuntimeTestClock {
+    static void first_slice(SessionRuntime& runtime) {
+        runtime.call([&runtime](Session&) {
+            runtime.running_ = true;
+            runtime.reset_clock();
+            runtime.slice(runtime.last_slice_ + std::chrono::milliseconds(2));
+        });
+    }
+};
+} // namespace emu98
+#endif
+
 using namespace emu98;
 namespace {
 void require(bool condition, const char* message) {
@@ -202,6 +219,7 @@ void paced_runtime() {
                 paused.cpu.cycles == unchanged && !paused.physical_stats.received &&
                 !paused.physical_pending_input,
             "Paused physical runtime does not execute or consume input");
+    RuntimeTestClock::first_slice(runtime);
     runtime.start(400); // Physical cable remains nominal except received-buffer budget.
     for (unsigned i = 0; i < 500; ++i) {
         const auto obs = runtime.observation();

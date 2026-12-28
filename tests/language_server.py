@@ -215,6 +215,52 @@ def check(replies: dict[str, Any]) -> None:
     assert replies["clean"]["items"] == []
 
 
+def check_imports(exe: str) -> None:
+    """A first request must work without a background index of the host's site-packages."""
+    with TemporaryDirectory() as folder:
+        doc = {"uri": (Path(folder).resolve() / "main.py").as_uri()}
+        script = '''"""An example
+module."""
+from __future__ import annotations
+def choose(value: Lit): pass
+sq
+ran
+draw_s
+'''
+        t = Transcript()
+        t.send("init", "initialize")
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={**doc, "text": script, "languageId": "casio-python", "version": 1},
+        )
+        cases = [
+            ("def choose(value: Lit", "typing", "Literal"),
+            ("sq", "math", "sqrt"),
+            ("ran", "random", "randint"),
+            ("draw_s", "casioplot", "draw_string"),
+        ]
+        for prefix, _, name in cases:
+            t.send(
+                name,
+                "textDocument/completion",
+                textDocument=doc,
+                position=lsp_position(script, prefix),
+            )
+        t.send("", "exit")
+        actual = t.run(exe)
+        assert actual["Literal"][0]["label"] == "Literal", actual["Literal"]
+        for _, module, name in cases:
+            matches = [item for item in actual[name] if item["label"] == name]
+            assert len(matches) == 1, actual[name]
+            assert matches[0]["additionalTextEdits"] == [
+                {
+                    "newText": f"from {module} import {name}\n",
+                    "range": {"start": point(3, 0), "end": point(3, 0)},
+                }
+            ]
+
+
 def check_project(exe: str) -> None:
     """Use real files, an unsaved edit, a captured value and the case in which y is exact."""
     with TemporaryDirectory() as folder:
@@ -305,7 +351,11 @@ def check_manual(exe: str) -> None:
     for prefix, lang in (("basic", "casio-basic"), ("macro", "e98macro")):
         for path in sorted(folder.glob(f"{prefix}*.md")):
             for index, text in enumerate(
-                re.findall(r"^```basic\n(.*?)\n```", path.read_text(encoding="utf-8"), re.M | re.S)
+                re.findall(
+                    r"^```basic\n(.*?)\n```",
+                    path.read_text(encoding="utf-8"),
+                    re.MULTILINE | re.DOTALL,
+                )
             ):
                 name = f"{path.name}-{index}"
                 doc = {"uri": (folder / name).as_uri()}
@@ -326,5 +376,6 @@ def check_manual(exe: str) -> None:
 
 if __name__ == "__main__":
     check(exchange(sys.argv[1]))
+    check_imports(sys.argv[1])
     check_project(sys.argv[1])
     check_manual(sys.argv[1])

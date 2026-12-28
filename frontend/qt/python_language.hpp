@@ -23,8 +23,9 @@ class PythonLanguage {
     QHash<QString, QString> paths_, sources_;
     QHash<QString, qint64> timestamps_;
     QStringList legend_;
-    QJsonArray typing_names_;
-    QJsonArray typing_candidates(const QString& source, const QString& prefix);
+    QHash<QString, QJsonArray> members_;
+    QJsonArray module_members(const QString& module);
+    QJsonArray import_candidates(const QString& source, const QString& prefix);
     struct Results {
         QHash<int, QString> by_line;
         QHash<QString, QString> by_name;

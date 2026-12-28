@@ -94,7 +94,7 @@ PythonLanguage::PythonLanguage(const QString& uri) {
     const Obj env{{"extra-paths", Array{stubs}}};
     const Obj analysis{{"return-type-inference", "always"}};
     const Obj settings{{"configuration", Obj{{"environment", env}, {"analysis", analysis}}},
-                       {"completions", Obj{{"autoImport", true}}}};
+                       {"completions", Obj{{"autoImport", false}}}};
     const Obj options{
         {"processId", QCoreApplication::applicationPid()},
         {"rootUri", file_uri(root)},
@@ -314,49 +314,82 @@ void apply_result(QString& label, const QString& type) {
     }
 }
 } // namespace
-// The global auto-import index is built in the background. While the
-// list is incomplete, ask ty for the members of typing directly. The probe
-// is an in-memory document in our scratch directory, never a project file.
-QJsonArray PythonLanguage::typing_candidates(const QString& source, const QString& prefix) {
-    if (typing_names_.isEmpty()) {
-        const auto path = file_uri(scratch_.filePath("type_members.py"));
-        const QString statement = "from typing import ";
-        const Obj doc{{"uri", path}};
-        rpc("textDocument/didOpen",
-            {{"textDocument",
-              Obj{{"uri", path}, {"languageId", "python"}, {"text", statement}, {"version", 1}}}},
-            true);
-        const auto list =
-            rpc("textDocument/completion",
-                {{"textDocument", doc},
-                 {"position", Obj{{"line", 0}, {"character", int(statement.size())}}}});
-        rpc("textDocument/didClose", {{"textDocument", doc}}, true);
-        typing_names_ = list.isArray() ? list.toArray() : list["items"].toArray();
-    }
-    // Place a standalone import after a simple module header. Leave
-    // docstrings and multiline future imports to ty's normal edit provider.
+// Query ty for the actual exports instead of indexing every package installed
+// on the desktop. In particular a first completion must not have to wait for
+// the project's global auto-import index. These documents never touch disk.
+QJsonArray PythonLanguage::module_members(const QString& module) {
+    if (members_.contains(module))
+        return members_.value(module);
+    const auto path = file_uri(scratch_.filePath("exports_" + module + ".py"));
+    const QString statement = "from " + module + " import ";
+    const Obj doc{{"uri", path}};
+    rpc("textDocument/didOpen",
+        {{"textDocument",
+          Obj{{"uri", path}, {"languageId", "python"}, {"text", statement}, {"version", 1}}}},
+        true);
+    const auto list = rpc("textDocument/completion",
+                          {{"textDocument", doc},
+                           {"position", Obj{{"line", 0}, {"character", int(statement.size())}}}});
+    rpc("textDocument/didClose", {{"textDocument", doc}}, true);
+    const auto items = list.isArray() ? list.toArray() : list["items"].toArray();
+    if (!items.isEmpty())
+        members_.insert(module, items);
+    return items;
+}
+
+QJsonArray PythonLanguage::import_candidates(const QString& source, const QString& prefix) {
+    // Keep encoding comments, the module docstring and future imports first.
+    const auto rows = source.split('\n');
     int line = 0;
-    for (const auto& block : source.split('\n')) {
-        const auto trimmed = block.trimmed();
-        if (trimmed.startsWith('"') || trimmed.startsWith('\'') ||
-            trimmed.startsWith("from __future__") || trimmed.startsWith("from typing import"))
-            return {};
-        if (!trimmed.isEmpty() && !trimmed.startsWith('#'))
+    bool docstring = true;
+    while (line < rows.size()) {
+        const auto trimmed = rows[line].trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith('#')) {
+            ++line;
+            continue;
+        }
+        if (docstring && (trimmed.startsWith('"') || trimmed.startsWith('\''))) {
+            const auto quote = trimmed.left(1);
+            const auto delimiter =
+                trimmed.startsWith(quote.repeated(3)) ? quote.repeated(3) : quote;
+            auto end = trimmed.indexOf(delimiter, delimiter.size());
+            while (end < 0 && ++line < rows.size())
+                end = rows[line].indexOf(delimiter);
+            if (end < 0)
+                return {};
+            ++line;
+            docstring = false;
+            continue;
+        }
+        if (!trimmed.startsWith("from __future__ import "))
             break;
+        docstring = false;
+        if (trimmed.contains('(')) {
+            while (line < rows.size() && !rows[line].contains(')'))
+                ++line;
+        }
         ++line;
     }
+    if (line >= rows.size())
+        return {};
     const Obj at{{"line", line}, {"character", 0}};
     const Obj range{{"start", at}, {"end", at}};
     Array result;
-    for (const QJsonValue value : std::as_const(typing_names_)) {
-        const auto label = value["label"].toString();
-        if (!label.startsWith(prefix))
-            continue;
-        const Obj edit{{"range", range}, {"newText", "from typing import " + label + "\n"}};
-        result.append(Obj{{"label", label},
-                          {"kind", value["kind"]},
-                          {"detail", "(import typing)"},
-                          {"additionalTextEdits", Array{edit}}});
+    for (const auto& module : {QStringLiteral("typing"), QStringLiteral("math"),
+                               QStringLiteral("random"), QStringLiteral("casioplot")}) {
+        const auto items = module_members(module);
+        for (const QJsonValue value : items) {
+            const auto label = value["label"].toString();
+            if (!label.startsWith(prefix) || label.startsWith('_'))
+                continue;
+            const Obj edit{{"range", range},
+                           {"newText", "from " + module + " import " + label + "\n"}};
+            result.append(Obj{{"label", label},
+                              {"kind", value["kind"]},
+                              {"detail", "(import " + module + ")"},
+                              {"documentation", as_text(value["documentation"])},
+                              {"additionalTextEdits", Array{edit}}});
+        }
     }
     return result;
 }
@@ -462,18 +495,8 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                 item["kind"].toInt() == 12 && item["detail"].toString().startsWith("Literal[");
             if ((!literal && !label.startsWith(name)) || label.isEmpty())
                 continue;
-            if (!item["additionalTextEdits"].toArray().isEmpty()) {
-                // Only offer imports meaningful in this editor. Do not leak
-                // arbitrary packages installed in the host Python environment.
-                const auto origin = value["labelDetails"]["detail"].toString().trimmed();
-                if (name.size() < 2 ||
-                    (origin != "(import typing)" && origin != "(import math)" &&
-                     origin != "(import random)" && origin != "(import casioplot)"))
-                    continue;
-                item["detail"] = origin;
-                imports.append(item);
+            if (!item["additionalTextEdits"].toArray().isEmpty())
                 continue;
-            }
             local.insert(label);
             auto detail = item["detail"].toString();
             if (detail.endsWith(" -> Unknown") && !text.left(col - name.size()).endsWith('.')) {
@@ -488,16 +511,17 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         for (const auto& it : std::as_const(other))
             exact.append(it);
         const auto prefix = text.left(col - name.size()).trimmed();
-        if (result["isIncomplete"].toBool() && name.size() >= 2 && name.front().isUpper() &&
-            (prefix.endsWith(':') || prefix.endsWith("->")) && imports.isEmpty() &&
-            exact.isEmpty() && other.isEmpty()) {
-            const auto suggestions = typing_candidates(sources_.value(uri), name);
+        static const QRegularExpression declaration(
+            R"(^(?:import|from)\b|(?:^|\s)(?:class|def|as)$)");
+        if (name.size() >= 2 && !prefix.endsWith('.') && !declaration.match(prefix).hasMatch() &&
+            !prefix.contains('#') && !prefix.endsWith('"') && !prefix.endsWith('\'')) {
+            const auto suggestions = import_candidates(sources_.value(uri), name);
             for (const QJsonValue item : suggestions)
                 imports.append(item);
         }
         // Keep visible local names first. Among matching imports prefer
-        // shorter names with a stable ordering across index refreshes.
-        std::ranges::sort(imports, [](const QJsonValue& a, const QJsonValue& b) {
+        // shorter names with a stable ordering across modules.
+        std::ranges::stable_sort(imports, [](const QJsonValue& a, const QJsonValue& b) {
             const auto x = a["label"].toString(), y = b["label"].toString();
             return x.size() == y.size() ? x < y : x.size() < y.size();
         });
