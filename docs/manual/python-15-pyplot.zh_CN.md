@@ -4,6 +4,8 @@
 
 **可用性**　Graph 35+E II，OS 3.50 和 3.71。用 `from matplotlib import pyplot as plt` 导入。以下条目列出计算器的接口。
 
+**内存限制**　导入绘图库也要分配内存。在同一程序中运行大量示例后，导入或绘图可能引发 `MemoryError`。以下示例可作为独立文件运行。
+
 ```python
 from matplotlib import pyplot as plt
 x = [0, 1, 2, 3]

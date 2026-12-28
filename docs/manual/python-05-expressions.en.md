@@ -30,11 +30,15 @@ slicing      ::= primary "[" [lower] ":" [upper] [":" [step]] "]"
 call         ::= primary "(" [arguments] ")"
 ```
 
-Primary operations can be chained. `a[i].f(x)` evaluates `a[i]`, obtains its attribute `f` and calls it with the value of `x`. Sequence indices start at zero. Negative indices count from the end. Slices exclude the stop position and reject a zero step.
+Primary operations can be chained. `a[i].f(x)` evaluates `a[i]`, obtains its attribute `f` and calls it with the value of `x`. Sequence indices start at zero. Negative indices count from the end. Slices exclude the stop position. The default step is 1. A zero step raises `ValueError`.
+
+**Implementation note.** Lists support negative and non-unit steps. Strings, bytes and tuples raise `NotImplementedError` for non-unit steps. For example, `"abcd"[::-1]` fails. The following example reverses a list of characters instead.
 
 ```python
 a = "abcd"
-print(a[1:3], a[::-1], a[-1])  # bc dcba d
+print(a[1:3], a[-1])  # bc d
+letters = list(a)
+print("".join(letters[::-1]))  # dcba
 ```
 
 ## 5.3. Arithmetic and shifts
@@ -69,12 +73,12 @@ print(10 if not values else values[0])  # 10
 | `not`　`and`　`or` | Logical tests in descending order |
 | `x if test else y` | Evaluate only the chosen branch |
 
-Bitwise AND, XOR and OR use `&`, `^` and `|`. The right side of a power accepts a unary minus. Thus `-2**2` is −4 and `2**-2` is 0.25.
+Bitwise AND, XOR and OR use `&`, `^` and `|`.
 
 ## 5.6. Evaluation order
 
 The operands of a binary operator are evaluated from left to right. Precedence determines which operands an operator combines. Exponentiation associates to the right. A unary minus on its left is applied after the power. Thus `-2**2` is `-4` and `2**-2` is `0.25`.
 
-In `a < b <= c` the middle operand is evaluated once. If the first comparison fails, `c` is never evaluated. `is` compares identity. `==` compares values.
+A call evaluates the callable before the arguments. For example, `f(g(), h())` looks up `f`, calls `g` and `h` in order and finally calls `f`. Assignment evaluates its right-hand side before writing to any [targets](python-06-statements.en.md#section-1).
 
 [CASIO Python](python.en.md) » 5. Expressions　|　[previous](python-04-scope.en.md)　|　[next](python-06-statements.en.md)

@@ -203,9 +203,9 @@ Construct a set of distinct hashable elements.
 
 Assign value to the attribute named by the string name.
 
-`slice(start, stop[, step])`
+**slice**
 
-Construct a slice object. Use `None` for an omitted bound.
+The built-in type for slice keys. On OS 3.50 and 3.71, calling `slice(3)`, `slice(1, 3)` or `slice(1, 3, 2)` raises `TypeError`. Use [slice notation](python-05-expressions.en.md#section-2) directly, as in `items[1:3]`.
 
 `sorted(iterable, key=None, reverse=False)`
 

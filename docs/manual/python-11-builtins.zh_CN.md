@@ -203,9 +203,9 @@ print(list(range(5, 0)))      # []
 
 设置字符串 name 指定的属性。相当于对相应属性赋值。
 
-`slice(start, stop[, step])`
+**slice**
 
-构造切片对象。省略的边界可用 `None` 表示。
+切片下标的内置类型。OS 3.50 和 3.71 上直接调用 `slice(3)`、`slice(1, 3)` 或 `slice(1, 3, 2)` 都会引发 `TypeError`。请使用[切片语法](python-05-expressions.zh_CN.md#section-2)，例如 `items[1:3]`。
 
 `sorted(iterable, key=None, reverse=False)`
 

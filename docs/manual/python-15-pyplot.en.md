@@ -4,6 +4,8 @@
 
 **Availability.** Graph 35+E II, OS 3.50 and 3.71. Import with `from matplotlib import pyplot as plt`. The entries below describe the calculator interface.
 
+**Memory use.** Importing the plotting module allocates memory. Running many examples in one program can leave too little memory to import the module or draw a plot, raising `MemoryError`. The example below runs as a separate file.
+
 ```python
 from matplotlib import pyplot as plt
 x = [0, 1, 2, 3]

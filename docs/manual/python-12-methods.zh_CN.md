@@ -10,6 +10,15 @@
 
 对列表、元组、字符串和字节串，`s[i]` 取得一项，`s[i:j]` 取得从 i 到 j 之前的子序列。切片边界会截到有效范围，单项下标越界则引发 `IndexError`。`+` 拼接同类序列，`*` 按整数次数重复。
 
+切片操作由序列类型实现。以下各列均以长度为 4 的序列为例。
+
+| 类型 | `s[1:3]` | `s[::-1]` | `s[::2]` |
+| --- | --- | --- | --- |
+| `[0, 1, 2, 3]` | `[1, 2]` | `[3, 2, 1, 0]` | `[0, 2]` |
+| `"abcd"` | `"bc"` | `NotImplementedError` | `NotImplementedError` |
+| `b"abcd"` | `b"bc"` | `NotImplementedError` | `NotImplementedError` |
+| `(0, 1, 2, 3)` | `(1, 2)` | `NotImplementedError` | `NotImplementedError` |
+
 `s.count(x)`
 
 返回列表或元组中等于 x 的项数。

@@ -10,6 +10,15 @@
 
 For lists, tuples, strings and bytes, `s[i]` retrieves an item and `s[i:j]` a subsequence starting at i and ending before j. Slice bounds are clipped. An out-of-range single index raises `IndexError`. Use `+` for concatenation and `*` for repetition.
 
+Slice behavior depends on the sequence type. Each example below uses a sequence of length four.
+
+| Type | `s[1:3]` | `s[::-1]` | `s[::2]` |
+| --- | --- | --- | --- |
+| `[0, 1, 2, 3]` | `[1, 2]` | `[3, 2, 1, 0]` | `[0, 2]` |
+| `"abcd"` | `"bc"` | `NotImplementedError` | `NotImplementedError` |
+| `b"abcd"` | `b"bc"` | `NotImplementedError` | `NotImplementedError` |
+| `(0, 1, 2, 3)` | `(1, 2)` | `NotImplementedError` | `NotImplementedError` |
+
 `s.count(x)`
 
 Count items equal to x in a list or tuple.
