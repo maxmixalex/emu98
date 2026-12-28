@@ -364,7 +364,10 @@ class Screen final : public QWidget {
         }
         setObjectName(in_faceplate ? QStringLiteral("faceplate-lcd")
                                    : QStringLiteral("detached-lcd"));
-        setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
+        // A calibrated screen is positioned by the faceplate. Its logical
+        // width may be below 128 while still providing every physical pixel.
+        if (!active_area_.isValid())
+            setMinimumSize(physical_ ? QSize(128, 64) : QSize(256, 128));
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAttribute(Qt::WA_OpaquePaintEvent);
         image_.fill(lcd_off_);
@@ -396,7 +399,8 @@ class Screen final : public QWidget {
     void set_rotation(int degrees) {
         rotation_ = degrees;
         const QSize normal = physical_ ? QSize(128, 64) : QSize(256, 128);
-        setMinimumSize(rotation_ % 180 ? normal.transposed() : normal);
+        if (!active_area_.isValid())
+            setMinimumSize(rotation_ % 180 ? normal.transposed() : normal);
         update();
     }
 

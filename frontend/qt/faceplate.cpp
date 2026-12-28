@@ -1169,7 +1169,23 @@ QSize Faceplate::minimum_face_size() const {
                      ? (keypad_only_ ? QSize(320, 220) : QSize(320, 450))
                      : (keypad_only_ ? QSize(248, 334) : QSize(248, 510));
     }
+    // The minimum protects the physical pixel budget of the LCD and key
+    // legends. Applying that floor in logical pixels on a scaled desktop
+    // would force scroll bars even when the entire face fits.
+    if (keypad_only_ || skin_.display_active_bounds.isValid())
+        result /= std::max(qreal(1), devicePixelRatioF());
     return rotation_ % 180 ? result.transposed() : result;
+}
+bool Faceplate::event(QEvent* event) {
+    const bool changed = event->type() == QEvent::ScreenChangeInternal
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+                         || event->type() == QEvent::DevicePixelRatioChange
+#endif
+        ;
+    const bool handled = QWidget::event(event);
+    if (changed)
+        setMinimumSize(minimum_face_size());
+    return handled;
 }
 QSize Faceplate::sizeHint() const {
     const QSize result(skin_.canvas.width() + 16,
