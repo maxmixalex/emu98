@@ -1528,7 +1528,18 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QApplication::sendEvent(code, &acceptCompletion);
     require(code->toPlainText().endsWith("'graph'") || code->toPlainText().endsWith("'table'"),
             "Insert a single quoted value");
-    code->insertPlainText(")");
+    code->setPlainText("from typing import Literal\nMode = Literal['light-blue', "
+                       "'light-green']\ndef pick(m: Mode): return m\npick('light-old')");
+    auto partial = code->document()->find("light-old");
+    partial.setPosition(partial.selectionStart() + 6);
+    code->setTextCursor(partial);
+    QApplication::sendEvent(code, &requestCompletion);
+    require(completion->popup()->isVisible() && completion->completionCount() == 2,
+            "Complete a hyphenated value in a type alias");
+    QApplication::sendEvent(code, &acceptCompletion);
+    require(code->toPlainText().endsWith("pick('light-blue')") ||
+                code->toPlainText().endsWith("pick('light-green')"),
+            "Replace a quoted value without duplicating its prefix or suffix");
     save->trigger();
     const QJsonArray param{QJsonObject{{"label", QJsonArray{1, 7}}}};
     const QJsonObject def{{"label", "(x: int)"}, {"parameters", param}};

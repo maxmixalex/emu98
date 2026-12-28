@@ -647,13 +647,25 @@ void CodeEditor::insert_completion(const QString& completion) {
     const auto before = line.left(start - cursor.block().position());
     if (item["kind"].toInt() == 12 && (before.endsWith('"') || before.endsWith('\''))) {
         const auto quote = before.back();
-        replacement.replace("\\", "\\\\").replace(quote, QString("\\") + quote);
-        if (end == line.size() || line.at(end) != quote)
-            replacement += quote;
-        else {
-            ++end;
-            replacement += quote;
+        // ty returns escaped literal contents. Preserve existing escapes
+        // (e.g. \n) and protect only an unescaped delimiter of our own.
+        for (qsizetype i = 0; i < replacement.size(); ++i) {
+            if (replacement.at(i) == '\\')
+                ++i;
+            else if (replacement.at(i) == quote) {
+                replacement.insert(i, '\\');
+                ++i;
+            }
         }
+        for (int i = end; i < line.size(); ++i) {
+            if (line.at(i) == '\\')
+                ++i;
+            else if (line.at(i) == quote) {
+                end = i + 1;
+                break;
+            }
+        }
+        replacement += quote;
     }
     // UTF-16 LSP ranges refer to the original document. Track them with
     // cursors so adding the import and completing the name undo together.
@@ -767,10 +779,31 @@ void CodeEditor::complete(bool manual) {
     auto start = int(before.size());
     while (start && token(before[start - 1]))
         --start;
-    const auto prefix = before.mid(start);
     const bool python = language_.id == "casio-python";
-    const bool quoted =
-        python && start > 0 && (before[start - 1] == '"' || before[start - 1] == '\'');
+    // For Literal["light-blue", "light-green"], the replacement starts
+    // after the opening quote even if the user has already typed "light-".
+    QChar delimiter;
+    int opening = -1;
+    if (python) {
+        for (int i = 0; i < before.size(); ++i) {
+            const auto ch = before.at(i);
+            if (!delimiter.isNull()) {
+                if (ch == '\\')
+                    ++i;
+                else if (ch == delimiter)
+                    delimiter = {};
+            } else if (ch == '#')
+                break;
+            else if (ch == '\'' || ch == '"') {
+                delimiter = ch;
+                opening = i;
+            }
+        }
+    }
+    const bool quoted = !delimiter.isNull();
+    if (quoted)
+        start = opening + 1;
+    const auto prefix = before.mid(start);
     const bool argument =
         python && (before.trimmed().endsWith('(') || before.trimmed().endsWith(',') ||
                    before.trimmed().endsWith('='));

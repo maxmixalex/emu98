@@ -5,6 +5,7 @@
 
 namespace emu98 {
 namespace {
+constexpr std::size_t cell_width = 6;
 constexpr std::size_t page_size = 256 * 8;
 // The standard-font reader maps E7 first. A shared empty glyph (F9)
 // separates it from E6, E5 and 7F. F7 uses a second empty glyph.
@@ -57,24 +58,28 @@ std::vector<std::uint8_t> ProgramFont::columns(std::uint16_t code) const {
         code = cell->character;
     // The cube root is stored as a single token but printed in two cells.
     if (code == 0x96) {
-        auto degree = columns(0xe5df);
+        const auto degree = columns(0xe5df);
         const auto root = columns(0x86);
-        if (degree.empty() || root.empty())
+        if (degree.size() != cell_width || root.size() != cell_width)
             return {};
-        degree.insert(degree.end(), root.begin(), root.end());
-        return degree;
+        std::vector<std::uint8_t> combined(2 * cell_width);
+        for (std::size_t x = 0; x < cell_width; ++x) {
+            combined[x] = degree[x];
+            combined[cell_width + x] = root[x];
+        }
+        return combined;
     }
     const auto it = std::ranges::find(prefixes, unsigned(code >> 8));
     if (rows_.empty() || it == prefixes.end())
         return {};
     const auto page = std::size_t(it - prefixes.begin());
     const auto start = page * page_size + (page >= 2 ? 8 : 0) + (code & 255u) * 8;
-    std::vector<std::uint8_t> result(6);
+    std::vector<std::uint8_t> result(cell_width);
     bool ink = false;
     for (unsigned y = 0; y < 8; ++y) {
         const auto row = rows_[start + y];
         ink |= row != 0;
-        for (unsigned x = 0; x < 6; ++x)
+        for (unsigned x = 0; x < cell_width; ++x)
             if (row & (0x80u >> x))
                 result[x] |= std::uint8_t(1u << y);
     }
