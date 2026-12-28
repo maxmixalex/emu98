@@ -49,8 +49,16 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
 
     # Internal links must survive Markdown conversion, including those in tables.
     links = re.findall(r'href="([^"]+)"', html)
-    assert links == [f"{stem}.html" for stem in re.findall(r"\]\(([^)]+)\.md\)", md)], name
-    for target in links:
+    assert links == [
+        f"{stem}.html{fragment}"
+        for stem, fragment in re.findall(r"\]\(([^)]+)\.md(#[\w-]+)?\)", md)
+    ], name
+    for link in links:
+        target, _, anchor = link.partition("#")
+        if anchor:
+            assert (assets / target).read_text(encoding="utf-8").count(f'name="{anchor}"') == 1, (
+                link
+            )
         assert Path(target).name == target and target.endswith(f".{locale}.html")
         assert (assets / target).is_file() and (source / target).with_suffix(".md").is_file()
     if "| --- |" in md:
@@ -65,7 +73,7 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     for language, code in examples:
         if language == "python":
             ast.parse(code, filename=name)
-    return set(links)
+    return {link.partition("#")[0] for link in links}
 
 
 def check_manual(assets: Path, installed: Path) -> None:

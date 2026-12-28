@@ -1,4 +1,5 @@
 {
+  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "解析時に型を指定した値に制限します。実行前に電卓の typing 対応を確認してください。",
   "Calculator LCD": "電卓の液晶画面",
   "ROM opened.": "ROM を開きました。",
   "Emu98": "Emu98",
@@ -49,7 +50,6 @@
   "F1-F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\nHome: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\nDelete/Backspace: DEL • arrows: navigation\nDigits and operators: calculator keys\nCtrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\nSHIFT, then OPTN: toggle simulated backlight.\nHost keys and mouse keys can be held or combined.": "F1-F6：ファンクションキー\nF7：SHIFT • F8：ALPHA • F9：OPTN\nHome：MENU • End：AC/ON\nEnter：EXE • Esc：EXIT\nDelete/Backspace：DEL • 矢印キー：移動\n数字と演算子：電卓のキー\nCtrl+P：実行/一時停止 • Ctrl+T：ステップ • Ctrl+R：再起動\nSHIFT の後に OPTN：擬似バックライトの切り替え。\nキーボードとマウスのキーは長押しや組み合わせが可能です。",
   "About Emu98": "Emu98 について",
   "Emu98 %1": "Emu98 %1",
-  "Experimental SH4A full-system emulation.\nMIT licensed core; Qt desktop frontend.": "実験的な SH4A フルシステムエミュレーション。\nコアは MIT ライセンス、デスクトップ UI は Qt。",
   "CPU registers": "CPU レジスター",
   "Hex address": "16 進アドレス",
   "Add": "追加",
@@ -275,7 +275,6 @@
   "Transfer complete.": "転送が完了しました。",
   "Unknown": "不明",
   "Unknown OS": "不明な OS",
-  "MIT License": "MIT ライセンス",
   "Connect in DataTrans mode. The dump program installs automatically.": "DataTrans モードで接続してください。ダンププログラムを自動でインストールします。",
   "Checking calculator…": "計算機を確認中…",
   "Verifying dump program…": "ダンププログラムを検証中…",
@@ -1045,7 +1044,6 @@
   "Editor colors (*.e98editor *.tmTheme)": "エディターの配色 (*.e98editor *.tmTheme)",
   "Functions": "関数",
   "Invalid color scheme or keyboard shortcuts.": "配色またはキーボードショートカットが無効です。",
-  "Keyboard layout: %1": "キーボード配列：%1",
   "Keyboard shortcuts (*.e98hotkey)": "キーボードショートカット (*.e98hotkey)",
   "Light": "ライト",
   "Manage editor color schemes…": "エディターの配色を管理…",
@@ -1106,8 +1104,6 @@
   "Italic": "斜体",
   "Underline": "下線",
   "Strikethrough": "取り消し線",
-  "Keys: %1": "キー数：%1",
-  "Canvas: %1 × %2": "キャンバス：%1 × %2",
   "Open a file stream. Some calculator ROMs do not support file I/O.": "ファイルを開きます。電卓の ROM によってはファイル入出力を利用できません。",
   "Convert a value to text.": "値を文字列に変換します。",
   "Convert to an integer, truncating floats toward zero.": "整数に変換します。小数部はゼロ方向に切り捨てます。",
@@ -1205,5 +1201,10 @@
   "Evaluate the trigonometric function in the current angle unit.": "現在の角度単位で三角関数の値を求めます。",
   "Select degrees, radians or gradians as the angle unit.": "角度単位を度、ラジアン、グラードから選びます。",
   "Discard the fractional part, rounding toward zero.": "小数部を除き、ゼロ方向に丸めます。",
-  "Return the fractional part of x.": "x の小数部分を返します。"
+  "Return the fractional part of x.": "x の小数部分を返します。",
+  "Hide details": "詳細を隠す",
+  "Property": "プロパティ",
+  "Keyboard layout": "キーボード配列",
+  "Key count": "キー数",
+  "Canvas size": "キャンバスサイズ"
 }

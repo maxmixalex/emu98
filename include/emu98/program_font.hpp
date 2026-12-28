@@ -13,7 +13,7 @@ class ProgramFont {
     bool available() const noexcept {
         return !rows_.empty();
     }
-    // Raw FONTCHARACTER code. Six columns, top pixel in bit zero. Missing
+    // Token or FONTCHARACTER code. Six columns per cell, top bit is bit zero. Missing
     // glyphs and instructions requiring token expansion return no columns.
     std::vector<std::uint8_t> columns(std::uint16_t code) const;
 

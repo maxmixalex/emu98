@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QRegularExpression>
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QTextTable>
@@ -33,11 +34,11 @@ QString inline_html(const QTextBlock& block) {
             content = QStringLiteral("<em>%1</em>").arg(content);
         if (format.isAnchor()) {
             auto href = format.anchorHref();
-            if (!href.endsWith(".md") || href.contains('/') || href.contains('\\'))
+            static const QRegularExpression link(R"(^[\w.-]+\.md(?:#[a-z0-9_-]+)?$)");
+            if (!link.match(href).hasMatch())
                 throw std::runtime_error("Manual links must reference another Markdown topic");
-            href.chop(3);
-            content =
-                QStringLiteral("<a href=\"%1.html\">%2</a>").arg(href.toHtmlEscaped(), content);
+            href.replace(href.lastIndexOf(".md"), 3, ".html");
+            content = QStringLiteral("<a href=\"%1\">%2</a>").arg(href.toHtmlEscaped(), content);
         }
         text += content;
     }
@@ -85,9 +86,12 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files)
         const int level = block.blockFormat().headingLevel();
         if (level) {
             const auto id = QStringLiteral("section-%1").arg(index++);
-            html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n")
-                        .arg(level)
-                        .arg(id, block.text().toHtmlEscaped());
+            auto heading = block.text().toHtmlEscaped();
+            static const QRegularExpression symbol(R"(^[A-Za-z][A-Za-z0-9_ ]*$)");
+            if (level == 2 && symbol.match(heading).hasMatch())
+                heading = QStringLiteral("<a name=\"%1\">%2</a>")
+                              .arg(QString(heading).toLower().replace(' ', '-'), heading);
+            html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, heading);
         } else if (auto* table = QTextCursor(block).currentTable()) {
             html += table_html(*table);
             block = table->lastCursorPosition().block();

@@ -1,29 +1,43 @@
 # TAP, HOLD and key names
 
-| Syntax | Effect |
-| --- | --- |
-| **TAP** `key` | Queue one key press followed by its release. |
-| **HOLD** `key[, key…] FOR duration` | Press all listed keys together and release them after the interval. |
+## TAP
 
-Names refer to physical calculator keys, independent of computer shortcuts. Separate keys with commas and specify each key once. For time units, see [WAIT](macro-03-time.en.md).
+`TAP key`
+
+Queue one press of a single key. The player releases it automatically. A tap specifies no duration. Use [HOLD](macro-02-keys.en.md#hold) when the firmware must detect a long press.
+
+Two taps press a prefix and then a function key. Compare the key states in these two sequences.
 
 ```basic
+TAP SHIFT
 TAP MENU
-WAIT 500ms
-HOLD RIGHT FOR 300ms
 ```
 
-A comma can itself be a key. Write `TAP ,` for a single tap. In `HOLD SHIFT, , FOR 200ms`, the first comma separates keys and the second is the comma key.
+## HOLD
+
+`HOLD key [, key …] FOR duration`
+
+Press the listed keys at the same time and release them together. The required `FOR` clause sets the duration from 1 ms to 600 s. The list does not encode an order of presses.
+
+```basic
+HOLD SHIFT, MENU FOR 0.3s
+```
+
+**Separator**　A comma separates keys. `TAP ,` presses the comma key. In `HOLD SHIFT, , FOR 200ms` the first comma separates keys and the second names a key.
+
+**Errors**　Repeated keys, unknown names, a trailing separator or a [duration](macro-03-time.en.md#wait) outside the range fail validation before the first press.
 
 ## Key names
 
-| Layout | Accepted names |
+Use calculator key names. Changing host shortcuts does not change these names.
+
+| Layout | Names |
 | --- | --- |
 | All | `F1` through `F6`, `0` through `9`, `SHIFT OPTN MENU AC/ON ALPHA EXIT DEL` |
 | All | `UP DOWN LEFT RIGHT + - * / . , SQUARE EXE` |
 | Standard and Slim | `VARS XTT LOG LN SIN COS TAN FRAC FD ( ) STORE ^ EXP NEG` |
 | fx-FD10 Pro | `PROG DMS ANS SIDE_UP SIDE_DOWN SIDE_EXE` |
 
-`XTT` selects the variable key. `FD` converts fractions and decimals. Use `NEG` for a negative sign and `-` for subtraction. `AC/ON` is a single key.
+`XTT` enters a variable, `FD` switches between fractions and decimals, `NEG` enters a negative sign and `-` subtracts. `AC/ON` names one key.
 
 [Contents](macro.en.md)　[‹ Files and tokens](macro-01-source.en.md)　[WAIT and timing ›](macro-03-time.en.md)

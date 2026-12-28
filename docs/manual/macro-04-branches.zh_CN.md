@@ -2,26 +2,33 @@
 
 ## 只读属性
 
-| 属性 | 类型与取值 |
+| 名称 | 取值与求值时机 |
 | --- | --- |
-| **Calc.IsOn** | 布尔值。显示已开启且处理器未进入深度待机时为真 |
-| **Calc.Rom.Series** | 字符串。按 ROM 系列返回 `"G"`、`"GII"` 或 `"GIII"` |
+| `Calc.IsOn` | 执行 IF 时仿真机处于唤醒状态为真。无法据此判断当前菜单是否可用。 |
+| `Calc.Rom.Series` | 从 ROM 取得 `"G"`、`"GII"` 或 `"GIII"`。SH3 和 SH4 的 GII 返回相同值。换皮肤不影响结果。 |
 
-属性不加括号。首代 fx-9860G 对应 `"G"`。GII 的 SH3 和 SH4 型号都返回 `"GII"`。更换皮肤不改变属性值。
+## IF
 
-## IF 与 AND
+```text
+IF test [AND test …] THEN
+    statements
+END IF
+```
 
-**IF** 在运行至该行时读取状态。条件只允许 `Calc.IsOn` 和 `Calc.Rom.Series <> "系列"`，可用 **AND** 连接。所有条件都为真才执行块内指令。**THEN** 写在行末，**END IF** 独占一行。
+`test` 仅有两种形式，`Calc.IsOn` 和 `Calc.Rom.Series <> "系列"`。所有测试成立才执行块内语句，否则跳到 END IF 之后。AND 两侧用空白分隔。没有 ELSE、OR 或任意表达式求值。
 
 ```basic
-IF Calc.IsOn AND Calc.Rom.Series <> "G" THEN
+IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN
+    STOP
+END IF
+IF Calc.IsOn THEN
     TAP MENU
 END IF
 ```
 
-## SELECT CASE
+第一个条件排除支持列表之外的系列。第二个条件在执行到该行时才读取电源状态。
 
-**SELECT CASE** 读取一次系列，执行匹配的 **CASE**，再从 **END SELECT** 后继续。至少需要一个分支。每个分支只写一个系列，不允许重复。没有匹配项时跳过整块。
+## SELECT CASE
 
 ```basic
 SELECT CASE Calc.Rom.Series
@@ -30,6 +37,17 @@ SELECT CASE Calc.Rom.Series
     CASE "GIII"
         TAP F1
 END SELECT
+TAP EXIT
 ```
+
+只读取一次系列。每个 CASE 只列一个带双引号的系列名。匹配后只执行该分支，然后从 END SELECT 后继续。未匹配也从该处继续。
+
+| 系列 | 发送的按键 |
+| --- | --- |
+| `G` | `EXIT` |
+| `GII` | `5` → `EXIT` |
+| `GIII` | `F1` → `EXIT` |
+
+**错误**　至少要有一个 CASE。重复系列、CASE 之前出现操作、使用 CASE ELSE 或把系列写成机型名都会使整个文件无法重放。
 
 [目录](macro.zh_CN.md)　[‹ WAIT 与仿真时间](macro-03-time.zh_CN.md)　[子过程与终止 ›](macro-05-calls.zh_CN.md)

@@ -1,3 +1,4 @@
+#include <QMap>
 #include "resource_library.hpp"
 #include "rom_dialogs.hpp"
 #include "skin.hpp"
@@ -23,7 +24,6 @@
 #include <QProgressBar>
 #include <QPlainTextEdit>
 #include <QComboBox>
-#include <QToolButton>
 #include <QScreen>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -602,21 +602,30 @@ void show_about(QWidget* parent) {
     notices->addWidget(text);
     panel->hide();
     layout->addWidget(panel, 1);
-    QObject::connect(files, &QComboBox::currentTextChanged, &dialog, [text](const QString& name) {
-        QFile license(QStringLiteral(":/licenses/") + name);
+    QObject::connect(files, &QComboBox::currentIndexChanged, &dialog, [text, files] {
+        QFile license(QStringLiteral(":/licenses/") + files->currentData().toString());
+        text->clear();
         if (license.open(QIODevice::ReadOnly))
             text->setPlainText(QString::fromUtf8(license.readAll()));
     });
-    auto names = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
-    names.removeAll("LICENSE");
-    names.prepend("LICENSE");
-    files->addItems(names);
+    const QMap<QString, QString> labels{{"LICENSE", "Emu98 (GNU GPL v3)"},
+                                        {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
+                                        {"Pygments.txt", "Pygments (BSD 2-Clause)"},
+                                        {"casio-cg50.txt", "casio-cg50 (MIT)"},
+                                        {"emuCasioCalc.txt", "emuCasioCalc (MIT)"},
+                                        {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
+                                        {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
+                                        {"ty-LICENSE.txt", "Astral ty (MIT)"}};
+    const auto entries = QDir(":/licenses").entryList(QDir::Files, QDir::Name | QDir::IgnoreCase);
+    files->addItem(labels.value("LICENSE"), "LICENSE");
+    for (const auto& name : entries)
+        if (name != "LICENSE")
+            files->addItem(labels.value(name, QFileInfo(name).completeBaseName()), name);
     auto* bottom = new QHBoxLayout;
-    auto* details = new QToolButton(&dialog);
+    auto* details = new QPushButton(&dialog);
     details->setObjectName("about-details");
     details->setText(ui("Details"));
-    details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    details->setArrowType(Qt::RightArrow);
+    details->setAutoDefault(false);
     details->setCheckable(true);
     bottom->addWidget(details);
     bottom->addStretch();
@@ -626,10 +635,10 @@ void show_about(QWidget* parent) {
     bottom->addWidget(buttons);
     layout->addLayout(bottom);
     QObject::connect(
-        details, &QToolButton::toggled, &dialog, [&, compact = 0](bool expanded) mutable {
+        details, &QPushButton::toggled, &dialog, [&, compact = 0](bool expanded) mutable {
             if (expanded)
                 compact = dialog.height();
-            details->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+            details->setText(expanded ? ui("Hide details") : ui("Details"));
             panel->setVisible(expanded);
             layout->activate();
             const auto room = dialog.screen()->availableGeometry();

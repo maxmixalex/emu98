@@ -27,7 +27,13 @@ def verify_build(raw: str, commit: str, version: str) -> None:
 
 def verify_cli(archive: Path, commit: str, version: str) -> None:
     with tarfile.open(archive, "r:gz") as tar:
-        for name in ("LICENSE", "cli-reference.md", "licenses/Emu98-original-MIT.txt"):
+        for name in (
+            "LICENSE",
+            "cli-reference.md",
+            "licenses/emuCasioCalc.txt",
+            "licenses/casio-cg50.txt",
+            "licenses/Cahute-CeCILL-2.1.txt",
+        ):
             require(tar.getmember(f"./{name}").isfile(), f"Missing regular file: {name}")
         cli = tar.getmember("./emu98-cli")
         require(

@@ -222,5 +222,5 @@ The first milestone is functional-equivalence migration from the CASIOWIN zh-CN 
 ## License
 
 Emu98 is distributed under the GNU General Public License, version 3 (GPL-3.0-only).
-Earlier MIT-licensed code and third-party components retain their applicable notices in `licenses/`.
+Third-party components retain their applicable notices in `licenses/`.
 Emu98 is an independent project, not affiliated with or endorsed by CASIO.

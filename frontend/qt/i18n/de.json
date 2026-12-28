@@ -1,4 +1,5 @@
 {
+  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "Beschränkt den Typ bei der Analyse auf bestimmte Werte. Prüfen Sie vor dem Start, ob der Rechner typing unterstützt.",
   "Calculator LCD": "Rechner-LCD",
   "ROM opened.": "ROM geöffnet.",
   "Emu98": "Emu98",
@@ -49,7 +50,6 @@
   "F1-F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\nHome: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\nDelete/Backspace: DEL • arrows: navigation\nDigits and operators: calculator keys\nCtrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\nSHIFT, then OPTN: toggle simulated backlight.\nHost keys and mouse keys can be held or combined.": "F1-F6: Funktionstasten\nF7: SHIFT • F8: ALPHA • F9: OPTN\nPos1: MENU • Ende: AC/ON\nEingabe: EXE • Esc: EXIT\nEntf/Rücktaste: DEL • Pfeiltasten: Navigation\nZiffern und Operatoren: Rechnertasten\nStrg+P: Start/Pause • Strg+T: Schritt • Strg+R: Neustart\nSHIFT, dann OPTN: simulierte Beleuchtung umschalten.\nTastatur- und Maustasten können gehalten und kombiniert werden.",
   "About Emu98": "Über Emu98",
   "Emu98 %1": "Emu98 %1",
-  "Experimental SH4A full-system emulation.\nMIT licensed core; Qt desktop frontend.": "Experimentelle SH4A-Vollsystememulation.\nMIT-lizenzierter Kern; Qt-Oberfläche.",
   "CPU registers": "CPU-Register",
   "Hex address": "Hex-Adresse",
   "Add": "Hinzufügen",
@@ -275,7 +275,6 @@
   "Transfer complete.": "Übertragung abgeschlossen.",
   "Unknown": "Unbekannt",
   "Unknown OS": "Unbekanntes OS",
-  "MIT License": "MIT-Lizenz",
   "Connect in DataTrans mode. The dump program installs automatically.": "Im DataTrans-Modus verbinden. Das Dump-Programm wird automatisch installiert.",
   "Checking calculator…": "Rechner wird geprüft…",
   "Verifying dump program…": "Dump-Programm wird überprüft…",
@@ -1045,7 +1044,6 @@
   "Editor colors (*.e98editor *.tmTheme)": "Editorfarbschemata (*.e98editor *.tmTheme)",
   "Functions": "Funktionen",
   "Invalid color scheme or keyboard shortcuts.": "Ungültiges Farbschema oder ungültige Tastenkürzel.",
-  "Keyboard layout: %1": "Tastaturbelegung: %1",
   "Keyboard shortcuts (*.e98hotkey)": "Tastenkürzel (*.e98hotkey)",
   "Light": "Hell",
   "Manage editor color schemes…": "Editorfarbschemata verwalten…",
@@ -1106,8 +1104,6 @@
   "Italic": "Kursiv",
   "Underline": "Unterstrichen",
   "Strikethrough": "Durchgestrichen",
-  "Keys: %1": "Tasten: %1",
-  "Canvas: %1 × %2": "Zeichenfläche: %1 × %2",
   "Open a file stream. Some calculator ROMs do not support file I/O.": "Öffnet einen Dateistream. Manche Rechner-ROMs unterstützen keinen Dateizugriff.",
   "Convert a value to text.": "Wandelt einen Wert in Text um.",
   "Convert to an integer, truncating floats toward zero.": "Wandelt in eine ganze Zahl um und schneidet Nachkommastellen ab.",
@@ -1205,5 +1201,10 @@
   "Evaluate the trigonometric function in the current angle unit.": "Berechnet die Winkelfunktion in der aktuellen Winkeleinheit.",
   "Select degrees, radians or gradians as the angle unit.": "Wählt Grad, Bogenmaß oder Gon als Winkeleinheit.",
   "Discard the fractional part, rounding toward zero.": "Schneidet die Nachkommastellen ab und rundet gegen null.",
-  "Return the fractional part of x.": "Gibt den Nachkommaanteil von x zurück."
+  "Return the fractional part of x.": "Gibt den Nachkommaanteil von x zurück.",
+  "Hide details": "Details ausblenden",
+  "Property": "Eigenschaft",
+  "Keyboard layout": "Tastaturlayout",
+  "Key count": "Anzahl der Tasten",
+  "Canvas size": "Zeichenfläche"
 }

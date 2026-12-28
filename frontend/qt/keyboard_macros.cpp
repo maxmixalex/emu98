@@ -24,7 +24,8 @@
 #include <QStyle>
 #include <QPlainTextEdit>
 #include <QPainter>
-#include <QBitmap>
+#include <QPainterPath>
+#include <QTimer>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -280,15 +281,13 @@ class KeypadShade final : public QWidget {
     bool eventFilter(QObject* sender, QEvent* event) override {
         if (sender == parentWidget() &&
             (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest))
-            place();
+            QTimer::singleShot(0, this, [this] { place(); });
         return false;
     }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        if (shade_.isNull())
-            p.fillRect(rect(), tint_);
-        else
-            p.drawPixmap(0, 0, shade_);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillPath(keys_, overlay_shade);
         const auto message = ui("Check progress or stop playback at the top right.");
         auto font = p.font();
         font.setWeight(QFont::Normal);
@@ -299,31 +298,29 @@ class KeypadShade final : public QWidget {
         if (line_width > width() - 20)
             font.setPixelSize(std::max(8, size * std::max(1, width() - 20) / line_width));
         p.setFont(font);
+        const auto label = p.fontMetrics().boundingRect(message);
+        QRect notice(QPoint(), QSize(std::min(width(), label.width() + 16), label.height() + 6));
+        notice.moveCenter(rect().center());
+        p.fillRect(notice, QColor(0, 0, 0, 205));
         p.setPen(Qt::white);
-        p.drawText(rect(), Qt::AlignCenter | Qt::TextSingleLine, message);
+        p.drawText(notice, Qt::AlignCenter | Qt::TextSingleLine, message);
     }
 
   private:
-    QPixmap shade_;
-    const QColor tint_ = overlay_shade;
+    QPainterPath keys_;
     void place() {
+        QPainterPath keys;
         if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
-            setGeometry(face->keypad_region());
-            shade_ = face->keypad_shade(tint_);
-            if (!shade_.isNull()) {
-                // A faceplate may have transparent cutouts or a projecting side key.
-                const QRegion visible(shade_.mask());
-                setMask(QTransform::fromScale(1.0 / shade_.devicePixelRatio(),
-                                              1.0 / shade_.devicePixelRatio())
-                            .map(visible));
-            }
-            update();
+            keys = face->keypad_caps();
         } else {
-            QRect keys;
-            for (auto* key : parentWidget()->findChildren<QPushButton*>())
-                keys = keys.united(key->geometry());
-            setGeometry(keys.adjusted(-6, -6, 6, 6));
+            for (auto* button : parentWidget()->findChildren<QPushButton*>())
+                if (!button->isHidden())
+                    keys.addRect(QRect(button->mapTo(parentWidget(), QPoint()), button->size()));
         }
+        const auto bounds = keys.boundingRect().toAlignedRect().intersected(parentWidget()->rect());
+        keys_ = keys.translated(-bounds.topLeft());
+        setGeometry(bounds);
+        update();
     }
 };
 // Retain the complete label for accessibility and the tooltip. In a narrow

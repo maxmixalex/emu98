@@ -1,4 +1,5 @@
 #include "emu98/program_source.hpp"
+#include "emu98/program_font.hpp"
 #include "emu98/program_archive.hpp"
 #include "../core/basic_tokens.hpp"
 #include <algorithm>
@@ -30,6 +31,32 @@ void expect_bytes(std::string_view text, std::initializer_list<u8> bytes) {
     check(basic_code(basic_source(code)) == code, "BASIC canonical source does not round-trip");
 }
 void tokens() {
+    constexpr unsigned base = 0x200, e7 = base + 2048, pool = 64;
+    std::vector<u8> rom(base + 5 * 2048 + 16);
+    auto pointer = [&](unsigned at, unsigned offset) {
+        for (unsigned i = 0; i < 4; ++i)
+            rom[at + i] = u8((0x80000000u + offset) >> (24 - 8 * i));
+    };
+    pointer(pool - 60, base);
+    pointer(pool, e7);
+    pointer(pool + 4, e7 + 2048);
+    pointer(pool + 8, e7 + 2056);
+    pointer(pool + 12, e7 + 4104);
+    pointer(pool + 16, e7 + 6152);
+    pointer(pool + 28, e7 + 8200);
+    rom[base + 'A' * 8] = rom[base + '0' * 8] = 128;
+    for (const auto& cell : basic_tokens::cells) {
+        auto page = cell.character >> 8;
+        auto off = page == 0 ? base : (page == 0xe6 ? e7 + 2056 : e7 + 4104);
+        rom[off + (cell.character & 255) * 8] = 0x84;
+    }
+    const ProgramFont font(rom);
+    for (const auto& cell : basic_tokens::cells)
+        check(!font.columns(cell.token).empty() &&
+                  font.columns(cell.token) == font.columns(cell.character),
+              "Display token must follow the ROM glyph page");
+    expect_bytes("θπ→A", {0xce, 0xd0, 0x0e, 'A'});
+
     // Check the native bytes, not the spelling. Several pairs share a glyph,
     // and some text becomes a longer token if followed by another command.
     std::vector<u8> joined;

@@ -1,31 +1,53 @@
 # 函数与调用
 
-## def 与 return
+## def
 
-`def name(params):` 将函数绑定到名称。调用时位置参数按顺序填入，关键字参数按名称匹配。同一个形参不能赋值两次。遗漏必需参数或传入未知关键字会触发 TypeError。
-
-```python
-def power(x, n=2):
-    return x ** n
-
-print(power(5), power(2, n=3))  # 25 8
+```text
+def name(parameters):
+    suite
 ```
 
-return 返回一个值并结束本次调用。多个逗号分隔的结果组成元组。只写 return 或执行到函数末尾时返回 None。
+执行 def 时创建函数并将它绑定到 name。此时求出默认值，调用时才执行函数体。内层函数可以保留[外层名称的绑定](python-07-scope.zh_CN.md)。
 
-## 形参形式
-
-| 形式 | 含义 |
+| 形参 | 接收方式 |
 | --- | --- |
-| `x` | 必传的普通参数 |
-| `n=2` | 省略时采用默认值。置于必传的普通参数之后。 |
-| `*args` | 将多余的位置参数收集到元组 |
-| `**kw` | 将多余的关键字参数收集到字典 |
+| `x` | 必须提供一个位置实参或同名关键字实参 |
+| `n=2` | 省略时使用定义时保存的值 |
+| `*args` | 将剩余位置实参收集为元组 |
+| `**kw` | 将剩余关键字实参收集为字典 |
 
-默认值在定义时求值一次。需要每次新建列表时用 None 作默认值，在函数体内创建列表。部分固件内置函数只接受位置参数。
+## 调用与参数绑定
+
+```python
+def scale(x, factor=2):
+    return x * factor
+
+pair = (4, 3)
+print(scale(4), scale(factor=3, x=4), scale(*pair))
+```
+
+依次输出 `8 12 12`。调用处 `*pair` 展开可迭代对象，`**mapping` 按键提供关键字实参。缺少必需参数、重复绑定或参数过多时引发 TypeError。部分固件内置函数只接受位置实参。
+
+**默认对象**　`def f(items=[]):` 会在各次调用间共享列表。每次需要新列表时用 `items=None`，再在函数体内判断 `if items is None:` 并新建。
+
+## return
+
+`return [expression]`
+
+结束当前调用并把值交给调用者。裸 return 和到达函数末尾都返回 None。逗号分隔的多个结果构成元组。含 yield 的函数遵循[生成器](python-07-scope.zh_CN.md)规则。
+
+```python
+def split(n):
+    return n // 60, n % 60
+
+minutes, seconds = split(125)
+print(minutes, seconds)  # 2 5
+```
 
 ## lambda
 
-`lambda x: x*x` 创建只含一个表达式的函数。函数可以作为参数传递或返回，见[闭包](python-07-scope.zh_CN.md)。
+`lambda parameters: expression`
+
+返回匿名函数。函数体只能是一个表达式，调用时求值。`lambda x: x*x` 与定义一个返回 x 平方的单参数函数等价。
 
 [目录](python.zh_CN.md)　[‹ 分支、循环与推导式](python-05-flow.zh_CN.md)　[作用域、闭包与对象 ›](python-07-scope.zh_CN.md)

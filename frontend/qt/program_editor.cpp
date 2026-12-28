@@ -491,6 +491,17 @@ class ProgramEditor final : public QMainWindow {
         for (int i = 0; i < keys.size(); ++i) {
             auto* b = new QToolButton;
             b->setText(keys[i].trimmed());
+            b->setAccessibleName(b->text());
+            if (!python_ && keys[i].size() == 1 && editor_->glyphs().available()) {
+                const auto token = basic_tokens_in(keys[i].toStdString());
+                if (token.size() == 1) {
+                    const auto pixels = editor_->glyphs().columns(token.front().code);
+                    if (!pixels.empty()) {
+                        b->setIcon(program_glyph(pixels, b->palette(), 2));
+                        b->setIconSize(QSize(12, 16));
+                    }
+                }
+            }
             b->setToolTip(snippets[i]);
             b->setObjectName(QStringLiteral("insert-") + keys[i].trimmed());
             b->setFocusPolicy(Qt::NoFocus);

@@ -2,15 +2,19 @@
 
 A macro sends keystrokes to the emulated calculator in sequence. Check the starting screen before playback, especially when a macro can clear data.
 
-## Command summary
+## Statement index
 
-| Task | Form |
+| Syntax | Execution |
 | --- | --- |
-| Tap or chord | `TAP EXE` or `HOLD SHIFT, RIGHT FOR 1s` |
-| Delay | `WAIT 250ms` |
-| Test power | `IF Calc.IsOn THEN` |
-| Branch by family | `SELECT CASE Calc.Rom.Series` |
-| Call or end | `CALL Add` or `STOP` |
+| [TAP](macro-02-keys.en.md#tap) `key` | Queue one press and release |
+| [HOLD](macro-02-keys.en.md#hold) `key [, key …] FOR duration` | Press together and release after a delay |
+| [WAIT](macro-03-time.en.md#wait) `duration` | Delay the next operation |
+| [IF](macro-04-branches.en.md#if) `test [AND test …] THEN` | Run the block if every test passes |
+| [SELECT CASE](macro-04-branches.en.md#select-case) `Calc.Rom.Series` | Dispatch by firmware series |
+| [SUB](macro-05-calls.en.md#sub) `name`　[CALL](macro-05-calls.en.md#call) `name` | Declare and invoke a procedure |
+| [STOP](macro-05-calls.en.md#stop) | End the whole macro |
+
+Brackets enclose optional syntax. An ellipsis marks repetition. Choose `key` from the [key table](macro-02-keys.en.md). Express `duration` in ms or s. The read-only properties are `Calc.IsOn` and `Calc.Rom.Series`.
 
 ## Topics
 

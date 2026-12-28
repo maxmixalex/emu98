@@ -183,7 +183,8 @@ class Highlight final : public QSyntaxHighlighter {
             // Keep the document searchable and accessible. Only glyphs with a
             // verified bitmap are replaced. Preserve all syntax colors.
             auto hide = [this](int pos, int n, u16 code) {
-                if (edit_->glyphs().columns(code).empty())
+                const auto bitmap = edit_->glyphs().columns(code);
+                if (bitmap.empty())
                     return false;
                 auto fmt = format(pos);
                 fmt.setProperty(QTextFormat::UserProperty, int(code));
@@ -191,25 +192,35 @@ class Highlight final : public QSyntaxHighlighter {
                                 fmt.hasProperty(QTextFormat::ForegroundBrush)
                                     ? fmt.foreground().color()
                                     : edit_->color(Ink::text));
-                if (n > 1) {
+                if (n > 1 || bitmap.size() > 6) {
                     fmt.setProperty(QTextFormat::UserProperty + 2, n);
-                    // An escape is one visual cell even though its source
-                    // spelling contains six or eight ASCII characters.
+                    // Width follows display cells, independently of escape or UTF-16 length.
                     const auto advance =
                         QFontMetricsF(edit_->font()).horizontalAdvance(QLatin1Char('0'));
                     fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-                    fmt.setFontLetterSpacing(edit_->font().letterSpacing() - advance + advance / n);
+                    fmt.setFontLetterSpacing(edit_->font().letterSpacing() - advance +
+                                             advance * (qreal(bitmap.size()) / 6.0) / n);
                 }
                 fmt.setForeground(Qt::transparent);
                 setFormat(pos, n, fmt);
                 return true;
             };
-            if ((t.end == t.start + 1 || text[t.start] == '\\') &&
+            if ((t.end == t.start + 1 ||
+                 (t.end == t.start + 2 && text[t.start].isHighSurrogate()) ||
+                 text[t.start] == '\\') &&
                 hide(t.start, t.end - t.start, t.code))
                 continue;
-            for (int i = t.start; i < t.end; ++i)
-                if (text[i].unicode() < 128)
+            for (int i = t.start; i < t.end;) {
+                const int n = text[i].isHighSurrogate() && i + 1 < t.end ? 2 : 1;
+                if (text[i].unicode() < 128) {
                     hide(i, 1, text[i].unicode());
+                } else {
+                    const auto part = basic_tokens_in(text.mid(i, n).toStdString());
+                    if (!part.empty() && part.front().code)
+                        hide(i, n, part.front().code);
+                }
+                i += n;
+            }
         }
     }
 

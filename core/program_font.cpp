@@ -1,4 +1,5 @@
 #include "emu98/program_font.hpp"
+#include "basic_tokens.hpp"
 #include <algorithm>
 #include <array>
 
@@ -50,24 +51,18 @@ ProgramFont::ProgramFont(std::span<const std::uint8_t> image) {
 }
 
 std::vector<std::uint8_t> ProgramFont::columns(std::uint16_t code) const {
-    // Some operator tokens have blank ROM entries. The calculator draws
-    // their single-character opcode (Cahute chars.toml) from the ASCII
-    // page. Do not substitute the shorter negative-sign glyph at 0x87.
-    switch (code) {
-    case 0x89:
-        code = '+';
-        break;
-    case 0x99:
-        code = '-';
-        break;
-    case 0xa8:
-        code = '^';
-        break;
-    case 0xab:
-        code = '!';
-        break;
-    default:
-        break;
+    const auto& cells = basic_tokens::cells;
+    const auto cell = std::ranges::lower_bound(cells, code, {}, &basic_tokens::Cell::token);
+    if (cell != cells.end() && cell->token == code)
+        code = cell->character;
+    // The cube root is stored as a single token but printed in two cells.
+    if (code == 0x96) {
+        auto degree = columns(0xe5df);
+        const auto root = columns(0x86);
+        if (degree.empty() || root.empty())
+            return {};
+        degree.insert(degree.end(), root.begin(), root.end());
+        return degree;
     }
     const auto it = std::ranges::find(prefixes, unsigned(code >> 8));
     if (rows_.empty() || it == prefixes.end())

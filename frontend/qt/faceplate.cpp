@@ -315,6 +315,19 @@ class FaceKey final : public QPushButton {
         setToolTip(tip.join(QLatin1Char('\n')).toHtmlEscaped());
     }
 
+    QPainterPath shade_path() const {
+        QPainterPath path;
+        if (artwork_key_ || image_) {
+            if (rocker_cap_.isEmpty())
+                path.addRect(key_rect());
+            else
+                path = local_rocker_cap();
+        } else if (role_ == "replay" && !rocker_cap_.isEmpty()) {
+            path = local_rocker_cap();
+        } else
+            path = cap_shape(QRectF(key_rect()).adjusted(1, 1, -1, -2));
+        return key_transform().map(path).translated(pos());
+    }
     void update_input_region() {
         if (role_ != QStringLiteral("replay") || rocker_cap_.isEmpty())
             return;
@@ -415,18 +428,9 @@ class FaceKey final : public QPushButton {
             painter.restore();
             return;
         }
-        const bool soft = role_ == QStringLiteral("soft");
-        const qreal soft_slant = soft && housing_ == HousingStyle::compact && text().size() == 2
-                                     ? (3.5 - text().at(1).digitValue()) / 2.5
-                                     : 0;
         const bool upright = housing_ != HousingStyle::gii;
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0, 0, 0, 95));
-        const auto cap_shape = [&](const QRectF& area) {
-            if (rocker_cap_.isEmpty())
-                return key_shape(area, soft, refined_, housing_, soft_slant);
-            return mapped_cap(area);
-        };
         painter.drawPath(cap_shape(key_area.translated(0, 1)));
         const QColor tone = isDown()       ? fill_.darker(120)
                             : underMouse() ? fill_.lighter(110)
@@ -474,7 +478,7 @@ class FaceKey final : public QPushButton {
             const std::array runs{PrintRun{QStringLiteral("AC"), 1.0},
                                   PrintRun{QStringLiteral("/ON"), 0.62, true, false, true}};
             print_runs(painter, area, ink_, std::max(7, key_rect().height() * 67 / 100), runs);
-        } else if (soft) {
+        } else if (role_ == QStringLiteral("soft")) {
             // Printed F numbers sit above the centre of the tapered cap;
             // low-profile rectangular Slim/oval classic caps stay centred.
             const bool tapered = housing_ == HousingStyle::compact || housing_ == HousingStyle::gii;
@@ -499,6 +503,15 @@ class FaceKey final : public QPushButton {
     QPainterPath rocker_cap_;
     bool artwork_key_;
     int rotation_ = 0;
+    QPainterPath cap_shape(const QRectF& area) const {
+        if (!rocker_cap_.isEmpty())
+            return mapped_cap(area);
+        const bool soft = role_ == QStringLiteral("soft");
+        const qreal soft_slant = soft && housing_ == HousingStyle::compact && text().size() == 2
+                                     ? (3.5 - text().at(1).digitValue()) / 2.5
+                                     : 0;
+        return key_shape(area, soft, refined_, housing_, soft_slant);
+    }
     QRect key_rect() const {
         return QRect(QPoint(), rotation_ % 180 ? QSize(height(), width()) : size());
     }
@@ -1209,33 +1222,13 @@ void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     paint_body(painter);
 }
-QPixmap Faceplate::keypad_shade(const QColor& tint) {
-    const auto region = keypad_region();
-    const auto scale = devicePixelRatioF();
-    const auto size = (QSizeF(region.size()) * scale).toSize();
-    if (size.isEmpty() || size.width() > 8192 || size.height() > 8192)
-        return {};
-    QPixmap shade(size);
-    shade.setDevicePixelRatio(scale);
-    shade.fill(Qt::transparent);
-    QPainter painter(&shade);
-    painter.save();
-    painter.translate(-region.topLeft());
-    painter.save();
-    paint_body(painter);
-    painter.restore();
-    // External side keys and custom keycaps can extend past the shell.
-    for (const auto& element : buttons_) {
-        auto* button = element.first;
-        if (button->isVisible())
-            button->render(&painter, button->pos(), {}, QWidget::DrawChildren);
-    }
-    painter.restore();
-    // Preserve the skin's alpha, including rounded case corners and side keys.
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(QRect(QPoint(), region.size()), tint);
-    painter.end();
-    return shade;
+QPainterPath Faceplate::keypad_caps() const {
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    for (const auto& key : buttons_)
+        if (!key.first->isHidden())
+            path.addPath(static_cast<FaceKey*>(key.first)->shade_path());
+    return path;
 }
 void Faceplate::paint_body(QPainter& painter) {
     painter.setRenderHint(QPainter::Antialiasing);

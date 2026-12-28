@@ -1,4 +1,5 @@
 {
+  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "Limita el tipo a valores concretos al analizar. Compruebe si la calculadora admite typing antes de ejecutar.",
   "Calculator LCD": "LCD de la calculadora",
   "ROM opened.": "ROM abierta.",
   "Emu98": "Emu98",
@@ -49,7 +50,6 @@
   "F1-F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\nHome: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\nDelete/Backspace: DEL • arrows: navigation\nDigits and operators: calculator keys\nCtrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\nSHIFT, then OPTN: toggle simulated backlight.\nHost keys and mouse keys can be held or combined.": "F1-F6: teclas de función\nF7: SHIFT • F8: ALPHA • F9: OPTN\nInicio: MENU • Fin: AC/ON\nIntro: EXE • Esc: EXIT\nSupr/Retroceso: DEL • flechas: navegación\nDígitos y operadores: teclas de la calculadora\nCtrl+P: ejecutar/pausar • Ctrl+T: paso • Ctrl+R: reiniciar\nSHIFT, luego OPTN: alternar retroiluminación simulada.\nLas teclas físicas y del ratón se pueden mantener y combinar.",
   "About Emu98": "Acerca de Emu98",
   "Emu98 %1": "Emu98 %1",
-  "Experimental SH4A full-system emulation.\nMIT licensed core; Qt desktop frontend.": "Emulación experimental de sistema completo SH4A.\nNúcleo con licencia MIT; interfaz Qt.",
   "CPU registers": "Registros de CPU",
   "Hex address": "Dirección hexadecimal",
   "Add": "Añadir",
@@ -275,7 +275,6 @@
   "Transfer complete.": "Transferencia completada.",
   "Unknown": "Desconocido",
   "Unknown OS": "SO desconocido",
-  "MIT License": "Licencia MIT",
   "Connect in DataTrans mode. The dump program installs automatically.": "Conecta en modo DataTrans. El programa se instala automáticamente.",
   "Checking calculator…": "Comprobando la calculadora…",
   "Verifying dump program…": "Verificando el programa de volcado…",
@@ -1045,7 +1044,6 @@
   "Editor colors (*.e98editor *.tmTheme)": "Temas del editor (*.e98editor *.tmTheme)",
   "Functions": "Funciones",
   "Invalid color scheme or keyboard shortcuts.": "Esquema de colores o atajos de teclado no válidos.",
-  "Keyboard layout: %1": "Distribución del teclado: %1",
   "Keyboard shortcuts (*.e98hotkey)": "Atajos de teclado (*.e98hotkey)",
   "Light": "Claro",
   "Manage editor color schemes…": "Administrar temas del editor…",
@@ -1106,8 +1104,6 @@
   "Italic": "Cursiva",
   "Underline": "Subrayado",
   "Strikethrough": "Tachado",
-  "Keys: %1": "Teclas: %1",
-  "Canvas: %1 × %2": "Lienzo: %1 × %2",
   "Open a file stream. Some calculator ROMs do not support file I/O.": "Abre un archivo. Algunas ROM de calculadora no permiten leer ni escribir archivos.",
   "Convert a value to text.": "Convierte un valor en texto.",
   "Convert to an integer, truncating floats toward zero.": "Convierte en entero truncando hacia cero.",
@@ -1205,5 +1201,10 @@
   "Evaluate the trigonometric function in the current angle unit.": "Calcula la función trigonométrica en la unidad angular actual.",
   "Select degrees, radians or gradians as the angle unit.": "Elige grados, radianes o grados centesimales.",
   "Discard the fractional part, rounding toward zero.": "Elimina la fracción redondeando hacia cero.",
-  "Return the fractional part of x.": "Devuelve la parte fraccionaria de x."
+  "Return the fractional part of x.": "Devuelve la parte fraccionaria de x.",
+  "Hide details": "Ocultar detalles",
+  "Property": "Propiedad",
+  "Keyboard layout": "Distribución del teclado",
+  "Key count": "Número de teclas",
+  "Canvas size": "Tamaño del lienzo"
 }

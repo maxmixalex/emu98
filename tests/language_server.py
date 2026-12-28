@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -219,7 +220,7 @@ def check_project(exe: str) -> None:
     with TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         module = root / "arith.py"
-        module.write_text("def twice(n: int) -> int:\n    return 2 * n\n", encoding="utf-8")
+        module.write_text("def twice(n: int):\n    return 2 * n\n", encoding="utf-8")
         doc = {"uri": (root / "main.py").as_uri()}
         script = """from arith import twice
 from casioplot import set_pixel
@@ -235,6 +236,11 @@ def open(label: str) -> str:
     "Get a label from the local project."
     return label
 custom = open('x')
+def sum_pair(x: int, y: int): return x+y
+total = sum_pair(1, 2)
+from typing import Literal
+def pick(key: Literal['low','high'], count: Literal[1, 4]): return key * count
+pick('low', 4)
 """
         t = Transcript()
         t.send("init", "initialize")
@@ -246,6 +252,13 @@ custom = open('x')
         for name, method, prefix in (
             ("complete", "completion", "    return x+y"),
             ("hint", "hover", "value = tw"),
+            ("add", "hover", "def ad"),
+            ("same_line", "hover", "total = sum_p"),
+            ("total", "hover", "tot"),
+            ("signature", "signatureHelp", "total = sum_pair(1, "),
+            ("matches", "completion", "total = sum_p"),
+            ("literals", "completion", "pick('"),
+            ("numbers", "completion", "pick('low', "),
             ("module", "definition", "value = tw"),
             ("capture", "definition", "        return n"),
             ("pixel", "hover", "set_pix"),
@@ -263,6 +276,13 @@ custom = open('x')
         t.send("", "exit")
         actual = t.run(exe)
         assert actual["complete"][0]["label"] == "y"
+        for key in ("add", "same_line"):
+            assert actual[key]["contents"][0]["value"].endswith("-> int"), actual[key]
+        assert "int" in actual["total"]["contents"][0]["value"]
+        assert actual["signature"]["signatures"][0]["label"].endswith("-> int"), actual["signature"]
+        assert "-> int" in actual["matches"][0]["detail"], actual["matches"][0]
+        assert {x["label"] for x in actual["literals"]} == {"low", "high"}, actual["literals"][:3]
+        assert [x["label"] for x in actual["numbers"][:2]] == ["1", "4"], actual["numbers"][:3]
         assert unquote(actual["module"]["uri"]).lower() == unquote(module.as_uri()).lower(), actual[
             "module"
         ]
@@ -277,6 +297,34 @@ custom = open('x')
         assert not actual["diag"]["items"], actual["diag"]
 
 
+def check_manual(exe: str) -> None:
+    """Validate the published code blocks using the same parsers as the editor."""
+    t = Transcript()
+    t.send("init", "initialize")
+    folder = Path(__file__).resolve().parents[1] / "docs" / "manual"
+    for prefix, lang in (("basic", "casio-basic"), ("macro", "e98macro")):
+        for path in sorted(folder.glob(f"{prefix}*.md")):
+            for index, text in enumerate(
+                re.findall(r"^```basic\n(.*?)\n```", path.read_text(encoding="utf-8"), re.M | re.S)
+            ):
+                name = f"{path.name}-{index}"
+                doc = {"uri": (folder / name).as_uri()}
+                t.send(
+                    "",
+                    "textDocument/didOpen",
+                    textDocument={**doc, "text": text, "languageId": lang, "version": 1},
+                )
+                t.send(name, "textDocument/diagnostic", textDocument=doc)
+                t.send("", "textDocument/didClose", textDocument=doc)
+    t.send("", "exit")
+    output = t.run(exe)
+    del output["init"]
+    assert output
+    errors = {key: value["items"] for key, value in output.items() if value["items"]}
+    assert not errors, errors
+
+
 if __name__ == "__main__":
     check(exchange(sys.argv[1]))
     check_project(sys.argv[1])
+    check_manual(sys.argv[1])

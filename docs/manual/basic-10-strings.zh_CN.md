@@ -23,4 +23,26 @@ Str 2◢
 | `StrUpr(s)`　`StrLwr(s)` | 转大写、转小写 |
 | `StrInv(s)` | 字符顺序反转 |
 
+## StrSrc
+
+`StrSrc(text,part)`　`StrSrc(text,part,start)`
+
+从 start 指定的字符开始查找，省略时从 1 开始。结果始终相对原串首字符计数。无匹配返回 0。取子串前要先检查该值。
+
+```basic
+"AB-AB"→Str 1
+StrSrc(Str 1,"AB",2)→P
+If P>0
+Then
+StrMid(Str 1,P)→Str 2
+Str 2◢
+IfEnd
+```
+
+P 为 4。StrMid 省略长度时从 P 取到结尾，显示 AB。两个函数都不修改 Str 1。
+
+## StrJoin
+
+`StrJoin(a,b)` 与 `a+b` 返回按顺序连接的新字符串。字符串函数按计算器字符计数。调试器中的文件偏移按编码字节计数，两者不能混用。
+
 [目录](basic.zh_CN.md)　[‹ 列表与矩阵](basic-09-arrays.zh_CN.md)　[绘图与像素 ›](basic-11-graphics.zh_CN.md)

@@ -857,7 +857,7 @@ void CalculatorWindow::manage_skins() {
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Skin") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("skin-manager"));
-    dialog.resize(680, 610);
+    dialog.resize(710, 690);
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -899,14 +899,21 @@ void CalculatorWindow::manage_skins() {
     auto* preview = new QLabel(&dialog);
     preview->setObjectName(QStringLiteral("skin-manager-preview"));
     preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumSize(310, 460);
+    preview->setMinimumSize(310, 360);
+    preview->setFrameShape(QFrame::StyledPanel);
+    preview->setBackgroundRole(QPalette::Base);
+    preview->setAutoFillBackground(true);
     detail->addWidget(preview, 1);
-    auto* metadata = new QLabel(&dialog);
+    auto* metadata = new QTreeWidget(&dialog);
     metadata->setObjectName("skin-manager-metadata");
-    metadata->setTextFormat(Qt::PlainText);
-    metadata->setAlignment(Qt::AlignCenter);
-    metadata->setWordWrap(true);
-    metadata->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    metadata->setHeaderLabels({ui("Property"), ui("Value")});
+    metadata->setRootIsDecorated(false);
+    metadata->setAlternatingRowColors(true);
+    metadata->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+    metadata->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    metadata->setColumnWidth(0, 148);
+    metadata->setFixedHeight(metadata->header()->sizeHint().height() +
+                             3 * (metadata->fontMetrics().height() + 5) + 6);
     detail->addWidget(metadata);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     outer->addWidget(buttons);
@@ -933,11 +940,17 @@ void CalculatorWindow::manage_skins() {
             std::size_t key_count = 0;
             for (const auto& group : skin.groups)
                 key_count += group.keys.size();
-            metadata->setText(
-                ui("Keyboard layout: %1").arg(keyboard_layout_title(skin.keyboard_layout)) + "\n" +
-                ui("Keys: %1").arg(qulonglong(key_count)) + "    " +
-                ui("Canvas: %1 × %2").arg(skin.canvas.width()).arg(skin.canvas.height()));
-            metadata->setToolTip(QStringLiteral("keyboard-layout=%1").arg(skin.keyboard_layout));
+            new QTreeWidgetItem(
+                metadata, {ui("Keyboard layout"), keyboard_layout_title(skin.keyboard_layout)});
+            new QTreeWidgetItem(metadata,
+                                {ui("Key count"), QString::number(qulonglong(key_count))});
+            new QTreeWidgetItem(
+                metadata,
+                {ui("Canvas size"),
+                 QStringLiteral("%1 × %2").arg(skin.canvas.width()).arg(skin.canvas.height())});
+            metadata->setFixedHeight(metadata->header()->sizeHint().height() +
+                                     3 * metadata->sizeHintForRow(0) + 2 * metadata->frameWidth() +
+                                     2);
             const auto state = observation();
             preview->setPixmap(skin_preview(skin, state.lcd, display_.current(), false,
                                             QSize(320, 490), state.lcd_contrast_offset));

@@ -1,27 +1,34 @@
-# Conditions and families
+# Conditions and series selection
 
 ## Read-only properties
 
-| Property | Type and value |
+| Name | Value and evaluation |
 | --- | --- |
-| **Calc.IsOn** | Boolean. True when the display is on and the processor is outside deep standby. |
-| **Calc.Rom.Series** | String. The ROM family gives `"G"`, `"GII"` or `"GIII"`. |
+| `Calc.IsOn` | True if the machine is awake when IF executes. It does not indicate menu readiness. |
+| `Calc.Rom.Series` | The ROM reports `"G"`, `"GII"` or `"GIII"`. SH3 and SH4 GII models share the same value. A skin change has no effect. |
 
-Omit parentheses. The original fx-9860G reports `"G"`. Both SH3 and SH4 GII models report `"GII"`. Changing the skin leaves the family unchanged.
+## IF
 
-## IF and AND
+```text
+IF test [AND test …] THEN
+    statements
+END IF
+```
 
-**IF** reads the state on reaching the line. Use `Calc.IsOn` or `Calc.Rom.Series <> "series"`. Combine tests with **AND**. Every test must hold to enter the block. Put **THEN** at the end of the line and **END IF** on its own line.
+A `test` is either `Calc.IsOn` or `Calc.Rom.Series <> "series"`. Execute the body only if all tests hold. Otherwise continue after END IF. Separate AND with whitespace. ELSE, OR and general expressions are unavailable.
 
 ```basic
-IF Calc.IsOn AND Calc.Rom.Series <> "G" THEN
+IF Calc.Rom.Series <> "GII" AND Calc.Rom.Series <> "GIII" THEN
+    STOP
+END IF
+IF Calc.IsOn THEN
     TAP MENU
 END IF
 ```
 
-## SELECT CASE
+The first condition stops on a series outside the supported set. The second reads power state when that line executes.
 
-**SELECT CASE** reads the family once and runs the matching **CASE**. Execution resumes after **END SELECT**. Include at least one branch. Give each branch one distinct family. If none matches, the block does nothing.
+## SELECT CASE
 
 ```basic
 SELECT CASE Calc.Rom.Series
@@ -30,6 +37,17 @@ SELECT CASE Calc.Rom.Series
     CASE "GIII"
         TAP F1
 END SELECT
+TAP EXIT
 ```
+
+Read the series once. Each CASE takes one double-quoted series name. Run only the matching branch and continue after END SELECT. A missing match also resumes there.
+
+| Series | Keys sent |
+| --- | --- |
+| `G` | `EXIT` |
+| `GII` | `5` → `EXIT` |
+| `GIII` | `F1` → `EXIT` |
+
+**Errors**　At least one CASE is required. Duplicate series, commands before the first CASE, CASE ELSE and model names in place of a series invalidate the file.
 
 [Contents](macro.en.md)　[‹ WAIT and timing](macro-03-time.en.md)　[Procedures and termination ›](macro-05-calls.en.md)

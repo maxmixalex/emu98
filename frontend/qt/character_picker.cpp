@@ -19,7 +19,8 @@ namespace {
 QString hex_code(u16 code) {
     return QString::number(code, 16).toUpper().rightJustified(code > 255 ? 4 : 2, '0');
 }
-QIcon glyph(const std::vector<u8>& columns, const QPalette& palette, int scale) {
+} // namespace
+QIcon program_glyph(const std::vector<u8>& columns, const QPalette& palette, int scale) {
     QIcon icon;
     for (auto mode : {QIcon::Normal, QIcon::Selected}) {
         QPixmap image(int(columns.size()) * scale, 8 * scale);
@@ -37,6 +38,7 @@ QIcon glyph(const std::vector<u8>& columns, const QPalette& palette, int scale) 
     }
     return icon;
 }
+namespace {
 enum Role : u16 { Source = Qt::UserRole, Page, Description };
 } // namespace
 
@@ -111,7 +113,7 @@ QString pick_character(QWidget* parent, const ProgramFont& font) {
             auto* item = new QListWidgetItem(grid);
             item->setSizeHint(grid->gridSize() - QSize(2, 2));
             if (!columns.empty()) {
-                item->setIcon(glyph(columns, grid->palette(), 4));
+                item->setIcon(program_glyph(columns, grid->palette(), 4));
                 item->setText(hex);
             } else
                 item->setText(label + "\n" + hex);

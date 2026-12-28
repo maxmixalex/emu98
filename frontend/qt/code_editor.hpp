@@ -107,6 +107,7 @@ class CodeEditor : public QPlainTextEdit {
     void update_pointer(const QPoint& pos, bool ctrl);
     void keyReleaseEvent(QKeyEvent* event) override;
     QHash<QString, CodeHint> completion_hints_;
+    QHash<QString, QJsonObject> completion_items_;
     QStringListModel options_;
     QCompleter completion_;
     QVector<int> ends_, parents_;

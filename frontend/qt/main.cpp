@@ -980,6 +980,20 @@ void auto_skin_test() {
                     step->text().contains(ui("Hold %1 for %2 ms").arg("7").arg(30000)) && shade &&
                     !shade->isHidden() && shade->height() > 0,
                 "Inline macro progress, stop button and keypad overlay");
+        QImage mask(shade->size(), QImage::Format_ARGB32_Premultiplied);
+        mask.fill(Qt::transparent);
+        shade->render(&mask, QPoint(), QRegion(), QWidget::DrawChildren);
+        int covered = 0;
+        for (int y = 0; y < mask.height(); ++y)
+            for (int x = 0; x < mask.width(); ++x)
+                if (qAlpha(mask.pixel(x, y)))
+                    ++covered;
+        const auto area = mask.width() * mask.height();
+        require(covered > area / 8 && covered < area * 9 / 10,
+                "Macro shade leaves spaces between keys visible");
+        const auto picture = qEnvironmentVariable("EMU98_QT_TEST_KEYPAD_CAPTURE");
+        if (!picture.isEmpty())
+            require(shade->parentWidget()->grab().save(picture), "Capture blocked keys");
         stop->click();
         require(progress->isHidden() && shade->isHidden() && keys.observation().running,
                 "Stopping a macro restores input without pausing the guest");
@@ -1475,6 +1489,47 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QApplication::sendEvent(code, &escape);
     require(!hint->isVisible(), "Escape dismisses signature help");
+    const auto choices = folder.filePath("choices.py");
+    write_resource(choices, QByteArray("def add(x: int, y: int): return x+y\n\nvalue = add(2, "));
+    offline.open_program_editor(choices, {}, 3);
+    code->moveCursor(QTextCursor::End);
+    QApplication::sendEvent(code, &parameters);
+    require(hint->isVisible() && emphasized("y") && hint->toPlainText().contains("-> int"),
+            "ty infers the result and selects the second argument");
+    if (!capture_dir.isEmpty())
+        require(hint->grab().save(QDir(capture_dir).filePath("inferred.png")),
+                "Capture inferred result");
+    QApplication::sendEvent(code, &escape);
+    code->insertPlainText("3)\nmode: Lit");
+    const auto original = code->toPlainText();
+    QKeyEvent requestCompletion(QEvent::KeyPress, Qt::Key_Space, Qt::ControlModifier);
+    QKeyEvent acceptCompletion(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+    QApplication::sendEvent(code, &requestCompletion);
+    require(completion->popup()->isVisible() && completion->currentCompletion() == "Literal",
+            "Complete typing.Literal");
+    QApplication::sendEvent(code, &acceptCompletion);
+    require(code->toPlainText().startsWith("from typing import Literal\n") &&
+                code->toPlainText().endsWith("mode: Literal"),
+            "Apply the server import edit");
+    code->undo();
+    require(code->toPlainText() == original, "Undo the auto import with the name");
+    code->setPlainText("from typing import Literal\n\ndef set_mode(mode: Literal['graph', "
+                       "'table']):\n    print(mode)\n\nset_mode(");
+    code->moveCursor(QTextCursor::End);
+    QKeyEvent quote(QEvent::KeyPress, Qt::Key_Apostrophe, Qt::NoModifier, "'");
+    QApplication::sendEvent(code, &quote);
+    require(completion->popup()->isVisible() && completion->completionCount() == 2,
+            "Opening quote suggests only the allowed values");
+    if (!capture_dir.isEmpty()) {
+        capture("choices.png");
+        require(completion->popup()->grab().save(QDir(capture_dir).filePath("options.png")),
+                "Capture Literal choices");
+    }
+    QApplication::sendEvent(code, &acceptCompletion);
+    require(code->toPlainText().endsWith("'graph'") || code->toPlainText().endsWith("'table'"),
+            "Insert a single quoted value");
+    code->insertPlainText(")");
+    save->trigger();
     const QJsonArray param{QJsonObject{{"label", QJsonArray{1, 7}}}};
     const QJsonObject def{{"label", "(x: int)"}, {"parameters", param}};
     const auto indexed = hints::signature(QJsonObject{{"signatures", QJsonArray{def}}}, 0, "f");
@@ -1974,10 +2029,11 @@ void preference_test() {
                 return;
             auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
-            auto* meta = dialog->findChild<QLabel*>("skin-manager-metadata");
-            skin_ok = meta && !meta->text().isEmpty() && list && list->topLevelItemCount() == 8 &&
-                      list->currentItem() && list->currentItem()->parent() && preview &&
-                      !preview->pixmap().isNull();
+            auto* meta = dialog->findChild<QTreeWidget*>("skin-manager-metadata");
+            skin_ok = meta && meta->topLevelItemCount() == 3 &&
+                      !meta->topLevelItem(0)->text(1).isEmpty() && list &&
+                      list->topLevelItemCount() == 8 && list->currentItem() &&
+                      list->currentItem()->parent() && preview && !preview->pixmap().isNull();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -2817,7 +2873,7 @@ void rom_wizard_test() {
                                       QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         const auto initial = dialog->height();
-        auto* details = dialog->findChild<QToolButton*>("about-details");
+        auto* details = dialog->findChild<QPushButton*>("about-details");
         auto* texts = dialog->findChild<QComboBox*>("about-licenses");
         auto* terms_view = dialog->findChild<QPlainTextEdit*>("about-license-text");
         about_ok = about_ok && details && texts && terms_view && !terms_view->isVisible();
@@ -2827,7 +2883,11 @@ void rom_wizard_test() {
                        dialog->height() > initial &&
                        terms_view->toPlainText().contains("GNU GENERAL PUBLIC LICENSE");
             capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_DETAILS");
-            texts->setCurrentText("Pygments.txt");
+            about_ok = about_ok && texts->currentText().contains("GPL") &&
+                       texts->currentData() == "LICENSE";
+            for (int i = 0; i < texts->count(); ++i)
+                about_ok = about_ok && !texts->itemText(i).endsWith(".txt");
+            texts->setCurrentIndex(texts->findData("Pygments.txt"));
             about_ok = about_ok && terms_view->toPlainText().contains("Pygments");
             details->click();
             about_ok = about_ok && !terms_view->isVisible() && dialog->height() == initial;

@@ -1,4 +1,5 @@
 #include "python_language.hpp"
+#include "python_call.hpp"
 #include "localization.hpp"
 #include "program_language.hpp"
 #include <QCoreApplication>
@@ -86,12 +87,14 @@ PythonLanguage::PythonLanguage(const QString& uri) {
                              {"tokenTypes", Array{}},
                              {"tokenModifiers", Array{}},
                              {"formats", Array{"relative"}}};
-    const Obj doc{{"hover", Obj{{"contentFormat", Array{"markdown", "plaintext"}}}},
+    const Obj doc{{"completion", Obj{{"completionItem", Obj{{"labelDetailsSupport", true}}}}},
+                  {"hover", Obj{{"contentFormat", Array{"markdown", "plaintext"}}}},
                   {"diagnostic", Obj{}},
                   {"semanticTokens", semanticTokens}};
     const Obj env{{"extra-paths", Array{stubs}}};
-    const Obj settings{{"configuration", Obj{{"environment", env}}},
-                       {"completions", Obj{{"autoImport", false}}}};
+    const Obj analysis{{"return-type-inference", "always"}};
+    const Obj settings{{"configuration", Obj{{"environment", env}, {"analysis", analysis}}},
+                       {"completions", Obj{{"autoImport", true}}}};
     const Obj options{
         {"processId", QCoreApplication::applicationPid()},
         {"rootUri", file_uri(root)},
@@ -186,6 +189,7 @@ void PythonLanguage::refresh_files(const QString& uri) {
         rpc("workspace/didChangeWatchedFiles", {{"changes", events}}, true);
 }
 void PythonLanguage::sync(const QString& uri, const QString& text, int version) {
+    inferred_.clear();
     sources_[uri] = text;
     if (!ready_)
         return;
@@ -207,8 +211,109 @@ void PythonLanguage::sync(const QString& uri, const QString& text, int version) 
 void PythonLanguage::close(const QString& uri) {
     if (ready_)
         rpc("textDocument/didClose", {{"textDocument", Obj{{"uri", paths_.take(uri)}}}}, true);
+    inferred_.clear();
     sources_.remove(uri);
 }
+// ty 1.5 exposes inferred results in inlayHint, but may still render
+// "-> Unknown" in the declaration, overload and completion labels. Join
+// the server's hints to its symbols, retaining identity across nested defs.
+const PythonLanguage::Results& PythonLanguage::returns(const QString& file) {
+    if (const auto found = inferred_.constFind(file); found != inferred_.cend())
+        return found.value();
+    auto& facts = inferred_[file];
+    const Obj doc{{"uri", file}};
+    const auto symbols = rpc("textDocument/documentSymbol", {{"textDocument", doc}}).toArray();
+    struct Function {
+        int start, end;
+        QString name;
+    };
+    QList<Function> definitions;
+    int last = 0;
+    for (const QJsonValue item : symbols) {
+        const auto kind = item["kind"].toInt();
+        if (kind != 12 && kind != 6)
+            continue;
+        auto range = item["location"]["range"];
+        if (!range.isObject())
+            range = item["range"];
+        const int from = range["start"]["line"].toInt(), to = range["end"]["line"].toInt();
+        definitions.append({from, to, item["name"].toString()});
+        last = std::max(last, to);
+    }
+    if (definitions.isEmpty())
+        return facts;
+    const Obj range{{"start", Obj{{"line", 0}, {"character", 0}}},
+                    {"end", Obj{{"line", last + 1}, {"character", 0}}}};
+    const auto hints =
+        rpc("textDocument/inlayHint", {{"textDocument", doc}, {"range", range}}).toArray();
+    for (const QJsonValue hint : hints) {
+        const auto label = hint["label"];
+        auto value = label.toString();
+        for (const QJsonValue part : label.toArray())
+            value += part["value"].toString();
+        value = value.trimmed();
+        if (!value.startsWith("-> "))
+            continue;
+        const int row = hint["position"]["line"].toInt();
+        const Function* owner = nullptr;
+        for (const auto& f : std::as_const(definitions))
+            if (f.start <= row && row <= f.end && (!owner || owner->start < f.start))
+                owner = &f;
+        if (owner)
+            facts.by_line.insert(owner->start, value.mid(3));
+    }
+    for (const auto& f : std::as_const(definitions)) {
+        // Completion on a partial identifier may have no definition yet.
+        // Only use an unambiguous local name in that case.
+        facts.by_name.insert(f.name, facts.by_name.contains(f.name) ? QString{}
+                                                                    : facts.by_line.value(f.start));
+    }
+    return facts;
+}
+QString PythonLanguage::return_at(const Obj& params) {
+    const auto result = rpc("textDocument/definition", params);
+    const auto loc = result.isArray() ? result[0] : result;
+    const auto file = loc["uri"].toString();
+    if (!file.endsWith(".py", Qt::CaseInsensitive))
+        return {};
+    return returns(file).by_line.value(loc["range"]["start"]["line"].toInt(-1));
+}
+namespace {
+// At an empty argument ty supplies the expected type in signatureHelp.
+// Never run or unquote Python code. Accept only complete, atomic literal
+// choices, leaving aliases and expressions to the server's own completion.
+Array literal_options(const QJsonValue& reply) {
+    const auto active = reply["signatures"][reply["activeSignature"].toInt()];
+    const auto index = active["activeParameter"].toInt(reply["activeParameter"].toInt(-1));
+    if (index < 0)
+        return {};
+    const auto p = active["parameters"][index]["label"];
+    const auto type =
+        p.isArray() ? active["label"].toString().mid(p[0].toInt(), p[1].toInt() - p[0].toInt())
+                    : p.toString();
+    static const QRegularExpression literal(
+        R"re((?:^|:\s*)(?:typing\.)?Literal\[((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]"'])+)\]\s*(?:=|$))re");
+    static const QRegularExpression atom(
+        R"re(\G\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|-?\d+|True|False|None)\s*(?:,|$))re");
+    const auto values = literal.match(type).captured(1);
+    Array items;
+    for (qsizetype offset = 0; offset < values.size();) {
+        const auto match = atom.match(values, offset);
+        if (!match.hasMatch())
+            return {};
+        const auto choice = match.captured(1);
+        items.append(Obj{{"label", choice}, {"kind", 12}, {"detail", "Literal[" + choice + "]"}});
+        offset = match.capturedEnd();
+    }
+    return items;
+}
+void apply_result(QString& label, const QString& type) {
+    if (!type.isEmpty() && label.endsWith(" -> Unknown")) {
+        label.chop(7);
+        label += type;
+    }
+}
+} // namespace
 QJsonValue PythonLanguage::request(const QString& method, const QString& uri, const Obj& pos) {
     if (!ready_) {
         if (method == "diagnostic") {
@@ -228,6 +333,30 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         method != "documentSymbol")
         params["position"] = pos;
     auto result = rpc("textDocument/" + method, params);
+    if (method == "signatureHelp" && result.isObject()) {
+        auto reply = result.toObject();
+        auto labels = reply["signatures"].toArray();
+        if (labels.size() != 1)
+            return result;
+        auto item = labels.at(0).toObject();
+        auto label = item["label"].toString();
+        if (!label.endsWith(" -> Unknown"))
+            return result;
+        const auto source = sources_.value(uri);
+        const int line = pos["line"].toInt();
+        const auto before = source.section('\n', 0, line);
+        const auto prefix = before.left(before.lastIndexOf('\n') + 1 + pos["character"].toInt());
+        const auto [name, where] = hints::call_site(prefix);
+        if (name.isEmpty())
+            return result;
+        const auto left = prefix.left(where);
+        params["position"] = Obj{{"line", int(left.count('\n'))},
+                                 {"character", int(left.size() - left.lastIndexOf('\n') - 1)}};
+        apply_result(label, return_at(params));
+        item["label"] = label;
+        reply["signatures"] = Array{item};
+        return reply;
+    }
     if (method == "semanticTokens/full")
         return semantic(legend_, result["data"].toArray());
     if (method == "documentSymbol") {
@@ -274,13 +403,36 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
     const auto name = word_at(text, col, method == "completion");
     if (method == "completion") {
         const auto entries = result.isArray() ? result.toArray() : result["items"].toArray();
-        Array exact, other;
+        Array exact, other, imports;
+        static const QRegularExpression argument(R"((?:\(|,)\s*(?:\w+\s*=\s*)?$)");
+        if (argument.match(text.left(col)).hasMatch())
+            exact = literal_options(rpc("textDocument/signatureHelp", params));
+        QSet<QString> local;
         for (const QJsonValue value : entries) {
             auto item = value.toObject();
             const auto label = item["label"].toString();
-            if (!label.startsWith(name) || label.isEmpty())
+            const bool literal =
+                item["kind"].toInt() == 12 && item["detail"].toString().startsWith("Literal[");
+            if ((!literal && !label.startsWith(name)) || label.isEmpty())
                 continue;
-            const auto detail = item["detail"].toString();
+            if (!item["additionalTextEdits"].toArray().isEmpty()) {
+                // Only offer imports meaningful in this editor. Do not leak
+                // arbitrary packages installed in the host Python environment.
+                const auto origin = value["labelDetails"]["detail"].toString().trimmed();
+                if (name.size() < 2 ||
+                    (origin != "(import typing)" && origin != "(import math)" &&
+                     origin != "(import random)" && origin != "(import casioplot)"))
+                    continue;
+                item["detail"] = origin;
+                imports.append(item);
+                continue;
+            }
+            local.insert(label);
+            auto detail = item["detail"].toString();
+            if (detail.endsWith(" -> Unknown") && !text.left(col - name.size()).endsWith('.')) {
+                apply_result(detail, returns(paths_[uri]).by_name.value(label));
+                item["detail"] = detail;
+            }
             if (!detail.isEmpty() && !detail.contains(label))
                 item["detail"] = label + " : " + detail;
             item["documentation"] = as_text(item.value("documentation"));
@@ -288,6 +440,13 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         }
         for (const auto& it : std::as_const(other))
             exact.append(it);
+        for (const QJsonValue item : std::as_const(imports)) {
+            const auto label = item["label"].toString();
+            if (!local.contains(label)) {
+                exact.append(item);
+                local.insert(label);
+            }
+        }
         return exact;
     }
     if (method == "hover") {
@@ -298,6 +457,8 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         const auto code = fence.match(doc);
         if (code.hasMatch()) {
             hint.signature = code.captured(1);
+            if (hint.signature.endsWith(" -> Unknown"))
+                apply_result(hint.signature, return_at(params));
             doc.remove(0, code.capturedLength());
             if (!hint.signature.contains(name) && !name.isEmpty())
                 hint.signature = name + " : " + hint.signature;

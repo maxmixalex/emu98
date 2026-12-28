@@ -22,6 +22,13 @@ class PythonLanguage {
     QHash<QString, QString> paths_, sources_;
     QHash<QString, qint64> timestamps_;
     QStringList legend_;
+    struct Results {
+        QHash<int, QString> by_line;
+        QHash<QString, QString> by_name;
+    };
+    QHash<QString, Results> inferred_;
+    const Results& returns(const QString& file);
+    QString return_at(const QJsonObject& params);
     void write(const QJsonObject& envelope);
     QJsonValue rpc(const QString& method, const QJsonObject& params, bool notification = false);
     void refresh_files(const QString& uri);

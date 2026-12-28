@@ -2,15 +2,19 @@
 
 宏文件按顺序向仿真中的计算器发送按键。运行前先确认当前界面，尤其是带有清除数据操作的宏。
 
-## 指令速查
+## 指令索引
 
-| 用途 | 写法 |
+| 语法 | 执行效果 |
 | --- | --- |
-| 点按、组合键 | `TAP EXE`　`HOLD SHIFT, RIGHT FOR 1s` |
-| 等待 | `WAIT 250ms` |
-| 按开机状态判断 | `IF Calc.IsOn THEN` |
-| 按机型分支 | `SELECT CASE Calc.Rom.Series` |
-| 调用与终止 | `CALL Add`　`STOP` |
+| [TAP](macro-02-keys.zh_CN.md#tap) `key` | 点按并释放 |
+| [HOLD](macro-02-keys.zh_CN.md#hold) `key [, key …] FOR duration` | 同时按住，计时后释放 |
+| [WAIT](macro-03-time.zh_CN.md#wait) `duration` | 延迟发送 |
+| [IF](macro-04-branches.zh_CN.md#if) `test [AND test …] THEN` | 条件为真才执行块 |
+| [SELECT CASE](macro-04-branches.zh_CN.md#select-case) `Calc.Rom.Series` | 按固件系列分派 |
+| [SUB](macro-05-calls.zh_CN.md#sub) `name`　[CALL](macro-05-calls.zh_CN.md#call) `name` | 定义、调用无参数过程 |
+| [STOP](macro-05-calls.zh_CN.md#stop) | 终止整个宏 |
+
+方括号标出可省略的部分，省略号标出可重复的部分。`key` 取自[按键表](macro-02-keys.zh_CN.md)，`duration` 的单位为 ms 或 s。两个可读属性是 `Calc.IsOn` 和 `Calc.Rom.Series`。
 
 ## 按主题查阅
 

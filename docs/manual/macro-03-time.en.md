@@ -1,23 +1,34 @@
-# WAIT and timing
+# WAIT and emulated time
 
-**WAIT** `duration` delays the next operation. Previously queued taps can still complete. The **FOR** argument of **HOLD** uses the same notation.
+## WAIT
 
-| Parameter | Minimum | Maximum |
+`WAIT duration`
+
+Delay new input. Queued taps can still complete. Durations use the emulated clock. Pausing emulation pauses the timer.
+
+| Parameter | Unit and format | Range |
 | --- | --- | --- |
-| `WAIT` | `0ms` | `600s` |
-| `HOLD … FOR` | `1ms` | `600s` |
+| `WAIT` | Whole milliseconds or seconds | 0 to 600,000 ms |
+| [HOLD](macro-02-keys.en.md#hold) | Same format | 1 to 600,000 ms |
 
-**ms** takes a decimal integer. **s** takes a number with up to three fractional digits. Omit spaces between the number and its unit. Negative numbers and exponents are invalid. These forms are equivalent.
+## Duration literals
+
+Seconds allow up to three fractional digits. Include a digit before the decimal point. Attach the unit directly. `WAIT 0ms` does not wait for the display to become ready.
+
+| Input | Result |
+| --- | --- |
+| `2.45s`　`2450ms` | Both specify 2,450 ms |
+| `.5s`　`5 ms`　`1e3ms` | Invalid forms. Use `0.5s`, `5ms` and `1s` |
+| `0.0004s` | Too many digits. Rejected without rounding |
+
+## Execution order
 
 ```basic
-WAIT 2450ms
-WAIT 2.45s
+HOLD RIGHT FOR 300ms
+WAIT 0.2s
+TAP EXE
 ```
 
-## Choosing a delay
-
-Delays use the emulated clock. At twice normal speed the same delay takes about half the wall time. Pausing emulation ends playback.
-
-Menu changes and power transitions take time. Digits can be tapped in succession. If a subsequent step depends on the display, wait after the transition before reading [Calc.IsOn](macro-04-branches.en.md).
+Relative to the start of RIGHT, release it at 300 ms and queue EXE at 500 ms. If the next menu is still opening, increase the delay after the instruction that opens it.
 
 [Contents](macro.en.md)　[‹ TAP, HOLD and key names](macro-02-keys.en.md)　[Conditions and families ›](macro-04-branches.en.md)

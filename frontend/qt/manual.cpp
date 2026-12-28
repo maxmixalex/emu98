@@ -13,6 +13,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
@@ -35,6 +36,58 @@
 
 namespace emu98::desktop {
 namespace {
+// A CHM book has separate closed/open images. Use the tree's On/Off state
+// so keyboard expansion and mouse expansion select the same artwork.
+QIcon topic_icon(bool book) {
+    QIcon icon;
+    for (const auto state : {QIcon::Off, QIcon::On}) {
+        QPixmap image(48, 48);
+        image.setDevicePixelRatio(3);
+        image.fill(Qt::transparent);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor("#485966"), 0.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        if (book && state == QIcon::On) {
+            p.setBrush(QColor("#3792c0"));
+            p.drawRoundedRect(QRectF(.6, 3, 14.8, 10.4), 1, 1);
+            p.setBrush(QColor("#fff7de"));
+            for (int side = 0; side < 2; ++side) {
+                p.save();
+                if (side) {
+                    p.translate(16, 0);
+                    p.scale(-1, 1);
+                }
+                QPainterPath pages;
+                pages.moveTo(8, 3.5);
+                pages.quadTo(5.5, 1, 1.7, 1.9);
+                pages.lineTo(1.7, 11.8);
+                pages.quadTo(5.5, 11, 8, 13.1);
+                pages.closeSubpath();
+                p.drawPath(pages);
+                p.restore();
+            }
+        } else if (book) {
+            p.setBrush(QColor("#4595c2"));
+            p.drawRoundedRect(QRectF(2, 1, 11.5, 14), 1.5, 1.5);
+            p.fillRect(QRectF(4, 11.7, 9.1, 2.4), QColor("#fff7de"));
+            p.drawLine(QPointF(4.9, 1.5), QPointF(4.9, 11.4));
+            p.setPen(QPen(QColor("#fff1af"), 1.5));
+            p.drawLine(QPointF(6.5, 4.5), QPointF(12, 4.5));
+        } else {
+            p.setBrush(Qt::white);
+            p.drawPolygon(QPolygonF{{2.5, 1}, {9, 1}, {13.5, 5.5}, {13.5, 15}, {2.5, 15}});
+            p.setBrush(QColor("#bee0f7"));
+            p.drawPolygon(QPolygonF{{9, 1}, {9, 5.5}, {13.5, 5.5}});
+            p.setPen(QPen(QColor("#2572a6"), 1));
+            for (int y : {7, 9, 11})
+                p.drawLine(5, y, y == 11 ? 9 : 11, y);
+        }
+        p.end();
+        icon.addPixmap(image, QIcon::Normal, state);
+    }
+    return icon;
+}
+
 // Keep the writable Qt Help index out of the read-only installation directory.
 struct Topic {
     QString file, html;
@@ -224,7 +277,18 @@ class Manual final : public QDialog {
                 return;
             for (int i = 0; i < topics.size(); ++i) {
                 if (topics.at(i).file == url.fileName()) {
-                    visit(items.at(i)->data(0, Qt::UserRole).toInt());
+                    const int first = items.at(i)->data(0, Qt::UserRole).toInt();
+                    if (url.hasFragment()) {
+                        for (int j = first + 1;
+                             j < sections.size() && sections.at(j).document() == documents.at(i);
+                             ++j)
+                            if (sections.at(j).text().toLower().replace(' ', '-') ==
+                                url.fragment()) {
+                                visit(j);
+                                return;
+                            }
+                    }
+                    visit(first);
                     return;
                 }
             }
@@ -606,8 +670,8 @@ class Manual final : public QDialog {
                                      : new QTreeWidgetItem(contents);
                     items.append(page);
                     const bool category = !page->parent() && pageNumber;
-                    page->setIcon(0, style()->standardIcon(category ? QStyle::SP_DirIcon
-                                                                    : QStyle::SP_FileIcon));
+                    static const auto chapterIcon = topic_icon(true), pageIcon = topic_icon(false);
+                    page->setIcon(0, category ? chapterIcon : pageIcon);
                     page->setExpanded(expanded.contains(block.text()));
                     page->setText(0, block.text());
                     page->setToolTip(0, block.text());

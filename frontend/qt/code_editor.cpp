@@ -531,7 +531,7 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         if (event->text() == "(")
             overload_ = -1;
         signature_help();
-        if (signature_->isVisible() && event->text() != " ") {
+        if (language_.id != "casio-python" && signature_->isVisible() && event->text() != " ") {
             completion_.popup()->hide();
             return;
         }
@@ -640,9 +640,47 @@ void CodeEditor::insert_completion(const QString& completion) {
         ++end;
     // Replace the entire token, even when editing in the middle of AC/ON.
     const auto start = cursor.position() - int(completion_.completionPrefix().size());
+    if (start < cursor.block().position())
+        return;
+    const auto item = completion_items_.value(completion);
+    auto replacement = item.value("insertText").toString(completion);
+    const auto before = line.left(start - cursor.block().position());
+    if (item["kind"].toInt() == 12 && (before.endsWith('"') || before.endsWith('\''))) {
+        const auto quote = before.back();
+        replacement.replace("\\", "\\\\").replace(quote, QString("\\") + quote);
+        if (end == line.size() || line.at(end) != quote)
+            replacement += quote;
+        else {
+            ++end;
+            replacement += quote;
+        }
+    }
+    // UTF-16 LSP ranges refer to the original document. Track them with
+    // cursors so adding the import and completing the name undo together.
+    QList<std::pair<QTextCursor, QString>> edits;
+    const auto offset = [this](const QJsonValue& point) {
+        const auto block = document()->findBlockByNumber(point["line"].toInt(-1));
+        const int column = point["character"].toInt(-1);
+        return !block.isValid() || column < 0 || column >= block.length()
+                   ? -1
+                   : block.position() + column;
+    };
+    for (const QJsonValue edit : item["additionalTextEdits"].toArray()) {
+        const int first = offset(edit["range"]["start"]), last = offset(edit["range"]["end"]);
+        if (first < 0 || first > last || last > start)
+            return;
+        auto import_cursor = cursor;
+        import_cursor.setPosition(first);
+        import_cursor.setPosition(last, QTextCursor::KeepAnchor);
+        edits.append({import_cursor, edit["newText"].toString()});
+    }
+    cursor.beginEditBlock();
     cursor.setPosition(cursor.block().position() + end);
     cursor.setPosition(start, QTextCursor::KeepAnchor);
-    cursor.insertText(completion);
+    cursor.insertText(replacement);
+    for (auto& [where, source] : edits)
+        where.insertText(source);
+    cursor.endEditBlock();
     setTextCursor(cursor);
 }
 
@@ -730,19 +768,33 @@ void CodeEditor::complete(bool manual) {
     while (start && token(before[start - 1]))
         --start;
     const auto prefix = before.mid(start);
-    if (!manual && prefix.isEmpty() &&
+    const bool python = language_.id == "casio-python";
+    const bool quoted =
+        python && start > 0 && (before[start - 1] == '"' || before[start - 1] == '\'');
+    const bool argument =
+        python && (before.trimmed().endsWith('(') || before.trimmed().endsWith(',') ||
+                   before.trimmed().endsWith('='));
+    if (!manual && !argument && !quoted && prefix.isEmpty() &&
         (before.trimmed().isEmpty() || (!before.back().isSpace() && before.back() != '.'))) {
         popup->hide();
         return;
     }
     auto list = language_.completions ? language_.completions(cursor) : QStringList{};
     completion_hints_.clear();
+    completion_items_.clear();
     const auto candidates = lsp_.query("completion", cursor).toArray();
+    const bool only_choices = quoted || (argument && !manual && prefix.isEmpty());
+    if (only_choices)
+        list.clear();
     if (language_.id == "casio-python" && start > 0 && before[start - 1] == '.' &&
         !candidates.empty())
         list.clear();
     for (const QJsonValue candidate : candidates) {
+        if (only_choices && candidate["kind"].toInt() != 12)
+            continue;
         const auto key = candidate["label"].toString();
+        if (python && !key.isEmpty())
+            completion_items_.insert(key, candidate.toObject());
         if (!key.isEmpty() &&
             (language_.id != "e98macro" || list.contains(key, Qt::CaseInsensitive))) {
             if (!list.contains(key))

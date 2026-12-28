@@ -16,6 +16,10 @@ struct Topic {
 };
 
 inline constexpr Topic python_topics[] = {
+    {"Literal", "typing.Literal[value, ...]",
+     "Restrict a type to specific values during analysis. Check typing support on the calculator "
+     "before running.",
+     "from typing import Literal\nMode = Literal['read', 'write']"},
     {"print", "print(*values, sep=' ', end='\\n')", "Display values in the Python shell.",
      "print(2 + 3)"},
     {"range", "range(start, stop, step=1)", "Generate integers up to the stop value, excluding it.",

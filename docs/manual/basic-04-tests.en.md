@@ -32,4 +32,19 @@ B◢
 
 Entering −9 takes the Else branch and stores 3 in B.
 
+## If
+
+```text
+If condition
+Then
+    true-statements
+Else
+    false-statements
+IfEnd
+```
+
+**Execution**　Evaluate condition once. A nonzero value enters Then and zero enters Else. Omit Else together with its statements if only the true path has work. An IfEnd closes the innermost open If. Both paths continue after the matching IfEnd.
+
+**Boundary**　`A=0⇒1→A:2→B` always writes B. To make both assignments conditional, put them in one Then block. See [separators](basic-13-statements.en.md).
+
 [Contents](basic.en.md)　[‹ Values and operators](basic-03-values.en.md)　[Loops and exits ›](basic-05-loops.en.md)

@@ -32,4 +32,19 @@ B◢
 
 输入 −9 时执行 Else，B 得 3。
 
+## If
+
+```text
+If condition
+Then
+    true-statements
+Else
+    false-statements
+IfEnd
+```
+
+**执行规则**　先求一次 condition。结果非零进入 Then，结果为零进入 Else。Else 和其后的语句可以一起省略。每个内层 If 先由自己的 IfEnd 闭合。控制流在匹配的 IfEnd 后汇合。
+
+**边界**　`A=0⇒1→A:2→B` 总是改写 B。要让赋值同时受条件控制，将两句放在同一个 Then 块中。参见[分隔符](basic-13-statements.zh_CN.md)。
+
 [目录](basic.zh_CN.md)　[‹ 数值、变量与运算](basic-03-values.zh_CN.md)　[循环与中断 ›](basic-05-loops.zh_CN.md)

@@ -1,4 +1,5 @@
 {
+  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "分析时将类型限定为列出的值。运行前请确认计算器支持 typing 模块。",
   "Calculator LCD": "计算器屏幕",
   "ROM opened.": "已打开 ROM。",
   "Emu98": "Emu98",
@@ -49,7 +50,6 @@
   "F1-F6: soft keys\nF7: SHIFT • F8: ALPHA • F9: OPTN\nHome: MENU • End: AC/ON\nEnter: EXE • Esc: EXIT\nDelete/Backspace: DEL • arrows: navigation\nDigits and operators: calculator keys\nCtrl+P: run/pause • Ctrl+T: step cycle • Ctrl+R: restart\nSHIFT, then OPTN: toggle simulated backlight.\nHost keys and mouse keys can be held or combined.": "F1-F6：功能键\nF7：SHIFT • F8：ALPHA • F9：OPTN\nHome：MENU • End：AC/ON\nEnter：EXE • Esc：EXIT\nDelete/Backspace：DEL • 方向键：导航\n数字和运算符：对应计算器按键\nCtrl+P：运行/暂停 • Ctrl+T：单步 • Ctrl+R：重启\n先按 SHIFT，再按 OPTN：切换模拟背光。\n键盘和鼠标按键支持长按及组合。",
   "About Emu98": "关于 Emu98",
   "Emu98 %1": "Emu98 %1",
-  "Experimental SH4A full-system emulation.\nMIT licensed core; Qt desktop frontend.": "实验性 SH4A 整机仿真。\n核心采用 MIT 许可证；桌面前端基于 Qt。",
   "CPU registers": "CPU 寄存器",
   "Hex address": "十六进制地址",
   "Add": "添加",
@@ -275,7 +275,6 @@
   "Transfer complete.": "传输完成。",
   "Unknown": "未知",
   "Unknown OS": "未知系统",
-  "MIT License": "MIT 许可证",
   "Connect in DataTrans mode. The dump program installs automatically.": "以 DataTrans 模式连接计算器，导出程序将自动安装。",
   "Checking calculator…": "正在检查计算器…",
   "Verifying dump program…": "正在校验导出程序…",
@@ -1045,7 +1044,6 @@
   "Editor colors (*.e98editor *.tmTheme)": "编辑器配色方案 (*.e98editor *.tmTheme)",
   "Functions": "函数",
   "Invalid color scheme or keyboard shortcuts.": "配色方案或快捷键配置无效。",
-  "Keyboard layout: %1": "键盘布局：%1",
   "Keyboard shortcuts (*.e98hotkey)": "键盘快捷键 (*.e98hotkey)",
   "Light": "浅色",
   "Manage editor color schemes…": "管理编辑器配色方案…",
@@ -1106,8 +1104,6 @@
   "Italic": "斜体",
   "Underline": "下划线",
   "Strikethrough": "删除线",
-  "Keys: %1": "按键数：%1",
-  "Canvas: %1 × %2": "画布：%1 × %2",
   "Open a file stream. Some calculator ROMs do not support file I/O.": "打开文件流。部分计算器 ROM 不支持文件读写。",
   "Convert a value to text.": "将值转换为字符串。",
   "Convert to an integer, truncating floats toward zero.": "转换为整数。浮点数向零截断。",
@@ -1205,5 +1201,10 @@
   "Evaluate the trigonometric function in the current angle unit.": "按当前角度单位计算三角函数值。",
   "Select degrees, radians or gradians as the angle unit.": "选择度、弧度或百分度作为角度单位。",
   "Discard the fractional part, rounding toward zero.": "舍去小数部分，向零取整。",
-  "Return the fractional part of x.": "返回 x 的小数部分。"
+  "Return the fractional part of x.": "返回 x 的小数部分。",
+  "Hide details": "收起详情",
+  "Property": "属性",
+  "Keyboard layout": "键盘布局",
+  "Key count": "按键数",
+  "Canvas size": "画布尺寸"
 }
