@@ -25,7 +25,7 @@ class LanguageServer {
 class LanguageClient {
   public:
     LanguageClient();
-    void open(const QString& language, const QString& file = {});
+    void open(const QString& language, const QString& file = {}, bool graph_modules = true);
     QString uri() const {
         return uri_;
     }
@@ -33,6 +33,7 @@ class LanguageClient {
 
   private:
     LanguageServer server_;
+    bool graph_modules_ = true;
     QString language_, uri_;
     int id_ = 0, version_ = 0, revision_ = -1;
     QJsonObject send(const QString& method, const QJsonObject& params, bool notify = false);

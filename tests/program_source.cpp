@@ -32,7 +32,7 @@ void expect_bytes(std::string_view text, std::initializer_list<u8> bytes) {
 }
 void tokens() {
     constexpr unsigned base = 0x200, e7 = base + 2048, pool = 64;
-    std::vector<u8> rom(base + 5 * 2048 + 16);
+    std::vector<u8> rom(base + 5 * 2048 + 24);
     auto pointer = [&](unsigned at, unsigned offset) {
         for (unsigned i = 0; i < 4; ++i)
             rom[at + i] = u8((0x80000000u + offset) >> (24 - 8 * i));
@@ -70,6 +70,30 @@ void tokens() {
               distinct_triangle.columns(0xe6ae) != distinct_triangle.columns(0xe69f),
           "Prefer a dedicated right triangle when present");
 
+    // Older G and FD10 dispatchers differ in page count and literal spacing.
+    for (const bool fd : {false, true}) {
+        std::ranges::fill(rom, u8{});
+        constexpr unsigned table = 96;
+        const auto next = fd ? e7 + 2048 : e7 + 8;
+        const auto symbols = next + (fd ? 16 : 8);
+        const auto slot = fd ? table + 4 : table;
+        pointer(table - (fd ? 72 : 60), base);
+        pointer(table, e7);
+        pointer(table + 4, next);
+        pointer(table + 8, next + 8);
+        if (fd)
+            pointer(table + 12, symbols);
+        pointer(slot + 12, symbols + 2048);
+        pointer(slot + 16, symbols + 4096);
+        pointer(slot + 28, symbols + 6144);
+        rom[base + 'A' * 8] = rom[base + '0' * 8] = 128;
+        rom[symbols + 0x47 * 8] = 0x80;
+        const ProgramFont other(rom);
+        check(other.available() && other.columns(0xce) == std::vector<u8>({1, 0, 0, 0, 0, 0}),
+              "G and FD10 font page dispatch");
+        rom[symbols + 6144] = 1;
+        check(!ProgramFont(rom).available(), "Reject corrupt alternate page layout");
+    }
     // Check the native bytes, not the spelling. Several pairs share a glyph,
     // and some text becomes a longer token if followed by another command.
     std::vector<u8> joined;
@@ -221,6 +245,32 @@ int main(int argc, char** argv) try {
     tokens();
     errors();
     bundles();
+    if (argc > 2 && std::string_view(argv[1]) == "--fonts") {
+        for (int i = 2; i < argc; ++i) {
+            std::ifstream f(argv[i], std::ios::binary);
+            const std::vector<u8> image(std::istreambuf_iterator<char>(f), {});
+            const ProgramFont font(image);
+            std::cout << argv[i] << " ";
+            check(font.available(), "No unique native font");
+            check(font.columns(0xce) == font.columns(0xe647), "Incorrect native theta");
+            unsigned count = 0;
+            for (const auto& token : basic_tokens::entries) {
+                const auto text = token.text;
+                if (text.empty() || text == "\n" || text == "\r" ||
+                    std::ranges::count_if(text,
+                                          [](unsigned char c) { return (c & 0xc0) != 0x80; }) != 1)
+                    continue;
+                const auto cell = font.columns(token.code);
+                check(cell.size() == (token.code == 0x96 ? 12u : 6u) &&
+                          (text == " " ||
+                           std::ranges::any_of(cell, [](u8 bits) { return bits != 0; })),
+                      "Missing native BASIC glyph");
+                ++count;
+            }
+            std::cout << count << " native cells checked\n";
+        }
+        return 0;
+    }
     std::size_t programs = 0;
     for (int i = 1; i < argc; ++i) {
         std::ifstream f(argv[i], std::ios::binary);

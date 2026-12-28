@@ -1,4 +1,11 @@
-# 输入、输出与异常
+# 9. 异常与控制台输入输出
+
+```text
+raise_stmt ::= "raise" [expression]
+try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
+             | "finally" ":" suite)
+handler    ::= "except" [expression ["as" name]] ":" suite
+```
 
 ## 与控制台交互
 
@@ -28,9 +35,13 @@ except ZeroDivisionError:
 | 异常 | 优先检查 |
 | --- | --- |
 | SyntaxError、IndentationError | 冒号、缩进、括号、固件支持的语法 |
-| NameError、ImportError | 大小写、赋值顺序、[模块位置](python-08-modules.zh_CN.md) |
+| NameError、ImportError | 大小写、赋值顺序、[模块位置](python-10-modules.zh_CN.md) |
 | TypeError、ValueError | 实参数量、类型、输入格式和数值范围 |
 | IndexError、KeyError | 下标边界和键是否存在 |
 | MemoryError | 容器大小、递归深度、模块数量 |
 
-[目录](python.zh_CN.md)　[‹ 模块和依赖](python-08-modules.zh_CN.md)　[数学与随机数 ›](python-10-math.zh_CN.md)
+## 异常传播
+
+解释器按顺序检查处理子句，异常类也能匹配其子类。未处理的异常会退出当前调用。处理子句中的空参数 `raise` 再次引发正在处理的异常。受保护的语句体正常结束时执行 `else`，离开整个语句时执行 `finally`。
+
+[目录](python.zh_CN.md)　[‹ 函数定义与调用](python-08-functions.zh_CN.md)　[导入系统 ›](python-10-modules.zh_CN.md)

@@ -117,7 +117,10 @@ class StoragePanel final : public QWidget {
     QAction* optimize_ = nullptr;
     QAction* mount_ = nullptr;
     QTimer timer_;
+    std::future<StorageCatalog> projection_;
+    u64 projection_revision_ = 0;
     struct Inspection {
+        std::future<StorageCatalog> projection;
         std::optional<StorageCatalog> internal;
         std::vector<StorageFile> main_files;
         std::vector<SdDirectoryEntry> sd;
@@ -146,7 +149,7 @@ class StoragePanel final : public QWidget {
     void copy_selected();
     void paste_selected();
     static Inspection inspect_storage(Session& session, std::optional<StorageCatalog> cached = {},
-                                      bool automatic = false);
+                                      bool automatic = false, bool preview = false);
     std::optional<std::future<StorageCatalog>> edit_task_;
     std::vector<SdDirectoryEntry> sd_entries_;
     std::string internal_error_, sd_error_;

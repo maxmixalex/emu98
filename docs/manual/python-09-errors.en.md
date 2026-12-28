@@ -1,4 +1,11 @@
-# Input and exceptions
+# 9. Exceptions and console I/O
+
+```text
+raise_stmt ::= "raise" [expression]
+try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
+             | "finally" ":" suite)
+handler    ::= "except" [expression ["as" name]] ":" suite
+```
 
 ## Console operations
 
@@ -28,9 +35,13 @@ except ZeroDivisionError:
 | Exception | Check first |
 | --- | --- |
 | SyntaxError, IndentationError | Colons, indentation, brackets and firmware syntax |
-| NameError, ImportError | Case, binding order and [module locations](python-08-modules.en.md) |
+| NameError, ImportError | Case, binding order and [module locations](python-10-modules.en.md) |
 | TypeError, ValueError | Argument count, types, input format and range |
 | IndexError, KeyError | Index bounds and key presence |
 | MemoryError | Container sizes, recursion depth and module count |
 
-[Contents](python.en.md)　[‹ Modules and dependencies](python-08-modules.en.md)　[Math and random numbers ›](python-10-math.en.md)
+## Propagation
+
+Handlers are tried in order. A matching class also catches its subclasses. An unhandled exception unwinds the current call. A bare `raise` in a handler re-raises the active exception. The `else` suite runs on normal completion of the protected suite. `finally` runs when control leaves the statement.
+
+[Table of contents](python.en.md)　[‹ Function definitions and calls](python-08-functions.en.md)　[The import system ›](python-10-modules.en.md)

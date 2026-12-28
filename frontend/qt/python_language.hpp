@@ -8,13 +8,14 @@ namespace emu98::desktop {
 // One persistent Astral ty workspace for the open Python documents.
 class PythonLanguage {
   public:
-    explicit PythonLanguage(const QString& uri);
+    PythonLanguage(const QString& uri, bool graph_modules);
     ~PythonLanguage();
     void sync(const QString& uri, const QString& text, int version);
     void close(const QString& uri);
     QJsonValue request(const QString& method, const QString& uri, const QJsonObject& pos);
 
   private:
+    bool graph_modules_;
     QTemporaryDir scratch_;
     QProcess server_;
     QByteArray input_;

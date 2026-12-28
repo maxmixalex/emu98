@@ -989,8 +989,9 @@ void auto_skin_test() {
                 if (qAlpha(mask.pixel(x, y)))
                     ++covered;
         const auto area = mask.width() * mask.height();
-        require(covered > area / 8 && covered < area * 9 / 10,
-                "Macro shade leaves spaces between keys visible");
+        require(covered == area && shade->width() < shade->parentWidget()->width() &&
+                    shade->height() < shade->parentWidget()->height(),
+                "One continuous keypad shade with exposed housing");
         const auto picture = qEnvironmentVariable("EMU98_QT_TEST_KEYPAD_CAPTURE");
         if (!picture.isEmpty())
             require(shade->parentWidget()->grab().save(picture), "Capture blocked keys");
@@ -1502,6 +1503,15 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QApplication::sendEvent(code, &escape);
     code->insertPlainText("3)\nmode: Lit");
     const auto original = code->toPlainText();
+    auto* python_editor = dynamic_cast<CodeEditor*>(code);
+    require(python_editor && form->findChild<QWidget*>("program-key-strip")->isHidden(),
+            "Python has no calculator token strip");
+    python_editor->set_type_hints(true);
+    require(!python_editor->hints(0).isEmpty() && code->toPlainText() == original,
+            "Type hints come from ty without changing the document");
+    capture("inlays.png");
+    python_editor->set_type_hints(false);
+    require(python_editor->hints(0).isEmpty(), "Disable inferred type hints");
     QKeyEvent requestCompletion(QEvent::KeyPress, Qt::Key_Space, Qt::ControlModifier);
     QKeyEvent acceptCompletion(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
     QApplication::sendEvent(code, &requestCompletion);
@@ -2042,9 +2052,11 @@ void preference_test() {
             auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
             auto* meta = dialog->findChild<QTreeWidget*>("skin-manager-metadata");
             skin_ok = meta && meta->topLevelItemCount() == 3 &&
-                      !meta->topLevelItem(0)->text(1).isEmpty() && list &&
+                      !meta->topLevelItem(0)->text(1).isEmpty() &&
+                      meta->topLevelItem(2)->text(0) == ui("Visible LCD area") && list &&
                       list->topLevelItemCount() == 8 && list->currentItem() &&
-                      list->currentItem()->parent() && preview && !preview->pixmap().isNull();
+                      list->currentItem()->parent() && preview && !preview->pixmap().isNull() &&
+                      preview->frameShape() == QFrame::NoFrame && !preview->autoFillBackground();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -2853,7 +2865,7 @@ void rom_wizard_test() {
     contents->setCurrentItem(contents->topLevelItem(0));
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_CAPTURE");
     reader->anchorClicked(QUrl(QStringLiteral("python.zh_CN.html")));
-    reader->anchorClicked(QUrl(QStringLiteral("python-11-plot.zh_CN.html")));
+    reader->anchorClicked(QUrl(QStringLiteral("python-14-plot.zh_CN.html")));
     require(contents->currentItem()->parent() == contents->topLevelItem(3) &&
                 reader->toPlainText().contains(QStringLiteral("绘图函数")) &&
                 reader->toPlainText().contains(QStringLiteral("cp.get_pixel")),
@@ -2892,13 +2904,15 @@ void rom_wizard_test() {
                                       QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         const auto initial = dialog->height();
-        auto* details = dialog->findChild<QPushButton*>("about-details");
+        auto* details = dialog->findChild<QToolButton*>("about-details");
         auto* texts = dialog->findChild<QComboBox*>("about-licenses");
         auto* terms_view = dialog->findChild<QPlainTextEdit*>("about-license-text");
-        about_ok = about_ok && details && texts && terms_view && !terms_view->isVisible();
+        about_ok = about_ok && details && details->arrowType() == Qt::RightArrow && texts &&
+                   terms_view && !terms_view->isVisible();
         if (about_ok) {
             details->click();
-            about_ok = terms_view->isVisible() && terms_view->isReadOnly() &&
+            about_ok = details->arrowType() == Qt::DownArrow && details->text() == ui("Details") &&
+                       terms_view->isVisible() && terms_view->isReadOnly() &&
                        dialog->height() > initial &&
                        terms_view->toPlainText().contains("GNU GENERAL PUBLIC LICENSE");
             capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_DETAILS");
@@ -3975,6 +3989,8 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(picked, "GIII import picker selected the exact test file");
     wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
              "GIII Qt native import and refreshed catalog");
+    wait_for([&] { return find(QStringLiteral("@MainMem")) != nullptr; },
+             "Background projection has completed after the flash directory");
     require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
             "GIII FAT capacity after import");
     tree->clearSelection();

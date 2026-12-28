@@ -26,6 +26,7 @@
 #include <QComboBox>
 #include <QScreen>
 #include <QPushButton>
+#include <QToolButton>
 #include <QRegularExpression>
 #include <QStyle>
 #include <QTimer>
@@ -611,8 +612,6 @@ void show_about(QWidget* parent) {
     const QMap<QString, QString> labels{{"LICENSE", "Emu98 (GNU GPL v3)"},
                                         {"Cahute-CeCILL-2.1.txt", "Cahute (CeCILL 2.1)"},
                                         {"Pygments.txt", "Pygments (BSD 2-Clause)"},
-                                        {"casio-cg50.txt", "casio-cg50 (MIT)"},
-                                        {"emuCasioCalc.txt", "emuCasioCalc (MIT)"},
                                         {"Qt-LGPL-3.0.txt", "Qt (GNU LGPL v3)"},
                                         {"libusb-COPYING.txt", "libusb (GNU LGPL v2.1)"},
                                         {"ty-LICENSE.txt", "Astral ty (MIT)"}};
@@ -622,11 +621,12 @@ void show_about(QWidget* parent) {
         if (name != "LICENSE")
             files->addItem(labels.value(name, QFileInfo(name).completeBaseName()), name);
     auto* bottom = new QHBoxLayout;
-    auto* details = new QPushButton(&dialog);
+    auto* details = new QToolButton(&dialog);
     details->setObjectName("about-details");
     details->setText(ui("Details"));
-    details->setAutoDefault(false);
-    details->setCheckable(true);
+    details->setAutoRaise(true);
+    details->setArrowType(Qt::RightArrow);
+    details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     bottom->addWidget(details);
     bottom->addStretch();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -634,20 +634,20 @@ void show_about(QWidget* parent) {
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     bottom->addWidget(buttons);
     layout->addLayout(bottom);
-    QObject::connect(
-        details, &QPushButton::toggled, &dialog, [&, compact = 0](bool expanded) mutable {
-            if (expanded)
-                compact = dialog.height();
-            details->setText(expanded ? ui("Hide details") : ui("Details"));
-            panel->setVisible(expanded);
-            layout->activate();
-            const auto room = dialog.screen()->availableGeometry();
-            dialog.resize(dialog.width(),
-                          expanded ? std::min(compact + 214, room.height() - 60) : compact);
-            if (expanded && dialog.frameGeometry().bottom() > room.bottom())
-                dialog.move(dialog.x(),
-                            std::max(room.top(), room.bottom() - dialog.frameGeometry().height()));
-        });
+    QObject::connect(details, &QToolButton::clicked, &dialog, [&, compact = 0]() mutable {
+        const bool expanded = panel->isHidden();
+        if (expanded)
+            compact = dialog.height();
+        details->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        panel->setVisible(expanded);
+        layout->activate();
+        const auto room = dialog.screen()->availableGeometry();
+        dialog.resize(dialog.width(),
+                      expanded ? std::min(compact + 214, room.height() - 60) : compact);
+        if (expanded && dialog.frameGeometry().bottom() > room.bottom())
+            dialog.move(dialog.x(),
+                        std::max(room.top(), room.bottom() - dialog.frameGeometry().height()));
+    });
     dialog.resize(540, dialog.sizeHint().height());
     dialog.exec();
 }

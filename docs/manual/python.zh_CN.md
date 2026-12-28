@@ -1,38 +1,53 @@
-# CASIO Python 语法参考
+# CASIO Python 参考手册
 
-Emu98 将 `.py` 文件写入存储闪存。**PYTHON** 模式中的 MicroPython 解释器负责运行。本文以 fx-9750GIII 软件手册 3.40 第 14 章的环境为基准。可用模块、语言特性和内存取决于 ROM。
+黑白 GIII 的 CASIO Python 由 MicroPython 1.9.4 移植而来。语言参考手册规定语法和求值规则。标准库参考手册说明计算器提供的对象。末篇说明 Emu98 在桌面上提供的编辑与调试功能。
 
-## 语言与标准库
+## Python 语言参考手册
 
-| 查找 | 条目 |
-| --- | --- |
-| 语句 | [赋值与删除](python-14-statements.zh_CN.md)　[if　for　while](python-05-flow.zh_CN.md)　[try　raise](python-09-errors.zh_CN.md)　[import](python-08-modules.zh_CN.md) |
-| 函数 | [def](python-06-functions.zh_CN.md#def)　[return](python-06-functions.zh_CN.md#return)　[lambda](python-06-functions.zh_CN.md#lambda)　[global　nonlocal　yield](python-07-scope.zh_CN.md) |
-| 内置函数 | [int　float　str](python-15-builtins.zh_CN.md#int)　[range](python-15-builtins.zh_CN.md#range)　[len　sum　zip](python-15-builtins.zh_CN.md)　[input　print](python-09-errors.zh_CN.md) |
-| 容器方法 | [list](python-16-methods.zh_CN.md#list)　[dict](python-16-methods.zh_CN.md#dict)　[str](python-16-methods.zh_CN.md#str)　[切片与复制](python-04-collections.zh_CN.md) |
-| 模块 | [math](python-10-math.zh_CN.md#math)　[random](python-10-math.zh_CN.md#random)　[casioplot](python-11-plot.zh_CN.md) |
-| 程序编辑器 | [类型分析和 Literal](python-17-types.zh_CN.md#literal)　[项目发送](python-08-modules.zh_CN.md)　[调试](python-13-debug.zh_CN.md) |
+[1. 源文件与执行环境](python-01-files.zh_CN.md)　文件约定、导入即执行、解释器配置
 
-**记法**　函数签名中的方括号表示可选部分，箭头后是返回类型。代码块中的方括号按原样输入。标有“编辑器”的特性描述桌面工具，运行时请以当前 ROM 的实现为准。
+[2. 词法分析](python-02-lexical.zh_CN.md)　标识符与缩进、常量写法、逻辑行
 
-## 按主题查阅
+[3. 数据模型与容器](python-03-collections.zh_CN.md)　容器选择、索引和切片、共享和浅复制
 
-| 页面 | 查阅内容 |
-| --- | --- |
-| [文件和入口](python-01-files.zh_CN.md) | 命名、源文件编码、顶层语句和兼容性 |
-| [行、缩进和字面量](python-02-lexical.zh_CN.md) | 名称、注释、续行、数字和字符串 |
-| [赋值与运算符](python-03-expressions.zh_CN.md) | 解包、结合性、优先级和短路求值 |
-| [序列与映射](python-04-collections.zh_CN.md) | str、tuple、list、dict、set、切片和复制 |
-| [分支、循环与推导式](python-05-flow.zh_CN.md) | if、for、range、while、break 和 continue |
-| [函数与调用](python-06-functions.zh_CN.md) | def、参数绑定、默认值、return 和 lambda |
-| [作用域、闭包与对象](python-07-scope.zh_CN.md) | global、nonlocal、class、self 和 yield |
-| [模块和依赖](python-08-modules.zh_CN.md) | import、from、as、递归发送和模块缓存 |
-| [输入、输出与异常](python-09-errors.zh_CN.md) | print、input、try、except、finally 和 raise |
-| [数学与随机数](python-10-math.zh_CN.md) | math、random、单位、定义域和端点 |
-| [casioplot 图形接口](python-11-plot.zh_CN.md) | 坐标、颜色、像素读写和文字尺寸 |
-| [代码编辑与类型信息](python-12-editor.zh_CN.md) | 补全、签名、跳转、缩放和配色 |
-| [跨文件调试](python-13-debug.zh_CN.md) | 断点、单步、调用栈、变量和调试副本 |
-| [简单语句与循环](python-14-statements.zh_CN.md) | 目标、赋值顺序、del、pass 与循环的 else |
-| [内置函数](python-15-builtins.zh_CN.md) | 转换、范围、聚合、枚举与配对 |
-| [容器方法](python-16-methods.zh_CN.md) | 列表、字典和字符串的返回值与副作用 |
-| [编辑器类型参考](python-17-types.zh_CN.md) | 返回类型、候选值、导入和固件边界 |
+[4. 执行模型与名称绑定](python-04-scope.zh_CN.md)　名称查找与赋值、闭包的生命周期、类与实例
+
+[5. 表达式](python-05-expressions.zh_CN.md)　绑定与解包、常用运算符，优先级从高到低、真假与短路
+
+[6. 简单语句](python-06-statements.zh_CN.md)　赋值目标、增强赋值、del
+
+[7. 复合语句](python-07-flow.zh_CN.md)　if、elif 与 else、迭代和提前结束、列表推导式
+
+[8. 函数定义与调用](python-08-functions.zh_CN.md)　def、调用与参数绑定、return
+
+[9. 异常与控制台输入输出](python-09-errors.zh_CN.md)　与控制台交互、try 语句、常见异常
+
+[10. 导入系统](python-10-modules.zh_CN.md)　import 与 from、两个文件的项目、F5 如何收集依赖
+
+## 计算器标准库参考手册
+
+[11. 内置函数](python-11-builtins.zh_CN.md)　int、range、归约和迭代
+
+[12. 内置类型与方法](python-12-methods.zh_CN.md)　list、dict、str
+
+[13. math 与 random 模块](python-13-math.zh_CN.md)　math、random
+
+[14. casioplot 模块](python-14-plot.zh_CN.md)　坐标和颜色、绘图函数
+
+[15. Graph 35+E II 扩展绘图库](python-15-graph.zh_CN.md)　turtle、pyplot
+
+## Emu98 开发环境
+
+[16. 注解与静态分析](python-16-types.zh_CN.md)　函数注解、Literal、运行时限制
+
+[17. 编辑与导航](python-17-editor.zh_CN.md)　在源码中导航、静态类型和运行值、配色方案
+
+[18. 多文件调试](python-18-debug.zh_CN.md)　启动和控制、检查调用栈
+
+## 标记约定
+
+产生式的 `::=` 左侧给出语法类别名。引号内的文字按原样书写。并列表示顺序，`|` 分隔备选项，方括号表示可选部分，`*` 表示零次或多次，`+` 表示至少一次，圆括号用于分组。调用签名中的方括号标出可选参数。程序示例中的方括号则是源码的一部分。
+
+## 参考版本
+
+参见卡西欧 fx-9750GIII、fx-9860GIII 软件用户指南第 14 章 PYTHON。模块表另含 Graph 35+E II。除明确标为编辑器专用的类型外，语法示例面向机内解释器。

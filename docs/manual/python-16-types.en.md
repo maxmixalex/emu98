@@ -1,0 +1,32 @@
+# 16. Annotations and static analysis
+
+## Function annotations
+
+The firmware accepts annotations on function parameters and return values. It does not enforce them on calls. The editor sends the current buffer and neighbouring modules to Astral ty. The analyser infers the result from the reachable return expressions if the result annotation is omitted.
+
+```python
+def add(x: int, y: int):
+    return x + y
+
+value = add(2, 3)
+```
+
+Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences → Editor colors** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
+
+## Literal
+
+`typing.Literal[value, …]` narrows a type to a set of values. It belongs to the desktop type checker. `import typing` raises `ImportError` on all six GIII builds in chapter 1. The editor can analyse a local stub containing Literal, or use its built-in declarations for `casioplot`.
+
+For example, a call to `draw_string` accepts the size names `"medium"` and `"large"`. Completing the argument inserts a string into the source without importing typing.
+
+```python
+import casioplot as cp
+cp.draw_string(1, 1, "A", (0, 0, 0), "medium")
+cp.show_screen()
+```
+
+## Runtime boundaries
+
+The variable annotation `count: int = 0` raises `SyntaxError` on the tested interpreter. Use `count = 0`. The directive `from __future__ import annotations` requires a module the calculator lacks. Sending a script preserves its source, including import statements.
+
+[Table of contents](python.en.md)　[‹ Graph 35+E II graphics modules](python-15-graph.en.md)　[Editing and navigation ›](python-17-editor.en.md)

@@ -1,4 +1,13 @@
-# Conditions and series selection
+# 4. Conditional statements
+
+```text
+if_stmt     ::= "IF" condition "THEN" nl suite "END IF" nl
+condition   ::= test ("AND" test)*
+test        ::= "Calc.IsOn" | "Calc.Rom.Series" "<>" series
+select_stmt ::= "SELECT CASE Calc.Rom.Series" nl case+ "END SELECT" nl
+case        ::= "CASE" series nl suite
+series      ::= '"G"' | '"GII"' | '"GIII"'
+```
 
 ## Read-only properties
 
@@ -50,4 +59,17 @@ Read the series once. Each CASE takes one double-quoted series name. Run only th
 
 **Errors**　At least one CASE is required. Duplicate series, commands before the first CASE, CASE ELSE and model names in place of a series invalidate the file.
 
-[Contents](macro.en.md)　[‹ WAIT and timing](macro-03-time.en.md)　[Procedures and termination ›](macro-05-calls.en.md)
+## Series selection
+
+A SELECT without a matching CASE continues after END SELECT. Execution never falls through into the next case. The comparison in an IF is inequality. To select just one series, use a single CASE.
+
+```basic
+SELECT CASE Calc.Rom.Series
+    CASE "GIII"
+        IF Calc.IsOn THEN
+            TAP MENU
+        END IF
+END SELECT
+```
+
+[Table of contents](macro.en.md)　[‹ Time and delays](macro-03-time.en.md)　[Procedure definitions and calls ›](macro-05-calls.en.md)

@@ -1,4 +1,10 @@
-# Files and tokens
+# 1. Lexical analysis
+
+```text
+name       ::= (letter | "_") (letter | digit | "_")*
+comment    ::= "'" non_newline*
+line       ::= [statement] [comment] newline
+```
 
 Choose **Tools → Keyboard macros → Manage keyboard macros**. Create a macro or save a private copy of a built-in one. Files use the `.e98macro` extension in the `macro` folder under the personal data directory. The file stem supplies the name.
 
@@ -24,7 +30,7 @@ TAP 7
 TAP EXE  ' 7
 ```
 
-Each statement fits on one line. A colon cannot join statements. Opening and closing lines delimit blocks. See the [grammar](macro-07-grammar.en.md).
+Each statement fits on one line. A colon cannot join statements. Opening and closing lines delimit blocks. See the [grammar](macro-06-grammar.en.md).
 
 ## Procedure names
 
@@ -35,4 +41,4 @@ Calc TAP HOLD FOR WAIT IF AND THEN END
 SELECT CASE STOP SUB CALL
 ```
 
-[Contents](macro.en.md)　[TAP, HOLD and key names ›](macro-02-keys.en.md)
+[Table of contents](macro.en.md)　[Key events ›](macro-02-keys.en.md)

@@ -1,29 +1,27 @@
-# E98MACRO BASIC 语法参考
+# E98MACRO BASIC 参考手册
 
-宏文件按顺序向仿真中的计算器发送按键。运行前先确认当前界面，尤其是带有清除数据操作的宏。
+E98MACRO BASIC 源文件定义一组按键操作。每次重放从第一条顶层语句开始。子过程体仅在调用时执行。宏没有变量、返回值或隐含的循环。
 
-## 指令索引
+仅有两个只读属性，即 `Calc.IsOn` 和 `Calc.Rom.Series`。按键名称表示当前计算器上的实体键。
 
-| 语法 | 执行效果 |
-| --- | --- |
-| [TAP](macro-02-keys.zh_CN.md#tap) `key` | 点按并释放 |
-| [HOLD](macro-02-keys.zh_CN.md#hold) `key [, key …] FOR duration` | 同时按住，计时后释放 |
-| [WAIT](macro-03-time.zh_CN.md#wait) `duration` | 延迟发送 |
-| [IF](macro-04-branches.zh_CN.md#if) `test [AND test …] THEN` | 条件为真才执行块 |
-| [SELECT CASE](macro-04-branches.zh_CN.md#select-case) `Calc.Rom.Series` | 按固件系列分派 |
-| [SUB](macro-05-calls.zh_CN.md#sub) `name`　[CALL](macro-05-calls.zh_CN.md#call) `name` | 定义、调用无参数过程 |
-| [STOP](macro-05-calls.zh_CN.md#stop) | 终止整个宏 |
+## 语言参考手册
 
-方括号标出可省略的部分，省略号标出可重复的部分。`key` 取自[按键表](macro-02-keys.zh_CN.md)，`duration` 的单位为 ms 或 s。两个可读属性是 `Calc.IsOn` 和 `Calc.Rom.Series`。
+[1. 词法分析](macro-01-source.zh_CN.md)　宏编辑器快捷键、一行一条指令、子过程名
 
-## 按主题查阅
+[2. 按键语句](macro-02-keys.zh_CN.md)　TAP、HOLD、按键名称
 
-| 页面 | 查阅内容 |
-| --- | --- |
-| [文件与词法](macro-01-source.zh_CN.md) | 行、注释、标识符、文件位置 |
-| [TAP、HOLD 与按键表](macro-02-keys.zh_CN.md) | 单键、组合键、机型差异 |
-| [WAIT 与仿真时间](macro-03-time.zh_CN.md) | 单位、取值范围、等待时机 |
-| [条件与机型选择](macro-04-branches.zh_CN.md) | Calc 属性、IF、AND、SELECT CASE |
-| [子过程与终止](macro-05-calls.zh_CN.md) | SUB、CALL、STOP、调用深度 |
-| [录制、预览与排错](macro-06-playback.zh_CN.md) | 执行状态、重放中断、诊断 |
-| [文法与限制](macro-07-grammar.zh_CN.md) | 完整产生式、长度和执行限制 |
+[3. 时间与等待语句](macro-03-time.zh_CN.md)　WAIT、时间字面量、执行顺序
+
+[4. 条件语句](macro-04-branches.zh_CN.md)　只读属性、IF、SELECT CASE
+
+[5. 子过程定义与调用](macro-05-calls.zh_CN.md)　SUB、CALL、STOP
+
+[6. 完整文法与实现限制](macro-06-grammar.zh_CN.md)　上限、静态约束
+
+## 解释器的使用
+
+[7. 录制器与重放器](macro-07-playback.zh_CN.md)　录制结果、预览与重放、诊断
+
+## 标记约定
+
+产生式的 `::=` 左侧给出语法类别名。引号内的文字按原样书写。并列表示顺序，`|` 分隔备选项，方括号表示可选部分，`*` 表示零次或多次，`+` 表示至少一次，圆括号用于分组。调用签名中的方括号标出可选参数。程序示例中的方括号则是源码的一部分。

@@ -217,7 +217,7 @@ This is a particular historical development image, not a claim of general compat
 
 ## Scope and provenance
 
-The first milestone is functional-equivalence migration from the CASIOWIN zh-CN 0.34 Go research emulator. This is a native C++ implementation informed by the existing code and tests; it is **not** claimed to be clean-room. No other emulator is needed at build or runtime. The MIT notices for hexbinoct's casio-cg50 and José Rodrigues's emuCasioCalc lineage are retained under the repository's `licenses/`. The project does not include firmware, user data, localization/IME hooks or device-writing tools. See [migration status](migration-status.md) for remaining parity gaps.
+The first milestone is functional-equivalence migration from the CASIOWIN zh-CN 0.34 Go research emulator. This is a native C++ implementation informed by the existing code and tests; it is **not** claimed to be clean-room. No other emulator is needed at build or runtime. The project does not include firmware, user data, localization/IME hooks or device-writing tools. See [migration status](migration-status.md) for remaining parity gaps.
 
 ## License
 

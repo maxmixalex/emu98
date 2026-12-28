@@ -55,7 +55,5 @@ using channel 2 input code 567:
 | 1–4 | 0000 | 0000 | 01CF | 8000 |
 
 CH2 depends on the battery. Zero during idle acquisition does not measure
-the battery voltage. The [independent CG50 probe](https://hexbinoct.github.io/casio-cg50/peripherals/battery-adc/)
-also found zero data and CSR, a readable CR/TR pair and a mirrored read
-window. The measurements constrain what running software can observe.
-They do not determine the time required in SLEEP.
+the battery voltage. These measurements describe reads while the add-in
+is running. They do not determine the time required in SLEEP.

@@ -61,6 +61,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
         const Obj features{
             {"textDocumentSync", 1},
             {"hoverProvider", true},
+            {"inlayHintProvider", true},
             {"semanticTokensProvider",
              Obj{{"full", true},
                  {"legend", Obj{{"tokenTypes", Array{"variable", "function", "parameter",
@@ -120,7 +121,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
             model->macro = std::make_unique<macros::LanguageModel>(text);
         else if (lang == "casio-python" || lang == "python") {
             if (!python_)
-                python_ = std::make_shared<PythonLanguage>(uri);
+                python_ = std::make_shared<PythonLanguage>(uri, doc["graphModules"].toBool(true));
             model->python = python_;
             python_->sync(uri, text, model->version);
         }
@@ -128,7 +129,12 @@ Obj LanguageServer::dispatch(const Obj& message) {
         return {};
     }
     if (auto docModel = files_.value(uri)) {
-        const auto value = docModel->request(method.mid(13), uri, params["position"].toObject());
+        const auto value =
+            method == "textDocument/inlayHint"
+                ? (docModel->python
+                       ? docModel->python->request("inlayHint", uri, params["range"].toObject())
+                       : QJsonValue(Array{}))
+                : docModel->request(method.mid(13), uri, params["position"].toObject());
         if (!value.isUndefined())
             return ok(value);
         return error(-32601, "Unknown request");
@@ -146,7 +152,8 @@ Obj LanguageClient::send(const QString& method, const Obj& params, bool notify) 
         msg["id"] = ++id_;
     return server_.dispatch(msg);
 }
-void LanguageClient::open(const QString& language, const QString& file) {
+void LanguageClient::open(const QString& language, const QString& file, bool graph_modules) {
+    graph_modules_ = graph_modules;
     if (version_)
         send("textDocument/didClose", Obj{{"textDocument", Obj{{"uri", uri_}}}}, true);
     version_ = 0;
@@ -167,6 +174,7 @@ QJsonValue LanguageClient::query(const QString& feature, const QTextCursor& curs
                  Obj{{"textDocument", Obj{{"uri", uri_},
                                           {"version", ++version_},
                                           {"languageId", language_},
+                                          {"graphModules", graph_modules_},
                                           {"text", text}}}},
                  true);
         } else {

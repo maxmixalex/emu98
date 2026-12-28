@@ -18,8 +18,8 @@ inline QStringList vocabulary(bool python) {
     if (python)
         return QStringLiteral(
                    "def return if elif else for while in break continue range len str int float "
-                   "bool list dict tuple set True False None print input enumerate zip map abs min "
-                   "max sum round sorted reversed pow type open import from as try except raise "
+                   "bool list dict tuple set True False None print input zip map abs min "
+                   "max sum round sorted pow type open import from as try except raise "
                    "finally pass lambda assert yield class with not and or is global nonlocal del "
                    "math random "
                    "casioplot show_screen clear_screen draw_string set_pixel get_pixel sqrt pi sin "
@@ -175,7 +175,21 @@ class Highlight final : public QSyntaxHighlighter {
                 continue;
             setFormat(m.start, m.length, styled(m.role));
         }
-        if (python_ || !edit_->glyphs().available())
+        // Reserve space in the layout without adding bytes or cursor stops.
+        if (python_) {
+            const auto hints = edit_->hints(currentBlock().blockNumber());
+            for (const auto& hint : hints) {
+                if (hint.column > text.size())
+                    continue;
+                const auto pos = hint.column - 1;
+                auto fmt = format(pos);
+                fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                fmt.setFontLetterSpacing(edit_->hint_width(hint.label));
+                setFormat(pos, 1, fmt);
+            }
+            return;
+        }
+        if (!edit_->glyphs().available())
             return;
         for (const auto& t : basic_tokens_in(text.toStdString())) {
             if (!t.code || text[t.start] == '\t')

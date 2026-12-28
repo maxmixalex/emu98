@@ -16,6 +16,7 @@
 #include "manual.hpp"
 #include "resource_library.hpp"
 #include "resource_profiles.hpp"
+#include "code_editor.hpp"
 #include <QDesktopServices>
 
 #include <QAction>
@@ -3070,6 +3071,10 @@ void CalculatorWindow::preferences(bool editor_page) {
 
     auto* colors = page(ui("Editor colors"), QStyle::SP_FileIcon);
     edit_colors(colors, draft);
+    auto* inlay = new QCheckBox(ui("Show inferred Python types inline"), &dialog);
+    inlay->setObjectName("editor-inlay-types");
+    inlay->setChecked(settings.value("editor/inlayTypes", false).toBool());
+    colors->addRow(inlay);
     nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::settings));
     const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
         control->setToolTip(hint);
@@ -3122,6 +3127,11 @@ void CalculatorWindow::preferences(bool editor_page) {
                 store_preferences();
             }
             save_colors(draft);
+            if (!test_mode_)
+                settings.setValue("editor/inlayTypes", inlay->isChecked());
+            for (auto* widget : QApplication::allWidgets())
+                if (auto* editor = dynamic_cast<CodeEditor*>(widget))
+                    editor->set_type_hints(inlay->isChecked());
             (void)set_ui_language(language->currentData().toString(), !test_mode_);
             dialog.accept();
         } catch (const std::exception& error) {

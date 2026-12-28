@@ -108,8 +108,6 @@ class ReleaseAssemblyTest(unittest.TestCase):
                 {
                     "./LICENSE": b"license",
                     "./cli-reference.md": b"documentation",
-                    "./licenses/emuCasioCalc.txt": b"license",
-                    "./licenses/casio-cg50.txt": b"license",
                     "./licenses/Cahute-CeCILL-2.1.txt": b"license",
                     "./emu98-cli": b"executable fixture",
                     "./BUILD.txt": BUILD_INFO.encode("ascii"),

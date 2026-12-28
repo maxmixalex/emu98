@@ -1,4 +1,6 @@
 #include "code_editor.hpp"
+#include "completion_match.hpp"
+#include <QStyledItemDelegate>
 #include <QUrl>
 #include <QScopedValueRollback>
 #include "emu98/program_source.hpp"
@@ -13,6 +15,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QUrl>
@@ -36,12 +39,104 @@
 #include <QTextBlock>
 
 namespace emu98::desktop {
+namespace {
+class SuggestionRow final : public QStyledItemDelegate {
+  public:
+    SuggestionRow(QAbstractItemView* list, const QHash<QString, QJsonObject>& items,
+                  const QString& prefix)
+        : QStyledItemDelegate(list), items_(items), prefix_(prefix) {}
+    QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& index) const override {
+        auto size = QStyledItemDelegate::sizeHint(opt, index);
+        if (items_.isEmpty())
+            return size;
+        return {std::clamp(size.width() + 185, 280, 480), size.height() + 5};
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override {
+        const auto label = index.data().toString();
+        const auto item = items_.value(label);
+        if (item.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        const auto kind = item["kind"].toInt();
+        const bool selected = option.state.testFlag(QStyle::State_Selected);
+        const auto fg = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const auto bg = option.palette.color(selected ? QPalette::Highlight : QPalette::Base);
+        const auto area = option.rect.adjusted(4, 0, -6, 0);
+        painter->save();
+        painter->setClipRect(option.rect);
+        painter->fillRect(option.rect, bg);
+        auto face = option.font;
+        const auto glyph = [kind]() -> QString {
+            switch (kind) {
+            case 2:
+            case 3:
+            case 4:
+                return "ƒ";
+            case 5:
+                return ".";
+            case 7:
+            case 8:
+                return "C";
+            case 9:
+                return "{}";
+            case 12:
+            case 21:
+                return "=";
+            case 14:
+                return "<>";
+            default:
+                return "x";
+            }
+        }();
+        face.setBold(true);
+        painter->setFont(face);
+        painter->setPen(selected ? fg : option.palette.color(QPalette::Link));
+        painter->drawText(QRect(area.topLeft(), QSize(25, area.height())), Qt::AlignCenter, glyph);
+        int x = area.left() + 30;
+        qsizetype pos = 0;
+        for (const QChar ch : label) {
+            const bool matched =
+                pos < prefix_.size() && ch.toCaseFolded() == prefix_[pos].toCaseFolded();
+            if (matched)
+                ++pos;
+            face.setBold(matched);
+            painter->setFont(face);
+            painter->setPen(!matched || selected ? fg : option.palette.color(QPalette::Link));
+            const int width = painter->fontMetrics().horizontalAdvance(ch);
+            painter->drawText(QRect(x, area.top(), width + 2, area.height()), Qt::AlignVCenter,
+                              QString(ch));
+            x += width;
+        }
+        auto detail = item["detail"].toString().simplified();
+        if (detail.startsWith(label))
+            detail.remove(0, label.size());
+        x += 16;
+        if (area.right() - x > 24) {
+            painter->setFont(option.font);
+            painter->setPen(fg);
+            painter->setOpacity(.74);
+            painter->drawText(
+                QRect(x, area.top(), area.right() - x, area.height()),
+                Qt::AlignRight | Qt::AlignVCenter,
+                option.fontMetrics.elidedText(detail, Qt::ElideRight, area.right() - x));
+        }
+        painter->restore();
+    }
+
+  private:
+    const QHash<QString, QJsonObject>& items_;
+    const QString& prefix_;
+};
+} // namespace
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), gutter_(this), completion_(&options_, this) {
     auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     fixed.setPointSize(zoom_points_);
     fixed.setStyleStrategy(QFont::PreferNoShaping);
     setFont(fixed);
+    show_types_ = QSettings().value("editor/inlayTypes", false).toBool();
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
     gutter_.setObjectName(QStringLiteral("code-line-numbers"));
@@ -86,6 +181,8 @@ CodeEditor::CodeEditor(QWidget* parent)
     completion_.setCaseSensitivity(Qt::CaseInsensitive);
     // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
     completion_.popup()->setFont(fixed);
+    completion_.popup()->setItemDelegate(
+        new SuggestionRow(completion_.popup(), completion_items_, completion_prefix_));
     connect(&completion_, qOverload<const QString&>(&QCompleter::activated), this,
             &CodeEditor::insert_completion);
     analysis_.setSingleShot(true);
@@ -139,8 +236,25 @@ void CodeEditor::set_source_path(const QString& path) {
     if (language_.path == path)
         return;
     language_.path = path;
-    lsp_.open(language_.id, path);
+    lsp_.open(language_.id, path, language_.graph_modules);
     analysis_.start(0);
+}
+void CodeEditor::set_type_hints(bool enabled) {
+    if (show_types_ == enabled)
+        return;
+    show_types_ = enabled;
+    if (language_.id == "casio-python")
+        analyze_tokens();
+}
+QFont CodeEditor::hint_font() const {
+    auto f = font();
+    f.setPointSizeF(std::max(6.0, f.pointSizeF() * .85));
+    f.setBold(false);
+    f.setItalic(false);
+    return f;
+}
+int CodeEditor::hint_width(const QString& label) const {
+    return QFontMetrics(hint_font(), this).horizontalAdvance(label) + 10;
 }
 void CodeEditor::analyze_tokens() {
     // Macro lexemes already use their language model directly in the highlighter.
@@ -159,8 +273,27 @@ void CodeEditor::analyze_tokens() {
         if (type >= 0 && type < int(roles.size()))
             marks[row].append(Semantic{col, tokens[i + 2].toInt(), roles[std::size_t(type)]});
     }
-    if (semantic_ == marks)
+    QHash<int, QList<TypeHint>> annotations;
+    if (show_types_ && language_.id == "casio-python") {
+        const auto inlays = lsp_.query("inlayHint", textCursor()).toArray();
+        for (const QJsonValue part : inlays) {
+            if (part["kind"].toInt() != 1)
+                continue;
+            QString label = part["label"].toString();
+            for (const QJsonValue piece : part["label"].toArray())
+                label += piece["value"].toString();
+            label = label.trimmed();
+            const int line = part["position"]["line"].toInt(-1);
+            const int position_in_line = part["position"]["character"].toInt(-1);
+            if (label.isEmpty() || position_in_line <= 0 || line < 0 ||
+                position_in_line >= document()->findBlockByNumber(line).length())
+                continue;
+            annotations[line].append(TypeHint{position_in_line, label});
+        }
+    }
+    if (semantic_ == marks && annotations == type_hints_)
         return;
+    type_hints_ = std::move(annotations);
     semantic_ = std::move(marks);
     QScopedValueRollback guard(highlighting_, true);
     for (auto* item : document()->findChildren<QSyntaxHighlighter*>())
@@ -183,8 +316,9 @@ void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
     close_signature();
     zoom_to(zoom_points_);
-    lsp_.open(language_.id, language_.path);
+    lsp_.open(language_.id, language_.path, language_.graph_modules);
     semantic_.clear();
+    type_hints_.clear();
     refresh_colors();
     analysis_.start(80);
     issues_ = {};
@@ -420,6 +554,28 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
             break;
         if (glyphs().available())
             paint_tokens(painter, block, geometry.topLeft());
+        if (!type_hints_.isEmpty()) {
+            painter.save();
+            painter.setFont(hint_font());
+            const auto items = hints(block.blockNumber());
+            for (const auto& hint : items) {
+                if (hint.column >= block.length())
+                    continue;
+                QTextCursor at(block);
+                at.setPosition(block.position() + hint.column);
+                const auto edge = cursorRect(at);
+                const int w = hint_width(hint.label);
+                const QRect area(edge.left() - w + 2, edge.top() + 1, w - 4, edge.height() - 2);
+                QColor backdrop = color(Ink::type);
+                backdrop.setAlpha(31);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(backdrop);
+                painter.drawRoundedRect(area, 3, 3);
+                painter.setPen(color(Ink::type));
+                painter.drawText(area, Qt::AlignCenter | Qt::TextSingleLine, hint.label);
+            }
+            painter.restore();
+        }
         if (!block.userData())
             continue;
         QTextCursor end(block);
@@ -639,7 +795,7 @@ void CodeEditor::insert_completion(const QString& completion) {
     while (end < line.size() && token(line[end]))
         ++end;
     // Replace the entire token, even when editing in the middle of AC/ON.
-    const auto start = cursor.position() - int(completion_.completionPrefix().size());
+    const auto start = cursor.position() - int(completion_prefix_.size());
     if (start < cursor.block().position())
         return;
     const auto item = completion_items_.value(completion);
@@ -742,7 +898,8 @@ void CodeEditor::mark_line() {
         error.cursor.setPosition(bound(range["start"]["character"].toInt()));
         error.cursor.setPosition(bound(range["end"]["character"].toInt()), QTextCursor::KeepAnchor);
         error.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-        error.format.setUnderlineColor(error_color());
+        error.format.setUnderlineColor(issue["severity"].toInt(1) == 1 ? error_color()
+                                                                       : QColor(192, 128, 24));
         marks.append(error);
     }
     if (link_start_ >= 0 && link_end_ > link_start_ && link_end_ < document()->characterCount()) {
@@ -844,9 +1001,21 @@ void CodeEditor::complete(bool manual) {
         dismiss_hint();
         return;
     }
+    // Qt's prefix proxy would discard boundary matches such as spx for
+    // set_pixel. Keep the actual typed prefix for replacement and undo.
+    if (python) {
+        list.removeIf([&](const QString& label) {
+            return quoted ? !label.startsWith(prefix) : completion_score(label, prefix) < 0;
+        });
+        std::ranges::stable_sort(
+            list, {}, [&](const QString& label) { return completion_score(label, prefix); });
+    }
+    completion_.setCompletionMode(python ? QCompleter::UnfilteredPopupCompletion
+                                         : QCompleter::PopupCompletion);
     if (list != options_.stringList())
         options_.setStringList(list);
-    completion_.setCompletionPrefix(prefix);
+    completion_prefix_ = prefix;
+    completion_.setCompletionPrefix(python ? QString{} : prefix);
     if (!completion_.completionCount() ||
         (!manual && completion_.completionCount() == 1 &&
          completion_.currentCompletion().compare(prefix, language_.sensitivity) == 0)) {

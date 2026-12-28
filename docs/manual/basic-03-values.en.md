@@ -1,4 +1,9 @@
-# Values and operators
+# 3. Expressions and assignment
+
+```text
+assignment ::= expression "→" target
+target     ::= variable | list_item | matrix_item | list | matrix | string_var
+```
 
 ## Expression → target
 
@@ -27,4 +32,4 @@ The **Imp Multi** setting can affect an implied product. Use `6÷(2×A)` for a d
 | `Rnd` | Round to display precision. Display format alone retains extra internal digits. |
 | `Dec`　`Hex`　`Bin`　`Oct` | Select a base in base calculations. Lowercase bit operations have distinct tokens. |
 
-[Contents](basic.en.md)　[‹ Tokens and character codes](basic-02-tokens.en.md)　[Tests and branches ›](basic-04-tests.en.md)
+[Table of contents](basic.en.md)　[‹ Lexical analysis and the token stream](basic-02-tokens.en.md)　[Statements and evaluation order ›](basic-04-statements.en.md)

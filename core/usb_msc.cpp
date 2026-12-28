@@ -807,6 +807,48 @@ Session::read_giii_usb_volume(const std::function<void(std::size_t, std::size_t)
     projection_.reset();
     throw;
 }
+namespace {
+// Read only a quiescent GIII FTL with an unambiguous FAT12 partition.
+// Unknown media and incomplete writes fall back to the native transport.
+std::vector<u8> persistent_disk(const Machine& source) {
+    if (source.profile.id != giii_sh4a_research.id || source.board == BoardVariant::fd10_pro ||
+        !source.uses_usb_mass_storage() || !source.storage_transfer_idle() ||
+        (source.sd() && source.sd()->present()) ||
+        source.flash_image().size() <= giii_firmware_bytes)
+        return {};
+    check_msc_source(source);
+    const auto flash = source.flash_image().subspan(giii_firmware_bytes);
+    const auto header = detail::msc_flash_volume(flash, block_bytes);
+    if (header.empty() || header[450] != 1)
+        return {};
+    const auto sector = std::span(header);
+    const u64 start = little32(sector.subspan(454, 4));
+    const u64 count = little32(sector.subspan(458, 4));
+    if (!start || !count || start + count > flash.size() / block_bytes)
+        return {};
+    return detail::msc_flash_volume(flash, std::size_t(start + count) * block_bytes);
+}
+} // namespace
+std::optional<Session::StoragePreview> Session::preview_storage() const {
+    const auto disk = persistent_disk(machine());
+    if (disk.empty())
+        return std::nullopt;
+    StorageCatalog result;
+    try {
+        auto volume = inspect_fat_image(disk);
+        // Even a valid @MainMem on flash can belong to a previous connection.
+        std::erase_if(volume.entries, [](const auto& e) { return mainmem_name(e.name); });
+        result = catalog_from_volume(volume);
+    } catch (const Fault&) {
+        return std::nullopt;
+    }
+    // No references into the session, no host-backed card or live device.
+    return StoragePreview{std::move(result), [state = save_snapshot(), rom = baseline_] {
+                              auto guest = SnapshotCodec::load_with_card(state, rom, nullptr);
+                              auto host = open_msc(*guest);
+                              return catalog_from_volume(inspect_fat_media(msc_reader(host)));
+                          }};
+}
 StorageCatalog Session::read_msc_catalog() const try {
     return catalog_from_volume(inspect_fat_media(projected_storage()));
 } catch (...) {
@@ -816,7 +858,18 @@ StorageCatalog Session::read_msc_catalog() const try {
 std::vector<StorageFile> Session::export_msc_files(std::span<const std::string> paths,
                                                    const std::function<bool()>& cancelled) const
     try {
-    const auto& projected = projected_storage();
+    const bool ordinary = std::ranges::all_of(paths, [](const auto& path) {
+        const auto parts = fat_storage_path(path);
+        return parts && !parts->empty() && !mainmem_name(parts->front());
+    });
+    const auto disk = ordinary ? persistent_disk(machine()) : std::vector<u8>{};
+    const FatReader direct{disk.size(), [&](std::size_t offset, std::span<u8> bytes) {
+                               if (offset > disk.size() || bytes.size() > disk.size() - offset)
+                                   throw Fault("Invalid FAT storage offset");
+                               std::ranges::copy(std::span(disk).subspan(offset, bytes.size()),
+                                                 bytes.begin());
+                           }};
+    const auto& projected = disk.empty() ? projected_storage() : direct;
     const FatReader reader{projected.size, [&](std::size_t offset, std::span<u8> bytes) {
                                if (cancelled && cancelled())
                                    throw Fault("Storage operation cancelled");

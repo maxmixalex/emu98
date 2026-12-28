@@ -259,6 +259,7 @@ class ProgramEditor final : public QMainWindow {
         location_->setTextFormat(Qt::PlainText);
         header->addWidget(location_);
         strip_ = new QWidget;
+        strip_->setObjectName("program-key-strip");
         layout->addWidget(strip_);
         strip_layout_ = new QHBoxLayout(strip_);
         strip_layout_->setContentsMargins(0, 0, 0, 0);
@@ -430,10 +431,17 @@ class ProgramEditor final : public QMainWindow {
         message_->setText(text);
         message_->setToolTip(text);
     }
+    bool graph_modules_ = true;
+    bool graph_modules_available() const {
+        return !owner_.observation().loaded ||
+               owner_.rom_identity_.board == BoardVariant::graph35e2;
+    }
     void configure_language() {
         CodeLanguage lang;
         lang.id = python_ ? "casio-python" : "casio-basic";
         if (python_) {
+            graph_modules_ = graph_modules_available();
+            lang.graph_modules = graph_modules_;
             lang.path = language_path();
             lang.open_definition = [this](const QString& file, int line) {
                 guard([&] {
@@ -475,24 +483,16 @@ class ProgramEditor final : public QMainWindow {
             delete item->widget();
             delete item;
         }
-        const QStringList keys =
-            python_ ? QStringList{"π", "√", "²", "×", "÷",     "≠",     "≤",
-                                  "≥", "[", "]", ":", "print", "range", "casioplot"}
-                    : QStringList{"→", "◢", "⇒", "≠", "≤",     "≥",    "π",    "√",
-                                  "²", "×", "÷", "θ", "List ", "Mat ", "Prog "};
-        const QStringList snippets = python_ ? QStringList{"math.pi", "math.sqrt(",
-                                                           "**2",     "*",
-                                                           "/",       "!=",
-                                                           "<=",      ">=",
-                                                           "[",       "]",
-                                                           ":",       "print(",
-                                                           "range(",  "from casioplot import *"}
-                                             : keys;
+        strip_->setVisible(!python_);
+        if (python_)
+            return;
+        const QStringList keys{"→", "◢", "⇒", "≠", "≤",     "≥",    "π",    "√",
+                               "²", "×", "÷", "θ", "List ", "Mat ", "Prog "};
         for (int i = 0; i < keys.size(); ++i) {
             auto* b = new QToolButton;
             b->setText(keys[i].trimmed());
             b->setAccessibleName(b->text());
-            if (!python_ && keys[i].size() == 1 && editor_->glyphs().available()) {
+            if (keys[i].size() == 1 && editor_->glyphs().available()) {
                 const auto token = basic_tokens_in(keys[i].toStdString());
                 if (token.size() == 1) {
                     const auto pixels = editor_->glyphs().columns(token.front().code);
@@ -502,11 +502,11 @@ class ProgramEditor final : public QMainWindow {
                     }
                 }
             }
-            b->setToolTip(snippets[i]);
+            b->setToolTip(keys[i]);
             b->setObjectName(QStringLiteral("insert-") + keys[i].trimmed());
             b->setFocusPolicy(Qt::NoFocus);
             strip_layout_->addWidget(b);
-            connect(b, &QToolButton::clicked, this, [this, s = snippets[i]] {
+            connect(b, &QToolButton::clicked, this, [this, s = keys[i]] {
                 editor_->insertPlainText(s);
                 editor_->setFocus();
             });
@@ -1344,6 +1344,8 @@ class ProgramEditor final : public QMainWindow {
     void observe() {
         const auto obs = owner_.observation();
         const bool allow_python = !obs.loaded || obs.python_available;
+        if (python_ && graph_modules_ != graph_modules_available())
+            configure_language();
         new_python_->setVisible(allow_python);
         if (allow_python && mode_->count() == 1)
             mode_->addItem("CASIO Python");

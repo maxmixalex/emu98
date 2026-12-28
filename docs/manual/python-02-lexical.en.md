@@ -1,4 +1,12 @@
-# Lines and literals
+# 2. Lexical analysis
+
+```text
+identifier ::= (letter | "_") (letter | digit | "_")*
+integer    ::= decimal | binary | octal | hexadecimal
+float      ::= pointfloat [exponent] | decimal exponent
+exponent   ::= ("e" | "E") ["+" | "-"] digit+
+comment    ::= "#" non_newline*
+```
 
 ## Names and indentation
 
@@ -25,4 +33,16 @@ if points:
 
 A backslash introduces an escape. Use `\n` for a newline, `\t` for a tab and `\\` for a literal backslash.
 
-[Contents](python.en.md)　[‹ Files and entry points](python-01-files.en.md)　[Assignment and operators ›](python-03-expressions.en.md)
+## Logical lines
+
+Brackets permit implicit line continuation. Newlines inside an open pair of brackets do not terminate a statement. A backslash at the end of a physical line joins it to the next line. Leading spaces establish indentation only at the start of a logical line.
+
+```python
+total = (10 + 20
+         + 30)
+print("total={}".format(total))
+```
+
+An f-string and a named expression (`:=`) both raise `SyntaxError` in the tested interpreters. Use `str.format` and a separate assignment.
+
+[Table of contents](python.en.md)　[‹ Source files and the execution environment](python-01-files.en.md)　[Data model and containers ›](python-03-collections.en.md)

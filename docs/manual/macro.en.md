@@ -1,29 +1,27 @@
 # E98MACRO BASIC reference
 
-A macro sends keystrokes to the emulated calculator in sequence. Check the starting screen before playback, especially when a macro can clear data.
+An E98MACRO BASIC source file defines a sequence of keyboard events. Each playback starts at the first top-level statement. A procedure body is executed only by a call. A macro has no variables, return values or implicit loop.
 
-## Statement index
+The two read-only properties are `Calc.IsOn` and `Calc.Rom.Series`. A key name denotes a physical key on the current calculator.
 
-| Syntax | Execution |
-| --- | --- |
-| [TAP](macro-02-keys.en.md#tap) `key` | Queue one press and release |
-| [HOLD](macro-02-keys.en.md#hold) `key [, key …] FOR duration` | Press together and release after a delay |
-| [WAIT](macro-03-time.en.md#wait) `duration` | Delay the next operation |
-| [IF](macro-04-branches.en.md#if) `test [AND test …] THEN` | Run the block if every test passes |
-| [SELECT CASE](macro-04-branches.en.md#select-case) `Calc.Rom.Series` | Dispatch by firmware series |
-| [SUB](macro-05-calls.en.md#sub) `name`　[CALL](macro-05-calls.en.md#call) `name` | Declare and invoke a procedure |
-| [STOP](macro-05-calls.en.md#stop) | End the whole macro |
+## Language reference
 
-Brackets enclose optional syntax. An ellipsis marks repetition. Choose `key` from the [key table](macro-02-keys.en.md). Express `duration` in ms or s. The read-only properties are `Calc.IsOn` and `Calc.Rom.Series`.
+[1. Lexical analysis](macro-01-source.en.md)　Macro editor shortcuts, One statement per line, Procedure names
 
-## Topics
+[2. Key events](macro-02-keys.en.md)　TAP, HOLD, Key names
 
-| Topic | Reference |
-| --- | --- |
-| [Files and tokens](macro-01-source.en.md) | Lines, comments, identifiers and storage |
-| [TAP, HOLD and key names](macro-02-keys.en.md) | Single keys, chords and model differences |
-| [WAIT and timing](macro-03-time.en.md) | Units, bounds and synchronization |
-| [Conditions and families](macro-04-branches.en.md) | Calc properties, IF, AND and SELECT CASE |
-| [Procedures and termination](macro-05-calls.en.md) | SUB, CALL, STOP and call depth |
-| [Recording and diagnostics](macro-06-playback.en.md) | Preview, playback and troubleshooting |
-| [Grammar and limits](macro-07-grammar.en.md) | Productions, file limits and execution bounds |
+[3. Time and delays](macro-03-time.en.md)　WAIT, Duration literals, Execution order
+
+[4. Conditional statements](macro-04-branches.en.md)　Read-only properties, IF, SELECT CASE
+
+[5. Procedure definitions and calls](macro-05-calls.en.md)　SUB, CALL, STOP
+
+[6. Full grammar and implementation limits](macro-06-grammar.en.md)　Limits, Static restrictions
+
+## Using the interpreter
+
+[7. The recorder and the player](macro-07-playback.en.md)　Recorded actions, Preview and playback, Diagnostics
+
+## Notation
+
+A production gives the name of a syntactic category to the left of `::=`. Quoted text denotes a literal spelling. Juxtaposition denotes a sequence, `|` introduces an alternative, square brackets enclose an optional part, `*` allows zero or more occurrences and `+` requires at least one. Parentheses group alternatives. In a call signature, square brackets indicate optional arguments. In program listings, enter brackets literally.

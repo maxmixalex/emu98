@@ -1202,9 +1202,12 @@
   "Select degrees, radians or gradians as the angle unit.": "Seleciona graus, radianos ou grados.",
   "Discard the fractional part, rounding toward zero.": "Descarta a parte fracionária, arredondando em direção a zero.",
   "Return the fractional part of x.": "Retorna a parte fracionária de x.",
-  "Hide details": "Ocultar detalhes",
   "Property": "Propriedade",
   "Keyboard layout": "Disposição do teclado",
   "Key count": "Número de teclas",
-  "Canvas size": "Tamanho da tela"
+  "Visible LCD area": "Área visível do LCD",
+  "LCD area at the original skin scale. The calculator displays 128 × 64 pixels.": "Área do LCD à escala original da capa. A calculadora apresenta 128 × 64 píxeis.",
+  "Show inferred Python types inline": "Mostrar tipos inferidos de Python no código",
+  "Limit a type to the listed values. CASIO Python has no typing module. This import is for editor analysis only.": "Limita o tipo aos valores indicados. O CASIO Python não inclui o módulo typing. Esta importação serve apenas para análise no editor.",
+  "%1 is available to the editor but absent from the calculator library.": "O editor reconhece %1, mas a biblioteca da calculadora não o inclui."
 }

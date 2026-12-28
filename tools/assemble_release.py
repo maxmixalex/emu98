@@ -30,8 +30,6 @@ def verify_cli(archive: Path, commit: str, version: str) -> None:
         for name in (
             "LICENSE",
             "cli-reference.md",
-            "licenses/emuCasioCalc.txt",
-            "licenses/casio-cg50.txt",
             "licenses/Cahute-CeCILL-2.1.txt",
         ):
             require(tar.getmember(f"./{name}").isfile(), f"Missing regular file: {name}")

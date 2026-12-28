@@ -1,4 +1,10 @@
-# 文件与词法
+# 1. 词法分析
+
+```text
+name       ::= (letter | "_") (letter | digit | "_")*
+comment    ::= "'" non_newline*
+line       ::= [statement] [comment] newline
+```
 
 在 **工具 → 键盘宏 → 管理键盘宏** 中新建宏，或将内置宏另存为用户副本。个人数据目录下的 `macro` 存放 `.e98macro` 文件。文件名去掉扩展名后就是宏名。
 
@@ -24,7 +30,7 @@ TAP 7
 TAP EXE  ' 7
 ```
 
-禁止跨行续写或用冒号拼接指令。由开始行和结束行界定代码块，参见[完整文法](macro-07-grammar.zh_CN.md)。
+禁止跨行续写或用冒号拼接指令。由开始行和结束行界定代码块，参见[完整文法](macro-06-grammar.zh_CN.md)。
 
 ## 子过程名
 
@@ -35,4 +41,4 @@ Calc TAP HOLD FOR WAIT IF AND THEN END
 SELECT CASE STOP SUB CALL
 ```
 
-[目录](macro.zh_CN.md)　[TAP、HOLD 与按键表 ›](macro-02-keys.zh_CN.md)
+[目录](macro.zh_CN.md)　[按键语句 ›](macro-02-keys.zh_CN.md)

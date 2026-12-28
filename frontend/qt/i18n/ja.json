@@ -1,5 +1,4 @@
 {
-  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "解析時に型を指定した値に制限します。実行前に電卓の typing 対応を確認してください。",
   "Calculator LCD": "電卓の液晶画面",
   "ROM opened.": "ROM を開きました。",
   "Emu98": "Emu98",
@@ -1202,9 +1201,12 @@
   "Select degrees, radians or gradians as the angle unit.": "角度単位を度、ラジアン、グラードから選びます。",
   "Discard the fractional part, rounding toward zero.": "小数部を除き、ゼロ方向に丸めます。",
   "Return the fractional part of x.": "x の小数部分を返します。",
-  "Hide details": "詳細を隠す",
   "Property": "プロパティ",
   "Keyboard layout": "キーボード配列",
   "Key count": "キー数",
-  "Canvas size": "キャンバスサイズ"
+  "Visible LCD area": "液晶の表示領域",
+  "LCD area at the original skin scale. The calculator displays 128 × 64 pixels.": "スキン原寸での表示領域。電卓の解像度は 128 × 64 ピクセルです。",
+  "Show inferred Python types inline": "推論した Python の型を行内に表示",
+  "Limit a type to the listed values. CASIO Python has no typing module. This import is for editor analysis only.": "型を指定した値に限定します。CASIO Python には typing がないため、このインポートはエディターの解析専用です。",
+  "%1 is available to the editor but absent from the calculator library.": "エディターは %1 を認識しますが、電卓の標準ライブラリにはありません。"
 }

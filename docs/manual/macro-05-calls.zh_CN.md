@@ -1,4 +1,10 @@
-# 子过程与终止
+# 5. 子过程定义与调用
+
+```text
+sub_def   ::= "SUB" name nl suite "END SUB" nl
+call_stmt ::= "CALL" name
+stop_stmt ::= "STOP"
+```
 
 ## SUB
 
@@ -43,4 +49,4 @@ END SUB
 
 开机时先执行第 1 行，进入 Enter，依次点按 2、+、3。END SUB 返回第 2 行，执行 EXE，结果为 5。若在第 8 行后加 STOP，最后的 EXE 就不会发送。关机时 IF 块会跳过，主程序仍发送 EXE。
 
-[目录](macro.zh_CN.md)　[‹ 条件与机型选择](macro-04-branches.zh_CN.md)　[录制、预览与排错 ›](macro-06-playback.zh_CN.md)
+[目录](macro.zh_CN.md)　[‹ 条件语句](macro-04-branches.zh_CN.md)　[完整文法与实现限制 ›](macro-06-grammar.zh_CN.md)

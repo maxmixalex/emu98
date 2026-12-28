@@ -1,5 +1,4 @@
 {
-  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "分析时将类型限定为列出的值。运行前请确认计算器支持 typing 模块。",
   "Calculator LCD": "计算器屏幕",
   "ROM opened.": "已打开 ROM。",
   "Emu98": "Emu98",
@@ -1202,9 +1201,12 @@
   "Select degrees, radians or gradians as the angle unit.": "选择度、弧度或百分度作为角度单位。",
   "Discard the fractional part, rounding toward zero.": "舍去小数部分，向零取整。",
   "Return the fractional part of x.": "返回 x 的小数部分。",
-  "Hide details": "收起详情",
   "Property": "属性",
   "Keyboard layout": "键盘布局",
   "Key count": "按键数",
-  "Canvas size": "画布尺寸"
+  "Visible LCD area": "屏幕可视区域",
+  "LCD area at the original skin scale. The calculator displays 128 × 64 pixels.": "皮肤原始比例下的屏幕可视区域。计算器分辨率为 128 × 64 像素。",
+  "Show inferred Python types inline": "在代码行内显示 Python 推断类型",
+  "Limit a type to the listed values. CASIO Python has no typing module. This import is for editor analysis only.": "将类型限制为列出的值。CASIO Python 没有 typing 模块，此导入仅用于编辑器分析。",
+  "%1 is available to the editor but absent from the calculator library.": "编辑器可分析 %1，但计算器的标准库不提供它。"
 }

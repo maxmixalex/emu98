@@ -1,4 +1,8 @@
-# Programs and files
+# 1. Programs and archives
+
+```text
+program ::= [statement] (separator [statement])*
+```
 
 ## Names and file formats
 
@@ -22,6 +26,6 @@ Next
 S◢
 ```
 
-The first line of code clears S. Summing 1 through 5 produces 15. The display command `◢` waits for EXE. See [For](basic-05-loops.en.md) for counter values.
+The first line of code clears S. Summing 1 through 5 produces 15. The display command `◢` waits for EXE. See [For](basic-06-loops.en.md) for counter values.
 
-[Contents](basic.en.md)　[Tokens and character codes ›](basic-02-tokens.en.md)
+[Table of contents](basic.en.md)　[Lexical analysis and the token stream ›](basic-02-tokens.en.md)

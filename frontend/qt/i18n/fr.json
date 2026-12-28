@@ -1,5 +1,4 @@
 {
-  "Restrict a type to specific values during analysis. Check typing support on the calculator before running.": "Limite le type aux valeurs indiquées lors de l’analyse. Vérifiez la prise en charge de typing sur la calculatrice avant l’exécution.",
   "Calculator LCD": "Écran LCD de la calculatrice",
   "ROM opened.": "ROM ouverte.",
   "Emu98": "Emu98",
@@ -1202,9 +1201,12 @@
   "Select degrees, radians or gradians as the angle unit.": "Choisit les degrés, radians ou grades.",
   "Discard the fractional part, rounding toward zero.": "Supprime la partie décimale en arrondissant vers zéro.",
   "Return the fractional part of x.": "Renvoie la partie décimale de x.",
-  "Hide details": "Masquer les détails",
   "Property": "Propriété",
   "Keyboard layout": "Disposition du clavier",
   "Key count": "Nombre de touches",
-  "Canvas size": "Taille du canevas"
+  "Visible LCD area": "Zone visible du LCD",
+  "LCD area at the original skin scale. The calculator displays 128 × 64 pixels.": "Zone visible à l’échelle d’origine de l’habillage. Résolution de 128 × 64 pixels.",
+  "Show inferred Python types inline": "Afficher les types Python déduits dans le code",
+  "Limit a type to the listed values. CASIO Python has no typing module. This import is for editor analysis only.": "Limite le type aux valeurs indiquées. CASIO Python n’inclut pas typing. Cet import sert uniquement à l’analyse dans l’éditeur.",
+  "%1 is available to the editor but absent from the calculator library.": "L’éditeur reconnaît %1, mais la bibliothèque de la calculatrice ne le fournit pas."
 }

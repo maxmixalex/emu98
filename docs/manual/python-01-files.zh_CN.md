@@ -1,4 +1,4 @@
-# 文件和入口
+# 1. 源文件与执行环境
 
 ## 文件约定
 
@@ -24,6 +24,18 @@ def main():
 main()
 ```
 
-独立模块可只含定义，避免被导入时意外开始交互。参见[模块和依赖](python-08-modules.zh_CN.md)。
+独立模块可只含定义，避免被导入时意外开始交互。参见[模块和依赖](python-10-modules.zh_CN.md)。
 
-[目录](python.zh_CN.md)　[行、缩进和字面量 ›](python-02-lexical.zh_CN.md)
+## 解释器配置
+
+下表依据在 Emu98 中运行 OS 3.50 和 3.71 的导入结果。每一列同时适用于这两个版本。程序自行附带的模块不在表内。
+
+| 模块 | fx-9750GIII | fx-9860GIII | Graph 35+E II |
+| --- | --- | --- | --- |
+| `builtins`、`math`、`random`、`casioplot` | 有 | 有 | 有 |
+| `turtle`、`from matplotlib import pyplot` | 无 | 无 | 有 |
+| `typing`、`sys`、`os`、`time`、`io`、`json` | 无 | 无 | 无 |
+
+**实现说明**　机内编辑、语法解析和执行分别受不同的限制。超过机内编辑行数限制的文件仍有可能运行。解析成功时模块名称尚未解析。执行到缺失的导入时，引发 `ImportError`。
+
+[目录](python.zh_CN.md)　[词法分析 ›](python-02-lexical.zh_CN.md)

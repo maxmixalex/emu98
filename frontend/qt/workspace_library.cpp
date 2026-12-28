@@ -857,7 +857,7 @@ void CalculatorWindow::manage_skins() {
     QDialog dialog(this);
     dialog.setWindowTitle(ui("Skin") + QStringLiteral(" - Emu98"));
     dialog.setObjectName(QStringLiteral("skin-manager"));
-    dialog.resize(710, 690);
+    dialog.resize(QSize(710, 742).boundedTo(screen()->availableGeometry().size() - QSize(48, 64)));
     auto* outer = new QVBoxLayout(&dialog);
     auto* content = new QHBoxLayout;
     outer->addLayout(content, 1);
@@ -896,13 +896,9 @@ void CalculatorWindow::manage_skins() {
     heading_font.setBold(true);
     title->setFont(heading_font);
     detail->addWidget(title);
-    auto* preview = new QLabel(&dialog);
+    auto* preview = new PreviewImage(&dialog);
     preview->setObjectName(QStringLiteral("skin-manager-preview"));
-    preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumSize(310, 360);
-    preview->setFrameShape(QFrame::StyledPanel);
-    preview->setBackgroundRole(QPalette::Base);
-    preview->setAutoFillBackground(true);
+    preview->setMinimumSize(140, 190);
     detail->addWidget(preview, 1);
     auto* metadata = new QTreeWidget(&dialog);
     metadata->setObjectName("skin-manager-metadata");
@@ -927,7 +923,7 @@ void CalculatorWindow::manage_skins() {
         rename_button->setEnabled(managed);
         import_button->setEnabled(library.size() < library_limit);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
-        preview->clear();
+        preview->set_source({});
         metadata->clear();
         metadata->setToolTip({});
         try {
@@ -944,16 +940,21 @@ void CalculatorWindow::manage_skins() {
                 metadata, {ui("Keyboard layout"), keyboard_layout_title(skin.keyboard_layout)});
             new QTreeWidgetItem(metadata,
                                 {ui("Key count"), QString::number(qulonglong(key_count))});
-            new QTreeWidgetItem(
+            const auto active = skin.display_active_bounds.isValid() ? skin.display_active_bounds
+                                                                     : skin.display_bounds;
+            auto* area = new QTreeWidgetItem(
                 metadata,
-                {ui("Canvas size"),
-                 QStringLiteral("%1 × %2").arg(skin.canvas.width()).arg(skin.canvas.height())});
+                {ui("Visible LCD area"),
+                 skin.physical ? QStringLiteral("%1 × %2").arg(active.width()).arg(active.height())
+                               : QStringLiteral("128 × 64")});
+            area->setToolTip(1, ui("LCD area at the original skin scale. The calculator displays "
+                                   "128 × 64 pixels."));
             metadata->setFixedHeight(metadata->header()->sizeHint().height() +
                                      3 * metadata->sizeHintForRow(0) + 2 * metadata->frameWidth() +
                                      2);
             const auto state = observation();
-            preview->setPixmap(skin_preview(skin, state.lcd, display_.current(), false,
-                                            QSize(320, 490), state.lcd_contrast_offset));
+            preview->set_source(skin_preview(skin, state.lcd, display_.current(), false,
+                                             QSize(900, 1500), state.lcd_contrast_offset));
             const auto profile = observation().profile.id;
             const bool compatible =
                 skin.shared_keymap ||

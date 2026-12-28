@@ -1,4 +1,4 @@
-# Files and entry points
+# 1. Source files and the execution environment
 
 ## File conventions
 
@@ -24,6 +24,18 @@ def main():
 main()
 ```
 
-A library module can contain just definitions to avoid starting interaction on import. See [modules and dependencies](python-08-modules.en.md).
+A library module can contain just definitions to avoid starting interaction on import. See [modules and dependencies](python-10-modules.en.md).
 
-[Contents](python.en.md)　[Lines and literals ›](python-02-lexical.en.md)
+## Interpreter profiles
+
+The following results were obtained by running imports on OS 3.50 and 3.71 in Emu98. Each column describes both OS versions. A module bundled with an individual program is outside this table.
+
+| Module | fx-9750GIII | fx-9860GIII | Graph 35+E II |
+| --- | --- | --- | --- |
+| `builtins`, `math`, `random`, `casioplot` | Yes | Yes | Yes |
+| `turtle`, `from matplotlib import pyplot` | No | No | Yes |
+| `typing`, `sys`, `os`, `time`, `io`, `json` | No | No | No |
+
+**Implementation note.** On-device source editing, parsing, and execution impose separate limits. A long file may run even when it exceeds the editor's line limit. A successful parse does not resolve module names. Execution of an unavailable import raises `ImportError`.
+
+[Table of contents](python.en.md)　[Lexical analysis ›](python-02-lexical.en.md)

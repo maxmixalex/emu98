@@ -1,4 +1,11 @@
-# WAIT 与仿真时间
+# 3. 时间与等待语句
+
+```text
+wait_stmt ::= "WAIT" duration
+duration  ::= digits "ms" | digits ["." fraction] "s"
+digits    ::= digit+
+fraction  ::= digit [digit [digit]]
+```
 
 ## WAIT
 
@@ -31,4 +38,4 @@ TAP EXE
 
 以按下 RIGHT 为起点，在 300 ms 时释放，至 500 ms 才提交 EXE。若菜单还在切换，应在触发切换的指令之后增加等待。
 
-[目录](macro.zh_CN.md)　[‹ TAP、HOLD 与按键表](macro-02-keys.zh_CN.md)　[条件与机型选择 ›](macro-04-branches.zh_CN.md)
+[目录](macro.zh_CN.md)　[‹ 按键语句](macro-02-keys.zh_CN.md)　[条件语句 ›](macro-04-branches.zh_CN.md)

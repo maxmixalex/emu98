@@ -1,5 +1,6 @@
 #include "python_language.hpp"
 #include "python_call.hpp"
+#include "completion_match.hpp"
 #include "localization.hpp"
 #include "program_language.hpp"
 #include <QCoreApplication>
@@ -14,6 +15,26 @@ namespace emu98::desktop {
 namespace {
 using Obj = QJsonObject;
 using Array = QJsonArray;
+// ty treats math as a built-in module even when a project supplies a stub.
+// Use the same list for module imports, member lookup and compatibility checks.
+bool math_member(const QString& name) {
+    static const auto members = [] {
+        QSet<QString> names;
+        QFile file(":/types/math.pyi");
+        if (file.open(QIODevice::ReadOnly)) {
+            const auto text = QString::fromUtf8(file.readAll());
+            const QRegularExpression def(R"((?m)^(?:def )?(\w+)[(:])");
+            auto matches = def.globalMatch(text);
+            while (matches.hasNext())
+                names.insert(matches.next().captured(1));
+        }
+        return names;
+    }();
+    return members.contains(name);
+}
+bool math_definition(const QString& path) {
+    return path.endsWith("/math/__init__.pyi") || path.endsWith("/math.pyi");
+}
 QString file_uri(const QString& path) {
     return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }
@@ -62,7 +83,8 @@ QString word_at(const QString& text, int col, bool prefix = false) {
     return text.mid(start, end - start);
 }
 } // namespace
-PythonLanguage::PythonLanguage(const QString& uri) {
+PythonLanguage::PythonLanguage(const QString& uri, bool graph_modules)
+    : graph_modules_(graph_modules) {
     if (!scratch_.isValid())
         return;
     const auto local = QUrl(uri).toLocalFile();
@@ -76,8 +98,17 @@ PythonLanguage::PythonLanguage(const QString& uri) {
     if (exe.isEmpty())
         return;
     const auto stubs = scratch_.filePath("stubs");
-    if (!QDir().mkpath(stubs) || !QFile::copy(":/types/casioplot.pyi", stubs + "/casioplot.pyi"))
+    if (!QDir().mkpath(stubs))
         return;
+    if (graph_modules_ && !QDir().mkpath(stubs + "/matplotlib"))
+        return;
+    for (const auto& stub : QDir(":/types").entryList({"*.pyi"}, QDir::Files)) {
+        if (!graph_modules_ && (stub == "turtle.pyi" || stub == "pyplot.pyi"))
+            continue;
+        const auto dest = stub == "pyplot.pyi" ? "/matplotlib/" + stub : "/" + stub;
+        if (!QFile::copy(":/types/" + stub, stubs + dest))
+            return;
+    }
     server_.setWorkingDirectory(root);
     server_.setStandardErrorFile(QProcess::nullDevice());
     server_.start(exe, {"server"});
@@ -380,7 +411,8 @@ QJsonArray PythonLanguage::import_candidates(const QString& source, const QStrin
         const auto items = module_members(module);
         for (const QJsonValue value : items) {
             const auto label = value["label"].toString();
-            if (!label.startsWith(prefix) || label.startsWith('_'))
+            if (completion_score(label, prefix) < 0 || label.startsWith('_') ||
+                (module == "math" && !math_member(label)))
                 continue;
             const Obj edit{{"range", range},
                            {"newText", "from " + module + " import " + label + "\n"}};
@@ -408,10 +440,77 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         return {};
     }
     Obj params{{"textDocument", Obj{{"uri", paths_[uri]}}}};
+    if (method == "inlayHint") {
+        const auto source = sources_.value(uri);
+        const Obj end{{"line", int(source.count('\n'))},
+                      {"character", int(source.size() - source.lastIndexOf('\n') - 1)}};
+        const Obj whole{{"start", Obj{{"line", 0}, {"character", 0}}}, {"end", end}};
+        params["range"] = pos.contains("start") && pos.contains("end") ? pos : whole;
+        return rpc("textDocument/inlayHint", params);
+    }
     if (!pos.isEmpty() && method != "semanticTokens/full" && method != "diagnostic" &&
         method != "documentSymbol")
         params["position"] = pos;
     auto result = rpc("textDocument/" + method, params);
+    const auto resolved = [&](int row, int offset) {
+        const auto reply = rpc("textDocument/definition",
+                               {{"textDocument", params.value("textDocument")},
+                                {"position", Obj{{"line", row}, {"character", offset}}}});
+        return (reply.isArray() ? reply[0] : reply)["uri"].toString();
+    };
+    if (method == "diagnostic" && result.isObject()) {
+        auto report = result.toObject();
+        auto issues = report["items"].toArray();
+        const auto source = sources_.value(uri);
+        // Confirm the binding with ty. An identically named local file,
+        // parameter, string or comment must never be flagged as a host API.
+        static const QRegularExpression candidates(
+            R"(\b(?:typing|sys|os|json|turtle|matplotlib|time|io|cmath|struct|collections|itertools|array|gc|re|micropython|machine|enumerate|filter|reversed|frozenset|bytearray|memoryview|format|ascii|property|vars|help|compile|delattr|__future__)\b|(?<=\.)[a-z][a-z0-9_]*\b)");
+        auto matches = candidates.globalMatch(source);
+        int row = 0, start = 0;
+        int budget = 128;
+        while (matches.hasNext() && budget-- > 0) {
+            const auto token = matches.next();
+            const auto label = token.captured();
+            if (math_member(label) || label == "math" ||
+                (graph_modules_ && (label == "turtle" || label == "matplotlib")))
+                continue;
+            while (true) {
+                const auto newline = source.indexOf('\n', start);
+                if (newline < 0 || newline >= token.capturedStart())
+                    break;
+                start = int(newline) + 1;
+                ++row;
+            }
+            const int offset = int(token.capturedStart()) - start;
+            const auto path = resolved(row, offset);
+            if (path.isEmpty() || path == paths_.value(uri))
+                continue;
+            const bool math = math_definition(path);
+            const bool builtin = path.endsWith("/stdlib/builtins.pyi");
+            const bool host = path.contains("/stdlib/") || path.contains("/lib/python") ||
+                              path.contains("/Lib/", Qt::CaseInsensitive) ||
+                              path.contains("/site-packages/");
+            if (!math && !(host && (builtin || path.endsWith("/" + label + ".pyi") ||
+                                    path.endsWith("/" + label + ".py") ||
+                                    path.endsWith("/" + label + "/__init__.pyi"))))
+                continue;
+            if (!math && token.capturedStart() && source[token.capturedStart() - 1] == '.')
+                continue;
+            const Obj at{{"line", row}, {"character", offset}};
+            const Obj end{{"line", row}, {"character", offset + int(label.size())}};
+            issues.append(
+                Obj{{"range", Obj{{"start", at}, {"end", end}}},
+                    {"severity", 2},
+                    {"source", "CASIO Python"},
+                    {"code", "unavailable-api"},
+                    {"message",
+                     ui("%1 is available to the editor but absent from the calculator library.")
+                         .arg(math ? "math." + label : label)}});
+        }
+        report["items"] = issues;
+        return report;
+    }
     if (method == "signatureHelp" && result.isObject()) {
         auto reply = result.toObject();
         auto labels = reply["signatures"].toArray();
@@ -488,12 +587,28 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         if (argument.match(text.left(col)).hasMatch())
             exact = literal_options(rpc("textDocument/signatureHelp", params));
         QSet<QString> local;
+        const auto leading = text.left(col - name.size()).trimmed();
+        const bool math =
+            (leading.endsWith('.') && leading.size() >= 2 &&
+             math_definition(resolved(line, std::max(0, col - int(name.size()) - 2)))) ||
+            leading.startsWith("from math import");
+        const auto source = sources_.value(uri);
+        static const QSet<QString> unsupported{
+            "enumerate",  "filter",  "reversed", "frozenset", "bytearray", "memoryview",
+            "format",     "ascii",   "property", "vars",      "help",      "compile",
+            "breakpoint", "delattr", "exit",     "quit",      "aiter",     "anext"};
         for (const QJsonValue value : entries) {
             auto item = value.toObject();
             const auto label = item["label"].toString();
+            if (math && !math_member(label))
+                continue;
+            if (!name.startsWith('_') && label.startsWith('_') && leading.endsWith('.'))
+                continue;
+            if (!leading.endsWith('.') && unsupported.contains(label) && !source.contains(label))
+                continue;
             const bool literal =
                 item["kind"].toInt() == 12 && item["detail"].toString().startsWith("Literal[");
-            if ((!literal && !label.startsWith(name)) || label.isEmpty())
+            if ((!literal && completion_score(label, name) < 0) || label.isEmpty())
                 continue;
             if (!item["additionalTextEdits"].toArray().isEmpty())
                 continue;
@@ -531,6 +646,18 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                 exact.append(item);
                 local.insert(label);
             }
+        }
+        // The protocol order is also consumed by non-Qt clients.
+        if (!name.isEmpty()) {
+            QList<QJsonValue> sorted;
+            for (const QJsonValue candidate : std::as_const(exact))
+                sorted.append(candidate);
+            std::ranges::stable_sort(sorted, {}, [&](const QJsonValue& entry) {
+                return completion_score(entry["label"].toString(), name);
+            });
+            exact = {};
+            for (const auto& candidate : std::as_const(sorted))
+                exact.append(candidate);
         }
         return exact;
     }

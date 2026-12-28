@@ -1,4 +1,11 @@
-# WAIT and emulated time
+# 3. Time and delays
+
+```text
+wait_stmt ::= "WAIT" duration
+duration  ::= digits "ms" | digits ["." fraction] "s"
+digits    ::= digit+
+fraction  ::= digit [digit [digit]]
+```
 
 ## WAIT
 
@@ -31,4 +38,4 @@ TAP EXE
 
 Relative to the start of RIGHT, release it at 300 ms and queue EXE at 500 ms. If the next menu is still opening, increase the delay after the instruction that opens it.
 
-[Contents](macro.en.md)　[‹ TAP, HOLD and key names](macro-02-keys.en.md)　[Conditions and families ›](macro-04-branches.en.md)
+[Table of contents](macro.en.md)　[‹ Key events](macro-02-keys.en.md)　[Conditional statements ›](macro-04-branches.en.md)

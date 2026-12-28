@@ -1,1 +1,1 @@
-<RCC><qresource prefix="/types"><file>casioplot.pyi</file></qresource></RCC>
+<RCC><qresource prefix="/types"><file>casioplot.pyi</file><file>math.pyi</file><file>random.pyi</file><file>turtle.pyi</file><file>pyplot.pyi</file></qresource></RCC>

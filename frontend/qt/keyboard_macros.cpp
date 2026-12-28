@@ -287,7 +287,7 @@ class KeypadShade final : public QWidget {
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.fillPath(keys_, overlay_shade);
+        p.fillRect(rect(), overlay_shade);
         const auto message = ui("Check progress or stop playback at the top right.");
         auto font = p.font();
         font.setWeight(QFont::Normal);
@@ -298,28 +298,22 @@ class KeypadShade final : public QWidget {
         if (line_width > width() - 20)
             font.setPixelSize(std::max(8, size * std::max(1, width() - 20) / line_width));
         p.setFont(font);
-        const auto label = p.fontMetrics().boundingRect(message);
-        QRect notice(QPoint(), QSize(std::min(width(), label.width() + 16), label.height() + 6));
-        notice.moveCenter(rect().center());
-        p.fillRect(notice, QColor(0, 0, 0, 205));
         p.setPen(Qt::white);
-        p.drawText(notice, Qt::AlignCenter | Qt::TextSingleLine, message);
+        p.drawText(rect(), Qt::AlignCenter | Qt::TextSingleLine, message);
     }
 
   private:
-    QPainterPath keys_;
     void place() {
-        QPainterPath keys;
+        QRect bounds;
         if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
-            keys = face->keypad_caps();
+            bounds = face->keypad_bounds();
         } else {
             for (auto* button : parentWidget()->findChildren<QPushButton*>())
                 if (!button->isHidden())
-                    keys.addRect(QRect(button->mapTo(parentWidget(), QPoint()), button->size()));
+                    bounds = bounds.united(
+                        QRect(button->mapTo(parentWidget(), QPoint()), button->size()));
         }
-        const auto bounds = keys.boundingRect().toAlignedRect().intersected(parentWidget()->rect());
-        keys_ = keys.translated(-bounds.topLeft());
-        setGeometry(bounds);
+        setGeometry(bounds.intersected(parentWidget()->rect()));
         update();
     }
 };

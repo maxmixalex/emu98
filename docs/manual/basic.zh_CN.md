@@ -1,37 +1,43 @@
-# CASIO BASIC 语法参考
+# CASIO BASIC 参考手册
 
-**PRGM** 在计算器中逐条执行记号化的程序。以下采用 Emu98 编辑器的输入形式，以 fx-9860GIII 系列软件手册第 8 章为基准。可用指令取决于机型和 OS。运行示例会修改同名变量、数据区和绘图设置。
+CASIO BASIC 程序是有名称的计算器记号序列，由操作系统按顺序解释执行。本手册说明黑白 fx-9860G 系列 PRGM 模式共用的语法、主要命令和 Emu98 的记号表示。
 
-## 按命令查阅
+## 语言参考手册
 
-| 类别 | 语句、函数与运算符 |
-| --- | --- |
-| 语句 | [→　:　◢　?　⇒](basic-13-statements.zh_CN.md)　[记号编码](basic-02-tokens.zh_CN.md) |
-| 控制流 | [If](basic-04-tests.zh_CN.md#if)　[For](basic-05-loops.zh_CN.md#for)　[While](basic-05-loops.zh_CN.md#while)　[Do](basic-05-loops.zh_CN.md#do)　[Break](basic-05-loops.zh_CN.md#break) |
-| 跳转 | [Lbl　Goto　Isz　Dsz　Menu](basic-06-labels.zh_CN.md)　[Prog　Return　Stop](basic-07-calls.zh_CN.md) |
-| 数值 | [Abs　Int　Intg　Frac](basic-14-numbers.zh_CN.md)　[角度与显示](basic-03-values.zh_CN.md)　[RanInt#](basic-14-numbers.zh_CN.md#ranint) |
-| 数据 | [List](basic-09-arrays.zh_CN.md#list)　[Mat](basic-09-arrays.zh_CN.md#mat)　[Fill　Augment　Trn](basic-15-transform.zh_CN.md)　[Str](basic-10-strings.zh_CN.md) |
-| 屏幕和键盘 | [Locate　Getkey](basic-08-console.zh_CN.md)　[ViewWindow　Text　PxlTest](basic-11-graphics.zh_CN.md) |
-| 外设 | [Send　Receive　OpenComport38k](basic-12-debug.zh_CN.md) |
+[1. 程序与文件](basic-01-program.zh_CN.md)　程序名与保存格式、从上往下执行
 
-**记法**　命令按计算器上的名称书写。小写的 `expr`、`target` 等表示需要替换的成分。语法框中的换行表示语句边界。示例里的列表下标方括号和矩阵外层方括号需要原样输入。
+[2. 词法分析与记号流](basic-02-tokens.zh_CN.md)　键盘输入对照、三种横线、显式编码
 
-## 按主题查阅
+[3. 表达式与赋值](basic-03-values.zh_CN.md)　表达式 → 目标、常用运算的结合次序、会影响结果的设置
 
-| 页面 | 查阅内容 |
-| --- | --- |
-| [程序、语句与文件](basic-01-program.zh_CN.md) | PRGM、G1M、注释和语句分隔符 |
-| [记号和字符编码](basic-02-tokens.zh_CN.md) | 输入命令、减号、负号和十六进制转义 |
-| [数值、变量与运算](basic-03-values.zh_CN.md) | 赋值、优先级、角度和显示精度 |
-| [比较与条件分支](basic-04-tests.zh_CN.md) | 逻辑值、⇒、If、Then、Else 和 IfEnd |
-| [循环与中断](basic-05-loops.zh_CN.md) | For、While、Do、Break 和边界值 |
-| [标签、计数与菜单](basic-06-labels.zh_CN.md) | Lbl、Goto、Isz、Dsz 和 Menu |
-| [子程序与返回](basic-07-calls.zh_CN.md) | Prog、Return、Stop 和共享变量 |
-| [文本屏与按键](basic-08-console.zh_CN.md) | ?、◢、ClrText、Locate 和 Getkey |
-| [列表与矩阵](basic-09-arrays.zh_CN.md) | List、Mat、Dim、Seq、聚合与排序 |
-| [字符串](basic-10-strings.zh_CN.md) | Str、连接、截取、查找和比较 |
-| [绘图与像素](basic-11-graphics.zh_CN.md) | ViewWindow、Plot、Pxl、Text 和 F-Line |
-| [通信、调试与错误](basic-12-debug.zh_CN.md) | 串口、运行控制、断点和错误定位 |
-| [语句结构和求值](basic-13-statements.zh_CN.md) | 分隔符、跳过范围、求值和输出 |
-| [数值函数](basic-14-numbers.zh_CN.md) | 参数范围、舍入、组合、随机数 |
-| [列表统计与矩阵变换](basic-15-transform.zh_CN.md) | 结果形状、维数、原地修改与副本 |
+[4. 语句与求值顺序](basic-04-statements.zh_CN.md)　语句边界、单步推演、常见误用
+
+[5. 条件执行](basic-05-tests.zh_CN.md)　条件的值、条件 ⇒ 单条语句、If 条件块
+
+[6. 循环语句](basic-06-loops.zh_CN.md)　For、While、Do
+
+[7. 标签与控制转移](basic-07-labels.zh_CN.md)　Lbl 与 Goto、Isz 与 Dsz、Menu
+
+[8. 子程序与终止](basic-08-calls.zh_CN.md)　通过变量传值、调用的副作用
+
+## 内置命令与函数
+
+[9. 文本输入与输出](basic-09-console.zh_CN.md)　输入与显示、Getkey
+
+[10. 列表与矩阵](basic-10-arrays.zh_CN.md)　List、Seq、Sum 和 Prod、Mat
+
+[11. 字符串操作](basic-11-strings.zh_CN.md)　字符串函数、StrSrc、StrJoin
+
+[12. 绘图与坐标系](basic-12-graphics.zh_CN.md)　数学坐标、屏幕坐标
+
+[13. 数值函数](basic-13-numbers.zh_CN.md)　整数和小数部分、幂、指数和三角函数、RanInt
+
+[14. 统计与矩阵运算](basic-14-transform.zh_CN.md)　列表结果、改写与返回、维数检查
+
+## 调试器参考
+
+[15. 源码位置与断点](basic-15-debug.zh_CN.md)　通信命令、程序编辑器快捷键、根据错误定位
+
+## 标记约定
+
+产生式的 `::=` 左侧给出语法类别名。引号内的文字按原样书写。并列表示顺序，`|` 分隔备选项，方括号表示可选部分，`*` 表示零次或多次，`+` 表示至少一次，圆括号用于分组。调用签名中的方括号标出可选参数。程序示例中的方括号则是源码的一部分。

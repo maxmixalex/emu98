@@ -311,6 +311,7 @@ pick('low', 4)
             ("shadow", "hover", "custom = ope"),
             ("closure", "hover", "        return n"),
             ("tokens", "semanticTokens/full", ""),
+            ("inlays", "inlayHint", ""),
             ("diag", "diagnostic", ""),
         ):
             t.send(
@@ -321,6 +322,9 @@ pick('low', 4)
             )
         t.send("", "exit")
         actual = t.run(exe)
+        assert any(row["kind"] == 1 and "int" in str(row["label"]) for row in actual["inlays"]), (
+            actual["inlays"]
+        )
         assert actual["complete"][0]["label"] == "y"
         for key in ("add", "same_line"):
             assert actual[key]["contents"][0]["value"].endswith("-> int"), actual[key]
@@ -340,7 +344,56 @@ pick('low', 4)
         assert "open(label: str)" in shadow[0]["value"]
         assert shadow[1:] == ["Get a label from the local project."]
         assert {0, 1, 2}.issubset(set(actual["tokens"]["data"][3::5]))
-        assert not actual["diag"]["items"], actual["diag"]
+        assert [i["code"] for i in actual["diag"]["items"]] == ["unavailable-api"], actual["diag"]
+        assert "typing" in actual["diag"]["items"][0]["message"]
+
+
+def check_calculator_apis(exe: str) -> None:
+    script = """import math as m
+import random
+import turtle as t
+from matplotlib import pyplot as plt
+import casioplot as c
+def set_pixel(x: int): return x
+x = m.isqrt(9)
+y = random.choice([1,2])
+t.forward(10)
+plt.scatter([1], [2])
+c.set_pixel(1, 2)
+spx
+"""
+    t = Transcript()
+    t.send("init", "initialize")
+    doc = {"uri": "untitled:casio-python"}
+    t.send(
+        "",
+        "textDocument/didOpen",
+        textDocument={**doc, "text": script, "languageId": "casio-python", "version": 1},
+    )
+    for name, line in (
+        ("math", "x = m."),
+        ("random", "y = random."),
+        ("turtle", "t.fo"),
+        ("plot", "plt.sca"),
+        ("fuzzy", "spx"),
+    ):
+        t.send(
+            name, "textDocument/completion", textDocument=doc, position=lsp_position(script, line)
+        )
+    t.send("issues", "textDocument/diagnostic", textDocument=doc)
+    results = t.run(exe)
+    labels = {
+        key: {item["label"] for item in results[key]}
+        for key in ("math", "random", "turtle", "plot")
+    }
+    assert "sqrt" in labels["math"] and "isqrt" not in labels["math"]
+    assert "choice" in labels["random"] and "choices" not in labels["random"]
+    assert "forward" in labels["turtle"] and "scatter" in labels["plot"]
+    assert results["fuzzy"][0]["label"] == "set_pixel"
+    assert any(
+        issue["code"] == "unavailable-api" and "math.isqrt" in issue["message"]
+        for issue in results["issues"]["items"]
+    ), results["issues"]
 
 
 def check_manual(exe: str) -> None:
@@ -378,4 +431,5 @@ if __name__ == "__main__":
     check(exchange(sys.argv[1]))
     check_imports(sys.argv[1])
     check_project(sys.argv[1])
+    check_calculator_apis(sys.argv[1])
     check_manual(sys.argv[1])

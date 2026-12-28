@@ -598,8 +598,16 @@ std::vector<StorageFile> Session::main_memory_files() const {
 
     // SETUP is a fixed-size system area, outside the ordinary directories.
     // Get its location from the native setup-info call on a disposable
-    // machine. The address differs across SH3, SH4A and OS builds.
+    // machine. Cache the checked address, never the contents. Any medium
+    // replacement or flash write requires a new lookup.
     try {
+        if (setup_location_ && setup_location_->generation == media_generation_ &&
+            setup_location_->writes == source.flash_change_count()) {
+            constexpr std::array<u8, 8> name{'S', 'E', 'T', 'U', 'P'};
+            result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL", name, 0x14,
+                                          read_array(setup_location_->address, 100)));
+            return result;
+        }
         auto fork = storage_fork();
         auto& guest = fork.machine();
         const auto entry = inspect_bfile_abi(guest.flash_image()).dispatcher;
@@ -621,6 +629,7 @@ std::vector<StorageFile> Session::main_memory_files() const {
         result.push_back(main_archive("SETUP.g2m", "SETUP", "$GLOBAL",
                                       std::span(info).subspan(22, 8), 0x14,
                                       read_array(address, length)));
+        setup_location_ = SetupLocation{media_generation_, source.flash_change_count(), address};
     } catch (const Fault&) {
         // A ROM with an incompatible dispatcher can still expose its RAM
         // directory. Never infer a SETUP address from a different ROM.

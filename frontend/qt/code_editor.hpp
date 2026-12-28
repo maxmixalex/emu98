@@ -26,6 +26,7 @@ struct CodeHint {
 };
 struct CodeLanguage {
     QString id, path;
+    bool graph_modules = true;
     std::function<void(const QString&, int)> open_definition;
     ProgramFont glyphs;
     QString comment;
@@ -45,6 +46,18 @@ class CodeEditor : public QPlainTextEdit {
     explicit CodeEditor(QWidget* parent = nullptr);
     void configure(CodeLanguage language);
     void refresh_colors();
+    void set_type_hints(bool enabled);
+    struct TypeHint {
+        int column;
+        QString label;
+        bool operator==(const TypeHint&) const = default;
+    };
+    QList<TypeHint> hints(int row) const {
+        return type_hints_.value(row);
+    }
+    QFont hint_font() const;
+    int hint_width(const QString& label) const;
+
     QColor color(Ink role) const {
         return ink(role, language_.id);
     }
@@ -96,6 +109,8 @@ class CodeEditor : public QPlainTextEdit {
     mutable LanguageClient lsp_;
     QJsonArray issues_;
     QHash<int, QList<Semantic>> semantic_;
+    bool show_types_ = false;
+    QHash<int, QList<TypeHint>> type_hints_;
     bool highlighting_ = false;
     int link_start_ = -1, link_end_ = -1;
     void analyze_tokens();
@@ -110,6 +125,7 @@ class CodeEditor : public QPlainTextEdit {
     QHash<QString, QJsonObject> completion_items_;
     QStringListModel options_;
     QCompleter completion_;
+    QString completion_prefix_;
     QVector<int> ends_, parents_;
     QList<int> breakpoints_;
     int active_line_ = 0, error_line_ = 0;

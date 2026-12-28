@@ -1,4 +1,9 @@
-# Tokens and character codes
+# 2. Lexical analysis and the token stream
+
+```text
+token   ::= single_byte | prefix second_byte
+prefix  ::= 0x7F | 0xE5 | 0xE6 | 0xE7 | 0xF7 | 0xF9
+```
 
 One command can display several characters yet occupy just one or two bytes. The If and List tokens include a trailing space. Preserve case and spacing or use **Insert command**. Arrow keys, Backspace and Delete operate on whole tokens.
 
@@ -27,4 +32,8 @@ An ASCII hyphen in an expression selects an operator by context. Quoted characte
 
 Use exactly two or four hexadecimal digits as in `\x{99}` and `\x{F700}`. The first byte of a pair is 7F, E5, E6, E7, F7 or F9. A single 00 is invalid as an instruction. The legacy minimum command 7F2D uses `\Min(`. Plain `Min(` encodes 7F99.
 
-[Contents](basic.en.md)　[‹ Programs and files](basic-01-program.en.md)　[Values and operators ›](basic-03-values.en.md)
+## Token identity
+
+A printed character, an encoded command and a display cell are distinct units. `IfEnd` occupies one token. The theta variable is stored as `0xCE` and drawn from cell `0xE647`. The cube-root token `0x96` draws a superscript three and a radical in two cells. Editing either cell replaces the entire token.
+
+[Table of contents](basic.en.md)　[‹ Programs and archives](basic-01-program.en.md)　[Expressions and assignment ›](basic-03-values.en.md)

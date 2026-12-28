@@ -1,4 +1,9 @@
-# TAP、HOLD 与按键表
+# 2. 按键语句
+
+```text
+tap_stmt  ::= "TAP" key
+hold_stmt ::= "HOLD" key ("," key)* "FOR" duration
+```
 
 ## TAP
 
@@ -40,4 +45,8 @@ HOLD SHIFT, MENU FOR 0.3s
 
 `XTT` 输入变量，`FD` 切换分数和小数，`NEG` 输入负号，`-` 输入减号。`AC/ON` 是一个键。
 
-[目录](macro.zh_CN.md)　[‹ 文件与词法](macro-01-source.zh_CN.md)　[WAIT 与仿真时间 ›](macro-03-time.zh_CN.md)
+## 按键状态的变化
+
+一次 TAP 提交一个完整的按键动作。HOLD 使列出的键在同一段时间内保持按下，时间到后一起释放。将组合键拆成几次 TAP 会改变键盘扫描能读到的组合。
+
+[目录](macro.zh_CN.md)　[‹ 词法分析](macro-01-source.zh_CN.md)　[时间与等待语句 ›](macro-03-time.zh_CN.md)

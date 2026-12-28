@@ -1,4 +1,13 @@
-# 条件与机型选择
+# 4. 条件语句
+
+```text
+if_stmt     ::= "IF" condition "THEN" nl suite "END IF" nl
+condition   ::= test ("AND" test)*
+test        ::= "Calc.IsOn" | "Calc.Rom.Series" "<>" series
+select_stmt ::= "SELECT CASE Calc.Rom.Series" nl case+ "END SELECT" nl
+case        ::= "CASE" series nl suite
+series      ::= '"G"' | '"GII"' | '"GIII"'
+```
 
 ## 只读属性
 
@@ -50,4 +59,17 @@ TAP EXIT
 
 **错误**　至少要有一个 CASE。重复系列、CASE 之前出现操作、使用 CASE ELSE 或把系列写成机型名都会使整个文件无法重放。
 
-[目录](macro.zh_CN.md)　[‹ WAIT 与仿真时间](macro-03-time.zh_CN.md)　[子过程与终止 ›](macro-05-calls.zh_CN.md)
+## 系列选择规则
+
+若没有匹配的 CASE，控制流转到 END SELECT 之后。一个分支执行完毕不会进入下一个分支。IF 中的系列比较仅支持不等关系。若只需匹配一个系列，可写一个 CASE。
+
+```basic
+SELECT CASE Calc.Rom.Series
+    CASE "GIII"
+        IF Calc.IsOn THEN
+            TAP MENU
+        END IF
+END SELECT
+```
+
+[目录](macro.zh_CN.md)　[‹ 时间与等待语句](macro-03-time.zh_CN.md)　[子过程定义与调用 ›](macro-05-calls.zh_CN.md)

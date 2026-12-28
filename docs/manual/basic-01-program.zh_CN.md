@@ -1,4 +1,8 @@
-# 程序、语句与文件
+# 1. 程序与文件
+
+```text
+program ::= [statement] (separator [statement])*
+```
 
 ## 程序名与保存格式
 
@@ -22,6 +26,6 @@ Next
 S◢
 ```
 
-本例先将 S 清零，再从 1 加到 5。`◢` 显示 15 并等待 EXE。循环变量 I 的取值见 [For](basic-05-loops.zh_CN.md)。
+本例先将 S 清零，再从 1 加到 5。`◢` 显示 15 并等待 EXE。循环变量 I 的取值见 [For](basic-06-loops.zh_CN.md)。
 
-[目录](basic.zh_CN.md)　[记号和字符编码 ›](basic-02-tokens.zh_CN.md)
+[目录](basic.zh_CN.md)　[词法分析与记号流 ›](basic-02-tokens.zh_CN.md)
