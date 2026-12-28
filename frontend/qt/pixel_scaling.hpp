@@ -3,9 +3,10 @@
 #include <QPainter>
 #include <QSettings>
 #include <algorithm>
+#include <cstdint>
 
 namespace emu98::desktop::pixels {
-enum class Filter { area, nearest, linear, integer };
+enum class Filter : std::uint8_t { area, nearest, linear, integer };
 inline Filter& filter() {
     static auto mode =
         Filter(std::clamp(QSettings().value("display/pixelScaling", 0).toInt(), 0, 3));
