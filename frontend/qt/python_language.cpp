@@ -314,6 +314,52 @@ void apply_result(QString& label, const QString& type) {
     }
 }
 } // namespace
+// The global auto-import index is built in the background. While the
+// list is incomplete, ask ty for the members of typing directly. The probe
+// is an in-memory document in our scratch directory, never a project file.
+QJsonArray PythonLanguage::typing_candidates(const QString& source, const QString& prefix) {
+    if (typing_names_.isEmpty()) {
+        const auto path = file_uri(scratch_.filePath("type_members.py"));
+        const QString statement = "from typing import ";
+        const Obj doc{{"uri", path}};
+        rpc("textDocument/didOpen",
+            {{"textDocument",
+              Obj{{"uri", path}, {"languageId", "python"}, {"text", statement}, {"version", 1}}}},
+            true);
+        const auto list =
+            rpc("textDocument/completion",
+                {{"textDocument", doc},
+                 {"position", Obj{{"line", 0}, {"character", int(statement.size())}}}});
+        rpc("textDocument/didClose", {{"textDocument", doc}}, true);
+        typing_names_ = list.isArray() ? list.toArray() : list["items"].toArray();
+    }
+    // Place a standalone import after a simple module header. Leave
+    // docstrings and multiline future imports to ty's normal edit provider.
+    int line = 0;
+    for (const auto& block : source.split('\n')) {
+        const auto trimmed = block.trimmed();
+        if (trimmed.startsWith('"') || trimmed.startsWith('\'') ||
+            trimmed.startsWith("from __future__") || trimmed.startsWith("from typing import"))
+            return {};
+        if (!trimmed.isEmpty() && !trimmed.startsWith('#'))
+            break;
+        ++line;
+    }
+    const Obj at{{"line", line}, {"character", 0}};
+    const Obj range{{"start", at}, {"end", at}};
+    Array result;
+    for (const QJsonValue value : std::as_const(typing_names_)) {
+        const auto label = value["label"].toString();
+        if (!label.startsWith(prefix))
+            continue;
+        const Obj edit{{"range", range}, {"newText", "from typing import " + label + "\n"}};
+        result.append(Obj{{"label", label},
+                          {"kind", value["kind"]},
+                          {"detail", "(import typing)"},
+                          {"additionalTextEdits", Array{edit}}});
+    }
+    return result;
+}
 QJsonValue PythonLanguage::request(const QString& method, const QString& uri, const Obj& pos) {
     if (!ready_) {
         if (method == "diagnostic") {
@@ -403,7 +449,8 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
     const auto name = word_at(text, col, method == "completion");
     if (method == "completion") {
         const auto entries = result.isArray() ? result.toArray() : result["items"].toArray();
-        Array exact, other, imports;
+        Array exact, other;
+        QList<QJsonValue> imports;
         static const QRegularExpression argument(R"((?:\(|,)\s*(?:\w+\s*=\s*)?$)");
         if (argument.match(text.left(col)).hasMatch())
             exact = literal_options(rpc("textDocument/signatureHelp", params));
@@ -440,7 +487,21 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         }
         for (const auto& it : std::as_const(other))
             exact.append(it);
-        for (const QJsonValue item : std::as_const(imports)) {
+        const auto prefix = text.left(col - name.size()).trimmed();
+        if (result["isIncomplete"].toBool() && name.size() >= 2 && name.front().isUpper() &&
+            (prefix.endsWith(':') || prefix.endsWith("->")) && imports.isEmpty() &&
+            exact.isEmpty() && other.isEmpty()) {
+            const auto suggestions = typing_candidates(sources_.value(uri), name);
+            for (const QJsonValue item : suggestions)
+                imports.append(item);
+        }
+        // Keep visible local names first. Among matching imports prefer
+        // shorter names with a stable ordering across index refreshes.
+        std::ranges::sort(imports, [](const QJsonValue& a, const QJsonValue& b) {
+            const auto x = a["label"].toString(), y = b["label"].toString();
+            return x.size() == y.size() ? x < y : x.size() < y.size();
+        });
+        for (const auto& item : std::as_const(imports)) {
             const auto label = item["label"].toString();
             if (!local.contains(label)) {
                 exact.append(item);

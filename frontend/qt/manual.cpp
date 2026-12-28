@@ -326,8 +326,8 @@ class Manual final : public QDialog {
         const auto visit_term = [this](QListWidgetItem* item) {
             if (!item)
                 return;
-            visit(item->data(Qt::UserRole).toInt());
-            select_text(item->data(Qt::UserRole + 1).toInt(), item->data(Qt::UserRole + 2).toInt());
+            visit(item->data(Qt::UserRole).toInt(), item->data(Qt::UserRole + 1).toInt(),
+                  item->data(Qt::UserRole + 2).toInt());
         };
         connect(keyword, &QLineEdit::returnPressed, this,
                 [this, visit_term] { visit_term(index->currentItem()); });
@@ -386,7 +386,11 @@ class Manual final : public QDialog {
     KeyImages keys;
     QList<QTextBlock> sections;
     int current_section = 0;
-    QList<int> history{0};
+    struct Location {
+        int section = 0, from = -1, to = -1;
+        bool operator==(const Location&) const = default;
+    };
+    QList<Location> history{Location{}};
     int position = 0;
 
     void show_sidebar(bool visible) {
@@ -428,21 +432,29 @@ class Manual final : public QDialog {
         back->setEnabled(position > 0);
         forward->setEnabled(position + 1 < history.size());
     }
-    void visit(int section) {
+    void restore_location() {
+        const auto where = history.at(position);
+        jump(where.section);
+        if (where.from >= 0 && where.to > where.from &&
+            where.to < reader->document()->characterCount())
+            select_text(where.from, where.to);
+    }
+    void visit(int section, int from = -1, int to = -1) {
         if (section < 0 || section >= sections.size())
             return;
-        if (section != history.at(position)) {
+        const Location where{section, from, to};
+        if (where != history.at(position)) {
             history.resize(position + 1);
-            history.append(section);
+            history.append(where);
             ++position;
         }
-        jump(section);
+        restore_location();
     }
     void move_history(int step) {
         const int target = position + step;
         if (target >= 0 && target < history.size()) {
             position = target;
-            jump(history.at(position));
+            restore_location();
         }
     }
     void follow() {
@@ -463,14 +475,26 @@ class Manual final : public QDialog {
         current_section = section;
     }
     void filter_index() {
-        QListWidgetItem* first = nullptr;
+        // Platform collation can place "Example and execution trace"
+        // before the EXE key. Prefer an exact term, then a prefix, before
+        // considering substring matches in the displayed sort order.
+        QListWidgetItem* best = nullptr;
+        int best_rank = 3;
+        const auto query = keyword->text().trimmed();
         for (int i = 0; i < index->count(); ++i) {
             auto* item = index->item(i);
-            item->setHidden(!item->text().contains(keyword->text(), Qt::CaseInsensitive));
-            if (!first && !item->isHidden())
-                first = item;
+            const auto label = item->text();
+            const auto offset = label.indexOf(query, 0, Qt::CaseInsensitive);
+            item->setHidden(offset < 0);
+            if (offset < 0)
+                continue;
+            const int rank = offset > 0 ? 2 : label.size() == query.size() ? 0 : 1;
+            if (rank < best_rank) {
+                best = item;
+                best_rank = rank;
+            }
         }
-        index->setCurrentItem(first);
+        index->setCurrentItem(best);
     }
     void build_index() {
         index->clear();
@@ -579,8 +603,8 @@ class Manual final : public QDialog {
         auto* entry = hits->item(row);
         if (!entry)
             return;
-        visit(entry->data(Qt::UserRole + 2).toInt());
-        select_text(entry->data(Qt::UserRole).toInt(), entry->data(Qt::UserRole + 1).toInt());
+        visit(entry->data(Qt::UserRole + 2).toInt(), entry->data(Qt::UserRole).toInt(),
+              entry->data(Qt::UserRole + 1).toInt());
         count->setText(QStringLiteral("%1 / %2").arg(row + 1).arg(hits->count()));
     }
     void find(bool reverse) {
@@ -724,10 +748,13 @@ class Manual final : public QDialog {
         next->setAccessibleName(next->toolTip());
         const auto loaded = pages(active_language());
         if (loaded.size() != topics.size()) {
-            history = {0};
+            history = {Location{}};
             position = 0;
             current_section = 0;
         }
+        if (!topics.isEmpty() && !loaded.isEmpty() && topics.first().file != loaded.first().file)
+            for (auto& location : history)
+                location.from = location.to = -1; // Only section numbers survive translation.
         topics = loaded;
         refresh_skin();
     }

@@ -2774,14 +2774,22 @@ void rom_wizard_test() {
     book->resize(720, 420);
     QApplication::processEvents();
     auto* chapter = contents->topLevelItem(0);
+    // Reproduce collations in which longer substring matches sort first.
+    auto* collision = new QListWidgetItem("Example and execution trace");
+    terms->insertItem(0, collision);
+    keyword->setText(QStringLiteral("exe"));
+    require(terms->currentItem() && terms->currentItem()->text() == "EXE",
+            "Exact key takes precedence over an earlier substring match");
+    delete collision;
     keyword->setText(QStringLiteral("EXE"));
     QMetaObject::invokeMethod(keyword, "returnPressed");
     require(reader->verticalScrollBar()->value() > 0, "Jump from index to a section");
     go_back->trigger();
     require(contents->currentItem() == chapter && go_forward->isEnabled(), "Manual history back");
     go_forward->trigger();
-    require(contents->currentItem() == chapter && reader->verticalScrollBar()->value() > 0,
-            "Stay on the same manual page for within-page history");
+    require(contents->currentItem() == chapter && reader->verticalScrollBar()->value() > 0 &&
+                reader->textCursor().selectedText() == QString(QChar::ObjectReplacementCharacter),
+            "Stay on the same manual page and restore the selected key in history");
     contents->itemActivated(chapter, 0);
     require(reader->verticalScrollBar()->value() == 0, "Page contents returns to the title");
     keyword->setText(QStringLiteral("EXE"));

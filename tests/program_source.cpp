@@ -56,6 +56,19 @@ void tokens() {
                   font.columns(cell.token) == font.columns(cell.character),
               "Display token must follow the ROM glyph page");
     expect_bytes("θπ→A", {0xce, 0xd0, 0x0e, 'A'});
+    expect_bytes("▷▹", {0xe6, 0xae, 0xe6, 0x9f});
+    constexpr unsigned page_e6 = e7 + 2056;
+    rom[page_e6 + 0x9f * 8] = 0x40;
+    const ProgramFont shared_triangle(rom);
+    check(!shared_triangle.columns(0xe6ae).empty() &&
+              shared_triangle.columns(0xe6ae) == shared_triangle.columns(0xe69f),
+          "Use the ROM triangle for a missing right triangle");
+    rom[page_e6 + 0xae * 8] = 0x80;
+    const ProgramFont distinct_triangle(rom);
+    check(distinct_triangle.columns(0xe6ae).size() == 6 &&
+              distinct_triangle.columns(0xe6ae).front() == 1 &&
+              distinct_triangle.columns(0xe6ae) != distinct_triangle.columns(0xe69f),
+          "Prefer a dedicated right triangle when present");
 
     // Check the native bytes, not the spelling. Several pairs share a glyph,
     // and some text becomes a longer token if followed by another command.

@@ -83,6 +83,11 @@ std::vector<std::uint8_t> ProgramFont::columns(std::uint16_t code) const {
             if (row & (0x80u >> x))
                 result[x] |= std::uint8_t(1u << y);
     }
+    // RDSTAR 02.05 leaves the large right triangle blank. Its small right
+    // triangle has the same 4x7 outline as the mirrored left triangle. Use
+    // that native glyph only when this ROM lacks the dedicated bitmap.
+    if (!ink && code == 0xe6ae)
+        return columns(0xe69f);
     if (!ink && code != ' ')
         return {};
     return result;
