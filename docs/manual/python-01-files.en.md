@@ -1,6 +1,20 @@
-# 1. Source files and the execution environment
+# 1. Introduction
 
-## File conventions
+[CASIO Python](python.en.md) » 1. Introduction　|　[previous](python.en.md)　|　[next](python-02-lexical.en.md)
+
+This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 through 10 cover tokens, objects, execution, expressions, statements and modules. The [library reference](python-11-builtins.en.md) describes built-in functions and modules.
+
+## 1.1. Notation
+
+A production defines the name on its left by a sequence on its right. Quoted strings denote literal tokens. A vertical bar separates alternatives. Parentheses group items and square brackets enclose optional items. A star permits zero or more repetitions and a plus requires at least one.
+
+```text
+identifier_list ::= identifier ("," identifier)*
+```
+
+For example, `x` and `x, y` match this rule. A trailing comma in `x,` does not. Productions do not describe name resolution or the types required by an operation.
+
+## 1.2. File conventions
 
 Choose CASIO Python under **Tools → Program editor**. A loaded ROM without PYTHON mode disables that choice.
 
@@ -13,20 +27,7 @@ Choose CASIO Python under **Tools → Program editor**. A loaded ROM without PYT
 
 These limits apply to on-device editing. Emu98 can open longer files. Execution also requires sufficient interpreter memory.
 
-## Execution on import
-
-The calculator imports the entry script as a module, executing its top-level statements in order. A def statement defines a function. Its body runs on a call. Put the entry call at module level. A call guarded by `__name__ == "__main__"` may never run.
-
-```python
-def main():
-    print(6 * 7)
-
-main()
-```
-
-A library module can contain just definitions to avoid starting interaction on import. See [modules and dependencies](python-10-modules.en.md).
-
-## Interpreter profiles
+## 1.3. Interpreter profiles
 
 The following results were obtained by running imports on OS 3.50 and 3.71 in Emu98. Each column describes both OS versions. A module bundled with an individual program is outside this table.
 
@@ -38,4 +39,6 @@ The following results were obtained by running imports on OS 3.50 and 3.71 in Em
 
 **Implementation note.** On-device source editing, parsing, and execution impose separate limits. A long file may run even when it exceeds the editor's line limit. A successful parse does not resolve module names. Execution of an unavailable import raises `ImportError`.
 
-[Table of contents](python.en.md)　[Lexical analysis ›](python-02-lexical.en.md)
+**Implementation note.** The implementation described here is the MicroPython port on monochrome calculators. Version notes refer to calculator OS releases. A desktop Python version alone does not determine which constructs or modules are available.
+
+[CASIO Python](python.en.md) » 1. Introduction　|　[previous](python.en.md)　|　[next](python-02-lexical.en.md)

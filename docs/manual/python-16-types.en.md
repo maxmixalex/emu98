@@ -1,4 +1,6 @@
-# 16. Annotations and static analysis
+# Type annotations
+
+[CASIO Python](python.en.md) » Type annotations　|　[previous](python-15-pyplot.en.md)　|　[next](python-17-editor.en.md)
 
 ## Function annotations
 
@@ -11,7 +13,7 @@ def add(x: int, y: int):
 value = add(2, 3)
 ```
 
-Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences → Editor colors** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
+Both parameters are integers, so the inferred result and the type of `value` are `int`. Under **Preferences → Editor** enable inline types to display both in the source view. Hints occupy no source positions and are excluded from the saved file.
 
 ## Literal
 
@@ -29,4 +31,4 @@ cp.show_screen()
 
 The variable annotation `count: int = 0` raises `SyntaxError` on the tested interpreter. Use `count = 0`. The directive `from __future__ import annotations` requires a module the calculator lacks. Sending a script preserves its source, including import statements.
 
-[Table of contents](python.en.md)　[‹ Graph 35+E II graphics modules](python-15-graph.en.md)　[Editing and navigation ›](python-17-editor.en.md)
+[CASIO Python](python.en.md) » Type annotations　|　[previous](python-15-pyplot.en.md)　|　[next](python-17-editor.en.md)

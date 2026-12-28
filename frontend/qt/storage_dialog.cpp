@@ -1,5 +1,3 @@
-#include <QApplication>
-#include <QThreadPool>
 #include "resource_library.hpp"
 #include "storage_dialog.hpp"
 #include "import_conflicts.hpp"
@@ -805,8 +803,7 @@ void StoragePanel::update_capacity() {
         std::ranges::any_of(selection, main_row) ||
         (sd && std::ranges::any_of(selection, [](const auto* item) { return !sd_row(item); }));
     const auto observed = runtime_.observation();
-    if (!loaded_ || mixed || (!sd && (!catalog_valid_ || projection_.valid())) ||
-        (sd && !observed.sd_present)) {
+    if (!loaded_ || mixed || (!sd && !catalog_valid_) || (sd && !observed.sd_present)) {
         capacity_panel_->hide();
         return;
     }
@@ -974,7 +971,6 @@ void StoragePanel::invalidate() {
     main_files_.clear();
     copied_.clear();
     copied_main_.clear();
-    projection_ = {};
     catalog_valid_ = false;
     obsolete_.reset();
     internal_capacity_.reset();
@@ -1112,12 +1108,11 @@ void StoragePanel::reload(bool automatic) {
     catalog_valid_ = false;
     obsolete_.reset();
     sd_usage_.reset();
-    projection_ = {};
     catalog_revision_ = observed.storage_revision;
     try {
         catalog_.emplace(
             runtime_.submit([automatic, cached = std::move(cached)](Session& session) mutable {
-                return inspect_storage(session, std::move(cached), automatic, true);
+                return inspect_storage(session, std::move(cached), automatic);
             }));
         set_status(ui("Reading…"));
     } catch (const std::exception& e) {
@@ -1140,20 +1135,14 @@ std::optional<std::vector<UsbEntry>> StoragePanel::cached_storage_entries() cons
 
 StoragePanel::Inspection StoragePanel::inspect_storage(Session& session,
                                                        std::optional<StorageCatalog> cached,
-                                                       bool automatic, bool preview) {
+                                                       bool automatic) {
     Inspection result;
     if (session.machine().board != BoardVariant::fd10_pro && !session.machine().examination_mode())
         result.main_files = session.main_memory_files();
     try {
         if (cached && !session.machine().examination_mode())
             result.internal = std::move(cached);
-        else if (auto first = preview ? session.preview_storage() : std::nullopt) {
-            result.internal = std::move(first->persistent);
-            auto work =
-                std::make_shared<std::packaged_task<StorageCatalog()>>(std::move(first->complete));
-            result.projection = work->get_future();
-            QThreadPool::globalInstance()->start([work] { (*work)(); });
-        } else
+        else
             result.internal = session.storage_catalog();
     } catch (const UsbStorageNotReady& error) {
         result.internal_error = automatic ? "Refresh to read storage" : error.what();
@@ -2579,8 +2568,6 @@ void StoragePanel::poll() {
             auto task = std::move(*catalog_);
             catalog_.reset();
             auto inspection = task.get();
-            projection_ = std::move(inspection.projection);
-            projection_revision_ = catalog_revision_;
             catalog_valid_ = inspection.internal.has_value();
             entries_.clear();
             if (inspection.internal) {
@@ -2667,29 +2654,6 @@ void StoragePanel::poll() {
             on_status(status_->text());
     }
     const auto observed = runtime_.observation();
-    // Don't hold the emulation pause while the OS builds @MainMem. Never
-    // publish a result from a previous machine, edit or examination state.
-    if (projection_.valid()) {
-        if (!loaded_ || !available_ || !catalog_valid_ || observed.examination_mode ||
-            !observed.fault.empty() || projection_revision_ != observed.storage_revision ||
-            catalog_revision_ != projection_revision_) {
-            projection_ = {};
-        } else if (!is_busy && !QApplication::activePopupWidget() &&
-                   !QApplication::activeModalWidget() &&
-                   projection_.wait_for(0ms) == std::future_status::ready) {
-            try {
-                auto catalog = projection_.get();
-                entries_ = std::move(catalog.entries);
-                capacity_ = catalog.free_bytes;
-                internal_capacity_ = catalog.capacity_bytes;
-                obsolete_ = catalog.obsolete_bytes;
-                populate();
-                update_controls();
-            } catch (const std::exception& error) {
-                set_status(localized_error(error.what()));
-            }
-        }
-    }
     const std::array<u64, 4> media{observed.storage_revision, observed.sd_capacity,
                                    u64(observed.sd_present) | (u64(observed.sd_writable) << 1) |
                                        (u64(observed.sd_busy) << 2),

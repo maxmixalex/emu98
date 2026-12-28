@@ -1,47 +1,53 @@
-# 3. 数据模型与容器
+# 3. 数据模型
 
-```text
-tuple_display ::= "(" [expression "," [expression_list]] ")"
-list_display  ::= "[" [expression_list | comprehension] "]"
-dict_display  ::= "{" [pair ("," pair)* [","]] "}"
-pair          ::= expression ":" expression
-slice         ::= [lower] ":" [upper] [":" [step]]
-```
+[CASIO Python](python.zh_CN.md) » 3. 数据模型　|　[上一页](python-02-lexical.zh_CN.md)　|　[下一页](python-04-scope.zh_CN.md)
 
-## 容器选择
+## 3.1. 对象、值与类型
 
-| 形式 | 特性 |
-| --- | --- |
-| `"abc"` | 不可变字符串。`"a,b".split(",")` 得到两个元素。 |
-| `(1,)` | 单元素元组必须带逗号。元组不可变。 |
-| `[2, 3]` | 列表可修改。append 添加到末尾，pop 移除并返回元素。 |
-| `{"x": 2}` | 字典将唯一的键映射到值。空字典写作 `{}`。 |
-| `{2, 3}` | 集合去除重复项。空集合写作 `set()`。 |
-
-## 索引和切片
-
-序列下标从 0 开始，−1 取最后一项。len 返回元素数。`a[start:stop:step]` 包含 start，不含 stop。步长默认为 1，不能为 0。为兼容较早的 MicroPython，优先使用省略步长的切片。
-
-## 共享和浅复制
-
-`b = a` 让两个名字指向同一个列表。`a[:]` 复制外层列表，内部元素仍可共享。字典索引缺失的键会引发 KeyError。get 可提供默认值。
+每个对象都有标识、类型和值。标识在对象存活期间不变。`is` 比较两个对象的标识，`==` 比较值。名称只保存绑定，给名称重新赋值不修改原对象。
 
 ```python
-a = [2, 3, 5]
-b = a[:]
-b.append(7)
-rec = {"last": b[-1]}
-print(len(a), rec.get("last", 0))  # 3 7
+a = [2]
+b = a
+c = a[:]
+a[0] = 3
+print(a is b, a == c)  # True False
 ```
 
-## 对象标识与可变性
+## 3.2. 标准类型层次
 
-元组在构造时固定了所含的引用，引用指向的对象仍可能发生改变。重复操作复制的是引用，`[[0] * 3] * 2` 的两行指向同一列表。推导式可构造彼此独立的行。
+`None` 是没有显式结果的函数的返回值。布尔值为 `True` 和 `False`。整数支持精确的整型运算。浮点数用有限精度表示，复数由实部和虚部组成。
+
+序列按位置索引。字符串、字节串、元组和范围不可变，列表可变。元组不能替换其中的引用，但它可以引用可变对象。映射按键查找值。集合保存互不相等的可哈希对象，不提供按位置索引的操作。
+
+## 3.3. 容器与引用
+
+重复序列时，每个位置引用原对象。用重复运算构造多行列表时，同一行的修改会通过其他引用可见。需要独立的行时，每次迭代都应创建新对象。
 
 ```python
-grid = [[0] * 3 for row in range(2)]
-grid[0][1] = 1
-print(grid[1][1])  # 0
+a = [[0] * 2] * 3
+b = [[0] * 2 for i in range(3)]
+a[0][1] = b[0][1] = 5
+print(a[2][1], b[2][1])  # 5 0
 ```
 
-[目录](python.zh_CN.md)　[‹ 词法分析](python-02-lexical.zh_CN.md)　[执行模型与名称绑定 ›](python-04-scope.zh_CN.md)
+## 3.4. 实例与特殊方法
+
+调用类会创建实例。初始化方法 `__init__` 接受新实例和调用时的实参。通过实例获取在类中定义的普通方法时，实例自动成为第一个实参。`len(x)` 和 `x[i]` 分别通过类型的长度和下标操作实现。
+
+```python
+class Row:
+    def __init__(self, data):
+        self.data = data
+    def __len__(self):
+        return len(self.data)
+    def __getitem__(self, i):
+        return self.data[i]
+
+row = Row([4, 9])
+print(len(row), row[1])  # 2 9
+```
+
+**参见**　[内置类型](python-12-methods.zh_CN.md)列出容器的操作及其返回值。[执行模型](python-04-scope.zh_CN.md)说明名称的作用域。
+
+[CASIO Python](python.zh_CN.md) » 3. 数据模型　|　[上一页](python-02-lexical.zh_CN.md)　|　[下一页](python-04-scope.zh_CN.md)

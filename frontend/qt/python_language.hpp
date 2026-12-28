@@ -1,5 +1,6 @@
 #pragma once
 #include <QHash>
+#include <optional>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
@@ -26,7 +27,9 @@ class PythonLanguage {
     QStringList legend_;
     QHash<QString, QJsonArray> members_;
     QJsonArray module_members(const QString& module);
-    QJsonArray import_candidates(const QString& source, const QString& prefix);
+    QJsonArray import_candidates(const QString& source, const QString& prefix, bool annotation);
+    std::optional<QJsonArray> import_list(const QString& uri, const QJsonObject& pos,
+                                          QString& member_of) const;
     struct Results {
         QHash<int, QString> by_line;
         QHash<QString, QString> by_name;

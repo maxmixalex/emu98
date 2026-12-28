@@ -232,7 +232,7 @@ class ProgramEditor final : public QMainWindow {
         stop_ = tool("program-stop", "Stop debugging", ToolIcon::stop, QKeySequence("Shift+F5"),
                      [this] { detach(); });
         bar->addSeparator();
-        tool("program-preferences", "Editor colors", ToolIcon::settings, {},
+        tool("program-preferences", "Editor", ToolIcon::settings, {},
              [this] { owner_.preferences(true); });
         tool("program-help", "User manual", ToolIcon::help, QKeySequence("F1"), [this] {
             owner_.show_manual(python_ ? QStringLiteral("casio-python")

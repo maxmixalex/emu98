@@ -109,6 +109,16 @@ PythonLanguage::PythonLanguage(const QString& uri, bool graph_modules)
         if (!QFile::copy(":/types/" + stub, stubs + dest))
             return;
     }
+    // Supply a dedicated Python prefix. Without it ty discovers .venv, conda,
+    // or the interpreter on PATH and indexes the desktop's site-packages.
+    const auto runtime = scratch_.filePath("calculator");
+    if (!QDir().mkpath(runtime + "/lib/python3.11/site-packages") ||
+        !QDir().mkpath(runtime + "/Lib/site-packages"))
+        return;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    for (const auto* variable : {"PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "CONDA_PREFIX"})
+        environment.remove(variable);
+    server_.setProcessEnvironment(environment);
     server_.setWorkingDirectory(root);
     server_.setStandardErrorFile(QProcess::nullDevice());
     server_.start(exe, {"server"});
@@ -122,7 +132,7 @@ PythonLanguage::PythonLanguage(const QString& uri, bool graph_modules)
                   {"hover", Obj{{"contentFormat", Array{"markdown", "plaintext"}}}},
                   {"diagnostic", Obj{}},
                   {"semanticTokens", semanticTokens}};
-    const Obj env{{"extra-paths", Array{stubs}}};
+    const Obj env{{"extra-paths", Array{stubs}}, {"python", runtime}};
     const Obj analysis{{"return-type-inference", "always"}};
     const Obj settings{{"configuration", Obj{{"environment", env}, {"analysis", analysis}}},
                        {"completions", Obj{{"autoImport", false}}}};
@@ -368,7 +378,8 @@ QJsonArray PythonLanguage::module_members(const QString& module) {
     return items;
 }
 
-QJsonArray PythonLanguage::import_candidates(const QString& source, const QString& prefix) {
+QJsonArray PythonLanguage::import_candidates(const QString& source, const QString& prefix,
+                                             bool annotation) {
     // Keep encoding comments, the module docstring and future imports first.
     const auto rows = source.split('\n');
     int line = 0;
@@ -408,6 +419,8 @@ QJsonArray PythonLanguage::import_candidates(const QString& source, const QStrin
     Array result;
     for (const auto& module : {QStringLiteral("typing"), QStringLiteral("math"),
                                QStringLiteral("random"), QStringLiteral("casioplot")}) {
+        if (module == "typing" && !annotation)
+            continue;
         const auto items = module_members(module);
         for (const QJsonValue value : items) {
             const auto label = value["label"].toString();
@@ -424,6 +437,74 @@ QJsonArray PythonLanguage::import_candidates(const QString& source, const QStrin
         }
     }
     return result;
+}
+// Return a value for import contexts owned by the calculator. Only delegate
+// member lookup to ty once the module itself has been resolved here.
+std::optional<QJsonArray> PythonLanguage::import_list(const QString& uri, const Obj& pos,
+                                                      QString& member_of) const {
+    const auto source = sources_.value(uri);
+    const int row = pos["line"].toInt();
+    auto statement = source.section('\n', row, row).left(pos["character"].toInt());
+    for (int i = row; i > 0 && !statement.contains('('); --i) {
+        const auto prior = source.section('\n', i - 1, i - 1).section('#', 0, 0).trimmed();
+        if (prior.endsWith('\\'))
+            statement.prepend(prior.chopped(1) + " ");
+        else if (prior.endsWith(',') || prior.endsWith('(') || prior.isEmpty())
+            statement.prepend(prior + " ");
+        else
+            break;
+    }
+    const bool separated = !statement.isEmpty() && statement.back().isSpace();
+    statement = statement.section(';', -1).section(':', -1).simplified();
+    static const QRegularExpression start(R"(^(?:from|import)\b)");
+    if (!start.match(statement).hasMatch())
+        return {};
+    QStringList modules{"builtins", "casioplot", "math", "random"};
+    if (uri.endsWith(".pyi"))
+        modules << "typing";
+    if (graph_modules_)
+        modules << "matplotlib" << "turtle";
+    const QFileInfo current(QUrl(uri).toLocalFile());
+    if (!current.filePath().isEmpty()) {
+        const auto files =
+            current.absoluteDir().entryInfoList({"*.py"}, QDir::Files | QDir::NoSymLinks);
+        static const QRegularExpression identifier(R"(^[a-zA-Z_]\w*$)");
+        for (const auto& file : files) {
+            const auto name = file.completeBaseName();
+            if (file != current && identifier.match(name).hasMatch() && !modules.contains(name))
+                modules.append(name);
+        }
+    }
+    static const QRegularExpression from(R"(^from ([\w.]+) import\b(.*)$)");
+    const auto members = from.match(statement);
+    auto prefix = statement.section(' ', 1).section(',', -1).trimmed();
+    if (members.hasMatch()) {
+        member_of = members.captured(1);
+        prefix = members.captured(2).section(',', -1).remove('(').trimmed();
+        if (prefix.contains(' '))
+            return Array{};
+        if (member_of == "matplotlib" && graph_modules_)
+            modules = {"pyplot"};
+        else if (modules.contains(member_of) ||
+                 (graph_modules_ && member_of == "matplotlib.pyplot"))
+            return {};
+        else
+            return Array{};
+    } else if (statement.startsWith("from ") && modules.contains(statement.section(' ', 1, 1)) &&
+               (separated || statement.count(' ') > 1)) {
+        const auto partial = statement.section(' ', 2);
+        if (QStringLiteral("import").startsWith(partial))
+            return Array{Obj{{"label", "import"}, {"kind", 14}, {"insertText", "import "}}};
+        return Array{};
+    } else if (graph_modules_ && prefix.startsWith("matplotlib.")) {
+        modules = {"pyplot"};
+        prefix.remove(0, 11);
+    }
+    Array choices;
+    for (const auto& module : std::as_const(modules))
+        if (completion_score(module, prefix) >= 0)
+            choices.append(Obj{{"label", module}, {"kind", 9}, {"insertText", module}});
+    return choices;
 }
 QJsonValue PythonLanguage::request(const QString& method, const QString& uri, const Obj& pos) {
     if (!ready_) {
@@ -451,6 +532,10 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
     if (!pos.isEmpty() && method != "semanticTokens/full" && method != "diagnostic" &&
         method != "documentSymbol")
         params["position"] = pos;
+    QString member_of;
+    if (method == "completion")
+        if (const auto imports = import_list(uri, pos, member_of))
+            return *imports;
     auto result = rpc("textDocument/" + method, params);
     const auto resolved = [&](int row, int offset) {
         const auto reply = rpc("textDocument/definition",
@@ -591,7 +676,7 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         const bool math =
             (leading.endsWith('.') && leading.size() >= 2 &&
              math_definition(resolved(line, std::max(0, col - int(name.size()) - 2)))) ||
-            leading.startsWith("from math import");
+            member_of == "math";
         const auto source = sources_.value(uri);
         static const QSet<QString> unsupported{
             "enumerate",  "filter",  "reversed", "frozenset", "bytearray", "memoryview",
@@ -628,9 +713,12 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         const auto prefix = text.left(col - name.size()).trimmed();
         static const QRegularExpression declaration(
             R"(^(?:import|from)\b|(?:^|\s)(?:class|def|as)$)");
-        if (name.size() >= 2 && !prefix.endsWith('.') && !declaration.match(prefix).hasMatch() &&
-            !prefix.contains('#') && !prefix.endsWith('"') && !prefix.endsWith('\'')) {
-            const auto suggestions = import_candidates(sources_.value(uri), name);
+        if (member_of.isEmpty() && name.size() >= 2 && !prefix.endsWith('.') &&
+            !declaration.match(prefix).hasMatch() && !prefix.contains('#') &&
+            !prefix.endsWith('"') && !prefix.endsWith('\'')) {
+            static const QRegularExpression annotation(R"((?::|->)\s*[\w.,\[\] ]*$)");
+            const auto suggestions = import_candidates(
+                source, name, uri.endsWith(".pyi") && annotation.match(prefix).hasMatch());
             for (const QJsonValue item : suggestions)
                 imports.append(item);
         }

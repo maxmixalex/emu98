@@ -8,6 +8,7 @@
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QTextTable>
+#include <QTextList>
 
 #include <array>
 #include <cstdio>
@@ -81,9 +82,68 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files)
             "table{border-collapse:collapse}th,td{vertical-align:top;text-align:left}"
             "pre{white-space:pre-wrap}a{text-decoration:underline}</style></head><body>\n")
             .arg(title);
+    const bool python = file.startsWith("python");
+    if (python) {
+        // The desktop reader supplies its own palette and copy action.
+        // A standalone HTML export also works without a web server.
+        html += QStringLiteral(R"html(<style>
+body{color:#222;max-width:56em;line-height:1.55}
+a{color:#0072aa;text-decoration:none}a:hover{text-decoration:underline}
+h1,h2{font-weight:normal;color:#20435c;line-height:1.3}
+h1{font-size:200%}h2{font-size:160%;margin-top:1.3em}
+.toc-entry{margin:.6em 0 .2em;font-weight:bold}.toc-child{margin:.15em 0 .15em 2em}
+.related{font-size:90%;padding:.5em 0;border-bottom:1px solid #ccc}
+.highlight-python,.highlight-text{position:relative}
+pre{padding:.8em 4em .8em 1em;background:#eeffcc;line-height:1.35;overflow:auto}
+button{position:absolute;right:.5em;top:.5em;cursor:pointer}
+.sig{font-size:112%;margin-top:1em}dd{margin-left:2em}
+th,td{border:1px solid #aaa}th{background:#eee}code{font-weight:600}
+.admonition{padding:.5em 1em;background:#eee;border-left:3px solid #4682b4}
+.k{color:#007020;font-weight:bold}.s{color:#4070a0}.c{color:#408080;font-style:italic}.n{color:#208050}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ for(const pre of document.querySelectorAll('pre')){
+  const text=pre.textContent, b=document.createElement('button');
+  b.textContent='%1';
+  b.onclick=async()=>{
+   try{await navigator.clipboard.writeText(text)}
+   catch{const r=document.createRange();r.selectNodeContents(pre);
+    const s=getSelection();s.removeAllRanges();s.addRange(r);if(!document.execCommand('copy'))return}
+   b.textContent='✓';setTimeout(()=>b.textContent='%1',1100)
+  };
+  pre.after(b);
+  if(!pre.parentElement.classList.contains('highlight-python'))continue;
+  const tokens=/(#[^\n]*)|("(?:\\.|[^"\n])*"|'(?:\\.|[^'\n])*')|(\b(?:if|else|elif|with|for|in|not|and|or|as|is|def|return|yield|while|del|import|from|raise|try|except|finally|class|pass|break|continue|assert|lambda|True|False|None|global|nonlocal)\b)|\b\d+(?:\.\d+)?/g;
+  let at=0;pre.replaceChildren();
+  for(const m of text.matchAll(tokens)){
+   const s=document.createElement('span');s.className=m[1]?'c':m[2]?'s':m[3]?'k':'n';
+   s.textContent=m[0];pre.append(text.slice(at,m.index),s);at=m.index+m[0].length
+  }pre.append(text.slice(at))
+ }
+});
+</script>
+<div class="document"><div class="body">
+)html")
+                    .arg(file.endsWith(".zh_CN.html") ? QStringLiteral("复制")
+                                                      : QStringLiteral("Copy"));
+    }
     int index = 0;
+    bool definition = false;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
         const int level = block.blockFormat().headingLevel();
+        const auto paragraph = (python && !level) ? inline_html(block) : QString{};
+        const bool signature = (paragraph.startsWith("<code>") && paragraph.endsWith("</code>") &&
+                                (file.startsWith("python-12-types-exceptions") ||
+                                 block.text() == "math.pi" || block.text() == "math.e")) ||
+                               (paragraph.startsWith("<code>") && paragraph.endsWith("</code>") &&
+                                block.text().contains('(') && block.text().endsWith(')'));
+        const bool related = paragraph.startsWith("<a ") && paragraph.contains("CASIO Python") &&
+                             paragraph.contains("»");
+        if (definition && (level || signature || related)) {
+            html += "</dd></dl>\n";
+            definition = false;
+        }
         if (level) {
             const auto id = QStringLiteral("section-%1").arg(index++);
             auto heading = block.text().toHtmlEscaped();
@@ -91,11 +151,19 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files)
             if (level == 2 && symbol.match(heading).hasMatch())
                 heading = QStringLiteral("<a name=\"%1\">%2</a>")
                               .arg(QString(heading).toLower().replace(' ', '-'), heading);
+            if (level == 2 && python)
+                heading = QStringLiteral("<a name=\"%1\"></a>").arg(id) + heading;
             html += QStringLiteral("<h%1 id=\"%2\">%3</h%1>\n").arg(level).arg(id, heading);
         } else if (auto* table = QTextCursor(block).currentTable()) {
             html += table_html(*table);
             block = table->lastCursorPosition().block();
         } else if (block.blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
+            if (python) {
+                const auto lang =
+                    block.blockFormat().stringProperty(QTextFormat::BlockCodeLanguage);
+                html += lang == "python" ? "<div class=\"highlight-python\">"
+                                         : "<div class=\"highlight-text\">";
+            }
             html += QStringLiteral("<pre>") + block.text().toHtmlEscaped();
             while (block.next().isValid() &&
                    block.next().blockFormat().hasProperty(QTextFormat::BlockCodeFence)) {
@@ -103,9 +171,27 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files)
                 html += QLatin1Char('\n') + block.text().toHtmlEscaped();
             }
             html += QStringLiteral("</pre>\n");
+            if (python)
+                html += "</div>\n";
+        } else if (python && block.textList()) {
+            const auto indent = block.textList()->format().indent();
+            html += QStringLiteral("<p class=\"%1\">%2</p>\n")
+                        .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
+        } else if (related) {
+            html += "<p class=\"related\">" + paragraph + "</p>\n";
+        } else if (signature) {
+            html += "<dl class=\"py function\"><dt class=\"sig sig-object py\">" + paragraph +
+                    "</dt><dd>\n";
+            definition = true;
+        } else if (python && paragraph.startsWith("<strong>")) {
+            html += "<p class=\"admonition\">" + paragraph + "</p>\n";
         } else if (!block.text().isEmpty())
             html += QStringLiteral("<p>%1</p>\n").arg(inline_html(block));
     }
+    if (definition)
+        html += "</dd></dl>\n";
+    if (python)
+        html += "</div></div>\n";
     html += QStringLiteral("</body></html>");
     save(out.filePath(file), html.toUtf8());
     files += QStringLiteral("<file>%1</file>").arg(file);

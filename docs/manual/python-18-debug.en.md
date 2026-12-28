@@ -1,4 +1,6 @@
-# 18. Multi-file debugging
+# Debugger
+
+[CASIO Python](python.en.md) » Debugger　|　[previous](python-17-editor.en.md)
 
 ## Start and control execution
 
@@ -21,4 +23,4 @@ Select a frame to inspect its file, line, parameters, locals and captured bindin
 
 Dependencies appear as read-only source snapshots during debugging. To change a module, end the session, save the original file, then restart from the entry script. Restart the calculator shell if it still retains earlier definitions.
 
-[Table of contents](python.en.md)　[‹ Editing and navigation](python-17-editor.en.md)
+[CASIO Python](python.en.md) » Debugger　|　[previous](python-17-editor.en.md)

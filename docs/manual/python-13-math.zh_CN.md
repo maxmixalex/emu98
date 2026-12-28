@@ -1,52 +1,121 @@
-# 13. math 与 random 模块
+# math — 数学函数
 
-## math
+[CASIO Python](python.zh_CN.md) » math — 数学函数　|　[上一页](python-12-types-exceptions.zh_CN.md)　|　[下一页](python-13-random.zh_CN.md)
 
-`import math`
+本模块提供实数数学函数和常量。先执行 `import math`。实数定义域以外的参数可能引发 `ValueError`，例如 `math.sqrt(-1)` 和 `math.log(0)`。
 
-三角函数的角参数和反三角函数的返回值以弧度表示，不受 BASIC 角度设置影响。`math.pi` 和 `math.e` 分别是 π 和自然对数底的浮点近似值。
+## 数论与表示
 
-| 函数 | 返回值 |
-| --- | --- |
-| `ceil(x)`、`floor(x)` | 分别为不小于 x 的最小整数、不大于 x 的最大整数 |
-| `fabs(x)`、`fmod(x, y)` | 绝对值、符号随被除数 x 的浮点余数 |
-| `modf(x)` | 由小数部分和整数部分组成的二元组，两项均为浮点数 |
-| `frexp(x)`、`ldexp(m, e)` | 将 x 分解为 (m, e)，或还原为 `m * 2**e` |
-| `sqrt(x)`、`pow(x, y)`、`exp(x)` | 平方根、x 的 y 次幂、e 的 x 次幂 |
-| `log(x[, base])`、`log10(x)` | 自然对数或指定底数的对数、常用对数 |
-| `sin(x)`、`cos(x)`、`tan(x)` | 正弦、余弦、正切 |
-| `asin(x)`、`acos(x)`、`atan(x)` | 反正弦、反余弦、反正切 |
-| `atan2(y, x)` | 向量 (x, y) 的方向角，保留象限信息 |
-| `sinh(x)`、`cosh(x)`、`tanh(x)` | 双曲正弦、双曲余弦、双曲正切 |
+`math.ceil(x)`
 
-`math.sqrt(-1)` 引发 `ValueError`。本模块不含 `math.isqrt`、`math.gcd` 和 `math.radians`。角度乘以 `math.pi / 180` 即得弧度。
+返回大于或等于 x 的最小整数。
+
+`math.floor(x)`
+
+返回小于或等于 x 的最大整数。负数向下取整与向零截断不同。
+
+`math.fabs(x)`
+
+以浮点数返回 x 的绝对值。
+
+`math.fmod(x, y)`
+
+返回 x 除以 y 的浮点余数。非零结果与 x 同号。`%` 的非零结果与 y 同号。
+
+`math.frexp(x)`
+
+返回 `(m, e)`，使 `x == m * 2**e`。x 非零时，m 的绝对值在 [0.5, 1) 内。
+
+`math.ldexp(m, e)`
+
+返回 `m * 2**e`，e 为整数。与 `frexp` 互逆。
+
+`math.modf(x)`
+
+按小数部分、整数部分的顺序返回两个浮点数，符号与 x 相同。
 
 ```python
 import math
 m, e = math.frexp(12)
-print(math.ldexp(m, e) == 12)  # True
-print(math.log(8, 2))          # 3
+print(m, e)                 # 0.75 4
+print(math.ldexp(m, e))     # 12.0
+print(math.floor(-1.25), int(-1.25))  # -2 -1
 ```
 
-## random
+## 幂函数与对数函数
 
-`import random`
+`math.exp(x)`
 
-| 函数 | 返回值 |
-| --- | --- |
-| `seed(n)` | 用整数初始化生成器。省略 n 引发 TypeError。 |
-| `getrandbits(k)` | 含 k 个随机位的非负整数。k 超过 32 引发 ValueError。 |
-| `random()` | 区间 [0, 1) 内的浮点数 |
-| `uniform(a, b)` | a 与 b 之间的浮点数 |
-| `randrange(stop)`、`randrange(start, stop[, step])` | 从相应的 range 取一项，不含 stop。 |
-| `randint(a, b)` | a 到 b 的整数，包含两个端点 |
-| `choice(seq)` | 非空序列中的一项 |
+返回以自然常数 e 为底、x 为指数的幂。
+
+`math.log(x[, base])`
+
+返回正数 x 的自然对数。指定 base 时返回以 base 为底的对数。底数必须为正且不为 1。
+
+`math.log10(x)`
+
+返回正数 x 以 10 为底的对数。
+
+`math.pow(x, y)`
+
+以浮点数计算 x 的 y 次幂。整型乘幂可用 `**`。
+
+`math.sqrt(x)`
+
+返回非负数 x 的非负平方根。
+
+## 三角函数
+
+角度输入和返回值以弧度表示。计算器其他应用中的角度单位设置对此无效。
+
+`math.sin(x)`
+
+`math.cos(x)`
+
+`math.tan(x)`
+
+分别返回 x 的正弦、余弦和正切。
+
+`math.asin(x)`
+
+返回 [−π/2, π/2] 内的反正弦。x 必须在 [−1, 1] 内。
+
+`math.acos(x)`
+
+返回 [0, π] 内的反余弦。x 必须在 [−1, 1] 内。
+
+`math.atan(x)`
+
+返回 [−π/2, π/2] 内的反正切。
+
+`math.atan2(y, x)`
+
+返回从 x 轴正方向到向量 (x, y) 的有向角。两个参数的符号共同决定象限。
 
 ```python
-import random
-random.seed(42)
-print(random.choice("ABC"))
-print(random.randrange(1, 10, 2))
+import math
+angle = math.atan2(1, -1)
+print(round(angle * 180 / math.pi))  # 135
 ```
 
-[目录](python.zh_CN.md)　[‹ 内置类型与方法](python-12-methods.zh_CN.md)　[casioplot 模块 ›](python-14-plot.zh_CN.md)
+## 双曲函数
+
+`math.sinh(x)`
+
+`math.cosh(x)`
+
+`math.tanh(x)`
+
+分别返回 x 的双曲正弦、双曲余弦和双曲正切。
+
+## 常量
+
+`math.pi`
+
+圆周率 π 的浮点近似值。
+
+`math.e`
+
+自然对数底 e 的浮点近似值。
+
+[CASIO Python](python.zh_CN.md) » math — 数学函数　|　[上一页](python-12-types-exceptions.zh_CN.md)　|　[下一页](python-13-random.zh_CN.md)

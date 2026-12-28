@@ -1,27 +1,60 @@
 # 5. 表达式
 
+[CASIO Python](python.zh_CN.md) » 5. 表达式　|　[上一页](python-04-scope.zh_CN.md)　|　[下一页](python-06-statements.zh_CN.md)
+
+## 5.1. 原子与显示式
+
 ```text
-primary    ::= atom | primary "." name | primary "[" subscript "]" | call
-power      ::= primary ["**" factor]
-factor     ::= ("+" | "-" | "~") factor | power
-comparison ::= bitwise_or (comp_operator bitwise_or)*
-expression ::= or_test ["if" or_test "else" expression] | lambda_expr
+atom    ::= identifier | literal | "(" [expression_list] ")"
+          | list_display | dict_display | set_display
+list_display ::= "[" [expression_list | comprehension] "]"
+comprehension ::= expression "for" target "in" iterable [comp_iter]
+comp_iter ::= "for" target "in" iterable [comp_iter] | "if" expression [comp_iter]
 ```
 
-## 绑定与解包
-
-`name = expr` 将右侧结果绑定到左侧名称。目标也可以是属性或可修改容器的元素。多个目标按顺序解包。右侧表达式先算完，再依次赋值。
+名称求值得到它绑定的对象。括号内只有一个表达式且无逗号时，结果就是该表达式的值。非空元组由逗号构成。`{}` 创建空字典，空集合由 `set()` 创建。推导式的各子句按从左到右的顺序嵌套执行。
 
 ```python
-a, b = 2, 5
-a, b = b, a
-a += 1
-print(a, b)  # 6 2
+print((3), (3,))
+pairs = [(x, y) for x in range(3) for y in range(x)]
+print(pairs)  # [(1, 0), (2, 0), (2, 1)]
 ```
 
-`+=`、`-=`、`*=` 等把操作结果写回原目标。对列表使用 `+=` 会原地扩展列表。
+## 5.2. 原型
 
-## 常用运算符，优先级从高到低
+```text
+primary      ::= atom | attributeref | subscription | slicing | call
+attributeref ::= primary "." identifier
+subscription ::= primary "[" expression_list "]"
+slicing      ::= primary "[" [lower] ":" [upper] [":" [step]] "]"
+call         ::= primary "(" [arguments] ")"
+```
+
+原型运算可以连续出现。求值 `a[i].f(x)` 时先得到 `a[i]`，然后获取属性 `f`，最后以 `x` 的值为实参调用它。序列下标从零开始，负下标从末尾计数。切片不含终止位置，步长不得为零。
+
+```python
+a = "abcd"
+print(a[1:3], a[::-1], a[-1])  # bc dcba d
+```
+
+## 5.3. 算术与移位
+
+`/` 计算真除法。`//` 对商向下取整，`%` 的非零结果与除数同号。整数满足 `x == (x // y) * y + x % y`。向左移 n 位等价于乘以 `2**n`，向右移等价于整除 `2**n`。负移位计数引发 `ValueError`。
+
+## 5.4. 比较与布尔运算
+
+比较可以串联。`a < b <= c` 只对 `b` 求值一次，且仅在第一项比较为真时对 `c` 求值。`in` 检查成员关系。用于字典时检查的是键。
+
+逻辑运算 `and`、`or` 返回最后求值的操作数。`not` 总是返回布尔值。条件表达式 `x if test else y` 先求 `test` 的值，然后只求被选中的一项。
+
+```python
+print(-7 // 3, -7 % 3)  # -3 2
+values = []
+print(values and values[0])  # []
+print(10 if not values else values[0])  # 10
+```
+
+## 5.5. 常用运算符，优先级从高到低
 
 | 写法 | 含义 |
 | --- | --- |
@@ -38,14 +71,10 @@ print(a, b)  # 6 2
 
 按位与、异或、或分别写作 `&`、`^`、`|`。`-2**2` 为 −4，`2**-2` 为 0.25。乘幂右侧允许一元负号。
 
-## 真假与短路
-
-False、None、零、空字符串及空容器为假。`a and b` 在 a 为假时直接返回 a。`a or b` 在 a 为真时直接返回 a。其他情况返回 b。比较可连写成 `0 <= x < 128`。用 `is None` 检查对象身份，用 `==` 比较值。
-
-## 求值顺序
+## 5.6. 求值顺序
 
 二元运算符的操作数自左向右求值。优先级决定每个运算符结合哪些操作数。乘方从右向左结合。乘方左侧的一元负号在乘方后应用，因此 `-2**2` 为 `-4`，`2**-2` 为 `0.25`。
 
 在 `a < b <= c` 中，中间操作数只求值一次。第一次比较为假时不求值 `c`。`is` 比较对象标识，`==` 比较值。
 
-[目录](python.zh_CN.md)　[‹ 执行模型与名称绑定](python-04-scope.zh_CN.md)　[简单语句 ›](python-06-statements.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » 5. 表达式　|　[上一页](python-04-scope.zh_CN.md)　|　[下一页](python-06-statements.zh_CN.md)

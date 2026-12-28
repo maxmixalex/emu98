@@ -249,8 +249,11 @@ void CodeEditor::set_type_hints(bool enabled) {
 QFont CodeEditor::hint_font() const {
     auto f = font();
     f.setPointSizeF(std::max(6.0, f.pointSizeF() * .85));
-    f.setBold(false);
-    f.setItalic(false);
+    const auto style = ink_style(Ink::inlay_type, language_.id);
+    f.setBold(style.bold);
+    f.setItalic(style.italic);
+    f.setUnderline(style.underline);
+    f.setStrikeOut(style.strike);
     return f;
 }
 int CodeEditor::hint_width(const QString& label) const {
@@ -566,12 +569,11 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
                 const auto edge = cursorRect(at);
                 const int w = hint_width(hint.label);
                 const QRect area(edge.left() - w + 2, edge.top() + 1, w - 4, edge.height() - 2);
-                QColor backdrop = color(Ink::type);
-                backdrop.setAlpha(31);
+                const QColor backdrop = color(Ink::inlay_background);
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(backdrop);
                 painter.drawRoundedRect(area, 3, 3);
-                painter.setPen(color(Ink::type));
+                painter.setPen(color(Ink::inlay_type));
                 painter.drawText(area, Qt::AlignCenter | Qt::TextSingleLine, hint.label);
             }
             painter.restore();

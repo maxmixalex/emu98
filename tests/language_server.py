@@ -218,7 +218,7 @@ def check(replies: dict[str, Any]) -> None:
 def check_imports(exe: str) -> None:
     """A first request must work without a background index of the host's site-packages."""
     with TemporaryDirectory() as folder:
-        doc = {"uri": (Path(folder).resolve() / "main.py").as_uri()}
+        doc = {"uri": (Path(folder).resolve() / "main.pyi").as_uri()}
         script = '''"""An example
 module."""
 from __future__ import annotations
@@ -259,6 +259,68 @@ draw_s
                     "range": {"start": point(3, 0), "end": point(3, 0)},
                 }
             ]
+
+
+def check_calculator_imports(exe: str) -> None:
+    with TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        (root / "vectors.py").write_text("def norm(x): return abs(x)\n", encoding="utf-8")
+        (root / "pydantic.pyi").write_text("class BaseModel: ...\n", encoding="utf-8")
+        doc = {"uri": (root / "main.py").as_uri()}
+        t = Transcript()
+        t.send("init", "initialize")
+        lines = [
+            "from ",
+            "from py",
+            "import math as m, vec",
+            "from pydantic import B",
+            "from vectors import no",
+            "from matplotlib import ",
+            "import ty",
+            "from math import sq",
+            "from math i",
+            "def choose(value: Lit",
+            "import math as m, py",
+            "from pydantic import (\n Base",
+            "from math import (\n sq",
+        ]
+        for i, line in enumerate(lines):
+            if not i:
+                t.send(
+                    "",
+                    "textDocument/didOpen",
+                    textDocument={**doc, "text": line, "languageId": "casio-python", "version": 1},
+                )
+            else:
+                t.send(
+                    "",
+                    "textDocument/didChange",
+                    textDocument={**doc, "version": i + 1},
+                    contentChanges=[{"text": line}],
+                )
+            t.send(
+                str(i),
+                "textDocument/completion",
+                textDocument=doc,
+                position=point(line.count("\n"), len(line.split("\n")[-1])),
+            )
+        t.send("", "exit")
+        result = t.run(exe)
+        labels = [{x["label"] for x in result[str(i)]} for i in range(len(lines))]
+        assert labels[0] == {
+            "math",
+            "random",
+            "builtins",
+            "matplotlib",
+            "turtle",
+            "casioplot",
+            "vectors",
+        }, labels[0]
+        assert not labels[1] and not labels[3] and not labels[6], labels
+        assert labels[2] == {"vectors"} and labels[4] == {"norm"}, labels
+        assert labels[5] == {"pyplot"} and "sqrt" in labels[7], labels
+        assert labels[8] == {"import"} and "Literal" not in labels[9], labels
+        assert not labels[10] and not labels[11] and "sqrt" in labels[12], labels
 
 
 def check_project(exe: str) -> None:
@@ -430,6 +492,7 @@ def check_manual(exe: str) -> None:
 if __name__ == "__main__":
     check(exchange(sys.argv[1]))
     check_imports(sys.argv[1])
+    check_calculator_imports(sys.argv[1])
     check_project(sys.argv[1])
     check_calculator_apis(sys.argv[1])
     check_manual(sys.argv[1])

@@ -1,4 +1,6 @@
-# 9. Exceptions and console I/O
+# 9. Exceptions
+
+[CASIO Python](python.en.md) » 9. Exceptions　|　[previous](python-08-functions.en.md)　|　[next](python-10-modules.en.md)
 
 ```text
 raise_stmt ::= "raise" [expression]
@@ -7,16 +9,11 @@ try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite
 handler    ::= "except" [expression ["as" name]] ":" suite
 ```
 
-## Console operations
+## 9.1. Raising exceptions
 
-| Call | Result |
-| --- | --- |
-| `print(a, b)` | Print with a space between items and a final newline |
-| `input("n? ")` | Wait for a line and return a string |
-| `int(s)` or `float(s)` | Parse an integer or floating-point number |
-| `str(x)` | Convert a value to text |
+`raise` takes an exception instance or exception class. Omitting the expression re-raises the exception being handled. A syntax error prevents compilation of a block before any of its handlers can execute.
 
-## try statement
+## 9.2. try statement
 
 Put fallible operations in try. The first matching except handles an error. The optional else runs on success. finally runs when leaving the protected block. Use `raise ValueError("range")` to signal an error explicitly.
 
@@ -30,18 +27,26 @@ except ZeroDivisionError:
     print("Zero")
 ```
 
-## Common exceptions
-
-| Exception | Check first |
-| --- | --- |
-| SyntaxError, IndentationError | Colons, indentation, brackets and firmware syntax |
-| NameError, ImportError | Case, binding order and [module locations](python-10-modules.en.md) |
-| TypeError, ValueError | Argument count, types, input format and range |
-| IndexError, KeyError | Index bounds and key presence |
-| MemoryError | Container sizes, recursion depth and module count |
-
-## Propagation
+## 9.3. Propagation
 
 Handlers are tried in order. A matching class also catches its subclasses. An unhandled exception unwinds the current call. A bare `raise` in a handler re-raises the active exception. The `else` suite runs on normal completion of the protected suite. `finally` runs when control leaves the statement.
 
-[Table of contents](python.en.md)　[‹ Function definitions and calls](python-08-functions.en.md)　[The import system ›](python-10-modules.en.md)
+## 9.4. Selecting a handler
+
+The interpreter tests `except` clauses in order. The first matching the exception class or one of its bases handles the exception. An exception raised in a handler is considered by enclosing handlers. `else` runs only on normal completion of the protected suite.
+
+```python
+def read_number(text):
+    try:
+        x = int(text)
+    except ValueError:
+        return None
+    else:
+        return x * x
+
+print(read_number("7"), read_number("?"))  # 49 None
+```
+
+**See also** [Built-in exceptions](python-12-types-exceptions.en.md) for the conditions that raise each exception.
+
+[CASIO Python](python.en.md) » 9. Exceptions　|　[previous](python-08-functions.en.md)　|　[next](python-10-modules.en.md)

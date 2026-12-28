@@ -157,15 +157,7 @@ void exercise(const char* path, std::string_view stage_name) {
     } else if (stage_name == "prepare") {
         session.run(200'000'000);
         acknowledge();
-        const auto preview = session.preview_storage();
-        check(preview && preview->persistent.entries.empty(),
-              "Factory flash preview must exclude the RAM projection");
         const auto original = session.storage_catalog();
-        const auto background = preview->complete();
-        check(original.entries.size() == background.entries.size() &&
-                  original.free_bytes == background.free_bytes &&
-                  original.capacity_bytes == background.capacity_bytes,
-              "Background USB projection and synchronous catalog disagree");
         check(original.free_bytes == 3'112'960u && original.capacity_bytes == 3'125'248u,
               "Unexpected factory FAT capacity");
         edit(create_directory, {"Projects"});

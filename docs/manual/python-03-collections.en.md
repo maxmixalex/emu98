@@ -1,47 +1,53 @@
-# 3. Data model and containers
+# 3. Data model
 
-```text
-tuple_display ::= "(" [expression "," [expression_list]] ")"
-list_display  ::= "[" [expression_list | comprehension] "]"
-dict_display  ::= "{" [pair ("," pair)* [","]] "}"
-pair          ::= expression ":" expression
-slice         ::= [lower] ":" [upper] [":" [step]]
-```
+[CASIO Python](python.en.md) » 3. Data model　|　[previous](python-02-lexical.en.md)　|　[next](python-04-scope.en.md)
 
-## Choosing a container
+## 3.1. Objects, values and types
 
-| Form | Behavior |
-| --- | --- |
-| `"abc"` | Immutable string. `"a,b".split(",")` produces two items. |
-| `(1,)` | A one-item tuple needs a comma. Tuples are immutable. |
-| `[2, 3]` | Mutable list. append adds at the end. pop removes and returns an item. |
-| `{"x": 2}` | A dictionary maps unique keys to values. Use `{}` for an empty one. |
-| `{2, 3}` | A set removes duplicates. Use `set()` for an empty one. |
-
-## Indices and slices
-
-Sequences start at index 0. Index −1 selects the final item. len counts items. `a[start:stop:step]` includes start and excludes stop. Step defaults to 1 and cannot be 0. Prefer slices without an explicit step on older MicroPython builds.
-
-## Sharing and shallow copies
-
-`b = a` shares a list. `a[:]` copies the outer list and shares its items. Reading a missing dictionary key raises KeyError. Use get to provide a default.
+Every object has an identity, a type and a value. Identity is fixed during its lifetime. `is` compares identities and `==` compares values. Rebinding a name leaves the object formerly bound to it unchanged.
 
 ```python
-a = [2, 3, 5]
-b = a[:]
-b.append(7)
-rec = {"last": b[-1]}
-print(len(a), rec.get("last", 0))  # 3 7
+a = [2]
+b = a
+c = a[:]
+a[0] = 3
+print(a is b, a == c)  # True False
 ```
 
-## Identity and mutability
+## 3.2. The standard type hierarchy
 
-A tuple fixes its references at construction. It can still refer to a mutable object. Repetition copies references, so every row of `[[0] * 3] * 2` names the same list. A comprehension creates independent rows.
+`None` is returned by functions that produce no explicit result. The Boolean values are `True` and `False`. Integers support exact integer arithmetic. Floats have finite precision. Complex numbers have real and imaginary parts.
+
+Sequences are indexed by position. Strings, bytes, tuples and ranges are immutable. Lists are mutable. A tuple fixes its references but may refer to mutable objects. Mappings retrieve values by key. Sets hold distinct hashable elements and do not support positional indexing.
+
+## 3.3. Containers and references
+
+Sequence repetition copies references. When repeated rows share a list, modifying a cell is visible through every reference to its row. To obtain independent rows, construct a new list on each iteration.
 
 ```python
-grid = [[0] * 3 for row in range(2)]
-grid[0][1] = 1
-print(grid[1][1])  # 0
+a = [[0] * 2] * 3
+b = [[0] * 2 for i in range(3)]
+a[0][1] = b[0][1] = 5
+print(a[2][1], b[2][1])  # 5 0
 ```
 
-[Table of contents](python.en.md)　[‹ Lexical analysis](python-02-lexical.en.md)　[Execution model and name binding ›](python-04-scope.en.md)
+## 3.4. Instances and special methods
+
+Calling a class constructs an instance. The initializer `__init__` receives the new instance and the supplied arguments. An ordinary method retrieved through an instance binds that instance as its first argument. `len(x)` and `x[i]` use the length and subscription operations defined by the type.
+
+```python
+class Row:
+    def __init__(self, data):
+        self.data = data
+    def __len__(self):
+        return len(self.data)
+    def __getitem__(self, i):
+        return self.data[i]
+
+row = Row([4, 9])
+print(len(row), row[1])  # 2 9
+```
+
+**See also** [Built-in types](python-12-methods.en.md) for container operations and [Execution model](python-04-scope.en.md) for the scope of names.
+
+[CASIO Python](python.en.md) » 3. Data model　|　[previous](python-02-lexical.en.md)　|　[next](python-04-scope.en.md)

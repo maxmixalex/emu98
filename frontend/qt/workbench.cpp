@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include "guest_task.hpp"
 #include "workbench.hpp"
+#include "pixel_scaling.hpp"
 #include "desktop_shell.hpp"
 #include "debug_workspace.hpp"
 #include "storage_dialog.hpp"
@@ -438,8 +439,7 @@ class Screen final : public QWidget {
         }
         painter.translate(width() / 2.0, height() / 2.0);
         painter.rotate(rotation_);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        painter.drawImage(target, image_);
+        pixels::draw(painter, target, image_, &pixel_cache_);
         // This is a host indicator. Leave the guest framebuffer, exports and recording alone.
         if (paused_) {
             painter.resetTransform();
@@ -466,6 +466,7 @@ class Screen final : public QWidget {
 
   private:
     QImage image_;
+    pixels::Cache pixel_cache_;
     std::array<u8, 1024> previous_{};
     QRgb lcd_on_, lcd_off_, lcd_frame_;
     bool physical_ = false, paused_ = false;
@@ -2858,6 +2859,12 @@ void CalculatorWindow::preferences(bool editor_page) {
     auto_skin->setObjectName(QStringLiteral("preferences-auto-skin"));
     auto_skin->setChecked(automatic_skin_);
     general->addRow(auto_skin);
+    auto* scaling = new QComboBox(&dialog);
+    scaling->setObjectName("pixel-scaling");
+    scaling->addItems(
+        {ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"), ui("Integer scale")});
+    scaling->setCurrentIndex(int(pixels::filter()));
+    general->addRow(ui("Scaling algorithm"), scaling);
 
     auto* status = page(ui("Status bar"), QStyle::SP_FileDialogListView);
     const std::array fields{std::pair{model_status_, ui("Processor")},
@@ -3069,18 +3076,28 @@ void CalculatorWindow::preferences(bool editor_page) {
     severity->setCurrentIndex(int(log_level_));
     logging->addRow(ui("Minimum log level"), severity);
 
-    auto* colors = page(ui("Editor colors"), QStyle::SP_FileIcon);
-    edit_colors(colors, draft);
+    auto* editor_form = page(ui("Editor"), QStyle::SP_FileIcon);
+    auto* colors = new QGroupBox(ui("Color schemes"), &dialog);
+    colors->setObjectName("editor-color-section");
+    edit_colors(new QFormLayout(colors), draft);
+    editor_form->addRow(colors);
+    auto* python = new QGroupBox("Python", &dialog);
+    python->setObjectName("editor-python-section");
+    auto* py_form = new QFormLayout(python);
+    editor_form->addRow(python);
     auto* inlay = new QCheckBox(ui("Show inferred Python types inline"), &dialog);
     inlay->setObjectName("editor-inlay-types");
     inlay->setChecked(settings.value("editor/inlayTypes", false).toBool());
-    colors->addRow(inlay);
+    py_form->addRow(inlay);
     nav->item(nav->count() - 1)->setIcon(editor_icon(palette(), ToolIcon::settings));
     const auto tip = [](QFormLayout* group, QWidget* control, const QString& hint) {
         control->setToolTip(hint);
         if (auto* label = group->labelForField(control))
             label->setToolTip(hint);
     };
+    tip(general, scaling,
+        ui("Scale the LCD and native BASIC glyphs. Screenshots and recordings keep the original "
+           "pixels."));
     tip(general, language, ui("Change the language of menus, dialogs and help."));
     reopen->setToolTip(ui("Load the last ROM when Emu98 starts without a file."));
     auto_skin->setToolTip(ui("Select a skin using the ROM model and SD slot."));
@@ -3127,6 +3144,15 @@ void CalculatorWindow::preferences(bool editor_page) {
                 store_preferences();
             }
             save_colors(draft);
+            pixels::filter() = pixels::Filter(scaling->currentIndex());
+            if (!test_mode_)
+                settings.setValue("display/pixelScaling", scaling->currentIndex());
+            for (auto* widget : QApplication::allWidgets()) {
+                if (dynamic_cast<Screen*>(widget))
+                    widget->update();
+                if (auto* edit = dynamic_cast<CodeEditor*>(widget))
+                    edit->viewport()->update();
+            }
             if (!test_mode_)
                 settings.setValue("editor/inlayTypes", inlay->isChecked());
             for (auto* widget : QApplication::allWidgets())

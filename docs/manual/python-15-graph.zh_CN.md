@@ -1,19 +1,10 @@
-# 15. Graph 35+E II 扩展绘图库
+# turtle — 海龟绘图
 
-**适用范围**　Graph 35+E II 的 OS 3.50 和 3.71。同期的国际版 fx-9750GIII 与 fx-9860GIII 使用 `casioplot` 直接绘图。
+[CASIO Python](python.zh_CN.md) » turtle — 海龟绘图　|　[上一页](python-14-plot.zh_CN.md)　|　[下一页](python-15-pyplot.zh_CN.md)
 
-## turtle
+**可用性**　Graph 35+E II，OS 3.50 和 3.71。fx-9750GIII 与 fx-9860GIII 的相应版本提供 [casioplot](python-14-plot.zh_CN.md)。
 
-`import turtle as t`
-
-海龟有位置、朝向与画笔状态。落笔时移动会沿路径绘制线条，转向只改变朝向。坐标属于海龟绘图空间。
-
-| 操作 | 函数 |
-| --- | --- |
-| 移动 | `forward(d)`、`backward(d)`、`goto(x, y)`、`setx(x)`、`sety(y)`、`home()`、`circle(r)` |
-| 方向 | `left(a)`、`right(a)`、`setheading(a)`、`heading()`、`towards(x, y)` |
-| 坐标 | `position()`、`xcor()`、`ycor()`、`distance(x, y)` |
-| 画笔与可见性 | `penup()`、`pendown()`、`isdown()`、`pensize`、`pencolor`、`showturtle()`、`hideturtle()`、`isvisible()` |
+海龟的位置和朝向决定下一次移动的路径。画笔落下时，移动会在路径上留下线条。角度以度为单位。
 
 ```python
 import turtle as t
@@ -22,16 +13,96 @@ for side in range(4):
     t.left(90)
 ```
 
-## pyplot
+## 移动和方向
 
-`from matplotlib import pyplot as plt`
+`turtle.forward(d)`
 
-本模块实现一组绘图接口。`plot` 连接样本点，`scatter` 绘制散点，`bar` 绘制条形图，`hist` 将观测值分组，`boxplot` 概括分布。`axis` 与 `grid` 控制坐标轴和网格，`text` 与 `arrow` 用于标注。`show()` 显示图形。
+`turtle.backward(d)`
 
-```python
-from matplotlib import pyplot as plt
-plt.plot([0, 1, 2], [0, 1, 4])
-plt.show()
-```
+沿当前朝向前进或后退 d，不改变朝向。简写为 `fd` 和 `bk`，后退也可用 `back`。
 
-[目录](python.zh_CN.md)　[‹ casioplot 模块](python-14-plot.zh_CN.md)　[注解与静态分析 ›](python-16-types.zh_CN.md)
+`turtle.goto(x, y)`
+
+移至绝对坐标 (x, y)。别名为 `setpos` 和 `setposition`。
+
+`turtle.setx(x)`
+
+`turtle.sety(y)`
+
+只改变横坐标或纵坐标。
+
+`turtle.left(angle)`
+
+`turtle.right(angle)`
+
+向左或向右旋转指定角度。简写为 `lt` 和 `rt`。
+
+`turtle.setheading(angle)`
+
+设定绝对朝向。简写为 `seth`。
+
+`turtle.circle(radius[, extent])`
+
+绘制指定半径的圆。给出 extent 时，仅绘制对应角度的圆弧。
+
+`turtle.home()`
+
+返回原点并恢复初始朝向。
+
+`turtle.position()`
+
+`turtle.xcor()`
+
+`turtle.ycor()`
+
+`turtle.heading()`
+
+分别返回坐标对、横坐标、纵坐标及朝向。`pos` 为 `position` 的简写。
+
+`turtle.distance(x, y)`
+
+`turtle.towards(x, y)`
+
+返回到目标点的距离或指向目标点的方向角。
+
+## 画笔与外观
+
+`turtle.penup()`
+
+`turtle.pendown()`
+
+`turtle.isdown()`
+
+抬笔、落笔或查询是否落笔。`pu`、`up` 表示抬笔，`pd`、`down` 表示落笔。
+
+`turtle.pensize([width])`
+
+`turtle.pencolor([color])`
+
+查询或设置线宽、画笔颜色。`width` 是 `pensize` 的别名。
+
+`turtle.showturtle()`
+
+`turtle.hideturtle()`
+
+`turtle.isvisible()`
+
+显示、隐藏海龟或查询其可见性。前两项简写为 `st`、`ht`。
+
+`turtle.shape([name])`
+
+`turtle.speed([speed])`
+
+查询或设置形状和速度。
+
+`turtle.write(text)`
+
+在当前位置写入文本。
+
+`turtle.clear()`
+
+`turtle.reset()`
+
+清除图形。`reset` 还原海龟状态。
+
+[CASIO Python](python.zh_CN.md) » turtle — 海龟绘图　|　[上一页](python-14-plot.zh_CN.md)　|　[下一页](python-15-pyplot.zh_CN.md)

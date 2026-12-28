@@ -896,8 +896,12 @@ void CalculatorWindow::manage_skins() {
     heading_font.setBold(true);
     title->setFont(heading_font);
     detail->addWidget(title);
-    auto* preview = new PreviewImage(&dialog);
+    auto* preview = new QWidget(&dialog);
     preview->setObjectName(QStringLiteral("skin-manager-preview"));
+    preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto* preview_layout = new QVBoxLayout(preview);
+    preview_layout->setContentsMargins(0, 0, 0, 0);
+    preview_layout->setSizeConstraint(QLayout::SetNoConstraint);
     preview->setMinimumSize(140, 190);
     detail->addWidget(preview, 1);
     auto* metadata = new QTreeWidget(&dialog);
@@ -923,7 +927,10 @@ void CalculatorWindow::manage_skins() {
         rename_button->setEnabled(managed);
         import_button->setEnabled(library.size() < library_limit);
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
-        preview->set_source({});
+        if (auto* old = preview_layout->takeAt(0)) {
+            delete old->widget();
+            delete old;
+        }
         metadata->clear();
         metadata->setToolTip({});
         try {
@@ -953,8 +960,27 @@ void CalculatorWindow::manage_skins() {
                                      3 * metadata->sizeHintForRow(0) + 2 * metadata->frameWidth() +
                                      2);
             const auto state = observation();
-            preview->set_source(skin_preview(skin, state.lcd, display_.current(), false,
-                                             QSize(900, 1500), state.lcd_contrast_offset));
+            auto palette = display_.current();
+            if (skin.physical) {
+                if (palette.id == "skin") {
+                    palette.foreground = QColor(skin.lcd_on);
+                    palette.background = QColor(skin.lcd_off);
+                }
+                // Keep a live faceplate. The vector renderer receives the final
+                // physical pixel dimensions, including monitor DPI changes.
+                auto* face = new Faceplate(skin, preview);
+                face->attach_lcd(
+                    preview_lcd(skin, state.lcd, palette, state.lcd_contrast_offset, face));
+                face->setMinimumSize(0, 0);
+                face->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+                for (auto* element : face->findChildren<QWidget*>())
+                    element->setFocusPolicy(Qt::NoFocus);
+                preview_layout->addWidget(face);
+            } else {
+                auto* legacy = new PreviewImage(preview);
+                legacy->set_source(skin_preview(skin, state.lcd, palette));
+                preview_layout->addWidget(legacy);
+            }
             const auto profile = observation().profile.id;
             const bool compatible =
                 skin.shared_keymap ||

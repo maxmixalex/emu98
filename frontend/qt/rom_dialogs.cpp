@@ -26,7 +26,7 @@
 #include <QComboBox>
 #include <QScreen>
 #include <QPushButton>
-#include <QToolButton>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QStyle>
 #include <QTimer>
@@ -621,12 +621,29 @@ void show_about(QWidget* parent) {
         if (name != "LICENSE")
             files->addItem(labels.value(name, QFileInfo(name).completeBaseName()), name);
     auto* bottom = new QHBoxLayout;
-    auto* details = new QToolButton(&dialog);
+    auto* details = new QPushButton(&dialog);
+    details->setAutoDefault(false);
+    details->setIconSize(QSize(12, 12));
+    // Use one vector chevron at both states. Rasterize at the target DPR
+    // instead of letting the platform style stretch its menu indicator.
+    const auto disclosure = [details](bool expanded) {
+        QPixmap image(QSize(12, 12) * details->devicePixelRatioF());
+        image.setDevicePixelRatio(details->devicePixelRatioF());
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(details->palette().buttonText().color(), 1.35, Qt::SolidLine,
+                            Qt::RoundCap, Qt::RoundJoin));
+        painter.translate(6, 6);
+        if (expanded)
+            painter.rotate(90);
+        painter.drawPolyline(QPolygonF{{-1.5, -3}, {1.5, 0}, {-1.5, 3}});
+        painter.end();
+        details->setIcon(QIcon(image));
+    };
     details->setObjectName("about-details");
     details->setText(ui("Details"));
-    details->setAutoRaise(true);
-    details->setArrowType(Qt::RightArrow);
-    details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    disclosure(false);
     bottom->addWidget(details);
     bottom->addStretch();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -634,11 +651,11 @@ void show_about(QWidget* parent) {
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     bottom->addWidget(buttons);
     layout->addLayout(bottom);
-    QObject::connect(details, &QToolButton::clicked, &dialog, [&, compact = 0]() mutable {
+    QObject::connect(details, &QPushButton::clicked, &dialog, [&, compact = 0]() mutable {
         const bool expanded = panel->isHidden();
         if (expanded)
             compact = dialog.height();
-        details->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        disclosure(expanded);
         panel->setVisible(expanded);
         layout->activate();
         const auto room = dialog.screen()->availableGeometry();

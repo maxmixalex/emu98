@@ -1,39 +1,55 @@
-# 14. casioplot
+# casioplot — Pixel graphics
 
-## Coordinates and color
+[CASIO Python](python.en.md) » casioplot — Pixel graphics　|　[previous](python-13-random.en.md)　|　[next](python-15-graph.en.md)
 
-These forms target the 128 × 64 monochrome GIII drawing area. Use `import casioplot as cp`. The origin is at the upper left. x increases to the right and y downwards.
-
-| Parameter | Accepted values |
-| --- | --- |
-| x, y | Integers. x runs from 0 to 127, y from 0 to 63. |
-| color | RGB tuple or list of three integers from 0 through 255. Default black. |
-| text | String of displayable ASCII characters |
-| size | `"medium"` (default) or `"large"` |
-
-White requires red of at least 248, green of at least 252 and blue of at least 248. Other values give black. Prefer `(0, 0, 0)` or `(255, 255, 255)`.
-
-## Drawing functions
-
-Brackets here mark optional arguments. Draw into the buffer, then call show_screen to display the result.
-
-| Call | Effect and result |
-| --- | --- |
-| `cp.clear_screen()` | Clear the buffer to white |
-| `cp.set_pixel(x, y[, color])` | Set one pixel. Ignore out-of-range coordinates. |
-| `cp.get_pixel(x, y)` | Return a black or white RGB tuple, or None outside the area |
-| `cp.draw_string(x, y, text[, color[, size]])` | Draw at the given origin. Clip text at the edges. |
-| `cp.show_screen()` | Display the graphics buffer |
+`casioplot` operates on a drawing buffer in memory. Drawing functions modify the buffer immediately. Call `show_screen()` to display the result.
 
 ```python
 import casioplot as cp
+
 cp.clear_screen()
-for x in range(40):
-    cp.set_pixel(x, x)
-cp.draw_string(45, 10, "Line")
+for x in range(64):
+    cp.set_pixel(x, 63 - x)
+print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
 
-This draws a diagonal from (0, 0) through (39, 39) with the word Line on its right.
+## Coordinates and colors
 
-[Table of contents](python.en.md)　[‹ math and random](python-13-math.en.md)　[Graph 35+E II graphics modules ›](python-15-graph.en.md)
+The drawing area on the monochrome models is 128 × 64 pixels. Integer coordinates run from `(0, 0)` at the top left to `(127, 63)` at the bottom right. The x-axis points right and the y-axis points down.
+
+A color is a tuple or list of three integers in the range 0 through 255, in red, green, blue order. The result is white when all three components reach at least 248, 252 and 248 respectively, and black otherwise. The default is black.
+
+## Drawing functions
+
+`casioplot.clear_screen()`
+
+Fill the buffer with white. Return `None`.
+
+`casioplot.set_pixel(x, y[, color])`
+
+Write color at (x, y). Ignore coordinates outside the drawing area. Return `None`.
+
+`casioplot.get_pixel(x, y)`
+
+Return the current RGB tuple, `(0, 0, 0)` for black or `(255, 255, 255)` for white. Out-of-bounds coordinates return `None`. The buffer need not have been displayed.
+
+`casioplot.draw_string(x, y, text[, color[, size]])`
+
+Draw printable ASCII text at the given position. The size is `"medium"` (default) or `"large"`. Text outside the drawing area is clipped.
+
+`casioplot.show_screen()`
+
+Display the buffer. Multiple writes can be displayed together with a single call.
+
+```python
+import casioplot as cp
+
+cp.clear_screen()
+cp.draw_string(2, 4, "Area", (0, 0, 0), "large")
+cp.show_screen()
+```
+
+**See also** On Graph 35+E II, [turtle](python-15-graph.en.md) and [matplotlib.pyplot](python-15-pyplot.en.md) supply additional graphics operations.
+
+[CASIO Python](python.en.md) » casioplot — Pixel graphics　|　[previous](python-13-random.en.md)　|　[next](python-15-graph.en.md)

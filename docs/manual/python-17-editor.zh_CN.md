@@ -1,4 +1,6 @@
-# 17. 编辑与导航
+# 编辑器
+
+[CASIO Python](python.zh_CN.md) » 编辑器　|　[上一页](python-16-types.zh_CN.md)　|　[下一页](python-18-debug.zh_CN.md)
 
 ## 在源码中导航
 
@@ -24,4 +26,12 @@
 
 在设置的编辑器页为三种语言分别选择方案。方案管理器读写 `.e98editor` 文件。TextMate 规则可分别指定作用域的前景色和字体样式，例如 `bold`、`italic`。
 
-[目录](python.zh_CN.md)　[‹ 注解与静态分析](python-16-types.zh_CN.md)　[多文件调试 ›](python-18-debug.zh_CN.md)
+## 行内类型提示
+
+在 **设置 → 编辑器 → Python** 中启用行内类型提示。在 **配色方案** 中打开当前 CASIO Python 方案，设置类型提示的前景、背景和字形。提示随分析结果更新，不参与复制、查找或程序发送。
+
+## 模块名补全
+
+`from` 与 `import` 后的候选来自[计算器模块](python-01-files.zh_CN.md)和当前脚本所在目录中的普通 `.py` 文件。分析器可以读取 `.pyi` 声明以推断类型。仅有声明的模块不会成为可发送的依赖。
+
+[CASIO Python](python.zh_CN.md) » 编辑器　|　[上一页](python-16-types.zh_CN.md)　|　[下一页](python-18-debug.zh_CN.md)

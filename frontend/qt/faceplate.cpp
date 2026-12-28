@@ -315,6 +315,23 @@ class FaceKey final : public QPushButton {
         setToolTip(tip.join(QLatin1Char('\n')).toHtmlEscaped());
     }
 
+    bool is_rocker() const {
+        return role_ == "replay";
+    }
+    QPainterPath shade_path() const {
+        QPainterPath path;
+        if (artwork_key_ || image_) {
+            if (rocker_cap_.isEmpty())
+                path.addRoundedRect(key_rect(), key_rect().height() * .14,
+                                    key_rect().height() * .14);
+            else
+                path = local_rocker_cap();
+        } else if (role_ == "replay" && !rocker_cap_.isEmpty()) {
+            path = local_rocker_cap();
+        } else
+            path = cap_shape(QRectF(key_rect()).adjusted(1, 1, -1, -2));
+        return key_transform().map(path).translated(pos());
+    }
     void update_input_region() {
         if (role_ != QStringLiteral("replay") || rocker_cap_.isEmpty())
             return;
@@ -1225,20 +1242,27 @@ void Faceplate::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     paint_body(painter);
 }
-QRect Faceplate::keypad_bounds() const {
-    // Work in unrotated face coordinates. Include the legends over the
-    // function keys and the bottom lip, leaving the housing rails exposed.
-    QRectF keys;
-    for (const auto& [button, bounds] : buttons_)
-        if (!button->isHidden())
-            keys = keys.united(QRectF(bounds));
-    if (keys.isEmpty())
-        return {};
-    const auto unit = skin_.canvas.width() / 320.0;
-    auto box = keys.adjusted(-6 * unit, -26 * unit, 6 * unit, 12 * unit);
-    const int top = keypad_only_ ? skin_.keypad_top : skin_.display_bounds.bottom() + 1;
-    box = box.intersected(QRectF(0, top, skin_.canvas.width(), skin_.canvas.height() - top));
-    return drawing_transform().mapRect(box).toAlignedRect().intersected(rect());
+QPainterPath Faceplate::keypad_caps() const {
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    QPainterPath pad;
+    for (const auto& key : buttons_) {
+        auto* cap = static_cast<FaceKey*>(key.first);
+        if (!cap->isHidden())
+            (cap->is_rocker() ? pad : path).addPath(cap->shade_path());
+    }
+    // The REPLAY disc has a stationary center. Shade it with the four
+    // moving sectors, without seams or the dead zone of the hit mask.
+    if (!pad.isEmpty()) {
+        const auto rect = pad.boundingRect();
+        if (skin_.housing != HousingStyle::slim) {
+            QPainterPath center;
+            center.addEllipse(rect.center(), rect.width() * .31, rect.height() * .31);
+            pad = pad.united(center);
+        }
+        path.addPath(pad);
+    }
+    return path;
 }
 void Faceplate::paint_body(QPainter& painter) {
     painter.setRenderHint(QPainter::Antialiasing);

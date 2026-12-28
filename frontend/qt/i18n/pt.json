@@ -1209,5 +1209,15 @@
   "LCD area at the original skin scale. The calculator displays 128 × 64 pixels.": "Área do LCD à escala original da capa. A calculadora apresenta 128 × 64 píxeis.",
   "Show inferred Python types inline": "Mostrar tipos inferidos de Python no código",
   "Limit a type to the listed values. CASIO Python has no typing module. This import is for editor analysis only.": "Limita o tipo aos valores indicados. O CASIO Python não inclui o módulo typing. Esta importação serve apenas para análise no editor.",
-  "%1 is available to the editor but absent from the calculator library.": "O editor reconhece %1, mas a biblioteca da calculadora não o inclui."
+  "%1 is available to the editor but absent from the calculator library.": "O editor reconhece %1, mas a biblioteca da calculadora não o inclui.",
+  "Color schemes": "Esquemas de cores",
+  "Inlay hint text": "Texto das dicas de tipo",
+  "Inlay hint background": "Fundo das dicas de tipo",
+  "Scaling algorithm": "Algoritmo de escala",
+  "Pixel coverage": "Média por área",
+  "Nearest neighbor": "Vizinho mais próximo",
+  "Bilinear": "Bilinear",
+  "Integer scale": "Fator inteiro",
+  "Scale the LCD and native BASIC glyphs. Screenshots and recordings keep the original pixels.": "Dimensiona o ecrã e os glifos BASIC. As capturas mantêm os píxeis originais.",
+  "Copied": "Copiado"
 }

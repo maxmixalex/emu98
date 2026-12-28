@@ -1,4 +1,6 @@
-# 17. Editing and navigation
+# Editor
+
+[CASIO Python](python.en.md) » Editor　|　[previous](python-16-types.en.md)　|　[next](python-18-debug.en.md)
 
 ## Source navigation
 
@@ -24,4 +26,12 @@ The editor uses Astral ty to analyze source and visible modules. The inferred ty
 
 Select a scheme per language on the editor page in settings. The scheme manager reads and writes `.e98editor` files. TextMate rules can specify a foreground color and font styles such as `bold` and `italic` for a scope.
 
-[Table of contents](python.en.md)　[‹ Annotations and static analysis](python-16-types.en.md)　[Multi-file debugging ›](python-18-debug.en.md)
+## Inlay type hints
+
+Enable inlay type hints under **Settings → Editor → Python**. Open the current CASIO Python scheme under **Color schemes** to change hint foreground, background and font style. Hints follow analysis and are excluded from copied text, searches and program transfers.
+
+## Module name completion
+
+Following `from` and `import` the editor offers [calculator modules](python-01-files.en.md) and ordinary `.py` files beside the script. The analyzer reads `.pyi` declarations for type information. A declaration alone does not create a transferable dependency.
+
+[CASIO Python](python.en.md) » Editor　|　[previous](python-16-types.en.md)　|　[next](python-18-debug.en.md)

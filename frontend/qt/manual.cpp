@@ -1,4 +1,7 @@
 #include "manual.hpp"
+#include "signature_help.hpp"
+#include <QClipboard>
+#include <QToolTip>
 #include "faceplate.hpp"
 #include "localization.hpp"
 
@@ -273,6 +276,16 @@ class Manual final : public QDialog {
         // Only generated topic links can navigate this browser. Keep the
         // native tree, history and search selection on the same page.
         connect(reader, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+            if (url.scheme() == "copy-code") {
+                bool valid = false;
+                const int example_index = url.path().toInt(&valid);
+                const auto& snippets = std::as_const(examples)[reader->document()];
+                if (valid && example_index >= 0 && example_index < snippets.size()) {
+                    QApplication::clipboard()->setText(snippets.at(example_index));
+                    QToolTip::showText(QCursor::pos(), ui("Copied"), reader);
+                }
+                return;
+            }
             if (!url.isRelative() || url.path() != url.fileName())
                 return;
             for (int i = 0; i < topics.size(); ++i) {
@@ -282,8 +295,9 @@ class Manual final : public QDialog {
                         for (int j = first + 1;
                              j < sections.size() && sections.at(j).document() == documents.at(i);
                              ++j)
-                            if (sections.at(j).text().toLower().replace(' ', '-') ==
-                                url.fragment()) {
+                            if (url.fragment() == QStringLiteral("section-%1").arg(j - first) ||
+                                sections.at(j).text().toLower().replace(' ', '-') ==
+                                    url.fragment()) {
                                 visit(j);
                                 return;
                             }
@@ -370,7 +384,52 @@ class Manual final : public QDialog {
         render_page();
     }
 
+    void refresh_colors() {
+        const auto scroll = reader->verticalScrollBar()->value();
+        render_page();
+        reader->verticalScrollBar()->setValue(scroll);
+    }
+
   private:
+    QHash<QTextDocument*, QStringList> examples;
+    QString python_examples(QTextDocument* doc, const QString& html) {
+        static const QRegularExpression sample(
+            R"re(<div class="highlight-(python|text)"><pre>(.*?)</pre>\s*</div>)re",
+            QRegularExpression::DotMatchesEverythingOption);
+        auto matches = sample.globalMatch(html);
+        QString result;
+        qsizetype last_end = 0;
+        const QString language = QStringLiteral("casio-python");
+        const auto color = [&](Ink role) { return ink(role, language).name(); };
+        auto& list = examples[doc];
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            result += html.mid(last_end, match.capturedStart() - last_end);
+            last_end = match.capturedEnd();
+            auto raw = match.captured(2);
+            // Reverse exactly the escaping performed by QString::toHtmlEscaped.
+            raw.replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&");
+            CodeHint hint;
+            hint.example = raw;
+            const auto syntax = match.captured(1) == "python" ? hints::markup(hint, language, true)
+                                                              : match.captured(2);
+            result +=
+                QStringLiteral(
+                    "<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" bgcolor=\"%1\"><tr>"
+                    "<td style=\"border:none;border-left:3px solid %6\"><pre "
+                    "style=\"margin:0;color:%2;background-color:%1\">%5</pre></td>"
+                    "<td width=\"44\" valign=\"top\" align=\"right\" style=\"border:none\">"
+                    "<a style=\"color:%2\" href=\"copy-code:%3\">%4</a></td></tr></table>")
+                    .arg(color(Ink::background), color(Ink::text), QString::number(list.size()),
+                         ui("Copy").toHtmlEscaped(), syntax, color(Ink::inlay_background));
+            list.append(raw);
+        }
+        return result + html.mid(last_end);
+    }
+
     QTabWidget* tabs;
     QTreeWidget* contents;
     QListWidget *index, *hits;
@@ -526,6 +585,14 @@ class Manual final : public QDialog {
                     add_term(block.text(), block.position(), block.position() + block.length() - 1);
                     continue;
                 }
+                static const QRegularExpression signature(R"(^([A-Za-z_][\w.]*)\()");
+                const auto match = signature.match(block.text());
+                if (match.hasMatch() && !QTextCursor(block).currentTable() &&
+                    block.begin().fragment().charFormat().fontWeight() >= QFont::Bold) {
+                    add_term(match.captured(1), block.position(),
+                             block.position() + int(match.capturedLength(1)));
+                    continue;
+                }
                 QString bold;
                 int start = 0;
                 for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -633,6 +700,7 @@ class Manual final : public QDialog {
         for (auto* item : std::as_const(items))
             if (item->isExpanded())
                 expanded.insert(item->text(0));
+        examples.clear();
         contents->clear();
         items.clear();
         sections.clear();
@@ -679,6 +747,22 @@ class Manual final : public QDialog {
                             .arg(w)
                             .arg(h));
                 }
+            if (topics.at(pageNumber).file.startsWith("python")) {
+                // Qt must see a complete HTML document. Only keep the topic
+                // body, without the standalone browser script and style sheets.
+                const auto begin = rich.indexOf(QStringLiteral("<div class=\"document\">"));
+                if (begin >= 0)
+                    rich = QStringLiteral("<html><body>") + rich.mid(begin);
+                doc->setDefaultStyleSheet(
+                    doc->defaultStyleSheet() +
+                    QStringLiteral(
+                        "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
+                        "p.toc-child{margin:2px 0px 2px 24px;}"
+                        "p.related{font-size:90%;margin:6px 0px 14px;}"
+                        "dt{margin-top:14px;font-size:105%;font-weight:bold;}"
+                        "dd{margin-left:24px;}p.admonition{margin:10px 0px 10px 18px;}"));
+                rich = python_examples(doc, rich);
+            }
             doc->setHtml(rich);
 
             for (auto block = doc->begin(); block.isValid(); block = block.next()) {
@@ -765,6 +849,12 @@ class Manual final : public QDialog {
     }
 };
 } // namespace
+
+void update_manual_colors() {
+    for (auto* widget : QApplication::topLevelWidgets())
+        if (auto* manual = dynamic_cast<Manual*>(widget))
+            manual->refresh_colors();
+}
 
 void update_manual_skin(QWidget* parent) {
     auto* dialog = parent->findChild<QDialog*>(QStringLiteral("user-manual-dialog"));

@@ -1,27 +1,60 @@
 # 5. Expressions
 
+[CASIO Python](python.en.md) » 5. Expressions　|　[previous](python-04-scope.en.md)　|　[next](python-06-statements.en.md)
+
+## 5.1. Atoms and displays
+
 ```text
-primary    ::= atom | primary "." name | primary "[" subscript "]" | call
-power      ::= primary ["**" factor]
-factor     ::= ("+" | "-" | "~") factor | power
-comparison ::= bitwise_or (comp_operator bitwise_or)*
-expression ::= or_test ["if" or_test "else" expression] | lambda_expr
+atom    ::= identifier | literal | "(" [expression_list] ")"
+          | list_display | dict_display | set_display
+list_display ::= "[" [expression_list | comprehension] "]"
+comprehension ::= expression "for" target "in" iterable [comp_iter]
+comp_iter ::= "for" target "in" iterable [comp_iter] | "if" expression [comp_iter]
 ```
 
-## Binding and unpacking
-
-`name = expr` binds the result to the name. An attribute or a mutable item can also be a target. Multiple targets unpack an iterable. Evaluate all expressions on the right before assigning from left to right.
+A name evaluates to the object bound to it. A single parenthesized expression without a comma retains its value. A comma forms a nonempty tuple. `{}` creates an empty dictionary. Use `set()` for an empty set. Comprehension clauses nest from left to right.
 
 ```python
-a, b = 2, 5
-a, b = b, a
-a += 1
-print(a, b)  # 6 2
+print((3), (3,))
+pairs = [(x, y) for x in range(3) for y in range(x)]
+print(pairs)  # [(1, 0), (2, 0), (2, 1)]
 ```
 
-Augmented assignments such as `+=`, `-=` and `*=` store the result back into the target. On a list, `+=` extends the existing object.
+## 5.2. Primaries
 
-## Operators from high to low precedence
+```text
+primary      ::= atom | attributeref | subscription | slicing | call
+attributeref ::= primary "." identifier
+subscription ::= primary "[" expression_list "]"
+slicing      ::= primary "[" [lower] ":" [upper] [":" [step]] "]"
+call         ::= primary "(" [arguments] ")"
+```
+
+Primary operations can be chained. `a[i].f(x)` evaluates `a[i]`, obtains its attribute `f` and calls it with the value of `x`. Sequence indices start at zero. Negative indices count from the end. Slices exclude the stop position and reject a zero step.
+
+```python
+a = "abcd"
+print(a[1:3], a[::-1], a[-1])  # bc dcba d
+```
+
+## 5.3. Arithmetic and shifts
+
+`/` performs true division. `//` rounds the quotient down. A nonzero remainder from `%` has the sign of the divisor. For integers, `x == (x // y) * y + x % y`. A left shift by n multiplies by `2**n` and a right shift uses floor division by that power. A negative shift raises `ValueError`.
+
+## 5.4. Comparisons and Boolean operations
+
+Comparisons chain. `a < b <= c` evaluates `b` once and evaluates `c` only if the first comparison succeeds. `in` tests membership. For dictionaries it tests keys.
+
+The Boolean operators `and` and `or` return the last operand evaluated. `not` always returns a Boolean. The conditional expression `x if test else y` evaluates `test` first and evaluates only the selected branch.
+
+```python
+print(-7 // 3, -7 % 3)  # -3 2
+values = []
+print(values and values[0])  # []
+print(10 if not values else values[0])  # 10
+```
+
+## 5.5. Operators from high to low precedence
 
 | Form | Meaning |
 | --- | --- |
@@ -38,14 +71,10 @@ Augmented assignments such as `+=`, `-=` and `*=` store the result back into the
 
 Bitwise AND, XOR and OR use `&`, `^` and `|`. The right side of a power accepts a unary minus. Thus `-2**2` is −4 and `2**-2` is 0.25.
 
-## Truth and short circuits
-
-False, None, zero, empty strings and empty containers test false. `a and b` returns a immediately if a is false. `a or b` returns a immediately if a is true. Otherwise they return b. Chain comparisons as in `0 <= x < 128`. Use `is None` for identity and `==` for value equality.
-
-## Evaluation order
+## 5.6. Evaluation order
 
 The operands of a binary operator are evaluated from left to right. Precedence determines which operands an operator combines. Exponentiation associates to the right. A unary minus on its left is applied after the power. Thus `-2**2` is `-4` and `2**-2` is `0.25`.
 
 In `a < b <= c` the middle operand is evaluated once. If the first comparison fails, `c` is never evaluated. `is` compares identity. `==` compares values.
 
-[Table of contents](python.en.md)　[‹ Execution model and name binding](python-04-scope.en.md)　[Simple statements ›](python-06-statements.en.md)
+[CASIO Python](python.en.md) » 5. Expressions　|　[previous](python-04-scope.en.md)　|　[next](python-06-statements.en.md)

@@ -50,6 +50,8 @@ enum class Ink : std::uint8_t {
     builtin,
     constant,
     module,
+    inlay_type,
+    inlay_background,
     count
 };
 using EditorColors = std::array<QColor, int(Ink::count)>;

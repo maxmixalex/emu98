@@ -1,4 +1,6 @@
-# 18. 多文件调试
+# 调试器
+
+[CASIO Python](python.zh_CN.md) » 调试器　|　[上一页](python-17-editor.zh_CN.md)
 
 ## 启动和控制
 
@@ -21,4 +23,4 @@
 
 调试时显示的是依赖文件的只读副本。要修改模块，先结束调试，在模块原文件中保存更改，再从入口重新启动。若机内 Shell 仍保留旧定义，请重新启动 Shell。
 
-[目录](python.zh_CN.md)　[‹ 编辑与导航](python-17-editor.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » 调试器　|　[上一页](python-17-editor.zh_CN.md)

@@ -1,3 +1,4 @@
+#include "manual.hpp"
 #include "resource_profiles.hpp"
 #include "code_editor.hpp"
 #include "keybindings.hpp"
@@ -80,10 +81,12 @@ namespace textmate {
 // A .tmTheme property list has a global settings dictionary followed by
 // named scope selectors. Emu98-specific markers are ordinary scopes, so
 // other TextMate consumers can read the rest of the file unchanged.
-constexpr std::array globals{
-    std::pair{Ink::background, "background"}, std::pair{Ink::text, "foreground"},
-    std::pair{Ink::selection, "selection"}, std::pair{Ink::current, "lineHighlight"},
-    std::pair{Ink::gutter, "gutter"}};
+constexpr std::array globals{std::pair{Ink::background, "background"},
+                             std::pair{Ink::text, "foreground"},
+                             std::pair{Ink::selection, "selection"},
+                             std::pair{Ink::current, "lineHighlight"},
+                             std::pair{Ink::gutter, "gutter"},
+                             std::pair{Ink::inlay_background, "editorInlayHint.typeBackground"}};
 constexpr std::array scopes{std::pair{Ink::keyword, "keyword"},
                             std::pair{Ink::number, "constant.numeric"},
                             std::pair{Ink::string, "string"},
@@ -99,7 +102,8 @@ constexpr std::array scopes{std::pair{Ink::keyword, "keyword"},
                             std::pair{Ink::type, "entity.name.type"},
                             std::pair{Ink::builtin, "support.function"},
                             std::pair{Ink::constant, "constant.language"},
-                            std::pair{Ink::module, "entity.name.namespace"}};
+                            std::pair{Ink::module, "entity.name.namespace"},
+                            std::pair{Ink::inlay_type, "editorInlayHint.typeForeground"}};
 static_assert(globals.size() + scopes.size() == int(Ink::count));
 
 QVariant read_value(QXmlStreamReader& in, int depth) {
@@ -134,7 +138,7 @@ QColor parse_color(const QString& code) {
 }
 bool font_role(Ink role) {
     return (role >= Ink::keyword && role <= Ink::op) ||
-           (role >= Ink::variable && role < Ink::count);
+           (role >= Ink::variable && role <= Ink::inlay_type);
 }
 InkStyle parse_font(const QString& value) {
     const auto words = value.simplified().toLower().split(' ');
@@ -224,6 +228,11 @@ void parse(Profile& profile, const QByteArray& bytes) {
     fallback(Ink::execution, QColor(0xf6b21d));
     fallback(Ink::error, QColor(dark ? 0xff9393 : 0xba2828));
     fallback(Ink::breakpoint, QColor(0xc83232));
+    fallback(Ink::inlay_type, palette[int(Ink::type)].isValid() ? palette[int(Ink::type)] : fg);
+    const auto hint = palette[int(Ink::inlay_type)];
+    const auto mix = [](int paper, int text) { return (paper * 7 + text) / 8; };
+    fallback(Ink::inlay_background, QColor(mix(bg.red(), hint.red()), mix(bg.green(), hint.green()),
+                                           mix(bg.blue(), hint.blue())));
     for (auto& color : palette)
         if (!color.isValid())
             color = fg;
@@ -461,8 +470,11 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
             preview->setText(
                 fragment(Ink::keyword, "def ") + fragment(Ink::function, "add") + "(" +
                 fragment(Ink::parameter, "x") + ": " + fragment(Ink::type, "int") + ", " +
-                fragment(Ink::parameter, "y") + ": " + fragment(Ink::type, "int") +
-                "):<br>&nbsp;&nbsp;&nbsp;&nbsp;" + fragment(Ink::keyword, "return ") +
+                fragment(Ink::parameter, "y") + ": " + fragment(Ink::type, "int") + ")" +
+                QStringLiteral("<span style='background-color:%1'>%2</span>")
+                    .arg(colors[int(Ink::inlay_background)].name(),
+                         fragment(Ink::inlay_type, " → int")) +
+                ":<br>&nbsp;&nbsp;&nbsp;&nbsp;" + fragment(Ink::keyword, "return ") +
                 fragment(Ink::parameter, "x") + fragment(Ink::op, " + ") +
                 fragment(Ink::parameter, "y") + "<br>" + fragment(Ink::variable, "total") + " = " +
                 fragment(Ink::function, "add") + "(" + fragment(Ink::number, "1") + ", " +
@@ -505,7 +517,9 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
                                 ui("Types"),
                                 ui("Built-in functions"),
                                 ui("Constants"),
-                                ui("Modules")};
+                                ui("Modules"),
+                                ui("Inlay hint text"),
+                                ui("Inlay hint background")};
     constexpr std::array attributes{&InkStyle::bold, &InkStyle::italic, &InkStyle::underline,
                                     &InkStyle::strike};
     constexpr std::array letters{"B", "I", "U", "S"};
@@ -935,6 +949,7 @@ void save_colors(const EditorSelections& draft) {
         active().fonts == updated.fonts)
         return;
     active() = updated;
+    update_manual_colors();
     for (auto* w : QApplication::allWidgets())
         if (auto* editor = dynamic_cast<CodeEditor*>(w))
             editor->refresh_colors();

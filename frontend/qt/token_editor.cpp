@@ -1,5 +1,6 @@
 #include <QAbstractItemView>
 #include "code_editor.hpp"
+#include "pixel_scaling.hpp"
 #include "emu98/program_source.hpp"
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -121,18 +122,29 @@ void CodeEditor::paint_tokens(QPainter& painter, const QTextBlock& block, const 
             const int h =
                 std::clamp(qRound(w * 8.0 / count), 8, std::max(8, int(row.height()) - 2));
             const int top = qRound(origin.y() + (row.height() - h) / 2);
-            // Draw styles in cell space. Keep each glyph inside its actual cursor interval.
-            const int slant = run.format.fontItalic() ? std::max(1, w / 5) : 0;
-            const int weight = run.format.fontWeight() >= QFont::DemiBold ? 1 : 0;
+            // Scale a whole native cell, not independently rounded rows.
+            // Supersample styled outlines to keep a one-pixel stroke visible.
+            const bool italic = run.format.fontItalic();
+            const bool bold = run.format.fontWeight() >= QFont::DemiBold;
+            const int factor = italic || bold ? 4 : 1;
+            QImage cell(count * factor, 8 * factor, QImage::Format_ARGB32_Premultiplied);
+            cell.fill(Qt::transparent);
+            const int slant = italic ? factor : 0;
             const auto edge = [&](int x, int y) {
-                return left + (x * (w - slant) + count / 2) / count + (7 - y) * slant / 7;
+                return x * (count * factor - slant) / count + (7 - y) * slant / 7;
             };
             for (int x = 0; x < count; ++x)
                 for (int y = 0; y < 8; ++y)
                     if (columns[x] & (1u << y))
-                        painter.fillRect(edge(x, y), top + y * h / 8,
-                                         std::min(right, edge(x + 1, y) + weight) - edge(x, y),
-                                         (y + 1) * h / 8 - y * h / 8, fg);
+                        for (int k = 0; k < factor; ++k) {
+                            auto* scan = reinterpret_cast<QRgb*>(cell.scanLine(y * factor + k));
+                            std::fill(scan + edge(x, y),
+                                      scan +
+                                          std::min(cell.width(), edge(x + 1, y) + (bold ? 2 : 0)),
+                                      qPremultiply(fg.rgba()));
+                        }
+            pixels::draw(painter, QRectF(left, top, std::min(w, right - left), h), cell, nullptr,
+                         factor);
             if (run.format.fontUnderline())
                 painter.fillRect(left, top + h, right - left, 1, fg);
             if (run.format.fontStrikeOut())

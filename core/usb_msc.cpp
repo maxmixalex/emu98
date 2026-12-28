@@ -829,26 +829,6 @@ std::vector<u8> persistent_disk(const Machine& source) {
     return detail::msc_flash_volume(flash, std::size_t(start + count) * block_bytes);
 }
 } // namespace
-std::optional<Session::StoragePreview> Session::preview_storage() const {
-    const auto disk = persistent_disk(machine());
-    if (disk.empty())
-        return std::nullopt;
-    StorageCatalog result;
-    try {
-        auto volume = inspect_fat_image(disk);
-        // Even a valid @MainMem on flash can belong to a previous connection.
-        std::erase_if(volume.entries, [](const auto& e) { return mainmem_name(e.name); });
-        result = catalog_from_volume(volume);
-    } catch (const Fault&) {
-        return std::nullopt;
-    }
-    // No references into the session, no host-backed card or live device.
-    return StoragePreview{std::move(result), [state = save_snapshot(), rom = baseline_] {
-                              auto guest = SnapshotCodec::load_with_card(state, rom, nullptr);
-                              auto host = open_msc(*guest);
-                              return catalog_from_volume(inspect_fat_media(msc_reader(host)));
-                          }};
-}
 StorageCatalog Session::read_msc_catalog() const try {
     return catalog_from_volume(inspect_fat_media(projected_storage()));
 } catch (...) {

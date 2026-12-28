@@ -1,5 +1,9 @@
 # 6. Simple statements
 
+[CASIO Python](python.en.md) » 6. Simple statements　|　[previous](python-05-expressions.en.md)　|　[next](python-07-flow.en.md)
+
+A simple statement fits on one logical line. Semicolons separate simple statements on the same line. An expression statement evaluates its expression. A script does not automatically display the value.
+
 ```text
 assignment ::= (targets "=")+ expression_list
 augmented  ::= target augop expression
@@ -8,7 +12,7 @@ assert_stmt ::= "assert" expression ["," expression]
 return_stmt ::= "return" [expression_list]
 ```
 
-## Assignment targets
+## 6.1. Assignment targets
 
 `target = expression`
 
@@ -23,35 +27,32 @@ print(items)  # [10, 13]
 
 The two results are 1 and 13. The second target uses the new i, so the write goes to items[1]. An unpacking length mismatch raises ValueError.
 
-## Augmented assignment
+## 6.2. Augmented assignment
 
 `target += expression` locates the target once. A list can grow in place, making the change visible through aliases. Integer addition produces a new integer. `-=`, `*=` and `//=` use their respective operations.
 
-## del
+## 6.3. del
 
 `del name` unbinds a name. `del seq[i]` removes an item of a mutable sequence and shifts later items left. `del mapping[key]` deletes a pair or raises KeyError. Other names can still refer to the same object.
 
-## pass
+## 6.4. pass
 
 `pass` does nothing. It fills a required suite. The rest of the iteration still runs after pass. Use `continue` to skip it.
 
-## Loop else
-
-A for that exhausts its input or a while whose test becomes false runs its else suite. A break skips it. Normal completion includes zero iterations.
-
-```python
-for n in (4, 6, 9):
-    if n % 2:
-        print(n)
-        break
-else:
-    print("none")
-```
-
-The search stops at 9 and prints only 9. An empty tuple prints none. See [control flow](python-07-flow.en.md).
-
-## The assert statement
+## 6.5. The assert statement
 
 `assert test, message` evaluates the test first. A false result evaluates the message and raises `AssertionError` with that value. The message is optional.
 
-[Table of contents](python.en.md)　[‹ Expressions](python-05-expressions.en.md)　[Compound statements ›](python-07-flow.en.md)
+## 6.6. The return and yield statements
+
+`return` terminates the call and passes its result to the caller. The default result is `None`. `yield` delivers a value to the caller of a generator and suspends the frame. See [Generators](python-08-functions.en.md).
+
+## 6.7. The break and continue statements
+
+`break` terminates the innermost enclosing loop. `continue` starts its next iteration. Neither can cross a function or class definition to control an outer loop. See [Compound statements](python-07-flow.en.md) for the loop `else` clause.
+
+## 6.8. Other simple statements
+
+See [Exceptions](python-09-errors.en.md) for `raise`, [The import system](python-10-modules.en.md) for `import` and `from` and [Execution model](python-04-scope.en.md) for the extent of `global` and `nonlocal` declarations.
+
+[CASIO Python](python.en.md) » 6. Simple statements　|　[previous](python-05-expressions.en.md)　|　[next](python-07-flow.en.md)

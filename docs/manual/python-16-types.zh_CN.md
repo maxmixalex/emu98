@@ -1,4 +1,6 @@
-# 16. 注解与静态分析
+# 类型标注
+
+[CASIO Python](python.zh_CN.md) » 类型标注　|　[上一页](python-15-pyplot.zh_CN.md)　|　[下一页](python-17-editor.zh_CN.md)
 
 ## 函数注解
 
@@ -11,7 +13,7 @@ def add(x: int, y: int):
 value = add(2, 3)
 ```
 
-两个形参都是整数，因此返回值与 `value` 的推断类型均为 `int`。在**设置 → 编辑器配色方案**中开启行内类型提示即可查看。提示不占源码位置，也不会写入文件。
+两个形参都是整数，因此返回值与 `value` 的推断类型均为 `int`。在**设置 → 编辑器**中开启行内类型提示即可查看。提示不占源码位置，也不会写入文件。
 
 ## Literal
 
@@ -29,4 +31,4 @@ cp.show_screen()
 
 实测解释器会对变量注解 `count: int = 0` 引发 `SyntaxError`，可使用 `count = 0`。`from __future__ import annotations` 依赖计算器未提供的模块。发送程序时保留源文件中的导入语句。
 
-[目录](python.zh_CN.md)　[‹ Graph 35+E II 扩展绘图库](python-15-graph.zh_CN.md)　[编辑与导航 ›](python-17-editor.zh_CN.md)
+[CASIO Python](python.zh_CN.md) » 类型标注　|　[上一页](python-15-pyplot.zh_CN.md)　|　[下一页](python-17-editor.zh_CN.md)

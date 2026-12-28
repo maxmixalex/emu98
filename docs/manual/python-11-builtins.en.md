@@ -1,69 +1,254 @@
-# 11. Built-in functions
+# Built-in functions
 
-Built-ins are available without import. A local binding takes precedence over a built-in of the same name. Optional arguments can vary by firmware.
+[CASIO Python](python.en.md) » Built-in functions　|　[previous](python-10-modules.en.md)　|　[next](python-12-methods.en.md)
 
-## int
+The following functions and types are available in the built-in namespace. Entries are in alphabetical order. Square brackets indicate optional arguments. An asterisk introduces a variable number of arguments. See [Built-in types](python-12-methods.en.md) for methods.
 
-`int(x) → int`　`int(text, base) → int`
+## A – F
 
-Truncate floats towards zero. Parse text in the specified base, defaulting to decimal. `int(-2.9)` gives −2 and `int("1f", 16)` gives 31. Malformed input raises ValueError.
+`abs(x)`
 
-| Call | Result |
-| --- | --- |
-| `float("1e-3")` | A floating-point approximation to 0.001 |
-| `str(12)` | The string `"12"` for use as text |
-| `bool(x)` | True or False according to truth testing |
-| `ord("A")`　`chr(65)` | Code 65 and its character A |
-| `type(x)` | Runtime type of the object |
+Return the absolute value of a number, or the magnitude of a complex number.
 
-## range
+`all(iterable)`
 
-`range(stop)`　`range(start, stop[, step])`
+Return `True` if all items are true. Stop at the first false item. An empty iterable gives `True`.
 
-Return an iterable integer range. Defaults are start 0 and step 1. The stop value is excluded. A negative step produces only values above stop. Zero step raises ValueError. Iterate directly to avoid allocating a full list.
+`any(iterable)`
+
+Return `True` at the first true item. An empty iterable gives `False`.
+
+`bin(n)`
+
+Return a binary string with a `0b` prefix. A minus sign precedes the prefix.
+
+`bool([x])`
+
+Apply a truth test to x. Omitting x gives `False`.
+
+`bytes(source)`
+
+Build immutable bytes from a sequence of byte values. An integer specifies a count of zero bytes.
+
+`callable(obj)`
+
+Test whether obj supports calls. Argument compatibility is checked at call time.
+
+`chr(i)`
+
+Return a one-character string with code i. `chr(65)` gives `"A"`.
+
+`classmethod(function)`
+
+Wrap a function as a class method. The implicit first argument is the class.
+
+`complex(real[, imag])`
+
+Construct a complex number with an imaginary part defaulting to zero.
+
+`dict([source])`
+
+Build a dictionary from a mapping or a sequence of pairs. The last value for each key wins.
+
+`dir([obj])`
+
+List names in the current namespace or on obj. Use `dir(math)` to inspect the imported module.
+
+`divmod(a, b)`
+
+For integers return `(a // b, a % b)`. A zero divisor raises `ZeroDivisionError`.
+
+`eval(expression)`
+
+Parse an expression string and return its value. Use `exec` for statements.
+
+`exec(source)`
+
+Execute statements in the string on the calculator and return `None`.
+
+`float(x)`
+
+Convert a number or decimal string to floating point. `float("1e-3")` approximates 0.001.
+
+## G – M
+
+`getattr(obj, name[, default])`
+
+Fetch the attribute named by the string name. A missing attribute returns the supplied default or raises `AttributeError`.
+
+`globals()`
+
+Return the dictionary of the current module's global namespace.
+
+`hasattr(obj, name)`
+
+Test whether obj has the named attribute.
+
+`hash(obj)`
+
+Return the hash of obj. Unhashable objects such as lists raise `TypeError`.
+
+`hex(n)`
+
+Return the hexadecimal representation of n with a `0x` prefix.
+
+`id(obj)`
+
+Return an integer identity unique during the lifetime of obj.
+
+`input([prompt])`
+
+Write the optional prompt, read a line and return a string without the final newline. Use `int(input())` to read an integer.
+
+`int(x[, base])`
+
+Truncate floats towards zero. Parse strings in the given base, decimal by default. `int("1f", 16)` returns 31. Invalid digits raise `ValueError`.
+
+`isinstance(obj, classinfo)`
+
+Test whether obj is an instance of the class or one of its subclasses.
+
+`issubclass(cls, classinfo)`
+
+Test whether cls is the given class or a subclass.
+
+`iter(iterable)`
+
+Obtain an iterator. Applying this to an iterator does not rewind it.
+
+`len(obj)`
+
+Return the number of items. A generator has no predetermined length.
+
+`list([iterable])`
+
+Construct a new list in iteration order. Passing a list produces a shallow copy.
+
+`locals()`
+
+Return the local namespace. Mutating the result is not a portable way to rebind function locals.
+
+`map(function, iterable, *others)`
+
+Return an iterator applying function to successive items from each input.
+
+`max(iterable)`
+
+`max(a, b, *others)`
+
+Return the greatest item. An empty iterable passed alone raises `ValueError`.
+
+`min(iterable)`
+
+`min(a, b, *others)`
+
+Return the least item under the same comparison rules as `max`.
+
+## N – R
+
+`next(iterator)`
+
+Return the next item. Exhaustion raises `StopIteration`. This implementation rejects a second, default argument.
+
+`object()`
+
+Create a new instance of the base class object.
+
+`oct(n)`
+
+Return an octal string prefixed by `0o`.
+
+`open(name)`
+
+This name is present in the built-in namespace. Opening a missing text file gave `None` on the listed systems. Use [import](python-10-modules.en.md) to load sibling modules.
+
+`ord(c)`
+
+Return the integer code of a single character, inverse to `chr`.
+
+`pow(x, y)`
+
+Return `x ** y`. A third modulus argument raises `NotImplementedError`. See [math](python-13-math.en.md) for floating-point exponentiation.
+
+`print(*objects, sep=" ", end="\n")`
+
+Convert objects to text, writing sep between items and end after the last item. With no objects, write only end.
+
+`range(stop)`
+
+`range(start, stop[, step])`
+
+Return an integer range. Defaults for start and step are 0 and 1. Positive steps stop before reaching or exceeding stop. Negative steps stop before reaching or falling below it. Zero raises `ValueError`.
 
 ```python
 print(list(range(5, 0, -2)))  # [5, 3, 1]
 print(list(range(5, 0)))      # []
 ```
 
-## Reductions and iteration
+`repr(obj)`
 
-| Call | Result and boundaries |
-| --- | --- |
-| `len(s)` | Item count. An unsized iterator has no length. |
-| `sum(seq)` | Numeric total, zero on empty input |
-| `min(seq)`　`max(seq)` | Least or greatest item. Empty input without a default raises ValueError. |
-| `all(seq)`　`any(seq)` | Every item or at least one item is true. On empty input the results are True and False. |
-| `zip(a,b)` | Yield pairs until the shortest input is exhausted |
-| `iter(seq)`　`next(it)` | Create an iterator or fetch one item. Exhaustion raises StopIteration. |
+Return a printable representation. Strings retain delimiting quotes and escapes.
+
+`round(number[, ndigits])`
+
+Round to the requested decimal place. Omitting ndigits gives a nearest integer. Floating-point approximations may affect rounding.
+
+## S – Z
+
+`set([iterable])`
+
+Construct a set of distinct hashable elements.
+
+`setattr(obj, name, value)`
+
+Assign value to the attribute named by the string name.
+
+`slice(start, stop[, step])`
+
+Construct a slice object. Use `None` for an omitted bound.
+
+`sorted(iterable, key=None, reverse=False)`
+
+Return a new sorted list. A key function supplies comparison values. A true reverse flag requests descending order.
+
+`staticmethod(function)`
+
+Wrap a function so that access binds neither an instance nor a class.
+
+`str(obj)`
+
+Return the text representation of obj. `str(42)` gives `"42"`.
+
+`sum(iterable[, start])`
+
+Accumulate items by addition starting at start, which defaults to 0. Empty input returns the initial value.
+
+`super()`
+
+Within a method, obtain a proxy that continues attribute lookup along the inheritance chain.
+
+`tuple([iterable])`
+
+Return an immutable tuple in iteration order.
+
+`type(obj)`
+
+Return the runtime type of obj. Use `isinstance` to accept subclasses.
+
+`zip(*iterables)`
+
+Return an iterator yielding tuples of corresponding items. Stop at the shortest input.
+
+`__import__(name)`
+
+Import a module by name. Names constructed at runtime do not participate in static dependency discovery.
+
+**Availability.** The built-in namespace omits `enumerate`, `filter` and `reversed`. This loop obtains indices and elements in reverse order.
 
 ```python
-total = 0
-for weight, score in zip([1, 2], [4, 7]):
-    total += weight * score
-print(total)  # 18
+a = [12, 18, 30]
+for i in range(len(a) - 1, -1, -1):
+    print(i, a[i])
 ```
 
-## Built-in namespace
-
-`dir(builtins)` lists the names provided by the firmware. The following groups include callable built-ins. The interpreter also supplies exception classes and internal names.
-
-| Category | Names |
-| --- | --- |
-| Numbers and conversions | `abs`, `bin`, `bool`, `chr`, `complex`, `divmod`, `float`, `hex`, `int`, `oct`, `ord`, `pow`, `round` |
-| Collections | `bytes`, `dict`, `list`, `range`, `set`, `slice`, `str`, `tuple` |
-| Iteration and aggregation | `all`, `any`, `iter`, `len`, `map`, `max`, `min`, `next`, `sorted`, `sum`, `zip` |
-| Objects and attributes | `callable`, `classmethod`, `dir`, `getattr`, `hasattr`, `hash`, `id`, `isinstance`, `issubclass`, `object`, `setattr`, `staticmethod`, `super`, `type` |
-| Namespaces and execution | `eval`, `exec`, `globals`, `locals`, `__import__` |
-| Text and I/O | `input`, `open`, `print`, `repr` |
-
-`enumerate`, `filter` and `reversed` are absent. To traverse the indices of a sequence in reverse order, use a negative step.
-
-```python
-values = [12, 18, 30]
-for i in range(len(values) - 1, -1, -1):
-    print(i, values[i])
-```
-
-[Table of contents](python.en.md)　[‹ The import system](python-10-modules.en.md)　[Built-in types and methods ›](python-12-methods.en.md)
+[CASIO Python](python.en.md) » Built-in functions　|　[previous](python-10-modules.en.md)　|　[next](python-12-methods.en.md)

@@ -148,13 +148,6 @@ class Session {
                             const std::function<bool()>& cancelled = {},
                             ProgramConflict conflict = ProgramConflict::reject);
     // Read-only native storage access on a disposable virtual copy.
-    // Ordinary FAT entries are persistent. Only a native USB session can
-    // supply the RAM projection and the exact remaining space after export.
-    struct StoragePreview {
-        StorageCatalog persistent;
-        std::function<StorageCatalog()> complete;
-    };
-    std::optional<StoragePreview> preview_storage() const;
     StorageCatalog storage_catalog(bool measure_reclaimable = false) const;
     u64 media_generation() const noexcept {
         return media_generation_;

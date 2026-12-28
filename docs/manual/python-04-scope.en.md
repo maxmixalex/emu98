@@ -1,22 +1,37 @@
-# 4. Execution model and name binding
+# 4. Execution model
 
-```text
-global_stmt   ::= "global" name ("," name)*
-nonlocal_stmt ::= "nonlocal" name ("," name)*
-classdef      ::= "class" name ["(" [bases] ")"] ":" suite
-yield_expr    ::= "yield" [expression_list | "from" expression]
+[CASIO Python](python.en.md) » 4. Execution model　|　[previous](python-03-collections.en.md)　|　[next](python-05-expressions.en.md)
+
+## 4.1. Code blocks
+
+A module, a function body and a class body each form a code block. A block runs in an execution frame. Every call creates a frame, including a recursive call. The frame holds local bindings and enough information to resume the caller.
+
+## 4.2. Binding of names
+
+Parameters, assignment targets, imports, function definitions and class definitions bind names. A binding anywhere in a function makes the name local throughout the body unless a `global` or `nonlocal` declaration applies. Whether a branch executes during a particular call is immaterial.
+
+```python
+x = 7
+def read(flag):
+    if flag:
+        x = 12
+    return x
+
+print(read(True))  # 12
 ```
 
-## Lookup and assignment
+A call to `read(False)` would read an unbound local. The module binding of `x` to 7 is not consulted.
 
-Look up a name in the current function, enclosing functions, module, then built-ins. Assignment inside a function normally creates a local binding. Reading an uninitialized local is an error.
+## 4.3. Resolution of names
 
-| Declaration | Binding changed |
-| --- | --- |
-| `global n` | n in this module |
-| `nonlocal n` | Nearest existing n in an enclosing function |
+```text
+global_stmt   ::= "global" identifier_list
+nonlocal_stmt ::= "nonlocal" identifier_list
+```
 
-## Closure lifetime
+A free variable is sought in the nearest enclosing function scope first. Global lookup searches the module and then the built-in namespace. `global` designates a module binding. `nonlocal` selects an existing binding in the nearest enclosing function that defines the name. Class attributes do not form an enclosing scope for methods.
+
+## 4.4. Closure lifetime
 
 An inner function retains its captured variables after the outer call returns. Here a and b keep independent bindings of n.
 
@@ -33,33 +48,12 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
-## Classes and instances
-
-`class Name(Base):` optionally names a base class. An instance method receives the instance as its first argument, conventionally self. The initializer `__init__` sets attributes on a new instance.
-
-```python
-class Point:
-    def __init__(self, x):
-        self.x = x
-
-print(Point(3).x)  # 3
-```
-
-## Generators and yield
-
-Calling a function containing yield creates an iterator. Each iteration runs to the next yield and retains local state. Returning or reaching the end finishes iteration.
-
-```python
-def down(n):
-    while n > 0:
-        yield n
-        n -= 1
-
-print(list(down(3)))  # [3, 2, 1]
-```
-
-## Free variables
+## 4.5. Free variables
 
 A nested function retains bindings for its free variables. A later assignment in the enclosing scope changes what the closure reads. A class namespace does not become an enclosing function scope for its methods. Use `self.name` to retrieve an instance attribute.
 
-[Table of contents](python.en.md)　[‹ Data model and containers](python-03-collections.en.md)　[Expressions ›](python-05-expressions.en.md)
+## 4.6. Exceptions and stack unwinding
+
+When an exception occurs, the interpreter searches the current frame for a matching handler. An unhandled exception propagates to the caller. Each applicable `finally` clause runs on the way out. See [Exceptions](python-09-errors.en.md).
+
+[CASIO Python](python.en.md) » 4. Execution model　|　[previous](python-03-collections.en.md)　|　[next](python-05-expressions.en.md)

@@ -1,52 +1,121 @@
-# 13. math and random
+# math — Mathematical functions
 
-## math
+[CASIO Python](python.en.md) » math — Mathematical functions　|　[previous](python-12-types-exceptions.en.md)　|　[next](python-13-random.en.md)
 
-`import math`
+This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`.
 
-All trigonometric arguments and results are in radians. The calculator's BASIC angle mode has no effect. `math.pi` and `math.e` are floating-point approximations to π and e.
+## Number-theoretic and representation functions
 
-| Function | Result |
-| --- | --- |
-| `ceil(x)`, `floor(x)` | Least integer ≥ x, greatest integer ≤ x |
-| `fabs(x)`, `fmod(x, y)` | Absolute value, remainder with the sign of x |
-| `modf(x)` | Fractional and integral parts as a pair of floats |
-| `frexp(x)`, `ldexp(m, e)` | Split x into (m, e) and reconstruct `m * 2**e` |
-| `sqrt(x)`, `pow(x, y)`, `exp(x)` | Square root, x raised to y, e raised to x |
-| `log(x[, base])`, `log10(x)` | Natural or specified-base logarithm, decimal logarithm |
-| `sin(x)`, `cos(x)`, `tan(x)` | Sine, cosine, tangent |
-| `asin(x)`, `acos(x)`, `atan(x)` | Inverse sine, cosine and tangent |
-| `atan2(y, x)` | Angle of vector (x, y), taking the quadrant into account |
-| `sinh(x)`, `cosh(x)`, `tanh(x)` | Hyperbolic sine, cosine, tangent |
+`math.ceil(x)`
 
-`math.sqrt(-1)` raises `ValueError`. `math.isqrt`, `math.gcd` and `math.radians` are absent. To convert degrees to radians multiply by `math.pi / 180`.
+Return the least integer greater than or equal to x.
+
+`math.floor(x)`
+
+Return the greatest integer less than or equal to x. For negative numbers this can differ from truncation.
+
+`math.fabs(x)`
+
+Return the absolute value of x as a float.
+
+`math.fmod(x, y)`
+
+Return the floating-point remainder of x divided by y. A nonzero result takes the sign of x, whereas `%` takes the sign of y.
+
+`math.frexp(x)`
+
+Return `(m, e)` such that `x == m * 2**e`. For nonzero x the magnitude of m lies in [0.5, 1).
+
+`math.ldexp(m, e)`
+
+Return `m * 2**e` for integer e. This inverts `frexp`.
+
+`math.modf(x)`
+
+Return the fractional and integral parts as two floats with the sign of x.
 
 ```python
 import math
 m, e = math.frexp(12)
-print(math.ldexp(m, e) == 12)  # True
-print(math.log(8, 2))          # 3
+print(m, e)                 # 0.75 4
+print(math.ldexp(m, e))     # 12.0
+print(math.floor(-1.25), int(-1.25))  # -2 -1
 ```
 
-## random
+## Power and logarithmic functions
 
-`import random`
+`math.exp(x)`
 
-| Function | Result |
-| --- | --- |
-| `seed(n)` | Initialise the generator with an integer. Omitting n raises TypeError. |
-| `getrandbits(k)` | Nonnegative integer with k random bits. Values above 32 raise ValueError. |
-| `random()` | A float in [0, 1) |
-| `uniform(a, b)` | A float between a and b |
-| `randrange(stop)`, `randrange(start, stop[, step])` | An element of the corresponding range. The stop value is excluded. |
-| `randint(a, b)` | Integer from a through b, including both endpoints |
-| `choice(seq)` | One element of a nonempty sequence |
+Return e raised to the power x.
+
+`math.log(x[, base])`
+
+Return the natural logarithm of positive x, or the logarithm to the given positive base other than 1.
+
+`math.log10(x)`
+
+Return the base-10 logarithm of positive x.
+
+`math.pow(x, y)`
+
+Compute x to the power y in floating point. Use `**` for integer powers.
+
+`math.sqrt(x)`
+
+Return the nonnegative square root of nonnegative x.
+
+## Trigonometric functions
+
+Angular arguments and results use radians, independently of angle settings in other calculator applications.
+
+`math.sin(x)`
+
+`math.cos(x)`
+
+`math.tan(x)`
+
+Return the sine, cosine or tangent of x, respectively.
+
+`math.asin(x)`
+
+Return the inverse sine in [−π/2, π/2] for x in [−1, 1].
+
+`math.acos(x)`
+
+Return the inverse cosine in [0, π] for x in [−1, 1].
+
+`math.atan(x)`
+
+Return the inverse tangent in [−π/2, π/2].
+
+`math.atan2(y, x)`
+
+Return the signed angle from the positive x-axis to (x, y). The signs of both arguments determine the quadrant.
 
 ```python
-import random
-random.seed(42)
-print(random.choice("ABC"))
-print(random.randrange(1, 10, 2))
+import math
+angle = math.atan2(1, -1)
+print(round(angle * 180 / math.pi))  # 135
 ```
 
-[Table of contents](python.en.md)　[‹ Built-in types and methods](python-12-methods.en.md)　[casioplot ›](python-14-plot.en.md)
+## Hyperbolic functions
+
+`math.sinh(x)`
+
+`math.cosh(x)`
+
+`math.tanh(x)`
+
+Return the hyperbolic sine, cosine or tangent of x, respectively.
+
+## Constants
+
+`math.pi`
+
+Floating-point approximation of π.
+
+`math.e`
+
+Floating-point approximation of Euler’s number e.
+
+[CASIO Python](python.en.md) » math — Mathematical functions　|　[previous](python-12-types-exceptions.en.md)　|　[next](python-13-random.en.md)

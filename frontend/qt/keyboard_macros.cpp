@@ -287,7 +287,10 @@ class KeypadShade final : public QWidget {
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(), overlay_shade);
+        // Trace the edge of the actual caps, including the direction pad.
+        p.setPen(QPen(QColor(0, 0, 0, 110), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(overlay_shade);
+        p.drawPath(keys_);
         const auto message = ui("Check progress or stop playback at the top right.");
         auto font = p.font();
         font.setWeight(QFont::Normal);
@@ -298,22 +301,31 @@ class KeypadShade final : public QWidget {
         if (line_width > width() - 20)
             font.setPixelSize(std::max(8, size * std::max(1, width() - 20) / line_width));
         p.setFont(font);
+        const auto label = p.fontMetrics().boundingRect(message);
+        QRect notice(QPoint(), QSize(std::min(width(), label.width() + 16), label.height() + 6));
+        notice.moveCenter(rect().center());
+        p.setBrush(QColor(16, 17, 19, 228));
+        p.setPen(Qt::NoPen);
+        p.drawRoundedRect(notice, 4, 4);
         p.setPen(Qt::white);
-        p.drawText(rect(), Qt::AlignCenter | Qt::TextSingleLine, message);
+        p.drawText(notice, Qt::AlignCenter | Qt::TextSingleLine,
+                   p.fontMetrics().elidedText(message, Qt::ElideRight, notice.width() - 8));
     }
 
   private:
+    QPainterPath keys_;
     void place() {
-        QRect bounds;
+        QPainterPath keys;
         if (auto* face = dynamic_cast<Faceplate*>(parentWidget())) {
-            bounds = face->keypad_bounds();
+            keys = face->keypad_caps();
         } else {
             for (auto* button : parentWidget()->findChildren<QPushButton*>())
                 if (!button->isHidden())
-                    bounds = bounds.united(
-                        QRect(button->mapTo(parentWidget(), QPoint()), button->size()));
+                    keys.addRect(QRect(button->mapTo(parentWidget(), QPoint()), button->size()));
         }
-        setGeometry(bounds.intersected(parentWidget()->rect()));
+        const auto bounds = keys.boundingRect().toAlignedRect().intersected(parentWidget()->rect());
+        keys_ = keys.translated(-bounds.topLeft());
+        setGeometry(bounds);
         update();
     }
 };
@@ -732,7 +744,7 @@ void CalculatorWindow::manage_macros(bool play) {
                                       ui("Open in external editor"));
     external->setObjectName(QStringLiteral("macro-external"));
     auto* preferencesAction =
-        action(QStringLiteral("macro-preferences"), ToolIcon::settings, ui("Editor colors"), {});
+        action(QStringLiteral("macro-preferences"), ToolIcon::settings, ui("Editor"), {});
     connect(preferencesAction, &QAction::triggered, &dialog, [this] { preferences(true); });
     auto* help_action = action(QStringLiteral("macro-help"), ToolIcon::help,
                                ui("Language reference"), QKeySequence(Qt::Key_F1));

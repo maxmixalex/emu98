@@ -1,48 +1,73 @@
 # 2. Lexical analysis
 
+[CASIO Python](python.en.md) » 2. Lexical analysis　|　[previous](python-01-files.en.md)　|　[next](python-03-collections.en.md)
+
+The lexical analyzer splits the source into tokens. Logical lines determine the statement boundaries seen by the parser.
+
+## 2.1. Line structure
+
+```text
+line        ::= statement NEWLINE
+indentation ::= INDENT statement+ DEDENT
+```
+
+A physical line ends at a line terminator or the end of the file. Outside a string, `#` starts a comment extending to the end of the physical line. Lines containing only whitespace or comments do not change the indentation level.
+
+An open parenthesis, bracket or brace continues a logical line across physical lines. Leading spaces on continuation lines do not count towards indentation. A final backslash also joins physical lines. A comment cannot follow this backslash.
+
+```python
+total = (12 +  # first day
+         18)
+if total:
+    print(total)
+```
+
+Leading whitespace on a logical line determines its indentation. Increasing the level emits an `INDENT`. A decrease emits one or more `DEDENT` tokens and must return to an earlier level.
+
+## 2.2. Identifiers and keywords
+
 ```text
 identifier ::= (letter | "_") (letter | digit | "_")*
-integer    ::= decimal | binary | octal | hexadecimal
-float      ::= pointfloat [exponent] | decimal exponent
-exponent   ::= ("e" | "E") ["+" | "-"] digit+
-comment    ::= "#" non_newline*
+letter     ::= "a"..."z" | "A"..."Z"
+digit      ::= "0"..."9"
 ```
 
-## Names and indentation
+This production describes names that can be entered in the calculator editor. Case is significant. The following words must be spelled exactly as shown and cannot be used as ordinary names.
 
-Names are case-sensitive. Use letters, digits and underscores, with a letter or underscore first. Reserved words cannot be names. Outside a string, `#` starts a comment to the end of the line.
+```text
+False  None    True    and     as      assert   break
+class  continue def    del     elif    else     except
+finally for    from    global  if      import   in
+is     lambda  nonlocal not    or      pass     raise
+return try     while   with    yield
+```
 
-End a compound header with a colon. Use consistent indentation for its suite. A dedent ends that suite. Prefer four spaces per level. Expressions inside parentheses, brackets or braces can span physical lines.
+## 2.3. String and bytes literals
+
+Single or double quotes delimit a string. Triple quotes admit literal newlines. `\n`, `\t` and `\\` denote a newline, a tab and a backslash. A prefix of `r` preserves backslashes and `b` creates a bytes object. Adjacent string literals concatenate at compile time.
 
 ```python
-points = [2, 3,
-          5, 7]
-if points:
-    print(sum(points))  # 17
+print("a" "b" == "ab")
+print(len("\n"), len(r"\n"))
+print(b"A"[0])  # 65
 ```
 
-## Literal forms
+**Version note.** OS 3.50 and 3.71 reject `f"..."`. Use `"x={}".format(x)` for substitution.
 
-| Type | Example | Meaning |
-| --- | --- | --- |
-| int | `10`　`0b1010`　`0o12`　`0xA` | Each equals decimal 10 |
-| float | `1.5`　`2e-3` | Decimal and exponent notation |
-| bool | `True`　`False` | Truth values |
-| str | `'ABC'`　`"ABC"` | Single or double quotes. Triple quotes allow newlines. |
-| None | `None` | Singleton representing absence of a value |
+## 2.4. Numeric literals
 
-A backslash introduces an escape. Use `\n` for a newline, `\t` for a tab and `\\` for a literal backslash.
-
-## Logical lines
-
-Brackets permit implicit line continuation. Newlines inside an open pair of brackets do not terminate a statement. A backslash at the end of a physical line joins it to the next line. Leading spaces establish indentation only at the start of a logical line.
-
-```python
-total = (10 + 20
-         + 30)
-print("total={}".format(total))
+```text
+integer   ::= decimal | binary | octal | hexadecimal
+exponent  ::= ("e" | "E") ["+" | "-"] digit+
+point     ::= digit+ "." digit* | "." digit+
+float     ::= point [exponent] | digit+ exponent
+imaginary ::= (digit+ | float) ("j" | "J")
 ```
 
-An f-string and a named expression (`:=`) both raise `SyntaxError` in the tested interpreters. Use `str.format` and a separate assignment.
+Binary, octal and hexadecimal integers start with `0b`, `0o` and `0x` respectively. An imaginary literal produces a complex number with zero real part. A leading sign is an operator, so `-2**2` evaluates to `-4`.
 
-[Table of contents](python.en.md)　[‹ Source files and the execution environment](python-01-files.en.md)　[Data model and containers ›](python-03-collections.en.md)
+## 2.5. Operators and delimiters
+
+Where more than one token is possible, the longest valid token is taken. For example, `**` in `a**b` is a single operator. See [Expressions](python-05-expressions.en.md) for associativity.
+
+[CASIO Python](python.en.md) » 2. Lexical analysis　|　[previous](python-01-files.en.md)　|　[next](python-03-collections.en.md)

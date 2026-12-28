@@ -11,6 +11,8 @@
 #include "signature_help.hpp"
 #include <QWheelEvent>
 #include "faceplate.hpp"
+#include "pixel_scaling.hpp"
+#include <QClipboard>
 #include "storage_dialog.hpp"
 #include "import_conflicts.hpp"
 #include "localization.hpp"
@@ -120,6 +122,27 @@ void require(bool value, const char* message,
     }
 }
 void skin_test(CalculatorWindow& window) {
+    {
+        QImage pair(2, 1, QImage::Format_RGB32);
+        pair.setPixel(0, 0, qRgb(0, 0, 0));
+        pair.setPixel(1, 0, qRgb(255, 255, 255));
+        const auto scaled = pixels::coverage(pair, {3, 1});
+        require(scaled.pixel(0, 0) == pair.pixel(0, 0) &&
+                    scaled.pixel(1, 0) == qRgb(128, 128, 128) &&
+                    scaled.pixel(2, 0) == pair.pixel(1, 0),
+                "Fractional LCD coverage");
+        const auto previous = pixels::filter();
+        pixels::filter() = pixels::Filter::integer;
+        QImage result(8, 6, QImage::Format_ARGB32_Premultiplied);
+        result.fill(Qt::transparent);
+        QPainter paint(&result);
+        pixels::draw(paint, QRectF(0, 0, 7, 5), pair);
+        paint.end();
+        pixels::filter() = previous;
+        require(!result.pixel(0, 0) && result.pixel(3, 1) == pair.pixel(0, 0) &&
+                    result.pixel(4, 3) == pair.pixel(1, 0) && !result.pixel(7, 4),
+                "Pixel grid remains centered at integer zoom");
+    }
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
     const auto before_lcd = window.observation().lcd;
     const auto verify_keys = [&](std::string_view id = gii_sh4a.id) {
@@ -989,9 +1012,10 @@ void auto_skin_test() {
                 if (qAlpha(mask.pixel(x, y)))
                     ++covered;
         const auto area = mask.width() * mask.height();
-        require(covered == area && shade->width() < shade->parentWidget()->width() &&
+        require(covered > area / 5 && covered < area * 4 / 5 &&
+                    shade->width() < shade->parentWidget()->width() &&
                     shade->height() < shade->parentWidget()->height(),
-                "One continuous keypad shade with exposed housing");
+                "Key cap masks leave gaps and housing visible");
         const auto picture = qEnvironmentVariable("EMU98_QT_TEST_KEYPAD_CAPTURE");
         if (!picture.isEmpty())
             require(shade->parentWidget()->grab().save(picture), "Capture blocked keys");
@@ -1347,7 +1371,15 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         auto* python = prefs->findChild<QComboBox*>("editor-theme-casio-python");
         auto* macro = prefs->findChild<QComboBox*>("editor-theme-e98macro");
         auto* manage = prefs->findChild<QPushButton*>("manage-editor");
-        if (basic && python && macro && manage && basic->isVisible() && basic->count() >= 14) {
+        auto* color_section = prefs->findChild<QWidget*>("editor-color-section");
+        auto* python_section = prefs->findChild<QWidget*>("editor-python-section");
+        if (basic && python && macro && manage && color_section && python_section &&
+            color_section->isAncestorOf(python) &&
+            python_section->findChild<QCheckBox*>("editor-inlay-types") && basic->isVisible() &&
+            basic->count() >= 14) {
+            if (!capture_dir.isEmpty())
+                require(prefs->grab().save(QDir(capture_dir).filePath("editor-page.png")),
+                        "Editor preferences capture");
             const auto before = editor_selections();
             python->setCurrentIndex((python->currentIndex() + 1) % python->count());
             const bool staged =
@@ -1367,7 +1399,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             prefs->reject();
     });
     editor_prefs->trigger();
-    require(editor_page, "Open the color tab directly");
+    require(editor_page, "Open the editor page directly");
     const auto archive = make_basic_program("SUM", "0→S\nFor 1→I To 10\nS+I→S\nNext\nS");
     const auto path = folder.filePath("SUM.g1m");
     write_resource(path, QByteArray(reinterpret_cast<const char*>(archive.data.data()),
@@ -1501,7 +1533,7 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
         require(hint->grab().save(QDir(capture_dir).filePath("inferred.png")),
                 "Capture inferred result");
     QApplication::sendEvent(code, &escape);
-    code->insertPlainText("3)\nmode: Lit");
+    code->insertPlainText("3)\nroot = sqr");
     const auto original = code->toPlainText();
     auto* python_editor = dynamic_cast<CodeEditor*>(code);
     require(python_editor && form->findChild<QWidget*>("program-key-strip")->isHidden(),
@@ -1515,11 +1547,11 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QKeyEvent requestCompletion(QEvent::KeyPress, Qt::Key_Space, Qt::ControlModifier);
     QKeyEvent acceptCompletion(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
     QApplication::sendEvent(code, &requestCompletion);
-    require(completion->popup()->isVisible() && completion->currentCompletion() == "Literal",
-            "Complete typing.Literal");
+    require(completion->popup()->isVisible() && completion->currentCompletion() == "sqrt",
+            "Complete calculator math.sqrt");
     QApplication::sendEvent(code, &acceptCompletion);
-    require(code->toPlainText().startsWith("from typing import Literal\n") &&
-                code->toPlainText().endsWith("mode: Literal"),
+    require(code->toPlainText().startsWith("from math import sqrt\n") &&
+                code->toPlainText().endsWith("root = sqrt"),
             "Apply the server import edit");
     code->undo();
     require(code->toPlainText() == original, "Undo the auto import with the name");
@@ -2049,14 +2081,16 @@ void preference_test() {
             if (!dialog)
                 return;
             auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
-            auto* preview = dialog->findChild<QLabel*>(QStringLiteral("skin-manager-preview"));
+            auto* preview = dialog->findChild<QWidget*>(QStringLiteral("skin-manager-preview"));
             auto* meta = dialog->findChild<QTreeWidget*>("skin-manager-metadata");
             skin_ok = meta && meta->topLevelItemCount() == 3 &&
                       !meta->topLevelItem(0)->text(1).isEmpty() &&
                       meta->topLevelItem(2)->text(0) == ui("Visible LCD area") && list &&
                       list->topLevelItemCount() == 8 && list->currentItem() &&
-                      list->currentItem()->parent() && preview && !preview->pixmap().isNull() &&
-                      preview->frameShape() == QFrame::NoFrame && !preview->autoFillBackground();
+                      list->currentItem()->parent() && preview && preview->layout() &&
+                      preview->layout()->count() == 1 &&
+                      dynamic_cast<Faceplate*>(preview->layout()->itemAt(0)->widget()) &&
+                      !preview->autoFillBackground();
             const auto capture = qEnvironmentVariable("EMU98_QT_TEST_SKIN_MANAGER_CAPTURE");
             if (!capture.isEmpty())
                 skin_ok = skin_ok && dialog->grab().save(capture);
@@ -2865,11 +2899,25 @@ void rom_wizard_test() {
     contents->setCurrentItem(contents->topLevelItem(0));
     capture_dialog(book, "EMU98_QT_TEST_MANUAL_CAPTURE");
     reader->anchorClicked(QUrl(QStringLiteral("python.zh_CN.html")));
+    reader->anchorClicked(QUrl(QStringLiteral("python-02-lexical.zh_CN.html#section-2")));
+    require(reader->textCursor().block().text().contains(QStringLiteral("标识符")),
+            "Reference subsection anchor");
     reader->anchorClicked(QUrl(QStringLiteral("python-14-plot.zh_CN.html")));
     require(contents->currentItem()->parent() == contents->topLevelItem(3) &&
                 reader->toPlainText().contains(QStringLiteral("绘图函数")) &&
                 reader->toPlainText().contains(QStringLiteral("cp.get_pixel")),
             "Chinese Python overview links to the graphics API");
+    capture_dialog(book, "EMU98_QT_TEST_PYTHON_MANUAL_CAPTURE");
+    const auto sample = reader->document()->find("import casioplot");
+    require(!sample.isNull(), "Python manual code example");
+    auto token = sample;
+    token.setPosition(sample.selectionStart() + 1);
+    require(token.charFormat().foreground().color() == ink(Ink::keyword, "casio-python"),
+            "Python manual uses selected syntax colors");
+    reader->anchorClicked(QUrl(QStringLiteral("copy-code:0")));
+    require(QApplication::clipboard()->text().contains("import casioplot as cp\n") &&
+                QApplication::clipboard()->text().contains("cp.get_pixel("),
+            "Copy unformatted Python example");
     contents->itemActivated(contents->topLevelItem(0), 0);
     require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
     QApplication::processEvents();
@@ -2904,14 +2952,15 @@ void rom_wizard_test() {
                                       QStringLiteral("</a>"))));
         capture_dialog(dialog, "EMU98_QT_TEST_ABOUT_CAPTURE");
         const auto initial = dialog->height();
-        auto* details = dialog->findChild<QToolButton*>("about-details");
+        auto* details = dialog->findChild<QPushButton*>("about-details");
         auto* texts = dialog->findChild<QComboBox*>("about-licenses");
         auto* terms_view = dialog->findChild<QPlainTextEdit*>("about-license-text");
-        about_ok = about_ok && details && details->arrowType() == Qt::RightArrow && texts &&
-                   terms_view && !terms_view->isVisible();
+        about_ok = about_ok && details && !details->icon().isNull() &&
+                   details->iconSize() == QSize(12, 12) && texts && terms_view &&
+                   !terms_view->isVisible();
         if (about_ok) {
             details->click();
-            about_ok = details->arrowType() == Qt::DownArrow && details->text() == ui("Details") &&
+            about_ok = !details->icon().isNull() && details->text() == ui("Details") &&
                        terms_view->isVisible() && terms_view->isReadOnly() &&
                        dialog->height() > initial &&
                        terms_view->toPlainText().contains("GNU GENERAL PUBLIC LICENSE");
@@ -3989,8 +4038,6 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(picked, "GIII import picker selected the exact test file");
     wait_for([&] { return refresh->isEnabled() && find(QStringLiteral("Hello world.py")); },
              "GIII Qt native import and refreshed catalog");
-    wait_for([&] { return find(QStringLiteral("@MainMem")) != nullptr; },
-             "Background projection has completed after the flash directory");
     require(capacity->text() == QLocale().toString(qulonglong(3'108'864)) + QStringLiteral(" B"),
             "GIII FAT capacity after import");
     tree->clearSelection();

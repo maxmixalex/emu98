@@ -63,6 +63,13 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         assert (assets / target).is_file() and (source / target).with_suffix(".md").is_file()
     if "| --- |" in md:
         assert "<table " in html and "<th " in html and "<td>" in html
+    if name.startswith("python"):
+        assert 'class="related"' in html and "navigator.clipboard.writeText(text)" in html
+        assert html.count('<div class="highlight-python">') == md.count("```python")
+        if name == f"python.{locale}.html":
+            assert html.count('class="toc-child"') >= 30
+        if name.startswith("python-14-plot"):
+            assert html.count('<dl class="py function">') == 5
     if name == f"{locale}.html":
         assert html.count("<code>EXE</code>") == 2
 
