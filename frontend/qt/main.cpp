@@ -1369,7 +1369,7 @@ void auto_skin_test() {
                     read_resource(files.front(), macros::max_bytes).count("TAP 7") ==
                         macros::max_events / 2,
                 "Macro limit preserves every complete tap");
-        trash_resource(files.front());
+        // The isolated settings directory owns both recordings. No desktop trash is required.
         keys.close();
     }
     {
