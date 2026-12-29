@@ -2974,7 +2974,7 @@ void CalculatorWindow::retranslate() {
 // that would otherwise appear more than once.
 static QString recent_label(const QStringList& recent, const QString& path) {
     const QFileInfo file(path);
-    const auto name = file.fileName();
+    auto name = file.fileName();
     const auto parent = file.absolutePath();
     int depth = 0;
     for (const auto& other : recent) {
