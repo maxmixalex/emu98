@@ -1,6 +1,6 @@
 # 2. 数值和字符串
 
-[CASIO Python](python.zh_CN.md) » [Python 教程](python-tutorial.zh_CN.md) » 2. 数值和字符串  |  [上一页](python-intro.zh_CN.md)  |  [下一页](python-decisions.zh_CN.md)
+<a id="section-1"></a>
 
 ## 2.1. 测量周期
 
@@ -14,6 +14,18 @@ print(elapsed // cycles, elapsed % cycles)
 ```
 
 结果分别为 `1012.5` 和 `1012 6`。后者中的 6 是总时长减去 `1012 * 12` 的差值。若要换算为秒，可再除以 `1000`。
+
+即便只要求 2 毫秒的分辨率，计算有符号的偏差时也要区分两种取整规则。整除向负无穷取整，`int` 转换浮点数时向零截断。
+
+```python
+for error in [-3, -2, -1, 0, 1, 2, 3]:
+    q, r = divmod(error, 2)
+    print(error, q, r, int(error / 2))
+```
+
+当输入为 `-3` 时，四列依次为 `-3 -2 1 -1`。`-3` 和 `-4` 都落在从 `-4` 开始的一组中。组距为 2 时，第 `q` 组包含从 `2*q` 起、小于 `2*q + 2` 的值。余数就是读数相对于该组起点的偏移量。
+
+<a id="section-2"></a>
 
 ## 2.2. 由数值构造标签
 
@@ -29,6 +41,22 @@ print(label[0], label[1:], len(label))
 
 最后一行输出 `r un3 4`。首字符的位置是 0。`[1:]` 从位置 1 取到末尾，返回一个新字符串。`label` 保持原值。
 
+字段宽度规定最少输出的字符数。`"R{:02d}".format(3)` 用前导零把 1 至 99 号实验的编号对齐。编号达到 100 时输出 `R100`，多占一列。格式中的小数位数只影响生成的文本，后续计算应继续使用原数值。
+
+<a id="section-3"></a>
+
 ## 2.3. 练习
 
 三个周期用了 3 025 毫秒。先打印以毫秒为单位的整数商和余数，再打印以秒为单位的平均周期。将换算放在整数除法之后，观察会损失多少精度。
+
+```python
+elapsed = 3025
+cycles = 3
+whole, left = divmod(elapsed, cycles)
+seconds = elapsed / (1000 * cycles)
+print(whole, left)
+print("{:.6f} s".format(seconds))
+print("{:.6f} s".format(whole / 1000))
+```
+
+商为 1008，三个周期合计还余 1 毫秒。两行分别显示 `1.008333 s` 和 `1.008000 s`。先整除会使每个周期少算三分之一毫秒。用 `whole` 乘周期数只能还原出 3024 毫秒，加上 `left` 才得到原来的测量总值。

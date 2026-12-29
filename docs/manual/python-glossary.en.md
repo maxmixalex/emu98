@@ -1,6 +1,6 @@
 # Glossary
 
-[CASIO Python](python.en.md) » Glossary  |  [Previous](python-index.en.md)  |  [Next](python-search.en.md)
+<a id="section-1"></a>
 
 ## Source and syntax
 
@@ -11,6 +11,14 @@
 **Suite** The statements governed by a clause header, such as the indented block executed when an `if` condition is true.
 
 **Expression** A construct that yields an object when evaluated. Examples include `a + 1`, `f()` and `a[i]`.
+
+**Statement** A unit of execution such as `return value` or `a[i] = x`. Statements can bind names, change objects, transfer control or perform input and output. An expression statement evaluates an expression and discards its result when a script runs.
+
+**Literal** Source notation for a value. In `-3` the token `3` is an integer literal and the minus sign is a unary operator. Quoting the digits produces a string literal.
+
+**Target** The destination of an assignment or unpacking operation. In `i, a[i] = 1, 4` the first target binds a name and the second stores an item in a container. See [assignment targets](python-06-statements.en.md#section-1).
+
+<a id="section-2"></a>
 
 ## Objects and names
 
@@ -26,6 +34,14 @@
 
 **Shallow copy** A new container that retains references to the original elements. The list method `a.copy()` creates such a copy.
 
+**Identity** The property tested by `is`. Two lists can contain equal elements yet have distinct identities. Use `is None` to distinguish an absent result from a numeric zero.
+
+**Hashable object** An object whose hash stays fixed and agrees with the hash of equal objects. Dictionary keys and set elements must be hashable. A tuple of integers qualifies, a list does not.
+
+**Slice** A selection of a sequence by start, stop and step. For a forward slice `s[2:5]`, positions 2 through 4 can contribute items. Position 5 is excluded. See [sequence types](python-12-methods.en.md#section-2) for supported steps.
+
+<a id="section-3"></a>
+
 ## Iteration and calls
 
 **Parameter** A name in a function definition that receives an argument. In `def f(x):`, `x` is a parameter.
@@ -38,6 +54,14 @@
 
 **Generator** An iterator created by a function containing `yield` or by a generator expression. It preserves local state across suspensions.
 
+**Bound method** A method retrieved through an object that supplies the receiver on a later call. With `put = data.append`, calling `put(3)` appends to the same list even if `data` is later rebound.
+
+**Short-circuit evaluation** Evaluation that stops when further operands cannot change the result. In `s and s[0]` a false first operand prevents the subscription. For an empty list the whole expression yields that list.
+
+**Exhaustion** The state in which an iterator has no more values to yield. A direct `next` call raises `StopIteration`. A `for` statement normally ends its traversal at that point.
+
+<a id="section-4"></a>
+
 ## Runtime environment
 
 **Module** A unit of code with its own namespace. A module can be built into firmware or supplied by a project’s `.py` file.
@@ -49,3 +73,9 @@
 **Heap** Memory for objects allocated by the interpreter. Leaving the shell clears this area. See [using the interactive shell](python-shell.en.md).
 
 **Buffer** A region that stores data temporarily. You can write and inspect pixels in the drawing buffer before displaying it with `show_screen`.
+
+**Entry script** The file selected for execution. It is responsible for starting calculations and arranging input and output. The name of a script run from the calculator file list is its module name.
+
+**Breakpoint** A source location where execution should pause. An executable line is identified by its file as well as its line number. Pausing preserves the [active calls](python-18-debug.en.md#section-2) for inspection.
+
+**Exception handler** A clause that receives control when an exception matches its declared class. Handlers in one `try` statement are considered in source order. An unmatched exception propagates to the enclosing context.

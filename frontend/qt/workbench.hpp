@@ -65,7 +65,7 @@ class CalculatorWindow final : public QMainWindow {
     CalculatorWindow(Session session, const QString& source, bool test_mode = false);
     ~CalculatorWindow() override;
     // Shared by dialogs and the offscreen integration test; requires paused execution.
-    void show_manual(const QString& topic = {});
+    void show_manual(const QString& topic = {}, const QString& symbol = {});
     void save_state_file(const QString& path);
     void load_state_file(const QString& path);
     RuntimeObservation observation() const;
@@ -170,7 +170,7 @@ class CalculatorWindow final : public QMainWindow {
     QString hotkey_profile_;
     void select_hotkeys(const QString& reference, bool remember);
     void rebuild_hotkey_menu(QMenu* menu);
-    void preferences(bool editor_page = false);
+    void preferences(const QString& editor_language = {});
     void manage_layouts();
     void import_dropped_resources(const QStringList& paths);
     bool storage_drop_at(const QPoint& global) const;
@@ -245,7 +245,9 @@ class CalculatorWindow final : public QMainWindow {
     QString gif_path_;
     void toggle_gif();
     void sample_gif();
-    void stop_gif();
+    void stop_gif(const QString& reason = {});
+    QLabel* gif_status_ = nullptr;
+    bool gif_warned_ = false;
     void update_gif_action();
     QAction* copy_action_ = nullptr;
     QAction* duplicate_action_ = nullptr;
@@ -301,7 +303,7 @@ class CalculatorWindow final : public QMainWindow {
     void browse_storage();
     void mount_storage();
     std::map<int, std::string> keyboard_down_;
-    std::map<std::string, unsigned> held_;
+    std::map<std::string, unsigned> held_, manual_held_;
 
     void build_calculator();
     void manage_skins();
@@ -319,6 +321,8 @@ class CalculatorWindow final : public QMainWindow {
     void press(const std::string& key);
     void release(const std::string& key);
     void release_inputs();
+    void release_manual_inputs();
+    bool finish_recording(bool leaving);
     struct KeyEvent {
         u64 delay_ms;
         std::string key;
@@ -328,7 +332,8 @@ class CalculatorWindow final : public QMainWindow {
     };
     using Macro = std::vector<KeyEvent>;
     Macro recording_, playing_;
-    bool recording_keys_ = false;
+    bool recording_keys_ = false, recording_full_ = false;
+    bool primary_window_ = true;
     u64 last_event_cycle_ = 0, next_event_cycle_ = 0;
     std::size_t play_index_ = 0;
     QAction *record_keys_ = nullptr, *play_keys_ = nullptr;
@@ -373,18 +378,20 @@ class CalculatorWindow final : public QMainWindow {
     bool confirm_sd_discard();
     bool save_sd();
     void convert_sd_image();
-    void change_sd(int mode);
+    enum class SdAction : std::uint8_t { create, direct, readonly, eject, choose };
+    void change_sd(SdAction mode, const QString& selected = {});
+    std::optional<SdAction> choose_sd_action(const QString& path);
     QAction* sd_create_action_ = nullptr;
     QAction* sd_attach_action_ = nullptr;
     QAction* sd_readonly_action_ = nullptr;
-    QAction* sd_copy_action_ = nullptr;
     QAction* sd_export_action_ = nullptr;
     QAction* sd_eject_action_ = nullptr;
     bool save_flash();
     void save_screen();
-    void import_files(std::string directory = {}, bool main_memory = false);
+    void import_files(std::string directory = {}, std::optional<bool> main_memory = {});
     void import_paths(const QStringList& paths, std::string directory = {},
-                      bool main_memory = false);
+                      std::optional<bool> main_memory = {});
+    void restore_state(std::vector<u8> bytes);
     void save_state();
     void load_state(const QString& selected = {});
     void fork_window();

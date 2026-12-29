@@ -86,6 +86,7 @@ class Session {
     // Snapshots require the same original flash baseline and supported profile.
     // Restore is transactional; fork creates an independent running-state copy.
     std::vector<u8> save_snapshot() const;
+    void validate_snapshot(std::span<const u8> bytes) const;
     void load_snapshot(std::span<const u8> bytes);
     Session fork() const;
     // Start the named program through the original firmware on an isolated

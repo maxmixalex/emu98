@@ -1,10 +1,24 @@
 # 4. 执行模型
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 4. 执行模型  |  [上一页](python-03-collections.zh_CN.md)  |  [下一页](python-05-expressions.zh_CN.md)
+<a id="section-1"></a>
 
 ## 4.1. 代码块
 
 模块、函数体和类体分别是代码块。代码块在执行帧中运行。每次调用函数都会产生一个新帧，即使被调用者与调用者是同一个函数。帧保存局部绑定和恢复调用者所需的执行位置。
+
+`if`、`for`、`while` 或 `try` 后的语句组在外围代码块中执行。组内绑定的名称在执行结束后仍可见。若循环没有收到任何元素，就不会给循环目标赋值。因此空循环会保留此前的绑定。
+
+```python
+i = 12
+for i in []:
+    pass
+print(i)  # 12
+for i in [3, 7]:
+    pass
+print(i)  # 7
+```
+
+<a id="section-2"></a>
 
 ## 4.2. 名称的绑定
 
@@ -22,6 +36,8 @@ print(read(True))  # 12
 
 调用 `read(False)` 将读取未绑定的局部变量。即使模块已经将 `x` 绑定到 7，也不会再向模块查找。
 
+<a id="section-3"></a>
+
 ## 4.3. 名称的解析
 
 ```text
@@ -30,6 +46,26 @@ nonlocal_stmt ::= "nonlocal" identifier_list
 ```
 
 自由变量从最近的外围函数作用域开始查找。全局名称先查当前模块，再查内置命名空间。`global` 指向模块中的绑定。`nonlocal` 指向最近的外围函数中已有的绑定。类体中的名称不会自动成为方法的自由变量。
+
+函数可以调用全局列表的方法来改变列表内容，此时无须重新绑定列表名。若对名称执行增量赋值，即使对象支持原地加法，也属于名称绑定。需要给全局名赋值时，在函数中首次使用该名称之前用 `global` 声明。
+
+```python
+history = []
+calls = 0
+
+def remember(x):
+    global calls
+    history.append(x)
+    calls += 1
+
+remember(3)
+remember(5)
+print(calls, history)  # 2 [3, 5]
+```
+
+`calls` 属于定义 `remember` 的模块。在其他模块中导入该函数，另行定义同名的 `calls`，不会改变前一个绑定。`nonlocal` 声明则必须在外围函数中找到对应绑定，模块级变量不符合这一条件。
+
+<a id="section-4"></a>
 
 ## 4.4. 闭包的生命周期
 
@@ -48,9 +84,31 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
+<a id="section-5"></a>
+
 ## 4.5. 自由变量
 
 嵌套函数保留自由变量的绑定。外层作用域的后续赋值会改变闭包读到的值。类命名空间不会成为方法的外层函数作用域。使用 `self.name` 读取实例属性。
+
+函数中的循环可创建多个闭包，它们捕获同一个变量。若要为每个函数保留各自的值，在定义时用默认参数求出当次的值。
+
+```python
+def build():
+    late = []
+    saved = []
+    for k in range(3):
+        late.append(lambda: k)
+        saved.append(lambda n=k: n)
+    return late, saved
+
+a, b = build()
+print([f() for f in a])  # [2, 2, 2]
+print([f() for f in b])  # [0, 1, 2]
+```
+
+第一组函数在被调用时才读取 `k`，此时循环已结束。第二组函数分别保存了形参 `n` 的默认值。调用时传入实参可以覆盖默认值。若默认值是可变对象，保存的仍是对原对象的引用。
+
+<a id="section-6"></a>
 
 ## 4.6. 异常与栈展开
 

@@ -20,6 +20,7 @@
 #include <QToolBar>
 #include <QSignalBlocker>
 #include <QTreeWidget>
+#include <QStyleOption>
 #include <QSettings>
 #include <QStyle>
 #include <QPlainTextEdit>
@@ -210,12 +211,15 @@ void CalculatorWindow::record_key(const std::string& key, bool down) {
     // Resume automatic media reads after the user answers the calculator.
     if (!down && held_.empty() && playing_.empty())
         storage_panel_->setProperty("macro-active", false);
-    if (!recording_keys_)
+    if (!recording_keys_ || recording_full_)
         return;
-    if (recording_.size() >= max_events) {
-        recording_keys_ = false;
-        recording_.clear();
-        note(ui("Macro recording limit reached."));
+    // Reserve a release for each recorded contact. Never save half a chord.
+    if (down && recording_.size() + held_.size() >= max_events) {
+        for (const auto& contact : held_)
+            if (contact.first != key)
+                recording_.push_back({0, contact.first, false});
+        recording_full_ = true;
+        note(ui("Macro recording limit reached. Use Stop and save macro to keep the recording."));
         return;
     }
     const auto state = observation();
@@ -225,6 +229,12 @@ void CalculatorWindow::record_key(const std::string& key, bool down) {
                            : (now - last_event_cycle_) / (state.profile.model_ips / 1000);
     recording_.push_back({std::min(delay, max_delay), key, down});
     last_event_cycle_ = now;
+    if (recording_.size() == max_events - 128)
+        note(ui("%1 macro events remaining.").arg(128));
+    if (recording_.size() == max_events) {
+        recording_full_ = true;
+        note(ui("Macro recording limit reached. Use Stop and save macro to keep the recording."));
+    }
 }
 
 void CalculatorWindow::toggle_record_keys() {
@@ -233,34 +243,58 @@ void CalculatorWindow::toggle_record_keys() {
         if (!observation().loaded || serial_connected() || import_future_ || storage_dialog_active_)
             return;
         recording_.clear();
+        recording_full_ = false;
         if (!observation().running)
             set_running(true);
         recording_keys_ = true;
         note(ui("Recording keyboard macro…"));
         return;
     }
-    recording_keys_ = false;
-    if (recording_.empty()) {
-        note(ui("No keys recorded."));
-        return;
-    }
+    (void)finish_recording(false);
+}
+
+bool CalculatorWindow::finish_recording(bool leaving) {
+    if (!recording_keys_)
+        return true;
+    const auto finish = [this] {
+        recording_keys_ = false;
+        recording_full_ = false;
+        recording_.clear();
+        return true;
+    };
     const auto bytes = macros::recorded(recording_).toUtf8();
     if (bytes.isEmpty()) {
-        note(ui("No keys recorded."));
-        return;
+        if (!leaving)
+            note(ui("No keys recorded."));
+        return finish();
+    }
+    if (leaving) {
+        const auto choice = QMessageBox::question(
+            this, ui("Keyboard macros"), ui("Save the recorded macro?"),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        if (choice == QMessageBox::Cancel)
+            return false;
+        if (choice == QMessageBox::Discard)
+            return finish();
     }
     for (;;) {
         const auto name =
             QInputDialog::getText(this, ui("Stop and save macro…"), ui("Name")).trimmed();
-        if (name.isEmpty())
-            return;
+        if (name.isEmpty()) {
+            if (!leaving &&
+                QMessageBox::question(this, ui("Keyboard macros"), ui("Discard the recording?"),
+                                      QMessageBox::Discard | QMessageBox::Cancel,
+                                      QMessageBox::Cancel) == QMessageBox::Discard)
+                return finish();
+            return false;
+        }
         try {
             const auto path = new_resource_path(category, name);
             (void)macros::compile(macros::source(bytes), context(observation()), nullptr, false);
             write_resource(path, bytes);
             last_macro_ = path;
             note(ui("Macro saved."));
-            return;
+            return finish();
         } catch (const std::exception& e) {
             QMessageBox::warning(this, ui("Keyboard macros"), localized_error(e.what()));
         }
@@ -595,6 +629,34 @@ class MacroDialog final : public QDialog {
             QDialog::reject();
     }
 };
+// Some native styles paint the branch gutter using the base brush even on
+// a selected row. Let the row selection extend under the disclosure arrow.
+class MacroPreview final : public QTreeWidget {
+  public:
+    using QTreeWidget::QTreeWidget;
+
+  protected:
+    void drawBranches(QPainter* painter, const QRect& area,
+                      const QModelIndex& index) const override {
+        if (!selectionModel()->isSelected(index)) {
+            QTreeWidget::drawBranches(painter, area, index);
+            return;
+        }
+        painter->fillRect(area, palette().highlight());
+        if (!model()->hasChildren(index))
+            return;
+        QStyleOption opt;
+        opt.initFrom(this);
+        opt.rect = QStyle::visualRect(
+            layoutDirection(), area,
+            QRect(area.right() - indentation() + 1, area.top(), indentation(), area.height()));
+        opt.state |= QStyle::State_Children | QStyle::State_Item | QStyle::State_Selected;
+        if (isExpanded(index))
+            opt.state |= QStyle::State_Open;
+        opt.palette.setColor(QPalette::Text, palette().highlightedText().color());
+        style()->drawPrimitive(QStyle::PE_IndicatorBranch, &opt, painter, this);
+    }
+};
 void preview_line(QTreeWidgetItem* row, int line, const QString& source,
                   const macros::PreviewLine& info) {
     auto* table = row->treeWidget();
@@ -690,7 +752,7 @@ void CalculatorWindow::manage_macros(bool play) {
     outer->addLayout(right, 1);
     auto* tabs = new QTabWidget(&dialog);
     right->addWidget(tabs, 1);
-    auto* preview = new QTreeWidget(tabs);
+    auto* preview = new MacroPreview(tabs);
     preview->setObjectName(QStringLiteral("macro-preview"));
     // Some typefaces substitute the C/O in AC/ON with a percent ligature.
     auto operation_font = preview->font();
@@ -746,7 +808,8 @@ void CalculatorWindow::manage_macros(bool play) {
     external->setObjectName(QStringLiteral("macro-external"));
     auto* preferencesAction =
         action(QStringLiteral("macro-preferences"), ToolIcon::settings, ui("Editor"), {});
-    connect(preferencesAction, &QAction::triggered, &dialog, [this] { preferences(true); });
+    connect(preferencesAction, &QAction::triggered, &dialog,
+            [this] { preferences(QStringLiteral("e98macro")); });
     auto* help_action = action(QStringLiteral("macro-help"), ToolIcon::help,
                                ui("Language reference"), QKeySequence(Qt::Key_F1));
     connect(help_action, &QAction::triggered, &dialog,

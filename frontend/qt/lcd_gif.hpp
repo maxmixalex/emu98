@@ -25,8 +25,23 @@ class LcdGif {
         bytes_[9] = u8(64u * scale_ >> 8);
     }
 
+    static constexpr unsigned byte_limit = 64u * 1024u * 1024u;
+    unsigned frames() const {
+        return frames_;
+    }
+    std::size_t size() const {
+        return bytes_.size() + 1;
+    } // Includes the trailer.
+    unsigned remaining_frames() const {
+        // 3 three-bit codes per two pixels, one end code, GIF sub-blocks,
+        // control extension, descriptor, color table, code size and terminator.
+        const auto codes = 4608u * scale_ * scale_ + 1;
+        const auto cost = 26u + codes + (codes + 254u) / 255u;
+        return std::min(frame_limit - frames_, unsigned((byte_limit - size()) / cost));
+    }
+
     void append(std::span<const u8, 1024> lcd, u32 foreground, u32 background, u16 delay) {
-        if (frames_ >= frame_limit || delay == 0 || bytes_.size() >= 64u * 1024u * 1024u)
+        if (delay == 0)
             throw Fault("Invalid GIF frame count or delay");
         // Coalesce identical frames. The GCE delay is in centiseconds.
         if (frames_ && foreground == foreground_ && background == background_ &&
@@ -40,6 +55,8 @@ class LcdGif {
                 return;
             }
         }
+        if (!remaining_frames())
+            throw Fault("GIF recording limit reached");
         bytes_.insert(bytes_.end(), {0x21, 0xf9, 4, 4, u8(delay), u8(delay >> 8), 0, 0});
         delay_offset_ = bytes_.size() - 4;
         bytes_.insert(bytes_.end(),

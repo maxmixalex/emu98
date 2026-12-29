@@ -1,6 +1,6 @@
 # 4. 组织数据
 
-[CASIO Python](python.zh_CN.md) » [Python 教程](python-tutorial.zh_CN.md) » 4. 组织数据  |  [上一页](python-decisions.zh_CN.md)  |  [下一页](python-functions.zh_CN.md)
+<a id="section-1"></a>
 
 ## 4.1. 列表与元组
 
@@ -15,6 +15,20 @@ print(times)
 ```
 
 结果为 `(4, 970)` 与 `[1010, 1020, 970]`。推导式创建一个新列表。若要按时长排序并保留采集顺序，用 `sorted(times)`。调用 `times.sort()` 则直接改变原列表。
+
+列表下标标记位置，实验编号标记一次测量。按用时排序会改变记录所在的位置。将编号与读数放在同一个元组内，排序后仍能找到用时最长的那次实验。
+
+```python
+rows = [(1, 1010), (2, 945), (3, 1020), (4, 970)]
+ordered = sorted(rows, key=lambda row: row[1])
+run, ms = ordered[-1]
+print(run, ms)
+print(rows[0], ordered[0])
+```
+
+比较时，键函数取出第二个字段。排序结果的最后一项仍是完整的 `(3, 1020)`。如果只需要这条记录，`max(rows, key=lambda row: row[1])` 遍历一次即可，无需创建排序列表。输入可能为空时，先用 `if rows:` 判断是否有记录。
+
+<a id="section-2"></a>
 
 ## 4.2. 按键累计频数
 
@@ -31,6 +45,22 @@ for start in sorted(counts):
 
 先输出 `900 2`，再输出 `1000 3`。遍历字典会得到键。显式排序可以固定组的显示顺序。
 
+<a id="section-3"></a>
+
 ## 4.3. 练习
 
 将组宽改成 50。检查 950 和 1 000 分属哪两组。再试空列表，决定是否需要为没有观测值的组输出零。
+
+```python
+width = 50
+data = [949, 950, 999, 1000, 1049, 1050]
+groups = {}
+for ms in data:
+    lo = ms // width * width
+    groups[lo] = groups.get(lo, 0) + 1
+for lo in range(900, 1150, width):
+    print(lo, groups.get(lo, 0))
+print(sum(groups.values()) == len(data))
+```
+
+五组的计数依次为 `1 2 2 1 0`。读数 1050 落在新的一组。字典中没有键 `1100`，显示时仍列出最后一组。遍历固定范围便于逐行比较不同实验，遍历 `sorted(groups)` 则只列出有读数的组。若显示范围过小，即使最后的总数检查成功，也可能漏掉某一组。

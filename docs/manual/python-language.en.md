@@ -1,7 +1,5 @@
 # Language reference
 
-[CASIO Python](python.en.md) » Language reference  |  [Previous](python-15-pyplot.en.md)  |  [Next](python-01-files.en.md)
-
 This reference specifies the syntax and meaning of program constructs. Lexical analysis divides source into logical lines and tokens. The expression and statement rules determine the operations. The execution model describes name resolution, calls and exception handling.
 
 The chapters below define the terms used in the grammar. For methods, arguments and return values of particular objects, see the [library reference](python-library.en.md). For differences between interpreters, see [versions and compatibility](python-versions.en.md).
@@ -10,6 +8,7 @@ The chapters below define the terms used in the grammar. For methods, arguments 
   - [1.1. Notation](python-01-files.en.md#section-1)
   - [1.2. File conventions](python-01-files.en.md#section-2)
   - [1.3. Interpreter profiles](python-01-files.en.md#section-3)
+  - [1.4. From source to execution](python-01-files.en.md#section-4)
 
 - [2. Lexical analysis](python-02-lexical.en.md)
   - [2.1. Line structure](python-02-lexical.en.md#section-1)
@@ -86,6 +85,7 @@ The chapters below define the terms used in the grammar. For methods, arguments 
   - [10.2. Module initialization](python-10-modules.en.md#section-2)
   - [10.3. Two-file project](python-10-modules.en.md#section-3)
   - [10.4. How F5 collects dependencies](python-10-modules.en.md#section-4)
+  - [10.5. Diagnosing import problems](python-10-modules.en.md#section-5)
 
 - [11. Grammar summary](python-grammar.en.md)
   - [11.1. Files and suites](python-grammar.en.md#section-1)
@@ -93,3 +93,19 @@ The chapters below define the terms used in the grammar. For methods, arguments 
   - [11.3. Import and binding](python-grammar.en.md#section-3)
   - [11.4. Compound statements](python-grammar.en.md#section-4)
   - [11.5. Expressions](python-grammar.en.md#section-5)
+  - [11.6. Reading a derivation](python-grammar.en.md#section-6)
+
+<a id="section-1"></a>
+
+## Applying the rules to one statement
+
+```python
+a = [4, 7]
+i = 1
+a[i] += 3
+print(a)  # [4, 10]
+```
+
+Lexical analysis recognizes `+=` as one token. The grammar admits `a[i]` as the single target of an augmented assignment. Evaluation first resolves `a` and `i`, then reads the selected element. Integer addition produces 10. Assignment writes that value into the same slot. Other references to the list see the update.
+
+The same syntax can fail at different points. An unbound `i` prevents subscription, an index of 2 exceeds the list bounds and a tuple in place of the list rejects the final write. These conditions are determined by execution and cannot be inferred from the token sequence alone.

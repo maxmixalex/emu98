@@ -1,13 +1,13 @@
 # 8. 函数定义与调用
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 8. 函数定义与调用  |  [上一页](python-07-flow.zh_CN.md)  |  [下一页](python-09-errors.zh_CN.md)
-
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
 parameter   ::= name [":" expression] ["=" expression]
 call        ::= primary "(" [arguments] ")"
 lambda_expr ::= "lambda" [parameters_without_annotations] ":" expression
 ```
+
+<a id="section-1"></a>
 
 ## 8.1. def
 
@@ -37,6 +37,8 @@ print(f(square))  # 9
 ```
 
 在最后一行写 `square(3)` 则会引发 `TypeError`。这时 `square` 的值是整数。遇到同类错误时，检查是否曾用 `sum`、`list` 等函数名保存中间结果。
+
+<a id="section-2"></a>
 
 ## 8.2. 调用与参数绑定
 
@@ -76,6 +78,8 @@ other = adjust(values)
 print(values, other)  # [4, 7] [0]
 ```
 
+<a id="section-3"></a>
+
 ## 8.3. return
 
 `return [expression]`
@@ -91,6 +95,8 @@ print(minutes, seconds)  # 2 5
 ```
 
 `print` 把结果写到屏幕上。若后续计算还要用到结果，应通过 `return` 传出。例如上例如果改用 `print(n // 60, n % 60)` 并省略 `return`，屏幕上仍会显示两个数，调用者却无法把 `None` 解包成两个变量。
+
+<a id="section-4"></a>
 
 ## 8.4. lambda
 
@@ -108,6 +114,8 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 ```
 
 表达式中可以使用条件表达式。若计算要求赋值、循环或多个 `return` 分支，应把函数体写在 `def` 之后。
+
+<a id="section-5"></a>
 
 ## 8.5. 默认值与可变参数
 
@@ -137,6 +145,8 @@ print(total(4, 2, 1, factor=3))       # 21
 ```
 
 第一次调用中 `rest` 是空元组，`options` 是空字典。第二次调用中它们分别是 `(2, 1)` 和 `{'factor': 3}`。若函数只允许 `factor` 一个选项，显式声明这个形参能让解释器发现拼写错误。
+
+<a id="section-6"></a>
 
 ## 8.6. 生成器函数
 
@@ -168,6 +178,22 @@ print(sum(squares(4)))  # 30
 
 **实现说明**　此处的 [next](python-11-builtins.zh_CN.md) 只接受一个参数。迭代器耗尽时可以捕获 `StopIteration`。若只是按顺序处理所有项，`for` 自行处理迭代结束。
 
+`yield from iterable` 将后续的取值请求交给另一个可迭代对象。该对象耗尽时，外层生成器从下一条语句继续。空的内层序列不产生任何值。若改为直接 `yield` 这个序列，则只产生一项，即序列对象本身。
+
+```python
+def flatten(rows):
+    for row in rows:
+        yield from row
+
+g = flatten([[1, 2], [], [3, 4]])
+print(next(g))   # 1
+print(list(g))   # [2, 3, 4]
+```
+
+循环每次将取值请求交给不同的行。内层遍历暂停时，外层栈帧仍保留对当前行的引用。内层遍历引发的异常在外层生成器的 `yield from` 表达式处继续传播。
+
+<a id="section-7"></a>
+
 ## 8.7. 装饰器
 
 装饰器表达式在定义函数时求值。用 `@f` 修饰 `g` 时，函数对象传给 `f`，其结果绑定到 `g`。多个装饰器从最靠近函数定义的一个开始应用。参数和返回值注解见[类型标注](python-16-types.zh_CN.md)。
@@ -186,3 +212,5 @@ print(step(4))  # 10
 ```
 
 这里的装饰相当于先定义 `step`，再执行 `step = twice(step)`。调用时 `apply` 通过闭包取得原来的函数，先求出 7，再把 7 传给同一函数得到 10。若遗漏 `return apply`，装饰后名称 `step` 将绑定到 `None`。
+
+叠加装饰器时，若 `@outer` 写在 `@inner` 上方，最终绑定的结果为 `outer(inner(function))`。传给 `outer` 的对象就是 `inner` 的返回值。如果一个装饰器负责记录调用，另一个负责重复调用，顺序就会影响计数。记录器在外层时只看到一次请求，在内层时能看到原函数体的两次调用。

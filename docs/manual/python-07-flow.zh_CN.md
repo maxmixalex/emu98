@@ -1,7 +1,5 @@
 # 7. 复合语句
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 7. 复合语句  |  [上一页](python-06-statements.zh_CN.md)  |  [下一页](python-08-functions.zh_CN.md)
-
 复合语句由一个或多个子句组成。同一复合语句的子句头具有相同的缩进量。冒号后的语句组可以是同一行内的简单语句序列，也可以是下一行开始的缩进块。只有缩进块可以再嵌套复合语句。
 
 ```text
@@ -13,9 +11,29 @@ with_stmt  ::= "with" item ("," item)* ":" suite
 item       ::= expression ["as" target]
 ```
 
+<a id="section-1"></a>
+
 ## 7.1. if、elif 与 else
 
 从 if 开始依次测试，只有第一个真分支执行。elif 可重复，最后的 else 可省略。暂时留空的块可写 pass。
+
+此前所有条件都为假时，才会计算下一个 `elif` 的条件。因此后续条件可以利用前面已经排除的情形。若写成几条独立的 `if`，各条语句会分别判断，后面的判断能够看到前一个分支对数据的修改。
+
+```python
+def first(values):
+    if not values:
+        return "empty"
+    elif values[0] < 0:
+        return "negative"
+    else:
+        return "nonnegative"
+
+print(first([]), first([0]))
+```
+
+输入为空时，全程不会做下标运算。若交换前两个判断的顺序，空序列也会执行 `values[0]`，从而引发 `IndexError`。
+
+<a id="section-2"></a>
 
 ## 7.2. 迭代和提前结束
 
@@ -38,6 +56,10 @@ print(total)  # 25
 
 循环的 else 子句只在正常结束时执行。用 break 退出会跳过该子句。
 
+进入 `for` 循环时，可迭代表达式只求值一次。每次成功取出一项，先给目标赋值，再进入语句组。在组内给循环变量重新赋值不会改变迭代器的位置。`while` 则在每次进入循环体前重新检查条件。`continue` 会直接返回条件判断处，推进循环所需的更新必须在跳转前完成。
+
+<a id="section-3"></a>
+
 ## 7.3. 循环的 else 子句
 
 当 `while` 的条件为假或 `for` 耗尽迭代器时执行 `else`，即使一次也未进入循环体。通过 `break` 离开时跳过该子句。
@@ -52,9 +74,33 @@ else:
     print("prime")
 ```
 
+这里假定 `n >= 2`。`n == 2` 时迭代范围为空，立即执行 `else`。`n == 9` 时第一个找到的因数是 3，循环提前退出，跳过 `else`。单独执行 `continue` 不会阻止循环最终执行该子句。从外围函数返回或向外传播异常都会跳过该子句。
+
+<a id="section-4"></a>
+
 ## 7.4. with 语句
 
 上下文表达式只求值一次。若指定了目标，则将 `__enter__` 的返回值绑定到该目标。进入成功后，即使因返回或异常离开语句体，解释器也会调用 `__exit__`。退出方法返回真值时，异常被抑制。
+
+正常离开时，`__exit__` 在 `self` 之后接收的三个参数均为 `None`。因异常离开时，这些参数描述所发生的异常。返回假值会让异常继续传播。如果 `__enter__` 自身引发异常，受保护的语句组还没开始，该管理器的退出方法不会执行。
+
+```python
+class Mark:
+    def __enter__(self):
+        print("begin")
+        return 4
+
+    def __exit__(self, kind, value, trace):
+        print("end", kind is None)
+        return False
+
+with Mark() as n:
+    print(n * n)
+```
+
+依次输出 `begin`、`16` 和 `end True`。目标 `n` 接收的是 `__enter__` 的返回值 4。多个管理器从左向右依次进入，退出顺序相反。
+
+<a id="section-5"></a>
 
 ## 7.5. 类定义
 
@@ -63,6 +109,8 @@ classdef ::= "class" identifier ["(" [bases] ")"] ":" suite
 ```
 
 执行类体时会创建一个新的局部命名空间。类体执行完毕后，以其中的绑定构造类对象，并将类名绑定到这个对象。实例通过类查找共享的方法。
+
+<a id="section-6"></a>
 
 ## 7.6. 类与实例
 
@@ -77,3 +125,5 @@ print(Point(3).x)  # 3
 ```
 
 **参见**　[函数定义](python-08-functions.zh_CN.md)、[try 语句](python-09-errors.zh_CN.md)。
+
+类属性可以提供默认值，直到某个实例定义同名属性。若共享的类属性是可变对象，每个读取它的实例都能修改同一对象。若每个实例都需要独立的历史记录，在 `__init__` 中执行 `self.history = []`。在类体中写 `history = []` 只会在定义类时创建一个列表。

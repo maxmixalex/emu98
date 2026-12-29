@@ -26,6 +26,8 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStyle>
+#include <QStyledItemDelegate>
+#include <QTextLayout>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
@@ -184,6 +186,50 @@ KeyImages illustrate(QWidget* window, const QString& html) {
     return result;
 }
 
+// Keep the matching word visible even in a narrow sidebar. The tooltip and
+// accessibility role retain the full paragraph, including key image labels.
+class SearchRow final : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override {
+        return {100, option.fontMetrics.height() * 2 + 10};
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& entry) const override {
+        const bool selected = option.state.testFlag(QStyle::State_Selected);
+        const auto fg = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const auto bg = option.palette.color(selected ? QPalette::Highlight : QPalette::Base);
+        const auto area = option.rect.adjusted(5, 3, -5, -3);
+        painter->save();
+        painter->fillRect(option.rect, bg);
+        painter->setClipRect(area);
+        painter->setPen(fg);
+        painter->setFont(option.font);
+        painter->drawText(
+            area, Qt::AlignTop | Qt::AlignLeft,
+            option.fontMetrics.elidedText(entry.data().toString(), Qt::ElideRight, area.width()));
+        const int at = entry.data(Qt::UserRole + 3).toInt();
+        const int length = entry.data(Qt::UserRole + 4).toInt();
+        QTextLayout snippet(entry.data(Qt::ToolTipRole).toString(), option.font);
+        QTextCharFormat mark;
+        mark.setFontWeight(QFont::Bold);
+        mark.setForeground(bg);
+        mark.setBackground(fg);
+        snippet.setFormats({QTextLayout::FormatRange{at, length, mark}});
+        snippet.beginLayout();
+        auto line = snippet.createLine();
+        if (line.isValid()) {
+            line.setLineWidth(1e6);
+            const auto middle = (line.cursorToX(at) + line.cursorToX(at + length)) / 2;
+            const auto shift = qBound(0.0, middle - area.width() / 2,
+                                      qMax(0.0, line.naturalTextWidth() - area.width()));
+            line.draw(painter, QPointF(area.left() - shift, area.top() + area.height() / 2));
+        }
+        snippet.endLayout();
+        painter->restore();
+    }
+};
+
 class Manual final : public QDialog {
   public:
     explicit Manual(QWidget* parent) : QDialog(parent, Qt::Window) {
@@ -219,6 +265,7 @@ class Manual final : public QDialog {
         copy->setEnabled(false);
         menu->addSeparator();
         larger = menu->addAction(QString{});
+        larger->setObjectName("manual-zoom-in");
         smaller = menu->addAction(QString{});
         find_on_page->setShortcut(QKeySequence::Find);
         larger->setShortcut(QKeySequence::ZoomIn);
@@ -264,12 +311,15 @@ class Manual final : public QDialog {
         auto* column = add_tab(search, hits);
         search->setObjectName(QStringLiteral("manual-search"));
         hits->setObjectName(QStringLiteral("manual-hits"));
+        hits->setItemDelegate(new SearchRow(hits));
+        hits->setUniformItemSizes(true);
         auto* buttons = new QHBoxLayout;
         previous = new QToolButton(tabs);
         next = new QToolButton(tabs);
         previous->setArrowType(Qt::UpArrow);
         next->setArrowType(Qt::DownArrow);
         count = new QLabel(tabs);
+        count->setObjectName("manual-match-count");
         buttons->addWidget(count, 1);
         buttons->addWidget(previous);
         buttons->addWidget(next);
@@ -385,28 +435,40 @@ class Manual final : public QDialog {
         reader->setFocus();
     }
 
-    void go_to_language(const QString& id) {
+    void go_to_language(const QString& id, const QString& symbol) {
         if (id.isEmpty())
             return;
         const int n = id == "e98macro" ? 1 : id == "casio-basic" ? 2 : 3;
         if (auto* item = contents->topLevelItem(n)) {
             item->setExpanded(true);
             tabs->setCurrentIndex(0);
-            visit(item->data(0, Qt::UserRole).toInt());
+            const int first = item->data(0, Qt::UserRole).toInt();
+            const auto* next_book = contents->topLevelItem(n + 1);
+            const int end =
+                next_book ? next_book->data(0, Qt::UserRole).toInt() : int(sections.size());
+            if (!symbol.isEmpty()) {
+                for (auto* entry : index->findItems(symbol, Qt::MatchExactly)) {
+                    const int section = entry->data(Qt::UserRole).toInt();
+                    if (section >= first && section < end) {
+                        visit(section, entry->data(Qt::UserRole + 1).toInt(),
+                              entry->data(Qt::UserRole + 2).toInt());
+                        return;
+                    }
+                }
+            }
+            visit(first);
         }
     }
-    void refresh_skin() {
+    void refresh_skin(bool preserve = true) {
         auto* host = parentWidget();
         while (host && host->parentWidget())
             host = host->parentWidget();
         keys = illustrate(host, topics.value(0).html);
-        render_page();
+        render_page(preserve);
     }
 
     void refresh_colors() {
-        const auto scroll = reader->verticalScrollBar()->value();
         render_page();
-        reader->verticalScrollBar()->setValue(scroll);
     }
 
   private:
@@ -467,7 +529,10 @@ class Manual final : public QDialog {
     int current_section = 0;
     struct Location {
         int section = 0, from = -1, to = -1;
-        bool operator==(const Location&) const = default;
+        int visible = -1, offset = 0, horizontal = 0;
+        bool same_target(const Location& other) const {
+            return section == other.section && from == other.from && to == other.to;
+        }
     };
     QList<Location> history{Location{}};
     int position = 0;
@@ -511,27 +576,46 @@ class Manual final : public QDialog {
         back->setEnabled(position > 0);
         forward->setEnabled(position + 1 < history.size());
     }
+    void remember_location() {
+        if (sections.isEmpty())
+            return;
+        auto& where = history[position];
+        const auto visible = reader->cursorForPosition(QPoint(1, 0));
+        where.visible = visible.position();
+        where.offset = reader->cursorRect(visible).top();
+        where.horizontal = reader->horizontalScrollBar()->value();
+    }
     void restore_location() {
         const auto where = history.at(position);
         jump(where.section);
         if (where.from >= 0 && where.to > where.from &&
             where.to < reader->document()->characterCount())
             select_text(where.from, where.to);
+        if (where.visible >= 0 && where.visible < reader->document()->characterCount()) {
+            auto visible = reader->textCursor();
+            visible.setPosition(where.visible);
+            auto* bar = reader->verticalScrollBar();
+            bar->setValue(bar->value() + reader->cursorRect(visible).top() - where.offset);
+            reader->horizontalScrollBar()->setValue(where.horizontal);
+        }
     }
     void visit(int section, int from = -1, int to = -1) {
         if (section < 0 || section >= sections.size())
             return;
         const Location where{section, from, to};
-        if (where != history.at(position)) {
+        if (!where.same_target(history.at(position))) {
+            remember_location();
             history.resize(position + 1);
             history.append(where);
             ++position;
-        }
+        } else
+            history[position] = where;
         restore_location();
     }
     void move_history(int step) {
         const int target = position + step;
         if (target >= 0 && target < history.size()) {
+            remember_location();
             position = target;
             restore_location();
         }
@@ -643,10 +727,16 @@ class Manual final : public QDialog {
         hits->clear();
         const auto needle = search->text().trimmed();
         int topic = 0;
-        for (auto* doc : documents)
-            for (auto block = doc->begin();
-                 block.isValid() && !needle.isEmpty() && !sections.isEmpty();
-                 block = block.next()) {
+        QString manual;
+        for (int page = 0; page < documents.size() && !sections.isEmpty() && !needle.isEmpty();
+             ++page) {
+            const auto* doc = documents.at(page);
+            if (topics.at(page).parent < 0)
+                manual = topics.at(page).file.startsWith("python")  ? "Python"
+                         : topics.at(page).file.startsWith("basic") ? "CASIO BASIC"
+                         : topics.at(page).file.startsWith("macro") ? "E98MACRO"
+                                                                    : "Emu98";
+            for (auto block = doc->begin(); block.isValid(); block = block.next()) {
                 if (block.blockFormat().headingLevel())
                     topic = int(sections.indexOf(block));
                 QString text;
@@ -665,14 +755,20 @@ class Manual final : public QDialog {
                 }
                 qsizetype start = 0;
                 while ((start = text.indexOf(needle, start, Qt::CaseInsensitive)) >= 0) {
-                    auto* result = new QListWidgetItem(sections.at(topic).text(), hits);
+                    const auto title = sections.at(topic).text();
+                    const auto label = manual + " · " + title;
+                    auto* result = new QListWidgetItem(label, hits);
                     result->setData(Qt::UserRole, map.at(start));
                     result->setData(Qt::UserRole + 1, map.at(start + needle.size() - 1) + 1);
                     result->setData(Qt::UserRole + 2, topic);
+                    result->setData(Qt::UserRole + 3, int(start));
+                    result->setData(Qt::UserRole + 4, int(needle.size()));
+                    result->setData(Qt::AccessibleTextRole, label + "  " + text);
                     result->setToolTip(text);
                     start += needle.size();
                 }
             }
+        }
         count->setText(needle.isEmpty() ? QString{}
                        : hits->count()  ? QString::number(hits->count())
                                         : ui("No matches"));
@@ -713,8 +809,14 @@ class Manual final : public QDialog {
         larger->setEnabled(size < 20);
         render_page();
     }
-    void render_page() {
+    void render_page(bool preserve = true) {
         const int selected = current_section;
+        const int prior_row = preserve ? hits->currentRow() : -1;
+        const bool restoring = preserve && !sections.isEmpty();
+        const bool has_selection = reader->textCursor().hasSelection();
+        const bool visible = reader->viewport()->rect().intersects(reader->cursorRect());
+        if (restoring)
+            remember_location();
         const QSignalBlocker blocker(contents);
         QSet<int> expanded;
         for (int i = 0; i < items.size(); ++i)
@@ -778,7 +880,6 @@ class Manual final : public QDialog {
                     QStringLiteral(
                         "p.toc-entry{margin:9px 0px 3px;font-weight:bold;}"
                         "p.toc-child{margin:2px 0px 2px 24px;}"
-                        "p.related{font-size:90%;margin:6px 0px 14px;}"
                         "dt{margin-top:14px;font-size:105%;font-weight:bold;}"
                         "dd{margin-left:24px;}p.admonition{margin:10px 0px 10px 18px;}"));
                 rich = python_examples(doc, rich);
@@ -819,7 +920,19 @@ class Manual final : public QDialog {
         contents->setRootIsDecorated(true);
         build_index();
         search_page();
-        jump(qMin(selected, int(sections.size()) - 1));
+        if (restoring) {
+            restore_location();
+            if (auto* hit = hits->item(prior_row)) {
+                const QSignalBlocker block_hits(hits);
+                hits->setCurrentRow(prior_row);
+                count->setText(QStringLiteral("%1 / %2").arg(prior_row + 1).arg(hits->count()));
+                if (visible && has_selection &&
+                    history.at(position).section == hit->data(Qt::UserRole + 2).toInt() &&
+                    history.at(position).from == hit->data(Qt::UserRole).toInt())
+                    reader->ensureCursorVisible();
+            }
+        } else
+            jump(qMin(selected, int(sections.size()) - 1));
     }
     void reload() {
         auto f = QApplication::font();
@@ -856,11 +969,13 @@ class Manual final : public QDialog {
             position = 0;
             current_section = 0;
         }
-        if (!topics.isEmpty() && !loaded.isEmpty() && topics.first().file != loaded.first().file)
+        const bool preserve = !topics.isEmpty() && loaded.size() == topics.size() &&
+                              topics.first().file == loaded.first().file;
+        if (!preserve)
             for (auto& location : history)
-                location.from = location.to = -1; // Only section numbers survive translation.
+                location = Location{location.section}; // Only section numbers survive translation.
         topics = loaded;
-        refresh_skin();
+        refresh_skin(preserve);
     }
     void changeEvent(QEvent* event) override {
         QDialog::changeEvent(event);
@@ -882,12 +997,12 @@ void update_manual_skin(QWidget* parent) {
         manual->refresh_skin();
 }
 
-void show_manual(QWidget* parent, const QString& topic) {
+void show_manual(QWidget* parent, const QString& topic, const QString& symbol) {
     auto* dialog = parent->findChild<QDialog*>(QStringLiteral("user-manual-dialog"));
     if (!dialog)
         dialog = new Manual(parent);
     if (auto* manual = dynamic_cast<Manual*>(dialog))
-        manual->go_to_language(topic);
+        manual->go_to_language(topic, symbol);
     dialog->showNormal();
     dialog->raise();
     dialog->activateWindow();

@@ -1,30 +1,60 @@
 # 内置函数
 
-[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » 内置函数  |  [上一页](python-library.zh_CN.md)  |  [下一页](python-12-methods.zh_CN.md)
-
 解释器在内置命名空间中提供以下函数和类型。按字母顺序排列。方括号括起可以省略的实参。可变长度的实参列表用星号表示。容器的方法另见[内置类型](python-12-methods.zh_CN.md)。
 
+查找名称时，局部名和全局名优先于同名的内置对象。执行 `sum = 4` 之后，`sum([1, 2])` 尝试调用整数 4。此时仍可在 `import builtins` 后调用 `builtins.sum([1, 2])`。详见[名称解析](python-04-scope.zh_CN.md#section-3)。
+
+<a id="section-1"></a>
+
 ## A 至 F
+
+<a id="api-abs"></a>
 
 `abs(x)`
 
 返回数的绝对值。复数的结果为模。
 
+整数参数得到整数，浮点参数得到浮点数。若 `z = 3 + 4j`，则 `abs(z)` 为 `5.0`，即该点到复平面原点的距离。判断有符号的测量误差是否在容差内时，用 `abs(observed - expected)` 可以同时考虑正负两个方向。
+
+<a id="api-all"></a>
+
 `all(iterable)`
 
 每项均为真时返回 `True`。遇到假值即停止。空迭代对象返回 `True`。
+
+空输入中找不到反例，因此返回真。若序列必须至少有一个读数，判断条件可写成 `bool(data) and all(x > 0 for x in data)`。生成器对象即使已耗尽，其本身的真值仍可为真。
+
+<a id="api-any"></a>
 
 `any(iterable)`
 
 遇到第一个真值时返回 `True`。空迭代对象返回 `False`。
 
+`all` 和 `any` 都会把迭代器推进到足以确定结果的那一项之后。若后续某一项求值时会引发异常，提前确定结果就能跳过该项。
+
+```python
+it = iter([0, 0, 4, 9])
+print(any(it), next(it))  # True 9
+print(all([]), any([]))   # True False
+```
+
+<a id="api-bin"></a>
+
 `bin(n)`
 
 返回以 `0b` 开头的二进制整数字符串。负号位于前缀之前。
 
+`bin(-5)` 为 `"-0b101"`。要查看有符号数的低八位，先用掩码截取。`bin(-5 & 255)` 为 `"0b11111011"`。转换时不会在正数前自动补零到固定宽度。
+
+<a id="api-bool"></a>
+
 `bool([x])`
 
 按条件测试规则转换为布尔值。省略参数得到 `False`。
+
+`"0"` 和 `"False"` 都是非空字符串，转换结果均为 `True`。从键盘读入数值标志时，先把文本转换为整数再判断，或直接将文本与 `"1"` 比较。
+
+<a id="api-bytes"></a>
 
 `bytes()`
 
@@ -32,21 +62,53 @@
 
 从字节值序列构造不可变字节串。整数参数指定零字节的数量。
 
+字节值超出范围时引发 `ValueError`。要将高、低两个字节合并成整数，将生成的字节串传给 [int.from_bytes](python-12-methods.zh_CN.md#api-int.from_bytes)。
+
+空调用得到 `b""`。`bytes(3)` 的长度为 3，内容为三个零字节。`bytes([3])` 的长度为 1，存入的是数值 3。单个字节的无符号数值范围是 0 至 255。
+
 `bytes(text, encoding)`
 
 把文本转换成字节串。例如 `bytes("AB", "utf-8")` 得到 `b"AB"`。在本机的字符串类型上没有 `encode` 方法。详见[字节与整数](python-12-methods.zh_CN.md#section-7)。
+
+<a id="api-callable"></a>
 
 `callable(obj)`
 
 返回对象是否支持调用。参数是否匹配在调用时检查。
 
+`callable(int)` 为真，`callable(3)` 为假。`items.append` 这样的绑定方法可调用。写为 `items.append(x)` 就会立即修改列表，并产生不可调用的结果 `None`。
+
+<a id="api-chr"></a>
+
 `chr(i)`
 
 返回编码为 i 的单字符字符串。`chr(65)` 为 `"A"`。
 
+在运行 OS 3.50 的 fx-9860GIII 上，编码范围是 0 至 255。`ord(chr(255))` 返回 255，`chr(256)` 引发 `ValueError`。其中可打印的 ASCII 字符范围为 32 至 126。
+
+生成数字字符时，对 `0 <= d <= 9` 使用 `chr(ord("0") + d)`。字符编码与字形表示的数字不同。例如 `ord("7")` 是 55，`int("7")` 则是 7。
+
+<a id="api-classmethod"></a>
+
 `classmethod(function)`
 
 将函数包装为类方法。第一个隐式实参是类。
+
+通过实例访问时也会传入该实例的类。类方法常用来提供另一种构造方式。下例按秒接收输入，按分钟保存。通过子类调用时，`cls` 指向相应的子类。
+
+```python
+class Interval:
+    def __init__(self, minutes):
+        self.minutes = minutes
+
+    @classmethod
+    def seconds(cls, n):
+        return cls(n / 60)
+
+print(Interval.seconds(90).minutes)  # 1.5
+```
+
+<a id="api-complex"></a>
 
 `complex()`
 
@@ -54,25 +116,63 @@
 
 由实部和虚部构造复数。省略的虚部为零。
 
+空调用得到复数零。实数参数构造的 `complex(3, -4)` 等于 `3 - 4j`。复数可以做算术运算和相等比较，使用 `<` 或 `>` 排序会引发 `TypeError`。若要按模排序，用 `abs` 取得比较值。
+
+<a id="api-dict"></a>
+
 `dict([source])`
 
 从映射或键值对序列建立字典。键重复时保留最后一个值。
+
+新映射拥有独立的条目。键必须可哈希，值按引用保存。`dict([("x", 1), ("x", 4)])` 的结果只含一个键，对应值为 4。省略来源相当于空字典显示式 `{}`。
+
+<a id="api-dir"></a>
 
 `dir([obj])`
 
 列出当前命名空间或给定对象提供的名称。`dir(math)` 可查看模块成员。
 
+结果是字符串列表。用 `"sqrt" in dir(math)` 判断列表中是否有某个成员名。列出函数名不代表该函数接受任意调用形式。已知属性名时，可用 `getattr` 取值。
+
+<a id="api-divmod"></a>
+
 `divmod(a, b)`
 
 对整数返回 `(a // b, a % b)`。除数为零时引发 `ZeroDivisionError`。
+
+<a id="api-Ellipsis"></a>
+
+`Ellipsis`
+
+字面值 `...` 指向这个对象。单独一行省略号属于表达式语句，不会执行具体算法。在[存根](python-16-types.zh_CN.md#section-4)中，它标记另有实现的函数体。普通函数体若只有 `...`，调用就会直接到达函数末尾，返回 `None`。
+
+执行 `q, r = divmod(a, b)` 后，满足 `a == b*q + r`。当 `b > 0` 时，余数非负且小于 `b`。例如 `divmod(-1, 60)` 得到 `(-1, 59)`，表示零点前一秒位于前一分钟的第 59 秒。
+
+<a id="api-eval"></a>
 
 `eval(expression)`
 
 解析表达式字符串并返回求值结果。语句应使用 `exec`。
 
+输入按 Python 源码处理，算术、名称查找和函数调用均按通常规则执行。`eval("2 + 3")` 返回 5。`"x = 3"` 是赋值语句，在这里引发 `SyntaxError`。读取数值时，`int` 和 `float` 可解析数字文本，不会执行任意表达式。
+
+<a id="api-exec"></a>
+
 `exec(source)`
 
 执行字符串中的语句，返回 `None`。代码在计算器上执行。
+
+返回值不包含表达式语句求出的结果。若需要输出，在字符串内写入 `print`。`exec` 与 `eval` 都在运行时编译传入的文本，因此外围处理器可以捕获该文本中的语法错误。
+
+```python
+exec("print(6 * 7)")
+try:
+    eval("x = 3")
+except SyntaxError:
+    print("statement")
+```
+
+<a id="api-float"></a>
 
 `float()`
 
@@ -80,37 +180,71 @@
 
 将数或十进制字符串转换成浮点数。`float("1e-3")` 近似等于 0.001。
 
+空调用得到 `0.0`。`"12 cm"` 等不合数值格式的字符串会引发 `ValueError`。浮点数的精度有限，大整数转换成浮点数再转回整数时可能丢失低位。计数时使用整数，到需要除法时再求比值。
+
+<a id="section-2"></a>
+
 ## G 至 M
+
+<a id="api-getattr"></a>
 
 `getattr(obj, name[, default])`
 
 取得字符串 name 指定的属性。属性不存在时返回给定的默认值，否则引发 `AttributeError`。
 
+默认值只处理查找失败。例如 `f = getattr(math, "sqrt", None)` 查到属性后得到函数，随后调用 `f(-1)` 仍会引发 `ValueError`。若需区分属性缺失和属性值为 `None`，可用单独创建的 `object()` 作默认值。
+
+<a id="api-globals"></a>
+
 `globals()`
 
 返回当前模块的全局命名空间字典。
+
+该映射属于定义当前函数的模块。即使模块以别名导入，它仍有自己的全局字典。函数内的局部形参与字典中的同名条目彼此独立。
+
+<a id="api-hasattr"></a>
 
 `hasattr(obj, name)`
 
 测试 obj 是否具有指定名称的属性。
 
+属性名以字符串给出。查字典条目时使用成员检测。若 `d = {"x": 7}`，则 `"x" in d` 为真，而 `hasattr(d, "x")` 为假。
+
+<a id="api-hash"></a>
+
 `hash(obj)`
 
 返回对象的哈希值。列表等不可哈希对象引发 `TypeError`。
+
+相等的键必须给出相同的哈希值。两个不相等的键也可能给出相同的整数，因此是否指向同一条目仍由相等比较决定。用整数元组作为坐标键时可以同时保留两个分量。
+
+<a id="api-hex"></a>
 
 `hex(n)`
 
 返回带 `0x` 前缀的十六进制整数字符串。
 
+`hex(31)` 得到 `"0x1f"`。用 `int(text, 0)` 解析这段文本时，会根据前缀还原原整数。负数的负号放在前缀之前。
+
+<a id="api-id"></a>
+
 `id(obj)`
 
 返回对象的标识整数。只在对象存活期间保证唯一。
+
+同一存活对象的两个引用有相同的标识。对象消失后，其标识可被新对象复用。比较当前两个引用可直接用 `is`，保存实验记录时另设实验编号。
+
+<a id="api-input"></a>
 
 `input([prompt])`
 
 先输出可选提示符，再读一行，返回去掉行尾换行符的字符串。要读整数可用 `int(input())`。
 
+未输入字符就提交时返回 `""`。用空行结束数据输入时，在转换前先判断这个值。字符串 `"0"` 非空，输入后按 EXE，转换即得到一个正常的零读数。
+
 在 fx-9860GIII 3.50 的提示框中，长度不超过 16 个字符的提示能完整显示。更长的提示只保留前 15 个字符并加上 `~`。用简短提示注明单位，把更长的说明放到前一条 `print` 中。
+
+<a id="api-int"></a>
 
 `int()`
 
@@ -118,7 +252,7 @@
 
 浮点数向零截断。字符串按指定进制解析，默认为十进制。`int("1f", 16)` 返回 31。无效数字引发 `ValueError`。
 
-省略参数时返回 0。`base=0` 表示根据字符串前缀选择进制。下例中的进制按位置传入。
+省略参数时返回 0。进制参数为零时根据字符串前缀选择进制。进制必须按位置传入。在 OS 3.50 上，`int("ff", base=16)` 引发 `TypeError`。
 
 ```python
 print(int("0b1011", 0))   # 11
@@ -126,33 +260,70 @@ print(int("ff", 16))      # 255
 print(int(-2.9))          # -2
 ```
 
+<a id="api-isinstance"></a>
+
 `isinstance(obj, classinfo)`
 
 当 obj 为给定类或其子类的实例时返回 `True`。
+
+用类的元组可表示多个备选类型。例如 `isinstance(3, (int, float))` 为真。计算接受整数和浮点数两种表示时，可用这一判断检查输入。数字字符串仍需单独转换。
+
+<a id="api-issubclass"></a>
 
 `issubclass(cls, classinfo)`
 
 判断 cls 是否为给定类或其子类。
 
+第一个参数传类本身。`issubclass(IndexError, LookupError)` 为真。根据相同的继承关系，`except LookupError` 可以处理超出范围的列表下标。
+
+<a id="api-iter"></a>
+
 `iter(iterable)`
 
 取得迭代器。对迭代器本身调用不使其回到起点。
+
+对同一个列表分别调用会得到相互独立的迭代器。对生成器调用则共享生成器当前的位置。只取一项用 `next`，收集全部剩余项可把迭代器传给 `list`。
+
+<a id="api-len"></a>
 
 `len(obj)`
 
 返回容器中的项数。生成器没有预先确定的长度。
 
+对生成器调用 `len` 会引发 `TypeError`。用 `sum(1 for x in it)` 统计迭代器剩余项数会消耗这些项。对字典取长度得到不同键的个数，对二维列表则得到行数。
+
+<a id="api-list"></a>
+
 `list([iterable])`
 
 按迭代顺序创建新列表。对列表调用产生浅副本。
+
+无参数时返回空列表。`list("AB")` 得到 `["A", "B"]`，`list(b"AB")` 得到 `[65, 66]`。输入为生成器时，构造过程会将其消耗至结束，并保存每个结果。
+
+<a id="api-locals"></a>
 
 `locals()`
 
 返回当前局部命名空间。不要依靠修改结果来重绑定函数局部变量。
 
+<a id="api-map"></a>
+
 `map(function, iterable, *others)`
 
 按次取出各输入的下一项调用 function，返回产生这些结果的迭代器。
+
+函数每次从各个输入接收一项，最短输入耗尽后停止。转换错误会在请求相应结果时发生，因此需要处理转换失败时，应保护迭代过程。
+
+```python
+data = map(int, ["7", "x"])
+print(next(data))  # 7
+try:
+    next(data)
+except ValueError:
+    print("bad number")
+```
+
+<a id="api-max"></a>
 
 `max(iterable)`
 
@@ -169,6 +340,8 @@ print(max([-8, 2, 5], key=abs))  # -8
 print(max([], default=0))        # 0
 ```
 
+<a id="api-min"></a>
+
 `min(iterable)`
 
 `min(iterable, *, key, default)`
@@ -177,35 +350,87 @@ print(max([], default=0))        # 0
 
 返回最小项。比较规则与 `max` 相同。
 
+处理坐标对时，键函数可选取一个分量参与比较，而调用仍返回整个坐标对。默认值用于单个可迭代对象为空的情形。输入为空且未给出默认值时引发 `ValueError`。
+
+```python
+points = [(4, 2), (1, 9), (3, 5)]
+print(min(points, key=lambda p: p[1]))  # (4, 2)
+print(min([], default=None))            # None
+```
+
+<a id="section-3"></a>
+
 ## N 至 R
+
+<a id="api-next"></a>
 
 `next(iterator)`
 
 返回下一项。耗尽时引发 `StopIteration`。此实现不接受第二个默认值参数。
 
+列表可迭代，但列表本身并非迭代器。先调用一次 `iter(values)`，后续持续使用该结果。对非空列表反复执行 `next(iter(values))`，每次都会取到首项。
+
+<a id="api-object"></a>
+
 `object()`
 
 创建基类 object 的一个新实例。
+
+可以创建一个新对象，用它区分缺失条目和显式保存了 `None` 的条目。保留同一个引用，用同一性比较来判断。
+
+```python
+missing = object()
+d = {"x": None}
+print(d.get("x", missing) is missing)  # False
+print(d.get("y", missing) is missing)  # True
+```
+
+<a id="api-oct"></a>
 
 `oct(n)`
 
 返回带 `0o` 前缀的八进制整数字符串。
 
+例如 `oct(64)` 得到 `"0o100"`。前缀中的第一个字符是数字零，后一个是字母 o。无前缀的八进制数字可用 `int("100", 8)` 读取。
+
+<a id="api-open"></a>
+
 `open(name)`
 
-该名称存在于内置命名空间。在所列系统上，尝试打开不存在的文本文件得到 `None`。导入同目录模块应使用 [import](python-10-modules.zh_CN.md)。
+在计算器上，`open("missing.txt")` 返回 `None`，没有可供读写的流对象。直接在该结果上调用 `read` 或 `write` 会引发 `AttributeError`。使用 [import](python-10-modules.zh_CN.md) 加载同目录的源模块。对于固定数据集，可在该模块中给列表或元组命名，导入后按名称取值。
+
+<a id="api-ord"></a>
 
 `ord(c)`
 
 返回单字符字符串的整数编码，与 `chr` 相反。
 
+例如 `ord("A")` 等于 65。遍历字节串时，各项已经是整数。若要取得 `b"AB"` 第一个字节的数值，直接用 `b"AB"[0]`。
+
+<a id="api-pow"></a>
+
 `pow(x, y)`
 
 返回 `x ** y`。传入第三个模数参数会引发 `NotImplementedError`。另见 [math](python-13-math.zh_CN.md) 中的浮点乘幂。
 
+整数底数和非负整数指数得到整数结果。指数为负时需求倒数，因此 `pow(2, -3)` 为 `0.125`。用运算符书写负底数时加括号，如 `(-2) ** 2`。
+
+<a id="api-print"></a>
+
 `print(*objects, sep=" ", end="\n")`
 
 将对象转换成文本，依次输出，在相邻项之间插入 sep，最后追加 end。无对象时只写 end。
+
+关键字实参 `sep` 和 `end` 使用字符串。函数返回 `None`。将行尾字符串设为空串，可以让下次调用接在同一行。下例最后一次调用在单位之后换行。
+
+```python
+print(3, 7, sep="/", end=" ")
+print("runs")
+```
+
+输出为 `3/7 runs`。长行受 [SHELL 行长限制](python-shell.zh_CN.md#section-2)约束。
+
+<a id="api-range"></a>
 
 `range(stop)`
 
@@ -218,35 +443,78 @@ print(list(range(5, 0, -2)))  # [5, 3, 1]
 print(list(range(5, 0)))      # []
 ```
 
+<a id="api-repr"></a>
+
 `repr(obj)`
 
 返回对象的可打印表示。字符串的表示保留定界引号和转义。
+
+`print(repr("a\nb"))` 在一行内显示转义序列，`print("a\nb")` 则在两个字母之间输出换行符。比较输入时，用 `repr` 可以发现意外的制表符、换行符和空格。
+
+<a id="api-round"></a>
 
 `round(number[, ndigits])`
 
 舍入到指定的小数位。省略 ndigits 时返回最接近的整数。浮点近似会影响舍入结果。
 
+在 OS 3.50 上，输入为整数时即使 `ndigits` 为负也保持原值。例如 `round(25, -1)` 得到 25，而 `round(25.0, -1)` 得到 20.0。若非负计数在中点需要向上取整，用整数表达式 `(n + 5) // 10 * 10` 即可按此规则取最接近的整十数。
+
+当值恰好在两个整数的中点时，取其中的偶数。因此 `round(2.5)` 为 2，`round(3.5)` 为 4。若标签要求显示两位小数，可用 `"{:.2f}".format(x)`。指定舍入位数不会固定输出时末尾零的个数。
+
+<a id="section-4"></a>
+
 ## S 至 Z
+
+<a id="api-set"></a>
 
 `set([iterable])`
 
 构造只含互不相等的可哈希元素的集合。
 
+空调用返回空集合。空花括号 `{}` 表示字典。按升序列出不重复的整数读数可用 `sorted(set(values))`。把列表作为集合元素会引发 `TypeError`。
+
+<a id="api-setattr"></a>
+
 `setattr(obj, name, value)`
 
 设置字符串 name 指定的属性。相当于对相应属性赋值。
 
-**slice**
+该操作返回 `None`。属性可写时，`setattr(point, "x", 4)` 的效果与 `point.x = 4` 相同。要修改键为字符串 `"x"` 的字典条目，应使用 `d["x"] = 4`。
+
+<a id="api-slice"></a>
+
+`slice`
 
 切片下标的内置类型。OS 3.50 和 3.71 上直接调用 `slice(3)`、`slice(1, 3)` 或 `slice(1, 3, 2)` 都会引发 `TypeError`。请使用[切片语法](python-05-expressions.zh_CN.md#section-2)，例如 `items[1:3]`。
 
-`sorted(iterable, key=None, reverse=False)`
+<a id="api-sorted"></a>
+
+`sorted(iterable, *, key=None, reverse=False)`
 
 返回包含输入项的新有序列表。key 指定用于比较的值，reverse 为真时按降序排列。
+
+`key` 和 `reverse` 必须按关键字传入。传入第二个位置实参，如 `sorted([2, 1], None)`，会引发 `TypeError`。将两个整数降序排列可写成 `sorted([1, 2], reverse=True)`。
+
+来源可以是任意可迭代对象。传入列表时原顺序保留，传入迭代器时则会消耗它。若两字段记录按第二项排序、相同时按第一项排序，可传入 `key=lambda row: (row[1], row[0])`。结果中保留原记录。
+
+<a id="api-staticmethod"></a>
 
 `staticmethod(function)`
 
 将函数包装为静态方法，访问时不绑定实例或类。
+
+无论通过类还是实例调用，静态方法使用相同的实参列表。下例的 `ok` 无须访问某个具体实例，也不依赖创建实例的类。
+
+```python
+class Reading:
+    @staticmethod
+    def ok(ms):
+        return 950 <= ms <= 1050
+
+print(Reading.ok(950), Reading().ok(949))
+```
+
+<a id="api-str"></a>
 
 `str()`
 
@@ -258,31 +526,74 @@ print(list(range(5, 0)))      # []
 
 根据编码把字节串解释为文本。`str(b"AB", "utf-8")` 得到 `"AB"`。省略编码时，`str(b"AB")` 得到包含字面量前缀和引号的表示。
 
+<a id="api-sum"></a>
+
 `sum(iterable[, start])`
 
 从 start 依次加上输入项。省略 start 时从 0 开始。空输入返回起始值。
+
+计算余额可用 `sum([3, -2, 4], 10)`，结果为 15。处理大量生成的数据时，`sum(x*x for x in values)` 可以边生成边累加。拼接字符串序列可使用 `str.join`。
+
+<a id="api-super"></a>
 
 `super()`
 
 在方法中取得沿继承关系继续查找属性的代理。
 
+若子类在基类计算的基础上增加步骤，可通过 `super()` 查找基类方法，由它操作当前实例。若在重写的方法内改用 `self.value()`，则会递归调用重写后的方法。
+
+```python
+class Base:
+    def value(self):
+        return 3
+
+class Adjusted(Base):
+    def value(self):
+        return super().value() + 2
+
+print(Adjusted().value())  # 5
+```
+
+<a id="api-tuple"></a>
+
 `tuple([iterable])`
 
 依迭代次序返回不可变元组。
 
+空调用返回 `()`。将坐标列表转成元组可以固定外层序列。各分量都可哈希时，所得元组可作为字典键。只有一个元素的元组显示式需要逗号，如 `(4,)`。
+
 若输入已经是元组，无需依靠构造函数来建立新标识。拼接和切片对外层序列起作用，其中所引用的可变对象仍可共享。
+
+<a id="api-type"></a>
 
 `type(obj)`
 
 返回 obj 的运行时类型。需要接受子类时使用 `isinstance`。
 
+例如 `type(7) is int` 为真，`type(7 / 1) is float` 也为真。仅看显示的数值，有时难以区分大小相同的整数和浮点结果。
+
+<a id="api-zip"></a>
+
 `zip(*iterables)`
 
 返回逐项配对的迭代器。每个结果是一个元组，最短输入耗尽时停止。
 
+长度不同不会引发异常。若每个读数都必须有配对项，配对坐标前先检查两个序列的长度。只有一个输入时，每次结果为单元素元组。
+
+```python
+print(list(zip([1, 2, 3], ["a", "b"])))
+print(list(zip([1, 2])))
+```
+
+结果依次是 `[(1, 'a'), (2, 'b')]` 和 `[(1,), (2,)]`。
+
+<a id="api-__import__"></a>
+
 `__import__(name)`
 
 按名称导入模块。动态拼接的名称不参与编辑器的静态依赖收集。
+
+传入简单模块名时返回模块对象。例如 `m = __import__("math")` 将结果绑定到 `m`。查找失败时引发 `ImportError`。显式写出 `import math as m`，编辑器就能从源码中识别这项依赖。
 
 **可用性**　内置命名空间不含 `enumerate`、`filter` 或 `reversed`。以下写法按逆序取得下标和对应元素。
 

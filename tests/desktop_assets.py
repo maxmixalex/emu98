@@ -64,12 +64,13 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
     if "| --- |" in md:
         assert "<table " in html and "<th " in html and "<td>" in html
     if name.startswith("python"):
-        assert html.count('class="related"') == 1, name
+        web_ids = re.findall(r'<a id="((?:api|section)-[\w.]+)"></a>', md)
+        qt_ids = re.findall(r'name="((?:api|section)-[\w.]+)"', html)
+        assert web_ids == qt_ids, name
+        assert 'class="related"' not in html and "»" not in md, name
+        assert not re.search(r"\[(?:Previous|Next|上一页|下一页)\]\(", md), name
         assert "<footer" not in html and "navigator.clipboard.writeText(text)" in html
         assert "—" not in md and "–" not in md
-        assert html.index('class="related"') < html.index("</p>")
-        if name == f"python-index.{locale}.html":
-            assert len({link for link in links if "#api-" in link}) > 150
         assert html.count('<div class="highlight-python">') == md.count("```python")
         if name == f"python.{locale}.html":
             assert html.count('class="toc-child"') >= 7
@@ -86,6 +87,27 @@ def check_topic(source: Path, assets: Path, section: ET.Element, locale: str) ->
         if language == "python":
             ast.parse(code, filename=name)
     return {link.partition("#")[0] for link in links}
+
+
+def check_python_indices(assets: Path, children: list[str], locale: str) -> None:
+    # Every API definition, including aliases, must have exactly one index entry.
+    pages = {name: (assets / name).read_text(encoding="utf-8") for name in children}
+    definitions = {
+        f"{name}#{anchor}"
+        for name, html in pages.items()
+        for anchor in re.findall(r'name="(api-[\w.]+)"', html)
+    }
+    index = pages[f"python-index.{locale}.html"]
+    entries = re.findall(r'href="([^"]+#api-[\w.]+)"', index)
+    assert sorted(entries) == sorted(definitions)
+    symbols = {entry.split("#api-")[1] for entry in entries}
+    assert len(symbols) == len(entries)
+    assert {"slice", "tuple.index", "bytes.split", "turtle.fd", "math.pi"} <= symbols
+
+    # The complete contents must link every other chapter in this language.
+    contents = f"python-contents.{locale}.html"
+    listed = re.findall(r'href="([^"#]+\.html)"', pages[contents])
+    assert sorted(listed) == sorted(set(children) - {contents})
 
 
 def check_manual(assets: Path, installed: Path) -> None:
@@ -106,6 +128,9 @@ def check_manual(assets: Path, installed: Path) -> None:
             en = (assets / name).read_text(encoding="utf-8")
             zh = (assets / name.replace(".en.html", ".zh_CN.html")).read_text(encoding="utf-8")
             assert en.count('id="section-') == zh.count('id="section-'), name
+            if name.startswith("python"):
+                signatures = r'<dt class="sig sig-object py">(.+?)</dt>'
+                assert re.findall(signatures, en) == re.findall(signatures, zh), name
 
     seen: set[str] = set()
     for home, locale in zip(manual.findall(".//toc/section"), ("en", "zh_CN"), strict=True):
@@ -125,6 +150,7 @@ def check_manual(assets: Path, installed: Path) -> None:
             if stem == "python":
                 refs = [item.attrib["ref"] for item in group.iter("section") if item is not group]
                 assert sorted(refs) == children
+                check_python_indices(assets, children, locale)
                 top = {item.attrib["ref"].split(".", 1)[0]: item for item in group}
                 for branch in ("tutorial", "library", "language", "using", "howto", "faq"):
                     assert len(top[f"python-{branch}"]) >= 3
@@ -136,8 +162,8 @@ def check_manual(assets: Path, installed: Path) -> None:
                 )
             else:
                 assert [item.get("ref") for item in group] == children
-            for child in children:
-                assert f'href="{root}"' in (assets / child).read_text(encoding="utf-8")
+                for child in children:
+                    assert f'href="{root}"' in (assets / child).read_text(encoding="utf-8")
     assert seen == expected
 
     qch = assets / "manual.qch"

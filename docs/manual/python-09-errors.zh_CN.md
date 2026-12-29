@@ -1,13 +1,13 @@
 # 9. 异常
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 9. 异常  |  [上一页](python-08-functions.zh_CN.md)  |  [下一页](python-10-modules.zh_CN.md)
-
 ```text
 raise_stmt ::= "raise" [expression]
 try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
              | "finally" ":" suite)
 handler    ::= "except" [expression ["as" name]] ":" suite
 ```
+
+<a id="section-1"></a>
 
 ## 9.1. 引发异常
 
@@ -30,9 +30,11 @@ for sample in ([9, 5, 8], [4], []):
 
 依次输出三行 `4`、`0` 和 `No data`。第三次调用执行到 `raise` 就结束，既不计算最大值，也不执行外层的 `print` 调用。
 
+<a id="section-2"></a>
+
 ## 9.2. try 语句
 
-try 包含可能失败的操作。按顺序选择第一个匹配的 except。若没有异常则执行可选的 else。离开保护块时执行 finally。用 `raise ValueError("range")` 显式抛出异常。
+`try` 语句至少包含一个 `except` 子句或一个 `finally` 子句。可选的 `else` 写在所有异常处理子句之后，且必须有至少一个处理子句。受保护的语句组一旦引发异常，余下语句便不再执行。若有匹配的处理器，控制转入第一个匹配项。
 
 ```python
 try:
@@ -62,9 +64,11 @@ print(n * n)
 
 先输入 `?`，再输入 `6`。第一次显示 `Try again` 并重新提示，第二次退出循环并显示 `36`。
 
+<a id="section-3"></a>
+
 ## 9.3. 异常传播
 
-解释器按顺序检查处理子句，异常类也能匹配其子类。未处理的异常会退出当前调用。处理子句中的空参数 `raise` 再次引发正在处理的异常。受保护的语句体正常结束时执行 `else`，离开整个语句时执行 `finally`。
+当前调用中没有匹配的处理器时，异常退出该函数，在调用表达式处继续传播。求值尚未完成的表达式不产生结果。此前已经完成的操作仍有效，例如已经输出的文本和已经追加到列表的元素。
 
 当一层调用只能补充上下文时，可以记录有问题的数据，再把是否继续的决定交给外层。下例的 `raise` 没有表达式，因而外层仍能按原来的异常类型匹配。
 
@@ -86,6 +90,8 @@ print(total)
 ```
 
 输出为 `Bad: ?` 和 `11`。第二次迭代中，右侧调用未能返回，故 `total` 仍为 3。若把外层的 `try` 移到整个 `for` 之外，错误会使循环提前结束，最后的 `8` 也会被略过。
+
+<a id="section-4"></a>
 
 ## 9.4. 异常处理器的选择
 
@@ -113,6 +119,8 @@ print(read_number("7"), read_number("?"))  # 49 None
 | 已经选中的 `except` 内 | 离开当前语句后向外查找，跳过同级的其他处理器 |
 | `else` 内 | 向外查找，同级的 `except` 只保护 `try` 的语句组 |
 | `finally` 内 | 新异常向外传播，原来待返回的结果不再交给调用者 |
+
+<a id="section-5"></a>
 
 ## 9.5. 清理和控制流
 
@@ -151,6 +159,24 @@ except ValueError:
 ```
 
 把 `append` 放在 `try` 之前，只有成功添加元素后才需要删除。清理子句中应避免 `return`，否则它会取代正在进行的返回，也可能使调用者错过本应收到的异常。
+
+若暂存的返回值指向可变对象，调用者能看到清理期间对该对象所做的修改。在 `finally` 中重新绑定局部名称，则不改变已暂存的引用。下面的函数依次演示这两种操作。
+
+```python
+def finish():
+    data = [1]
+    try:
+        return data
+    finally:
+        data.append(2)
+        data = [3]
+
+print(finish())  # [1, 2]
+```
+
+`return` 保存的引用指向进入函数时创建的列表。追加操作修改了该列表。含有 3 的新列表只绑定到局部名称，未作为结果返回。
+
+<a id="section-6"></a>
 
 ## 9.6. 阅读异常信息
 

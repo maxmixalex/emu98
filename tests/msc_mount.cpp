@@ -154,6 +154,67 @@ void reconcile(const std::vector<u8>& original, const std::filesystem::path& vhd
     }
     rejects([&] { (void)read_msc_mount_image(vhd, original.size()); });
 }
+void retry_mount(bool resume) {
+    const auto original = fixture();
+    std::filesystem::path staging;
+    unsigned prompts = 0, errors = 0, attempts = 0;
+    auto live = original;
+    MscMountReview review;
+    review.apply = [&](const std::vector<u8>& edited) {
+        ++attempts;
+        live = merge_msc_mount_image(original, edited);
+    };
+    review.retry = [&](const std::exception&) {
+        ++errors;
+        check(live == original && std::filesystem::exists(staging),
+              "Verification failure must keep the guest intact and VHD available");
+        check(errors <= 2, "Unexpected additional mount retry");
+        return resume;
+    };
+    const auto result = edit_host_msc_disk(
+        {}, original, true,
+        [&](const auto& path) {
+            ++prompts;
+            constexpr auto geometry = 29 * 512 + 24;
+            if (prompts == 1) {
+                staging = path;
+                const SdEditRequest add{SdEdit::import_file, {u"Saved.txt"}, {}, {42}, {}};
+                const auto disk = read_msc_mount_image(path, original.size());
+                auto edited = edit_fat_image(disk, std::span(&add, 1));
+                edited[geometry] ^= 1;
+                std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+                file.write(reinterpret_cast<const char*>(edited.data()),
+                           std::streamsize(edited.size()));
+                if (resume)
+                    file.put('x'); // First reject the VHD footer, before FAT validation.
+                file.close();
+                check(bool(file), "Write staged edits");
+            } else {
+                check(path == staging && prompts <= 3, "Retry must reopen the same VHD");
+                const bool footer = prompts == 2;
+                if (!footer) {
+                    const auto disk = read_msc_mount_image(path, original.size());
+                    check(get(disk, {u"Saved.txt"}) == std::vector<u8>{42},
+                          "Unrelated edits survived failed verification");
+                }
+                std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+                file.seekp(footer ? std::streamoff(original.size()) : std::streamoff(geometry));
+                file.put(footer ? 'c' : char(original[geometry]));
+                file.close();
+                check(bool(file), "Correct staging disk");
+            }
+            return true;
+        },
+        u"Test", 1, review);
+    check(!std::filesystem::exists(staging), "Staged VHD cleaned after retry or discard");
+    if (resume)
+        check(result && prompts == 3 && attempts == 2 && errors == 2 &&
+                  get(live, {u"Saved.txt"}) == std::vector<u8>{42},
+              "Both container and FAT validation can be corrected");
+    else
+        check(!result && prompts == 1 && attempts == 1 && errors == 1 && live == original,
+              "Discard after failed validation preserves guest");
+}
 void mount_cycle(const std::filesystem::path& directory, bool manual) {
     const auto original = fixture();
     const auto edit = [&](const std::filesystem::path& path, bool apply) {
@@ -298,6 +359,8 @@ int main(int argc, char** argv) {
         }
         check(argc == 1, "Unknown MSC test argument");
         mount_cycle(temp.path, true);
+        retry_mount(false);
+        retry_mount(true);
         reconcile(fixture(), temp.path / "staging.vhd");
         std::cout << "MSC mount fixed VHD, file reconciliation and atomic refusal tests passed\n";
         return 0;

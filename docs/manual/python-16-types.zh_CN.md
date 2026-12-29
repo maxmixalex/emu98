@@ -1,6 +1,6 @@
 # 类型标注
 
-[CASIO Python](python.zh_CN.md) » 类型标注  |  [上一页](python-grammar.zh_CN.md)  |  [下一页](python-howto.zh_CN.md)
+<a id="section-1"></a>
 
 ## 函数注解
 
@@ -15,9 +15,26 @@ value = add(2, 3)
 
 两个形参都是整数，因此返回值与 `value` 的推断类型均为 `int`。在**设置 → 编辑器**中开启行内类型提示即可查看。提示不占源码位置，也不会写入文件。
 
+注解不对实参做转换。传给 `add` 的两个实参都是数字字符串时，函数体内执行的是字符串拼接。一个实参是字符串、另一个是整数时，该表达式引发 `TypeError`。在程序读入数据时完成转换，后续调用的实际类型就与声明一致。
+
+```python
+def quotient(a: int, b: int):
+    if b == 0:
+        return None
+    return a / b
+
+q = quotient(7, 2)
+if q is not None:
+    print(q + 1)
+```
+
+函数有两条正常返回路径。即使两个操作数都是整数，除法也给出浮点数。提前退出则返回 `None`。同一性判断在分支内排除了第二种结果，同时保留了商为零的有效情形。
+
+<a id="section-2"></a>
+
 ## Literal
 
-`typing.Literal[value, …]` 把类型限定为一组值，仅供桌面类型检查器使用。第 1 章列出的六份 GIII 系统执行 `import typing` 均会引发 `ImportError`。编辑器可以分析带有 Literal 的本地类型存根，也可直接使用内置的 `casioplot` 声明。
+`typing.Literal[value, …]` 把类型限定为一组值，仅供桌面类型检查器使用。计算器没有 `typing` 模块，执行 `import typing` 会引发 `ImportError`。编辑器可以分析带有 Literal 的本地类型存根，也可直接使用内置的 `casioplot` 声明。
 
 例如，`draw_string` 的字号参数接受 `"medium"` 与 `"large"`。补全该实参时只插入字符串，无需导入 typing。
 
@@ -27,9 +44,13 @@ cp.draw_string(1, 1, "A", (0, 0, 0), "medium")
 cp.show_screen()
 ```
 
+<a id="section-3"></a>
+
 ## 运行时限制
 
-实测解释器会对变量注解 `count: int = 0` 引发 `SyntaxError`，可使用 `count = 0`。`from __future__ import annotations` 依赖计算器未提供的模块。发送程序时保留源文件中的导入语句。
+OS 3.50 和 3.71 对变量注解 `count: int = 0` 引发 `SyntaxError`，可使用 `count = 0`。`from __future__ import annotations` 依赖计算器未提供的模块。发送程序时保留源文件中的导入语句。
+
+<a id="section-4"></a>
 
 ## 模块存根
 
@@ -47,3 +68,23 @@ def convert(reading: float, factor: float) -> float: ...
 ```
 
 当声明和实际返回值不同，补全和悬停可能沿用已经过时的声明。修改参数或返回约定时更新两个文件。在计算器端缺少 `scale.py` 时，只有存根无法满足 `import scale`。
+
+重载声明描述不同的调用形式。假设另有一个函数 `convert_all`，既接受一个读数，也接受读数列表。在 `scale.pyi` 中保留原声明，再加入下列声明。
+
+```text
+from typing import overload
+
+@overload
+def convert_all(x: int) -> int: ...
+@overload
+def convert_all(x: list[int]) -> list[int]: ...
+```
+
+计算器只需一个实现，由它在运行时选择操作。在 `scale.py` 加入下面的函数。输入列表时返回一个新列表。单独修改声明不会改变这个行为。
+
+```python
+def convert_all(x):
+    if isinstance(x, list):
+        return [2 * item for item in x]
+    return 2 * x
+```

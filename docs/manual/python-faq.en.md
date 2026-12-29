@@ -1,6 +1,21 @@
 # Frequently asked questions
 
-[CASIO Python](python.en.md) » Frequently asked questions  |  [Previous](python-memory.en.md)  |  [Next](python-faq-files.en.md)
+<a id="section-1"></a>
+
+## Identify the failing operation
+
+Use a one-line script such as `print(6 * 7)` to check the path from the selected file to visible output. If it prints 42, restore the original entry file and check the next operation in isolation. The point at which behavior first differs from the expected result determines the next test.
+
+| Observation | Smallest useful check | Interpretation |
+| --- | --- | --- |
+| The entry runs but a module fails | Run `import arith` in a fresh shell in the same directory | An error inside the module can identify another missing dependency |
+| The first test works but the second differs | Call the function twice with the same input | Check mutated arguments, saved defaults and globals |
+| A curve is missing | Read one known coordinate before display | `None` identifies an invalid point, white identifies an unwritten or erased point |
+| A number looks right but fails a test | Print `type(x)`, `repr(x)` and the difference after conversion | Check text conversion and rounding separately |
+
+For a failure that depends on input order, retain the smallest sequence that reproduces it. An empty sequence, a single item and two identical items distinguish many boundary cases. When an exception occurs, use the last file and line in the report to find the operation, then trace its arguments back to the input.
+
+<a id="section-2"></a>
 
 ## Where to start
 

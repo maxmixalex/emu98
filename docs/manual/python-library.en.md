@@ -1,14 +1,35 @@
 # Library reference
 
-[CASIO Python](python.en.md) » Library reference  |  [Previous](python-18-debug.en.md)  |  [Next](python-11-builtins.en.md)
-
 Built-in functions, types and exceptions are available by name. Import a module to use its functions and constants. This reference groups operations by purpose. To look up a module by name, use the [module index](python-modules.en.md).
+
+<a id="section-1"></a>
 
 ## Reading a signature
 
 In `range(start, stop[, step])` the first two arguments are required and the third is optional. The calls `range(2, 8)` and `range(2, 8, 1)` are equivalent. Omit the brackets when calling the function. The method `list.append(x)` is normally called on an instance as `values.append(x)`.
 
 When several signatures are listed, choose one that matches the number and kinds of arguments. Some built-in parameter names only identify positions. For portability, use positional arguments unless keyword support is indicated.
+
+A bare star separates positional parameters from keyword-only parameters. For `sorted(values, reverse=True)` the first argument selects the input and `reverse` selects the direction. A star attached to a name collects multiple arguments. For example, `print(3, 7, sep=",")` passes two objects and one keyword argument. The result written to the screen is `3,7`.
+
+| Form | What it names | Example |
+| --- | --- | --- |
+| `len(obj)` | A built-in function | `len([4, 5])` gives 2 |
+| `list.pop([i])` | A method of a list | `a.pop()` removes and returns the final item |
+| `math.pi` | A module constant | `2 * math.pi` is one turn in radians |
+| `ValueError` | An exception class | `int("3.5")` raises this exception |
+
+When a method changes a container in place, its return value can differ from the resulting contents. The following calls illustrate the distinction. The name `a` still designates the same list after each operation.
+
+```python
+a = [3, 1]
+r = a.sort()
+print(r, a)       # None [1, 3]
+r = a.pop()
+print(r, a)       # 3 [1]
+```
+
+<a id="section-2"></a>
 
 ## Built-in objects
 
@@ -18,6 +39,8 @@ When several signatures are listed, choose one that matches the number and kinds
   - Truth testing, sequences, mappings, sets, strings and their methods.
 - [Built-in exceptions](python-12-types-exceptions.en.md)
   - Exception classes, causes and handler selection.
+
+<a id="section-3"></a>
 
 ## Standard library and calculator extensions
 

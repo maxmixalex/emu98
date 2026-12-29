@@ -1,13 +1,13 @@
 # 8. Function definitions and calls
 
-[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 8. Function definitions and calls  |  [Previous](python-07-flow.en.md)  |  [Next](python-09-errors.en.md)
-
 ```text
 funcdef     ::= "def" name "(" [parameters] ")" ["->" expression] ":" suite
 parameter   ::= name [":" expression] ["=" expression]
 call        ::= primary "(" [arguments] ")"
 lambda_expr ::= "lambda" [parameters_without_annotations] ":" expression
 ```
+
+<a id="section-1"></a>
 
 ## 8.1. def
 
@@ -37,6 +37,8 @@ print(f(square))  # 9
 ```
 
 Replacing `f(square)` with `square(3)` raises `TypeError` because `square` now holds an integer. If a built-in call fails in this way, check for assignments to names such as `sum` or `list`.
+
+<a id="section-2"></a>
 
 ## 8.2. Calls and argument binding
 
@@ -76,6 +78,8 @@ other = adjust(values)
 print(values, other)  # [4, 7] [0]
 ```
 
+<a id="section-3"></a>
+
 ## 8.3. return
 
 `return [expression]`
@@ -91,6 +95,8 @@ print(minutes, seconds)  # 2 5
 ```
 
 `print` writes to the screen. Use `return` to supply a result to a subsequent calculation. If the body above only calls `print(n // 60, n % 60)`, the two numbers still appear, but the caller cannot unpack `None` into two variables.
+
+<a id="section-4"></a>
 
 ## 8.4. lambda
 
@@ -108,6 +114,8 @@ print(difference(lambda x: x*x, 2, 5))  # 21
 ```
 
 A conditional expression is allowed. For a body containing assignments, loops or several `return` statements, use `def`.
+
+<a id="section-5"></a>
 
 ## 8.5. Default values and variable argument lists
 
@@ -137,6 +145,8 @@ print(total(4, 2, 1, factor=3))       # 21
 ```
 
 The first call binds `rest` to an empty tuple and `options` to an empty dictionary. The second binds them to `(2, 1)` and `{'factor': 3}`. If `factor` is the only supported option, declare it explicitly so that misspelled keywords are rejected.
+
+<a id="section-6"></a>
 
 ## 8.6. Generator functions
 
@@ -168,6 +178,22 @@ print(sum(squares(4)))  # 30
 
 **Implementation note**　The calculator's [next](python-11-builtins.en.md) accepts one argument. Catch `StopIteration` to detect exhaustion explicitly. A `for` loop handles exhaustion automatically.
 
+`yield from iterable` delegates successive requests to another iterable. Exhaustion ends that delegation and execution resumes at the next statement in the outer generator. An empty inner iterable contributes no values. Yielding the iterable itself instead would contribute one item, the iterable object.
+
+```python
+def flatten(rows):
+    for row in rows:
+        yield from row
+
+g = flatten([[1, 2], [], [3, 4]])
+print(next(g))   # 1
+print(list(g))   # [2, 3, 4]
+```
+
+Each pass through the loop delegates to a different row. The outer frame still retains the current row while the inner traversal is suspended. A failure in an inner traversal propagates to the outer generator at the `yield from` expression.
+
+<a id="section-7"></a>
+
 ## 8.7. Decorators
 
 Decorator expressions are evaluated at definition time. With `@f` on `g`, the function object is passed to `f` and its result bound to `g`. Multiple decorators apply from the one nearest the definition outwards. See [Annotations](python-16-types.en.md).
@@ -186,3 +212,5 @@ print(step(4))  # 10
 ```
 
 The decoration has the effect of defining `step` and then executing `step = twice(step)`. On each call, `apply` retrieves the original function from its closure. The first call yields 7 and the second yields 10. Omitting `return apply` would bind the decorated name `step` to `None`.
+
+For stacked decorators `@outer` above `@inner`, the binding becomes `outer(inner(function))`. The value passed to `outer` is whatever `inner` returns. This ordering matters when one decorator records calls and the other repeats them. Recording outside the repetition sees one request. Recording inside it sees both calls to the original body.

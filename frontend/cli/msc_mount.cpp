@@ -267,7 +267,7 @@ std::shared_ptr<const unsigned> reserve_msc_mount_id() {
 std::optional<std::vector<u8>>
 edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, bool manual,
                    const std::function<bool(const std::filesystem::path&)>& confirm,
-                   std::u16string_view rom_name, unsigned instance) {
+                   std::u16string_view rom_name, unsigned instance, const MscMountReview& review) {
 #ifndef _WIN32
     if (!manual)
         throw Fault("Automatic system mounting is currently available on Windows only; "
@@ -291,28 +291,37 @@ edit_host_msc_disk(const std::filesystem::path& path, std::span<const u8> disk, 
             std::filesystem::remove(file, ec);
         }
     } cleanup{absolute};
-    bool commit = false;
+    for (;;) {
+        bool commit = false;
 #ifdef _WIN32
-    if (!manual) {
-        {
+        if (!manual) {
             NativeMount mount(absolute);
             commit = confirm(mount.drive_root());
             mount.detach();
-        } // Release the VHD handle before exclusive readback.
-    } else
+        } else
 #endif
-    {
-        commit = confirm(absolute);
+        {
+            commit = confirm(absolute);
+        }
+        if (!commit)
+            return std::nullopt;
+        // Release the VHD handle before exclusive readback. Keep the original
+        // staging file alive across retries, including a refused VHD footer.
+        try {
+            auto edited = read_msc_mount_image(absolute, disk.size());
+            // A label alone must not trigger USB writeback or advance the guest.
+            if (edited == staged)
+                return std::vector<u8>(disk.begin(), disk.end());
+            if (review.apply)
+                review.apply(edited);
+            return edited;
+        } catch (const std::exception& error) {
+            if (!review.retry)
+                throw;
+            if (!review.retry(error))
+                return std::nullopt;
+        }
     }
-    if (!commit)
-        return std::nullopt;
-    auto edited = read_msc_mount_image(absolute, disk.size());
-    // A label alone must not trigger USB writeback or advance the guest.
-    // When files changed, merge_msc_mount_image rebuilds only those files
-    // on top of the original (unlabelled) calculator capture.
-    if (edited == staged)
-        return std::vector<u8>(disk.begin(), disk.end());
-    return edited;
 }
 
 void mount_msc_storage(Session& session, const std::filesystem::path& path, bool manual,

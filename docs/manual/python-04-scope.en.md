@@ -1,10 +1,24 @@
 # 4. Execution model
 
-[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 4. Execution model  |  [Previous](python-03-collections.en.md)  |  [Next](python-05-expressions.en.md)
+<a id="section-1"></a>
 
 ## 4.1. Code blocks
 
 A module, a function body and a class body each form a code block. A block runs in an execution frame. Every call creates a frame, including a recursive call. The frame holds local bindings and enough information to resume the caller.
+
+A suite following `if`, `for`, `while` or `try` executes in the surrounding block. The suite can bind names visible after it finishes. A loop that receives no items performs no assignment to its target. Any earlier binding therefore survives an empty loop.
+
+```python
+i = 12
+for i in []:
+    pass
+print(i)  # 12
+for i in [3, 7]:
+    pass
+print(i)  # 7
+```
+
+<a id="section-2"></a>
 
 ## 4.2. Binding of names
 
@@ -22,6 +36,8 @@ print(read(True))  # 12
 
 A call to `read(False)` would read an unbound local. The module binding of `x` to 7 is not consulted.
 
+<a id="section-3"></a>
+
 ## 4.3. Resolution of names
 
 ```text
@@ -30,6 +46,26 @@ nonlocal_stmt ::= "nonlocal" identifier_list
 ```
 
 A free variable is sought in the nearest enclosing function scope first. Global lookup searches the module and then the built-in namespace. `global` designates a module binding. `nonlocal` selects an existing binding in the nearest enclosing function that defines the name. Class attributes do not form an enclosing scope for methods.
+
+A function can change a global list through a method without rebinding its name. An augmented assignment to the name counts as a binding even when the object supports in-place addition. Declare `global` before using the name in a function that assigns to it.
+
+```python
+history = []
+calls = 0
+
+def remember(x):
+    global calls
+    history.append(x)
+    calls += 1
+
+remember(3)
+remember(5)
+print(calls, history)  # 2 [3, 5]
+```
+
+`calls` belongs to the module where `remember` was defined. Importing that function into another module and defining a second `calls` there leaves the first binding unchanged. A `nonlocal` declaration must instead identify a binding in an enclosing function. A module-level variable does not satisfy that requirement.
+
+<a id="section-4"></a>
 
 ## 4.4. Closure lifetime
 
@@ -48,9 +84,31 @@ b = counter(9)
 print(a(), b(), a())  # 5 10 6
 ```
 
+<a id="section-5"></a>
+
 ## 4.5. Free variables
 
 A nested function retains bindings for its free variables. A later assignment in the enclosing scope changes what the closure reads. A class namespace does not become an enclosing function scope for its methods. Use `self.name` to retrieve an instance attribute.
+
+A loop inside a function can create several closures over a single variable. To retain a different value for each function, evaluate the value as a default argument when that function is defined.
+
+```python
+def build():
+    late = []
+    saved = []
+    for k in range(3):
+        late.append(lambda: k)
+        saved.append(lambda n=k: n)
+    return late, saved
+
+a, b = build()
+print([f() for f in a])  # [2, 2, 2]
+print([f() for f in b])  # [0, 1, 2]
+```
+
+The first three functions read `k` when called, after the loop has finished. Each function in the second list has its own default for `n`. Passing an argument overrides that default. A mutable default would still be a reference to the original object.
+
+<a id="section-6"></a>
 
 ## 4.6. Exceptions and stack unwinding
 

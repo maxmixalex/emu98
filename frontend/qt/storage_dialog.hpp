@@ -23,6 +23,8 @@ namespace emu98::desktop {
 class CapacityChart;
 // Collect visible file rows selected directly or through their parent folder.
 std::vector<std::size_t> selected_storage_rows(QTreeWidget& tree, std::size_t entry_count);
+// Empty for a selection within both transaction limits.
+QString storage_export_limit_message(std::size_t count, u64 bytes, int size_style = 0);
 // Render directory records (including empty directories) as folders, not files.
 void render_storage_tree(QTreeWidget& tree, std::span<const UsbEntry> entries, int size_style = 0,
                          int filename_encoding = 0, bool fat = false);
@@ -58,8 +60,9 @@ class StoragePanel final : public QWidget {
     void retranslate();
     void set_display_options(int size_style, int filename_encoding);
     void set_mount_action(QAction* action);
-    void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* copy,
-                        QAction* export_image, QAction* eject);
+    void set_sd_actions(QAction* create, QAction* attach, QAction* readonly, QAction* export_image,
+                        QAction* eject);
+    void set_sd_filename(const QString& name);
     void refresh_media();
     void import_sd_root();
     void handle_file_drop(QDropEvent& event, const QPoint& global, bool commit);
@@ -99,6 +102,9 @@ class StoragePanel final : public QWidget {
     QCheckBox* auto_refresh_ = nullptr;
     u64 catalog_revision_ = 0;
     bool refresh_pending_ = false;
+    bool catalog_stale_ = false;
+    void update_refresh_indicator();
+    QString sd_filename_;
     CapacityChart* capacity_chart_ = nullptr;
     std::optional<SdVolumeUsage> sd_usage_;
     QTreeWidgetItem* sd_item_ = nullptr;

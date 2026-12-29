@@ -1,8 +1,8 @@
 # 1. Introduction
 
-[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 1. Introduction  |  [Previous](python-language.en.md)  |  [Next](python-02-lexical.en.md)
-
 This reference specifies the syntax and semantics of programs executed by CASIO Python. Chapters 2 through 10 cover tokens, objects, execution, expressions, statements and modules. The [library reference](python-library.en.md) describes built-in functions and modules.
+
+<a id="section-1"></a>
 
 ## 1.1. Notation
 
@@ -13,6 +13,12 @@ identifier_list ::= identifier ("," identifier)*
 ```
 
 For example, `x` and `x, y` match this rule. A trailing comma in `x,` does not. Productions do not describe name resolution or the types required by an operation.
+
+The distinction matters whenever a punctuation mark occurs both in the notation and in the source. In `"[" [items] "]"` the quoted brackets are part of a program. The unquoted pair permits `items` to be omitted. Thus an empty display still contains two tokens, `[` and `]`. In `("," identifier)*` each repetition consumes both the comma and the following name.
+
+The uppercase names `NEWLINE`, `INDENT` and `DEDENT` refer to tokens produced by the lexical analyzer. A newline inside an open pair of parentheses does not produce a statement boundary. See [line structure](python-02-lexical.en.md#section-1).
+
+<a id="section-2"></a>
 
 ## 1.2. File conventions
 
@@ -27,16 +33,33 @@ Choose CASIO Python under **Tools → Program editor**. A loaded ROM without PYT
 
 These limits apply to on-device editing. Emu98 can open longer files. Execution also requires sufficient interpreter memory.
 
+<a id="section-3"></a>
+
 ## 1.3. Interpreter profiles
 
-The following results were obtained by running imports on OS 3.50 and 3.71 in Emu98. Each column describes both OS versions. A module bundled with an individual program is outside this table.
+OS 3.50 and 3.71 provide the following built-in modules. A project can supply additional [modules](python-10-modules.en.md) as source files.
 
 | Module | fx-9750GIII | fx-9860GIII | Graph 35+E II |
 | --- | --- | --- | --- |
 | `builtins`, `math`, `random`, `casioplot` | Yes | Yes | Yes |
-| `turtle`, `from matplotlib import pyplot` | No | No | Yes |
+| `turtle`, `matplotlib.pyplot` | No | No | Yes |
 | `typing`, `sys`, `os`, `time`, `io`, `json` | No | No | No |
 
-**Implementation note.** On-device source editing, parsing, and execution impose separate limits. A long file may run even when it exceeds the editor's line limit. A successful parse does not resolve module names. Execution of an unavailable import raises `ImportError`.
+<a id="section-4"></a>
 
-**Implementation note.** The implementation described here is the MicroPython port on monochrome calculators. Version notes refer to calculator OS releases. A desktop Python version alone does not determine which constructs or modules are available.
+## 1.4. From source to execution
+
+Opening a file in the editor, compiling a module and executing its body are separate operations. OPEN can reject an overlong file that RUN can execute. A syntax error anywhere in a module prevents that module's first statement from running. A missing name in a valid expression matters only when execution evaluates the expression.
+
+```python
+def choose(use_table):
+    if use_table:
+        return table[0]
+    return 0
+
+print(choose(False))
+table = [7]
+print(choose(True))
+```
+
+Compiling `choose` records a reference to a global name. The first call takes the branch that does not need it, so the program prints `0`. The assignment binds `table` before the second call, which returns `7`. Move the assignment below the second call to obtain `NameError`. Replace the initializer with `[]` to obtain `IndexError` instead. These failures arise at different stages of the same expression.

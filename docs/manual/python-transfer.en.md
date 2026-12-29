@@ -1,6 +1,6 @@
 # Exchanging files and deploying projects
 
-[CASIO Python](python.en.md) » [Using the calculator and Emu98](python-using.en.md) » Exchanging files and deploying projects  |  [Previous](python-shell.en.md)  |  [Next](python-17-editor.en.md)
+<a id="section-1"></a>
 
 ## File format
 
@@ -15,12 +15,33 @@ PYTHON mode stores plain `.py` text in storage memory. Select storage memory whe
 
 **Note** `Invalid Data Size` means the editor cannot load the file. RUN in the file list may still execute it. Conversely, a file the editor can open may exhaust memory at runtime.
 
+Normalize indentation before copying a file between editors. A tab that aligns under a four-space indent on the computer becomes two spaces on opening. If one line uses a tab and the next uses four spaces, lines that looked like siblings can end up at different depths. Convert the entire block to spaces. Leave spaces within quoted text intact.
+
+A long expression can span physical lines inside parentheses. Each line counts toward the editor's line limit. Keep the closing delimiter in the file, even when the final operand ends at the right edge of the screen.
+
+```python
+base = 980
+offset = 15
+scale = 0.001
+period = ((base + offset)
+          * scale)
+print(period)
+```
+
+<a id="section-2"></a>
+
 ## Placing modules
 
 From the file list, the shell looks in the displayed directory for modules. From the calculator editor it uses the current file’s directory. Put the entry script beside its imported `.py` files. Emu98 project transfer targets the root of storage memory.
+
+A project with `main.py`, `units.py` and `units.pyi` needs only the two `.py` files in storage. In `main.py` write `import units`. A file named `units.py.txt` has the wrong extension, even if the computer hides the final suffix. Two versions named `UNITS.py` and `units.py` refer to the same calculator file. Give them different base names if both are needed.
+
+<a id="section-3"></a>
 
 ## Sending a project from the computer
 
 Save each module and open the entry file in the program editor. F5 sends the entry file and statically discoverable dependencies and starts debugging. Check collisions, especially files edited separately on the calculator. See [dependency discovery](python-10-modules.en.md#section-4).
 
 Double-click a script in storage management to edit its calculator copy. Use Save As to keep a local copy. If the files have diverged, save them separately and compare before replacing either one.
+
+To identify a deployed version, put `revision = 2` at the top of `units.py`. Leave SHELL, return to the directory containing the entry script and start SHELL again. Enter `import units` followed by `units.revision`. An older value identifies a different copy. An `AttributeError` means the loaded module lacks that binding. Check the directory and the transferred contents before changing the calculation.

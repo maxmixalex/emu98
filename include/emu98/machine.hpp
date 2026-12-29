@@ -286,6 +286,8 @@ class Machine final {
     DebugTrace inspect_trace() const;
     void configure_trace(bool instructions, bool ports);
     void clear_trace() noexcept;
+    void clear_instruction_trace() noexcept;
+    void clear_port_trace() noexcept;
     void configure_call_stack(bool enabled);
     void clear_call_stack() noexcept;
     CallStackInspection inspect_call_stack() const;
@@ -464,6 +466,7 @@ class Machine final {
     std::deque<PortTrace> port_trace_;
     std::optional<u32> trace_pc_;
     bool trace_calls_ = false;
+    std::optional<u64> calls_paused_at_;
     u64 call_discontinuities_ = 0, call_dropped_ = 0;
     std::deque<DebugCallFrame> call_frames_;
     void push_call_frame(DebugCallFrame frame);

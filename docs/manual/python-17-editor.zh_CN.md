@@ -1,6 +1,6 @@
 # 编辑器
 
-[CASIO Python](python.zh_CN.md) » [计算器与 Emu98 的使用](python-using.zh_CN.md) » 编辑器  |  [上一页](python-transfer.zh_CN.md)  |  [下一页](python-18-debug.zh_CN.md)
+<a id="section-1"></a>
 
 ## 在源码中导航
 
@@ -8,7 +8,10 @@
 
 | 操作 | 入口 |
 | --- | --- |
+| 打开光标处符号的参考条目 | F1 |
 | 查看补全候选 | Ctrl+Space |
+| 定位后一条或前一条诊断 | F8 / Shift+F8 |
+| 增加或减少选中行的缩进 | Tab / Shift+Tab |
 | 查看签名和当前参数 | 在调用的括号内输入实参 |
 | 查看推断类型和文档 | 悬停在名称上 |
 | 转到定义 | 按住 Ctrl 单击带下划线的名称，或按 F12 |
@@ -18,21 +21,60 @@
 | 调整字号 | Ctrl+滚轮 |
 | 还原默认字号 | Ctrl+0 |
 
+保存下列脚本，以 `draw_string` 为例检查一次完整的函数调用。在第二行 `cp.` 后请求补全，选择 `draw_string`。在括号内移动光标，逐个越过逗号，对照高亮的形参与各个实参。
+
+```python
+import casioplot as cp
+cp.draw_string(2, 3, "A", (0, 0, 0), "large")
+cp.show_screen()
+```
+
+三个零构成一个实参。第四个实参为颜色，第五个为字号。若把元组换成三个独立的零，虽然数值都在，调用的实参数量已经改变。签名对应外层调用，嵌套括号中的逗号属于内层表达式。
+
+若当前符号没有对应条目，F1 打开语言首页。要查看项目内的定义则用 F12。处理诊断时，先定位最早受影响的语句，查看关联消息。遗漏定界符可能在后续多行引起连带诊断。先修复最早的语法错误，待分析结果更新后再检查余下各项。
+
+<a id="section-2"></a>
+
 ## 静态类型和运行值
 
 编辑器使用 Astral ty 分析源码和可见模块。局部变量的类型可能随分支而变化。对于仅在运行时确定的对象，暂停后检查[当前栈帧](python-18-debug.zh_CN.md)。类型提示不会给计算器安装模块。
+
+```python
+def read_label(code):
+    labels = {1: "A", 2: "B"}
+    label = labels.get(code)
+    if label is None:
+        return "?"
+    return label.lower()
+
+print(read_label(1), read_label(3))
+```
+
+字典查找可能没有对应值。提前返回会在调用字符串方法之前处理这一情形。可以对照赋值处和调用处的悬停信息。要查看两次调用的实际结果，在条件判断处设置断点，每次暂停时查看 `label`。最终输出为 `a ?`。
+
+<a id="section-3"></a>
 
 ## 配色方案
 
 在设置的编辑器页为三种语言分别选择方案。方案管理器读写 `.e98editor` 文件。TextMate 规则可分别指定作用域的前景色和字体样式，例如 `bold`、`italic`。
 
+<a id="section-4"></a>
+
 ## 行内类型提示
 
 在 **设置 → 编辑器 → Python** 中启用行内类型提示。在 **配色方案** 中打开当前 CASIO Python 方案，设置类型提示的前景、背景和字形。提示随分析结果更新，不参与复制、查找或程序发送。
 
+<a id="section-5"></a>
+
 ## 模块名补全
 
 `from` 与 `import` 后的候选来自[计算器模块](python-01-files.zh_CN.md)和当前脚本所在目录中的普通 `.py` 文件。分析器可以读取 `.pyi` 声明以推断类型。仅有声明的模块不会成为可发送的依赖。
+
+模块别名决定调用时的写法。执行 `import math as m` 后，在 `m.` 后请求成员补全。执行 `from math import sqrt` 后，可直接键入 `sqrt(`。新模块与入口脚本存入同一目录后，编辑器才能按目录查找相邻文件。若名称在编辑器内可解析而在机内运行失败，对照类型声明和[传输范围](python-10-modules.zh_CN.md#section-4)检查实现文件。
+
+选用 Graph 35+E II 的 ROM 时，输入 `forw` 可得到来自海龟绘图模块的 `forward` 候选。接受自动导入项后，编辑器加入 `from turtle import forward`，并在插入点补全函数名。未加载 ROM 时也提供这些机型专用模块。加载 fx-9750GIII 或 fx-9860GIII 的 ROM 后，候选范围随相应机型的库调整。
+
+<a id="section-6"></a>
 
 ## 字体与主题
 

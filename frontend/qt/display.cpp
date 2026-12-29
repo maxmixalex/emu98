@@ -340,8 +340,12 @@ bool manage_display_palettes(QWidget* parent, DisplayPreferences& preferences,
     details->addLayout(colors);
     details->addStretch();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText(ui("OK"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
+    buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
+    auto* notice = new QLabel(
+        ui("File changes take effect immediately. Apply to save edited colors."), &dialog);
+    notice->setWordWrap(true);
+    layout->addWidget(notice);
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

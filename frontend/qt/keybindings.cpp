@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 
 #include <set>
+#include <map>
 
 namespace emu98::desktop {
 namespace {
@@ -21,6 +22,48 @@ QString portable(const QKeySequence& sequence) {
 }
 QKeySequence sequence(const QString& text) {
     return QKeySequence::fromString(text, QKeySequence::PortableText);
+}
+QString mark_conflicts(QTableWidget* table, bool focus) {
+    std::map<QString, QList<QKeySequenceEdit*>> groups;
+    for (int r = 0; r < table->rowCount(); ++r)
+        for (int c = 1; c <= 2; ++c) {
+            auto* edit = qobject_cast<QKeySequenceEdit*>(table->cellWidget(r, c));
+            edit->setProperty("binding-row", r);
+            edit->setProperty("binding-column", c);
+            const auto key = portable(edit->keySequence());
+            if (!key.isEmpty())
+                groups[key].append(edit);
+            if (!edit->toolTip().isEmpty()) {
+                edit->setToolTip({});
+                edit->setStyleSheet({});
+            }
+        }
+    QString first;
+    int top = table->rowCount();
+    for (const auto& [key, edits] : groups) {
+        if (edits.size() < 2)
+            continue;
+        QStringList names;
+        for (auto* edit : edits)
+            names << table->item(edit->property("binding-row").toInt(), 0)->text();
+        const auto message =
+            ui("Conflicting shortcut %1 (%2)").arg(key, names.join(QStringLiteral(", ")));
+        for (auto* edit : edits) {
+            edit->setToolTip(message);
+            edit->setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #c44830; }"));
+            const int r = edit->property("binding-row").toInt();
+            if (r < top) {
+                top = r;
+                first = message;
+                if (focus) {
+                    table->setCurrentCell(r, edit->property("binding-column").toInt());
+                    table->scrollToItem(table->item(r, 0), QAbstractItemView::PositionAtCenter);
+                    edit->setFocus();
+                }
+            }
+        }
+    }
+    return first;
 }
 } // namespace
 HostBindings default_host_bindings(bool surveying, bool slim) {
@@ -156,6 +199,9 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
     layout->addWidget(table, 1);
     if (readonly)
         return page;
+    for (auto* edit : table->findChildren<QKeySequenceEdit*>())
+        QObject::connect(edit, &QKeySequenceEdit::keySequenceChanged, table,
+                         [table] { (void)mark_conflicts(table, false); });
     auto* actions = new QHBoxLayout;
     auto* clear = new QPushButton(ui("Clear selected"), page);
     auto* defaults_button = new QPushButton(ui("Restore defaults"), page);
@@ -184,6 +230,9 @@ QWidget* host_bindings_editor(QWidget* parent, const HostBindings& bindings, boo
 
 HostBindings read_host_bindings_editor(QWidget* editor) {
     auto* table = editor->findChild<QTableWidget*>(QStringLiteral("bindings-table"));
+    const auto conflict = mark_conflicts(table, true);
+    if (!conflict.isEmpty())
+        throw Fault(conflict.toStdString());
     HostBindings staged;
     for (int r = 0; r < table->rowCount(); ++r) {
         auto& values = staged[table->item(r, 0)->text().toStdString()];

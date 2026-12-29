@@ -564,6 +564,9 @@ void compatibility() {
     const auto before = restored.save_snapshot();
     auto bad = saved;
     bad.back() ^= 1;
+    restored.validate_snapshot(saved);
+    rejects([&] { restored.validate_snapshot(bad); });
+    require(restored.save_snapshot() == before, "Snapshot preflight preserves the live machine");
     rejects([&] { restored.load_snapshot(bad); });
     bad = saved;
     bad[8] = 4;
@@ -595,6 +598,7 @@ void compatibility() {
     auto other = image;
     other.back() = 0;
     Session wrong(make(other));
+    rejects([&] { wrong.validate_snapshot(saved); });
     rejects([&] { wrong.load_snapshot(saved); });
     Session usb(make(image, true));
     usb.machine().enable_usb();

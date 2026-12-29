@@ -1,7 +1,5 @@
 # 语言参考
 
-[CASIO Python](python.zh_CN.md) » 语言参考  |  [上一页](python-15-pyplot.zh_CN.md)  |  [下一页](python-01-files.zh_CN.md)
-
 本参考按程序的结构说明每种语法的含义。阅读代码时，先根据词法规则划分逻辑行和词法单元，再根据表达式和语句的规则确定操作，最后按执行模型解析名称、处理调用与异常。
 
 语法规则中引用的名称链接到相应章节。有关某个对象可用的方法、参数和返回值，参见[库参考](python-library.zh_CN.md)。比较不同解释器时，参见[版本与兼容性](python-versions.zh_CN.md)。
@@ -10,6 +8,7 @@
   - [1.1. 记法](python-01-files.zh_CN.md#section-1)
   - [1.2. 文件约定](python-01-files.zh_CN.md#section-2)
   - [1.3. 解释器配置](python-01-files.zh_CN.md#section-3)
+  - [1.4. 从源码到执行](python-01-files.zh_CN.md#section-4)
 
 - [2. 词法分析](python-02-lexical.zh_CN.md)
   - [2.1. 行结构](python-02-lexical.zh_CN.md#section-1)
@@ -86,6 +85,7 @@
   - [10.2. 模块的初始化](python-10-modules.zh_CN.md#section-2)
   - [10.3. 两个文件的项目](python-10-modules.zh_CN.md#section-3)
   - [10.4. F5 如何收集依赖](python-10-modules.zh_CN.md#section-4)
+  - [10.5. 诊断导入问题](python-10-modules.zh_CN.md#section-5)
 
 - [11. 语法汇总](python-grammar.zh_CN.md)
   - [11.1. 文件与语句组](python-grammar.zh_CN.md#section-1)
@@ -93,3 +93,19 @@
   - [11.3. 导入与绑定](python-grammar.zh_CN.md#section-3)
   - [11.4. 复合语句](python-grammar.zh_CN.md#section-4)
   - [11.5. 表达式](python-grammar.zh_CN.md#section-5)
+  - [11.6. 从产生式分析表达式](python-grammar.zh_CN.md#section-6)
+
+<a id="section-1"></a>
+
+## 一条语句怎样执行
+
+```python
+a = [4, 7]
+i = 1
+a[i] += 3
+print(a)  # [4, 10]
+```
+
+词法分析把 `+=` 识别为一个词法单元。语法规则允许 `a[i]` 作为增量赋值的单个目标。求值时先解析 `a` 和 `i`，再读取指定元素。整数加法得到 10，赋值把结果写回原来的位置。其他指向该列表的引用也能看到新值。
+
+相同的语法在不同步骤都可能失败。`i` 未绑定时无法访问下标，下标为 2 时会超出列表范围，若把列表换成元组则最后一步写入失败。这些条件取决于执行时的对象和取值，单靠词法单元序列无法判定。

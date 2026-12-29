@@ -8,7 +8,12 @@
 The Debug menu opens independent, dockable tools. Debug control exposes run,
 pause, step, step over, step out, run to address, reset and a relative cycle
 counter. CPU status, disassembly, breakpoints and data watchpoints retain their
-existing engine semantics. Each memory view has its own address, range, search
+existing engine semantics. Edit the disassembly address to suspend PC updates
+in that field. Enter jumps to the typed address and Esc resumes following the
+PC. The address marker is `*` for a regular breakpoint, `?` for a conditional
+breakpoint and `+` for both. The toggle only changes regular breakpoints.
+Use the Breakpoints panel to edit or remove conditions. While linked, the
+disassembly remains readable and execution controls are disabled. Each memory view has its own address, range, search
 and RAM editor. A memory visualizer interprets mapped bytes as packed 1-bit
 MSB/LSB-first, grayscale 8-bit, or big-endian RGB565 pixels.
 
@@ -18,12 +23,17 @@ an interrupt flag. The port monitor optionally records actual guest CPU data
 accesses to peripheral addresses, including reads, writes, widths, values and
 instruction PCs. Execution trace records actual fetched instructions, including
 delay slots. Each trace retains the newest 4096 entries and reports discarded
-entries. Trace contents are debugging observations, not snapshot state.
+entries. The live view shows the latest 512 records. Pause the machine or
+turn off capture to inspect the entire buffer. **Clear trace** affects only
+the current channel and its overwrite count. **Clear all traces** clears
+instructions, MMIO and exceptions. Saving a snapshot excludes trace contents.
 
 The system stack panel has two tabs: raw mapped 32-bit words at R15 with PR
 and SPC, and a native call history. Enable capture to follow completed
 BSR/BSRF/JSR instructions, RTS, exception/interrupt entry and RTE, including
-delay slots. The newest 256 observed frames are kept. Unmatched returns mark
+delay slots. The newest 256 observed frames are kept. Turning off capture
+freezes the list and records the CPU cycle. Turning it back on starts a
+fresh stack because returns during the pause were unobserved. Unmatched returns mark
 a discontinuity; no guessed frames are invented. This is execution-based
 tracking, not static unwinding of an arbitrary saved state. Snapshot restore,
 restart and manual CPU register edits discard prior history. Symbol watches

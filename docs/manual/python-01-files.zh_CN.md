@@ -1,8 +1,8 @@
 # 1. 引言
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 1. 引言  |  [上一页](python-language.zh_CN.md)  |  [下一页](python-02-lexical.zh_CN.md)
-
 本参考手册说明 CASIO Python 程序的语法和执行语义。第 2 至 10 章按词法单元、对象、执行模型、表达式、语句和模块介绍语言。内置函数和各模块的接口见[标准库](python-library.zh_CN.md)。
+
+<a id="section-1"></a>
 
 ## 1.1. 记法
 
@@ -13,6 +13,12 @@ identifier_list ::= identifier ("," identifier)*
 ```
 
 例如，`x` 和 `x, y` 符合这条规则，`x,` 不符合。语法规则不描述名称的查找过程，也不保证操作数的类型适用于给定运算。
+
+标点同时出现在记法和源码中时，要按引号区分两者。`"[" [items] "]"` 中带引号的方括号必须写入程序，中间不带引号的一对表示可以省略 `items`。因此即使列表为空，源码里仍有 `[`、`]` 两个词法单元。`("," identifier)*` 每重复一次，都要同时读入逗号及其后的名称。
+
+大写的 `NEWLINE`、`INDENT` 和 `DEDENT` 表示词法分析器生成的词法单元。未闭合的圆括号内可以换行，换行处不产生语句边界。详见[行结构](python-02-lexical.zh_CN.md#section-1)。
+
+<a id="section-2"></a>
 
 ## 1.2. 文件约定
 
@@ -27,16 +33,33 @@ identifier_list ::= identifier ("," identifier)*
 
 这些是机内编辑约束。Emu98 能打开更长的源码，实际运行还受解释器可用内存限制。
 
+<a id="section-3"></a>
+
 ## 1.3. 解释器配置
 
-下表依据在 Emu98 中运行 OS 3.50 和 3.71 的导入结果。每一列同时适用于这两个版本。程序自行附带的模块不在表内。
+OS 3.50 和 3.71 提供下列内置模块。项目可以用源文件形式提供其他[模块](python-10-modules.zh_CN.md)。
 
 | 模块 | fx-9750GIII | fx-9860GIII | Graph 35+E II |
 | --- | --- | --- | --- |
 | `builtins`、`math`、`random`、`casioplot` | 有 | 有 | 有 |
-| `turtle`、`from matplotlib import pyplot` | 无 | 无 | 有 |
+| `turtle`、`matplotlib.pyplot` | 无 | 无 | 有 |
 | `typing`、`sys`、`os`、`time`、`io`、`json` | 无 | 无 | 无 |
 
-**实现说明**　机内编辑、语法解析和执行分别受不同的限制。超过机内编辑行数限制的文件仍有可能运行。解析成功时模块名称尚未解析。执行到缺失的导入时，引发 `ImportError`。
+<a id="section-4"></a>
 
-**实现说明**　下文描述黑白机型中的 MicroPython 实现。版本差异按计算器 OS 版本标注。桌面 Python 的版本号不能用来判断某条语法或某个模块是否可用。
+## 1.4. 从源码到执行
+
+机内打开文件、编译模块和执行模块体是三个独立操作。因行数超限而无法 OPEN 的文件仍可用 RUN 执行。模块中任意一处语法错误都会使模块的第一条语句也无法执行。语法正确的表达式中若有名称未定义，则要等到实际求值时才会报错。
+
+```python
+def choose(use_table):
+    if use_table:
+        return table[0]
+    return 0
+
+print(choose(False))
+table = [7]
+print(choose(True))
+```
+
+编译 `choose` 时会记录对全局名 `table` 的引用。第一次调用走不需要该名称的分支，程序输出 `0`。第二次调用之前，赋值语句已绑定 `table`，函数返回 `7`。把赋值移到第二次调用之后会引发 `NameError`。保留赋值位置但把初始值改为 `[]`，则引发 `IndexError`。两种错误分别发生在同一表达式的名称查找和下标访问阶段。

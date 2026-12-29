@@ -226,6 +226,8 @@ def choose(value: Lit): pass
 sq
 ran
 draw_s
+forw
+scatt
 '''
         t = Transcript()
         t.send("init", "initialize")
@@ -239,6 +241,8 @@ draw_s
             ("sq", "math", "sqrt"),
             ("ran", "random", "randint"),
             ("draw_s", "casioplot", "draw_string"),
+            ("forw", "turtle", "forward"),
+            ("scatt", "matplotlib.pyplot", "scatter"),
         ]
         for prefix, _, name in cases:
             t.send(
@@ -253,6 +257,7 @@ draw_s
         for _, module, name in cases:
             matches = [item for item in actual[name] if item["label"] == name]
             assert len(matches) == 1, actual[name]
+            assert module in matches[0]["detail"]
             assert matches[0]["additionalTextEdits"] == [
                 {
                     "newText": f"from {module} import {name}\n",
@@ -321,6 +326,38 @@ def check_calculator_imports(exe: str) -> None:
         assert labels[5] == {"pyplot"} and "sqrt" in labels[7], labels
         assert labels[8] == {"import"} and "Literal" not in labels[9], labels
         assert not labels[10] and not labels[11] and "sqrt" in labels[12], labels
+
+
+def check_graph_imports(exe: str) -> None:
+    for graph in (False, True):
+        t = Transcript()
+        t.send("init", "initialize")
+        script = "forw\nscatt\ndef demo(forward):\n    return forw\n"
+        doc = {"uri": "untitled:casio-python"}
+        t.send(
+            "",
+            "textDocument/didOpen",
+            textDocument={
+                **doc,
+                "text": script,
+                "languageId": "casio-python",
+                "graphModules": graph,
+                "version": 1,
+            },
+        )
+        for prefix in ("forw", "scatt", "    return forw"):
+            t.send(
+                prefix,
+                "textDocument/completion",
+                textDocument=doc,
+                position=lsp_position(script, prefix),
+            )
+        t.send("", "exit")
+        actual = t.run(exe)
+        for prefix, label in (("forw", "forward"), ("scatt", "scatter")):
+            assert any(x["label"] == label for x in actual[prefix]) == graph, actual[prefix]
+        local = [x for x in actual["    return forw"] if x["label"] == "forward"]
+        assert len(local) == 1 and not local[0].get("additionalTextEdits"), local
 
 
 def check_project(exe: str) -> None:
@@ -691,6 +728,7 @@ if __name__ == "__main__":
     check(exchange(sys.argv[1]))
     check_imports(sys.argv[1])
     check_calculator_imports(sys.argv[1])
+    check_graph_imports(sys.argv[1])
     check_project(sys.argv[1])
     check_calculator_apis(sys.argv[1])
     check_builtin_members(sys.argv[1])

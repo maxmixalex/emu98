@@ -465,7 +465,12 @@ class FaceKey final : public QPushButton {
         const bool large = role_ == QStringLiteral("number");
         const int percent = large ? (text().size() == 1 ? 66 : 54) : (refined_ ? 51 : 55);
         const auto area = surface.adjusted(2, 0, -2, 0);
-        if (text() == QStringLiteral("□/□")) {
+        if (housing_ == HousingStyle::slim && text() == QStringLiteral("LIGHT")) {
+            const auto side = surface.height() * 0.68;
+            draw_sun(painter,
+                     QRectF(surface.center() - QPointF(side / 2, side / 2), QSizeF(side, side)),
+                     ink_);
+        } else if (text() == QStringLiteral("□/□")) {
             draw_fraction_template(painter,
                                    QRectF(area.center().x() - area.height() * 0.3,
                                           area.y() + area.height() * 0.15, area.height() * 0.6,
@@ -1031,16 +1036,7 @@ void draw_slim_housing(QPainter& p, const SkinDefinition& s) {
         p.drawRoundedRect(part, 5, 5);
     }
     draw_slim_rocker(p, s);
-    // Fallback artwork for the two dedicated Slim contacts.
-    for (const auto& cap : {QRectF(130, 407, 33, 23), QRectF(130, 453, 33, 23)}) {
-        QPainterPath shape;
-        shape.addRoundedRect(cap, 9, 9);
-        paint_satin(p, shape, s.replay, s.replay.darker(149));
-    }
-    text_at(p, QRectF(131, 407, 31, 23), QStringLiteral("HELP"), QColor(247, 246, 244), 10,
-            Qt::AlignCenter, true);
     text_at(p, QRectF(128, 442, 37, 10), QStringLiteral("LIGHT"), ink, 8, Qt::AlignCenter, true);
-    draw_sun(p, QRectF(140, 457, 13, 13), QColor(114, 206, 199));
 }
 
 } // namespace
@@ -1251,6 +1247,22 @@ QPainterPath Faceplate::keypad_caps() const {
         if (!cap->isHidden())
             (cap->is_rocker() ? pad : path).addPath(cap->shade_path());
     }
+    // Legends are printed on the housing, outside the key widgets. Use the
+    // same logical coordinates as paint_body so rotation and split view agree.
+    const auto transform = drawing_transform();
+    const bool slim = skin_.housing == HousingStyle::slim;
+    QPainterPath legends;
+    legends.setFillRule(Qt::WindingFill);
+    for (const auto& group : skin_.groups) {
+        for (const auto& key : group.keys) {
+            if (key.shift_legend.isEmpty() && key.alpha_legend.isEmpty() && key.legend.isEmpty() &&
+                !(slim && key.key == QStringLiteral("LIGHT")))
+                continue;
+            const auto& r = key.bounds;
+            const int h = slim ? 11 : 14;
+            legends.addRoundedRect(QRectF(r.x() - 1, r.y() - h, r.width() + 2, h + 5), 2, 2);
+        }
+    }
     // The REPLAY disc has a stationary center. Shade it with the four
     // moving sectors, without seams or the dead zone of the hit mask.
     if (!pad.isEmpty()) {
@@ -1262,7 +1274,7 @@ QPainterPath Faceplate::keypad_caps() const {
         }
         path.addPath(pad);
     }
-    return path;
+    return path.united(transform.map(legends));
 }
 void Faceplate::paint_body(QPainter& painter) {
     painter.setRenderHint(QPainter::Antialiasing);

@@ -288,6 +288,8 @@ void round_trip(const std::filesystem::path& path) {
     fifo_write(s.machine(), 0x1234, 50);
     rejects([&] { s.configure_sd({}, false); });
     const auto partial = s.save_snapshot();
+    s.validate_snapshot(partial);
+    check(s.machine().sd()->busy(), "Preflight preserves partial SD transfers");
     s.load_snapshot(partial);
     check(s.machine().sd()->busy(), "Partial sector restoration");
     fifo_write(s.machine(), 0xabcd, 206);
@@ -295,6 +297,7 @@ void round_trip(const std::filesystem::path& path) {
     const auto bytes = guest_read(s.machine(), size - 512);
     check(bytes[0] == 0x12 && bytes[99] == 0x34 && bytes[100] == 0xab && bytes[511] == 0xcd,
           "Direct sector read after restored write");
+    rejects([&] { s.validate_snapshot(before); });
     rejects([&] { s.load_snapshot(before); });
     check(s.machine().sd()->file_backed() && !s.machine().sd()->busy(),
           "Rejected restore atomicity");
@@ -304,6 +307,7 @@ void round_trip(const std::filesystem::path& path) {
     s.load_snapshot(current);
     s.configure_sd({}, false);
     check(!s.machine().sd()->present(), "Eject leaves no card");
+    rejects([&] { s.validate_snapshot(current); });
     check(host_read(path, size - 512) == bytes, "Guest sectors persisted after eject");
     if (vhd)
         check(host_read(path, size) == footer, "VHD footer never exposed to guest");
@@ -312,6 +316,7 @@ void round_trip(const std::filesystem::path& path) {
     const auto fat16_boot = host_read(path, u64(le32(host_read(path, 0), 454)) * 512);
     const u64 cluster_bytes = u64(fat16_boot[13]) * 512;
     s.configure_file_sd(FileSdImage::open(path, true));
+    rejects([&] { s.validate_snapshot(current); });
     rejects([&] { s.load_snapshot(current); });
     const auto before_catalog = s.machine().sd()->media_digest();
     const auto catalog = read_sd_catalog(*s.machine().sd());

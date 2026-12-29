@@ -1,20 +1,38 @@
 # Versions and compatibility
 
-[CASIO Python](python.en.md) » Versions and compatibility  |  [Previous](python.en.md)  |  [Next](python-tutorial.en.md)
+The Python interpreter and its built-in modules are part of the calculator OS. Selecting a ROM in Emu98 selects that implementation. The editor and its type checker run on the computer.
 
-A model determines which optional libraries are available. The OS version identifies the interpreter and APIs in a particular firmware release. The Emu98 version is independent of both.
+<a id="section-1"></a>
 
 ## Scope
 
-Chapter 14 of the CASIO software guide for the fx-9750GIII and fx-9860GIII, version 3.50, identifies the interpreter as a port of MicroPython 1.9.4. It also describes the calculator editor and shell. This table summarizes results from OS versions 3.50 and 3.71 run under Emu98 for all three models.
+The fx-9750GIII and fx-9860GIII use a port of MicroPython 1.9.4, as described in chapter 14 of the CASIO software guide for OS 3.50. The following module list applies to both OS 3.50 and OS 3.71.
 
-| Model | Modules common to 3.50 and 3.71 | Additional graphics |
+| Model | Common modules | Additional graphics |
 | --- | --- | --- |
 | fx-9750GIII | `builtins`, `math`, `random`, `casioplot` | None |
 | fx-9860GIII | `builtins`, `math`, `random`, `casioplot` | None |
 | Graph 35+E II | `builtins`, `math`, `random`, `casioplot` | `turtle`, `matplotlib.pyplot` |
 
-**Version note** The listed interfaces have the same availability on the two releases. This comparison does not establish identical precision, allocation behavior or error handling.
+A script for all three models can use `casioplot` for point graphics. Keep an optional plotting import inside the function that needs it. This allows the rest of the module to load on a calculator without that library.
+
+```python
+def plot(x, y):
+    try:
+        from matplotlib import pyplot as plt
+    except ImportError:
+        for pair in zip(x, y):
+            print(pair)
+        return
+    plt.plot(x, y)
+    plt.show()
+
+plot([0, 1, 2], [0, 1, 4])
+```
+
+Here the caller supplies equally long sequences. A missing library selects tabular output. A failure in `plot` or `show` propagates to the caller, since neither operation belongs to the import handler.
+
+<a id="section-2"></a>
 
 ## Porting from desktop Python
 
@@ -27,6 +45,12 @@ Chapter 14 of the CASIO software guide for the fx-9750GIII and fx-9860GIII, vers
 | `pow(2, 5, 7)` | `NotImplementedError` | For small powers use `(2 ** 5) % 7` |
 
 Check which operations an import supplies. For example, if a program uses `statistics` only for a mean, `sum(values) / len(values)` covers nonempty sequences. Keep the original handling of empty data as a separate branch.
+
+A conditional branch can defer an import, but it cannot hide unsupported syntax. The parser reads both suites of an `if` before the condition is evaluated. Replace f-strings throughout a source file, including assignments in branches that will never run on a calculator. Move desktop-only annotations into a [stub](python-16-types.en.md#section-4).
+
+For a sequence of measurements, replace `enumerate(values)` with `for i in range(len(values)):` and access `values[i]`. For a one-pass iterator, maintain an explicit counter and advance it once per item, including rejected readings if the number identifies the original position.
+
+<a id="section-3"></a>
 
 ## Choosing an entry point
 

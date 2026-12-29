@@ -259,12 +259,13 @@ def test_vector(executable: str, folder: Path) -> None:
         validate(xml, False)
         xml = ET.fromstring(original)
         xml.set("renderer", "vector")
-        # HELP and LIGHT use the SVG's lettering. Without an SVG the
-        # renderer must paint all keycaps from their own labels.
-        validate(xml, False, None)
-        for key in xml.iter("key"):
-            key.attrib.pop("paint", None)
+        # All keys now use live caps, including the two dedicated Slim keys.
+        assert all(key.get("paint") != "artwork" for key in xml.iter("key"))
         validate(xml, True, None)
+        first = next(xml.iter("key"))
+        first.set("paint", "artwork")
+        validate(xml, False, None)
+        del first.attrib["paint"]
         xml.set("renderer", "svg")
         validate(xml, False, None)
         xml.set("housing", "custom")

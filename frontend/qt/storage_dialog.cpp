@@ -10,6 +10,8 @@
 #include <QPainter>
 #include <QFrame>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QTextDocument>
 #include <QProgressBar>
 #include <QPainter>
 #include <QEventLoop>
@@ -535,8 +537,9 @@ StoragePanel::StoragePanel(SessionRuntime& runtime,
     auto_refresh_->setObjectName(QStringLiteral("storage-auto-refresh"));
     auto_refresh_->setChecked(
         QSettings().value(QStringLiteral("storage/auto-refresh"), true).toBool());
-    connect(auto_refresh_, &QCheckBox::toggled, this, [](bool enabled) {
+    connect(auto_refresh_, &QCheckBox::toggled, this, [this](bool enabled) {
         QSettings().setValue(QStringLiteral("storage/auto-refresh"), enabled);
+        update_refresh_indicator();
     });
     bar->addWidget(import_);
     bar->addWidget(export_);
@@ -766,6 +769,7 @@ void StoragePanel::set_status(const QString& message) {
 
 void StoragePanel::retranslate() {
     retranslate_children(this);
+    update_refresh_indicator();
     tree_->setHeaderLabels({ui("Name"), ui("Size")});
     // Rebuild derived labels, tooltips and sizes from cached records. Paths
     // remain stable across languages, so selection and expansion survive.
@@ -871,8 +875,13 @@ void StoragePanel::set_mount_action(QAction* action) {
     connect(action, &QAction::changed, this, [this] { update_controls(); });
 }
 void StoragePanel::set_sd_actions(QAction* create, QAction* attach, QAction* readonly,
-                                  QAction* copy, QAction* export_image, QAction* eject) {
-    sd_actions_ = {create, attach, readonly, copy, export_image, eject};
+                                  QAction* export_image, QAction* eject) {
+    sd_actions_ = {create, attach, readonly, export_image, eject};
+}
+
+void StoragePanel::set_sd_filename(const QString& name) {
+    sd_filename_ = name;
+    refresh_media();
 }
 
 void StoragePanel::refresh_media() {
@@ -903,12 +912,21 @@ void StoragePanel::refresh_media() {
         sd_entries_.clear();
         sd_error_.clear();
     }
-    sd_item_->setText(0, ui("SD card"));
+    const auto access = !state.sd_writable     ? ui("Read-only")
+                        : state.sd_file_backed ? ui("Direct write")
+                                               : ui("Temporary");
+    sd_item_->setText(0, state.sd_present ? ui("SD card (%1)").arg(access) : ui("SD card"));
     sd_item_->setText(1, state.sd_present ? display_size(state.sd_capacity, size_style_)
                                           : ui("Not inserted"));
-    sd_item_->setToolTip(0, state.sd_present ? (state.sd_writable ? ui("Writable SD image")
-                                                                  : ui("Read-only SD image"))
-                                             : ui("Right-click to insert an SD card"));
+    auto tip = !state.sd_present      ? ui("Right-click to insert an SD card")
+               : !state.sd_writable   ? ui("Read-only SD image")
+               : state.sd_file_backed ? ui("Changes are saved directly to the SD image.")
+                                      : ui("Export the SD image to keep your changes.");
+    if (state.sd_present && state.sd_file_backed && !sd_filename_.isEmpty())
+        tip += QLatin1Char('\n') + sd_filename_;
+    if (!sd_error_.empty())
+        tip += QLatin1Char('\n') + localized_error(sd_error_.c_str());
+    sd_item_->setToolTip(0, Qt::convertFromPlainText(tip));
 }
 
 void StoragePanel::render_sd_entries() {
@@ -931,8 +949,6 @@ void StoragePanel::render_sd_entries() {
         }
     };
     render(render, sd_item_, sd_entries_);
-    if (!sd_error_.empty())
-        sd_item_->setToolTip(0, localized_error(sd_error_.c_str()));
 }
 
 void StoragePanel::set_loaded(bool loaded) {
@@ -975,6 +991,8 @@ void StoragePanel::invalidate() {
     obsolete_.reset();
     internal_capacity_.reset();
     refresh_pending_ = loaded_;
+    catalog_stale_ = false;
+    update_refresh_indicator();
     capacity_panel_->hide();
     sd_usage_.reset();
     entries_.clear();
@@ -1006,6 +1024,18 @@ std::vector<std::size_t> StoragePanel::selected() const {
 bool StoragePanel::fat_storage() const {
     return runtime_.observation().usb_mass_storage;
 }
+QString storage_export_limit_message(std::size_t count, u64 bytes, int size_style) {
+    if (count <= Session::export_file_limit && bytes <= Session::export_byte_limit)
+        return {};
+    // Rounded MiB values can hide a one-byte overrun.
+    const auto style = bytes > Session::export_byte_limit ? 2 : size_style;
+    return ui("Selection: %1 files, %2. Export limit: %3 files, %4.")
+        .arg(qulonglong(count))
+        .arg(display_size(bytes, style))
+        .arg(qulonglong(Session::export_file_limit))
+        .arg(display_size(Session::export_byte_limit, style));
+}
+
 bool StoragePanel::can_export(std::span<const std::size_t> rows) const {
     if (rows.empty() || rows.size() > Session::export_file_limit)
         return false;
@@ -1062,6 +1092,17 @@ void StoragePanel::update_controls() {
                               : sd_selection().has_value() ||
                                     (can_export(rows) &&
                                      std::ranges::none_of(all_selected_items(*tree_), sd_row))));
+    auto export_tip = ui("Export selected files or folders (filtered files only)");
+    if (available && !export_->isEnabled() && !main && std::ranges::none_of(selection, sd_row) &&
+        !rows.empty()) {
+        u64 bytes = 0;
+        for (const auto index : rows)
+            bytes += entries_[index].size;
+        const auto reason = storage_export_limit_message(rows.size(), bytes, size_style_);
+        if (!reason.isEmpty())
+            export_tip = reason;
+    }
+    export_->setToolTip(export_tip);
     const bool editable = available && catalog_valid_ && import_allowed_ &&
                           std::ranges::none_of(all_selected_items(*tree_), [](const auto* item) {
                               return sd_row(item) || main_row(item);
@@ -1087,6 +1128,14 @@ void StoragePanel::update_controls() {
 
 void StoragePanel::request_refresh() {
     refresh_pending_ = true;
+}
+
+void StoragePanel::update_refresh_indicator() {
+    const bool warn = catalog_stale_ && !auto_refresh_->isChecked();
+    refresh_->setIcon(
+        style()->standardIcon(warn ? QStyle::SP_MessageBoxWarning : QStyle::SP_BrowserReload));
+    refresh_->setToolTip(warn ? ui("Storage has changed. Refresh to see the latest files.")
+                              : ui("Refresh"));
 }
 
 void StoragePanel::reload(bool automatic) {
@@ -2155,6 +2204,44 @@ void StoragePanel::export_selected() {
     update_controls();
 }
 
+static std::optional<std::string> fat_name_dialog(QWidget* parent, const QString& title,
+                                                  const QString& initial = {}) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    dialog.setObjectName(QStringLiteral("storage-fat-name"));
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(ui("New name"), &dialog));
+    auto* field = new QLineEdit(initial, &dialog);
+    field->selectAll();
+    layout->addWidget(field);
+    auto* error = new QLabel(&dialog);
+    error->setWordWrap(true);
+    layout->addWidget(error);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    const auto check = [&] {
+        const auto text = field->text();
+        const auto parsed = fat_storage_path(text.toStdString());
+        const bool valid = parsed && parsed->size() == 1;
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid && text != initial);
+        if (!valid && !text.isEmpty()) {
+            error->setText(text.contains('/') || text.contains('\\')
+                               ? ui("A name cannot contain path separators.")
+                               : ui("Use up to 255 characters. Avoid reserved characters and "
+                                    "trailing spaces or dots."));
+        }
+        error->setVisible(!valid && !text.isEmpty());
+    };
+    QObject::connect(field, &QLineEdit::textChanged, &dialog, check);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    check();
+    dialog.setMinimumWidth(320);
+    if (dialog.exec() != QDialog::Accepted)
+        return std::nullopt;
+    return field->text().toStdString();
+}
+
 void StoragePanel::create_directory() {
     if (!mkdir_->isEnabled())
         return;
@@ -2173,14 +2260,9 @@ void StoragePanel::create_directory() {
         const auto directory = import_directory();
         if (!directory)
             return;
-        bool ok = false;
-        const auto name = QInputDialog::getText(this, ui("New folder…"), ui("New name"),
-                                                QLineEdit::Normal, {}, &ok)
-                              .toStdString();
-        const auto parsed = fat_storage_path(name);
-        if (ok && parsed && parsed->size() == 1)
+        if (const auto name = fat_name_dialog(this, ui("New folder…")))
             start_edit({StorageEdit::create_directory,
-                        {directory->empty() ? name : *directory + "/" + name}});
+                        {directory->empty() ? *name : *directory + "/" + *name}});
         return;
     }
     bool ok = false;
@@ -2251,15 +2333,9 @@ void StoragePanel::rename_selected() {
     const auto slash = source.rfind('/');
     const auto name = slash == std::string::npos ? source : source.substr(slash + 1);
     if (fat_storage()) {
-        bool ok = false;
-        const auto next =
-            QInputDialog::getText(this, ui("Rename…"), ui("New name"), QLineEdit::Normal,
-                                  QString::fromStdString(name), &ok)
-                .toStdString();
-        const auto parsed = fat_storage_path(next);
-        if (ok && next != name && parsed && parsed->size() == 1) {
+        if (const auto next = fat_name_dialog(this, ui("Rename…"), QString::fromStdString(name))) {
             selection->paths.push_back(
-                slash == std::string::npos ? next : source.substr(0, slash + 1) + next);
+                slash == std::string::npos ? *next : source.substr(0, slash + 1) + *next);
             start_edit(std::move(*selection));
         }
         return;
@@ -2576,6 +2652,10 @@ void StoragePanel::poll() {
                 internal_capacity_ = inspection.internal->capacity_bytes;
                 obsolete_ = inspection.internal->obsolete_bytes;
             }
+            if (inspection.internal || inspection.sd_usage || !inspection.main_files.empty()) {
+                catalog_stale_ = false;
+                update_refresh_indicator();
+            }
             main_files_ = std::move(inspection.main_files);
             sd_entries_ = std::move(inspection.sd);
             sd_usage_ = inspection.sd_usage;
@@ -2606,6 +2686,8 @@ void StoragePanel::poll() {
             catalog_revision_ = runtime_.observation().storage_revision;
             refresh_pending_ = false;
             catalog_valid_ = true;
+            catalog_stale_ = false;
+            update_refresh_indicator();
             populate();
             on_mutated_();
             set_status({});
@@ -2661,6 +2743,10 @@ void StoragePanel::poll() {
     const bool media_changed = controls_media_ != media;
     if (media_changed && observed.storage_revision != catalog_revision_) {
         refresh_pending_ = true;
+        if (catalog_valid_ || sd_usage_ || !main_files_.empty() || !sd_entries_.empty()) {
+            catalog_stale_ = true;
+            update_refresh_indicator();
+        }
         obsolete_.reset();
     }
     // The timer polls futures and the media revision, not the entire tree.

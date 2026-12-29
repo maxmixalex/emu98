@@ -19,8 +19,11 @@ compatibility NOR; other firmware/controller combinations remain experimental.
   writes. Creation reserves the full disk capacity. Dynamic/differencing VHD,
   VHDX, QCOW2, VMDK, VDI and DMG are not supported. Foreign extensions and known
   container signatures are rejected rather than treated as writable RAW.
-- Explicit direct read-write attachments modify the named file. The old
-  `--sd-rw` and desktop **Insert SD image as a copy** remain isolated alternatives.
+- Direct write access modifies the named image. Drop an SD image onto a
+  compatible calculator and select **Read-only** or **Direct write**. The
+  storage tree shows the attachment mode. An empty temporary card must be
+  exported to keep its contents. The CLI also supports isolated copies with
+  `--sd-rw`.
 - Read-only attachments protect the complete disk. Windows uses deny-read/write
   sharing; POSIX uses an exclusive advisory `flock` and checks file timestamps.
   These do not replace correct host unmounting. Never mount the same image in

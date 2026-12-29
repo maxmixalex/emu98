@@ -533,6 +533,15 @@ void call_stack_capture() {
     m.run(1);
     require(m.inspect_call_stack().frames.back().target == 0xa0000020,
             "BSRF records register-relative target");
+    m.configure_call_stack(false);
+    const auto stopped = m.cpu.cycles;
+    m.run(1);
+    require(m.inspect_call_stack().paused_at == stopped && !m.inspect_call_stack().enabled &&
+                m.inspect_call_stack().frames.back().target == 0xa0000020,
+            "Pausing keeps the last observed call stack");
+    m.configure_call_stack(true);
+    require(!m.inspect_call_stack().paused_at && m.inspect_call_stack().frames.empty(),
+            "Resuming cannot stitch together calls across a gap");
     session.load_snapshot(before);
     require(session.machine().inspect_call_stack().enabled &&
                 session.machine().inspect_call_stack().frames.empty(),
@@ -615,6 +624,15 @@ void debugger_tools() {
     require(m.inspect_trace().instructions.size() == 4096 &&
                 m.inspect_trace().instructions_dropped > 0,
             "Trace storage bounded");
+    m.clear_instruction_trace();
+    require(m.inspect_trace().instructions.empty() && m.inspect_trace().instructions_dropped == 0 &&
+                m.inspect_trace().ports.size() == trace.ports.size(),
+            "Clearing instructions preserves MMIO history");
+    m.run(1);
+    m.clear_port_trace();
+    require(!m.inspect_trace().instructions.empty() && m.inspect_trace().ports.empty() &&
+                m.inspect_trace().ports_enabled,
+            "Clearing MMIO preserves instruction history and capture settings");
     const auto saved = session.save_snapshot();
     require(session.fork().machine().inspect_trace().instructions.empty(),
             "Trace excluded from guest snapshots");

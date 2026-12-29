@@ -1,7 +1,5 @@
 # 像素绘图 casioplot
 
-[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [图形与显示](python-graphics.zh_CN.md) » 像素绘图 casioplot  |  [上一页](python-graphics.zh_CN.md)  |  [下一页](python-15-graph.zh_CN.md)
-
 `casioplot` 在内存中的绘图缓冲区上操作。绘图函数立即更新缓冲区，调用 `show_screen()` 才将结果显示在屏幕上。
 
 ```python
@@ -13,6 +11,8 @@ for x in range(64):
 print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
+
+<a id="section-1"></a>
 
 ## 坐标与颜色
 
@@ -31,15 +31,40 @@ cp.show_screen()
 
 若要擦除单个点，写入 `(255, 255, 255)`。`get_pixel` 返回黑白转换后的颜色，因此无法从返回值还原传入的彩色分量。
 
+逐个处理像素之前，可用左闭右开区间计算矩形的可见部分。若横向范围为 `[x, x + w)`，可见列从 `max(0, x)` 开始，到 `min(128, x + w)` 之前结束。纵向用 64 做相同计算。只要有一个区间为空，可见面积就是零。
+
+```python
+def visible(x, y, w, h):
+    left = max(0, x)
+    top = max(0, y)
+    right = min(128, x + w)
+    bottom = min(64, y + h)
+    return max(0, right - left) * max(0, bottom - top)
+
+print(visible(120, 60, 12, 6))  # 32
+print(visible(-2, -2, 4, 4))    # 4
+print(visible(128, 0, 5, 5))    # 0
+```
+
+第二个矩形只覆盖最左两列、最上两行。第三个矩形的左边界刚好在屏幕之外。这个计算统计位置，与颜色无关。若在白底上画两个互相覆盖的实心黑色图形，画完后统计黑像素得到的是两者并集的面积。
+
+<a id="section-2"></a>
+
 ## 绘图函数
+
+<a id="api-casioplot.clear_screen"></a>
 
 `casioplot.clear_screen()`
 
 将整个缓冲区置为白色。返回 `None`。开始绘制新图时调用一次。若放在逐点绘制的循环内，每次循环都会抹掉先前的结果。
 
+<a id="api-casioplot.set_pixel"></a>
+
 `casioplot.set_pixel(x, y[, color])`
 
 将指定颜色写入坐标 (x, y)。忽略绘图区以外的坐标。返回 `None`。同一点多次写入时，以最后一次写入为准。坐标为整数。若计算得到的是非负浮点数，可用 `int(x + 0.5)` 舍入到最近一列，恰在两列中间时取右边一列。
+
+<a id="api-casioplot.get_pixel"></a>
 
 `casioplot.get_pixel(x, y)`
 
@@ -56,11 +81,15 @@ cp.set_pixel(128, 63)
 print(cp.get_pixel(128, 63))  # None
 ```
 
+<a id="api-casioplot.draw_string"></a>
+
 `casioplot.draw_string(x, y, text[, color[, size]])`
 
 从指定位置绘制可显示的 ASCII 文本。size 为 `"medium"`（默认）或 `"large"`。超出绘图区的部分被裁切。返回 `None`。
 
 按位置指定字号时，须先给出颜色。`cp.draw_string(2, 4, "Area", "large")` 将 `"large"` 放在颜色参数的位置。要绘制大号黑字，第四个参数传 `(0, 0, 0)`，第五个参数再传 `"large"`。若要显示数值，先用 `str(n)` 转为文本。
+
+<a id="api-casioplot.show_screen"></a>
 
 `casioplot.show_screen()`
 
@@ -73,6 +102,8 @@ cp.clear_screen()
 cp.draw_string(2, 4, "Area", (0, 0, 0), "large")
 cp.show_screen()
 ```
+
+<a id="section-3"></a>
 
 ## 绘制矩形并检查裁切结果
 
@@ -98,6 +129,10 @@ cp.show_screen()
 ```
 
 屏幕上显示 `Pixels: 32`。第 120 至 127 列有 8 列，第 60 至 63 行有 4 行，共 32 个可见像素。把横坐标 120 改为 116、纵坐标 60 改为 58，并相应调整统计循环的范围，可显示全部 72 个像素。
+
+即使写入像素的总数不变，读回边界点也能发现位置偏差。对每条边各取一个内侧点和紧邻的外侧点。外侧点可能为白色，也可能已经超出整幅显示区域。若把两种结果当成同一种颜色，就无法发现绘图位置越界。
+
+<a id="section-4"></a>
 
 ## 常见问题
 

@@ -396,7 +396,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_ports_ = caption(new QCheckBox, "Capture MMIO accesses");
     capture_ports_->setObjectName(QStringLiteral("debug-capture-ports"));
     port_controls->addWidget(capture_ports_);
-    auto* clear_ports = button(port_controls, "Clear trace");
+    auto* clear_ports = button(port_controls, "Clear trace", "clear-port-trace");
     auto* port_fields = form(trace_layout);
     port_count_ = field(port_fields, "Records");
     port_dropped_ = field(port_fields, "Overwritten");
@@ -405,7 +405,7 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     QObject::connect(capture_ports_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
     QObject::connect(clear_ports, &QPushButton::clicked, &window_, [this] {
         if (available())
-            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
+            window_.runtime_.call([](Session& session) { session.machine().clear_port_trace(); });
         refresh();
     });
     freezes_ = dock("Frozen values", "debug-freezes-dock");
@@ -817,7 +817,13 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     capture_instructions_ = caption(new QCheckBox, "Capture instructions");
     capture_instructions_->setObjectName(QStringLiteral("debug-capture-instructions"));
     trace_row->addWidget(capture_instructions_);
-    auto* clear_trace = button(trace_row, "Clear trace");
+    auto* clear_trace = button(trace_row, "Clear trace", "clear-instruction-trace");
+    auto* clear_all = button(trace_row, "Clear all traces", "clear-all-traces");
+    QObject::connect(clear_all, &QPushButton::clicked, &window_, [this] {
+        if (available())
+            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
+        refresh();
+    });
     auto* trace_fields = form(execution_layout);
     trace_count_ = field(trace_fields, "Records");
     trace_dropped_ = field(trace_fields, "Overwritten");
@@ -825,7 +831,8 @@ DebugWorkspace::DebugWorkspace(CalculatorWindow& window) : window_(window) {
     QObject::connect(capture_instructions_, &QCheckBox::toggled, &window_, [this] { set_trace(); });
     QObject::connect(clear_trace, &QPushButton::clicked, &window_, [this] {
         if (available())
-            window_.runtime_.call([](Session& session) { session.machine().clear_trace(); });
+            window_.runtime_.call(
+                [](Session& session) { session.machine().clear_instruction_trace(); });
         refresh();
     });
     misc_ = dock("Hardware state", "debug-hardware-dock");
@@ -2114,7 +2121,11 @@ void DebugWorkspace::refresh() {
                 const QSignalBlocker blocker(capture_calls_);
                 capture_calls_->setChecked(calls.enabled);
             }
-            call_count_->setText(dec(calls.frames.size()));
+            call_count_->setText(calls.paused_at
+                                     ? ui("%1 (paused at cycle %2)")
+                                           .arg(dec(calls.frames.size()), dec(*calls.paused_at))
+                                     : dec(calls.frames.size()));
+            capture_calls_->setToolTip(ui("Resuming capture starts a new call stack."));
             call_discontinuities_->setText(dec(calls.discontinuities));
             call_dropped_->setText(dec(calls.dropped));
             call_table_->setRowCount(int(calls.frames.size()));
@@ -2142,12 +2153,17 @@ void DebugWorkspace::refresh() {
                 capture_ports_->setChecked(data.ports_enabled);
             }
             if (trace_->isVisible()) {
-                trace_count_->setText(dec(data.instructions.size()));
+                const auto total = data.instructions.size();
+                const auto visible = observed.running && data.instructions_enabled
+                                         ? std::min<std::size_t>(512, total)
+                                         : total;
+                trace_count_->setText(visible < total
+                                          ? ui("Last %1 of %2").arg(dec(visible), dec(total))
+                                          : dec(total));
+                trace_count_->setToolTip(ui("Pause emulation or capture to view all records."));
                 trace_dropped_->setText(dec(data.instructions_dropped));
                 QString text;
-                for (const auto& t :
-                     std::span(data.instructions)
-                         .last(std::min<std::size_t>(512, data.instructions.size())))
+                for (const auto& t : std::span(data.instructions).last(visible))
                     text += dec(t.cycle).rightJustified(10) + QStringLiteral("  ") + hx(t.pc) +
                             QStringLiteral("  ") + hx(t.opcode, 4) + QStringLiteral("  ") +
                             QString::fromStdString(disassemble_sh(t.pc, t.opcode)) +
@@ -2155,11 +2171,17 @@ void DebugWorkspace::refresh() {
                 update_text(instruction_log_, text);
             }
             if (ports_->isVisible()) {
-                port_count_->setText(dec(data.ports.size()));
+                const auto total = data.ports.size();
+                const auto visible = observed.running && data.ports_enabled
+                                         ? std::min<std::size_t>(512, total)
+                                         : total;
+                port_count_->setText(visible < total
+                                         ? ui("Last %1 of %2").arg(dec(visible), dec(total))
+                                         : dec(total));
+                port_count_->setToolTip(ui("Pause emulation or capture to view all records."));
                 port_dropped_->setText(dec(data.ports_dropped));
                 QString text;
-                for (const auto& t :
-                     std::span(data.ports).last(std::min<std::size_t>(512, data.ports.size())))
+                for (const auto& t : std::span(data.ports).last(visible))
                     text += dec(t.cycle).rightJustified(10) + QStringLiteral("  ") + hx(t.pc) +
                             (t.write ? QStringLiteral("  W ") : QStringLiteral("  R ")) +
                             hx(t.address) + QStringLiteral("  ") + hx(t.value, int(t.width * 2)) +

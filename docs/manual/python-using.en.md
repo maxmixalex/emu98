@@ -1,8 +1,8 @@
 # Using the calculator and Emu98
 
-[CASIO Python](python.en.md) » Using the calculator and Emu98  |  [Previous](python-draw.en.md)  |  [Next](python-files.en.md)
-
 Run a stored program from the calculator file list or send a local source file to storage memory in Emu98. Both paths execute the code in the current ROM. Static analysis runs on the host computer.
+
+<a id="section-1"></a>
 
 ## Where your program lives
 
@@ -11,6 +11,19 @@ Run a stored program from the calculator file list or send a local source file t
 | Host directory | Entry script, modules and optional `.pyi` declarations | Stored on disk after saving |
 | Storage memory | Calculator-readable `.py` files | Preserved after leaving PYTHON |
 | Shell | Names, functions and loaded modules | Cleared when leaving the shell |
+
+Saving, transferring and importing are separate operations. For example, suppose `main.py` prints `arith.twice(5)`. Editing `arith.py` on the computer changes the next transfer once you save the module. The copy in storage memory still contains the previous calculation. A function already loaded in the shell continues to use its old body even after that file has been replaced.
+
+| Goal | Operation | Result to check |
+| --- | --- | --- |
+| Check a formula | Enter a single expression in SHELL | Value of the expression |
+| Run an existing file | Select RUN in the file list | Output or the last line of the exception report |
+| Test a local project | Save modules and start F5 from the entry file | Selected files and the first stop in the debugger |
+| Keep calculator edits | Open the stored file and use Save As | A separate host file |
+
+For a reproducible run, start from an empty shell and let the entry file establish every name it needs. Typing `import math` at an earlier prompt can make an isolated expression work even though the corresponding script lacks an import.
+
+<a id="section-2"></a>
 
 ## Procedures
 

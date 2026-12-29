@@ -1,12 +1,12 @@
 # 10. 导入系统
 
-[CASIO Python](python.zh_CN.md) » [语言参考](python-language.zh_CN.md) » 10. 导入系统  |  [上一页](python-09-errors.zh_CN.md)  |  [下一页](python-grammar.zh_CN.md)
-
 ```text
 import_stmt ::= "import" module ["as" name] ("," module ["as" name])*
               | "from" module "import" ("*" | names | "(" names [","] ")")
 names       ::= name ["as" name] ("," name ["as" name])*
 ```
+
+<a id="section-1"></a>
 
 ## 10.1. import 与 from
 
@@ -34,6 +34,8 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 `from m import *` 可能覆盖本模块中已有的同名定义。若两个模块都定义了 `draw`，采用 `import grid` 和 `import curve` 后，`grid.draw()` 与 `curve.draw()` 可以同时使用。
 
+<a id="section-2"></a>
+
 ## 10.2. 模块的初始化
 
 在计算器的文件列表中运行脚本会以模块名执行脚本。例如，运行 `main.py` 时，`__name__` 为 `"main"`。执行到函数定义时创建函数，执行到调用表达式时才进入函数体。仅在 `__name__ == "__main__"` 时调用的入口在此环境中不会运行。
@@ -44,6 +46,33 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 循环导入尤其容易受到定义顺序的影响。假定 `a.py` 先从 `b` 导入 `plot`，随后才定义 `scale`。如果 `b.py` 的第一行是 `from a import scale`，此时 `a` 还没有执行到 `scale` 的定义。把 `scale` 移到独立的 `units.py`，让两个模块都从 `units` 导入它，就能解除相互依赖。
 
+可以用下面的 **state.py** 区分共享对象和分别绑定的名称。
+
+```python
+values = [1]
+
+def replace():
+    global values
+    values = [4]
+```
+
+在同一目录运行以下 **main.py**。
+
+```python
+import state
+from state import values
+
+state.values.append(2)
+print(values)                   # [1, 2]
+state.replace()
+print(values, state.values)     # [1, 2] [4]
+print(values is state.values)   # False
+```
+
+两个模块最初引用同一个列表，所以在两边都能看到追加的元素。`replace` 中的赋值只修改 `state` 的绑定。若要在每次替换后都取得模块当前的列表，每次使用时读取 `state.values` 即可。
+
+<a id="section-3"></a>
+
 ## 10.3. 两个文件的项目
 
 将以下两个文件放在同一目录。先保存 **arith.py**。
@@ -53,7 +82,7 @@ def twice(x):
     return 2 * x
 ```
 
-用 **main.py** 作为入口，按 F5，输出 42。
+用 **main.py** 作为入口，按 F5。调试器在第一条可执行语句暂停时，再按 F5 继续，脚本输出 42。
 
 ```python
 from arith import twice
@@ -93,6 +122,8 @@ load
 
 `main` 中的赋值仅改变 `main` 的 `factor`。函数 `scale` 在定义它的模块中查找全局名称，故第二次调用仍乘以 2。若两个调用者需要不同的系数，可以把系数改为形参，由各个调用者传入。
 
+<a id="section-4"></a>
+
 ## 10.4. F5 如何收集依赖
 
 **查找范围**　从本地脚本启动时，检查同一目录中的普通 .py 文件，跳过符号链接。从计算器打开时，查找存储闪存根目录里的模块。文件名匹配不区分大小写。
@@ -112,6 +143,8 @@ load
 | 两处都找不到对应文件 | 收集过程继续。只有运行到该语句时，解释器才需要解析这个名称。 |
 
 `math`、`random` 和 `casioplot` 由固件提供，依赖收集器会跳过这些名称。编辑器不会把 `.pyi` 声明当成可运行的 `.py` 模块。相同内容的文件不重复写入。查找计算器内置模块时，参阅[模块索引](python-modules.zh_CN.md)。
+
+<a id="section-5"></a>
 
 ## 10.5. 诊断导入问题
 

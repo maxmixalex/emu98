@@ -14,6 +14,29 @@
 #include <map>
 
 namespace emu98::desktop {
+// QCommandLinkButton uses its own Windows font and animated text
+// colours. Keep the application's font and a matched foreground and
+// background from the same palette on hover, focus and keyboard press.
+QPushButton* choice_link(QVBoxLayout* actions, const QString& id, QStyle::StandardPixmap icon,
+                         const QString& text, const QString& description) {
+    auto* link = new QPushButton(actions->parentWidget());
+    link->setObjectName(id);
+    link->setText(description.isEmpty() ? text : text + QLatin1Char('\n') + description);
+    link->setIcon(link->style()->standardIcon(icon));
+    link->setIconSize(QSize(24, 24));
+    link->setAutoDefault(false);
+    link->setMinimumHeight(46);
+    link->setStyleSheet(QStringLiteral(
+        "QPushButton { text-align: left; padding: 8px; border: 1px solid transparent; "
+        "background-color: palette(base); color: palette(text); } "
+        "QPushButton:focus { border-color: palette(highlight); } "
+        "QPushButton:hover, QPushButton:pressed { "
+        "border-color: palette(highlight); background-color: palette(highlight); "
+        "color: palette(highlighted-text); }"));
+    actions->addWidget(link);
+    return link;
+}
+
 namespace {
 enum class Destination : u8 { program, native, fat, fixed };
 struct Candidate {
@@ -91,49 +114,29 @@ class Choices {
         auto* shortcuts = new QWidget(&dialog);
         auto* actions = new QVBoxLayout(shortcuts);
         actions->setContentsMargins(0, 0, 0, 0);
-        // QCommandLinkButton uses its own Windows font and animated text
-        // colours. Keep the application's font and a matched foreground and
-        // background from the same palette on hover, focus and keyboard press.
-        const auto add_link = [&](const QString& id, QStyle::StandardPixmap icon,
-                                  const QString& text, const QString& description = QString{}) {
-            auto* link = new QPushButton(shortcuts);
-            link->setObjectName(id);
-            link->setFont(dialog.font());
-            link->setText(description.isEmpty() ? text : text + QLatin1Char('\n') + description);
-            link->setIcon(owner.style()->standardIcon(icon));
-            link->setIconSize(QSize(24, 24));
-            link->setAutoDefault(false);
-            link->setMinimumHeight(46);
-            link->setStyleSheet(QStringLiteral(
-                "QPushButton { text-align: left; padding: 8px; border: 1px solid transparent; "
-                "background-color: palette(base); color: palette(text); } "
-                "QPushButton:focus { border-color: palette(highlight); } "
-                "QPushButton:hover, QPushButton:pressed { "
-                "border-color: palette(highlight); background-color: palette(highlight); "
-                "color: palette(highlighted-text); }"));
-            actions->addWidget(link);
-            return link;
-        };
-        auto* replace = add_link(QStringLiteral("conflict-replace"), QStyle::SP_ArrowRight,
-                                 folders      ? ui("Merge the folders")
-                                 : programs() ? ui("Replace the programs")
-                                              : ui("Replace the files"),
-                                 folders ? ui("Keep existing files and review conflicts inside.")
-                                         : ui("Use the last incoming version of each item."));
+        auto* replace =
+            choice_link(actions, QStringLiteral("conflict-replace"), QStyle::SP_ArrowRight,
+                        folders      ? ui("Merge the folders")
+                        : programs() ? ui("Replace the programs")
+                                     : ui("Replace the files"),
+                        folders ? ui("Keep existing files and review conflicts inside.")
+                                : ui("Use the last incoming version of each item."));
         replace->setVisible(!mixed);
-        auto* skip = add_link(QStringLiteral("conflict-skip"), QStyle::SP_DialogNoButton,
-                              folders      ? ui("Skip these folders")
-                              : programs() ? ui("Skip these programs")
-                                           : ui("Skip these files"),
-                              ui("Keep the existing version or the first copy in this batch."));
-        auto* duplicate = add_link(
-            QStringLiteral("conflict-copy"), folders ? QStyle::SP_DirIcon : QStyle::SP_FileIcon,
-            ui("Create copies"), ui("Keep all versions and rename the extra copies."));
+        auto* skip =
+            choice_link(actions, QStringLiteral("conflict-skip"), QStyle::SP_DialogNoButton,
+                        folders      ? ui("Skip these folders")
+                        : programs() ? ui("Skip these programs")
+                                     : ui("Skip these files"),
+                        ui("Keep the existing version or the first copy in this batch."));
+        auto* duplicate =
+            choice_link(actions, QStringLiteral("conflict-copy"),
+                        folders ? QStyle::SP_DirIcon : QStyle::SP_FileIcon, ui("Create copies"),
+                        ui("Keep all versions and rename the extra copies."));
         duplicate->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy"), duplicate->icon()));
         duplicate->setVisible(!fixed);
         auto* compare =
-            add_link(QStringLiteral("conflict-compare"), QStyle::SP_FileDialogDetailedView,
-                     ui("Let me decide for each item"));
+            choice_link(actions, QStringLiteral("conflict-compare"),
+                        QStyle::SP_FileDialogDetailedView, ui("Let me decide for each item"));
         layout->addWidget(shortcuts);
         auto* list = new QTreeWidget(&dialog);
         list->setObjectName(QStringLiteral("conflict-versions"));

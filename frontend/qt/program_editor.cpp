@@ -197,10 +197,16 @@ class ProgramEditor final : public QMainWindow {
                                       editor_->textCursor().selectedText());
             if (word.isEmpty())
                 return;
-            if (!editor_->find(word)) {
-                editor_->moveCursor(QTextCursor::Start);
-                editor_->find(word);
+            auto match = editor_->document()->find(word, editor_->textCursor());
+            if (match.isNull())
+                match = editor_->document()->find(word);
+            if (match.isNull()) {
+                statusBar()->showMessage(ui("No matches"), 4000);
+                return;
             }
+            statusBar()->clearMessage();
+            editor_->jump(match.blockNumber() + 1);
+            editor_->setTextCursor(match);
         });
         tool("program-goto", "Go to line…", ToolIcon::go_to, QKeySequence("Ctrl+G"), [this] {
             bool ok = false;
@@ -233,10 +239,11 @@ class ProgramEditor final : public QMainWindow {
                      [this] { detach(); });
         bar->addSeparator();
         tool("program-preferences", "Editor", ToolIcon::settings, {},
-             [this] { owner_.preferences(true); });
+             [this] { owner_.preferences(python_ ? "casio-python" : "casio-basic"); });
         tool("program-help", "User manual", ToolIcon::help, QKeySequence("F1"), [this] {
             owner_.show_manual(python_ ? QStringLiteral("casio-python")
-                                       : QStringLiteral("casio-basic"));
+                                       : QStringLiteral("casio-basic"),
+                               editor_->manual_symbol());
         });
         for (auto* action : {upload_, debug_})
             if (auto* b = qobject_cast<QToolButton*>(bar->widgetForAction(action)))
@@ -285,6 +292,11 @@ class ProgramEditor final : public QMainWindow {
         connect(editor_, &QPlainTextEdit::textChanged, this, [this] {
             if (loading_)
                 return;
+            const auto moved = editor_->breakpoint_lines();
+            if (moved != points_) {
+                points_ = moved;
+                remember_points();
+            }
             mark_dirty();
             diagnose_.start(220);
         });
@@ -383,7 +395,7 @@ class ProgramEditor final : public QMainWindow {
     }
     void mark_dirty() {
         setWindowModified(dirty());
-        if (armed_)
+        if (armed_ && current_)
             editor_->set_breakpoints(points_);
     }
     void update_position() {
@@ -458,8 +470,14 @@ class ProgramEditor final : public QMainWindow {
                 [](Session& session) { return ProgramFont(session.machine().flash_image()); });
         lang.comment = python_ ? "#" : "'";
         if (python_)
-            lang.opens_block = [](const QString& prefix) {
-                return prefix.section('#', 0, 0).trimmed().endsWith(':');
+            lang.opens_block = [this](const QString& prefix) {
+                if (!prefix.contains(':'))
+                    return false;
+                QString quote;
+                const auto current = editor_->textCursor().block();
+                for (auto row = editor_->document()->begin(); row != current; row = row.next())
+                    programs::python_header(row.text(), quote);
+                return programs::python_header(prefix, quote);
             };
         lang.sensitivity = python_ ? Qt::CaseSensitive : Qt::CaseInsensitive;
         lang.folds = [this](const auto& lines) { return programs::fold_ranges(lines, python_); };

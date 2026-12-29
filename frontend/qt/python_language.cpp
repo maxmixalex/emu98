@@ -479,10 +479,12 @@ QJsonArray PythonLanguage::import_candidates(const QString& source, const QStrin
     const Obj at{{"line", line}, {"character", 0}};
     const Obj range{{"start", at}, {"end", at}};
     Array result;
-    for (const auto& module : {QStringLiteral("typing"), QStringLiteral("math"),
-                               QStringLiteral("random"), QStringLiteral("casioplot")}) {
-        if (module == "typing" && !annotation)
-            continue;
+    QStringList modules{"math", "random", "casioplot"};
+    if (graph_modules_)
+        modules << "turtle" << "matplotlib.pyplot";
+    if (annotation)
+        modules.prepend("typing");
+    for (const auto& module : std::as_const(modules)) {
         const auto items = module_members(module);
         for (const QJsonValue value : items) {
             const auto label = value["label"].toString();
@@ -930,6 +932,8 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         });
         for (const auto& item : std::as_const(imports)) {
             const auto label = item["label"].toString();
+            // Never shadow an existing binding. The first compatible module
+            // wins for identical names, with its provenance in the detail.
             if (!local.contains(label)) {
                 exact.append(item);
                 local.insert(label);

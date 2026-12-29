@@ -104,7 +104,14 @@ action and source line. The adjacent stop button cancels queued taps and release
 pausing emulation. Pausing the guest also stops the macro. During playback
 a light gray overlay covers the keypad and Emu98 ignores manual calculator keys.
 To allow manual input, clear **Disable calculator input during macro playback**
-under **Preferences → Keyboard macros**.
+under **Preferences → Keyboard macros**. Switching applications releases
+manual keys without cancelling the macro. **Save screenshot** captures the
+current LCD before opening the file picker and leaves playback running.
+
+Each press and release consumes one of the 4096 recording events. At the limit
+the recorder retains complete key sequences. Choose **Stop and save macro**
+to name the recording. Opening another ROM or closing the window offers to
+save the recording, discard it or return to the current session.
 
 Open **Manage keyboard macros** to browse the built-in and user lists. The
 preview tree keeps the source line numbers, comments, internal blank lines
@@ -718,13 +725,19 @@ Settings > Status bar selects processor, profile, ROM filename, firmware,
 PC, cycles and speed. The profile is a candidate family, not a verified retail
 model or hardware serial number. Help includes About Emu98 and About Qt.
 
-Tools → Record LCD GIF records the logical 128 x 64 display at a nominal 10 fps,
-using the currently selected foreground and background colors per frame. Stop
-recording from the same action; recordings automatically stop at five minutes
-or on closing/changing the ROM. Existing files are never overwritten. Repeated
-frames are merged. GIF output is intentionally a clean LCD capture, not a video
-of the calculator housing or simulated optical illumination. The native PNG
-screenshot and clipboard remain available in Tools.
+**Tools → Record LCD GIF** captures the logical 128 × 64 display at 10 fps
+by default. Set the rate and output scale in recording preferences. The
+status bar shows elapsed seconds and the number of distinct frames that
+still fit. Repeated frames extend the duration of the previous frame. Stop
+recording from the same action. Capture stops at five minutes, 3000 distinct
+frames or 64 MiB, whichever comes first. A higher scale uses more bytes
+per frame. If writing fails, choose **Retry**, **Save as** or **Discard**.
+An existing file is never overwritten.
+
+The LCD uses nearest-neighbor sampling by default. Pixel coverage, sharp
+pixels and bilinear sampling all keep the same visible LCD rectangle.
+The main window saves the startup layout, speed and skin. Additional
+windows and state forks can use independent layouts for the session.
 
 Bundled skins use [skin packages](skins.md). The GIII
 [system mount](giii-development.md) uses a temporary fixed VHD.

@@ -1,10 +1,12 @@
 # Pseudo-random numbers (random)
 
-[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Mathematics and random numbers](python-numeric.en.md) » Pseudo-random numbers (random)  |  [Previous](python-13-math.en.md)  |  [Next](python-graphics.en.md)
-
 The module functions share generator state. On the same implementation a fixed initial state and the same sequence of calls reproduce a sample. Start with `import random` and pass arguments by position. For a repeatable experiment, set the seed before drawing the first sample.
 
+<a id="section-1"></a>
+
 ## Generator state
+
+<a id="api-random.seed"></a>
 
 `random.seed(n)`
 
@@ -18,6 +20,8 @@ random.seed(17)
 print(random.randrange(100) == first)  # True
 ```
 
+<a id="api-random.getrandbits"></a>
+
 `random.getrandbits(k)`
 
 Return a nonnegative integer with k random bits. Values outside 1 through 32 raise `ValueError`. The result n satisfies `0 <= n < 2 ** k`. Leading zero bits are allowed. For example, `random.getrandbits(3)` returns an integer between 0 and 7. The following example reads three switch states from the same number, starting with the least significant bit.
@@ -29,7 +33,13 @@ print(n)
 print([n >> i & 1 for i in range(3)])
 ```
 
+A second module importing `random` draws from the same generator. A call made while preparing a label or choosing a test case can therefore change every subsequent result. To compare two algorithms using identical observations, generate a short sample once or restart the generator before producing the second sequence of observations. Draw the observations separately from any random choices made inside the algorithms.
+
+<a id="section-2"></a>
+
 ## Integers and sequences
+
+<a id="api-random.randrange"></a>
 
 `random.randrange(stop)`
 
@@ -37,19 +47,48 @@ print([n >> i & 1 for i in range(3)])
 
 Choose an item from the corresponding nonempty `range`. The endpoint stop is excluded. Supply integer arguments. With one argument, start defaults to 0. The default step is 1. A positive step requires `start < stop`, and a negative step requires `start > stop`. See the built-in [range](python-11-builtins.en.md#api-range) type.
 
+<a id="api-random.randint"></a>
+
 `random.randint(a, b)`
 
 Return a random integer n with `a <= n <= b`. Both endpoints are possible. Equal bounds give that integer, so `random.randint(4, 4)` always returns 4. To roll a six-sided die, use `random.randint(1, 6)` or the equivalent interval `random.randrange(1, 7)`.
+
+<a id="api-random.choice"></a>
 
 `random.choice(seq)`
 
 Return one item of a nonempty sequence. An empty sequence raises `IndexError`. The function picks a position and returns its element, leaving the sequence unchanged. In `['A', 'A', 'B']`, two positions yield `'A'`. Remove duplicates first if each distinct value should have the same chance of being selected.
 
+To choose among outcomes with integer weights, draw one index in the combined interval and compare it with cumulative bounds. With weights 2, 3 and 1, indices 0 and 1 represent the first outcome, indices 2 through 4 the second, and index 5 the third. This avoids constructing a list with repeated entries.
+
+```python
+import random
+
+def choose():
+    n = random.randrange(6)
+    if n < 2:
+        return "A"
+    if n < 5:
+        return "B"
+    return "C"
+
+random.seed(17)
+print([choose() for i in range(6)])
+```
+
+Each draw is independent of the counts already observed. Six draws can therefore include the same label six times. To obtain exactly two A labels, three B labels and one C label in arbitrary order, draw all six positions without replacement.
+
+<a id="section-3"></a>
+
 ## Real-valued distributions
+
+<a id="api-random.random"></a>
 
 `random.random()`
 
 Return a floating-point number in [0, 1). To simulate an event with probability p, use `random.random() < p` with `0 <= p <= 1`. The strict inequality ensures that the event never occurs for p equal to 0 and always occurs for p equal to 1.
+
+<a id="api-random.uniform"></a>
 
 `random.uniform(a, b)`
 
@@ -64,6 +103,8 @@ a = [random.randint(1, 6) for i in range(4)]
 random.seed(42)
 print(a == [random.randint(1, 6) for i in range(4)])  # True
 ```
+
+<a id="section-4"></a>
 
 ## Common intervals
 
@@ -83,6 +124,8 @@ A zero step or an empty range raises `ValueError`. Using `randint(0, len(s))` fo
 | `random.randrange(1, 5, -1)` | `ValueError` | The step points away from the stop value |
 | `random.choice([])` | `IndexError` | There is no position to select |
 | `random.getrandbits(0)` | `ValueError` | At least one bit is required |
+
+<a id="section-5"></a>
 
 ## Sampling without replacement
 
@@ -108,6 +151,12 @@ print(draw(range(1, 11), 3))
 ```
 
 Sampling without replacement concerns positions in the original sequence. Equal values may still be drawn if they occur at several positions. To reproduce an experiment, preserve the input order and sequence of random calls as well as the seed.
+
+After `i` iterations, `len(pool) == len(values) - i` for a sequence input. The remaining entries are exactly the positions still eligible for a draw, though their order may have changed. Taking the last element to fill the selected slot eliminates the need to shift the entire suffix. If the chosen position was already the last one, the assignment simply writes it back before popping it.
+
+With `n == 0` the loop runs zero times and the result is empty. With `n == len(pool)` every original position appears once. The check for a negative or excessive size occurs before any random draw, so an invalid request does not advance the generator.
+
+<a id="section-6"></a>
 
 ## Counting outcomes
 

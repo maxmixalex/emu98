@@ -73,7 +73,7 @@ firmware releases are not qualified by these tests.
 
 ## SH7305 idle trigger and awake code
 
-[The GII SD probe](../tools/giii-probe/README.md#sh7305-adc-readback)
+[The GII SD probe](https://github.com/maxmixalex/emu98/blob/main/tools/giii-probe/README.md#sh7305-adc-readback)
 distinguishes two conversion paths. The firmware programs CSR before
 setting TR bit 15 and writing CR. Data and CSR read as zero during that
 acquisition. The model retains the channel internally, retires CR when

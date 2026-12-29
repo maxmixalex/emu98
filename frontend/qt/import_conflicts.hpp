@@ -1,12 +1,17 @@
 #pragma once
 #include "emu98/program_archive.hpp"
 #include <QStringList>
+#include <QStyle>
 #include <optional>
 #include <span>
 
 class QWidget;
+class QPushButton;
+class QVBoxLayout;
 
 namespace emu98::desktop {
+QPushButton* choice_link(QVBoxLayout* actions, const QString& id, QStyle::StandardPixmap icon,
+                         const QString& text, const QString& description = {});
 struct CopyName {
     QString name, origin;
     u64 bytes;

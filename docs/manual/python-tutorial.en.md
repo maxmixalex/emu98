@@ -1,7 +1,5 @@
 # The Python tutorial
 
-[CASIO Python](python.en.md) » The Python tutorial  |  [Previous](python-versions.en.md)  |  [Next](python-intro.en.md)
-
 The tutorial follows a set of measurements through arithmetic, branching, collections, functions and graphics. Except in the modules chapter, each code block can run as a separate `.py` file. Try short expressions individually at the shell prompt. Enter indented suites in a script.
 
 **Preparation** Open PYTHON on the calculator, or open the Program Editor from Tools in Emu98 and select CASIO Python. Name the file `test.py`. See [creating and running a script](python-files.en.md).
@@ -35,3 +33,24 @@ The tutorial follows a set of measurements through arithmetic, branching, collec
   - [6.1. Choose a scale](python-draw.en.md#section-1)
   - [6.2. Check the display range](python-draw.en.md#section-2)
   - [6.3. Exercise](python-draw.en.md#section-3)
+
+<a id="section-1"></a>
+
+## Preparing the measurements
+
+Each reading records one period in milliseconds. The run number starts at 1, while a Python list starts at index 0. Keep the raw data, including readings you will exclude from a calculation. You will need them to explain the graph.
+
+| Run | Index | Time (ms) | Included in the mean |
+| --- | --- | --- | --- |
+| 1 | 0 | 1010 | Yes |
+| 2 | 1 | 945 | No |
+| 3 | 2 | 1020 | Yes |
+| 4 | 3 | 970 | Yes |
+
+```python
+times = [1010, 945, 1020, 970]
+print(len(times), sum(times))
+print(times[1])
+```
+
+The first line of output should be `4 3945`. The next is `945`. The selection rule in lesson 3 removes this reading, leaving 3 periods totaling 3,000 ms. If the final average is 986.25 ms, check which values reached the addition.

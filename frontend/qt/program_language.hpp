@@ -86,15 +86,53 @@ inline CodeHint describe(const QString& text, bool python) {
                 {}};
     return {};
 }
+// The last non-space character must be a colon outside a string or comment.
+// Keep triple-quoted strings and backslash continuations across physical lines.
+inline bool python_header(const QString& text, QString& quote) {
+    bool colon = false;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const auto c = text.at(i);
+        if (!quote.isEmpty()) {
+            if (c == '\\') {
+                if (++i == text.size())
+                    return false;
+            } else if (c == quote.front() && QStringView(text).mid(i).startsWith(quote)) {
+                i += quote.size() - 1;
+                quote.clear();
+            }
+        } else if (c == '#')
+            break;
+        else if (c == '"' || c == '\'') {
+            quote = text.mid(i, 1);
+            if (QStringView(text).mid(i).startsWith(quote.repeated(3))) {
+                quote = quote.repeated(3);
+                i += 2;
+            }
+            colon = false;
+        } else if (!c.isSpace())
+            colon = c == ':';
+    }
+    if (quote.size() == 1)
+        quote.clear();
+    return colon;
+}
+
 inline QVector<int> fold_ranges(const QStringList& rows, bool python) {
     QVector<int> result(rows.size(), -1);
     QList<std::pair<int, int>> stack;
     int last = -1;
+    QString quote;
     for (int n = 0; n < rows.size(); ++n) {
         auto line = rows[n].trimmed();
         if (line.isEmpty())
             continue;
         if (python) {
+            const bool continued = !quote.isEmpty();
+            const bool header = python_header(rows[n], quote);
+            if (continued) {
+                last = n;
+                continue;
+            }
             if (line.startsWith('#'))
                 continue;
             int depth = 0;
@@ -108,7 +146,7 @@ inline QVector<int> fold_ranges(const QStringList& rows, bool python) {
                 if (last > start)
                     result[start] = last;
             }
-            if (line.section('#', 0, 0).trimmed().endsWith(':'))
+            if (header)
                 stack.append({n, depth});
         } else {
             if (line.startsWith('\''))
@@ -159,9 +197,7 @@ class Highlight final : public QSyntaxHighlighter {
         const auto styled = [&](Ink role) {
             QTextCharFormat fmt;
             fmt.setForeground(edit_->color(role));
-            ink_style(role,
-                      python_ ? QStringLiteral("casio-python") : QStringLiteral("casio-basic"))
-                .apply(fmt);
+            edit_->text_style(role).apply(fmt);
             return fmt;
         };
         auto matches = (python_ ? py : basic).globalMatch(text);
@@ -213,7 +249,7 @@ class Highlight final : public QSyntaxHighlighter {
         }
         if (!edit_->glyphs().available())
             return;
-        const bool use_text_font = !ink_style(Ink::text, "casio-basic").family.isEmpty();
+        const bool use_text_font = !edit_->text_style(Ink::text).family.isEmpty();
         // The transparent text below a native ROM bitmap supplies its caret
         // cells. A proportional theme font must not distort their advances.
         auto grid = QFontDatabase::systemFont(QFontDatabase::FixedFont);

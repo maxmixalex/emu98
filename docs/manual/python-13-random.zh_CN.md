@@ -1,10 +1,12 @@
 # 伪随机数 random
 
-[CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [数值与随机数](python-numeric.zh_CN.md) » 伪随机数 random  |  [上一页](python-13-math.zh_CN.md)  |  [下一页](python-graphics.zh_CN.md)
-
 本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。先执行 `import random`。本页所列函数按位置接收参数。需要重复试验时，先选定种子，再进行抽样。
 
+<a id="section-1"></a>
+
 ## 生成器状态
+
+<a id="api-random.seed"></a>
 
 `random.seed(n)`
 
@@ -18,6 +20,8 @@ random.seed(17)
 print(random.randrange(100) == first)  # True
 ```
 
+<a id="api-random.getrandbits"></a>
+
 `random.getrandbits(k)`
 
 返回含 k 个随机位的非负整数。k 必须介于 1 和 32 之间，越界引发 `ValueError`。结果满足 `0 <= n < 2 ** k`，最高位可以是 0。例如，`random.getrandbits(3)` 的取值为 0 至 7。下例把同一个三位整数拆成三个开关状态，从最低位开始读取。
@@ -29,7 +33,13 @@ print(n)
 print([n >> i & 1 for i in range(3)])
 ```
 
+另一个模块导入 `random` 后，使用的也是同一个生成器。准备标签或选择测试用例时的一次随机调用就能改变后续结果。要用相同的观测序列比较两种算法，可预先生成一份短样本，或在生成第二份观测序列之前重设种子。应把观测数据的生成与算法内部的随机选择分开。
+
+<a id="section-2"></a>
+
 ## 整数和序列
+
+<a id="api-random.randrange"></a>
 
 `random.randrange(stop)`
 
@@ -37,19 +47,48 @@ print([n >> i & 1 for i in range(3)])
 
 从对应的 `range` 中选一项。stop 不在取值范围内，且范围不得为空。各参数均为整数。只给一个参数时，起点为 0。默认步长为 1。步长为正时必须有 `start < stop`，步长为负时必须有 `start > stop`。参见内置类型 [range](python-11-builtins.zh_CN.md#api-range)。
 
+<a id="api-random.randint"></a>
+
 `random.randint(a, b)`
 
 随机返回整数 n，满足 `a <= n <= b`。两个端点都可能取到。若 `a == b`，结果就是该整数。例如，`random.randint(4, 4)` 总是得到 4。模拟一枚普通六面骰子时用 `random.randint(1, 6)`，等价的区间写法为 `random.randrange(1, 7)`。
+
+<a id="api-random.choice"></a>
 
 `random.choice(seq)`
 
 从非空序列中返回一项。传入空序列引发 `IndexError`。函数选取序列中的一个位置并返回该位置上的元素，原序列保持不变。例如，从 `['A', 'A', 'B']` 中抽取时，有两个位置对应 `'A'`。若只关心不同的取值，须先去除重复项。
 
+当各个结果的权重为整数时，可以在总区间内抽取一个下标，再与各项的累计上界比较。若权重依次为 2、3、1，则下标 0 和 1 对应第一项，2 至 4 对应第二项，5 对应第三项。无须按权重重复存储各个元素。
+
+```python
+import random
+
+def choose():
+    n = random.randrange(6)
+    if n < 2:
+        return "A"
+    if n < 5:
+        return "B"
+    return "C"
+
+random.seed(17)
+print([choose() for i in range(6)])
+```
+
+每次抽取都不根据已有次数修改权重，因此六次抽取可以连续得到相同的标签。若要求结果恰含两个 A、三个 B、一个 C，只让次序随机，应对这六个位置做不放回抽样。
+
+<a id="section-3"></a>
+
 ## 实值分布
+
+<a id="api-random.random"></a>
 
 `random.random()`
 
 返回区间 [0, 1) 内的浮点数。可用 `random.random() < p` 模拟概率为 p 的事件，其中 `0 <= p <= 1`。用严格小于号可以保证 p 等于 0 时事件不发生，p 等于 1 时必然发生。
+
+<a id="api-random.uniform"></a>
 
 `random.uniform(a, b)`
 
@@ -64,6 +103,8 @@ a = [random.randint(1, 6) for i in range(4)]
 random.seed(42)
 print(a == [random.randint(1, 6) for i in range(4)])  # True
 ```
+
+<a id="section-4"></a>
 
 ## 常见区间
 
@@ -83,6 +124,8 @@ print(a == [random.randint(1, 6) for i in range(4)])  # True
 | `random.randrange(1, 5, -1)` | `ValueError` | 步长方向与区间相反 |
 | `random.choice([])` | `IndexError` | 没有可供选择的位置 |
 | `random.getrandbits(0)` | `ValueError` | 至少需要一位 |
+
+<a id="section-5"></a>
 
 ## 不放回抽样
 
@@ -108,6 +151,12 @@ print(draw(range(1, 11), 3))
 ```
 
 不放回针对原序列中的位置。若输入有多个相等的元素，抽到的值仍可能相同。要复现实验，除了种子，还应保留输入顺序和随机函数的调用顺序。
+
+输入为序列时，第 `i` 轮结束后满足 `len(pool) == len(values) - i`。池中恰好剩余仍可抽取的那些位置，只是顺序可能改变。用末项填补被选中的位置，可省去整体移动后续元素的操作。如果选中项恰为末项，赋值只会把它写回原处，随后直接弹出。
+
+`n == 0` 时循环不执行，结果为空。若初始 `n == len(pool)`，每个原始位置都出现一次。程序在抽取随机数之前检查样本量，因此无效请求不会推进生成器。
+
+<a id="section-6"></a>
 
 ## 统计多次试验的结果
 

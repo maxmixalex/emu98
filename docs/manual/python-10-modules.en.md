@@ -1,12 +1,12 @@
 # 10. The import system
 
-[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 10. The import system  |  [Previous](python-09-errors.en.md)  |  [Next](python-grammar.en.md)
-
 ```text
 import_stmt ::= "import" module ["as" name] ("," module ["as" name])*
               | "from" module "import" ("*" | names | "(" names [","] ")")
 names       ::= name ["as" name] ("," name ["as" name])*
 ```
+
+<a id="section-1"></a>
 
 ## 10.1. import and from
 
@@ -34,6 +34,8 @@ print(root, int(m.sqrt(9)))  # 12 3
 
 `from m import *` can replace existing bindings in the importing module. If two modules both define `draw`, importing `grid` and `curve` by name lets you call both `grid.draw()` and `curve.draw()`.
 
+<a id="section-2"></a>
+
 ## 10.2. Module initialization
 
 Selecting a script in the calculator file list executes it under its module name. Running `main.py` sets `__name__` to `"main"`. A function definition creates a function, while a call enters its body. An entry point guarded only by `__name__ == "__main__"` does not run in this environment.
@@ -44,6 +46,33 @@ Keep input, drawing and output under the control of the entry script. A top-leve
 
 Definition order matters in a circular import. Suppose `a.py` imports `plot` from `b` before defining `scale`. If `b.py` starts with `from a import scale`, module `a` has not reached that definition yet. Move `scale` to a separate `units.py` and import it from both modules to remove the cycle.
 
+To see the difference between a shared object and a copied binding, use the following content in **state.py**.
+
+```python
+values = [1]
+
+def replace():
+    global values
+    values = [4]
+```
+
+Run this **main.py** in the same directory.
+
+```python
+import state
+from state import values
+
+state.values.append(2)
+print(values)                   # [1, 2]
+state.replace()
+print(values, state.values)     # [1, 2] [4]
+print(values is state.values)   # False
+```
+
+Both modules initially refer to the same list. The append is visible from both. The assignment in `replace` changes only the binding in `state`. Code that needs the module's current list after every replacement can look it up as `state.values` each time.
+
+<a id="section-3"></a>
+
 ## 10.3. Two-file project
 
 Keep these files in the same folder. Save **arith.py** first.
@@ -53,7 +82,7 @@ def twice(x):
     return 2 * x
 ```
 
-Start **main.py** with F5. The script prints 42.
+Start **main.py** with F5. If the debugger stops on the first executable line, press F5 again to continue. The script prints 42.
 
 ```python
 from arith import twice
@@ -93,6 +122,8 @@ load
 
 The assignment in `main` changes only its own `factor`. The function `scale` looks up global names in the module where it was defined, so the second call still multiplies by 2. If callers need different factors, make the factor a parameter and supply it at each call.
 
+<a id="section-4"></a>
+
 ## 10.4. How F5 collects dependencies
 
 **Search path**　A local script uses regular .py files in the same directory, excluding symbolic links. A script opened on the calculator uses modules from the storage root. File matching ignores case.
@@ -112,6 +143,8 @@ Suppose the local directory contains `main.py` and `arith.py`, while the storage
 | No matching file in either location | Collection continues. The interpreter needs to resolve the name only when execution reaches the statement. |
 
 The collector skips the firmware modules `math`, `random` and `casioplot`. It does not use a `.pyi` declaration as an executable `.py` module. Files with identical contents are left in place. The [module index](python-modules.en.md) lists the modules supplied by each model.
+
+<a id="section-5"></a>
 
 ## 10.5. Diagnosing import problems
 

@@ -143,8 +143,7 @@ void CodeEditor::paint_tokens(QPainter& painter, const QTextBlock& block, const 
                                           std::min(cell.width(), edge(x + 1, y) + (bold ? 2 : 0)),
                                       qPremultiply(fg.rgba()));
                         }
-            pixels::draw(painter, QRectF(left, top, std::min(w, right - left), h), cell, nullptr,
-                         factor);
+            pixels::draw(painter, QRectF(left, top, std::min(w, right - left), h), cell);
             if (run.format.fontUnderline())
                 painter.fillRect(left, top + h, right - left, 1, fg);
             if (run.format.fontStrikeOut())

@@ -75,7 +75,16 @@ QString topic(const QDir& source, const QDir& out, QString file, QString& files,
     file.chop(3);
     file += QStringLiteral(".html");
     QTextDocument document;
-    document.setMarkdown(QString::fromUtf8(md.readAll()));
+    auto markdown = QString::fromUtf8(md.readAll());
+    if (file.startsWith("python")) {
+        // Zensical uses the source IDs. Qt Help emits matching named anchors
+        // below, so the empty HTML elements must not become extra paragraphs.
+        static const QRegularExpression web_anchor(
+            R"re(^<a id="(?:section-[0-9]+|api-[\w.]+)"></a>\r?\n\r?\n)re",
+            QRegularExpression::MultilineOption);
+        markdown.remove(web_anchor);
+    }
+    document.setMarkdown(markdown);
     const auto title = document.begin().text().toHtmlEscaped();
     if (title.isEmpty() || document.begin().blockFormat().headingLevel() != 1)
         throw std::runtime_error("Missing manual title");
@@ -96,7 +105,6 @@ a{color:#0072aa;text-decoration:none}a:hover{text-decoration:underline}
 h1,h2{font-weight:normal;color:#20435c;line-height:1.3}
 h1{font-size:200%}h2{font-size:160%;margin-top:1.3em}
 .toc-entry{margin:.6em 0 .2em;font-weight:bold}.toc-child{margin:.15em 0 .15em 2em}
-.related{font-size:90%;padding:.5em 0;border-bottom:1px solid #ccc}
 .highlight-python,.highlight-text{position:relative}
 pre{padding:.8em 4em .8em 1em;background:#eeffcc;line-height:1.35;overflow:auto}
 button{position:absolute;right:.5em;top:.5em;cursor:pointer}
@@ -132,20 +140,21 @@ document.addEventListener('DOMContentLoaded',()=>{
                     .arg(file.endsWith(".zh_CN.html") ? QStringLiteral("复制")
                                                       : QStringLiteral("Copy"));
     }
+    const bool reference = file.startsWith("python-11-builtins") || file.startsWith("python-12-") ||
+                           file.startsWith("python-13-") || file.startsWith("python-14-") ||
+                           file.startsWith("python-15-");
     int index = 0;
     bool definition = false;
     QSet<QString> signatures;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
         const int level = block.blockFormat().headingLevel();
         const auto paragraph = (python && !level) ? inline_html(block) : QString{};
-        const bool signature = (paragraph.startsWith("<code>") && paragraph.endsWith("</code>") &&
-                                (file.startsWith("python-12-types-exceptions") ||
-                                 block.text() == "math.pi" || block.text() == "math.e")) ||
-                               (paragraph.startsWith("<code>") && paragraph.endsWith("</code>") &&
-                                block.text().contains('(') && block.text().endsWith(')'));
-        const bool related = paragraph.startsWith("<a ") && paragraph.contains("CASIO Python") &&
-                             paragraph.contains("»");
-        if (definition && (level || signature || related)) {
+        // Only standalone code spans in the reference define API symbols.
+        // In particular, prose may start with a name and end with a call.
+        static const QRegularExpression api(
+            R"(^<code>[A-Za-z_][A-Za-z0-9_.]*(?:\([^<]*\))?</code>$)");
+        const bool signature = reference && api.match(paragraph).hasMatch();
+        if (definition && (level || signature)) {
             html += "</dd></dl>\n";
             definition = false;
         }
@@ -189,8 +198,6 @@ document.addEventListener('DOMContentLoaded',()=>{
             }
             html += QStringLiteral("<p class=\"%1\">%2</p>\n")
                         .arg(indent <= 1 ? "toc-entry" : "toc-child", paragraph);
-        } else if (related) {
-            html += "<p class=\"related\">" + paragraph + "</p>\n";
         } else if (signature) {
             const auto symbol = block.text().section('(', 0, 0);
             const auto anchor =

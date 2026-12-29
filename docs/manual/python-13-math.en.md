@@ -1,22 +1,30 @@
 # Mathematical functions (math)
 
-[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Mathematics and random numbers](python-numeric.en.md) » Mathematical functions (math)  |  [Previous](python-numeric.en.md)  |  [Next](python-13-random.en.md)
-
 This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`. Pass arguments by position. See the [module index](python-modules.en.md) for the modules available on the calculator.
 
+<a id="section-1"></a>
+
 ## Number-theoretic and representation functions
+
+<a id="api-math.ceil"></a>
 
 `math.ceil(x)`
 
 Return the least integer greater than or equal to x. For example, `math.ceil(2.25)` is `3` and `math.ceil(-2.25)` is `-2`. With eight entries per row, `math.ceil(n / 8)` gives the number of rows needed for n entries.
 
+<a id="api-math.floor"></a>
+
 `math.floor(x)`
 
 Return the greatest integer less than or equal to x. For negative numbers this can differ from truncation. For example, `math.floor(-2.25)` is `-3`, while [int](python-11-builtins.en.md#api-int) truncates the same value to `-2`. The floor and ceiling coincide for integer values.
 
+<a id="api-math.fabs"></a>
+
 `math.fabs(x)`
 
 Return the absolute value of x as a float. For example, `math.fabs(-3)` is `3.0`. To keep an integer result for an integer input, use the built-in [abs](python-11-builtins.en.md#api-abs) function.
+
+<a id="api-math.fmod"></a>
 
 `math.fmod(x, y)`
 
@@ -28,13 +36,21 @@ print(math.fmod(-370, 360))  # -10.0
 print(-370 % 360)            # 350
 ```
 
+<a id="api-math.frexp"></a>
+
 `math.frexp(x)`
 
 Return `(m, e)` such that `x == m * 2**e`. For nonzero x the magnitude of m lies in [0.5, 1). The mantissa m is a float and the exponent e is an integer. For example, `math.frexp(-6)` returns `(-0.75, 3)`.
 
+For zero the pair is `(0.0, 0)`. The exponent describes a binary scale, not the number of decimal places. For example, 8 and 15 both have exponent 4, while 16 has exponent 5. At a power of two the mantissa returns to 0.5.
+
+<a id="api-math.ldexp"></a>
+
 `math.ldexp(m, e)`
 
 Return `m * 2**e` for integer e. This inverts `frexp`. A negative exponent scales the value down by a power of two. For example, `math.ldexp(5, -2)` is `1.25`.
+
+<a id="api-math.modf"></a>
 
 `math.modf(x)`
 
@@ -48,55 +64,85 @@ print(math.ldexp(m, e))     # 12.0
 print(math.floor(-1.25), int(-1.25))  # -2 -1
 ```
 
+<a id="section-2"></a>
+
 ## Power and logarithmic functions
+
+<a id="api-math.exp"></a>
 
 `math.exp(x)`
 
 Return e raised to the power x. For example, `math.exp(0)` is `1.0`. A quantity with initial value a and positive time constant t decays to `a * math.exp(-s / t)` after s units of time.
 
+<a id="api-math.log"></a>
+
 `math.log(x[, base])`
 
 Return the natural logarithm of positive x, or the logarithm to the given positive base other than 1. For example, `math.log(8, 2)` is approximately 3. The change of base formula is `math.log(x) / math.log(base)`. Square brackets in the signature mark the optional second argument.
+
+<a id="api-math.log10"></a>
 
 `math.log10(x)`
 
 Return the base-10 logarithm of positive x. For example, `math.log10(0.01)` is approximately −2. To express a ratio of two positive powers in decibels, use `10 * math.log10(p / p0)`.
 
+<a id="api-math.pow"></a>
+
 `math.pow(x, y)`
 
 Compute x to the power y in floating point. Use `**` for integer powers. For instance, `math.pow(2, 3)` returns `8.0` and `2 ** 3` returns the integer `8`. For negative x, use an integral exponent. See also the built-in [pow](python-11-builtins.en.md#api-pow) function.
+
+<a id="api-math.sqrt"></a>
 
 `math.sqrt(x)`
 
 Return the nonnegative square root of nonnegative x. For example, `math.sqrt(2.25)` is `1.5`. Check the sign of the discriminant before applying the quadratic formula. For equations without a closed form solution, see [bisection](python-roots.en.md).
 
+The result is a float even for a perfect square. For a nonnegative integer candidate `n`, convert the result to an integer `r` and check `r*r == n` before treating the root as exact. For a distance from two large components, see the [scaled calculation](python-numeric.en.md#section-1).
+
+<a id="section-3"></a>
+
 ## Trigonometric functions
 
 Angular arguments and results use radians, independently of angle settings in other calculator applications.
+
+<a id="api-math.sin"></a>
 
 `math.sin(x)`
 
 Return the sine of x. `math.sin(0)` is `0.0`. Convert an angle d in degrees to radians with `d * math.pi / 180` before calling the function.
 
+<a id="api-math.cos"></a>
+
 `math.cos(x)`
 
 Return the cosine of x. `math.cos(0)` is `1.0`. Since `math.pi` is an approximation, `math.cos(math.pi / 2)` may yield a small nonzero value.
+
+<a id="api-math.tan"></a>
 
 `math.tan(x)`
 
 Return the tangent of x. `math.tan(math.pi / 4)` is approximately 1. The tangent is undefined at odd multiples of π/2. The magnitude of a floating-point result cannot reliably identify these angles.
 
+<a id="api-math.asin"></a>
+
 `math.asin(x)`
 
 Return the inverse sine in [−π/2, π/2] for x in [−1, 1].
+
+<a id="api-math.acos"></a>
 
 `math.acos(x)`
 
 Return the inverse cosine in [0, π] for x in [−1, 1].
 
+<a id="api-math.atan"></a>
+
 `math.atan(x)`
 
 Return the inverse tangent in [−π/2, π/2].
+
+<a id="api-math.atan2"></a>
 
 `math.atan2(y, x)`
 
@@ -108,25 +154,60 @@ angle = math.atan2(1, -1)
 print(round(angle * 180 / math.pi))  # 135
 ```
 
+| `x` | `y` | Direction in degrees |
+| --- | --- | --- |
+| 1 | 0 | 0 |
+| 0 | 1 | 90 |
+| −1 | 1 | 135 |
+| −1 | −1 | −135 |
+| 0 | −1 | −90 |
+
+For a compass-like display whose values must be nonnegative, convert to degrees and reduce the result with `degrees % 360`. Under this convention −90 becomes 270. Reducing with `math.fmod` would retain the negative sign.
+
+<a id="section-4"></a>
+
 ## Hyperbolic functions
+
+<a id="api-math.sinh"></a>
 
 `math.sinh(x)`
 
 Return the hyperbolic sine, defined as `(exp(x) - exp(-x)) / 2`. This odd function is zero at the origin.
 
+<a id="api-math.cosh"></a>
+
 `math.cosh(x)`
 
 Return the hyperbolic cosine, defined as `(exp(x) + exp(-x)) / 2`. This even function attains its minimum value of 1 at the origin.
+
+<a id="api-math.tanh"></a>
 
 `math.tanh(x)`
 
 Return the hyperbolic tangent, the ratio of the hyperbolic sine to the hyperbolic cosine. Calling this function directly avoids forming two potentially large intermediate results for large absolute values of x.
 
+For moderate inputs the identity `cosh(x)**2 - sinh(x)**2 == 1` provides a consistency check. The code uses a tolerance because the two values are approximations. For large magnitudes, subtracting the squares loses significant digits as the two terms grow close in relative size.
+
+```python
+import math
+x = 1.0
+s = math.sinh(x)
+c = math.cosh(x)
+print(abs(c*c - s*s - 1) < 0.0001)
+print(abs(math.tanh(x) - s/c) < 0.0001)
+```
+
+<a id="section-5"></a>
+
 ## Constants
+
+<a id="api-math.pi"></a>
 
 `math.pi`
 
 Floating-point approximation of π.
+
+<a id="api-math.e"></a>
 
 `math.e`
 
@@ -137,6 +218,8 @@ import math
 print(round(math.pi * 1000))  # 3142
 print(round(math.e * 1000))   # 2718
 ```
+
+<a id="section-6"></a>
 
 ## Domains and errors
 
@@ -150,6 +233,21 @@ The following results are for the fx-9860GIII 3.50. The mathematical domain of a
 | `math.asin(2)` | `ValueError` | Argument outside the closed interval [−1, 1] |
 | `math.fmod(1, 0)` | `ValueError` | Zero divisor |
 | `math.pow(-1, 0.5)` | `ValueError` | No real result |
+
+A value calculated for an inverse trigonometric function can lie just outside its domain through rounding. If the input is known mathematically to be a cosine, first reject discrepancies larger than a chosen tolerance. Then clamp only the remaining small excess. This preserves the distinction between a rounding effect and a physically impossible input.
+
+```python
+import math
+
+def angle(c, tol):
+    if tol < 0 or abs(c) > 1 + tol:
+        raise ValueError("cosine")
+    return math.acos(max(-1, min(1, c)))
+
+print(angle(1.000001, 0.00001))  # 0.0
+```
+
+<a id="section-7"></a>
 
 ## Resolving a vector into components
 

@@ -88,7 +88,7 @@ ctest --test-dir build-giii -C Release --output-on-failure
 Python 3.11+ drives the optional native tests. Without local firmware the
 ordinary synthetic suite still runs. To test the separate GPIO Add-in as
 well, set `-DEMU98_TEST_GIII_Q_ADDIN=/path/to/E98Q.G1A` after building
-[the probe](../tools/giii-probe/README.md). Each supplied image adds these tests.
+[the probe](https://github.com/maxmixalex/emu98/blob/main/tools/giii-probe/README.md). Each supplied image adds these tests.
 
 | Test | What it verifies |
 | --- | --- |
@@ -114,7 +114,7 @@ Explorer integration on Windows.
 
 ## Additional fx-9860GIII Add-in check
 
-Build [E98Probe](../tools/giii-probe/README.md) and import the resulting
+Build [E98Probe](https://github.com/maxmixalex/emu98/blob/main/tools/giii-probe/README.md) and import the resulting
 `E98PROBE.G1A` into a disposable 837A session via `--msc-import`. Acknowledge
 the stock Add-in registration prompt with EXE and the completion dialog
 with EXIT. From the main menu, open the new Add-in and press EXE. The
@@ -403,7 +403,7 @@ also tests Q2 at 0x80056698 and selects an input bit at 0x80056b18.
 The diagnostic routine at 0x80034d62 renders the pins in reverse order.
 We have no independent evidence for Q1 beyond that display.
 
-The [E98Q Add-in](../tools/giii-probe/README.md) samples Q without
+The [E98Q Add-in](https://github.com/maxmixalex/emu98/blob/main/tools/giii-probe/README.md) samples Q without
 switching the pins, accessing files or entering factory diagnostics.
 Compare the three digits on screen to the low bits of PQDR's `pins` in
 `port-list` or `debug.port.list`. The editable `value` is the output latch.

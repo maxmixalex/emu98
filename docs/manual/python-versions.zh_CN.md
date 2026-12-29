@@ -1,20 +1,38 @@
 # 版本与兼容性
 
-[CASIO Python](python.zh_CN.md) » 版本与兼容性  |  [上一页](python.zh_CN.md)  |  [下一页](python-tutorial.zh_CN.md)
+Python 解释器及内置模块由计算器 OS 提供。Emu98 加载哪个 ROM，程序就由哪个系统的解释器执行。编辑器及类型检查器在电脑上运行。
 
-机型决定可选库。OS 版本确定固件所带的解释器与内置接口。Emu98 的版本号独立于这两者。
+<a id="section-1"></a>
 
 ## 版本范围
 
-CASIO 在 fx-9750GIII 与 fx-9860GIII 的 3.50 版软件说明书第 14 章中注明，PYTHON 模式采用移植的 MicroPython 1.9.4。该手册还规定了机内编辑器的文件格式与 SHELL 的操作。下表给出在 Emu98 中分别运行三个机型的 3.50 和 3.71 固件时得到的结果。
+fx-9750GIII 和 fx-9860GIII 的 PYTHON 模式采用 MicroPython 1.9.4 移植版，见 CASIO 3.50 版软件说明书第 14 章。下表列出 OS 3.50 和 3.71 随系统提供的模块。
 
-| 机型 | 3.50 与 3.71 共有的模块 | 其他绘图接口 |
+| 机型 | 通用模块 | 扩展绘图模块 |
 | --- | --- | --- |
-| fx-9750GIII | `builtins`, `math`, `random`, `casioplot` | 无 |
-| fx-9860GIII | `builtins`, `math`, `random`, `casioplot` | 无 |
-| Graph 35+E II | `builtins`, `math`, `random`, `casioplot` | `turtle`, `matplotlib.pyplot` |
+| fx-9750GIII | `builtins`、`math`、`random`、`casioplot` | 无 |
+| fx-9860GIII | `builtins`、`math`、`random`、`casioplot` | 无 |
+| Graph 35+E II | `builtins`、`math`、`random`、`casioplot` | `turtle`、`matplotlib.pyplot` |
 
-**版本说明**　表中各项在两个版本上的可用性相同。该结论只适用于所列接口。不能据此推断两个版本在精度、内存分配或错误处理上完全相同。
+三个机型共用的程序可以用 `casioplot` 逐点绘图。若某个函数依赖扩展绘图库，在函数体内导入该库。这样即使机型缺少该库，仍能加载模块并使用其余功能。
+
+```python
+def plot(x, y):
+    try:
+        from matplotlib import pyplot as plt
+    except ImportError:
+        for pair in zip(x, y):
+            print(pair)
+        return
+    plt.plot(x, y)
+    plt.show()
+
+plot([0, 1, 2], [0, 1, 4])
+```
+
+调用者传入两个等长序列。缺少绘图库时程序逐行输出坐标对。`plot` 和 `show` 位于受保护的导入语句之外，绘图过程中发生的异常会传给调用者。
+
+<a id="section-2"></a>
 
 ## 从桌面 Python 移植
 
@@ -27,6 +45,12 @@ CASIO 在 fx-9750GIII 与 fx-9860GIII 的 3.50 版软件说明书第 14 章中�
 | `pow(2, 5, 7)` | `NotImplementedError` | 小指数可写 `(2 ** 5) % 7` |
 
 导入库前先确定实际用到了哪些功能。例如，桌面程序只借助 `statistics` 计算平均数时，非空数列的结果可由 `sum(values) / len(values)` 得到。若原程序还会处理空数据，移植时也应保留相应的分支。
+
+条件分支能推迟导入，不能跳过语法分析。解释器在求条件值之前就要分析 `if` 两个分支的代码。因此要替换整个文件中的格式化字符串字面值，包括计算器上永远不会执行的分支。仅供电脑端检查的类型注解可以移到[存根](python-16-types.zh_CN.md#section-4)。
+
+对测量序列，可把 `enumerate(values)` 改写为 `for i in range(len(values)):`，循环内读取 `values[i]`。若输入是只能遍历一次的迭代器，另设计数器，每读一项就加 1。编号表示原始位置时，被筛掉的读数也占一个编号。
+
+<a id="section-3"></a>
 
 ## 选择兼容的入口
 

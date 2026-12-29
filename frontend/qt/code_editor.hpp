@@ -13,6 +13,7 @@
 #include <memory>
 
 class QTextBrowser;
+class QLabel;
 namespace emu98::desktop {
 // Language callbacks receive the real document cursor. Public line numbers
 // are one-based, while the fold vector uses QTextBlock's zero-based indexes.
@@ -29,6 +30,9 @@ struct CodeLanguage {
     bool graph_modules = true;
     std::function<void(const QString&, int)> open_definition;
     ProgramFont glyphs;
+    // The theme preview renders an unsaved palette without changing live editors.
+    std::function<QColor(Ink)> preview_color;
+    std::function<InkStyle(Ink)> preview_style;
     QString comment;
     std::function<bool(const QString&)> opens_block;
     std::function<QStringList(const QTextCursor&)> completions;
@@ -59,7 +63,11 @@ class CodeEditor : public QPlainTextEdit {
     int hint_width(const QString& label) const;
 
     QColor color(Ink role) const {
-        return ink(role, language_.id);
+        return language_.preview_color ? language_.preview_color(role) : ink(role, language_.id);
+    }
+    InkStyle text_style(Ink role) const {
+        return language_.preview_style ? language_.preview_style(role)
+                                       : ink_style(role, language_.id);
     }
     struct Semantic {
         int start, length;
@@ -81,15 +89,19 @@ class CodeEditor : public QPlainTextEdit {
     void insertFromMimeData(const QMimeData* source) override;
     void jump(int line);
     void set_diagnostic(int line, const QString& message);
+    QList<int> breakpoint_lines() const;
     void set_breakpoints(const QList<int>& lines, int active = 0);
     void fold_all(bool collapse);
     void toggle_fold(int header);
     void toggle_comment();
     void open_external(const QString& suffix);
+    void watch_external(const QString& path, const QString& initial);
+    bool read_external();
     void detach_external();
     void refresh_folds();
     CodeHint hint_at(const QTextCursor& cursor) const;
     void go_to_definition();
+    QString manual_symbol() const;
 
   protected:
     bool event(QEvent* event) override;
@@ -127,7 +139,7 @@ class CodeEditor : public QPlainTextEdit {
     QCompleter completion_;
     QString completion_prefix_;
     QVector<int> ends_, parents_;
-    QList<int> breakpoints_;
+    QList<QTextCursor> breakpoints_;
     int active_line_ = 0, error_line_ = 0;
     QString diagnostic_;
     bool stale_ = true;
@@ -157,6 +169,9 @@ class CodeEditor : public QPlainTextEdit {
     void show_hint(const CodeHint& info, const QPoint& anchor, bool has_definition);
     void dismiss_hint();
     void show_completion_hint(const QString& keyword);
-    void read_external();
+    void next_diagnostic(bool reverse);
+    void indent_selection(bool outdent);
+    QLabel* external_warning_ = nullptr;
+    int failed_reads_ = 0;
 };
 } // namespace emu98::desktop

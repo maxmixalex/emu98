@@ -1,6 +1,6 @@
 # 1. Your first session
 
-[CASIO Python](python.en.md) » [The Python tutorial](python-tutorial.en.md) » 1. Your first session  |  [Previous](python-tutorial.en.md)  |  [Next](python-arithmetic.en.md)
+<a id="section-1"></a>
 
 ## 1.1. Calculate an interval
 
@@ -17,6 +17,8 @@ print(minutes, "min", remaining, "s")
 
 Press F2 (RUN) in the calculator editor. The output is `6 min 7 s`. The equals sign binds the result on its right to the name on its left. `print` renders the arguments as text, separating them with spaces and appending a newline.
 
+<a id="section-2"></a>
+
 ## 1.2. Vary the input
 
 Replace the constant with a prompt. `input` returns a string. `int` converts a string of decimal digits to an integer.
@@ -28,6 +30,35 @@ print(seconds // 60, seconds % 60)
 
 Enter `60` and expect `1 0`. Entering `1.5` raises `ValueError` because the decimal point is not valid in an integer string. See [validating input](python-decisions.en.md#section-2).
 
+Writing `seconds = seconds + 1` reads the current value, adds one, then replaces the binding. Any earlier result computed from `seconds` retains its value. Try these commands in one shell session. Omit the `>>>` prompt when typing.
+
+```text
+>>> seconds = 59
+>>> minutes = seconds // 60
+>>> seconds = seconds + 1
+>>> minutes
+0
+>>> seconds // 60
+1
+```
+
+An assignment produces no output in the shell. The last two expressions ask different questions. The first retrieves the saved quotient. The second performs the division again. Put all calculations that depend on the new input below the call to `input` in a script.
+
+<a id="section-3"></a>
+
 ## 1.3. Exercise
 
 Convert 3,671 seconds to hours, minutes and seconds. Split the remainder after division by 3,600 into minutes and seconds. Expect `1 1 11`. Check an exact number of hours too.
+
+```python
+for seconds in [0, 59, 60, 3599, 3600, 3671]:
+    hours, rest = divmod(seconds, 3600)
+    minutes, rest = divmod(rest, 60)
+    print(hours, minutes, rest)
+    assert seconds == hours * 3600 + minutes * 60 + rest
+    assert 0 <= minutes < 60 and 0 <= rest < 60
+```
+
+[divmod](python-11-builtins.en.md#api-divmod) returns a quotient and a remainder together. The comma on the left unpacks them. In the second assignment the call uses the old remainder in seconds before replacing it. For 3,599 seconds it yields 59 minutes and 59 seconds. One second later both fields roll over to zero.
+
+The assertions check two separate properties. Reconstructing the total detects a lost remainder. Checking the field limits rejects `0 60 0` even though it represents exactly one hour. These checks assume nonnegative input. For a negative duration, split its absolute value and print the sign separately.

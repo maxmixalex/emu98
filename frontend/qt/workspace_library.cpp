@@ -913,12 +913,17 @@ void CalculatorWindow::manage_skins() {
     metadata->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     metadata->setColumnWidth(0, 148);
     metadata->setFixedHeight(metadata->header()->sizeHint().height() +
-                             3 * (metadata->fontMetrics().height() + 5) + 6);
+                             4 * (metadata->fontMetrics().height() + 5) + 6);
     detail->addWidget(metadata);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    auto* scope = new QLabel(&dialog);
+    scope->setText((automatic_skin_ ? ui("Automatic (match ROM)") : ui("Manual skin")) +
+                   QStringLiteral("    ") + ui("File changes take effect immediately."));
+    scope->setWordWrap(true);
+    outer->addWidget(scope);
     outer->addWidget(buttons);
-    buttons->button(QDialogButtonBox::Ok)->setText(ui("OK"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
+    buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply skin"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
     const auto refresh = [&] {
         const auto path = selected_id(*choices);
         const bool managed =
@@ -954,11 +959,12 @@ void CalculatorWindow::manage_skins() {
                 {ui("Visible LCD area"),
                  skin.physical ? QStringLiteral("%1 × %2").arg(active.width()).arg(active.height())
                                : QStringLiteral("128 × 64")});
+            new QTreeWidgetItem(metadata, {ui("Screen type"), ui("Monochrome")});
             area->setToolTip(1, ui("LCD area at the original skin scale. The calculator displays "
                                    "128 × 64 pixels."));
             metadata->setFixedHeight(metadata->header()->sizeHint().height() +
-                                     3 * metadata->sizeHintForRow(0) + 2 * metadata->frameWidth() +
-                                     2);
+                                     metadata->topLevelItemCount() * metadata->sizeHintForRow(0) +
+                                     2 * metadata->frameWidth() + 2);
             const auto state = observation();
             auto palette = display_.current();
             if (skin.physical) {
@@ -1123,7 +1129,10 @@ void CalculatorWindow::manage_skins() {
     rebuild(skin_path_);
     if (dialog.exec() == QDialog::Accepted) {
         try {
-            select_manual_skin(selected_id(*choices));
+            const auto chosen = selected_id(*choices);
+            if (chosen.isEmpty() || chosen == skin_path_)
+                return;
+            select_manual_skin(chosen);
             update_skin_checks();
         } catch (const std::exception& error) {
             QMessageBox::warning(this, ui("Skin refused"), localized_error(error.what()));
@@ -1411,7 +1420,8 @@ void CalculatorWindow::manage_layouts() {
     };
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(ui("Apply"));
-    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Cancel"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(ui("Close"));
+    outer->addWidget(new QLabel(ui("File changes take effect immediately."), &dialog));
     outer->addWidget(buttons);
     const auto index = [&] { return selected_id(*choices).toInt(); };
     const auto update_preview = [&] {

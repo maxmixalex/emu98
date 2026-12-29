@@ -1,13 +1,13 @@
 # 9. Exceptions
 
-[CASIO Python](python.en.md) » [Language reference](python-language.en.md) » 9. Exceptions  |  [Previous](python-08-functions.en.md)  |  [Next](python-10-modules.en.md)
-
 ```text
 raise_stmt ::= "raise" [expression]
 try_stmt   ::= "try" ":" suite (handler+ ["else" ":" suite] ["finally" ":" suite]
              | "finally" ":" suite)
 handler    ::= "except" [expression ["as" name]] ":" suite
 ```
+
+<a id="section-1"></a>
 
 ## 9.1. Raising exceptions
 
@@ -30,9 +30,11 @@ for sample in ([9, 5, 8], [4], []):
 
 The three output lines are `4`, `0` and `No data`. In the third call, `raise` ends the function before it calculates the maximum. The outer `print` call never starts.
 
+<a id="section-2"></a>
+
 ## 9.2. try statement
 
-Put fallible operations in try. The first matching except handles an error. The optional else runs on success. finally runs when leaving the protected block. Use `raise ValueError("range")` to signal an error explicitly.
+A `try` statement requires at least one `except` clause or a `finally` clause. The optional `else` follows all handlers and requires at least one handler. An exception in the protected suite skips its remaining statements. Execution enters the first matching handler, if any.
 
 ```python
 try:
@@ -62,9 +64,11 @@ print(n * n)
 
 Enter `?` and then `6`. The first attempt prints `Try again` and repeats the prompt. The second leaves the loop and prints `36`.
 
+<a id="section-3"></a>
+
 ## 9.3. Propagation
 
-Handlers are tried in order. A matching class also catches its subclasses. An unhandled exception unwinds the current call. A bare `raise` in a handler re-raises the active exception. The `else` suite runs on normal completion of the protected suite. `finally` runs when control leaves the statement.
+If no handler matches in the current call, the exception leaves the function and appears at the call site. A partially evaluated expression produces no result. Operations already completed, such as printing a line or appending an item to a list, retain their effects.
 
 A function that knows which input failed can report it and let its caller decide whether to continue. The bare `raise` below preserves the exception type for the outer handler.
 
@@ -86,6 +90,8 @@ print(total)
 ```
 
 The output is `Bad: ?` followed by `11`. In the second iteration the call on the right fails, so `total` stays at 3. Moving the outer `try` around the entire loop would terminate iteration on the error and skip the final `8`.
+
+<a id="section-4"></a>
 
 ## 9.4. Selecting a handler
 
@@ -113,6 +119,8 @@ To handle several exceptions alike, supply a tuple of classes, as in `except (Va
 | In a selected handler | Look outside the statement, skipping sibling handlers. |
 | In `else` | Look outside. The adjacent handlers protect only the `try` suite. |
 | In `finally` | Propagate the new exception outwards. A pending return value is lost. |
+
+<a id="section-5"></a>
 
 ## 9.5. Cleanup and control flow
 
@@ -151,6 +159,24 @@ except ValueError:
 ```
 
 Placing `append` before `try` ensures that removal is attempted only after a successful insertion. Avoid `return` in a cleanup clause. It overrides an earlier return and can suppress a pending exception.
+
+If the saved result refers to a mutable object, the caller sees changes that cleanup made to it. Rebinding the local name in `finally` leaves the saved reference unchanged. Compare these two operations in one function.
+
+```python
+def finish():
+    data = [1]
+    try:
+        return data
+    finally:
+        data.append(2)
+        data = [3]
+
+print(finish())  # [1, 2]
+```
+
+The reference saved by `return` points to the list created at entry. Appending changes that list. The new list containing 3 is bound only to the local name and never returned.
+
+<a id="section-6"></a>
 
 ## 9.6. Reading an exception report
 

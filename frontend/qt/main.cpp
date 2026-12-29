@@ -48,6 +48,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QLabel>
+#include <QKeySequenceEdit>
 #include <QLayout>
 #include <QMenuBar>
 #include <QMenu>
@@ -79,6 +80,7 @@
 #include <QMouseEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QScreen>
 #include <QSet>
 #include <QSpinBox>
@@ -134,16 +136,39 @@ void skin_test(CalculatorWindow& window) {
                     scaled.pixel(2, 0) == pair.pixel(1, 0),
                 "Fractional LCD coverage");
         const auto previous = pixels::filter();
-        pixels::filter() = pixels::Filter::integer;
-        QImage result(8, 6, QImage::Format_ARGB32_Premultiplied);
-        result.fill(Qt::transparent);
-        QPainter paint(&result);
-        pixels::draw(paint, QRectF(0, 0, 7, 5), pair);
+        pixels::Cache cache;
+        for (const auto mode : {pixels::Filter::area, pixels::Filter::sharp, pixels::Filter::linear,
+                                pixels::Filter::nearest}) {
+            pixels::filter() = mode;
+            QImage result(8, 6, QImage::Format_ARGB32_Premultiplied);
+            result.fill(Qt::transparent);
+            QPainter paint(&result);
+            pixels::draw(paint, QRectF(0, 0, 7, 5), pair, &cache);
+            paint.end();
+            require(result.pixel(0, 0) == pair.pixel(0, 0) &&
+                        result.pixel(6, 4) == pair.pixel(1, 0) && !result.pixel(7, 4) &&
+                        !result.pixel(3, 5),
+                    "Sampling never shrinks the LCD or spills outside its bounds");
+        }
+        const auto bars = pair.scaled(4, 1);
+        const auto soft = pixels::coverage(bars, {7, 1});
+        const auto sharp = pixels::coverage(bars, {7, 1}, true);
+        require(soft.pixel(3, 0) == sharp.pixel(3, 0) && sharp.pixel(0, 0) == pair.pixel(0, 0),
+                "Sharp sampling preserves symmetric coverage");
+        QImage stripe(3, 1, QImage::Format_ARGB32_Premultiplied);
+        stripe.fill(Qt::white);
+        stripe.setPixel(1, 0, qRgb(0, 0, 0));
+        pixels::filter() = pixels::Filter::area;
+        QImage target(5, 1, QImage::Format_ARGB32_Premultiplied);
+        QPainter paint(&target);
+        pixels::draw(paint, target.rect(), stripe, &cache);
+        const auto edge = cache.bitmap.pixel(1, 0);
+        pixels::filter() = pixels::Filter::sharp;
+        pixels::draw(paint, target.rect(), stripe, &cache);
+        require(qRed(edge) < qRed(cache.bitmap.pixel(1, 0)) && !qRed(cache.bitmap.pixel(2, 0)),
+                "Changing filters invalidates the cached sample at the same size");
         paint.end();
         pixels::filter() = previous;
-        require(!result.pixel(0, 0) && result.pixel(3, 1) == pair.pixel(0, 0) &&
-                    result.pixel(4, 3) == pair.pixel(1, 0) && !result.pixel(7, 4),
-                "Pixel grid remains centered at integer zoom");
     }
     const auto before = window.test_machine([](Machine& m) { return m.status_json(); });
     const auto before_lcd = window.observation().lcd;
@@ -333,7 +358,8 @@ void skin_test(CalculatorWindow& window) {
     // into rectangular buttons. Test actual mouse events on an isolated face.
     {
         require(key_for(slim, "HELP").bounds == QRect(130, 407, 33, 23) &&
-                    key_for(slim, "LIGHT").bounds == QRect(130, 453, 33, 23),
+                    key_for(slim, "LIGHT").bounds == QRect(130, 453, 33, 23) &&
+                    !key_for(slim, "HELP").artwork_key && !key_for(slim, "LIGHT").artwork_key,
                 "Slim dedicated key geometry");
         Faceplate face(slim);
         face.resize(816, 1024);
@@ -1017,13 +1043,24 @@ void auto_skin_test() {
                 if (qAlpha(mask.pixel(x, y)))
                     ++covered;
         const auto area = mask.width() * mask.height();
-        require(covered > area / 5 && covered < area * 4 / 5 &&
+        require(covered > area / 5 && covered < area * 19 / 20 &&
                     shade->width() < shade->parentWidget()->width() &&
                     shade->height() < shade->parentWidget()->height(),
-                "Key cap masks leave gaps and housing visible");
+                "Key and legend masks leave gaps and housing visible");
         const auto picture = qEnvironmentVariable("EMU98_QT_TEST_KEYPAD_CAPTURE");
         if (!picture.isEmpty())
             require(shade->parentWidget()->grab().save(picture), "Capture blocked keys");
+        const bool native = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+        auto* screenshot = keys.findChild<QAction*>(QStringLiteral("save-lcd-picture"));
+        require(screenshot && screenshot->isEnabled(), "Screenshot during playback");
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+                picker->reject();
+        });
+        screenshot->trigger();
+        require(keys.observation().running && !shade->isHidden() && !progress->isHidden(),
+                "Cancelling a screenshot must preserve macro playback");
         stop->click();
         require(progress->isHidden() && shade->isHidden() && keys.observation().running,
                 "Stopping a macro restores input without pausing the guest");
@@ -1055,6 +1092,10 @@ void auto_skin_test() {
                     step->text().contains(ui("Line %1").arg(2)) &&
                     step->text().contains(ui("Tap %1").arg("7")),
                 "Optional manual input and progress at the first queued tap");
+        QEvent deactivate(QEvent::WindowDeactivate);
+        QApplication::sendEvent(&keys, &deactivate);
+        require(!stop->isHidden() && !stop->parentWidget()->isHidden(),
+                "Switching applications with manual input enabled must preserve playback");
         stop->click();
         keys.set_running(false);
         keys.test_machine([](Machine& m) {
@@ -1235,9 +1276,12 @@ void auto_skin_test() {
                             qEnvironmentVariable("EMU98_QT_TEST_MACRO_PREVIEW");
                         const auto editor_image =
                             qEnvironmentVariable("EMU98_QT_TEST_MACRO_EDITOR");
-                        if (!preview_image.isEmpty())
-                            dialog->grab().save(preview_image);
                         auto* group = preview->topLevelItem(1);
+                        if (!preview_image.isEmpty() && group && group->childCount() > 1) {
+                            preview->setCurrentItem(group->child(1));
+                            preview->setFocus();
+                            dialog->grab().save(preview_image);
+                        }
                         inspected = inspected && group && group->childCount() == 5 &&
                                     group->isExpanded() &&
                                     has_step(QStringLiteral("如果计算器已开机")) &&
@@ -1266,7 +1310,90 @@ void auto_skin_test() {
         manage->trigger();
         require(set_ui_language(language_before, false), "Restore macro display language");
         require(inspected, "Macro preview and read-only built-in library");
+        auto* gif = keys.findChild<QAction*>(QStringLiteral("record-gif"));
+        require(gif && gif->isEnabled(), "Record LCD GIF command");
+        const auto choose = [&keys](const QString& path) {
+            QTimer::singleShot(0, &keys, [path] {
+                if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    picker->selectFile(path);
+                    static_cast<QDialog*>(picker)->accept();
+                }
+            });
+        };
+        const auto first = settings_dir.filePath(QStringLiteral("occupied.gif"));
+        const auto second = settings_dir.filePath(QStringLiteral("recovered.gif"));
+        choose(first);
+        gif->trigger();
+        auto* meter = keys.findChild<QLabel*>(QStringLiteral("gif-progress"));
+        require(meter && !meter->isHidden() && !meter->text().isEmpty(), "GIF capacity display");
+        QFile conflict(first);
+        require(conflict.open(QIODevice::NewOnly | QIODevice::WriteOnly) &&
+                    conflict.write("intact") == 6,
+                "Simulate an output file collision");
+        conflict.close();
+        QTimer::singleShot(0, &keys, [&] {
+            if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                choose(second);
+                warning->button(QMessageBox::Save)->click();
+            }
+        });
+        gif->trigger();
+        QFile saved(second);
+        require(meter->isHidden() && conflict.open(QIODevice::ReadOnly) &&
+                    conflict.readAll() == "intact" && saved.open(QIODevice::ReadOnly) &&
+                    saved.read(6) == "GIF89a",
+                "Save As recovers the GIF without overwriting");
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+
+        record->trigger();
+        keys.set_running(false);
+        auto* seven = keys.findChild<QPushButton*>(QStringLiteral("key-7"));
+        require(seven, "Key for bounded recording");
+        for (int i = 0; i <= macros::max_events / 2; ++i)
+            seven->click();
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                warning->button(QMessageBox::Cancel)->click();
+        });
+        require(!keys.close(), "Cancel close keeps the unfinished macro");
+        QTimer::singleShot(0, &keys, [] {
+            if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                input->setTextValue(QStringLiteral("Bounded"));
+                input->accept();
+            }
+        });
+        record->trigger();
+        const auto files =
+            resource_files(QStringLiteral("macro")).filter(QStringLiteral("bounded.e98macro"));
+        require(files.size() == 1 &&
+                    read_resource(files.front(), macros::max_bytes).count("TAP 7") ==
+                        macros::max_events / 2,
+                "Macro limit preserves every complete tap");
+        trash_resource(files.front());
         keys.close();
+    }
+    {
+        std::unique_ptr<QWidget> page(
+            host_bindings_editor(nullptr, default_host_bindings(), false));
+        auto* table = page->findChild<QTableWidget*>(QStringLiteral("bindings-table"));
+        auto* a = qobject_cast<QKeySequenceEdit*>(table->cellWidget(0, 1));
+        auto* b = qobject_cast<QKeySequenceEdit*>(table->cellWidget(3, 1));
+        const auto previous = b->keySequence();
+        a->setKeySequence(QKeySequence(Qt::Key_F12));
+        b->setKeySequence(a->keySequence());
+        bool rejected = false;
+        try {
+            (void)read_host_bindings_editor(page.get());
+        } catch (const Fault& error) {
+            const auto details = QString::fromUtf8(error.what());
+            rejected = details.contains(table->item(0, 0)->text()) &&
+                       details.contains(table->item(3, 0)->text());
+        }
+        require(rejected && table->currentRow() == 0 && !a->toolTip().isEmpty() &&
+                    a->toolTip() == b->toolTip(),
+                "Show both sides of a shortcut conflict");
+        b->setKeySequence(previous);
+        require(a->toolTip().isEmpty() && b->toolTip().isEmpty(), "Clear repaired conflict");
     }
     const auto digest = sha256(rom);
     remember_acquired_rom_family(digest, "Gy363007");
@@ -1285,6 +1412,18 @@ void auto_skin_test() {
         require(manual, "Manual appearance menu action exists");
         auto* automatic = real.findChild<QAction*>(QStringLiteral("automatic-skin"));
         require(automatic && automatic->isChecked(), "Auto match initially selected");
+        QTimer::singleShot(0, &real, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                if (box && box->button(QDialogButtonBox::Ok)->text() == ui("Apply skin") &&
+                    box->button(QDialogButtonBox::Cancel)->text() == ui("Close"))
+                    dialog->accept();
+                else
+                    dialog->reject();
+            }
+        });
+        real.findChild<QAction*>(QStringLiteral("manage-skins"))->trigger();
+        require(automatic->isChecked(), "Applying the current skin preserves ROM matching");
         require(!manual->actionGroup() && !automatic->actionGroup(),
                 "Skin selection uses ordinary check marks rather than exclusive radio marks");
         manual->trigger();
@@ -1300,6 +1439,30 @@ void auto_skin_test() {
         require(renamed.current_skin_path() == QString::fromLatin1(default_skin_path) &&
                     automatic->isChecked(),
                 "Clear per-ROM override and re-enable automatic matching");
+    }
+    {
+        CalculatorWindow primary;
+        primary.show();
+        const auto existing = QApplication::topLevelWidgets();
+        for (auto* candidate : primary.findChildren<QAction*>()) {
+            if (candidate->shortcut() == QKeySequence(QKeySequence::New)) {
+                candidate->trigger();
+                break;
+            }
+        }
+        CalculatorWindow* secondary = nullptr;
+        for (auto* widget : QApplication::topLevelWidgets())
+            if (!existing.contains(widget) && dynamic_cast<CalculatorWindow*>(widget))
+                secondary = static_cast<CalculatorWindow*>(widget);
+        require(secondary && secondary->isVisible(), "New window for temporary layout");
+        secondary->developer_layout();
+        primary.close();
+        const auto layout = settings.value(QStringLiteral("window/layout")).toByteArray();
+        require(!layout.isEmpty() && layout != secondary->saveState(1), "Distinct startup layout");
+        secondary->close();
+        require(settings.value(QStringLiteral("window/layout")).toByteArray() == layout,
+                "Secondary close preserves primary startup layout");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
     auto different = rom;
     different.at(gii_sh4a.flash_bytes - 1) = 0x5a;
@@ -1431,6 +1594,27 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                         manager->reject();
                         return;
                     }
+                    auto* syntax = manager->findChild<QComboBox*>("editor-theme-language");
+                    auto* schemes = manager->findChild<QListWidget*>("editor-manager-list");
+                    if (!syntax || syntax->currentIndex() != 0 || !schemes ||
+                        !schemes->currentItem() || schemes->currentItem()->text() != "Font test") {
+                        theme_failure = "Open the selected Python scheme and sample";
+                        manager->reject();
+                        return;
+                    }
+                    const int original_row = schemes->currentRow();
+                    syntax->setCurrentIndex(1);
+                    schemes->setCurrentRow(1);
+                    auto* sample = dynamic_cast<CodeEditor*>(
+                        manager->findChild<QPlainTextEdit*>("editor-theme-basic-preview"));
+                    if (!sample || sample->isHidden() || !sample->token_editor() ||
+                        sample->glyphs().available() != basic_editor->glyphs().available()) {
+                        theme_failure = "Keep the BASIC preview and active ROM font across schemes";
+                        manager->reject();
+                        return;
+                    }
+                    schemes->setCurrentRow(original_row);
+                    table = manager->findChild<QTableWidget*>("editor-colors");
                     for (const auto role :
                          {Ink::text, Ink::keyword, Ink::builtin, Ink::inlay_type}) {
                         auto* box = qobject_cast<QComboBox*>(table->cellWidget(int(role), 2));
@@ -1535,7 +1719,14 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     require(lang && code && save && toggle && lang->currentIndex() == 1 &&
                 code->textCursor().blockNumber() == 3,
             "Select Python source");
+    auto* python_editor = dynamic_cast<CodeEditor*>(code);
+    require(python_editor, "Python source editor");
     toggle->trigger();
+    code->moveCursor(QTextCursor::Start);
+    code->insertPlainText("# header\n\n");
+    require(python_editor->breakpoint_lines() == QList<int>{6}, "Move a Python breakpoint");
+    code->undo();
+    require(python_editor->breakpoint_lines() == QList<int>{4}, "Undo moves the breakpoint back");
     code->moveCursor(QTextCursor::End);
     code->insertPlainText("print(area(10))\n");
     save->trigger();
@@ -1567,13 +1758,49 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QApplication::sendEvent(code, &releaseControl);
     require(code->viewport()->cursor().shape() == Qt::IBeamCursor,
             "Release restores the text cursor");
-    code->insertPlainText("if r > 1:");
+    code->insertPlainText("if r == \"#\": # note");
     QKeyEvent newline(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
     QApplication::sendEvent(code, &newline);
-    require(code->toPlainText().endsWith("if r > 1:\n    "), "Python indentation after colon");
+    require(code->toPlainText().endsWith("if r == \"#\": # note\n    "),
+            "Python indentation ignores comment markers in strings");
     code->undo();
     code->undo();
     require(!form->isWindowModified(), "Undo indentation and previous block");
+    {
+        const auto prior = code->toPlainText();
+        auto range = code->textCursor();
+        range.setPosition(code->document()->findBlockByNumber(2).position());
+        range.setPosition(0, QTextCursor::KeepAnchor);
+        code->setTextCursor(range);
+        QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QKeyEvent backtab(QEvent::KeyPress, Qt::Key_Backtab, Qt::ShiftModifier);
+        QApplication::sendEvent(code, &tab);
+        const auto indented = code->toPlainText();
+        require(indented.startsWith("    import math\n    \ndef area") &&
+                    code->textCursor().position() == 0 && code->textCursor().hasSelection(),
+                "Indent a backwards selection without consuming the following row");
+        QApplication::sendEvent(code, &backtab);
+        require(code->toPlainText() == prior, "Unindent the same rows");
+        code->undo();
+        require(code->toPlainText() == indented, "Undo outdent in one edit");
+        code->undo();
+        require(code->toPlainText() == prior, "Undo indent in one edit");
+        code->setTextCursor(code->document()->find("radius"));
+        const auto original_selection = code->textCursor();
+        const int scroll = code->verticalScrollBar()->value();
+        QTimer::singleShot(0, form, [] {
+            if (auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                ask->setTextValue("missing_symbol_xyz");
+                ask->accept();
+            }
+        });
+        form->findChild<QAction*>("program-find")->trigger();
+        require(code->textCursor().position() == original_selection.position() &&
+                    code->textCursor().anchor() == original_selection.anchor() &&
+                    code->verticalScrollBar()->value() == scroll &&
+                    form->statusBar()->currentMessage() == ui("No matches"),
+                "Unsuccessful find preserves selection and viewport");
+    }
     const auto plus = folder.filePath("plus.py");
     write_resource(plus, QByteArray("def add(x: int, y: int):\n    return x+"));
     offline.open_program_editor(plus, {}, 2);
@@ -1627,7 +1854,6 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     QApplication::sendEvent(code, &escape);
     code->insertPlainText("3)\nroot = sqr");
     const auto original = code->toPlainText();
-    auto* python_editor = dynamic_cast<CodeEditor*>(code);
     require(python_editor && form->findChild<QWidget*>("program-key-strip")->isHidden(),
             "Python has no calculator token strip");
     python_editor->set_type_hints(true);
@@ -1647,6 +1873,59 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Apply the server import edit");
     code->undo();
     require(code->toPlainText() == original, "Undo the auto import with the name");
+    code->setPlainText("forw");
+    code->moveCursor(QTextCursor::End);
+    QApplication::sendEvent(code, &requestCompletion);
+    require(completion->currentCompletion() == "forward", "Complete Graph turtle.forward");
+    QApplication::sendEvent(code, &acceptCompletion);
+    require(code->toPlainText() == "from turtle import forward\nforward",
+            "An import at the first character precedes its use");
+    code->setPlainText("if s == '#': # comment\n    x = foo + bar\n");
+    python_editor->toggle_fold(0);
+    require(!code->document()->findBlockByNumber(1).isVisible(), "Fold a quoted hash header");
+    const auto diagnostic = [&](const char* shortcut) {
+        for (auto* binding : code->findChildren<QShortcut*>())
+            if (binding->key() == QKeySequence(QString::fromLatin1(shortcut)))
+                binding->activated();
+    };
+    code->moveCursor(QTextCursor::Start);
+    diagnostic("F8");
+    require(code->textCursor().positionInBlock() == 3, "First language diagnostic");
+    diagnostic("F8");
+    require(code->textCursor().blockNumber() == 1 && code->textCursor().positionInBlock() == 8 &&
+                code->textCursor().block().isVisible(),
+            "F8 reveals a folded diagnostic");
+    diagnostic("F8");
+    require(code->textCursor().positionInBlock() == 14, "F8 visits another issue on the same line");
+    diagnostic("Shift+F8");
+    require(code->textCursor().positionInBlock() == 8, "Reverse diagnostic navigation");
+    {
+        const auto copy = folder.filePath("working.py");
+        write_resource(copy, QByteArray("x\0=", 3));
+        python_editor->watch_external(copy, code->toPlainText());
+        auto* warning = code->findChild<QLabel*>("external-copy-warning");
+        require(warning && !python_editor->read_external() && warning->isHidden() &&
+                    !python_editor->read_external() && !warning->isHidden() &&
+                    warning->text().contains("UTF-8") && code->toPlainText().startsWith("if s"),
+                "Ignore a transient save and report a persistent external encoding error");
+        write_resource(copy, QByteArray("import math as m\nx = m.sqrt(9)"));
+        require(python_editor->read_external() && warning->isHidden(),
+                "Resume reading the external working copy");
+        python_editor->detach_external();
+        auto where = code->document()->find("sqrt");
+        where.setPosition(where.selectionStart() + 1);
+        code->setTextCursor(where);
+        form->findChild<QAction*>("program-help")->trigger();
+        auto* reader = offline.findChild<QTextBrowser*>("manual-page");
+        require(reader && reader->textCursor().selectedText() == "math.sqrt",
+                "F1 resolves an aliased module to the exact manual signature");
+        offline.findChild<QDialog*>("user-manual-dialog")->close();
+        // Finish the focus transition before typing into the editor. A
+        // pending window deactivation would dismiss the next completion.
+        form->activateWindow();
+        code->setFocus();
+        QApplication::processEvents();
+    }
     code->setPlainText("from typing import Literal\n\ndef set_mode(mode: Literal['graph', "
                        "'table']):\n    print(mode)\n\nset_mode(");
     code->moveCursor(QTextCursor::End);
@@ -1656,7 +1935,8 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Opening quote suggests only the allowed values");
     if (!capture_dir.isEmpty()) {
         capture("choices.png");
-        require(completion->popup()->grab().save(QDir(capture_dir).filePath("options.png")),
+        require(completion->popup()->isVisible() &&
+                    completion->popup()->grab().save(QDir(capture_dir).filePath("options.png")),
                 "Capture Literal choices");
     }
     QApplication::sendEvent(code, &acceptCompletion);
@@ -1697,6 +1977,111 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     if (!capture_dir.isEmpty())
         require(set_ui_language(previous, false), "Restore program language");
 }
+void sd_image_drop_test(CalculatorWindow& window, const QTemporaryDir& folder) {
+    const auto limit = Session::export_byte_limit;
+    require(storage_export_limit_message(64, limit).isEmpty() &&
+                storage_export_limit_message(65, 65).contains(QStringLiteral("65")) &&
+                storage_export_limit_message(1, limit + 1).contains(display_size(limit + 1, 2)),
+            "Export hints identify both excess files and a one-byte overrun");
+    auto* menu = window.findChild<QMenu*>(QStringLiteral("storage-menu"));
+    auto* card = window.findChild<QMenu*>(QStringLiteral("sd-menu"));
+    auto* mount = window.findChild<QAction*>(QStringLiteral("msc-mount"));
+    auto* import = window.findChild<QAction*>(QStringLiteral("sd-import-files"));
+    require(menu && card && mount && import && !menu->actions().contains(import) &&
+                card->actions().contains(import),
+            "SD file import lives in the SD submenu");
+    const auto actions = menu->actions();
+    for (auto* action : {mount, card->menuAction()}) {
+        const auto index = actions.indexOf(action);
+        require(index >= 0 && index + 1 < actions.size() && actions[index + 1]->isSeparator(),
+                "Storage menu volume boundaries");
+    }
+    for (const auto& suffix : {QStringLiteral("img"), QStringLiteral("vhd")}) {
+        const auto path = folder.filePath(QStringLiteral("drop.") + suffix);
+        FileSdImage::create(std::filesystem::path(path.toStdU16String()), 16 * 1024 * 1024);
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(path)});
+        QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
+        QApplication::sendEvent(&window, &enter);
+        require(enter.isAccepted(), "Recognize a dropped SD image");
+        bool options = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                options = dialog->objectName() == QStringLiteral("sd-open-mode") &&
+                          dialog->findChild<QPushButton*>(QStringLiteral("sd-open-readonly")) &&
+                          dialog->findChild<QPushButton*>(QStringLiteral("sd-open-direct")) &&
+                          dialog->findChildren<QPushButton*>().size() == 3; // Includes Cancel.
+                dialog->reject();
+            }
+        });
+        QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &drop);
+        require(drop.isAccepted() && options && !window.observation().sd_file_backed &&
+                    window.observation().sd_present && !window.observation().sd_writable,
+                "Cancelling either SD image format preserves the original read-only card");
+    }
+}
+
+void sd_open_mode_test(const std::vector<u8>& rom, const QTemporaryDir& folder) {
+    CalculatorWindow target(std::make_unique<Machine>(rom), {}, true);
+    target.show();
+    target.set_running(false);
+    auto* tree = target.findChild<QTreeWidget*>(QStringLiteral("storage-tree"));
+    const auto open = [&](const QString& file, const QString& choice, const QString& mode,
+                          bool writable) {
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(folder.filePath(file))});
+        QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
+        QApplication::sendEvent(&target, &enter);
+        require(enter.isAccepted(), "SD attachment drag accepted");
+        bool chosen = false, confirmed = false;
+        QTimer driver;
+        QObject::connect(&driver, &QTimer::timeout, &target, [&] {
+            auto* modal = QApplication::activeModalWidget();
+            if (auto* message = qobject_cast<QMessageBox*>(modal)) {
+                if (auto* yes = message->button(QMessageBox::Yes)) {
+                    confirmed = chosen;
+                    yes->click();
+                } else {
+                    message->reject();
+                }
+            } else if (auto* dialog = qobject_cast<QDialog*>(modal)) {
+                if (auto* button = dialog->findChild<QPushButton*>(choice)) {
+                    chosen = true;
+                    button->click();
+                } else {
+                    dialog->reject();
+                }
+            }
+        });
+        driver.start(10);
+        QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&target, &drop);
+        driver.stop();
+        const auto state = target.observation();
+        const auto* root = tree ? tree->topLevelItem(0) : nullptr;
+        require(drop.isAccepted() && chosen && confirmed && state.sd_present &&
+                    state.sd_writable == writable && state.sd_file_backed && root &&
+                    root->text(0) == ui("SD card (%1)").arg(mode) &&
+                    root->toolTip(0).contains(file),
+                "Selected SD access mode matches the controller, title and backing file");
+    };
+    open(QStringLiteral("drop.img"), QStringLiteral("sd-open-direct"), ui("Direct write"), true);
+    open(QStringLiteral("drop.vhd"), QStringLiteral("sd-open-readonly"), ui("Read-only"), false);
+    target.close();
+}
+
+void write_test_program_bundle(const QString& g1_path) {
+    // Two X programs in a single PROGRAM group, with different bodies ("1", "2").
+    write_resource(g1_path,
+                   QByteArray::fromHex(
+                       "aaacbdaf90889a8dceffefffefff42feffffff83cb000000000000000000fffd"
+                       "50524f4752414d00000000000000000000000002"
+                       "73797374656d00005800000000000000010000000c000000000000000000000000003100"
+                       "73797374656d00005800000000000000010000000c000000000000000000000000003200"));
+}
 void program_drop_test(CalculatorWindow& drop_window, const QString& g1_path) {
     const auto capture_dir = qEnvironmentVariable("EMU98_QT_TEST_IMPORT_CAPTURE");
     const auto previous_language = active_language();
@@ -1706,13 +2091,7 @@ void program_drop_test(CalculatorWindow& drop_window, const QString& g1_path) {
         if (!capture_dir.isEmpty())
             require(dialog->grab().save(QDir(capture_dir).filePath(name)), "Capture import UI");
     };
-    // Two X programs in a single PROGRAM group, with different bodies ("1", "2").
-    write_resource(g1_path,
-                   QByteArray::fromHex(
-                       "aaacbdaf90889a8dceffefffefff42feffffff83cb000000000000000000fffd"
-                       "50524f4752414d00000000000000000000000002"
-                       "73797374656d00005800000000000000010000000c000000000000000000000000003100"
-                       "73797374656d00005800000000000000010000000c000000000000000000000000003200"));
+    write_test_program_bundle(g1_path);
     QMimeData g1_mime;
     g1_mime.setUrls({QUrl::fromLocalFile(g1_path)});
     QDragEnterEvent enter_g1(QPoint(10, 10), Qt::CopyAction, &g1_mime, Qt::LeftButton,
@@ -2175,7 +2554,9 @@ void preference_test() {
             auto* list = dialog->findChild<QTreeWidget*>(QStringLiteral("skin-manager-list"));
             auto* preview = dialog->findChild<QWidget*>(QStringLiteral("skin-manager-preview"));
             auto* meta = dialog->findChild<QTreeWidget*>("skin-manager-metadata");
-            skin_ok = meta && meta->topLevelItemCount() == 3 &&
+            skin_ok = meta && meta->topLevelItemCount() == 4 &&
+                      meta->topLevelItem(3)->text(0) == ui("Screen type") &&
+                      meta->topLevelItem(3)->text(1) == ui("Monochrome") &&
                       !meta->topLevelItem(0)->text(1).isEmpty() &&
                       meta->topLevelItem(2)->text(0) == ui("Visible LCD area") && list &&
                       list->topLevelItemCount() == 8 && list->currentItem() &&
@@ -2664,6 +3045,18 @@ void serial_window_test(QApplication& app) {
                 !step->isEnabled() && speed && !speed->isEnabled() && disconnect &&
                 disconnect->isEnabled(),
             "Linked action boundaries");
+    const auto check_disassembly = [&](bool linked) {
+        auto* notice = left.findChild<QLabel*>("disassembly-link-notice");
+        auto* browse = left.findChild<QPushButton*>("disassembly-go");
+        require(notice && notice->isHidden() != linked && browse && browse->isEnabled(),
+                "Linked disassembly keeps browsing available and explains the restriction");
+        for (const auto* id :
+             {"debug-step-over", "debug-step-out", "debug-run-to", "debug-toggle-breakpoint"}) {
+            auto* control = left.findChild<QPushButton*>(QString::fromLatin1(id));
+            require(control && control->isEnabled() != linked, "Serial disassembly action state");
+        }
+    };
+    check_disassembly(true);
     left.test_machine([](Machine& m) { m.write(Scif::base + 0xc, 1, 0x55); });
     right.test_machine([](Machine& m) { m.write(Scif::base + 0xc, 1, 0xaa); });
     left.advance(period * 4);
@@ -2695,6 +3088,7 @@ void serial_window_test(QApplication& app) {
     require(!left.serial_connected() && !right.serial_connected() && storage->isEnabled() &&
                 save->isEnabled(),
             "Disconnect restores storage access and snapshots");
+    check_disassembly(false);
     left.set_running(true);
     right.set_running(true);
     left.connect_serial(right);
@@ -3024,6 +3418,33 @@ void rom_wizard_test() {
     go_back->trigger();
     require(contents->currentItem()->text(0) == QStringLiteral("总索引"),
             "Return to the Python index");
+    reader->anchorClicked(QUrl(QStringLiteral("python-11-builtins.zh_CN.html")));
+    auto* scroll = reader->verticalScrollBar();
+    const int middle = scroll->maximum() / 2;
+    scroll->setValue(middle);
+    reader->anchorClicked(QUrl(QStringLiteral("python.zh_CN.html")));
+    go_back->trigger();
+    require(middle > 0 && qAbs(scroll->value() - middle) <= 1,
+            "Back restores the previous reading position within a long page");
+    sidebar->setCurrentIndex(2);
+    search->setText("ValueError");
+    auto* hits = book->findChild<QListWidget*>("manual-hits");
+    auto* match_count = book->findChild<QLabel*>("manual-match-count");
+    auto* enlarge = book->findChild<QAction*>("manual-zoom-in");
+    require(hits && match_count && enlarge && hits->count() > 5 &&
+                hits->item(4)->text().contains("Python") &&
+                hits->item(4)->data(Qt::AccessibleTextRole).toString().contains("ValueError"),
+            "Search result includes the book and matching passage");
+    hits->setCurrentRow(4);
+    const auto hit_number = match_count->text();
+    const auto hit_start = reader->textCursor().selectionStart();
+    enlarge->trigger();
+    require(hits->currentRow() == 4 && match_count->text() == hit_number &&
+                reader->textCursor().selectionStart() == hit_start &&
+                reader->textCursor().selectedText() == "ValueError",
+            "Zoom preserves the fifth search match and its selection");
+    QMetaObject::invokeMethod(search, "returnPressed");
+    require(hits->currentRow() == 5, "Continue from the same match after zoom");
     contents->itemActivated(contents->topLevelItem(0), 0);
     require(set_ui_language(QStringLiteral("en"), false), "Restore manual language");
     QApplication::processEvents();
@@ -3235,6 +3656,20 @@ void debug_workspace_test(QApplication& app) {
     require(
         wait_for([&] { return trace_text->toPlainText().contains(QStringLiteral("A0000002")); }),
         "Execution trace from guest instructions");
+    window.advance(600);
+    capture->setChecked(false);
+    const auto captured =
+        window.test_machine([](Machine& m) { return m.inspect_trace().instructions.size(); });
+    require(captured > 512 && wait_for([&] {
+                return trace_text->toPlainText().count(QLatin1Char('\n')) == qsizetype(captured);
+            }),
+            "Pause to read every trace record");
+    auto* clear = trace->findChild<QPushButton*>(QStringLiteral("clear-instruction-trace"));
+    require(clear && trace->findChild<QPushButton*>(QStringLiteral("clear-all-traces")),
+            "Trace controls distinguish the current channel from all channels");
+    clear->click();
+    require(wait_for([&] { return trace_text->toPlainText().isEmpty(); }),
+            "Clear instruction trace");
     trace->hide();
     auto* stack = show_dock("debug-stack-dock");
     auto* stack_table = stack->findChild<QTableWidget*>(QStringLiteral("debug-stack-table"));
@@ -4107,6 +4542,46 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     require(!paste_fixed->isEnabled(), "SETUP must not be pasted as a BASIC program");
     tree->clearSelection();
     tree->topLevelItem(0)->setSelected(true);
+    // Explicit flash-root drops must not inherit the calculator-body default.
+    const auto bundle = QDir(output).filePath(QStringLiteral("ROOT.G1M"));
+    write_test_program_bundle(bundle);
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(bundle)});
+    const auto pos = tree->visualItemRect(tree->topLevelItem(0)).center();
+    QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &enter);
+    require(enter.isAccepted(), "GIII flash root accepts a program archive");
+    bool flash_selected = false;
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            const auto* combo = dialog->findChild<QComboBox*>(QStringLiteral("import-destination"));
+            flash_selected = combo && combo->count() == 2 && combo->currentIndex() == 0;
+            dialog->reject();
+        }
+    });
+    QDropEvent drop(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &drop);
+    require(drop.isAccepted() && flash_selected,
+            "Flash-root G1M preview preserves the drop target");
+    bool validated = false;
+    auto* mkdir = dock->findChild<QAction*>(QStringLiteral("storage-mkdir"));
+    require(mkdir && mkdir->isEnabled(), "Create GIII directory action");
+    QTimer::singleShot(0, &window, [&] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            auto* name = dialog->findChild<QLineEdit*>();
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (name && buttons) {
+                auto* ok = buttons->button(QDialogButtonBox::Ok);
+                name->setText(QStringLiteral("A/B"));
+                validated = ok && !ok->isEnabled() && name->text() == QStringLiteral("A/B");
+                name->setText(QStringLiteral("AB"));
+                validated = validated && ok->isEnabled();
+            }
+            dialog->reject();
+        }
+    });
+    mkdir->trigger();
+    require(validated, "Invalid FAT names remain editable in the open dialog");
     const auto source = QDir(output).filePath(QStringLiteral("Hello world.py"));
     const std::string script = "print(6*7)\r\n";
     write_new(source, std::vector<u8>(script.begin(), script.end()));
@@ -4188,6 +4663,10 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
     const auto stage = [&](bool apply) {
         QString vhd;
         bool edited = false;
+        int confirmations = 0;
+        bool retry = false, repaired = false;
+        qint64 geometry_offset = -1;
+        char original_byte = 0;
         QString error;
         QTimer host;
         QObject::connect(&host, &QTimer::timeout, &window, [&] {
@@ -4196,27 +4675,83 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
                 error = QStringLiteral("Mount must not prompt for a staging filename");
                 dialog->reject();
             } else if (auto* prompt = qobject_cast<QMessageBox*>(modal)) {
-                if (prompt->icon() != QMessageBox::Information || window.observation().running ||
-                    !prompt->windowTitle().startsWith(QFileInfo(path).completeBaseName() +
-                                                      QStringLiteral(" (")) ||
-                    refresh->isEnabled() || edited) {
+                if (prompt->icon() == QMessageBox::Question &&
+                    prompt->text() == ui("Discard all changes to the mounted drive?")) {
+                    const bool resume = ++confirmations == 1 && error.isEmpty() && !apply;
+                    prompt->button(resume ? QMessageBox::No : QMessageBox::Yes)->click();
+                    return;
+                }
+                if (prompt->objectName() == QStringLiteral("msc-retry")) {
+                    if (apply && !retry && edited && geometry_offset >= 0) {
+                        retry = true;
+                        for (auto* button : prompt->buttons()) {
+                            if (prompt->buttonRole(button) == QMessageBox::AcceptRole) {
+                                button->click();
+                                return;
+                            }
+                        }
+                    }
                     error = prompt->text();
                     prompt->reject();
                     return;
                 }
-                // Write only the known, unique file payload. The VHD footer,
-                // FAT chains and directory entries stay intact.
-                vhd = prompt->property("staging-location").toString();
+                if (prompt->icon() != QMessageBox::Information || window.observation().running ||
+                    !prompt->windowTitle().startsWith(QFileInfo(path).completeBaseName() +
+                                                      QStringLiteral(" (")) ||
+                    refresh->isEnabled()) {
+                    error = prompt->text();
+                    prompt->reject();
+                    return;
+                }
+                const auto location = prompt->property("staging-location").toString();
+                if (edited && !apply) {
+                    if (location != vhd || !QFileInfo::exists(vhd))
+                        error = QStringLiteral("Cancelled discard must keep the mounted VHD");
+                    prompt->close();
+                    return;
+                }
+                if (retry && (location != vhd || !QFileInfo::exists(vhd) || repaired)) {
+                    error = QStringLiteral("A retry must keep the same temporary VHD");
+                    prompt->reject();
+                    return;
+                }
+                vhd = location;
                 QFile disk(vhd);
                 const auto needle = QByteArray::fromStdString(script);
                 const auto replacement = QByteArray::fromStdString(updated);
                 if (disk.open(QIODevice::ReadWrite)) {
                     const auto bytes = disk.readAll();
-                    const auto offset = bytes.indexOf(needle);
-                    edited = offset >= 0 && bytes.lastIndexOf(needle) == offset &&
-                             needle.size() == replacement.size() && disk.seek(offset) &&
-                             disk.write(replacement) == replacement.size() && disk.flush();
+                    if (retry) {
+                        repaired = bytes.contains(replacement) && disk.seek(geometry_offset) &&
+                                   disk.putChar(original_byte) && disk.flush();
+                    } else {
+                        const auto offset = bytes.indexOf(needle);
+                        edited = offset >= 0 && bytes.lastIndexOf(needle) == offset &&
+                                 needle.size() == replacement.size() && disk.seek(offset) &&
+                                 disk.write(replacement) == replacement.size() && disk.flush();
+                        if (apply && edited) {
+                            // Also change the BPB sectors-per-track field. This
+                            // leaves file chains intact but must fail writeback.
+                            for (qsizetype i = 0; i + 512 < bytes.size(); i += 512) {
+                                if ((u8(bytes[i]) == 0xeb || u8(bytes[i]) == 0xe9) &&
+                                    bytes[i + 11] == 0 && bytes[i + 12] == 2) {
+                                    geometry_offset = i + 24;
+                                    original_byte = bytes[geometry_offset];
+                                    edited = disk.seek(geometry_offset) &&
+                                             disk.putChar(char(original_byte ^ 1)) && disk.flush();
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     disk.close();
+                }
+                if (!apply || (retry && !repaired)) {
+                    if (!edited || retry)
+                        error = QStringLiteral("Missing edited data in staged VHD");
+                    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QApplication::sendEvent(prompt, &escape);
+                    return;
                 }
                 const auto role =
                     apply && edited ? QMessageBox::AcceptRole : QMessageBox::RejectRole;
@@ -4236,6 +4771,8 @@ int giii_native_storage_test(QApplication& app, const QString& path, const QStri
             throw Fault(error.toStdString());
         require(!vhd.isEmpty() && !QFileInfo::exists(vhd), "Temporary staging VHD removed");
         require(edited, "Unique GIII test payload edited on staging VHD");
+        require(apply ? (retry && repaired) : confirmations == 2,
+                "Mount supports returning from discard and correcting validation failures");
         require(!window.observation().running, "GIII paused state preserved after mount");
     };
     const auto before = QDir(output).filePath(QStringLiteral("before.e98state"));
@@ -4490,8 +5027,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                     "Switch storage language");
             app.processEvents();
             const auto* volume = tree->topLevelItem(0);
-            require(volume && volume->text(0) == ui("SD card") && volume->isExpanded() &&
-                        volume->childCount() == 1 && volume->child(0)->isSelected() &&
+            require(volume && volume->text(0) == ui("SD card (%1)").arg(ui("Read-only")) &&
+                        volume->isExpanded() && volume->childCount() == 1 &&
+                        volume->child(0)->isSelected() &&
                         volume->child(0)->text(1) == ui("%1 bytes").arg(5) &&
                         capacity_title->text() == ui("SD card"),
                     "Storage selection, sizes and titles follow live language changes");
@@ -4520,6 +5058,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 "SD files have independent export without internal flash editing");
         const QTemporaryDir sd_output;
         require(sd_output.isValid(), "SD export directory");
+        sd_image_drop_test(window, sd_output);
         const auto output = sd_output.filePath(QStringLiteral("VIEW.TXT"));
         auto* export_button = dock->findChild<QPushButton*>(QStringLiteral("storage-export"));
         const bool native_dialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -4570,6 +5109,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             edit_rom[3] = 0xfd; // BRA back to SLEEP
             edit_rom[4] = 0;
             edit_rom[5] = 9; // NOP
+            sd_open_mode_test(edit_rom, sd_output);
             auto editable_machine = std::make_unique<Machine>(edit_rom);
             editable_machine->configure_sd(make_sd_image(16u * 1024 * 1024), true);
             CalculatorWindow editable_window(std::move(editable_machine), {}, true);
@@ -4599,7 +5139,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 return static_cast<QTreeWidgetItem*>(nullptr);
             };
             auto* sd_root = root_sd();
-            require(sd_root && sd_root->childCount() == 0, "Empty writable SD root");
+            require(sd_root && sd_root->childCount() == 0 &&
+                        sd_root->text(0) == ui("SD card (%1)").arg(ui("Temporary")),
+                    "Empty writable SD root distinguishes an in-memory card");
             sd_root->setSelected(true);
             require(edit_import->isEnabled() && !edit_delete->isEnabled(),
                     "Writable SD root actions");
@@ -4838,6 +5380,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 edit_dock->findChild<QCheckBox*>(QStringLiteral("storage-auto-refresh"));
             require(auto_refresh && auto_refresh->isChecked(), "Event-driven refresh defaults on");
             auto_refresh->setChecked(false);
+            const auto normal_icon = edit_refresh->icon().pixmap(16, 16).toImage();
             editable_window.test_session([](Session& session) {
                 const std::array<SdEditRequest, 1> files{
                     {{SdEdit::import_file, {u"EVENT.TXT"}, {}, {1, 2, 3}, std::nullopt}}};
@@ -4846,19 +5389,33 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             QEventLoop update_loop;
             QTimer::singleShot(150, &update_loop, &QEventLoop::quit);
             update_loop.exec();
-            require(root_sd()->childCount() == 0 && edit_refresh->isEnabled(),
-                    "Disabled auto refresh does not read a changed medium");
+            require(root_sd()->childCount() == 0 && edit_refresh->isEnabled() &&
+                        edit_refresh->icon().pixmap(16, 16).toImage() != normal_icon &&
+                        edit_refresh->toolTip() ==
+                            ui("Storage has changed. Refresh to see the latest files."),
+                    "Disabled auto refresh warns without reading a changed medium");
+            edit_refresh->click();
+            wait_edit();
+            require(root_sd()->childCount() == 1 && edit_refresh->toolTip() == ui("Refresh") &&
+                        edit_refresh->icon().pixmap(16, 16).toImage() == normal_icon,
+                    "Manual refresh clears the stale catalog indicator");
+            editable_window.test_session([](Session& session) {
+                const std::array<SdEditRequest, 1> files{
+                    {{SdEdit::rename, {u"EVENT.TXT"}, u"UPDATED.TXT", {}, 3}}};
+                session.edit_sd(files);
+            });
             auto_refresh->setChecked(true);
             QTimer update_probe;
             QObject::connect(&update_probe, &QTimer::timeout, &update_loop, [&] {
-                if (edit_refresh->isEnabled() && root_sd()->childCount() == 1)
+                if (edit_refresh->isEnabled() && root_sd()->childCount() == 1 &&
+                    root_sd()->child(0)->text(0) == QStringLiteral("UPDATED.TXT"))
                     update_loop.quit();
             });
             update_probe.start(20);
             QTimer::singleShot(6000, &update_loop, &QEventLoop::quit);
             update_loop.exec();
-            require(root_sd()->childCount() == 1 &&
-                        root_sd()->child(0)->text(0) == QStringLiteral("EVENT.TXT"),
+            require(root_sd()->childCount() == 1 && edit_refresh->toolTip() == ui("Refresh") &&
+                        root_sd()->child(0)->text(0) == QStringLiteral("UPDATED.TXT"),
                     "Re-enabling auto refresh consumes a pending media change");
 
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
@@ -5545,7 +6102,18 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         auto* disasm_address = window.findChild<QLineEdit*>(QStringLiteral("disassembly-address"));
         auto* disasm_go = window.findChild<QPushButton*>(QStringLiteral("disassembly-go"));
         auto* disasm = window.findChild<QPlainTextEdit*>(QStringLiteral("disassembly-view"));
-        require(disasm_address && disasm_go && disasm, "Disassembler widgets");
+        auto* follow = window.findChild<QPushButton*>("disassembly-follow-pc");
+        require(disasm_address && disasm_go && disasm && follow && follow->isChecked(),
+                "Disassembler widgets");
+        disasm_address->selectAll();
+        disasm_address->insert("A00");
+        disassembly_panel->visibilityChanged(true);
+        require(disasm_address->text() == "A00", "PC refresh preserves a partial address");
+        QKeyEvent abandon(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(disasm_address, &abandon);
+        require(follow->isChecked() && disasm_address->text().size() == 8 &&
+                    disasm_address->text().toUInt(nullptr, 16) == window.observation().cpu.pc,
+                "Escape restores the current PC");
         disasm_address->setText(QStringLiteral("A0000000"));
         disasm_go->click();
         require(disasm->toPlainText().contains(QStringLiteral("bra 0xa0000000")),
@@ -5583,6 +6151,24 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(window.observation().conditional_breakpoints.size() == 1 &&
                     breakpoints->count() == 2,
                 "GUI adds conditional breakpoint separately");
+        const auto conditions = window.observation().conditional_breakpoints;
+        auto* toggle_stop = window.findChild<QPushButton*>("debug-toggle-breakpoint");
+        disasm_address->setText("A0000010");
+        disasm_go->click();
+        disasm->moveCursor(QTextCursor::Start);
+        require(toggle_stop && disasm->toPlainText().contains("? A0000010"),
+                "Disassembly distinguishes a conditional stop");
+        toggle_stop->click();
+        disasm_go->click();
+        require(window.observation().conditional_breakpoints == conditions &&
+                    disasm->toPlainText().contains("+ A0000010"),
+                "An ordinary stop can coexist with the original condition");
+        toggle_stop->click();
+        disasm_go->click();
+        require(window.observation().conditional_breakpoints == conditions &&
+                    window.observation().breakpoints == std::vector<u32>{initial_bp} &&
+                    disasm->toPlainText().contains("? A0000010"),
+                "Toggling an ordinary stop twice preserves the condition");
         breakpoints->setCurrentIndex(breakpoints->findData(quint32(0xa0000010)));
         remove->click();
         require(window.observation().conditional_breakpoints.empty() &&

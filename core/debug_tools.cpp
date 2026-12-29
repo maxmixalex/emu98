@@ -214,17 +214,28 @@ void Machine::configure_trace(bool instructions, bool ports) {
 void Machine::clear_trace() noexcept {
     exception_trace_.clear();
     trace_exceptions_dropped_ = 0;
+    clear_instruction_trace();
+    clear_port_trace();
+}
+void Machine::clear_instruction_trace() noexcept {
     instruction_trace_.clear();
+    trace_instructions_dropped_ = 0;
+}
+void Machine::clear_port_trace() noexcept {
     port_trace_.clear();
-    trace_instructions_dropped_ = trace_ports_dropped_ = 0;
+    trace_ports_dropped_ = 0;
 }
 void Machine::configure_call_stack(bool enabled) {
-    if (enabled != trace_calls_) {
+    if (enabled == trace_calls_)
+        return;
+    if (enabled)
         clear_call_stack();
-        trace_calls_ = enabled;
-    }
+    else
+        calls_paused_at_ = cpu.cycles;
+    trace_calls_ = enabled;
 }
 void Machine::clear_call_stack() noexcept {
+    calls_paused_at_.reset();
     call_frames_.clear();
     call_discontinuities_ = call_dropped_ = 0;
 }
@@ -232,7 +243,8 @@ CallStackInspection Machine::inspect_call_stack() const {
     return {trace_calls_,
             call_discontinuities_,
             call_dropped_,
-            {call_frames_.begin(), call_frames_.end()}};
+            {call_frames_.begin(), call_frames_.end()},
+            calls_paused_at_};
 }
 void Machine::push_call_frame(DebugCallFrame frame) {
     constexpr std::size_t limit = 256;

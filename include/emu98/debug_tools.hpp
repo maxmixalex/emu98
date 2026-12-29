@@ -66,6 +66,7 @@ struct CallStackInspection {
     bool enabled;
     u64 discontinuities, dropped;
     std::vector<DebugCallFrame> frames;
+    std::optional<u64> paused_at;
 };
 struct DebugTrace {
     bool instructions_enabled = false, ports_enabled = false;

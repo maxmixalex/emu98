@@ -157,9 +157,26 @@ void update_text(QPlainTextEdit* edit, const QString& text) {
     }
 }
 
-enum class DropKind : u8 { invalid, flash, state, storage, resource };
+enum class DropKind : u8 { invalid, flash, sd, state, storage, resource };
 
-DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
+bool sd_drop(const QFileInfo& file, const QString& suffix) {
+    if (suffix == QStringLiteral("vhd") || suffix == QStringLiteral("dd"))
+        return true;
+    if (suffix != QStringLiteral("img") && suffix != QStringLiteral("raw") &&
+        suffix != QStringLiteral("bin"))
+        return false;
+    // The smallest supported SD card is larger than any ROM. Check the
+    // container itself only on drop, never on every drag movement.
+    const auto supported = [](u64 n) {
+        return (n <= SdController::max_image_size &&
+                SdController::supported_size(std::size_t(n))) ||
+               SparseSdImage::supported_size(n);
+    };
+    const auto size = file.size();
+    return size > 512 && (supported(u64(size)) || supported(u64(size - 512)));
+}
+
+DropKind classify_drop(const QMimeData& mime, bool loaded, bool sd_available, QStringList& paths) {
     if (!mime.hasUrls())
         return DropKind::invalid;
     const auto urls = mime.urls();
@@ -174,11 +191,13 @@ DropKind classify_drop(const QMimeData& mime, bool loaded, QStringList& paths) {
             return DropKind::invalid;
         const auto suffix = file.suffix().toLower();
         DropKind next = DropKind::invalid;
-        if (urls.size() == 1 &&
-            (suffix == QStringLiteral("bin") || suffix == QStringLiteral("rom") ||
-             suffix == QStringLiteral("raw") || suffix == QStringLiteral("flash") ||
-             suffix == QStringLiteral("dump") || suffix == QStringLiteral("img") ||
-             suffix == QStringLiteral("e98rom")))
+        if (urls.size() == 1 && sd_available && sd_drop(file, suffix))
+            next = DropKind::sd;
+        else if (urls.size() == 1 &&
+                 (suffix == QStringLiteral("bin") || suffix == QStringLiteral("rom") ||
+                  suffix == QStringLiteral("raw") || suffix == QStringLiteral("flash") ||
+                  suffix == QStringLiteral("dump") || suffix == QStringLiteral("img") ||
+                  suffix == QStringLiteral("e98rom")))
             next = DropKind::flash;
         else if (suffix == QStringLiteral("e98skin") || suffix == QStringLiteral("e98layout") ||
                  suffix == QStringLiteral("e98macro") || suffix == QStringLiteral("e98lcd") ||
@@ -537,8 +556,9 @@ CalculatorWindow::CalculatorWindow(Session session, const QString& source, bool 
     connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
     focus_connection_ =
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
-            if (old && old != now && isAncestorOf(old) && !held_.empty() && !playback_locked())
-                release_inputs();
+            if (old && old != now && isAncestorOf(old) && !manual_held_.empty() &&
+                !playback_locked())
+                release_manual_inputs();
         });
     resize(420, 760);
     if (!test_mode_)
@@ -1046,7 +1066,7 @@ void CalculatorWindow::select_manual_skin(const QString& path) {
     install_skin(path);
     automatic_skin_ = false;
     update_skin_checks();
-    if (!test_mode_) {
+    if (!test_mode_ && primary_window_) {
         QSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), false);
         settings.setValue(QStringLiteral("window/skin"), path);
@@ -1068,7 +1088,7 @@ void CalculatorWindow::use_automatic_skin() {
     apply_rom_skin();
     automatic_skin_ = true;
     update_skin_checks();
-    if (!test_mode_) {
+    if (!test_mode_ && primary_window_) {
         QSettings settings;
         settings.setValue(QStringLiteral("window/auto-skin"), true);
         if (!rom_identity_.sha256.empty())
@@ -1327,6 +1347,7 @@ void CalculatorWindow::build_actions() {
 
     auto* tools = menu("&Tools");
     screenshot_action_ = action(tools, "Save &screenshot…", [this] { save_screen(); });
+    screenshot_action_->setObjectName(QStringLiteral("save-lcd-picture"));
     screenshot_action_->setIcon(menu_art(palette(), MenuArt::screenshot));
     copy_action_ = action(tools, "Copy LCD to clipboard",
                           [this] { QApplication::clipboard()->setImage(rendered()); });
@@ -1351,18 +1372,21 @@ void CalculatorWindow::build_actions() {
         icon(action(storage, "Mount storage to system…", [this] { mount_storage(); }),
              QStyle::SP_DriveHDIcon);
     msc_mount_action_->setObjectName(QStringLiteral("msc-mount"));
-    sd_import_action_ =
-        action(storage, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
-    sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
-
+    storage->addSeparator();
     auto* card = submenu(storage, "SD card");
-    sd_create_action_ = action(card, "Create formatted SD card", [this] { change_sd(0); });
+    card->setObjectName(QStringLiteral("sd-menu"));
+    sd_create_action_ =
+        action(card, "Create formatted SD card", [this] { change_sd(SdAction::create); });
     sd_attach_action_ =
-        action(card, "Insert writable SD image (direct)…", [this] { change_sd(1); });
-    sd_readonly_action_ = action(card, "Insert read-only SD image…", [this] { change_sd(2); });
-    sd_copy_action_ = action(card, "Insert SD image as a copy…", [this] { change_sd(4); });
+        action(card, "Insert writable SD image (direct)…", [this] { change_sd(SdAction::direct); });
+    sd_readonly_action_ =
+        action(card, "Insert read-only SD image…", [this] { change_sd(SdAction::readonly); });
+    card->addSeparator();
+    sd_import_action_ =
+        action(card, "Import files to SD card…", [this] { storage_panel_->import_sd_root(); });
+    sd_import_action_->setObjectName(QStringLiteral("sd-import-files"));
     sd_export_action_ = action(card, "Export SD image…", [this] { (void)save_sd(); });
-    sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(3); });
+    sd_eject_action_ = action(card, "Eject SD card", [this] { change_sd(SdAction::eject); });
     card->addSeparator();
     action(card, "Convert SD image…", [this] {
         convert_sd_image();
@@ -1372,6 +1396,7 @@ void CalculatorWindow::build_actions() {
     sd_export_action_->setObjectName(QStringLiteral("sd-export"));
     sd_eject_action_->setObjectName(QStringLiteral("sd-eject"));
 
+    storage->addSeparator();
     auto* serial = submenu(storage, "3Pin serial link");
     serial_connect_action_ =
         action(serial, "Connect virtual cable…", [this] { choose_serial_peer(); });
@@ -1627,7 +1652,8 @@ void CalculatorWindow::build_docks() {
     auto* code_row = new QHBoxLayout;
     disassembly_address_ = new QLineEdit(QStringLiteral("A0000000"), code_page);
     disassembly_address_->setObjectName(QStringLiteral("disassembly-address"));
-    hint(disassembly_address_, "Mapped array address, hexadecimal");
+    hint(disassembly_address_,
+         "Hexadecimal address. Press Enter to jump or Esc to resume following the PC.");
     auto* go = caption(new QPushButton(code_page), "Go");
     go->setObjectName(QStringLiteral("disassembly-go"));
     follow_pc_ = caption(new QPushButton(code_page), "PC");
@@ -1640,9 +1666,14 @@ void CalculatorWindow::build_docks() {
     code_row->addWidget(follow_pc_);
     code_layout->addLayout(code_row);
     disassembly_ = readout(code_page, QStringLiteral("disassembly-view"));
-    hint(disassembly_, "> current PC, * breakpoint; unknown opcodes are .word");
+    hint(
+        disassembly_,
+        "> current PC, * breakpoint, ? conditional breakpoint, + both. Unknown opcodes are .word.");
     code_layout->addWidget(disassembly_, 1);
-    auto* debug_row = new QHBoxLayout;
+    auto* debug_controls = new QWidget(code_page);
+    debug_controls->setObjectName("disassembly-controls");
+    auto* debug_row = new QHBoxLayout(debug_controls);
+    debug_row->setContentsMargins(0, 0, 0, 0);
     auto* over = caption(new QPushButton(code_page), "Step over");
     auto* out = caption(new QPushButton(code_page), "Step out");
     auto* run_cursor = caption(new QPushButton(code_page), "Run to cursor");
@@ -1651,9 +1682,18 @@ void CalculatorWindow::build_docks() {
     out->setObjectName(QStringLiteral("debug-step-out"));
     run_cursor->setObjectName(QStringLiteral("debug-run-to"));
     toggle->setObjectName(QStringLiteral("debug-toggle-breakpoint"));
+    hint(toggle,
+         "Toggle the ordinary breakpoint only. Remove conditions in the Breakpoints panel.");
     for (auto* button : {over, out, run_cursor, toggle})
         debug_row->addWidget(button);
-    code_layout->addLayout(debug_row);
+    code_layout->addWidget(debug_controls);
+    auto* notice =
+        caption(new QLabel(code_page),
+                "Disconnect the serial link to step, run to the cursor or change breakpoints.");
+    notice->setObjectName("disassembly-link-notice");
+    notice->setWordWrap(true);
+    notice->hide();
+    code_layout->addWidget(notice);
     connect(over, &QPushButton::clicked, this, [this] { debug_step_over(); });
     connect(out, &QPushButton::clicked, this, [this] { debug_step_out(); });
     const auto cursor_address = [this] {
@@ -1681,11 +1721,8 @@ void CalculatorWindow::build_docks() {
                 const auto stops = m.breakpoints();
                 if (std::ranges::find(stops, address) != stops.end())
                     m.remove_breakpoint(address);
-                else if (std::ranges::any_of(m.conditional_breakpoints(), [address](const auto& p) {
-                             return p.address == address;
-                         }))
-                    m.remove_conditional_breakpoint(address);
                 else
+                    // Conditional stops are independent entries in the Breakpoints panel.
                     m.add_breakpoint(address);
             });
             refresh();
@@ -1699,7 +1736,11 @@ void CalculatorWindow::build_docks() {
     };
     connect(go, &QPushButton::clicked, this, jump);
     connect(disassembly_address_, &QLineEdit::returnPressed, this, jump);
-    connect(follow_pc_, &QPushButton::toggled, this, [this](bool) { update_disassembly(); });
+    connect(follow_pc_, &QPushButton::toggled, this, [this](bool) {
+        disassembly_address_->setModified(false);
+        disassembly_address_->deselect();
+        update_disassembly();
+    });
     set_scrollable_debug_page(disassembly_dock_, code_page);
     addDockWidget(Qt::RightDockWidgetArea, disassembly_dock_);
     tabifyDockWidget(memory_dock_, disassembly_dock_);
@@ -1765,7 +1806,7 @@ void CalculatorWindow::build_docks() {
     };
     storage_panel_->set_mount_action(msc_mount_action_);
     storage_panel_->set_sd_actions(sd_create_action_, sd_attach_action_, sd_readonly_action_,
-                                   sd_copy_action_, sd_export_action_, sd_eject_action_);
+                                   sd_export_action_, sd_eject_action_);
     set_scrollable_debug_page(storage_dock_, storage_panel_);
     addDockWidget(Qt::LeftDockWidgetArea, storage_dock_);
     storage_dock_->hide();
@@ -1803,8 +1844,7 @@ void CalculatorWindow::update_actions() {
     const bool card_available = storage_available && !giii;
     sd_import_action_->setEnabled(card_available && observed.sd_present && observed.sd_writable &&
                                   !observed.sd_busy);
-    for (auto* action :
-         {sd_create_action_, sd_attach_action_, sd_readonly_action_, sd_copy_action_})
+    for (auto* action : {sd_create_action_, sd_attach_action_, sd_readonly_action_})
         action->setEnabled(card_available);
     for (auto* action : {sd_export_action_, sd_eject_action_})
         action->setEnabled(card_available && observed.sd_present);
@@ -1839,6 +1879,8 @@ void CalculatorWindow::update_actions() {
         debug_workspace_->update_available();
     memory_dock_->widget()->setEnabled(loaded);
     disassembly_dock_->widget()->setEnabled(loaded);
+    disassembly_dock_->findChild<QWidget*>("disassembly-controls")->setEnabled(storage_available);
+    disassembly_dock_->findChild<QLabel*>("disassembly-link-notice")->setVisible(linked);
     pages_->setCurrentIndex(loaded ? 1 : 0);
     const auto name = source_.isEmpty() ? ui("Virtual calculator") : QFileInfo(source_).fileName();
     static unsigned next_serial_window = 0;
@@ -2288,7 +2330,8 @@ void CalculatorWindow::update_disassembly() {
     // queue a synchronous read behind a long native storage transaction.
     if (storage_dialog_active_ || import_future_)
         return;
-    if (!observation().loaded) {
+    const auto observed = observation();
+    if (!observed.loaded) {
         disassembly_->clear();
         return;
     }
@@ -2299,18 +2342,29 @@ void CalculatorWindow::update_disassembly() {
             const auto pc = follow ? session.machine().cpu.pc : selected;
             return std::pair{pc, inspect_disassembly(session.machine(), pc, 24)};
         });
-        if (follow)
+        // Continue refreshing instructions while the user prepares a manual jump.
+        if (follow && !disassembly_address_->isModified() &&
+            !disassembly_address_->hasSelectedText())
             disassembly_address_->setText(hex32(address));
         QString text;
         for (const auto& row : rows) {
+            const auto condition = std::ranges::find(observed.conditional_breakpoints, row.address,
+                                                     &ConditionalBreakpoint::address);
+            const bool conditional = condition != observed.conditional_breakpoints.end();
+            const bool ordinary = std::ranges::binary_search(observed.breakpoints, row.address);
+            const char marker = conditional ? (ordinary ? '+' : '?') : (ordinary ? '*' : ' ');
             const auto markers = QStringLiteral("%1%2 ")
                                      .arg(row.pc ? QLatin1Char('>') : QLatin1Char(' '))
-                                     .arg(row.breakpoint ? QLatin1Char('*') : QLatin1Char(' '));
+                                     .arg(QLatin1Char(marker));
             text += markers + hex32(row.address) + QStringLiteral("  ") +
                     QStringLiteral("%1  ")
                         .arg(unsigned(row.opcode), 4, 16, QLatin1Char('0'))
                         .toUpper() +
-                    QString::fromStdString(row.text) + QLatin1Char('\n');
+                    QString::fromStdString(row.text);
+            if (conditional)
+                text +=
+                    "  [" + QString::fromStdString(describe_breakpoint_condition(*condition)) + "]";
+            text += QLatin1Char('\n');
         }
         update_text(disassembly_, text);
     } catch (const std::exception& e) {
@@ -2491,6 +2545,7 @@ void CalculatorWindow::press(const std::string& key) {
     if ((key == "LIGHT" || key == "HELP") && observation().profile.id != fx_sh3_slim_boot.id)
         return;
     try {
+        ++manual_held_[key];
         auto& count = held_[key];
         if (count == 0) {
             runtime_.call([key](Session& session) { session.machine().key(key, "down"); });
@@ -2517,9 +2572,12 @@ void CalculatorWindow::press(const std::string& key) {
 
 void CalculatorWindow::release(const std::string& key) {
     auto found = held_.find(key);
+    auto manual = manual_held_.find(key);
     if (playback_locked() || !observation().loaded || import_future_ || storage_dialog_active_ ||
-        found == held_.end())
+        found == held_.end() || manual == manual_held_.end())
         return;
+    if (!--manual->second)
+        manual_held_.erase(manual);
     try {
         if (--found->second == 0) {
             held_.erase(found);
@@ -2529,6 +2587,18 @@ void CalculatorWindow::release(const std::string& key) {
     } catch (const std::exception& e) {
         report_error(localized_error(e.what()));
     }
+}
+
+void CalculatorWindow::release_manual_inputs() {
+    if (playing_.empty()) {
+        release_inputs();
+        return;
+    }
+    keyboard_down_.clear();
+    const auto contacts = manual_held_;
+    for (const auto& [key, count] : contacts)
+        for (unsigned i = 0; i < count; ++i)
+            release(key);
 }
 
 void CalculatorWindow::release_inputs() {
@@ -2544,6 +2614,7 @@ void CalculatorWindow::release_inputs() {
         !import_future_)
         runtime_.call([](Session& session) { session.machine().key("", "release-all"); });
     held_.clear();
+    manual_held_.clear();
 }
 
 void CalculatorWindow::keyPressEvent(QKeyEvent* event) {
@@ -2630,7 +2701,7 @@ bool CalculatorWindow::event(QEvent* event) {
     if (event->type() == QEvent::WindowStateChange || event->type() == QEvent::WindowActivate)
         queue_fullscreen_sync();
     if (event->type() == QEvent::WindowDeactivate && !playback_locked())
-        release_inputs();
+        release_manual_inputs();
     const auto handled = QMainWindow::event(event);
 #ifdef Q_OS_WIN
     // Qt can recreate the HWND and replace its icons during a DPI change.
@@ -2648,6 +2719,15 @@ bool CalculatorWindow::event(QEvent* event) {
 
 bool CalculatorWindow::eventFilter(QObject* watched, QEvent* event) {
     const auto type = event->type();
+    if (watched == disassembly_address_ && type == QEvent::KeyPress &&
+        static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && follow_pc_->isChecked() &&
+        (disassembly_address_->isModified() || disassembly_address_->hasSelectedText())) {
+        disassembly_address_->setModified(false);
+        disassembly_address_->deselect();
+        update_disassembly();
+        event->accept();
+        return true;
+    }
     if (type == QEvent::ToolTip) {
         auto* dock = qobject_cast<QDockWidget*>(watched);
         if (dock && dock->parentWidget() == this && !dock->isFloating() && dock->widget()) {
@@ -2808,7 +2888,7 @@ void CalculatorWindow::update_identity() {
                                     : "Toggle backlight (SHIFT, then OPTN)");
 }
 
-void CalculatorWindow::preferences(bool editor_page) {
+void CalculatorWindow::preferences(const QString& editor_language) {
     release_inputs();
     auto draft = editor_selections();
     QDialog dialog(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : this);
@@ -2875,7 +2955,7 @@ void CalculatorWindow::preferences(bool editor_page) {
     auto* scaling = new QComboBox(&dialog);
     scaling->setObjectName("pixel-scaling");
     scaling->addItems(
-        {ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"), ui("Integer scale")});
+        {ui("Pixel coverage"), ui("Nearest neighbor"), ui("Bilinear"), ui("Sharp pixels")});
     scaling->setCurrentIndex(int(pixels::filter()));
     general->addRow(ui("Scaling algorithm"), scaling);
 
@@ -3092,7 +3172,12 @@ void CalculatorWindow::preferences(bool editor_page) {
     auto* editor_form = page(ui("Editor"), QStyle::SP_FileIcon);
     auto* colors = new QGroupBox(ui("Color schemes"), &dialog);
     colors->setObjectName("editor-color-section");
-    edit_colors(new QFormLayout(colors), draft);
+    edit_colors(new QFormLayout(colors), draft, editor_language, [this] {
+        if (!observation().loaded)
+            return ProgramFont{};
+        return runtime_.call(
+            [](Session& session) { return ProgramFont(session.machine().flash_image()); });
+    });
     editor_form->addRow(colors);
     auto* python = new QGroupBox("Python", &dialog);
     python->setObjectName("editor-python-section");
@@ -3121,7 +3206,7 @@ void CalculatorWindow::preferences(bool editor_page) {
     tip(recording, scale, ui("Multiply the width and height of each recorded frame."));
     tip(logging, severity, ui("Hide messages below this severity in the session log."));
     connect(nav, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
-    nav->setCurrentRow(editor_page ? nav->count() - 1 : 0);
+    nav->setCurrentRow(editor_language.isEmpty() ? 0 : nav->count() - 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -3182,8 +3267,8 @@ void CalculatorWindow::preferences(bool editor_page) {
         calculator_->setFocus(Qt::OtherFocusReason);
 }
 
-void CalculatorWindow::show_manual(const QString& topic) {
-    desktop::show_manual(this, topic);
+void CalculatorWindow::show_manual(const QString& topic, const QString& symbol) {
+    desktop::show_manual(this, topic, symbol);
 }
 
 void CalculatorWindow::rom_wizard() {
@@ -3220,6 +3305,10 @@ void CalculatorWindow::load_path(const QString& path, std::unique_ptr<Machine> i
         }
         if (!inspected)
             inspected = open_image(path);
+        if (!finish_recording(true)) {
+            set_running(running);
+            return;
+        }
         stop_gif();
         disconnect_serial();
         runtime_.call([next = std::move(inspected)](Session& session) mutable {
@@ -3381,7 +3470,42 @@ bool CalculatorWindow::confirm_sd_discard() {
         return save_sd();
     return answer == QMessageBox::Discard;
 }
-void CalculatorWindow::change_sd(int mode) {
+std::optional<CalculatorWindow::SdAction> CalculatorWindow::choose_sd_action(const QString& path) {
+    const auto capacity =
+        FileSdImage::open(std::filesystem::path(path.toStdU16String()), false)->size();
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("sd-open-mode"));
+    dialog.setWindowTitle(ui("Insert SD image…"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* heading = new QLabel(
+        QFileInfo(path).fileName() + QStringLiteral(" (%1)").arg(display_size(capacity)), &dialog);
+    heading->setTextFormat(Qt::PlainText);
+    heading->setWordWrap(true);
+    auto font = heading->font();
+    font.setBold(true);
+    heading->setFont(font);
+    layout->addWidget(heading);
+    std::optional<SdAction> selected;
+    const auto add = [&](SdAction action, const QString& id, QStyle::StandardPixmap icon,
+                         const QString& name, const QString& description) {
+        auto* button = choice_link(layout, id, icon, name, description);
+        connect(button, &QPushButton::clicked, &dialog, [&, action] {
+            selected = action;
+            dialog.accept();
+        });
+    };
+    add(SdAction::readonly, QStringLiteral("sd-open-readonly"), QStyle::SP_DialogOpenButton,
+        ui("Read-only"), ui("The calculator cannot write to this card."));
+    add(SdAction::direct, QStringLiteral("sd-open-direct"), QStyle::SP_DriveHDIcon,
+        ui("Direct write"), ui("Changes are saved directly to the SD image."));
+    auto* cancel = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    connect(cancel, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(cancel);
+    dialog.exec();
+    return selected;
+}
+
+void CalculatorWindow::change_sd(SdAction mode, const QString& supplied) {
     if (observation().profile.id == giii_sh4a_research.id)
         return;
     if (!observation().loaded || serial_connected() || import_future_ || storage_dialog_active_)
@@ -3389,11 +3513,17 @@ void CalculatorWindow::change_sd(int mode) {
     const bool running = observation().running;
     set_running(false);
     try {
-        std::vector<u8> image;
-        std::optional<SparseSdImage> sparse;
         std::filesystem::path backing_path;
         u64 capacity = 0;
-        if (mode == 0) {
+        if (mode == SdAction::choose) {
+            const auto chosen = choose_sd_action(supplied);
+            if (!chosen) {
+                set_running(running);
+                return;
+            }
+            mode = *chosen;
+        }
+        if (mode == SdAction::create) {
             bool ok = false;
             const QStringList sizes{
                 QStringLiteral("16 MiB"),        QStringLiteral("32 MiB"),
@@ -3426,56 +3556,48 @@ void CalculatorWindow::change_sd(int mode) {
                 filename += filter == ui("Fixed VHD (*.vhd)") ? QStringLiteral(".vhd")
                                                               : QStringLiteral(".img");
             backing_path = std::filesystem::path(filename.toStdU16String());
-        } else if (mode == 1 || mode == 2 || mode == 4) {
-            const auto path = QFileDialog::getOpenFileName(
-                this, ui("Insert SD image…"), file_dialog_directory(),
-                mode == 4 ? ui("SD images (*.img *.bin);;All files (*)")
-                          : ui("SD images (*.img *.bin *.vhd);;All files (*)"));
+        } else if (mode != SdAction::eject) {
+            const auto path = supplied.isEmpty()
+                                  ? QFileDialog::getOpenFileName(
+                                        this, ui("Insert SD image…"), file_dialog_directory(),
+                                        ui("SD images (*.img *.bin *.vhd);;All files (*)"))
+                                  : supplied;
             if (path.isEmpty()) {
                 set_running(running);
                 return;
             }
-            if (mode == 4) {
-                const auto size = QFileInfo(path).size();
-                if (size > 0 && SparseSdImage::supported_size(u64(size))) {
-                    sparse.emplace(
-                        SparseSdImage::load_raw(std::filesystem::path(path.toStdU16String())));
-                } else {
-                    image = load_bytes(path, qint64(SdController::max_image_size));
-                    if (!SdController::supported_size(image.size()))
-                        throw Fault("Unsupported SD image capacity");
-                }
-            } else {
-                backing_path = std::filesystem::path(path.toStdU16String());
-            }
+            backing_path = std::filesystem::path(path.toStdU16String());
         }
         QString message = ui("Close any guest SD file operations first. Continue?");
-        if (mode == 0 || mode == 1)
+        if (mode == SdAction::create || mode == SdAction::direct)
             message += QStringLiteral("\n\n") +
                        ui("Guest writes are saved directly to this image. Detach it from the PC "
                           "before inserting it; eject it from Emu98 before mounting it on the PC. "
                           "A fixed VHD reserves its full capacity on disk.");
-        if (QMessageBox::question(this, ui("SD card"), message) != QMessageBox::Yes ||
+        if (QMessageBox::question(this, ui("SD card"), message, QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes ||
             !confirm_sd_discard()) {
             set_running(running);
             return;
         }
         const WaitCursor busy;
         release_inputs();
-        if (mode == 0)
+        if (mode == SdAction::create)
             FileSdImage::create(backing_path, capacity);
-        auto file = backing_path.empty() ? nullptr : FileSdImage::open(backing_path, mode != 2);
-        const auto size = file ? file->size() : sparse ? sparse->size() : u64(image.size());
+        auto file = backing_path.empty()
+                        ? nullptr
+                        : FileSdImage::open(backing_path, mode != SdAction::readonly);
+        const auto size = file ? file->size() : 0;
         runtime_.call([&](Session& session) {
             if (file)
                 session.configure_file_sd(std::move(file));
-            else if (sparse)
-                session.configure_sparse_sd(std::move(*sparse), true);
             else
-                session.configure_sd(image, mode == 4);
+                session.configure_sd({}, false);
         });
         storage_panel_->invalidate();
-        note(mode == 3
+        storage_panel_->set_sd_filename(
+            QString::fromStdU16String(backing_path.filename().u16string()));
+        note(mode == SdAction::eject
                  ? ui("SD card ejected.")
                  : ui("SD card inserted (%1).")
                        .arg(QLocale(active_language())
@@ -3544,11 +3666,15 @@ void CalculatorWindow::load_state_file(const QString& path) {
         throw Fault("Disconnect the virtual cable before restoring a state");
     if (observation().running)
         throw Fault(ui("Pause emulation before restoring a state").toStdString());
-    auto bytes = load_bytes(path, qint64(SnapshotCodec::max_bytes));
+    restore_state(load_bytes(path, qint64(SnapshotCodec::max_bytes)));
+}
+
+void CalculatorWindow::restore_state(std::vector<u8> bytes) {
     runtime_.call([bytes = std::move(bytes)](Session& session) { session.load_snapshot(bytes); });
     keyboard_down_.clear();
     shift_pending_ = false;
     held_.clear();
+    manual_held_.clear();
     memory_->clear();
     const auto bp =
         runtime_.call([](Session& session) { return session.machine().breakpoint_address(); });
@@ -3589,17 +3715,25 @@ void CalculatorWindow::load_state(const QString& selected) {
         set_running(running);
         return;
     }
-    if (!test_mode_ && (QMessageBox::question(
-                            this, ui("Restore calculator state"),
-                            ui("Replace the current CPU, RAM, and virtual flash with this state? "
-                               "The original backup stays read-only.")) != QMessageBox::Yes ||
-                        !confirm_discard())) {
-        set_running(running);
-        return;
-    }
     try {
+        auto bytes = load_bytes(path, qint64(SnapshotCodec::max_bytes));
+        {
+            const WaitCursor busy;
+            runtime_.call([&bytes](Session& session) { session.validate_snapshot(bytes); });
+        }
+        if (!test_mode_ &&
+            (QMessageBox::question(
+                 this, ui("Restore calculator state"),
+                 ui("Replace the current CPU, RAM, and virtual flash with this state? "
+                    "The original backup stays read-only.")) != QMessageBox::Yes ||
+             !confirm_discard())) {
+            set_running(running);
+            return;
+        }
+        // Recheck against the current media, using the same host bytes that
+        // passed preflight even if the file was changed during the prompt.
         const WaitCursor busy;
-        load_state_file(path);
+        restore_state(std::move(bytes));
         storage_panel_->invalidate();
         note(ui("State restored."));
         calculator_->setFocus(Qt::OtherFocusReason);
@@ -3619,6 +3753,7 @@ void CalculatorWindow::fork_window() {
         auto* window =
             new CalculatorWindow(runtime_.call([](Session& session) { return session.fork(); }),
                                  source_ + ui(" (state fork)"));
+        window->primary_window_ = false;
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         note(ui("State forked."));
@@ -3648,7 +3783,8 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
     }
     storage_panel_->clear_file_drop_target();
     QStringList paths;
-    const auto kind = classify_drop(*event.mimeData(), observation().loaded, paths);
+    const auto kind = classify_drop(*event.mimeData(), observation().loaded,
+                                    sd_attach_action_->isEnabled(), paths);
     if (storage_dialog_active_ || import_future_ || !(event.possibleActions() & Qt::CopyAction) ||
         kind == DropKind::invalid ||
         (serial_connected() && kind != DropKind::flash && kind != DropKind::resource)) {
@@ -3675,6 +3811,9 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
             load_path(selected->path, std::move(selected->machine));
         break;
     }
+    case DropKind::sd:
+        change_sd(SdAction::choose, paths.front());
+        break;
     case DropKind::state:
         load_state(paths.front());
         break;
@@ -3690,8 +3829,7 @@ void CalculatorWindow::dispatch_file_drop(QDropEvent& event, const QPoint& globa
 }
 
 void CalculatorWindow::save_screen() {
-    const bool running = observation().running;
-    set_running(false);
+    const auto screenshot = rendered().copy();
     const auto path =
         QFileDialog::getSaveFileName(this, ui("Save LCD screenshot"), file_dialog_directory(),
                                      ui("PNG (*.png)"), nullptr, QFileDialog::DontConfirmOverwrite);
@@ -3700,14 +3838,12 @@ void CalculatorWindow::save_screen() {
         if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
             QMessageBox::critical(this, ui("Export refused"),
                                   ui("Output already exists or cannot be opened."));
-        } else if (!rendered().save(&file, "PNG") || !file.flush()) {
+        } else if (!screenshot.save(&file, "PNG") || !file.flush()) {
             file.close();
             file.remove();
             QMessageBox::critical(this, ui("Export failed"), ui("Could not write PNG."));
         }
     }
-    if (running)
-        set_running(true);
 }
 
 void CalculatorWindow::update_gif_action() {
@@ -3738,6 +3874,13 @@ void CalculatorWindow::toggle_gif() {
     gif_path_ = path;
     gif_.emplace(unsigned(gif_scale_));
     gif_delay_ = u16(100 / gif_fps_);
+    gif_warned_ = false;
+    if (!gif_status_) {
+        gif_status_ = new QLabel(this);
+        gif_status_->setObjectName(QStringLiteral("gif-progress"));
+        statusBar()->insertPermanentWidget(0, gif_status_);
+    }
+    gif_status_->show();
     gif_clock_.start();
     sample_gif();
     gif_timer_.start(int(gif_delay_) * 10);
@@ -3749,8 +3892,9 @@ void CalculatorWindow::sample_gif() {
     if (!gif_)
         return;
     const auto observed = observation();
-    if (!observed.loaded || gif_clock_.elapsed() >= 300000) {
-        stop_gif();
+    const auto seconds = gif_clock_.elapsed() / 1000;
+    if (!observed.loaded || seconds >= 300) {
+        stop_gif(seconds >= 300 ? ui("5 minute limit reached.") : QString{});
         return;
     }
     const auto palette = display_.current();
@@ -3760,23 +3904,61 @@ void CalculatorWindow::sample_gif() {
     const auto background = backlit ? palette.backlight : palette.background;
     try {
         gif_->append(observed.lcd, palette.foreground.rgb(), background.rgb(), gif_delay_);
-    } catch (const std::exception&) {
-        stop_gif();
+    } catch (const std::exception& error) {
+        stop_gif(localized_error(error.what()));
+        return;
+    }
+    const auto left = gif_->remaining_frames();
+    if (!left) {
+        stop_gif(gif_->frames() == LcdGif::frame_limit ? ui("Frame limit reached.")
+                                                       : ui("64 MiB limit reached."));
+        return;
+    }
+    const bool warn = seconds >= 270 || left <= 10u * unsigned(gif_fps_);
+    const auto progress = ui("GIF %1 s / %2 frames left").arg(seconds).arg(left);
+    gif_status_->setText((warn ? QStringLiteral("⚠ ") : QString{}) + progress);
+    gif_status_->setToolTip(QStringLiteral("%1 / 300 s / %2 / 3000 / %3 / 64 MiB")
+                                .arg(seconds)
+                                .arg(gif_->frames())
+                                .arg(double(gif_->size()) / 1048576.0, 0, 'f', 1));
+    if (warn && !gif_warned_) {
+        gif_warned_ = true;
+        note(progress);
     }
 }
 
-void CalculatorWindow::stop_gif() {
+void CalculatorWindow::stop_gif(const QString& reason) {
     gif_timer_.stop();
     if (!gif_)
         return;
+    gif_status_->hide();
     auto recording = std::move(*gif_);
     gif_.reset();
     update_gif_action();
-    try {
-        write_new(gif_path_, recording.finish());
-        note(ui("GIF saved."));
-    } catch (const std::exception& error) {
-        QMessageBox::critical(this, ui("Export failed"), localized_error(error.what()));
+    auto target = gif_path_;
+    for (;;) {
+        try {
+            write_new(target, recording.finish());
+            note((reason + QLatin1Char(' ') + ui("GIF saved.")).trimmed());
+            break;
+        } catch (const std::exception& error) {
+            QMessageBox prompt(QMessageBox::Warning, ui("Export failed"),
+                               target + QLatin1Char('\n') + localized_error(error.what()),
+                               QMessageBox::Retry | QMessageBox::Save | QMessageBox::Discard, this);
+            prompt.button(QMessageBox::Save)->setText(ui("Save as…"));
+            prompt.setDefaultButton(QMessageBox::Save);
+            prompt.setEscapeButton(QMessageBox::Retry);
+            const auto response = prompt.exec();
+            if (response == QMessageBox::Discard)
+                break;
+            if (response == QMessageBox::Save) {
+                const auto path = QFileDialog::getSaveFileName(
+                    this, ui("Save as…"), target, QStringLiteral("GIF (*.gif)"), nullptr,
+                    QFileDialog::DontConfirmOverwrite);
+                if (!path.isEmpty())
+                    target = path;
+            }
+        }
     }
     gif_path_.clear();
 }
@@ -3845,35 +4027,46 @@ void CalculatorWindow::mount_storage() {
         const auto volume =
             QStringLiteral("%1 (%2)").arg(rom_name.isEmpty() ? ui("Virtual calculator") : rom_name,
                                           QString::number(*storage_mount_id_));
-        const auto edited = edit_host_msc_disk(
-            {}, original, manual,
-            [this, manual_mode = manual, volume](const auto& location) {
-                const auto shown = QString::fromStdU16String(location.u16string());
-                if (!manual_mode)
-                    QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
-                QMessageBox dialog(
-                    QMessageBox::Information, volume,
-                    (manual_mode
-                         ? ui("Mount this VHD using your operating system, edit files, and safely "
-                              "unmount it before applying changes: %1")
-                         : ui("Edit files on the mounted drive %1. Close all files and Explorer "
-                              "windows before applying changes."))
-                            .arg(QDir::toNativeSeparators(shown)) +
-                        QStringLiteral("\n\n") +
-                        ui("Do not format the disk or modify @MainMem. The calculator is paused."),
-                    QMessageBox::NoButton, this);
-                if (manual_mode)
-                    dialog.setProperty("staging-location", shown);
-                auto* apply = dialog.addButton(ui("Apply and unmount"), QMessageBox::AcceptRole);
-                dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
+        const auto apply_or_discard = [this, &volume](QMessageBox& dialog, const QString& action) {
+            auto* apply = dialog.addButton(action, QMessageBox::AcceptRole);
+            dialog.addButton(ui("Discard changes"), QMessageBox::RejectRole);
+            for (;;) {
                 dialog.exec();
-                return dialog.clickedButton() == apply;
-            },
-            rom_name.toStdU16String(), *storage_mount_id_);
-        if (edited && *edited != original) {
-            auto commit = runtime_.submit([expected_state = std::move(identity),
-                                           expected_disk = std::move(original),
-                                           disk = *edited](Session& session) {
+                if (dialog.clickedButton() == apply)
+                    return true;
+                if (QMessageBox::question(
+                        this, volume, ui("Discard all changes to the mounted drive?"),
+                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+                    return false;
+            }
+        };
+        const auto confirm_mount = [this, manual_mode = manual, &volume,
+                                    &apply_or_discard](const auto& location) {
+            const auto shown = QString::fromStdU16String(location.u16string());
+            if (!manual_mode)
+                QDesktopServices::openUrl(QUrl::fromLocalFile(shown));
+            QMessageBox dialog(
+                QMessageBox::Information, volume,
+                (manual_mode
+                     ? ui("Mount this VHD using your operating system, edit files, and safely "
+                          "unmount it before applying changes: %1")
+                     : ui("Edit files on the mounted drive %1. Close all files and Explorer "
+                          "windows before applying changes."))
+                        .arg(QDir::toNativeSeparators(shown)) +
+                    QStringLiteral("\n\n") +
+                    ui("Do not format the disk or modify @MainMem. The calculator is paused."),
+                QMessageBox::NoButton, this);
+            if (manual_mode)
+                dialog.setProperty("staging-location", shown);
+            return apply_or_discard(dialog, ui("Apply and unmount"));
+        };
+        // The staging VHD remains available until the transaction succeeds
+        // or the user explicitly discards it. A retry never changes the
+        // original guest snapshot or the baseline for conflict detection.
+        MscMountReview review;
+        review.apply = [&](const std::vector<u8>& edited) {
+            auto commit = runtime_.submit([expected_state = identity, expected_disk = original,
+                                           disk = edited](Session& session) {
                 if (sha256(session.save_snapshot()) != expected_state)
                     throw Fault("Calculator state changed during the storage mount");
                 return session.edit_giii_usb_volume([&](std::span<const u8> before) {
@@ -3883,10 +4076,21 @@ void CalculatorWindow::mount_storage() {
                 });
             });
             (void)wait(commit, ui("Verifying storage…"));
+        };
+        review.retry = [&](const std::exception& error) {
+            QMessageBox retry(QMessageBox::Warning, ui("Storage mount failed"),
+                              localized_error(error.what()), QMessageBox::NoButton, this);
+            retry.setObjectName(QStringLiteral("msc-retry"));
+            return apply_or_discard(retry, ui("Edit again"));
+        };
+        const auto edited =
+            edit_host_msc_disk({}, original, manual, confirm_mount, rom_name.toStdU16String(),
+                               *storage_mount_id_, review);
+        const bool updated = edited && *edited != original;
+        if (updated)
             storage_panel_->invalidate();
-        }
         storage_busy(false);
-        if (edited)
+        if (updated)
             note(ui("Storage updated."));
     } catch (const std::exception& e) {
         storage_busy(false);
@@ -3911,21 +4115,21 @@ void CalculatorWindow::storage_busy(bool busy, const QString& message) {
     }
 }
 
-void CalculatorWindow::import_files(std::string directory, bool main_memory) {
+void CalculatorWindow::import_files(std::string directory, std::optional<bool> main_memory) {
     if (serial_connected())
         return;
     const bool running = observation().running;
     set_running(false);
     const auto paths = QFileDialog::getOpenFileNames(
         this, ui("Import native calculator files"), file_dialog_directory(),
-        main_memory ? QStringLiteral("G1M (*.g1m *.G1M)") : ui("All files (*)"));
+        main_memory.value_or(false) ? QStringLiteral("G1M (*.g1m *.G1M)") : ui("All files (*)"));
     set_running(running);
     if (!paths.isEmpty())
         import_paths(paths, std::move(directory), main_memory);
 }
 
 void CalculatorWindow::import_paths(const QStringList& paths, std::string directory,
-                                    bool main_memory) {
+                                    std::optional<bool> requested_main) {
     if (serial_connected())
         return;
     const bool running = observation().running;
@@ -3960,7 +4164,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             std::ranges::all_of(paths, [](const auto& path) {
                 return path.endsWith(QStringLiteral(".g1m"), Qt::CaseInsensitive);
             });
-        if (main_memory && !offer_main)
+        if (requested_main.value_or(false) && !offer_main)
             throw Fault("Select G1M program archives for main memory.");
         QComboBox* destination = nullptr;
         if (offer_main) {
@@ -3968,7 +4172,9 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             destination->setObjectName(QStringLiteral("import-destination"));
             destination->addItem(heading_text);
             destination->addItem(ui("Import into %1").arg(ui("Main memory")));
-            destination->setCurrentIndex(1);
+            // A drop on the calculator has no explicit volume. A drop on the
+            // storage root has an empty path too, but explicitly targets flash.
+            destination->setCurrentIndex(requested_main.value_or(true) ? 1 : 0);
             layout->addWidget(destination);
         } else {
             auto* heading = new QLabel(heading_text, &preview);
@@ -4057,6 +4263,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
                         if (offer_main && !names.insert(program.name).second) {
                             auto* warning = new QLabel(ui("Name conflict"), row);
                             details->addWidget(warning, index, 1);
+                            warning->setVisible(destination->currentIndex() == 1);
                             connect(destination, &QComboBox::currentIndexChanged, warning,
                                     [warning](int target_index) {
                                         warning->setVisible(target_index == 1);
@@ -4093,7 +4300,7 @@ void CalculatorWindow::import_paths(const QStringList& paths, std::string direct
             set_running(running);
             return;
         }
-        main_memory = destination && destination->currentIndex() == 1;
+        const bool main_memory = destination && destination->currentIndex() == 1;
         std::optional<ImportPlan> plan;
         if (main_memory) {
             plan = prepare_main_import(*this, std::move(files), paths, current);
@@ -4437,6 +4644,7 @@ void CalculatorWindow::new_window(bool duplicate) {
             });
         auto* window =
             new CalculatorWindow(std::move(image), duplicate ? source_ + ui(" (copy)") : QString{});
+        window->primary_window_ = false;
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
         if (duplicate)
@@ -4517,7 +4725,7 @@ void CalculatorWindow::restore_preferences() {
 }
 
 void CalculatorWindow::store_preferences() {
-    if (test_mode_)
+    if (test_mode_ || !primary_window_)
         return;
     QSettings settings;
     settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
@@ -4552,7 +4760,7 @@ void CalculatorWindow::closeEvent(QCloseEvent* event) {
         set_running(running);
         return;
     }
-    if (!test_mode_ && !confirm_discard()) {
+    if ((!test_mode_ && !confirm_discard()) || !finish_recording(true)) {
         event->ignore();
         set_running(running);
         return;

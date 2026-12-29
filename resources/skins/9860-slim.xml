@@ -62,7 +62,7 @@
         <key id="EXE" label="EXE" role="execute" row="3" column="4" x="345" y="448" w="40" h="29" shift_legend="↵" fill="#4b4899" ink="#faf9f6"/>
     </group>
     <group rows="2" columns="1">
-        <key id="HELP" label="HELP" role="function" row="0" column="0" x="130" y="407" w="33" h="23" fill="#a2a0a6" ink="#f7f6f4" paint="artwork"/>
-        <key id="LIGHT" label="LIGHT" role="function" row="1" column="0" x="130" y="453" w="33" h="23" fill="#a2a0a6" ink="#72cec7" paint="artwork"/>
+        <key id="HELP" label="HELP" role="function" row="0" column="0" x="130" y="407" w="33" h="23" fill="#a2a0a6" ink="#f7f6f4"/>
+        <key id="LIGHT" label="LIGHT" role="function" row="1" column="0" x="130" y="453" w="33" h="23" fill="#a2a0a6" ink="#72cec7"/>
     </group>
 </skin>

@@ -1,7 +1,5 @@
 # Pixel graphics (casioplot)
 
-[CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Graphics and display](python-graphics.en.md) » Pixel graphics (casioplot)  |  [Previous](python-graphics.en.md)  |  [Next](python-15-graph.en.md)
-
 `casioplot` operates on a drawing buffer in memory. Drawing functions modify the buffer immediately. Call `show_screen()` to display the result.
 
 ```python
@@ -13,6 +11,8 @@ for x in range(64):
 print(cp.get_pixel(0, 63))  # (0, 0, 0)
 cp.show_screen()
 ```
+
+<a id="section-1"></a>
 
 ## Coordinates and colors
 
@@ -31,15 +31,40 @@ A color is a tuple or list of three integers in the range 0 through 255, in red,
 
 To erase a single point, write `(255, 255, 255)`. Since `get_pixel` returns the converted monochrome color, the original RGB components cannot be recovered from its result.
 
+Use half-open bounds to calculate the visible part of a rectangle before visiting its pixels. For horizontal bounds `[x, x + w)` the visible columns start at `max(0, x)` and end before `min(128, x + w)`. The same calculation with 64 applies to the rows. If either interval is empty, the visible area is zero.
+
+```python
+def visible(x, y, w, h):
+    left = max(0, x)
+    top = max(0, y)
+    right = min(128, x + w)
+    bottom = min(64, y + h)
+    return max(0, right - left) * max(0, bottom - top)
+
+print(visible(120, 60, 12, 6))  # 32
+print(visible(-2, -2, 4, 4))    # 4
+print(visible(128, 0, 5, 5))    # 0
+```
+
+The second rectangle overlaps the first two rows and columns. The third starts just beyond the right boundary. This calculation counts positions regardless of color. If two objects overlap, counting black pixels after drawing both measures their union when both are solid black on a white background.
+
+<a id="section-2"></a>
+
 ## Drawing functions
+
+<a id="api-casioplot.clear_screen"></a>
 
 `casioplot.clear_screen()`
 
 Fill the buffer with white. Return `None`. Call this once at the start of a new drawing. Calling it inside a loop that plots one point per iteration erases all previously plotted points.
 
+<a id="api-casioplot.set_pixel"></a>
+
 `casioplot.set_pixel(x, y[, color])`
 
 Write color at (x, y). Ignore coordinates outside the drawing area. Return `None`. A later write to the same point replaces its color. Use integer coordinates. For a nonnegative calculated position, `int(x + 0.5)` rounds to the nearest column, choosing the column on the right in a tie.
+
+<a id="api-casioplot.get_pixel"></a>
 
 `casioplot.get_pixel(x, y)`
 
@@ -56,11 +81,15 @@ cp.set_pixel(128, 63)
 print(cp.get_pixel(128, 63))  # None
 ```
 
+<a id="api-casioplot.draw_string"></a>
+
 `casioplot.draw_string(x, y, text[, color[, size]])`
 
 Draw printable ASCII text at the given position. The size is `"medium"` (default) or `"large"`. Text outside the drawing area is clipped. Return `None`.
 
 When passing a size by position, include the color first. In `cp.draw_string(2, 4, "Area", "large")`, the fourth argument occupies the color position. For large black text, pass `(0, 0, 0)` fourth and `"large"` fifth. Convert numbers to text with `str(n)` before drawing them.
+
+<a id="api-casioplot.show_screen"></a>
 
 `casioplot.show_screen()`
 
@@ -73,6 +102,8 @@ cp.clear_screen()
 cp.draw_string(2, 4, "Area", (0, 0, 0), "large")
 cp.show_screen()
 ```
+
+<a id="section-3"></a>
 
 ## Drawing and checking a clipped rectangle
 
@@ -98,6 +129,10 @@ cp.show_screen()
 ```
 
 The display reads `Pixels: 32`. Columns 120 through 127 and rows 60 through 63 give eight columns and four rows, for a total of 32 visible pixels. To display all 72 pixels, move the upper left corner to `(116, 58)` and adjust the counting loops to cover the new rectangle.
+
+A readback test detects a wrong offset even when the number of written pixels remains unchanged. Test one point inside each edge and a neighbor immediately outside it. The outside neighbor can be white or outside the entire display. Treating both results as the same color would hide an off-screen drawing error.
+
+<a id="section-4"></a>
 
 ## Common questions
 

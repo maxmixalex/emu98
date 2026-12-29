@@ -12,6 +12,7 @@
 #include <QWheelEvent>
 #include "signature_help.hpp"
 #include <QMessageBox>
+#include <QLabel>
 #include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
@@ -196,7 +197,8 @@ CodeEditor::CodeEditor(QWidget* parent)
     bind(QStringLiteral("Ctrl+K, Ctrl+0"), [this] { fold_all(true); });
     bind(QStringLiteral("Ctrl+K, Ctrl+J"), [this] { fold_all(false); });
     bind(QStringLiteral("Ctrl+/"), [this] { toggle_comment(); });
-    bind(QStringLiteral("F8"), [this] { jump(error_line_); });
+    bind(QStringLiteral("F8"), [this] { next_diagnostic(false); });
+    bind(QStringLiteral("Shift+F8"), [this] { next_diagnostic(true); });
     bind(QStringLiteral("F12"), [this] { go_to_definition(); });
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::resize_gutter);
     connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect& area, int dy) {
@@ -262,6 +264,12 @@ CodeEditor::CodeEditor(QWidget* parent)
             &CodeEditor::show_completion_hint);
     completion_.popup()->installEventFilter(this);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::dismiss_hint);
+    external_warning_ = new QLabel(this);
+    external_warning_->setObjectName("external-copy-warning");
+    external_warning_->setTextFormat(Qt::PlainText);
+    external_warning_->setWordWrap(true);
+    external_warning_->setMargin(4);
+    external_warning_->hide();
     connect(&external_, &QTimer::timeout, this, &CodeEditor::read_external);
 }
 void CodeEditor::set_source_path(const QString& path) {
@@ -353,7 +361,8 @@ void CodeEditor::refresh_colors() {
 void CodeEditor::configure(CodeLanguage language) {
     language_ = std::move(language);
     close_signature();
-    lsp_.open(language_.id, language_.path, language_.graph_modules);
+    lsp_.open(language_.preview_color ? QString{} : language_.id, language_.path,
+              language_.graph_modules);
     semantic_.clear();
     type_hints_.clear();
     refresh_colors();
@@ -369,7 +378,7 @@ void CodeEditor::zoom_to(int points) {
     QScopedValueRollback guard(highlighting_, true);
     zoom_points_ = std::clamp(points, 8, 40);
     auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    ink_style(Ink::text, language_.id).apply(face);
+    text_style(Ink::text).apply(face);
     face.setPointSize(zoom_points_);
     // Keep the C/O in AC/ON from shaping into a percent-sign ligature.
     face.setStyleStrategy(QFont::PreferNoShaping);
@@ -437,6 +446,33 @@ void CodeEditor::set_diagnostic(int line, const QString& message) {
     mark_line();
 }
 
+void CodeEditor::next_diagnostic(bool reverse) {
+    if (analysis_.isActive())
+        issues_ = lsp_.query("diagnostic", textCursor())["items"].toArray();
+    QList<int> positions;
+    if (error_line_ > 0 && error_line_ <= blockCount())
+        positions.append(document()->findBlockByNumber(error_line_ - 1).position());
+    for (const QJsonValue issue : std::as_const(issues_)) {
+        const auto start = issue["range"]["start"];
+        const auto row = document()->findBlockByNumber(start["line"].toInt(-1));
+        const int column = start["character"].toInt(-1);
+        if (row.isValid() && column >= 0 && column < row.length())
+            positions.append(row.position() + column);
+    }
+    if (positions.isEmpty())
+        return;
+    std::ranges::sort(positions);
+    const int here = textCursor().position();
+    const auto it = reverse ? std::ranges::lower_bound(positions, here)
+                            : std::ranges::upper_bound(positions, here);
+    const int destination = reverse ? (it == positions.begin() ? positions.last() : *std::prev(it))
+                                    : (it == positions.end() ? positions.first() : *it);
+    jump(document()->findBlock(destination).blockNumber() + 1);
+    auto cursor = textCursor();
+    cursor.setPosition(destination);
+    setTextCursor(cursor);
+}
+
 void CodeEditor::fold_all(bool collapse) {
     refresh_folds();
     for (auto block = document()->firstBlock(); block.isValid(); block = block.next()) {
@@ -444,6 +480,45 @@ void CodeEditor::fold_all(bool collapse) {
             set_folded(block, collapse);
     }
     apply_folds();
+}
+
+void CodeEditor::indent_selection(bool outdent) {
+    completion_.popup()->hide();
+    auto selection = textCursor();
+    const auto first = document()->findBlock(selection.selectionStart());
+    // Selection ends are exclusive. A trailing newline belongs to the preceding row.
+    auto last = document()->findBlock(selection.selectionEnd() - int(selection.hasSelection()));
+    const bool whole_start =
+        selection.hasSelection() && selection.selectionStart() == first.position();
+    const bool backwards = selection.position() < selection.anchor();
+    QTextCursor change(document());
+    change.beginEditBlock();
+    for (auto row = last; row.isValid(); row = row.previous()) {
+        change.setPosition(row.position());
+        if (outdent) {
+            const auto text = row.text();
+            int remove = 0;
+            if (text.startsWith('\t'))
+                remove = 1;
+            else
+                while (remove < 4 && remove < text.size() && text[remove] == ' ')
+                    ++remove;
+            if (remove) {
+                change.setPosition(row.position() + remove, QTextCursor::KeepAnchor);
+                change.removeSelectedText();
+            }
+        } else
+            change.insertText(QStringLiteral("    "));
+        if (row == first)
+            break;
+    }
+    change.endEditBlock();
+    if (whole_start) {
+        const auto end = selection.selectionEnd();
+        selection.setPosition(backwards ? end : first.position());
+        selection.setPosition(backwards ? first.position() : end, QTextCursor::KeepAnchor);
+    }
+    setTextCursor(selection);
 }
 
 void CodeEditor::toggle_comment() {
@@ -497,6 +572,18 @@ bool CodeEditor::event(QEvent* event) {
         dismiss_hint();
         if (!completion_.popup()->isVisible())
             close_signature();
+    }
+    if (event->type() == QEvent::KeyPress && language_.id == "casio-python" && !isReadOnly()) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const auto mods = key->modifiers();
+        const bool tab = key->key() == Qt::Key_Tab;
+        const bool back = key->key() == Qt::Key_Backtab || (tab && mods == Qt::ShiftModifier);
+        if ((mods == Qt::NoModifier || mods == Qt::ShiftModifier) &&
+            (back || (tab && textCursor().hasSelection()))) {
+            indent_selection(back);
+            event->accept();
+            return true;
+        }
     }
     if (event->type() == QEvent::KeyPress && completion_.popup()->isVisible()) {
         const auto key = static_cast<QKeyEvent*>(event)->key();
@@ -561,7 +648,9 @@ bool CodeEditor::eventFilter(QObject* target, QEvent* event) {
             painter.setPen(error_color());
         painter.drawText(0, top, gutter_.width() - fold_width() - 3, height,
                          Qt::AlignRight | Qt::AlignVCenter, QString::number(number + 1));
-        if (breakpoints_.contains(number + 1)) {
+        if (std::ranges::any_of(breakpoints_, [number](const auto& cursor) {
+                return cursor.blockNumber() == number;
+            })) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(Qt::NoPen);
@@ -773,6 +862,58 @@ void CodeEditor::follow(const QTextCursor& cursor) {
     } else
         jump(definition_at(cursor));
 }
+QString CodeEditor::manual_symbol() const {
+    auto cursor = textCursor();
+    const auto line = cursor.block().text();
+    const int pos = cursor.positionInBlock();
+    if (token_editor()) {
+        for (const auto& part : basic_tokens_in(line.toStdString())) {
+            if (part.start <= pos && pos < part.end && part.code > 32)
+                return line.mid(part.start, part.end - part.start).trimmed().section('(', 0, 0);
+        }
+    }
+    int start = pos, end = pos;
+    while (start && token(line[start - 1]))
+        --start;
+    while (end < line.size() && token(line[end]))
+        ++end;
+    if (start == end)
+        return {};
+    auto word = line.mid(start, end - start);
+    if (language_.id != "casio-python")
+        return word;
+    cursor.setPosition(cursor.block().position() + start);
+    const auto destination = lsp_.query("definition", cursor);
+    const auto uri = destination["uri"].toString();
+    // A project definition can shadow a built-in or an imported function.
+    if (uri == lsp_.uri() || uri.endsWith(".py", Qt::CaseInsensitive))
+        return {};
+    if (uri.endsWith(".pyi")) {
+        const auto path = QUrl(uri).path();
+        auto module = QFileInfo(path).completeBaseName();
+        if (module == "__init__")
+            module = path.section('/', -2, -2);
+        // ty's declaration names retain the actual function in renamed
+        // imports (root : def sqrt(...)) and identify bound method owners.
+        const auto declaration = lsp_.query("hover", cursor)["contents"][0]["value"].toString();
+        static const QRegularExpression function(R"(\bdef\s+(\w+))");
+        const auto match = function.match(declaration);
+        const auto member = match.hasMatch() ? match.captured(1) : word;
+        if (module == "builtins") {
+            static const QRegularExpression method(R"(^bound method (\w+))");
+            const auto bound = method.match(declaration);
+            return bound.hasMatch() ? bound.captured(1) + "." + member : member;
+        }
+        if (module == "pyplot")
+            module = "matplotlib.pyplot";
+        return module + "." + member;
+    }
+    // A fully qualified spelling also works when the server is unavailable.
+    while (start && (token(line[start - 1]) || line[start - 1] == '.'))
+        --start;
+    return line.mid(start, end - start);
+}
+
 void CodeEditor::go_to_definition() {
     follow(textCursor());
 }
@@ -863,9 +1004,13 @@ void CodeEditor::insert_completion(const QString& completion) {
         }
         replacement += quote;
     }
-    // UTF-16 LSP ranges refer to the original document. Track them with
-    // cursors so adding the import and completing the name undo together.
-    QList<std::pair<QTextCursor, QString>> edits;
+    // LSP ranges are UTF-16 offsets in the original document. Apply them
+    // backwards so an import at the start of the token precedes the name.
+    struct Edit {
+        int first, last;
+        QString source;
+    };
+    QList<Edit> edits;
     const auto offset = [this](const QJsonValue& point) {
         const auto block = document()->findBlockByNumber(point["line"].toInt(-1));
         const int column = point["character"].toInt(-1);
@@ -877,17 +1022,19 @@ void CodeEditor::insert_completion(const QString& completion) {
         const int first = offset(edit["range"]["start"]), last = offset(edit["range"]["end"]);
         if (first < 0 || first > last || last > start)
             return;
-        auto import_cursor = cursor;
-        import_cursor.setPosition(first);
-        import_cursor.setPosition(last, QTextCursor::KeepAnchor);
-        edits.append({import_cursor, edit["newText"].toString()});
+        edits.append({first, last, edit["newText"].toString()});
     }
+    std::ranges::stable_sort(edits, {}, &Edit::first);
     cursor.beginEditBlock();
     cursor.setPosition(cursor.block().position() + end);
     cursor.setPosition(start, QTextCursor::KeepAnchor);
     cursor.insertText(replacement);
-    for (auto& [where, source] : edits)
-        where.insertText(source);
+    for (auto it = edits.crbegin(); it != edits.crend(); ++it) {
+        auto where = cursor;
+        where.setPosition(it->first);
+        where.setPosition(it->last, QTextCursor::KeepAnchor);
+        where.insertText(it->source);
+    }
     cursor.endEditBlock();
     setTextCursor(cursor);
 }
@@ -900,8 +1047,14 @@ void CodeEditor::resize_gutter() {
         widest = std::max(widest, metrics.horizontalAdvance(QLatin1Char(digit)));
     const int digits = int(QString::number(std::max(99, blockCount())).size());
     const int width = widest * digits + 12 + fold_width() + (language_.breakpoint ? 14 : 0);
-    setViewportMargins(width, 0, 0, 0);
-    gutter_.setGeometry(rect.left(), rect.top(), width, rect.height());
+    int warning = 0;
+    if (external_warning_ && !external_warning_->isHidden()) {
+        warning = external_warning_->heightForWidth(rect.width());
+        external_warning_->setGeometry(rect.left(), rect.bottom() + 1 - warning, rect.width(),
+                                       warning);
+    }
+    setViewportMargins(width, 0, 0, warning);
+    gutter_.setGeometry(rect.left(), rect.top(), width, rect.height() - warning);
 }
 
 void CodeEditor::mark_line() {
@@ -959,8 +1112,25 @@ void CodeEditor::mark_line() {
     gutter_.update();
 }
 
+QList<int> CodeEditor::breakpoint_lines() const {
+    QList<int> lines;
+    for (const auto& marker : breakpoints_) {
+        const int line = marker.blockNumber() + 1;
+        if (line > 0 && !lines.contains(line))
+            lines.append(line);
+    }
+    return lines;
+}
+
 void CodeEditor::set_breakpoints(const QList<int>& lines, int active) {
-    breakpoints_ = lines;
+    // Qt moves document cursors with text, including edits at the very start
+    // of a marked block. Keep them separate from the block's folding data.
+    breakpoints_.clear();
+    for (int line : lines) {
+        const auto block = document()->findBlockByNumber(line - 1);
+        if (block.isValid())
+            breakpoints_.append(QTextCursor(block));
+    }
     active_line_ = active;
     mark_line();
 }
@@ -1368,6 +1538,9 @@ void CodeEditor::show_completion_hint(const QString& keyword) {
 
 void CodeEditor::detach_external() {
     external_.stop();
+    failed_reads_ = 0;
+    external_warning_->hide();
+    resize_gutter();
     directory_.reset();
     external_path_.clear();
     external_saved_.clear();
@@ -1388,8 +1561,9 @@ void CodeEditor::open_external(const QString& suffix) {
         failed();
         return;
     }
-    if (!external_path_.isEmpty())
-        read_external();
+    // Reopening must never overwrite a working copy we could not import.
+    if (!external_path_.isEmpty() && !read_external())
+        return;
     QString file = QStringLiteral("Emu98");
     if (suffix == QStringLiteral(".py") || suffix == QStringLiteral(".bas") ||
         suffix == QStringLiteral(".e98macro"))
@@ -1426,42 +1600,78 @@ void CodeEditor::open_external(const QString& suffix) {
         failed();
         return;
     }
+    watch_external(path, text);
+}
+
+void CodeEditor::watch_external(const QString& path, const QString& initial) {
     external_path_ = path;
-    external_saved_ = text;
+    external_saved_ = initial;
     external_.start(700);
 }
 
-void CodeEditor::read_external() {
+bool CodeEditor::read_external() {
     if (isReadOnly() ||
         (QApplication::activeModalWidget() && QApplication::activeModalWidget() != window()))
-        return;
+        return false;
+    // Atomic saves can briefly remove the path. Only warn on a repeated failure.
+    const auto failure = [this](const QString& message) {
+        if (failed_reads_ < 2)
+            ++failed_reads_;
+        if (failed_reads_ == 2 &&
+            (external_warning_->isHidden() || external_warning_->text() != message)) {
+            external_warning_->setText(message);
+            external_warning_->setToolTip(external_path_);
+            external_warning_->show();
+            resize_gutter();
+        }
+        return false;
+    };
+    constexpr auto limit = 1024 * 1024;
     QFile file(external_path_);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
-        return;
-    const auto bytes = file.readAll();
+    if (!file.open(QIODevice::ReadOnly))
+        return failure(ui("Sync paused. Cannot read the external working copy."));
+    const auto bytes = file.read(limit + 1);
+    if (file.error() != QFileDevice::NoError)
+        return failure(ui("Sync paused. Cannot read the external working copy."));
+    if (bytes.size() > limit)
+        return failure(ui("Sync paused. The external working copy exceeds 1 MiB."));
     if (bytes.contains('\0') || !bytes.isValidUtf8())
-        return;
+        return failure(
+            ui("Sync paused. Save the external working copy as UTF-8 without NUL characters."));
+    failed_reads_ = 0;
+    if (!external_warning_->isHidden()) {
+        external_warning_->hide();
+        resize_gutter();
+    }
     const auto text =
         QString::fromUtf8(bytes).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     if (text == external_saved_)
-        return;
+        return true;
     const auto previous = toPlainText();
     const auto base = external_saved_;
     external_saved_ = text;
     if (text == previous)
-        return;
+        return true;
     if (previous != base && QMessageBox::question(this, ui("Open in external editor"),
                                                   ui("Both editors changed this text. Load the "
                                                      "external version? You can undo this change."),
                                                   QMessageBox::Yes | QMessageBox::No,
                                                   QMessageBox::No) != QMessageBox::Yes)
-        return;
-    auto cursor = textCursor();
-    const int pos = cursor.position();
-    cursor.select(QTextCursor::Document);
-    cursor.insertText(text);
-    cursor.setPosition(std::min(pos, document()->characterCount() - 1));
-    setTextCursor(cursor);
+        return true;
+    // Preserve cursor and marker positions in unchanged leading and trailing lines.
+    int first = 0;
+    while (first < previous.size() && first < text.size() && previous[first] == text[first])
+        ++first;
+    int old_end = int(previous.size()), new_end = int(text.size());
+    while (old_end > first && new_end > first && previous[old_end - 1] == text[new_end - 1]) {
+        --old_end;
+        --new_end;
+    }
+    QTextCursor change(document());
+    change.setPosition(first);
+    change.setPosition(old_end, QTextCursor::KeepAnchor);
+    change.insertText(text.mid(first, new_end - first));
+    return true;
 }
 
 } // namespace emu98::desktop

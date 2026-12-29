@@ -1,6 +1,6 @@
 #include "manual.hpp"
 #include "resource_profiles.hpp"
-#include "code_editor.hpp"
+#include "program_language.hpp"
 #include "keybindings.hpp"
 #include "localization.hpp"
 #include "resource_library.hpp"
@@ -443,12 +443,15 @@ QIcon swatch(const EditorColors& colors) {
     return QIcon(sample);
 }
 
-QWidget* theme_editor(QWidget* parent, Profile& profile) {
+QWidget* theme_editor(QWidget* parent, Profile& profile, QString& language,
+                      const ProgramFont& glyphs) {
     auto* page = new QWidget(parent);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* syntax = new QComboBox(page);
     syntax->addItems({"CASIO Python", "CASIO BASIC", "E98MACRO BASIC"});
+    syntax->setObjectName("editor-theme-language");
+    syntax->setCurrentIndex(language == "casio-basic" ? 1 : language == "e98macro" ? 2 : 0);
     syntax->setToolTip(ui("Preview"));
     layout->addWidget(syntax);
     auto* preview = new QLabel(page);
@@ -459,6 +462,24 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
     preview->setFrameShape(QFrame::StyledPanel);
     preview->setMargin(6);
     layout->addWidget(preview);
+    // Use the editor's own highlighter, glyph grid and bitmap painter. A scoped
+    // family still overrides the ROM, including in a partially edited scheme.
+    auto* basic = new CodeEditor(page);
+    basic->setObjectName("editor-theme-basic-preview");
+    basic->setReadOnly(true);
+    basic->setFocusPolicy(Qt::NoFocus);
+    basic->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    basic->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto resolved_fonts = std::make_shared<FontStyles>(local_fonts(profile.fonts));
+    CodeLanguage sample;
+    sample.id = "casio-basic";
+    sample.glyphs = glyphs;
+    sample.preview_color = [&profile](Ink role) { return profile.colors[int(role)]; };
+    sample.preview_style = [resolved_fonts](Ink role) { return resolved_fonts->at(int(role)); };
+    basic->configure(std::move(sample));
+    new programs::Highlight(basic);
+    basic->setPlainText(QStringLiteral("For 1→I To 10\nLocate 1,1,I\nNext"));
+    layout->addWidget(basic);
     auto* table = new QTableWidget(int(Ink::count), 4, page);
     table->setObjectName("editor-colors");
     table->setHorizontalHeaderLabels({ui("Name"), ui("Color"), ui("Font"), ui("Font style")});
@@ -473,7 +494,7 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
     layout->addWidget(table, 1);
     auto& colors = profile.colors;
     auto& fonts = profile.fonts;
-    const auto refresh = [&colors, &fonts, table, preview, syntax] {
+    const auto refresh = [&colors, &fonts, table, preview, syntax, basic, resolved_fonts] {
         const auto resolved = local_fonts(fonts);
         auto face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
         resolved[int(Ink::text)].apply(face);
@@ -486,13 +507,13 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
             return QStringLiteral("<span style=\"color:%1;%2\">%3</span>")
                 .arg(colors[int(role)].name(), resolved[int(role)].css(), src.toHtmlEscaped());
         };
-        if (syntax->currentIndex() == 1) {
-            preview->setText(fragment(Ink::keyword, "For ") + fragment(Ink::number, "1") +
-                             fragment(Ink::op, "→") + fragment(Ink::variable, "I") +
-                             fragment(Ink::keyword, " To ") + fragment(Ink::number, "10") + "<br>" +
-                             fragment(Ink::builtin, "Locate ") + fragment(Ink::number, "1,1") +
-                             "," + fragment(Ink::variable, "I") + "<br>" +
-                             fragment(Ink::keyword, "Next"));
+        const bool is_basic = syntax->currentIndex() == 1;
+        preview->setVisible(!is_basic);
+        basic->setVisible(is_basic);
+        if (is_basic) {
+            *resolved_fonts = resolved;
+            basic->refresh_colors();
+            basic->setFixedHeight(basic->fontMetrics().lineSpacing() * 4 + 12);
         } else if (syntax->currentIndex() == 2) {
             preview->setText(fragment(Ink::keyword, "IF ") + fragment(Ink::module, "Calc") +
                              fragment(Ink::property, ".IsOn ") + fragment(Ink::keyword, "THEN") +
@@ -681,7 +702,11 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
             });
         }
     }
-    QObject::connect(syntax, &QComboBox::currentIndexChanged, page, refresh);
+    QObject::connect(
+        syntax, &QComboBox::currentIndexChanged, page, [&language, refresh](int index) {
+            language = index == 1 ? "casio-basic" : index == 2 ? "e98macro" : "casio-python";
+            refresh();
+        });
     refresh();
     return page;
 }
@@ -691,6 +716,8 @@ QWidget* theme_editor(QWidget* parent, Profile& profile) {
 class ProfileManager final : public QDialog {
     const bool editor_;
     const QString category_;
+    QString language_;
+    const ProgramFont glyphs_;
     std::vector<Profile> profiles_;
     std::vector<QString> removed_;
     QSet<QString> modified_;
@@ -745,7 +772,7 @@ class ProfileManager final : public QDialog {
         if (!valid)
             return;
         if (editor_) {
-            page_ = theme_editor(this, selected());
+            page_ = theme_editor(this, selected(), language_, glyphs_);
             if (editable) {
                 for (auto* box : page_->findChildren<QComboBox*>())
                     if (box->objectName().startsWith("ink-family-"))
@@ -906,9 +933,10 @@ class ProfileManager final : public QDialog {
     }
 
   public:
-    ProfileManager(QWidget* parent, const QString& layout, const QString& ref)
+    ProfileManager(QWidget* parent, const QString& layout, const QString& ref,
+                   const QString& language = {}, ProgramFont glyphs = {})
         : QDialog(parent), editor_(layout.isEmpty()), category_(category(editor_)),
-          profiles_(library(layout, !editor_)) {
+          language_(language), glyphs_(std::move(glyphs)), profiles_(library(layout, !editor_)) {
         setObjectName(category_ + "-manager");
         setWindowTitle((editor_ ? ui("Editor colors") : ui("Keyboard shortcuts")) + " - Emu98");
         resize(editor_ ? 940 : 845, 585);
@@ -1051,7 +1079,8 @@ void save_colors(const EditorSelections& draft) {
             editor->refresh_colors();
 }
 
-void edit_colors(QFormLayout* form, EditorSelections& draft) {
+void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& language,
+                 const std::function<ProgramFont()>& glyphs) {
     auto* page = form->parentWidget();
     std::array<QComboBox*, languages.size()> boxes{};
     constexpr std::array titles{"CASIO BASIC", "E98MACRO BASIC", "CASIO Python"};
@@ -1068,6 +1097,7 @@ void edit_colors(QFormLayout* form, EditorSelections& draft) {
         QObject::connect(box, &QComboBox::currentIndexChanged, page, [i, box, &draft, manager] {
             draft[i] = box->currentData().toString();
             manager->setProperty("theme", draft[i]);
+            manager->setProperty("language", QString::fromLatin1(languages[i]));
         });
     }
     form->addRow(manager);
@@ -1084,9 +1114,14 @@ void edit_colors(QFormLayout* form, EditorSelections& draft) {
         }
     };
     reload();
-    manager->setProperty("theme", draft.front());
-    QObject::connect(manager, &QPushButton::clicked, page, [page, manager, reload] {
-        ProfileManager dialog(page, {}, manager->property("theme").toString());
+    const auto entry =
+        std::ranges::find_if(languages, [&](const char* id) { return language == id; });
+    const auto current = entry == languages.end() ? 0 : std::size_t(entry - languages.begin());
+    manager->setProperty("theme", draft[current]);
+    manager->setProperty("language", language);
+    QObject::connect(manager, &QPushButton::clicked, page, [page, manager, reload, glyphs] {
+        ProfileManager dialog(page, {}, manager->property("theme").toString(),
+                              manager->property("language").toString(), glyphs());
         if (dialog.exec() == QDialog::Accepted) {
             manager->setProperty("theme", dialog.current());
             reload();

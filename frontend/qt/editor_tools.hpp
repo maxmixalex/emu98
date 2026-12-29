@@ -3,6 +3,8 @@
 #include <QIcon>
 #include <QPalette>
 #include <array>
+#include <functional>
+#include "emu98/program_font.hpp"
 class QFormLayout;
 class QTextCharFormat;
 namespace emu98::desktop {
@@ -67,6 +69,7 @@ struct InkStyle {
 InkStyle ink_style(Ink role, const QString& language = {});
 using EditorSelections = std::array<QString, 3>;
 EditorSelections editor_selections();
-void edit_colors(QFormLayout* form, EditorSelections& draft);
+void edit_colors(QFormLayout* form, EditorSelections& draft, const QString& language,
+                 const std::function<ProgramFont()>& glyphs);
 void save_colors(const EditorSelections& draft);
 } // namespace emu98::desktop

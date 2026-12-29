@@ -184,6 +184,14 @@ std::vector<u8> Session::save_snapshot() const {
     return SnapshotCodec::save(machine(), baseline_);
 }
 
+void Session::validate_snapshot(std::span<const u8> bytes) const {
+    // Use the full decoder so even a nested media format or mismatched card
+    // is rejected before prompting the user to replace the active session.
+    if (machine().serial_attached())
+        throw Fault("Disconnect the serial transport before restoring a state");
+    (void)SnapshotCodec::load_with_card(bytes, baseline_, machine().sd());
+}
+
 void Session::load_snapshot(std::span<const u8> bytes) {
     // A failed decode never touches the current instance or the export baseline.
     if (machine().serial_attached())
