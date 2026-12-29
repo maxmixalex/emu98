@@ -302,7 +302,10 @@ void CodeEditor::analyze_tokens() {
         row += tokens[i].toInt();
         col = (tokens[i].toInt() ? 0 : col) + tokens[i + 1].toInt();
         if (type >= 0 && type < int(roles.size()))
-            marks[row].append(Semantic{col, tokens[i + 2].toInt(), roles[std::size_t(type)]});
+            marks[row].append(Semantic{col, tokens[i + 2].toInt(),
+                                       type == 1 && (tokens[i + 4].toInt() & 1)
+                                           ? Ink::builtin
+                                           : roles[std::size_t(type)]});
     }
     QHash<int, QList<TypeHint>> annotations;
     if (show_types_ && language_.id == "casio-python") {
@@ -338,7 +341,7 @@ void CodeEditor::refresh_colors() {
     // Line numbers need the scheme's contrast even if the application
     // palette uses the opposite light/dark setting.
     auto numbers = color(Ink::text);
-    numbers.setAlphaF(.74);
+    numbers.setAlphaF(0.74f);
     colors.setColor(QPalette::PlaceholderText, numbers);
     colors.setColor(QPalette::Highlight, color(Ink::selection));
     colors.setColor(QPalette::HighlightedText,

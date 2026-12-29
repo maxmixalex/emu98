@@ -25,6 +25,19 @@ Executing def creates a function and binds it to name. Defaults are evaluated no
 | `*args` | Pack remaining positional arguments into a tuple |
 | `**kw` | Pack remaining keywords into a dictionary |
 
+A function name can occur on the right side of an assignment. `f = square` saves the function object. `f = square(3)` saves the result of one call. In the first case, rebinding `square` later leaves `f` referring to the original function.
+
+```python
+def square(x):
+    return x * x
+
+f = square
+square = 3
+print(f(square))  # 9
+```
+
+Replacing `f(square)` with `square(3)` raises `TypeError` because `square` now holds an integer. If a built-in call fails in this way, check for assignments to names such as `sum` or `list`.
+
 ## 8.2. Calls and argument binding
 
 ```python
@@ -39,11 +52,35 @@ Output is `8 12 12`. At the call site `*pair` unpacks an iterable and `**mapping
 
 **Default objects**　`def f(items=[]):` shares a list between calls. For a fresh list use `items=None` and create the list inside the function under `if items is None:`.
 
+Argument expressions are evaluated before the call. Positional arguments fill parameter slots in order. Keywords identify parameters by name. An optional parameter left unbound takes its default. The following calls use the definition of `scale` above.
+
+| Call | Binding |
+| --- | --- |
+| `scale(4, factor=5)` | `x` is 4 and `factor` is 5. The result is 20. |
+| `scale(factor=5)` | The required `x` is missing. |
+| `scale(4, x=5)` | Both the positional argument and the keyword supply `x`. |
+| `scale(4, n=5)` | There is no parameter named `n` and no `**kw` to collect it. |
+
+The last three calls fail before the body starts. A handler for such a `TypeError` must therefore enclose the call in the caller.
+
+**Mutation**　Passing a list does not copy it. Assigning to a parameter changes a local binding. Assigning to a list element changes the object supplied by the caller.
+
+```python
+def adjust(a):
+    a[0] += 1
+    a = [0]
+    return a
+
+values = [3, 7]
+other = adjust(values)
+print(values, other)  # [4, 7] [0]
+```
+
 ## 8.3. return
 
 `return [expression]`
 
-End the current call and deliver a value to the caller. Bare return and falling off the end both return None. Comma-separated results form a tuple. A function containing yield follows [generator rules](python-04-scope.en.md).
+End the current call and deliver a value to the caller. Bare return and falling off the end both return None. Comma-separated results form a tuple. A function containing yield follows [generator rules](python-08-functions.en.md#section-6).
 
 ```python
 def split(n):
@@ -53,11 +90,24 @@ minutes, seconds = split(125)
 print(minutes, seconds)  # 2 5
 ```
 
+`print` writes to the screen. Use `return` to supply a result to a subsequent calculation. If the body above only calls `print(n // 60, n % 60)`, the two numbers still appear, but the caller cannot unpack `None` into two variables.
+
 ## 8.4. lambda
 
 `lambda parameters: expression`
 
 Return an anonymous function. The body is one expression evaluated on each call. `lambda x: x*x` creates a one-parameter function returning the square of x.
+
+A function may itself be an argument. Here `difference` calls the same function at two endpoints and returns the change in its value. The caller supplies the `lambda` without invoking it.
+
+```python
+def difference(f, a, b):
+    return f(b) - f(a)
+
+print(difference(lambda x: x*x, 2, 5))  # 21
+```
+
+A conditional expression is allowed. For a body containing assignments, loops or several `return` statements, use `def`.
 
 ## 8.5. Default values and variable argument lists
 
@@ -72,6 +122,21 @@ def add_item(item, *, items=None):
 
 print(add_item(4))  # [4]
 ```
+
+In this example `add_item(4, [])` raises `TypeError` because `items` is keyword-only. Use `add_item(4, items=[])`. An empty list still makes `items is None` false, so the function keeps the caller's list.
+
+```python
+def total(first, *rest, **options):
+    value = first + sum(rest)
+    if "factor" in options:
+        value *= options["factor"]
+    return value
+
+print(total(4))                      # 4
+print(total(4, 2, 1, factor=3))       # 21
+```
+
+The first call binds `rest` to an empty tuple and `options` to an empty dictionary. The second binds them to `(2, 1)` and `{'factor': 3}`. If `factor` is the only supported option, declare it explicitly so that misspelled keywords are rejected.
 
 ## 8.6. Generator functions
 
@@ -91,6 +156,33 @@ g = down(3)
 print(next(g), list(g))  # 3 [2, 1]
 ```
 
+A subsequent `list(g)` gives `[]`. Call `down(3)` again for a fresh traversal. If only the total is needed, passing a generator directly to `sum` avoids storing all the terms at once.
+
+```python
+def squares(n):
+    for k in range(1, n + 1):
+        yield k * k
+
+print(sum(squares(4)))  # 30
+```
+
+**Implementation note**　The calculator's [next](python-11-builtins.en.md) accepts one argument. Catch `StopIteration` to detect exhaustion explicitly. A `for` loop handles exhaustion automatically.
+
 ## 8.7. Decorators
 
 Decorator expressions are evaluated at definition time. With `@f` on `g`, the function object is passed to `f` and its result bound to `g`. Multiple decorators apply from the one nearest the definition outwards. See [Annotations](python-16-types.en.md).
+
+```python
+def twice(f):
+    def apply(x):
+        return f(f(x))
+    return apply
+
+@twice
+def step(x):
+    return x + 3
+
+print(step(4))  # 10
+```
+
+The decoration has the effect of defining `step` and then executing `step = twice(step)`. On each call, `apply` retrieves the original function from its closure. The first call yields 7 and the second yields 10. Omitting `return apply` would bind the decorated name `step` to `None`.

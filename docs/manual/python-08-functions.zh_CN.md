@@ -25,6 +25,19 @@ def name(parameters):
 | `*args` | 将剩余位置实参收集为元组 |
 | `**kw` | 将剩余关键字实参收集为字典 |
 
+函数名和其他名称一样，可以作为赋值的右侧。`f = square` 保存函数对象，`f = square(3)` 保存本次调用的结果。即使稍后把 `square` 绑定到另一个对象，前一种写法得到的 `f` 仍然引用原来的函数。
+
+```python
+def square(x):
+    return x * x
+
+f = square
+square = 3
+print(f(square))  # 9
+```
+
+在最后一行写 `square(3)` 则会引发 `TypeError`。这时 `square` 的值是整数。遇到同类错误时，检查是否曾用 `sum`、`list` 等函数名保存中间结果。
+
 ## 8.2. 调用与参数绑定
 
 ```python
@@ -38,6 +51,30 @@ print(scale(4), scale(factor=3, x=4), scale(*pair))
 依次输出 `8 12 12`。调用处 `*pair` 展开可迭代对象，`**mapping` 按键提供关键字实参。缺少必需参数、重复绑定或参数过多时引发 TypeError。部分固件内置函数只接受位置实参。
 
 **默认对象**　`def f(items=[]):` 会在各次调用间共享列表。每次需要新列表时用 `items=None`，再在函数体内判断 `if items is None:` 并新建。
+
+调用前先求出实参表达式的值。位置实参依次占用形参，关键字实参按名称绑定。仍未绑定的可选形参取各自的默认值。下表沿用 `scale` 的定义。
+
+| 调用 | 绑定结果 |
+| --- | --- |
+| `scale(4, factor=5)` | `x` 为 4，`factor` 为 5，返回 20 |
+| `scale(factor=5)` | 缺少 `x` |
+| `scale(4, x=5)` | 位置实参和关键字实参都要绑定 `x` |
+| `scale(4, n=5)` | 没有名为 `n` 的形参，也没有 `**kw` 接收它 |
+
+后三次调用都在进入函数体之前失败。因此，要在调用时处理这类 `TypeError`，应将调用表达式放入调用方的 `try` 语句。
+
+**对象的修改**　实参传递时不复制列表。在函数内给形参重新赋值，只改变局部绑定。给列表元素赋值则会修改调用者传入的对象。
+
+```python
+def adjust(a):
+    a[0] += 1
+    a = [0]
+    return a
+
+values = [3, 7]
+other = adjust(values)
+print(values, other)  # [4, 7] [0]
+```
 
 ## 8.3. return
 
@@ -53,11 +90,24 @@ minutes, seconds = split(125)
 print(minutes, seconds)  # 2 5
 ```
 
+`print` 把结果写到屏幕上。若后续计算还要用到结果，应通过 `return` 传出。例如上例如果改用 `print(n // 60, n % 60)` 并省略 `return`，屏幕上仍会显示两个数，调用者却无法把 `None` 解包成两个变量。
+
 ## 8.4. lambda
 
 `lambda parameters: expression`
 
 返回匿名函数。函数体只能是一个表达式，调用时求值。`lambda x: x*x` 与定义一个返回 x 平方的单参数函数等价。
+
+函数也可以用作实参。下面的 `difference` 在两个端点调用同一个函数，返回两个函数值之差。传入 `lambda` 时不加调用括号。
+
+```python
+def difference(f, a, b):
+    return f(b) - f(a)
+
+print(difference(lambda x: x*x, 2, 5))  # 21
+```
+
+表达式中可以使用条件表达式。若计算要求赋值、循环或多个 `return` 分支，应把函数体写在 `def` 之后。
 
 ## 8.5. 默认值与可变参数
 
@@ -72,6 +122,21 @@ def add_item(item, *, items=None):
 
 print(add_item(4))  # [4]
 ```
+
+上例中 `add_item(4, [])` 引发 `TypeError`，因为 `items` 只能以关键字传递。写成 `add_item(4, items=[])` 即可。即使传入空列表，`items is None` 也为假，因此函数会保留调用者提供的列表。
+
+```python
+def total(first, *rest, **options):
+    value = first + sum(rest)
+    if "factor" in options:
+        value *= options["factor"]
+    return value
+
+print(total(4))                      # 4
+print(total(4, 2, 1, factor=3))       # 21
+```
+
+第一次调用中 `rest` 是空元组，`options` 是空字典。第二次调用中它们分别是 `(2, 1)` 和 `{'factor': 3}`。若函数只允许 `factor` 一个选项，显式声明这个形参能让解释器发现拼写错误。
 
 ## 8.6. 生成器函数
 
@@ -91,6 +156,33 @@ g = down(3)
 print(next(g), list(g))  # 3 [2, 1]
 ```
 
+此后 `list(g)` 为 `[]`。再次遍历同一组数需要重新调用 `down(3)`。若只需要总和，可把生成器直接传给 `sum`，避免同时保存所有项。
+
+```python
+def squares(n):
+    for k in range(1, n + 1):
+        yield k * k
+
+print(sum(squares(4)))  # 30
+```
+
+**实现说明**　此处的 [next](python-11-builtins.zh_CN.md) 只接受一个参数。迭代器耗尽时可以捕获 `StopIteration`。若只是按顺序处理所有项，`for` 自行处理迭代结束。
+
 ## 8.7. 装饰器
 
 装饰器表达式在定义函数时求值。用 `@f` 修饰 `g` 时，函数对象传给 `f`，其结果绑定到 `g`。多个装饰器从最靠近函数定义的一个开始应用。参数和返回值注解见[类型标注](python-16-types.zh_CN.md)。
+
+```python
+def twice(f):
+    def apply(x):
+        return f(f(x))
+    return apply
+
+@twice
+def step(x):
+    return x + 3
+
+print(step(4))  # 10
+```
+
+这里的装饰相当于先定义 `step`，再执行 `step = twice(step)`。调用时 `apply` 通过闭包取得原来的函数，先求出 7，再把 7 传给同一函数得到 10。若遗漏 `return apply`，装饰后名称 `step` 将绑定到 `None`。

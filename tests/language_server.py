@@ -558,6 +558,104 @@ def convert(str: Codec):
     assert "count" in {i["label"] for i in replies["4"]}
 
 
+def check_builtin_context(exe: str) -> None:
+    """Calculator signatures follow bindings, even with a user function of the same name."""
+    doc = {"uri": "untitled:casio-python"}
+    t = Transcript()
+    t.send("init", "initialize")
+    script = """# enumerate is unavailable
+my_enumerate = 'enumerate'
+enu
+import builtins as b
+b.enumerate([2])
+pow(2, 3)
+next([1])
+open("file")
+print(1)
+def use(print, enumerate):
+    print(enumerate)
+    return enu
+def outer():
+    def pow(x: int): return x
+    return pow(1)
+def custom():
+    def enumerate(x: int): return x
+    return enu
+"""
+    script += 'import math\nmath.pow(2,3)\nopen("x", "w")\n'
+    # A file containing many ordinary tokens must not lose later compatibility warnings.
+    script += "# text.encode()\n" * 140 + 'text = "abc"\ntext.encode()\n'
+    t.send(
+        "",
+        "textDocument/didOpen",
+        textDocument={**doc, "text": script, "languageId": "casio-python", "version": 1},
+    )
+    for name, method, prefix in (
+        ("modes", "completion", 'open("x", "'),
+        ("keywords", "completion", 'open("x", '),
+        ("module_pow", "hover", "math.po"),
+        ("comment", "completion", "enu"),
+        ("member", "completion", "b.enu"),
+        ("parameter", "completion", "    return enu"),
+        ("local", "signatureHelp", "    return pow("),
+        ("shadow", "hover", "    return po"),
+        ("tokens", "semanticTokens/full", ""),
+        ("diag", "diagnostic", ""),
+    ):
+        t.send(
+            name, "textDocument/" + method, textDocument=doc, position=lsp_position(script, prefix)
+        )
+    native = {"pow": "(x, y)", "next": "(iterator)", "open": "(name)"}
+    for name in native:
+        for method in ("hover", "completion", "signatureHelp"):
+            prefix = name + "(" if method == "signatureHelp" else name[:2]
+            t.send(
+                name + method,
+                "textDocument/" + method,
+                textDocument=doc,
+                position=lsp_position(script, prefix),
+            )
+    t.send("custom", "textDocument/completion", textDocument=doc, position=point(17, 14))
+    t.send(
+        "",
+        "textDocument/didChange",
+        textDocument={**doc, "version": 2},
+        contentChanges=[{"text": "from builtins import enu"}],
+    )
+    t.send("explicit", "textDocument/completion", textDocument=doc, position=point(0, 24))
+    actual = t.run(exe)
+    assert not any(item.get("kind") == 12 for item in actual["modes"]), actual["modes"]
+    assert not any(item["label"].endswith("=") for item in actual["keywords"])
+    assert "NotImplementedError" not in str(actual["module_pow"]), actual["module_pow"]
+    for context in ("comment", "member", "explicit", "parameter", "custom"):
+        labels = {item["label"] for item in actual[context]}
+        assert ("enumerate" in labels) == (context in {"parameter", "custom"}), (context, labels)
+    for name, arguments in native.items():
+        h = actual[name + "hover"]["contents"][0]["value"]
+        assert h == name + arguments, h
+        completion = next(item for item in actual[name + "completion"] if item["label"] == name)
+        assert completion["detail"] == "def " + name + arguments, completion
+        signatures = actual[name + "signatureHelp"]["signatures"]
+        assert len(signatures) == 1 and signatures[0]["label"] == arguments, signatures
+    assert "(x: int)" in actual["local"]["signatures"][0]["label"], actual["local"]
+    assert "pow(x: int)" in actual["shadow"]["contents"][0]["value"], actual["shadow"]
+    errors = actual["diag"]["items"]
+    assert {e["range"]["start"]["line"] for e in errors if e.get("code") == "unavailable-api"} == {
+        4,
+        len(script.splitlines()) - 1,
+    }, errors
+    data = actual["tokens"]["data"]
+    tokens = {}
+    row = col = 0
+    for i in range(0, len(data), 5):
+        delta, step, _length, kind, flags = data[i : i + 5]
+        row += delta
+        col = step if delta else col + step
+        tokens[row, col] = (kind, flags)
+    assert tokens[8, 0] == (1, 1), tokens
+    assert tokens[10, 4][1] == 0 and tokens[14, 11] == (1, 0), tokens
+
+
 def check_manual(exe: str) -> None:
     """Validate the published code blocks using the same parsers as the editor."""
     t = Transcript()
@@ -596,4 +694,5 @@ if __name__ == "__main__":
     check_project(sys.argv[1])
     check_calculator_apis(sys.argv[1])
     check_builtin_members(sys.argv[1])
+    check_builtin_context(sys.argv[1])
     check_manual(sys.argv[1])

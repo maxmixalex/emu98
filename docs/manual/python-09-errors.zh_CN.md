@@ -13,6 +13,23 @@ handler    ::= "except" [expression ["as" name]] ":" suite
 
 `raise` 后可指定异常实例或异常类。省略表达式时重新引发当前处理的异常。语法错误在编译代码块时发生，同一代码块中的处理器没有机会执行。
 
+函数可以用异常报告无法给出结果的情况。例如，一组观测值的极差是最大值减最小值。只有一个观测值时极差为零，空序列的极差则没有定义。若两种情况一律返回零，调用方无法区分。
+
+```python
+def span(values):
+    if not values:
+        raise ValueError("empty sample")
+    return max(values) - min(values)
+
+for sample in ([9, 5, 8], [4], []):
+    try:
+        print(span(sample))
+    except ValueError:
+        print("No data")
+```
+
+依次输出三行 `4`、`0` 和 `No data`。第三次调用执行到 `raise` 就结束，既不计算最大值，也不执行外层的 `print` 调用。
+
 ## 9.2. try 语句
 
 try 包含可能失败的操作。按顺序选择第一个匹配的 except。若没有异常则执行可选的 else。离开保护块时执行 finally。用 `raise ValueError("range")` 显式抛出异常。
@@ -27,9 +44,48 @@ except ZeroDivisionError:
     print("Zero")
 ```
 
+输入 `2` 时执行除法并显示商。输入 `0` 时整数转换成功，除法引发 `ZeroDivisionError`。输入 `2.5` 时，`int` 不能把这串字符当作整数读取，执行转入第一个处理器，除法没有机会执行。
+
+处理器结束后，执行从整条 `try` 语句之后继续。若要在输入有误时重试，须把读取和转换放入循环。使 `try` 只包含转换操作，可以避免把后续计算中的 `ValueError` 误认为输入格式错误。
+
+```python
+while True:
+    text = input("n? ")
+    try:
+        n = int(text)
+    except ValueError:
+        print("Try again")
+        continue
+    break
+print(n * n)
+```
+
+先输入 `?`，再输入 `6`。第一次显示 `Try again` 并重新提示，第二次退出循环并显示 `36`。
+
 ## 9.3. 异常传播
 
 解释器按顺序检查处理子句，异常类也能匹配其子类。未处理的异常会退出当前调用。处理子句中的空参数 `raise` 再次引发正在处理的异常。受保护的语句体正常结束时执行 `else`，离开整个语句时执行 `finally`。
+
+当一层调用只能补充上下文时，可以记录有问题的数据，再把是否继续的决定交给外层。下例的 `raise` 没有表达式，因而外层仍能按原来的异常类型匹配。
+
+```python
+def reading(text):
+    try:
+        return int(text)
+    except ValueError:
+        print("Bad:", text)
+        raise
+
+total = 0
+for text in ("3", "?", "8"):
+    try:
+        total += reading(text)
+    except ValueError:
+        continue
+print(total)
+```
+
+输出为 `Bad: ?` 和 `11`。第二次迭代中，右侧调用未能返回，故 `total` 仍为 3。若把外层的 `try` 移到整个 `for` 之外，错误会使循环提前结束，最后的 `8` 也会被略过。
 
 ## 9.4. 异常处理器的选择
 
@@ -49,6 +105,15 @@ print(read_number("7"), read_number("?"))  # 49 None
 
 **参见**　[内置异常](python-12-types-exceptions.zh_CN.md)按异常类型列出触发条件。
 
+多个异常需要同一处理方式时，把异常类写成一个元组，例如 `except (ValueError, IndexError):`。若需要查看异常对象，写成 `except ValueError as err:` 后可在处理器中使用 `err`。不带类型的 `except:` 必须放在最后，它也可能截获用户发出的 `KeyboardInterrupt`。
+
+| 异常发生的位置 | 在哪里继续查找处理器 |
+| --- | --- |
+| `try` 的语句组 | 从当前语句的第一个 `except` 开始 |
+| 已经选中的 `except` 内 | 离开当前语句后向外查找，跳过同级的其他处理器 |
+| `else` 内 | 向外查找，同级的 `except` 只保护 `try` 的语句组 |
+| `finally` 内 | 新异常向外传播，原来待返回的结果不再交给调用者 |
+
 ## 9.5. 清理和控制流
 
 若 `try` 中的语句执行 `return`，先求返回表达式的值，再执行 `finally`，最后把保存的值交给调用方。清理子句中的新异常会阻止原来的返回。
@@ -66,6 +131,36 @@ print(result(events))  # 1
 print(events)          # ['work', 'end']
 ```
 
+`finally` 也适用于临时修改的对象。下面的函数暂时向列表末尾添加一个值，完成计算后恢复列表。`int(text)` 若引发异常，恢复操作仍会执行。
+
+```python
+def trial(values, text):
+    values.append(0)
+    try:
+        values[-1] = int(text)
+        return sum(values)
+    finally:
+        values.pop()
+
+a = [3, 5]
+print(trial(a, "2"))  # 10
+try:
+    trial(a, "?")
+except ValueError:
+    print(a)          # [3, 5]
+```
+
+把 `append` 放在 `try` 之前，只有成功添加元素后才需要删除。清理子句中应避免 `return`，否则它会取代正在进行的返回，也可能使调用者错过本应收到的异常。
+
 ## 9.6. 阅读异常信息
 
 先看最后一行的异常类型。`TypeError` 常见于操作数类型不适用或传参数量不正确，`ValueError` 则表示类型可以接受而具体值不合要求。再向上找实际执行该操作的文件和行号。若问题来自调用者传入的数据，沿调用栈回到给实参赋值的位置。
+
+移植桌面脚本时，还要区别接口缺失、参数形式不受支持和操作尚未实现。下面几项对应[版本与兼容性](python-versions.zh_CN.md)所列机型和 OS。
+
+| 表达式 | 异常 | 检查方法 |
+| --- | --- | --- |
+| `next(iter([]), 0)` | `TypeError` | 本机只接受单参数 `next`。用 `try` 捕获 `StopIteration` 后提供默认值。 |
+| `next(iter([]))` | `StopIteration` | 调用形式正确，迭代器中没有元素。 |
+| `"abc"[::-1]` | `NotImplementedError` | 改成 `"".join(list("abc")[::-1])`，让列表承担反向切片。 |
+| `int("2.5")` | `ValueError` | 检查原始输入。只有允许小数时才改用 `float`。 |

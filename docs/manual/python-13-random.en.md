@@ -2,17 +2,32 @@
 
 [CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Mathematics and random numbers](python-numeric.en.md) » Pseudo-random numbers (random)  |  [Previous](python-13-math.en.md)  |  [Next](python-graphics.en.md)
 
-The module functions share generator state. On the same implementation a fixed initial state and the same sequence of calls reproduce a sample.
+The module functions share generator state. On the same implementation a fixed initial state and the same sequence of calls reproduce a sample. Start with `import random` and pass arguments by position. For a repeatable experiment, set the seed before drawing the first sample.
 
 ## Generator state
 
 `random.seed(n)`
 
-Initialize the generator with integer n. This implementation requires n and raises `TypeError` if omitted.
+Initialize the generator with integer n. This implementation requires n and raises `TypeError` if omitted. Return `None`. Reseeding with the same value on each iteration restarts the sequence, giving its first item each time. Seed once before the loop to reproduce a succession of draws.
+
+```python
+import random
+random.seed(17)
+first = random.randrange(100)
+random.seed(17)
+print(random.randrange(100) == first)  # True
+```
 
 `random.getrandbits(k)`
 
-Return a nonnegative integer with k random bits. Values outside 1 through 32 raise `ValueError`.
+Return a nonnegative integer with k random bits. Values outside 1 through 32 raise `ValueError`. The result n satisfies `0 <= n < 2 ** k`. Leading zero bits are allowed. For example, `random.getrandbits(3)` returns an integer between 0 and 7. The following example reads three switch states from the same number, starting with the least significant bit.
+
+```python
+import random
+n = random.getrandbits(3)
+print(n)
+print([n >> i & 1 for i in range(3)])
+```
 
 ## Integers and sequences
 
@@ -20,25 +35,27 @@ Return a nonnegative integer with k random bits. Values outside 1 through 32 rai
 
 `random.randrange(start, stop[, step])`
 
-Choose an item from the corresponding nonempty `range`. The endpoint stop is excluded.
+Choose an item from the corresponding nonempty `range`. The endpoint stop is excluded. Supply integer arguments. With one argument, start defaults to 0. The default step is 1. A positive step requires `start < stop`, and a negative step requires `start > stop`. See the built-in [range](python-11-builtins.en.md#api-range) type.
 
 `random.randint(a, b)`
 
-Return a random integer n with `a <= n <= b`. Both endpoints are possible.
+Return a random integer n with `a <= n <= b`. Both endpoints are possible. Equal bounds give that integer, so `random.randint(4, 4)` always returns 4. To roll a six-sided die, use `random.randint(1, 6)` or the equivalent interval `random.randrange(1, 7)`.
 
 `random.choice(seq)`
 
-Return one item of a nonempty sequence. An empty sequence raises `IndexError`.
+Return one item of a nonempty sequence. An empty sequence raises `IndexError`. The function picks a position and returns its element, leaving the sequence unchanged. In `['A', 'A', 'B']`, two positions yield `'A'`. Remove duplicates first if each distinct value should have the same chance of being selected.
 
 ## Real-valued distributions
 
 `random.random()`
 
-Return a floating-point number in [0, 1).
+Return a floating-point number in [0, 1). To simulate an event with probability p, use `random.random() < p` with `0 <= p <= 1`. The strict inequality ensures that the event never occurs for p equal to 0 and always occurs for p equal to 1.
 
 `random.uniform(a, b)`
 
 Return a uniformly distributed floating-point value between a and b. Rounding affects endpoint inclusion.
+
+For example, `x + random.uniform(-0.5, 0.5)` adds uniform noise of amplitude 0.5 to a reading x. Use `randint` for equally likely integer results. Rounding a uniform real number to the nearest integer generally gives the end integers only half the interval width of the interior ones.
 
 ```python
 import random
@@ -58,6 +75,14 @@ print(a == [random.randint(1, 6) for i in range(4)])  # True
 | `random.randint(2, 3)` | 2, 3 |
 
 A zero step or an empty range raises `ValueError`. Using `randint(0, len(s))` for an index can produce the length itself. Use `randrange(len(s))` or choose an element directly with `choice(s)`.
+
+| Call | Result | Explanation |
+| --- | --- | --- |
+| `random.randrange(5, 6)` | `5` | Only the start value is in range |
+| `random.randrange(5, 5)` | `ValueError` | The bounds coincide |
+| `random.randrange(1, 5, -1)` | `ValueError` | The step points away from the stop value |
+| `random.choice([])` | `IndexError` | There is no position to select |
+| `random.getrandbits(0)` | `ValueError` | At least one bit is required |
 
 ## Sampling without replacement
 
@@ -83,3 +108,20 @@ print(draw(range(1, 11), 3))
 ```
 
 Sampling without replacement concerns positions in the original sequence. Equal values may still be drawn if they occur at several positions. To reproduce an experiment, preserve the input order and sequence of random calls as well as the seed.
+
+## Counting outcomes
+
+The following example rolls a die 120 times. It stores six counters and subtracts one from the face value to obtain the list index.
+
+```python
+import random
+random.seed(12)
+counts = [0] * 6
+for i in range(120):
+    face = random.randint(1, 6)
+    counts[face - 1] += 1
+print(counts)
+print(sum(counts))  # 120
+```
+
+The expected count for each face is 20. The six counts need not be equal in a single run. If their sum is less than 120, check for a list reinitialized in the loop or a branch that skips an increment.

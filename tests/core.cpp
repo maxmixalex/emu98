@@ -201,6 +201,34 @@ static void peripheral_semantics(const std::vector<u8>& rom) {
         expect(m.cpu.interrupts == 2 && m.read(0xff000028, 4) == 0x820,
                "DMA channel 1 stays pending");
     }
+    {
+        Machine m(rom, true);
+        peripheral_loop(m);
+        // KEYSC and DMA4/5 have separate priority fields in IPRF.
+        m.write(0xa4080014, 2, 0x9900);
+        m.write(0xa40800d4, 1, 0xb0);
+        m.write(0xa44b000c, 2, 0x8000);
+        m.write(0xa44b0010, 2, 0x800);
+        m.write(0xa44b0014, 2, 0x0200);
+        m.run(20);
+        m.write(0xfe008060, 4, 1);
+        for (u32 base : {0xfe008080u, 0xfe008070u}) {
+            m.write(base, 4, 0x88003000);
+            m.write(base + 4, 4, 0x88004000);
+            m.write(base + 8, 4, 1);
+            m.write(base + 12, 4, 0x5405);
+        }
+        const auto next_event = [&] {
+            m.set_sr(MD);
+            m.run(2);
+            return m.read(0xff000028, 4);
+        };
+        expect(next_event() == 0xbe0, "Equal-priority KEYSC stays ahead of DMA4 and DMA5");
+        m.write(0xa44b0014, 2, 0);
+        expect(next_event() == 0xb80, "DMA4 precedes DMA5 even if DMA5 completed first");
+        m.write(0xfe00807c, 4, 0);
+        expect(next_event() == 0xba0, "DMA5 remains pending after KEYSC and DMA4");
+    }
 }
 static void clock_semantics(const std::vector<u8>& rom) {
     constexpr u32 frqcr = 0xa4150000, mstp = 0xa4150030;

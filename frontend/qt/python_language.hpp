@@ -27,6 +27,9 @@ class PythonLanguage {
     QStringList legend_;
     QHash<QString, QJsonArray> members_;
     QHash<int, QString> builtin_owners_;
+    QHash<QString, QJsonArray> raw_tokens_;
+    QJsonArray raw_tokens(const QJsonObject& doc);
+    QHash<QString, QJsonObject> desktop_builtins_;
     QString builtin_owner(const QJsonValue& location);
     QJsonArray module_members(const QString& module);
     QJsonArray import_candidates(const QString& source, const QString& prefix, bool annotation);

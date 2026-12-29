@@ -2,17 +2,32 @@
 
 [CASIO Python](python.zh_CN.md) » [库参考](python-library.zh_CN.md) » [数值与随机数](python-numeric.zh_CN.md) » 伪随机数 random  |  [上一页](python-13-math.zh_CN.md)  |  [下一页](python-graphics.zh_CN.md)
 
-本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。
+本模块的函数共享一个生成器状态。在同一实现上，设定同一初始状态并按相同顺序调用各函数，可以重现一组样本。先执行 `import random`。本页所列函数按位置接收参数。需要重复试验时，先选定种子，再进行抽样。
 
 ## 生成器状态
 
 `random.seed(n)`
 
-用整数 n 初始化生成器。在此实现中必须提供 n，省略时引发 `TypeError`。
+用整数 n 初始化生成器。在此实现中必须提供 n，省略时引发 `TypeError`。返回 `None`。在循环内反复使用同一种子，会反复取得同一个序列的首项。要生成一组可以重现的不同抽样结果，应在循环开始前调用一次。
+
+```python
+import random
+random.seed(17)
+first = random.randrange(100)
+random.seed(17)
+print(random.randrange(100) == first)  # True
+```
 
 `random.getrandbits(k)`
 
-返回含 k 个随机位的非负整数。k 必须介于 1 和 32 之间，越界引发 `ValueError`。
+返回含 k 个随机位的非负整数。k 必须介于 1 和 32 之间，越界引发 `ValueError`。结果满足 `0 <= n < 2 ** k`，最高位可以是 0。例如，`random.getrandbits(3)` 的取值为 0 至 7。下例把同一个三位整数拆成三个开关状态，从最低位开始读取。
+
+```python
+import random
+n = random.getrandbits(3)
+print(n)
+print([n >> i & 1 for i in range(3)])
+```
 
 ## 整数和序列
 
@@ -20,25 +35,27 @@
 
 `random.randrange(start, stop[, step])`
 
-从对应的 `range` 中选一项。stop 不在取值范围内，且范围不得为空。
+从对应的 `range` 中选一项。stop 不在取值范围内，且范围不得为空。各参数均为整数。只给一个参数时，起点为 0。默认步长为 1。步长为正时必须有 `start < stop`，步长为负时必须有 `start > stop`。参见内置类型 [range](python-11-builtins.zh_CN.md#api-range)。
 
 `random.randint(a, b)`
 
-随机返回整数 n，满足 `a <= n <= b`。两个端点都可能取到。
+随机返回整数 n，满足 `a <= n <= b`。两个端点都可能取到。若 `a == b`，结果就是该整数。例如，`random.randint(4, 4)` 总是得到 4。模拟一枚普通六面骰子时用 `random.randint(1, 6)`，等价的区间写法为 `random.randrange(1, 7)`。
 
 `random.choice(seq)`
 
-从非空序列中返回一项。传入空序列引发 `IndexError`。
+从非空序列中返回一项。传入空序列引发 `IndexError`。函数选取序列中的一个位置并返回该位置上的元素，原序列保持不变。例如，从 `['A', 'A', 'B']` 中抽取时，有两个位置对应 `'A'`。若只关心不同的取值，须先去除重复项。
 
 ## 实值分布
 
 `random.random()`
 
-返回区间 [0, 1) 内的浮点数。
+返回区间 [0, 1) 内的浮点数。可用 `random.random() < p` 模拟概率为 p 的事件，其中 `0 <= p <= 1`。用严格小于号可以保证 p 等于 0 时事件不发生，p 等于 1 时必然发生。
 
 `random.uniform(a, b)`
 
 返回 a 与 b 之间均匀分布的浮点数。舍入会影响端点是否可取。
+
+例如，在测量值 x 上叠加幅度不超过 0.5 的均匀扰动，可用 `x + random.uniform(-0.5, 0.5)`。若需要等可能的整数，应直接用 `randint`。将实数四舍五入到相邻整数时，两端的区间通常只有中间区间的一半宽。
 
 ```python
 import random
@@ -58,6 +75,14 @@ print(a == [random.randint(1, 6) for i in range(4)])  # True
 | `random.randint(2, 3)` | 2, 3 |
 
 步长为 0，或沿给定步长无法取到任何元素时，`randrange` 引发 `ValueError`。以序列长度为上界选下标时，`randint(0, len(s))` 有可能等于序列长度。应使用 `randrange(len(s))`，或者直接用 `choice(s)` 选择元素。
+
+| 调用 | 结果 | 原因 |
+| --- | --- | --- |
+| `random.randrange(5, 6)` | `5` | 区间只含起点 |
+| `random.randrange(5, 5)` | `ValueError` | 起点与终点相同 |
+| `random.randrange(1, 5, -1)` | `ValueError` | 步长方向与区间相反 |
+| `random.choice([])` | `IndexError` | 没有可供选择的位置 |
+| `random.getrandbits(0)` | `ValueError` | 至少需要一位 |
 
 ## 不放回抽样
 
@@ -83,3 +108,20 @@ print(draw(range(1, 11), 3))
 ```
 
 不放回针对原序列中的位置。若输入有多个相等的元素，抽到的值仍可能相同。要复现实验，除了种子，还应保留输入顺序和随机函数的调用顺序。
+
+## 统计多次试验的结果
+
+下例掷骰子 120 次。只保留六个计数器，每次试验把点数减 1 作为列表下标。
+
+```python
+import random
+random.seed(12)
+counts = [0] * 6
+for i in range(120):
+    face = random.randint(1, 6)
+    counts[face - 1] += 1
+print(counts)
+print(sum(counts))  # 120
+```
+
+每个点数的期望次数是 20，单次试验中各项不必相等。若六项之和小于 120，应检查是否在循环中重建了列表，或在某些分支遗漏了计数。

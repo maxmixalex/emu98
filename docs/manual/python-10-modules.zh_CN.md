@@ -19,11 +19,30 @@ names       ::= name ["as" name] ("," name ["as" name])*
 | `from arith import twice` | `twice(3)` |
 | `from arith import twice as f` | `f(3)` |
 
+导入分为两个步骤。解释器先查找并按需初始化模块，随后在执行导入语句的代码块中绑定名称。`as` 只改变这个代码块使用的名称。`import arith as a` 绑定 `a`，此后要写 `a.twice`。若没有别的绑定，直接访问 `arith` 会引发 `NameError`。
+
+导入某个成员时，当前代码块可以直接使用这个成员名。下面两个名称都引用 `math` 中的同一个函数。随后给 `root` 赋值，不影响 `m.sqrt`。
+
+```python
+import math as m
+from math import sqrt as root
+
+print(root(9) == m.sqrt(9))  # True
+root = 12
+print(root, int(m.sqrt(9)))  # 12 3
+```
+
+`from m import *` 可能覆盖本模块中已有的同名定义。若两个模块都定义了 `draw`，采用 `import grid` 和 `import curve` 后，`grid.draw()` 与 `curve.draw()` 可以同时使用。
+
 ## 10.2. 模块的初始化
 
 在计算器的文件列表中运行脚本会以模块名执行脚本。例如，运行 `main.py` 时，`__name__` 为 `"main"`。执行到函数定义时创建函数，执行到调用表达式时才进入函数体。仅在 `__name__ == "__main__"` 时调用的入口在此环境中不会运行。
 
 `from m import x` 在导入方创建绑定。此后对 `m.x` 重新赋值不会更新该绑定。循环导入可能在另一个模块完成初始化之前访问它的属性。
+
+把输入、绘图和输出放到入口脚本里，可以控制这些操作发生的时机。公用模块顶层的一条 `input()` 在首次导入时就会等待输入，即使调用者只打算使用其中一个计算函数。默认参数的表达式同样在执行[函数定义](python-08-functions.zh_CN.md#section-1)时求值。
+
+循环导入尤其容易受到定义顺序的影响。假定 `a.py` 先从 `b` 导入 `plot`，随后才定义 `scale`。如果 `b.py` 的第一行是 `from a import scale`，此时 `a` 还没有执行到 `scale` 的定义。把 `scale` 移到独立的 `units.py`，让两个模块都从 `units` 导入它，就能解除相互依赖。
 
 ## 10.3. 两个文件的项目
 
@@ -41,6 +60,39 @@ from arith import twice
 print(twice(21))
 ```
 
+要观察初始化顺序，可将这两个文件的内容分别换成下面的代码。先保存 **arith.py**。
+
+```python
+print("load")
+factor = 2
+
+def scale(x):
+    return factor * x
+```
+
+再保存 **main.py**。退出已打开的 SHELL，从入口文件重新运行。
+
+```python
+import arith
+from arith import factor
+
+print(arith.scale(3))
+factor = 5
+print(factor, arith.factor)
+print(arith.scale(3))
+```
+
+在同一次运行中复用已加载的 `arith` 时，输出如下。
+
+```text
+load
+6
+5 2
+6
+```
+
+`main` 中的赋值仅改变 `main` 的 `factor`。函数 `scale` 在定义它的模块中查找全局名称，故第二次调用仍乘以 2。若两个调用者需要不同的系数，可以把系数改为形参，由各个调用者传入。
+
 ## 10.4. F5 如何收集依赖
 
 **查找范围**　从本地脚本启动时，检查同一目录中的普通 .py 文件，跳过符号链接。从计算器打开时，查找存储闪存根目录里的模块。文件名匹配不区分大小写。
@@ -50,3 +102,24 @@ print(twice(21))
 **边界**　收集过程不执行脚本。运行时拼出的模块名、包目录和桌面安装的软件包不会自动发送。未匹配到文件的名称留给 ROM 的导入器处理。
 
 **参见**　[调试器](python-18-debug.zh_CN.md)说明如何在两个模块之间单步执行。
+
+例如，假设本地目录有 `main.py` 和 `arith.py`，计算器根目录有另一份 `arith.py` 和一个 `units.py`。`main.py` 导入 `arith`，本地 `arith.py` 又导入 `units`。编辑器先选中本地的 `arith.py`，再从计算器补入 `units.py`。若两份 `arith.py` 内容不同，发送前应核对替换提示。
+
+| 导入语句所在文件 | 依赖查找顺序 |
+| --- | --- |
+| 本地文件 | 先查同目录下已保存的 `.py` 文件，再查计算器存储闪存根目录。 |
+| 计算器上的文件 | 只查计算器存储闪存根目录，即使入口文件来自电脑。 |
+| 两处都找不到对应文件 | 收集过程继续。只有运行到该语句时，解释器才需要解析这个名称。 |
+
+`math`、`random` 和 `casioplot` 由固件提供，依赖收集器会跳过这些名称。编辑器不会把 `.pyi` 声明当成可运行的 `.py` 模块。相同内容的文件不重复写入。查找计算器内置模块时，参阅[模块索引](python-modules.zh_CN.md)。
+
+## 10.5. 诊断导入问题
+
+先在新开的 SHELL 中单独执行 `import arith`。若导入成功，再查看 `arith.twice`。这两步可以区分模块查找失败和成员查找失败。这里假定使用第 10.3 节开头定义 `twice` 的版本。
+
+| 现象 | 应检查的内容 |
+| --- | --- |
+| `import arith` 引发 `ImportError` | 核对当前目录和实际文件名。若异常来自 `arith.py` 内部，继续检查它导入的模块。 |
+| `arith.twice` 引发 `AttributeError` | 核对是否发送了含 `twice` 的版本，检查拼写和大小写。 |
+| `twice(3)` 引发 `NameError` | 检查当前代码块绑定的是 `arith`、`twice` 还是别名。 |
+| 结果仍和修改前相同 | 保存依赖文件，退出原有 SHELL，确认发送目标后重新运行入口。 |

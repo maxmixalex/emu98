@@ -67,7 +67,7 @@ Obj LanguageServer::dispatch(const Obj& message) {
                  {"legend", Obj{{"tokenTypes", Array{"variable", "function", "parameter",
                                                      "property", "class", "namespace", "keyword",
                                                      "number", "string", "enumMember", "method"}},
-                                {"tokenModifiers", Array{}}}}}},
+                                {"tokenModifiers", Array{"defaultLibrary"}}}}}},
             {"definitionProvider", true},
             {"completionProvider", Obj{{"triggerCharacters", Array{"."}}}},
             {"documentSymbolProvider", true},

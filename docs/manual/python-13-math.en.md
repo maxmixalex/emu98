@@ -2,37 +2,43 @@
 
 [CASIO Python](python.en.md) » [Library reference](python-library.en.md) » [Mathematics and random numbers](python-numeric.en.md) » Mathematical functions (math)  |  [Previous](python-numeric.en.md)  |  [Next](python-13-random.en.md)
 
-This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`.
+This module supplies functions and constants for real arithmetic. Import it with `import math`. Arguments outside the real domain can raise `ValueError`, as in `math.sqrt(-1)` and `math.log(0)`. Pass arguments by position. See the [module index](python-modules.en.md) for the modules available on the calculator.
 
 ## Number-theoretic and representation functions
 
 `math.ceil(x)`
 
-Return the least integer greater than or equal to x.
+Return the least integer greater than or equal to x. For example, `math.ceil(2.25)` is `3` and `math.ceil(-2.25)` is `-2`. With eight entries per row, `math.ceil(n / 8)` gives the number of rows needed for n entries.
 
 `math.floor(x)`
 
-Return the greatest integer less than or equal to x. For negative numbers this can differ from truncation.
+Return the greatest integer less than or equal to x. For negative numbers this can differ from truncation. For example, `math.floor(-2.25)` is `-3`, while [int](python-11-builtins.en.md#api-int) truncates the same value to `-2`. The floor and ceiling coincide for integer values.
 
 `math.fabs(x)`
 
-Return the absolute value of x as a float.
+Return the absolute value of x as a float. For example, `math.fabs(-3)` is `3.0`. To keep an integer result for an integer input, use the built-in [abs](python-11-builtins.en.md#api-abs) function.
 
 `math.fmod(x, y)`
 
-Return the floating-point remainder of x divided by y. A nonzero result takes the sign of x, whereas `%` takes the sign of y.
+Return the floating-point remainder of x divided by y. A nonzero result takes the sign of x, whereas `%` takes the sign of y. The divisor must be nonzero. To reduce a negative angle to the interval `[0, 360)`, use `%` with a positive divisor of 360.
+
+```python
+import math
+print(math.fmod(-370, 360))  # -10.0
+print(-370 % 360)            # 350
+```
 
 `math.frexp(x)`
 
-Return `(m, e)` such that `x == m * 2**e`. For nonzero x the magnitude of m lies in [0.5, 1).
+Return `(m, e)` such that `x == m * 2**e`. For nonzero x the magnitude of m lies in [0.5, 1). The mantissa m is a float and the exponent e is an integer. For example, `math.frexp(-6)` returns `(-0.75, 3)`.
 
 `math.ldexp(m, e)`
 
-Return `m * 2**e` for integer e. This inverts `frexp`.
+Return `m * 2**e` for integer e. This inverts `frexp`. A negative exponent scales the value down by a power of two. For example, `math.ldexp(5, -2)` is `1.25`.
 
 `math.modf(x)`
 
-Return the fractional and integral parts as two floats with the sign of x.
+Return the fractional and integral parts as two floats with the sign of x. For example, `math.modf(-2.75)` returns `(-0.75, -2.0)`. The integral part is truncated towards zero. To find the offset from the left end of the containing unit interval, use `x - math.floor(x)`, which gives `0.25` here.
 
 ```python
 import math
@@ -46,23 +52,23 @@ print(math.floor(-1.25), int(-1.25))  # -2 -1
 
 `math.exp(x)`
 
-Return e raised to the power x.
+Return e raised to the power x. For example, `math.exp(0)` is `1.0`. A quantity with initial value a and positive time constant t decays to `a * math.exp(-s / t)` after s units of time.
 
 `math.log(x[, base])`
 
-Return the natural logarithm of positive x, or the logarithm to the given positive base other than 1.
+Return the natural logarithm of positive x, or the logarithm to the given positive base other than 1. For example, `math.log(8, 2)` is approximately 3. The change of base formula is `math.log(x) / math.log(base)`. Square brackets in the signature mark the optional second argument.
 
 `math.log10(x)`
 
-Return the base-10 logarithm of positive x.
+Return the base-10 logarithm of positive x. For example, `math.log10(0.01)` is approximately −2. To express a ratio of two positive powers in decibels, use `10 * math.log10(p / p0)`.
 
 `math.pow(x, y)`
 
-Compute x to the power y in floating point. Use `**` for integer powers.
+Compute x to the power y in floating point. Use `**` for integer powers. For instance, `math.pow(2, 3)` returns `8.0` and `2 ** 3` returns the integer `8`. For negative x, use an integral exponent. See also the built-in [pow](python-11-builtins.en.md#api-pow) function.
 
 `math.sqrt(x)`
 
-Return the nonnegative square root of nonnegative x.
+Return the nonnegative square root of nonnegative x. For example, `math.sqrt(2.25)` is `1.5`. Check the sign of the discriminant before applying the quadratic formula. For equations without a closed form solution, see [bisection](python-roots.en.md).
 
 ## Trigonometric functions
 
@@ -70,11 +76,15 @@ Angular arguments and results use radians, independently of angle settings in ot
 
 `math.sin(x)`
 
+Return the sine of x. `math.sin(0)` is `0.0`. Convert an angle d in degrees to radians with `d * math.pi / 180` before calling the function.
+
 `math.cos(x)`
+
+Return the cosine of x. `math.cos(0)` is `1.0`. Since `math.pi` is an approximation, `math.cos(math.pi / 2)` may yield a small nonzero value.
 
 `math.tan(x)`
 
-Return the sine, cosine or tangent of x, respectively.
+Return the tangent of x. `math.tan(math.pi / 4)` is approximately 1. The tangent is undefined at odd multiples of π/2. The magnitude of a floating-point result cannot reliably identify these angles.
 
 `math.asin(x)`
 
@@ -90,7 +100,7 @@ Return the inverse tangent in [−π/2, π/2].
 
 `math.atan2(y, x)`
 
-Return the signed angle from the positive x-axis to (x, y). The signs of both arguments determine the quadrant.
+Return the signed angle from the positive x-axis to (x, y). The signs of both arguments determine the quadrant. Supply the vertical component first. `math.atan2(1, 0)` is approximately π/2, so no division by the horizontal component is needed. The points `(1, 1)` and `(-1, -1)` have the same slope but their directions differ by π.
 
 ```python
 import math
@@ -102,11 +112,15 @@ print(round(angle * 180 / math.pi))  # 135
 
 `math.sinh(x)`
 
+Return the hyperbolic sine, defined as `(exp(x) - exp(-x)) / 2`. This odd function is zero at the origin.
+
 `math.cosh(x)`
+
+Return the hyperbolic cosine, defined as `(exp(x) + exp(-x)) / 2`. This even function attains its minimum value of 1 at the origin.
 
 `math.tanh(x)`
 
-Return the hyperbolic sine, cosine or tangent of x, respectively.
+Return the hyperbolic tangent, the ratio of the hyperbolic sine to the hyperbolic cosine. Calling this function directly avoids forming two potentially large intermediate results for large absolute values of x.
 
 ## Constants
 
@@ -116,7 +130,13 @@ Floating-point approximation of π.
 
 `math.e`
 
-Floating-point approximation of Euler’s number e.
+Floating-point approximation of Euler’s number e. Both constants are numbers. Refer to them without parentheses.
+
+```python
+import math
+print(round(math.pi * 1000))  # 3142
+print(round(math.e * 1000))   # 2718
+```
 
 ## Domains and errors
 

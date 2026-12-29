@@ -56,6 +56,16 @@ bool unavailable_member(const QString& owner, const QString& name) {
         return name != "start" && name != "stop" && name != "step";
     return owner == "float";
 }
+bool unsupported_builtin(const QString& name) {
+    static const QSet<QString> unsupported{
+        "enumerate",  "filter",  "reversed", "frozenset", "bytearray", "memoryview",
+        "format",     "ascii",   "property", "vars",      "help",      "compile",
+        "breakpoint", "delattr", "exit",     "quit",      "aiter",     "anext"};
+    return unsupported.contains(name);
+}
+bool restricted_signature(const QString& name) {
+    return name == "pow" || name == "next" || name == "open";
+}
 QString file_uri(const QString& path) {
     return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }
@@ -69,7 +79,9 @@ QString as_text(const QJsonValue& value) {
         .trimmed();
 }
 // Normalize ty's semantic token legend to the editor's language-independent roles.
-Obj semantic(const QStringList& legend, const Array& data) {
+Obj semantic(const QStringList& legend, const Array& data, const QString& source,
+             const auto& resolved) {
+    const auto lines = QStringView(source).split('\n');
     static const QHash<QString, int> roles{
         {"variable", 0},        {"function", 1}, {"parameter", 2}, {"selfParameter", 2},
         {"clsParameter", 2},    {"property", 3}, {"class", 4},     {"typeParameter", 4},
@@ -87,7 +99,13 @@ Obj semantic(const QStringList& legend, const Array& data) {
         result.append(row == lastRow ? col - lastCol : col);
         result.append(data[i + 2]);
         result.append(role);
-        result.append(0);
+        // ty 1.5 labels print and user-defined functions alike. Verify the
+        // binding only for candidate calls, preserving local overrides.
+        const bool builtin = role == 1 && !(data[i + 4].toInt() & 1) &&
+                             programs::python_builtin_function(
+                                 lines.value(row).mid(col, data[i + 2].toInt()).toString()) &&
+                             resolved(row, col)["uri"].toString().endsWith("/stdlib/builtins.pyi");
+        result.append(builtin ? 1 : 0);
         lastRow = row;
         lastCol = col;
     }
@@ -273,6 +291,7 @@ void PythonLanguage::refresh_files(const QString& uri) {
 }
 void PythonLanguage::sync(const QString& uri, const QString& text, int version) {
     inferred_.clear();
+    raw_tokens_.clear();
     sources_[uri] = text;
     if (!ready_)
         return;
@@ -295,6 +314,7 @@ void PythonLanguage::close(const QString& uri) {
     if (ready_)
         rpc("textDocument/didClose", {{"textDocument", Obj{{"uri", paths_.take(uri)}}}}, true);
     inferred_.clear();
+    raw_tokens_.clear();
     sources_.remove(uri);
 }
 // ty 1.5 exposes inferred results in inlayHint, but may still render
@@ -548,6 +568,14 @@ std::optional<QJsonArray> PythonLanguage::import_list(const QString& uri, const 
             choices.append(Obj{{"label", module}, {"kind", 9}, {"insertText", module}});
     return choices;
 }
+QJsonArray PythonLanguage::raw_tokens(const Obj& doc) {
+    const auto uri = doc["uri"].toString();
+    if (!raw_tokens_.contains(uri))
+        raw_tokens_.insert(
+            uri,
+            rpc("textDocument/semanticTokens/full", {{"textDocument", doc}})["data"].toArray());
+    return raw_tokens_.value(uri);
+}
 QJsonValue PythonLanguage::request(const QString& method, const QString& uri, const Obj& pos) {
     if (!ready_) {
         if (method == "diagnostic") {
@@ -578,7 +606,9 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
     if (method == "completion")
         if (const auto imports = import_list(uri, pos, member_of))
             return *imports;
-    auto result = rpc("textDocument/" + method, params);
+    auto result = method == "semanticTokens/full"
+                      ? QJsonValue(Obj{{"data", raw_tokens(params["textDocument"].toObject())}})
+                      : rpc("textDocument/" + method, params);
     const auto resolved = [&](int row, int offset, bool type = false) {
         auto reply = rpc(type ? "textDocument/typeDefinition" : "textDocument/definition",
                          {{"textDocument", params.value("textDocument")},
@@ -601,25 +631,43 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         const auto source = sources_.value(uri);
         // Confirm the binding with ty. An identically named local file,
         // parameter, string or comment must never be flagged as a host API.
-        static const QRegularExpression candidates(
-            R"(\b(?:typing|sys|os|json|turtle|matplotlib|time|io|cmath|struct|collections|itertools|array|gc|re|micropython|machine|enumerate|filter|reversed|frozenset|bytearray|memoryview|format|ascii|property|vars|help|compile|delattr|__future__)\b|(?<=\.)[a-z][a-z0-9_]*\b)");
-        auto matches = candidates.globalMatch(source);
-        int row = 0, start = 0;
-        int budget = 128;
-        while (matches.hasNext() && budget-- > 0) {
-            const auto token = matches.next();
-            const auto label = token.captured();
-            if (math_member(label) || label == "math" ||
-                (graph_modules_ && (label == "turtle" || label == "matplotlib")))
+        // Scan actual tokens, not text matches. Comments, strings and normal
+        // API calls cannot exhaust a fixed budget before a later incompatibility.
+        static const QSet<QString> host_modules{
+            "typing", "sys", "os",    "json",        "turtle",      "matplotlib",
+            "time",   "io",  "cmath", "struct",      "collections", "itertools",
+            "array",  "gc",  "re",    "micropython", "machine",     "__future__"};
+        const auto rows = source.split('\n');
+        const auto data = raw_tokens(params["textDocument"].toObject());
+        int row = 0, offset = 0;
+        for (qsizetype i = 0; i + 4 < data.size(); i += 5) {
+            const int delta = data[i].toInt();
+            row += delta;
+            offset = (delta ? 0 : offset) + data[i + 1].toInt();
+            const auto kind = legend_.value(data[i + 3].toInt());
+            if (kind == "string" || kind == "number" || kind == "keyword" || row < 0 ||
+                row >= rows.size())
                 continue;
-            while (true) {
-                const auto newline = source.indexOf('\n', start);
-                if (newline < 0 || newline >= token.capturedStart())
-                    break;
-                start = int(newline) + 1;
-                ++row;
-            }
-            const int offset = int(token.capturedStart()) - start;
+            const auto& line = rows.at(row);
+            const auto label = line.mid(offset, data[i + 2].toInt());
+            auto previous = offset;
+            while (previous > 0 && line[previous - 1].isSpace())
+                --previous;
+            const bool member = previous > 0 && line[previous - 1] == '.';
+            if (math_member(label) || label == "math" ||
+                (graph_modules_ && (label == "turtle" || label == "matplotlib")) ||
+                (!member && !host_modules.contains(label) && !unsupported_builtin(label)))
+                continue;
+            // No type filter rejects these common names. Only check other
+            // attributes and methods if ty could bind them to a declaration.
+            static const QSet<QString> ordinary{
+                "append", "extend", "pop",    "clear", "keys",       "items",   "copy",
+                "values", "update", "insert", "sort",  "reverse",    "get",     "add",
+                "remove", "start",  "stop",   "step",  "from_bytes", "to_bytes"};
+            if (member && (ordinary.contains(label) ||
+                           (label != "count" && label != "index" && label != "format" &&
+                            !unavailable_member("str", label))))
+                continue;
             const auto location = resolved(row, offset);
             const auto path = location["uri"].toString();
             if (path.isEmpty() || path == paths_.value(uri))
@@ -633,12 +681,9 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                                     path.endsWith("/" + label + ".py") ||
                                     path.endsWith("/" + label + "/__init__.pyi"))))
                 continue;
-            auto previous = token.capturedStart();
-            while (previous > start && source[previous - 1].isSpace())
-                --previous;
-            const bool member = previous > start && source[previous - 1] == '.';
             const auto owner = member && builtin ? builtin_owner(location) : QString{};
-            if (!math && member && !unavailable_member(owner, label))
+            if (!math && member && !unavailable_member(owner, label) &&
+                !(builtin && (owner.isEmpty() || owner == label) && unsupported_builtin(label)))
                 continue;
             const Obj at{{"line", row}, {"character", offset}};
             const Obj end{{"line", row}, {"character", offset + int(label.size())}};
@@ -649,39 +694,66 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                     {"code", "unavailable-api"},
                     {"message",
                      ui("%1 is available to the editor but absent from the calculator library.")
-                         .arg(math     ? "math." + label
-                              : member ? owner + "." + label
-                                       : label)}});
+                         .arg(math                                           ? "math." + label
+                              : member && !owner.isEmpty() && owner != label ? owner + "." + label
+                                                                             : label)}});
         }
         report["items"] = issues;
         return report;
     }
-    if (method == "signatureHelp" && result.isObject()) {
-        auto reply = result.toObject();
-        auto labels = reply["signatures"].toArray();
-        if (labels.size() != 1)
-            return result;
-        auto item = labels.at(0).toObject();
-        auto label = item["label"].toString();
-        if (!label.endsWith(" -> Unknown"))
-            return result;
+    // Resolve the enclosing call only when a signature, keyword argument or
+    // literal option needs to be checked against the calculator's overloads.
+    const auto call_context = [&]() -> std::pair<QString, Obj> {
         const auto source = sources_.value(uri);
         const int line = pos["line"].toInt();
         const auto before = source.section('\n', 0, line);
         const auto prefix = before.left(before.lastIndexOf('\n') + 1 + pos["character"].toInt());
         const auto [name, where] = hints::call_site(prefix);
         if (name.isEmpty())
-            return result;
+            return {};
         const auto left = prefix.left(where);
-        params["position"] = Obj{{"line", int(left.count('\n'))},
-                                 {"character", int(left.size() - left.lastIndexOf('\n') - 1)}};
+        const int name_line = int(left.count('\n'));
+        const int name_column = int(left.size() - left.lastIndexOf('\n') - 1);
+        const auto symbol = name.section('.', -1);
+        const bool native =
+            restricted_signature(symbol) &&
+            resolved(name_line, name_column)["uri"].toString().endsWith("/stdlib/builtins.pyi");
+        return {native ? symbol : QString{}, Obj{{"line", name_line}, {"character", name_column}}};
+    };
+    if (method == "signatureHelp" && result.isObject()) {
+        auto reply = result.toObject();
+        auto labels = reply["signatures"].toArray();
+        const auto [symbol, position] = call_context();
+        if (position.isEmpty())
+            return result;
+        params["position"] = position;
+        if (!symbol.isEmpty()) {
+            const auto help = programs::describe(symbol, true);
+            Array arguments;
+            for (const auto& argument : help.signature.section('(', 1).chopped(1).split(", "))
+                arguments.append(Obj{{"label", argument}});
+            const int active = reply["activeParameter"].toInt();
+            const Obj signature{{"label", help.signature.mid(symbol.size())},
+                                {"parameters", arguments},
+                                {"documentation", help.description}};
+            Obj native{{"signatures", Array{signature}}, {"activeSignature", 0}};
+            if (active >= 0 && active < arguments.size())
+                native["activeParameter"] = active;
+            return native;
+        }
+        if (labels.size() != 1)
+            return result;
+        auto item = labels.at(0).toObject();
+        auto label = item["label"].toString();
+        if (!label.endsWith(" -> Unknown"))
+            return result;
         apply_result(label, return_at(params));
         item["label"] = label;
         reply["signatures"] = Array{item};
         return reply;
     }
     if (method == "semanticTokens/full")
-        return semantic(legend_, result["data"].toArray());
+        return semantic(legend_, result["data"].toArray(), sources_.value(uri), resolved);
     if (method == "documentSymbol") {
         // ty reports function ranges in documentSymbol and parameter declarations
         // in semanticTokens. Include both in the client's symbol list.
@@ -729,14 +801,22 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         Array exact, other;
         QList<QJsonValue> imports;
         static const QRegularExpression argument(R"((?:\(|,)\s*(?:\w+\s*=\s*)?$)");
-        if (argument.match(text.left(col)).hasMatch())
+        const bool at_argument = argument.match(text.left(col)).hasMatch();
+        const auto argument_choice = [](const QJsonValue& entry) {
+            return entry["kind"].toInt() == 12 || entry["label"].toString().endsWith('=');
+        };
+        const bool restricted =
+            (at_argument || std::any_of(entries.cbegin(), entries.cend(), argument_choice)) &&
+            !call_context().first.isEmpty();
+        if (at_argument && !restricted)
             exact = literal_options(rpc("textDocument/signatureHelp", params));
         QSet<QString> local;
         const auto leading = text.left(col - name.size()).trimmed();
         const int dot = col - int(name.size()) - 1;
         const bool member = dot > 0 && leading.endsWith('.');
-        const bool math = member_of == "math" ||
-                          (member && math_definition(resolved(line, dot - 1)["uri"].toString()));
+        const auto receiver = member ? resolved(line, dot - 1) : QJsonValue{};
+        const bool math =
+            member_of == "math" || (member && math_definition(receiver["uri"].toString()));
         QSet<QString> owners;
         if (member && !math) {
             const auto types = resolved(line, dot, true);
@@ -772,11 +852,19 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             }
         }
         const auto source = sources_.value(uri);
-        static const QSet<QString> unsupported{
-            "enumerate",  "filter",  "reversed", "frozenset", "bytearray", "memoryview",
-            "format",     "ascii",   "property", "vars",      "help",      "compile",
-            "breakpoint", "delattr", "exit",     "quit",      "aiter",     "anext"};
+        const bool builtin_module =
+            member_of == "builtins" ||
+            (member && receiver["uri"].toString().endsWith("/stdlib/builtins.pyi") &&
+             receiver["range"]["start"]["line"].toInt(-1) == 0);
+        const bool global = !member && member_of.isEmpty();
+        // Use ty's own builtins as a fingerprint. A local function or parameter
+        // has different completion metadata even if its spelling is identical.
+        if (global && desktop_builtins_.isEmpty())
+            for (const QJsonValue entry : module_members("builtins"))
+                desktop_builtins_.insert(entry["label"].toString(), entry.toObject());
         for (const QJsonValue value : entries) {
+            if (restricted && argument_choice(value))
+                continue;
             auto item = value.toObject();
             const auto label = item["label"].toString();
             if ((math && !math_member(label)) ||
@@ -786,8 +874,23 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
                 continue;
             if (!name.startsWith('_') && label.startsWith('_') && leading.endsWith('.'))
                 continue;
-            if (!leading.endsWith('.') && unsupported.contains(label) && !source.contains(label))
-                continue;
+            if ((global || builtin_module) &&
+                (unsupported_builtin(label) || restricted_signature(label))) {
+                const auto reference = desktop_builtins_.value(label);
+                const bool builtin =
+                    builtin_module ||
+                    (!reference.isEmpty() && item["detail"] == reference["detail"] &&
+                     item["kind"] == reference["kind"] &&
+                     item.value("documentation") == reference.value("documentation"));
+                if (builtin && unsupported_builtin(label))
+                    continue;
+                if (builtin) {
+                    const auto help = programs::describe(label, true);
+                    item.remove("labelDetails");
+                    item["detail"] = "def " + help.signature;
+                    item["documentation"] = help.description;
+                }
+            }
             const bool literal =
                 item["kind"].toInt() == 12 && item["detail"].toString().startsWith("Literal[");
             if ((!literal && completion_score(label, name) < 0) || label.isEmpty())
@@ -852,7 +955,11 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
         static const QRegularExpression fence(
             R"(^```(?:python)?\s*([\s\S]*?)\s*```\s*(?:---)?\s*)");
         const auto code = fence.match(doc);
-        if (code.hasMatch()) {
+        const bool native = restricted_signature(name) &&
+                            resolved(line, col)["uri"].toString().endsWith("/stdlib/builtins.pyi");
+        if (!native && restricted_signature(name))
+            hint = {};
+        if (code.hasMatch() && !native) {
             hint.signature = code.captured(1);
             if (hint.signature.endsWith(" -> Unknown"))
                 apply_result(hint.signature, return_at(params));
@@ -860,7 +967,7 @@ QJsonValue PythonLanguage::request(const QString& method, const QString& uri, co
             if (!hint.signature.contains(name) && !name.isEmpty())
                 hint.signature = name + " : " + hint.signature;
         }
-        if (code.hasMatch() && !hint.description.isEmpty()) {
+        if (code.hasMatch() && !native && !hint.description.isEmpty()) {
             const auto where = rpc("textDocument/definition", params);
             const auto first = where.isArray() ? where[0] : where;
             const auto path = QUrl(first["uri"].toString()).toLocalFile();

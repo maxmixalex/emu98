@@ -10,12 +10,21 @@ constexpr u64 never = std::numeric_limits<u64>::max();
 // ATI precedes PRI then CUI, and lower DMA channels precede higher ones.
 // Preserve the existing order between unrelated sources.
 constexpr u32 interrupt_order(u32 event) {
-    switch (event & ~0x7fu) {
+    switch (event) {
     case 0x480:
+    case 0x4c0:
     case 0xa80:
+    case 0xac0:
+        return event ^ 0x40u;
     case 0x800:
-    case 0xb80:
+    case 0x820:
+    case 0x840:
+    case 0x860:
         return event ^ 0x60u;
+    case 0xb80:
+    case 0xba0:
+        // 0xbe0 is KEYSC, outside the two-channel DMA group.
+        return event ^ 0x20u;
     default:
         return event;
     }

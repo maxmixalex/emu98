@@ -32,6 +32,7 @@
 #include <QDropEvent>
 #include <QDialog>
 #include <QTextBrowser>
+#include <QTextLayout>
 #include <QDialogButtonBox>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -1406,7 +1407,8 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
                     editor_page = staged && manager->objectName() == "editor-manager" && table &&
                                   table->rowCount() == int(Ink::count) &&
                                   table->columnCount() == 4 && buttons;
-                    for (const auto role : {Ink::text, Ink::keyword, Ink::inlay_type}) {
+                    for (const auto role :
+                         {Ink::text, Ink::keyword, Ink::builtin, Ink::inlay_type}) {
                         auto* box = editor_page
                                         ? qobject_cast<QComboBox*>(table->cellWidget(int(role), 2))
                                         : nullptr;
@@ -1437,6 +1439,17 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
     tip.signature = "def add(x, y)";
     signature.setHtml(hints::markup(tip, "casio-python"));
     const auto token = signature.find("def").charFormat();
+    code->setPlainText("Locate 1,1,2");
+    const auto formats = code->document()->firstBlock().layout()->formats();
+    require(std::ranges::any_of(formats,
+                                [&](const auto& span) {
+                                    return span.start == 0 && span.length >= 6 &&
+                                           span.format.property(QTextFormat::FontFamilies)
+                                               .toStringList()
+                                               .contains(family);
+                                }),
+            "BASIC Locate uses the theme's built-in font");
+    code->clear();
     require(ink_style(Ink::keyword, "e98macro").family == family &&
                 basic_editor->hint_font().family() == family &&
                 token.property(QTextFormat::FontFamilies).toStringList().contains(family) &&
@@ -1636,14 +1649,14 @@ void program_editor_test(CalculatorWindow& window, const QTemporaryDir& folder) 
             "Signature ranges refer to the original UTF-16 label");
     if (!capture_dir.isEmpty()) {
         const auto another = folder.filePath("opening.py");
-        write_resource(another, QByteArray("open('readme.txt', "));
+        write_resource(another, QByteArray("pow(2, "));
         offline.open_program_editor(another, {}, 1);
         code->moveCursor(QTextCursor::End);
         QApplication::sendEvent(code, &parameters);
         QApplication::processEvents();
-        require(hint->isVisible() && emphasized("mode") &&
+        require(hint->isVisible() && emphasized("y") && !hint->toPlainText().contains("mod=") &&
                     hint->grab().save(QDir(capture_dir).filePath("signature.png")),
-                "Capture active mode and real overloads");
+                "Capture the second calculator pow argument");
         QApplication::sendEvent(code, &escape);
     }
     require(form->close(), "Close program editor");

@@ -15,6 +15,16 @@ inline QString word_at(QTextCursor cursor) {
     cursor.select(QTextCursor::WordUnderCursor);
     return cursor.selectedText();
 }
+inline bool python_builtin_function(const QString& word) {
+    // The calculator's callable types (e.g. list, str) keep their type style.
+    static const QSet<QString> functions{
+        "abs",     "all",        "any",        "bin",       "callable", "chr",    "dir",  "divmod",
+        "eval",    "exec",       "getattr",    "globals",   "hasattr",  "hash",   "hex",  "id",
+        "input",   "isinstance", "issubclass", "iter",      "len",      "locals", "max",  "min",
+        "next",    "oct",        "open",       "ord",       "pow",      "print",  "repr", "round",
+        "setattr", "sorted",     "sum",        "__import__"};
+    return functions.contains(word);
+}
 inline QStringList vocabulary(bool python) {
     if (python)
         return QStringLiteral(
@@ -130,8 +140,12 @@ class Highlight final : public QSyntaxHighlighter {
     void set_python(bool value) {
         python_ = value;
         words_.clear();
-        for (const auto& word : vocabulary(value))
-            words_.insert(word.trimmed());
+        for (const auto& word : vocabulary(value)) {
+            auto name = word.trimmed();
+            if (!value && name.endsWith('('))
+                name.chop(1);
+            words_.insert(name);
+        }
         rehighlight();
     }
 
@@ -159,8 +173,15 @@ class Highlight final : public QSyntaxHighlighter {
                 fmt = styled(Ink::comment);
             else if (word.startsWith('"') || word.startsWith('\''))
                 fmt = styled(Ink::string);
+            else if (python_ && python_builtin_function(word))
+                fmt = styled(Ink::builtin);
             else if (words_.contains(word)) {
-                fmt = styled(Ink::keyword);
+                static const QSet<QString> control{
+                    "If",   "Then",  "Else",     "IfEnd", "For",     "To",    "Step",
+                    "Next", "While", "WhileEnd", "Do",    "LpWhile", "Break", "Return",
+                    "Stop", "Goto",  "Lbl",      "Prog",  "Menu",    "And",   "Or",
+                    "Not",  "Xor",   "List",     "Mat",   "Str",     "Ans"};
+                fmt = styled(python_ || control.contains(word) ? Ink::keyword : Ink::builtin);
             } else if (word.front().isDigit())
                 fmt = styled(Ink::number);
             else if (!word.front().isLetterOrNumber())
