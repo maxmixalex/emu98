@@ -65,10 +65,10 @@ void exercise(const char* path, std::string_view stage_name) {
         acknowledge();
         return result;
     };
-    const auto compare_directory = [&] {
-        const auto state = session.save_snapshot();
-        auto direct = session.storage_catalog();
-        auto usb = detail::msc_storage_catalog(session.read_giii_usb_volume());
+    const auto compare_directory = [](Session& source) {
+        const auto state = source.save_snapshot();
+        auto direct = source.storage_catalog();
+        auto usb = detail::msc_storage_catalog(source.read_giii_usb_volume());
         const auto identity = [](const UsbEntry& entry) {
             return std::tie(entry.directory, entry.name, entry.size);
         };
@@ -77,7 +77,8 @@ void exercise(const char* path, std::string_view stage_name) {
         check(direct.capacity_bytes == usb.capacity_bytes && direct.free_bytes == usb.free_bytes &&
                   std::ranges::equal(direct.entries, usb.entries, {}, identity, identity),
               "Live directory differs from native MSC");
-        check(session.save_snapshot() == state, "Reading the directory changed the calculator");
+        check(source.save_snapshot() == state, "Reading the directory changed the calculator");
+        return direct;
     };
     using enum StorageEdit;
     const std::array<StorageFile, 2> files{{
@@ -87,7 +88,23 @@ void exercise(const char* path, std::string_view stage_name) {
     if (stage_name == "programs") {
         session.run(200'000'000);
         acknowledge();
-        compare_directory();
+        compare_directory(session);
+        // A normal calculation adds a RUN-MAT history object. Its host name
+        // is SYSTEM.g2m, even though RAM labels the object RUN2D1.
+        {
+            auto history = session.fork();
+            for (const auto* key : {"MENU", "1", "2", "+", "3", "EXE", "MENU"}) {
+                history.machine().key(key);
+                history.run(15'000'000);
+            }
+            const auto view = compare_directory(history);
+            check(std::ranges::any_of(view.entries,
+                                      [](const auto& entry) {
+                                          return entry.directory == "@MainMem" &&
+                                                 entry.name == "SYSTEM.g2m" && entry.size > 76;
+                                      }),
+                  "Missing RUN-MAT history");
+        }
         // Cancel MANUAL TEST with the native EXIT keys and start the very
         // first mount while the firmware is still returning to its menu.
         auto diagnostic = session.fork();
@@ -130,7 +147,7 @@ void exercise(const char* path, std::string_view stage_name) {
         input.front() = detail::program_archive(name, body);
         session.import_main_programs(input, {}, ProgramConflict::replace);
         acknowledge();
-        compare_directory();
+        compare_directory(session);
         const auto ram = session.main_memory_files();
         const auto it = std::ranges::find_if(
             ram, [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; });
@@ -142,7 +159,7 @@ void exercise(const char* path, std::string_view stage_name) {
         check(session.export_storage("COPY.g1m") == it->data, "Copy to storage failed");
         session.delete_main_programs(std::span(&*it, 1));
         acknowledge();
-        compare_directory();
+        compare_directory(session);
         check(std::ranges::none_of(
                   session.main_memory_files(),
                   [](const auto& f) { return main_memory_path(f).category == "PROGRAM"; }),

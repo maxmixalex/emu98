@@ -5170,8 +5170,9 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
         require(sha256(window.observation().lcd) ==
                     "1b22de68af3abd7b9efad88ed68104c18c0eeff2db06aeb63495e5318e4c1133",
                 "GUI native menu mismatch");
-        require(window.current_skin_path() == QString::fromLatin1(default_skin_path),
-                "Reference ROM matches the expected GII family");
+        // The RDSTAR 2.05 fixture has an SD socket, even with no card inserted.
+        require(window.current_skin_path() == QString::fromLatin1(sd_skin_path),
+                "Reference ROM matches the fx-9860GII SD skin");
         bool matched = false;
         auto* info = window.findChild<QAction*>(QStringLiteral("rom-information"));
         require(info && info->isEnabled(), "Native ROM information action");
@@ -5181,7 +5182,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
                 const auto* suggested =
                     dialog->findChild<QLabel*>(QStringLiteral("rom-suggested-skin"));
                 matched = id && id->text() == QStringLiteral("Gy363000") && suggested &&
-                          suggested->text().contains(QStringLiteral("fx-9860GII")) &&
+                          suggested->text().contains(QStringLiteral("fx-9860GII SD")) &&
                           !suggested->text().contains(QStringLiteral(" - "));
                 const auto capture = qEnvironmentVariable("EMU98_QT_TEST_NATIVE_ROM_INFO_CAPTURE");
                 if (!capture.isEmpty())
@@ -5190,7 +5191,7 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             }
         });
         info->trigger();
-        require(matched, "Reference ROM exposes approximate family match");
+        require(matched, "Reference ROM exposes the SD model");
         // Opt-in local captures using the actual owner's booted LCD. No ROM
         // content or these images are required by public synthetic CI.
         if (!qEnvironmentVariable("EMU98_QT_TEST_SKIN_DIRECTORY").isEmpty())
