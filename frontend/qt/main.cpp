@@ -5504,17 +5504,37 @@ int self_test(QApplication& app, const QString& private_rom = {}) {
             const QTemporaryDir batch;
             require(batch.isValid(), "SD batch destination");
             QTimer batch_picker;
+            bool batch_picked = false;
+            dialog_deadline.restart();
             QObject::connect(&batch_picker, &QTimer::timeout, &events, [&] {
                 if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                    picker->selectFile(batch.path());
-                    static_cast<QDialog*>(picker)->accept();
+                    if (dialog_deadline.elapsed() > 5000) {
+                        batch_picked = false;
+                        picker->reject();
+                        return;
+                    }
+                    // Select the directory itself. selectFile() can leave the
+                    // parent selected until the directory model has loaded.
+                    picker->setDirectory(batch.path());
+                    if (auto* field = picker->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+                        field->setText(batch.path());
+                    const auto paths = picker->selectedFiles();
+                    batch_picked = paths.size() == 1 && QDir(paths.front()) == QDir(batch.path());
+                    if (batch_picked)
+                        static_cast<QDialog*>(picker)->accept();
                 }
             });
-            batch_picker.start(5);
+            batch_picker.start(15);
             batch_export->click();
             batch_picker.stop();
+            require(batch_picked, "Select the SD export destination");
             wait_edit();
             const auto exports = QDir(batch.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+            if (exports.size() != 1) {
+                self_test_report(drop_status->text().toUtf8());
+                std::cerr << "SD export into " << batch.path().toStdString() << ": "
+                          << drop_status->text().toStdString() << '\n';
+            }
             require(exports.size() == 1, "One batch directory");
             const QDir exported_sd(batch.filePath(exports.front() + QStringLiteral("/TARGET")));
             QFile first_export(exported_sd.filePath(QStringLiteral("EDIT.TXT")));
