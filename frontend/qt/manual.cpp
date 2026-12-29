@@ -186,8 +186,18 @@ KeyImages illustrate(QWidget* window, const QString& html) {
     return result;
 }
 
-// Keep the matching word visible even in a narrow sidebar. The tooltip and
-// accessibility role retain the full paragraph, including key image labels.
+// Several chapters can refer to the same physical key. Qt's sort need
+// not be stable, so break ties in reading order for keyword navigation.
+class IndexEntry final : public QListWidgetItem {
+  public:
+    using QListWidgetItem::QListWidgetItem;
+    bool operator<(const QListWidgetItem& other) const override {
+        const auto order = QString::localeAwareCompare(text(), other.text());
+        if (order != 0)
+            return order < 0;
+        return data(Qt::UserRole).toInt() < other.data(Qt::UserRole).toInt();
+    }
+};
 class IndexRow final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -198,6 +208,8 @@ class IndexRow final : public QStyledItemDelegate {
             option->text += QStringLiteral(" (%1)").arg(source);
     }
 };
+// Keep the matching word visible even in a narrow sidebar. The tooltip and
+// accessibility role retain the full paragraph, including key image labels.
 class SearchRow final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -707,7 +719,7 @@ class Manual final : public QDialog {
                     if (repeat && !api)
                         return;
                     if (!repeat)
-                        group.append(new QListWidgetItem(text, index));
+                        group.append(new IndexEntry(text, index));
                     auto* entry = group.back();
                     entry->setData(Qt::UserRole + 4, api);
                     entry->setData(Qt::UserRole, topic);

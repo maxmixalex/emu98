@@ -3403,6 +3403,12 @@ void rom_wizard_test() {
     require(terms->currentItem() && terms->currentItem()->text() == "EXE",
             "Exact key takes precedence over an earlier substring match");
     delete collision;
+    const auto key_entries = terms->findItems(QStringLiteral("EXE"), Qt::MatchExactly);
+    require(key_entries.size() > 1 &&
+                std::ranges::is_sorted(
+                    key_entries, {},
+                    [](const QListWidgetItem* entry) { return entry->data(Qt::UserRole).toInt(); }),
+            "Repeated key entries follow manual reading order");
     keyword->setText(QStringLiteral("EXE"));
     QMetaObject::invokeMethod(keyword, "returnPressed");
     require(reader->verticalScrollBar()->value() > 0, "Jump from index to a section");
